@@ -300,3 +300,33 @@ it("sums verified CAPTURE, refunds and chargebacks by currency and marks stale/u
     expect(JSON.stringify(detail)).not.toMatch(/private-payload|subscriptionUrl|secretEnc/);
   } finally { await fixture.close(); }
 });
+
+it("keeps subscription write evidence in a scoped operator queue and protects budget resets by step-up", async () => {
+  const user = await prisma.user.create({ data: { role: "USER", panelRotationUses: 2 } });
+  const review = await prisma.panelAccessAction.create({ data: {
+    userId: user.id, requestKey: randomUUID(), kind: "ROTATE", status: "REVIEW",
+    subscriptionId: randomUUID(), revision: 1, customerRequested: true,
+    replacementHash: "private-replacement-digest", targetHash: "private-binding-digest",
+  } });
+  const path = "/api/operations/panel-access";
+  expect((await supportApi.get(path)).statusCode).toBe(403);
+  expect((await supportApi.get("/api/operations/status")).json()).not.toHaveProperty("panelAccessReview");
+  expect((await api.get("/api/operations/status")).json().panelAccessReview).toBe(1);
+  const evidence = await api.get(path);
+  expect(evidence.statusCode).toBe(200);
+  expect(evidence.json().items).toMatchObject([{ id: review.id, userId: user.id, status: "REVIEW" }]);
+  expect(evidence.body).not.toContain("private-");
+  expect((await api.get(path + "?status=CONFIRMED")).json().items).toEqual([]);
+
+  const pathToReset = "/api/commands/user.panel_access.reset_budget/" + user.id;
+  const withoutProof = await app.inject({ method: "POST", url: pathToReset, cookies: { vpn_admin: admin.sessionToken },
+    headers: { origin: env.ADMIN_ORIGIN, "idempotency-key": randomUUID() },
+    payload: { expectedVersion: user.updatedAt.toISOString(), reason: "Verified owner request", command: {} } });
+  expect(withoutProof.statusCode).toBe(403);
+  expect(withoutProof.json().error.code).toBe("STEP_UP_REQUIRED");
+  const request = () => api.command("user.panel_access.reset_budget", user.id, user.updatedAt.toISOString(), {});
+  expect((await request()).statusCode).toBe(200);
+  expect(await prisma.user.findUnique({ where: { id: user.id } })).toMatchObject({ panelRotationUses: 0 });
+  expect(await prisma.panelAccessAction.findUnique({ where: { id: review.id } })).toMatchObject({ status: "REVIEW" });
+  expect(await prisma.auditLog.count({ where: { action: "user.panel_access.reset_budget", entityId: user.id } })).toBe(1);
+});

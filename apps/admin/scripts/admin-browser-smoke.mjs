@@ -118,12 +118,18 @@ const server = createServer(async (req, res) => {
   if (path === "/api/subscriptions") return json(pages([{ id: "subscription-fixture-001", userId: customer.id, revision: 3,
     panelBinding: null, _count: { periods: 1 }, nextBoundaryAt: now }]));
   if (path === "/api/config") return json({ version: 1, product: { brandName: "Компания «Магазин связи»" } });
-  if (path === "/api/operations/status") return json({ asOf: now,
+  if (path === "/api/operations/status") return json({ asOf: now, ...(admin && { panelAccessReview: 1 }),
     product: { registration: true, payments: false, maintenance: false, remnawave: "DISABLED", platega: "CONTRACT_BLOCKED" }, services: [
     { key: "worker", state: "STALE", observedAt: now, data: null, reasonCode: "WORKER_STALE" },
     { key: "panel", state: "UNAVAILABLE", observedAt: null, data: null, reasonCode: "PANEL_UNAVAILABLE" },
   ], alerts: [{ id: "panel", kind: "panel", reasonCode: "PANEL_UNAVAILABLE" }] });
-  if (path === "/api/users/id-customer") return json({ ...customer, right: "ACTIVE", subscription: null, version: now,
+  if (path === "/api/operations/panel-access") return json(pages([
+    { id: "panel-action-fixture", kind: "ROTATE", status: "REVIEW", userId: customer.id, updatedAt: now },
+  ]));
+  if (path === "/api/users/id-customer/panel-access") return json({ enabled: true, linkAllowed: true, remaining: 1, version: now,
+    actions: [{ id: "panel-action-fixture", kind: "ROTATE", status: "REVIEW", createdAt: now, updatedAt: now }] });
+  if (path === "/api/users/id-customer") return json({ ...customer, right: "ACTIVE",
+    subscription: capturingScreens ? { id: "fixture-subscription", revision: 2, binding: { status: "CONFIRMED" }, holds: [] } : null, version: now,
     identities: [{ provider: "EMAIL" }, { provider: "TELEGRAM" }],
     ...(admin && { access: { hasPassword: true, mailAvailable: false, emailResetEligible: false } }) });
   if (path === "/api/users/id-customer/periods") return json(pages([{ id: "period-fixture-001", orderId: order.id, serial: 1,
@@ -422,6 +428,7 @@ try {
         { id: "audit", path: "/audit", ready: historical.action },
         { id: "audit-details", path: "/audit/audit-fixture-001", ready: historical.action },
         { id: "operations", path: "/operations", ready: "Источник недоступен" },
+        { id: "panel-access-review", path: "/operations/panel-access", ready: "panel-action-fixture" },
         { id: "not-found", path: "/page-not-found", ready: "Страница не найдена" },
       ] });
     await send("Page.navigate", { url: origin + "/users?status=ACTIVE&cursor=1000" });

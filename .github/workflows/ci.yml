@@ -116,9 +116,16 @@ jobs:
 
 
       - name: Upload screenshot and performance evidence
+        id: visual-artifact
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: mzt-visual-${{ github.sha }}
           path: ${{ runner.temp }}/mzt-visual
           if-no-files-found: warn
+
+      - name: Link indexed visual evidence
+        if: ${{ !cancelled() && steps.visual-artifact.outputs.artifact-url != '' }}
+        env:
+          VISUAL_ARTIFACT_URL: ${{ steps.visual-artifact.outputs.artifact-url }}
+        run: printf '[MZT screenshots and screen indexes](%s)\n' "$VISUAL_ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"

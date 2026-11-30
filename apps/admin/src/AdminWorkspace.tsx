@@ -308,7 +308,7 @@ const serviceReason: Record<string, string> = {
 };
 
 function Operations() {
-  const service = useAdmin<{ asOf: string; services: ServiceStatus[]; product?: Record<string, unknown> }>("/operations/status", 30_000);
+  const service = useAdmin<{ asOf: string; services: ServiceStatus[]; product?: Record<string, unknown>; panelAccessReview?: number }>("/operations/status", 30_000);
   return <><PageHeader title="Сервисы" description="Состояние фоновых процессов и внешних зависимостей." />
     <RequestState state={service} />
     {service.data && <><p className="admin-meta">Снимок {valueText(service.data.asOf)}</p>
@@ -316,6 +316,11 @@ function Operations() {
       {service.data.product && <section className="mz-card panel"><h2>Конфигурация продукта</h2>
         <p>Настройки применяются через конфигурацию установки. Доступность внешних сервисов проверяется отдельно.</p>
         <Facts data={service.data.product} />
+      </section>}
+      {typeof service.data.panelAccessReview === "number" && <section className="mz-card panel">
+        <h2>Перевыпуск и отвязка устройств</h2>
+        <p>Требуют сверки: {service.data.panelAccessReview}</p>
+        <Link className={buttonClass("secondary")} to="/operations/panel-access">Открыть очередь сверки</Link>
       </section>}
       <div className="grid">{service.data.services.map(source => <section className="mz-card panel" key={source.key}>
         <div className="dashboard-source-heading"><h2>{serviceTitle[source.key] ?? source.key}</h2>
@@ -421,6 +426,16 @@ export default function AdminWorkspace() {
         </Detail></Permit>} />
       <Route path="security" element={<OwnSessions />} />
       <Route path="operations" element={<Operations />} />
+      <Route path="operations/panel-access" element={<Permit permission="access:write">
+        <List title="Операции подписочного доступа" path="/operations/panel-access"
+          columns={["id", "kind", "status", "userId", "updatedAt"]}
+          filters={[["status", "Состояние", [{ value: "REVIEW", label: "Требует сверки" },
+            { value: "QUEUED", label: "В очереди" }, { value: "DISPATCHED", label: "Проверяется" },
+            { value: "CONFIRMED", label: "Подтверждено" }, { value: "CANCELED", label: "Отменено" }]]]}
+          destination={row => `/users/${row.userId}`}>
+          <p>По умолчанию показаны операции с неопределённым результатом. Откройте карточку клиента для повторного чтения панели.</p>
+        </List>
+      </Permit>} />
       <Route path="*" element={<><PageHeader title="Страница не найдена" /><EmptyState title="Проверьте адрес">
         <Link to="/" className={buttonClass("secondary")}>Вернуться к обзору</Link>
       </EmptyState></>} />

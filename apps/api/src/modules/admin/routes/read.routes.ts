@@ -217,6 +217,15 @@ export const adminReadRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = 
       },
     };
   });
+  app.get("/operations/panel-access", { preHandler: requireAdmin("access:write") }, async req => {
+    const { cursor, limit, status } = keysetQuery.extend({
+      status: z.enum(["QUEUED", "DISPATCHED", "REVIEW", "CONFIRMED", "CANCELED"]).default("REVIEW"),
+    }).parse(req.query);
+    const scope = pageScope("panel-access", { status });
+    const rows = await prisma.panelAccessAction.findMany({ where: { status, ...keysetWhere(scope, cursor) },
+      orderBy: newestFirst, take: limit + 1, select: { id: true, userId: true, status: true, kind: true, createdAt: true, updatedAt: true } });
+    return keysetPage(scope, rows, limit, row => row);
+  });
   app.get("/users/:id/panel-access", { preHandler: requireAdmin("access:write") }, async req => {
     const { id } = params.parse(req.params);
     if (!await prisma.user.findFirst({ where: { id, role: "USER" }, select: { id: true } })) throw missing();

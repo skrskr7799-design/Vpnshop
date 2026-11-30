@@ -53,12 +53,13 @@ export const adminDashboardRoutes: FastifyPluginAsync<DashboardDeps> = async (ap
     return { panel: panelStatus, worker };
   }
   app.get("/operations/status", { preHandler: requireAdmin("ops:read") }, async req => {
-    const [sources, unresolved] = await Promise.all([
+    const [sources, unresolved, accessReview] = await Promise.all([
       health(), can(adminOf(req).role, "finance:read") ? prisma.payment.count({ where: {
         provider: "PLATEGA",
         OR: [{ account: { is: { environment: { not: "MOCK" } } } }, { accountId: null, externalId: { not: null } }],
         status: { in: ["PENDING", "CREATED", "SUBMITTING", "AWAITING_CUSTOMER", "PROCESSING", "UNKNOWN"] },
       } }) : 0,
+      can(adminOf(req).role, "access:write") ? prisma.panelAccessAction.count({ where: { status: "REVIEW" } }) : undefined,
     ]);
     const product = {
       registration: env.REGISTRATION_ENABLED, payments: false, support: env.SUPPORT_ENABLED,
@@ -71,7 +72,7 @@ export const adminDashboardRoutes: FastifyPluginAsync<DashboardDeps> = async (ap
       platega: unresolved ? "OBLIGATIONS_WITHOUT_PROVIDER" : "CONTRACT_BLOCKED",
       runtimeConfigVersion: 1,
     };
-    return { product, asOf: new Date(), services: Object.entries(sources).map(([key, value]) => ({ key, ...value })),
+    return { product, panelAccessReview: accessReview, asOf: new Date(), services: Object.entries(sources).map(([key, value]) => ({ key, ...value })),
       alerts: Object.entries(sources).flatMap(([kind, value]) => value.state === "FRESH" || value.reasonCode === "PANEL_DISABLED" ? [] :
         [{ id: kind, kind, severity: "WARNING", since: value.observedAt, reasonCode: value.reasonCode }]) };
   });
