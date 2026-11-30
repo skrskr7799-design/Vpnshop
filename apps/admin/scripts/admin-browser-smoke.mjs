@@ -85,7 +85,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/auth/logout") { signedIn = false; return res.writeHead(204).end(); }
   const admin = role === "OWNER";
   const permissions = ["dashboard:read", "users:read", "orders:read", "plans:read", "support:read", "support:reply", "ops:read", "jobs:read",
-    ...(admin ? ["plans:write", "finance:read", "audit:read", "staff:read", "staff:write", "users:create", "users:write", "security:self", "support:write"] : [])];
+    ...(admin ? ["access:write", "plans:write", "finance:read", "audit:read", "staff:read", "staff:write", "users:create", "users:write", "security:self", "support:write"] : [])];
   if (path === "/api/me") return json({ user: { id: role, username: role.toLowerCase(), email: role.toLowerCase() + "@example.invalid", role },
     security: { policy: "required", enrolled: true, requiresTotp: true, version: 3 }, permissions });
   if (path === "/api/dashboard") return json({ asOf: now, users: block({ total: 1010, new: 18 }), subscriptions: block({ active: 82 }), orders: block({ paid: 56 }),
@@ -393,7 +393,11 @@ try {
     capturingScreens = true;
     await visualQa({ site: "admin", dist, send, evaluate, until, origin,
       prepare: screen => { signedIn = !screen.guest; role = "OWNER"; },
-      afterLoad: async () => {
+      afterLoad: async screen => {
+        if (screen.id === "user-details") {
+          await until(text("Результат требует сверки"));
+          return;
+        }
         await click("Опубликовать предложение");
         await fill("amountMinor", "10000");
         await fill("reason", "Локальная визуальная проверка");
@@ -405,7 +409,7 @@ try {
         { id: "invitation", path: "/invitation", ready: "Код приглашения", guest: true },
         { id: "dashboard", path: "/", ready: "Движения по валюте", measure: true },
         { id: "users", path: "/users", ready: customer.email },
-        { id: "user-details", path: "/users/id-customer", ready: customer.email },
+        { id: "user-details", path: "/users/id-customer", ready: customer.email, afterLoad: true },
         { id: "user-periods", path: "/users/id-customer/periods", ready: order.id },
         { id: "subscriptions", path: "/subscriptions", ready: customer.id },
         { id: "orders", path: "/orders", ready: order.id },

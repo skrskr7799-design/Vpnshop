@@ -116,7 +116,7 @@ const server = createServer(async (req, res) => {
     return res.writeHead(204).end();
   }
   if (path === "/api/me/subscription/management") return json({ enabled: true, linkAllowed: true, remaining: 2, version: now, actions: [] });
-  if (path === "/api/me/subscription/devices") return json({ total: 1, limit: 3, items: [{ platform: "Android", model: "Synthetic device", registeredAt: now, updatedAt: now }] });
+  if (path === "/api/me/subscription/devices") return json({ total: 1, limit: 3, items: [{ selector: "a".repeat(64), platform: "Android", model: "Synthetic device", registeredAt: now, updatedAt: now }] });
   if (path === "/api/me/subscription/renewal") return json({ estimatedEndAt: later });
   if (path === "/api/me/subscription") {
     if (slowOverview) await delay(850);
