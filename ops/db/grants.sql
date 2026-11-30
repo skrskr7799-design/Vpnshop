@@ -13,6 +13,7 @@ GRANT INSERT ON "User","Order" TO mzt_public;
 GRANT SELECT (id,"subscriptionLinkAllowed") ON "AdminOperationalSettings" TO mzt_public;
 GRANT SELECT,UPDATE ("readAt") ON "CustomerNotice" TO mzt_public;
 GRANT SELECT,INSERT ON "CustomerNotice" TO mzt_admin;
+GRANT SELECT,INSERT,UPDATE ON "CustomerSegment","AdminAudiencePreview" TO mzt_admin;
 GRANT EXECUTE ON FUNCTION mzt_lock_offer_plan(text) TO mzt_public;
 GRANT EXECUTE ON FUNCTION mzt_lock_order(text) TO mzt_admin,mzt_billing;
 ALTER TABLE "Order" ENABLE ROW LEVEL SECURITY;
@@ -23,7 +24,7 @@ CREATE POLICY mzt_order_checkout ON "Order" FOR INSERT TO mzt_public WITH CHECK 
   status = 'PENDING' AND "paidAt" IS NULL AND "fulfilledAt" IS NULL AND "offerVersionId" IS NOT NULL
 );
 GRANT SELECT,INSERT ON "PanelAccessAction" TO mzt_public;
-GRANT UPDATE ("email","emailVerifiedAt","emailLoginDisabled","activationRequired","panelRotationUses","updatedAt") ON "User" TO mzt_public;
+GRANT UPDATE ("email","emailVerifiedAt","emailLoginDisabled","activationRequired","panelRotationUses","marketingNoticesOptIn","updatedAt") ON "User" TO mzt_public;
 ALTER TABLE "User" ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS mzt_public_user_read ON "User";
 CREATE POLICY mzt_public_user_read ON "User" FOR SELECT TO mzt_public USING (true);

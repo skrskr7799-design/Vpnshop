@@ -330,3 +330,67 @@ it("keeps subscription write evidence in a scoped operator queue and protects bu
   expect(await prisma.panelAccessAction.findUnique({ where: { id: review.id } })).toMatchObject({ status: "REVIEW" });
   expect(await prisma.auditLog.count({ where: { action: "user.panel_access.reset_budget", entityId: user.id } })).toBe(1);
 });
+
+it("previews a fixed audience, rechecks marketing consent, and records one result per recipient", async () => {
+  const optedIn = await createUser();
+  const unsubscribed = await createUser();
+  const excluded = await createUser();
+  for (const user of [optedIn, unsubscribed]) {
+    await prisma.user.update({ where: { id: user.id }, data: { marketingNoticesOptIn: true } });
+  }
+  const segment = await api.command("segment.create", "new", 0, { name: "Recent fixture", kind: "RECENT" });
+  expect(segment.statusCode).toBe(200);
+  const { id, revision } = segment.json().result;
+  expect((await supportApi.get("/api/segments")).statusCode).toBe(403);
+  const effect = { kind: "MARKETING", title: "Fixture campaign", body: "Internal campaign message" };
+  const preview = await api.command("audience.preview", id, revision, effect);
+  expect(preview.statusCode).toBe(200);
+  expect(preview.json().result.count).toBe(2);
+  const previewId = preview.json().result.id;
+  const list = await api.get("/api/segments/preview/" + previewId);
+  expect(list.json().recipients.map((row: { id: string }) => row.id).sort()).toEqual([optedIn.id, unsubscribed.id].sort());
+  expect(list.body).not.toContain(excluded.email!);
+
+  const publicApp = await (await import("../../app")).buildApp();
+  try {
+    const { accessToken } = await createSession(unsubscribed, {});
+    const update = await publicApp.inject({ url: "/api/me/notices/preferences", method: "POST",
+      cookies: { vpn_at: accessToken }, headers: { origin: env.WEB_ORIGIN }, payload: { marketing: false } });
+    expect(update.statusCode).toBe(200);
+  } finally { await publicApp.close(); }
+
+  expect((await api.command("audience.apply", previewId, revision, { ...effect, title: "Changed campaign" })).json().error.code)
+    .toBe("AUDIENCE_PREVIEW_CHANGED");
+  const key = randomUUID();
+  const applied = await api.command("audience.apply", previewId, revision, effect, { key });
+  expect(applied.statusCode).toBe(200);
+  expect(applied.json().result.outcomes).toEqual(expect.arrayContaining([
+    { id: optedIn.id, status: "SENT" }, { id: unsubscribed.id, status: "NO_CONSENT" },
+  ]));
+  expect((await api.command("audience.apply", previewId, revision, effect, { key })).json()).toEqual(applied.json());
+  expect(await prisma.customerNotice.findMany()).toMatchObject([{ userId: optedIn.id, marketing: true }]);
+  expect(JSON.stringify(await prisma.auditLog.findMany({ where: { action: "audience.apply" } }))).not.toContain(effect.body);
+});
+
+it("revokes only the sessions captured at preview and skips changed recipients", async () => {
+  const target = await createUser();
+  const changed = await createUser();
+  const effect = { kind: "REVOKE_SESSIONS" };
+  const targetSession = await createSession(target, {});
+  const preview = await api.command("audience.preview", "all", 0, effect);
+  expect(preview.json().result.count).toBe(2);
+  const createdAfter = await createUser();
+  await createSession(createdAfter, {});
+  await prisma.user.update({ where: { id: changed.id }, data: { displayName: "Changed since preview" } });
+  const applied = await api.command("audience.apply", preview.json().result.id, 0, effect);
+  expect(applied.statusCode).toBe(200);
+  expect(applied.json().result.outcomes).toEqual(expect.arrayContaining([
+    { id: target.id, status: "REVOKED" }, { id: changed.id, status: "CHANGED" },
+  ]));
+  const publicApp = await (await import("../../app")).buildApp();
+  try {
+    const response = await publicApp.inject({ url: "/api/me/notices/preferences", cookies: { vpn_at: targetSession.accessToken } });
+    expect(response.statusCode).toBe(401);
+  } finally { await publicApp.close(); }
+  expect(await prisma.sessionFamily.count({ where: { userId: createdAfter.id, revokedAt: null } })).toBe(1);
+});

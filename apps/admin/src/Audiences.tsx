@@ -1,0 +1,80 @@
+import { Card, PageHeader, Select } from "@vpn/ui";
+import { useState } from "react";
+import { Action, type Field } from "./commands";
+import { RequestState, Table, useAdmin, type Page, type Row } from "./views";
+
+const audiences = [
+  { value: "ALL", label: "Все активные клиенты" },
+  { value: "RECENT", label: "Зарегистрировались за 30 дней" },
+  { value: "DORMANT", label: "Без нового входа за 30 дней" },
+  { value: "EXPIRING", label: "Период заканчивается в ближайшие 7 дней" },
+];
+const noticeFields: Field[] = [
+  { name: "kind", label: "Тип", options: [{ value: "SERVICE", label: "Сервисное" }, { value: "MARKETING", label: "Маркетинговое" }] },
+  { name: "title", label: "Тема" }, { name: "body", label: "Сообщение", type: "textarea" },
+];
+type Preview = { id: string; version: number; count: number; command: Record<string, string | number | boolean | null> };
+
+function Confirmation({ preview, onResult }: { preview: Preview; onResult: (rows: Row[]) => void }) {
+  const query = useAdmin<{ recipients: Row[]; expiresAt: string }>(`/segments/preview/${preview.id}`);
+  const action = preview.command.kind === "REVOKE_SESSIONS" ? "Отозвать сессии" : "Отправить сообщение";
+  return <Card className="panel">
+    <h2>Предпросмотр</h2>
+    <p>{action} · получателей {preview.count}</p>
+    <RequestState state={query} />
+    {query.data && <>
+      <p>Подтверждение доступно до {new Date(query.data.expiresAt).toLocaleTimeString("ru-RU")}.</p>
+      <Table rows={query.data.recipients} columns={["id"]} />
+      {preview.count > 0 && <Action title={action} operation="audience.apply" permission="users:write"
+        target={preview.id} version={preview.version} payload={preview.command} context={`Получателей: ${preview.count}`}
+        after={response => onResult(response.result.outcomes as Row[])} />}
+    </>}
+  </Card>;
+}
+
+export function Audiences() {
+  const [selected, setSelected] = useState("all");
+  const [cursor, setCursor] = useState<string>();
+  const [preview, setPreview] = useState<Preview>();
+  const [outcomes, setOutcomes] = useState<Row[]>();
+  const segments = useAdmin<Page>("/segments" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));
+  const segment = segments.data?.items.find(row => row.id === selected);
+  const version = Number(segment?.revision ?? 0);
+  function reset(next = "all") { setSelected(next); setPreview(undefined); setOutcomes(undefined); }
+  return <>
+    <PageHeader title="Сегменты и массовые операции" description="Проверьте состав аудитории перед отправкой сообщения или отзывом сессий." />
+    <RequestState state={segments} />
+    <Card className="panel"><h2>Сохранённые сегменты</h2>
+      <Action title="Сохранить сегмент" operation="segment.create" permission="users:write" target="new" version={0}
+        fields={[{ name: "name", label: "Название" }, { name: "kind", label: "Фильтр", options: audiences }]} />
+      <label>Аудитория<Select value={selected} onChange={event => reset(event.target.value)}>
+        <option value="all">Все активные клиенты</option>
+        {segments.data?.items.map(row => <option key={row.id} value={row.id}>{String(row.name)}</option>)}
+      </Select></label>
+      <div className="mz-actions">
+        {cursor && <button className="mz-button" onClick={() => { setCursor(undefined); reset(); }}>К первой странице сегментов</button>}
+        {segments.data?.nextCursor && <button className="mz-button" onClick={() => { setCursor(segments.data!.nextCursor!); reset(); }}>Следующие сегменты</button>}
+      </div>
+      {segment && <Action title="Архивировать сегмент" operation="segment.archive" permission="users:write"
+        target={segment.id} version={version} after={() => reset()} />}
+    </Card>
+    <Card className="panel" key={selected}><h2>Операция</h2>
+      <p>Маркетинговое сообщение получат только клиенты, давшие согласие. Предпросмотр поддерживает до 200 получателей.</p>
+      <Action title="Предпросмотр сообщения" operation="audience.preview" permission="users:write"
+        target={selected} version={version} fields={noticeFields} after={(response, command) => {
+          setOutcomes(undefined); setPreview({ id: String(response.result.id), count: Number(response.result.count), version, command });
+        }} />
+      <Action title="Предпросмотр отзыва сессий" operation="audience.preview" permission="users:write"
+        target={selected} version={version} payload={{ kind: "REVOKE_SESSIONS" }} after={(response, command) => {
+          setOutcomes(undefined); setPreview({ id: String(response.result.id), count: Number(response.result.count), version, command });
+        }} />
+    </Card>
+    {preview && <Confirmation key={preview.id} preview={preview} onResult={rows => { setOutcomes(rows); setPreview(undefined); }} />}
+    {outcomes && <Card className="panel"><h2>Результаты по клиентам</h2>
+      <Table rows={outcomes.map(row => ({ ...row, status: ({
+        REVOKED: "Сессии отозваны", SENT: "Доставлено в кабинет", CHANGED: "Пропущено · данные изменились",
+        NO_CONSENT: "Пропущено · согласие отозвано",
+      })[String(row.status)] ?? row.status }))} columns={["id", "status"]} />
+    </Card>}
+  </>;
+}

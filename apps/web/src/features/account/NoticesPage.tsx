@@ -1,13 +1,18 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Button, Icon, PageHeader } from "@vpn/ui";
+import { Button, Card, Icon, PageHeader } from "@vpn/ui";
 import { request } from "../../api/client";
-import { date, errorMessage } from "./account";
+import { date, errorMessage, useOwner } from "./account";
 import { PageList } from "./CommercePages";
 
-type Notice = { id: string; title: string; body: string; createdAt: string; readAt: string | null };
+type Notice = { id: string; title: string; body: string; createdAt: string; readAt: string | null; marketing?: boolean };
 
 export function NoticesPage() {
   const cache = useQueryClient();
+  const preferences = useOwner<{ marketing: boolean }>("/me/notices/preferences");
+  const consent = useMutation({
+    mutationFn: (marketing: boolean) => request<{ marketing: boolean }>("/me/notices/preferences", { method: "POST", body: { marketing } }),
+    onSuccess: () => preferences.refetch(),
+  });
   const read = useMutation({
     mutationFn: (id: string) => request<void>(`/me/notices/${id}/read`, {
       method: "POST", idempotencyKey: crypto.randomUUID(),
@@ -19,9 +24,18 @@ export function NoticesPage() {
   });
   return <>
     <PageHeader title="Сервисные сообщения" />
+    {preferences.data && <Card className="mzt-panel">
+      <h2>Маркетинговые сообщения</h2>
+      <p className="mz-muted">{preferences.data.marketing ? "Вы согласились получать предложения в кабинете." : "Согласие на получение предложений выключено."}</p>
+      <Button variant="secondary" loading={consent.isPending} onClick={() => consent.mutate(!preferences.data!.marketing)}>
+        {preferences.data.marketing ? "Отозвать согласие" : "Разрешить предложения"}
+      </Button>
+      {consent.isError && <p role="alert">{errorMessage(consent.error)}</p>}
+    </Card>}
     {read.isError && <p role="alert">{errorMessage(read.error)}</p>}
     <PageList<Notice> path="/me/notices" empty="Сообщений пока нет" render={notice => <>
       <div className="mzt-panel-heading"><h2>{notice.title}</h2><time dateTime={notice.createdAt}>{date(notice.createdAt)}</time></div>
+      {notice.marketing && <p className="mz-muted">Маркетинговое сообщение</p>}
       <p className="mzt-notice-text">{notice.body}</p>
       {!notice.readAt && <Button variant="secondary" disabled={read.isPending}
         loading={read.isPending && read.variables === notice.id} onClick={() => read.mutate(notice.id)}>

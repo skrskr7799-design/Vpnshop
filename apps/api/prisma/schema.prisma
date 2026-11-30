@@ -119,6 +119,7 @@ enum SubscriptionLinkPolicy {
 }
 
 model User {
+  marketingNoticesOptIn Boolean @default(false)
   panelRotationUses Int @default(0)
   panelAccessActions PanelAccessAction[]
   subscriptionLinkPolicy SubscriptionLinkPolicy @default(INHERIT)
@@ -1027,6 +1028,7 @@ model AdminOperationalSettings {
 }
 
 model CustomerNotice {
+  marketing Boolean @default(false)
   id String @id @default(uuid())
   userId String
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -1085,4 +1087,34 @@ model PanelAccessAction {
   @@unique([userId, requestKey])
   @@index([status, checkAt])
   @@index([userId, createdAt])
+}
+
+enum CustomerSegmentKind {
+  ALL
+  RECENT
+  DORMANT
+  EXPIRING
+}
+
+model CustomerSegment {
+  id        String @id @default(uuid())
+  name      String @unique
+  kind      CustomerSegmentKind
+  archived  Boolean @default(false)
+  revision  Int @default(1)
+  createdAt DateTime @default(now())
+
+  @@index([createdAt, id])
+}
+
+model AdminAudiencePreview {
+  id              String @id @default(uuid())
+  actorId         String @unique
+  segmentId       String
+  segmentRevision Int
+  effectHash      String
+  recipients      Json
+  expiresAt        DateTime
+  consumedAt       DateTime?
+  createdAt        DateTime @default(now())
 }

@@ -4,6 +4,7 @@ import { supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from "react-router";
+import { Audiences } from "./Audiences";
 import { Action } from "./commands";
 import { AccessActions, CustomerCredentials, Invite, OrderActions, PlanActions, PlanCreate, Settings, StaffActions, StaffCreate, UserCreate } from "./actions";
 import { api, ApiError, errorText } from "./api";
@@ -17,7 +18,7 @@ const groups: { title: string; links: [path: string, title: string, permission: 
     ["/subscriptions", "Подписки", "users:read", "layers"], ["/jobs", "Выдача", "jobs:read", "connect"],
     ["/plans", "Тарифы", "plans:read", "layers"], ["/support", "Поддержка", "support:read", "support"]] },
   { title: "Управление", links: [["/audit", "Аудит", "audit:read", "receipt"], ["/staff", "Сотрудники", "staff:read", "users"],
-    ["/operations", "Сервисы", "ops:read", "pulse"], ["/security", "Сессии", "", "key"]] },
+    ["/segments", "Сегменты", "users:write", "users"], ["/operations", "Сервисы", "ops:read", "pulse"], ["/security", "Сессии", "", "key"]] },
 ];
 
 function Guard() {
@@ -425,6 +426,7 @@ export default function AdminWorkspace() {
               permission="staff:write" version={String(staff.version)} target={staff.id} payload={{ sessionId: row.id }} />)} />}
         </Detail></Permit>} />
       <Route path="security" element={<OwnSessions />} />
+      <Route path="segments" element={<Permit permission="users:write"><Audiences /></Permit>} />
       <Route path="operations" element={<Operations />} />
       <Route path="operations/panel-access" element={<Permit permission="access:write">
         <List title="Операции подписочного доступа" path="/operations/panel-access"

@@ -1,3 +1,4 @@
+import { audienceCommands, audienceRoutes } from "./audience";
 import { addHttpTelemetry, serviceLogger, telemetryRequestId, startMetrics } from "../../lib/telemetry";
 import { healthRoutes, setDrain } from "../health/health.routes";
 import { staffSupportRoutes } from "../support/support.routes";
@@ -90,13 +91,14 @@ export async function buildAdminApp(options: AdminAppOptions) {
   await app.register(
     async (api) => {
       api.get("/config", (_req, reply) => reply.header("Cache-Control", "no-store").send(runtimeMetadata(env)));
-      const execute = registerCommandProtocol(api, { ...staffCommands, ...storeCommands, ...panelAccessCommands(options.assignmentPanel), ...supportCommands });
+      const execute = registerCommandProtocol(api, { ...staffCommands, ...storeCommands, ...audienceCommands, ...panelAccessCommands(options.assignmentPanel), ...supportCommands });
       registerStoreRoutes(api, execute);
       await api.register(staffRoutes);
       await api.register(healthRoutes);
       await api.register(adminAuthRoutes);
       await api.register(adminDashboardRoutes, { panel: options.panel });
       await api.register(adminPlansRoutes);
+      await api.register(audienceRoutes);
       await api.register(adminReadRoutes, { panel: options.assignmentPanel });
       await api.register(adminJobsReadRoutes);
       await api.register(adminAuditRoutes);

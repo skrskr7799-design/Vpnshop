@@ -108,6 +108,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/orders/order-smoke") return json(order);
   if (path === "/api/orders/order-smoke/payments") return json(page([{ id: "attempt-local", status: "UNKNOWN",
     updatedAt: now, confirmedCaptures: [] }]));
+  if (path === "/api/me/notices/preferences") return json({ marketing: false });
   if (path === "/api/me/notices/unread") return json({ unread: noticeRead ? 0 : 1 });
   if (path === "/api/me/notices") return json(page([{ id: "fixture-notice", title: "Сервисное обновление",
     body: "Проверка сообщения", createdAt: now, readAt: noticeRead ? now : null }]));

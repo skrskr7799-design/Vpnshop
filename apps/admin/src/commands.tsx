@@ -18,7 +18,7 @@ type Preview = Omit<Envelope, "confirmationId"> & { targetId: string };
 export type Result = { commandId: string; result: Record<string, unknown>; invitationToken?: string; stageToken?: string };
 export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, after, context }: {
   title: string; operation: string; permission: string; target: string | ((body: Command) => string);
-  version: string | number; fields?: Field[]; payload?: Command; baseline?: (command: Command) => Record<string, unknown> | undefined; after?: (response: Result) => unknown; context?: string;
+  version: string | number; fields?: Field[]; payload?: Command; baseline?: (command: Command) => Record<string, unknown> | undefined; after?: (response: Result, command: Command) => unknown; context?: string;
 }) {
   const allowed = useCan(permission);
   const policy = adminCommandPolicy(operation, payload);
@@ -86,7 +86,7 @@ export function Action({ title, operation, permission, target, version, fields =
       setPreviewOpen(false);
       setResult(response);
       await cache.invalidateQueries({ queryKey: ["admin"] });
-      await after?.(response);
+      await after?.(response, envelope.command);
     } catch (cause) {
       if (cause instanceof ApiError && [400, 401, 403, 404, 409].includes(cause.status)) saved.current = null;
       setConflict(cause instanceof ApiError && ["VERSION_CONFLICT", "CASE_CHANGED", "STALE_REVISION"].includes(cause.code));
@@ -110,7 +110,7 @@ export function Action({ title, operation, permission, target, version, fields =
     {result && <div role="status"><p>{waiting ? "Команда ожидает внешнего подтверждения" : "Команда записана"} · <CodeDisplay>{result.commandId}</CodeDisplay></p>
       {waiting && <StatusIndicator status="WAITING_EXTERNAL">{states.WAITING_EXTERNAL}</StatusIndicator>}
       {result.invitationToken && <p>Одноразовый код для защищённой передачи <CodeDisplay>{result.invitationToken}</CodeDisplay></p>}
-      <Facts data={result.result} />
+      <Facts data={result.result} keys={Object.keys(result.result).filter(key => key !== "outcomes")} />
     </div>}
     {!previewOpen && error && <p role="alert">{error}</p>}
     {!previewOpen && saved.current ? <div className="mz-actions">
