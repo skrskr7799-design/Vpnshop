@@ -7,7 +7,7 @@ import { useCan, useSession } from "./session";
 import { Facts, states } from "./views";
 
 export type Field = {
-  name: string; label: string; type?: "number" | "email" | "textarea" | "checkbox" | "password";
+  name: string; label: string; type?: "number" | "email" | "textarea" | "checkbox" | "password" | "datetime-local";
   options?: readonly (string | { value: string; label: string })[]; value?: string | number; required?: boolean; clearable?: boolean;
 };
 type Command = Record<string, string | number | boolean | null>;
@@ -41,7 +41,7 @@ export function Action({ title, operation, permission, target, version, fields =
       const raw = String(values.get(field.name) ?? "");
       const value = field.type === "password" ? raw : raw.trim();
       if (field.type === "checkbox") command[field.name] = values.has(field.name);
-      else if (value) command[field.name] = field.type === "number" ? Number(value) : value;
+      else if (value) command[field.name] = field.type === "number" ? Number(value) : field.type === "datetime-local" ? new Date(value).toISOString() : value;
       else if (field.clearable) command[field.name] = null;
     }
     for (const field of fields.filter(field => field.type === "password")) {

@@ -9,7 +9,7 @@ import { hashPassword } from "../auth/password";
 import { sha256 } from "../../lib/crypto";
 import { VERIFY_TTL_MS } from "../auth/auth.constants";
 import { lockIdentityOwner, revokeAllUserSessions } from "../auth/session.service";
-import { dbNow, lockPlanForEdit, publishOffer, withdrawOffer } from "../commerce/offers";
+import { dbNow, lockPlanForEdit, offerTerms, publishPlanTerms, withdrawOffer } from "../commerce/offers";
 import type { AssignmentPanel } from "../remnawave/remnawave.assignment";
 import { enqueuePanelAccess, panelAccessInput, recheckPanelAccess } from "../fulfillment/panel-access-actions";
 import { scheduleRevisionVerification } from "../fulfillment/revision.queue";
@@ -87,18 +87,29 @@ export const storeCommands = {
       return { id: plan.id, version: plan.revision };
     } catch (error) { if (isUniqueViolation(error)) throw new AppError(409, "CODE_TAKEN"); throw error; }
   }),
-  "plan.publish": command("plans:write", z.strictObject({ name: z.string().trim().min(1).max(80), deviceLimit: z.number().int().min(1).max(100),
-    durationMonths: z.union([z.literal(1), z.literal(3), z.literal(6)]), currency, amountMinor: z.number().int().min(1).max(100_000_000),
-  }), async (ctx, input) => {
+  "plan.publish": command("plans:write", offerTerms, async (ctx, input) =>
+    publishPlanTerms(ctx.db, await editable(ctx), input, await dbNow(ctx.db))),
+  "plan.schedule": command("plans:write", offerTerms.extend({ dueAt: z.iso.datetime() }), async (ctx, input) => {
     const plan = await editable(ctx);
     if (!plan.isActive) throw new AppError(409, "PLAN_INACTIVE");
-    const key = { planId: plan.id, currency: input.currency, durationMonths: input.durationMonths };
-    const price = await ctx.db.planPrice.upsert({ where: { planId_durationMonths_currency: key },
-      create: { ...key, amount: input.amountMinor }, update: { amount: input.amountMinor, isActive: true } });
-    const offer = await publishOffer(ctx.db, { ...plan, name: input.name, deviceLimit: input.deviceLimit }, price, await dbNow(ctx.db));
-    const after = await bump(ctx);
-    return { id: offer.id, priceId: price.id, offerVersion: offer.version, version: after.revision, amountMinor: offer.amount,
-      currency: offer.currency, durationMonths: offer.durationMonths, deviceLimit: offer.deviceLimit };
+    const { dueAt, ...terms } = input;
+    const time = new Date(dueAt);
+    if (+time <= +ctx.now || +time - +ctx.now > 366 * 86_400_000) throw new AppError(400, "INVALID_SCHEDULE_TIME");
+    const pending = await ctx.db.offerPublication.findFirst({ where: { planId: plan.id, status: "SCHEDULED" } });
+    if (pending) throw new AppError(409, "OFFER_ALREADY_SCHEDULED");
+    const row = await ctx.db.offerPublication.create({ data: {
+      ...terms, dueAt: time, planId: plan.id, planRevision: plan.revision, actorId: ctx.actor.userId,
+    } });
+    return { id: row.id, planRevision: row.planRevision, status: row.status, dueAt };
+  }),
+  "plan.cancel_schedule": command("plans:write", z.strictObject({ publicationId: id }), async (ctx, input) => {
+    const plan = await editable(ctx);
+    const changed = await ctx.db.offerPublication.updateMany({
+      where: { id: input.publicationId, planId: plan.id, status: "SCHEDULED" },
+      data: { status: "CANCELED", finishedAt: await dbNow(ctx.db) },
+    });
+    if (!changed.count) throw new AppError(409, "OFFER_SCHEDULE_CHANGED");
+    return { id: input.publicationId, status: "CANCELED" };
   }),
   "plan.update": command("plans:write", updatePlanSchema, async (ctx, input) => {
     const plan = await editable(ctx);

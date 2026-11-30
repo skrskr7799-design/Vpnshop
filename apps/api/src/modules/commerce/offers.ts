@@ -1,5 +1,6 @@
 import type { OfferVersion, Plan, PlanPrice, Prisma } from "@prisma/client";
 import type { Offer } from "@vpn/shared";
+import { z } from "zod";
 import { AppError } from "../../lib/errors";
 
 export async function dbNow(db: Prisma.TransactionClient): Promise<Date> {
@@ -32,6 +33,24 @@ export async function publishOffer(db: Prisma.TransactionClient, plan: Plan, pri
   return db.offerVersion.create({ data: {
     ...terms, planPriceId: price.id, version: (latest?.version ?? 0) + 1, publishedAt: now,
   } });
+}
+
+export const offerTerms = z.strictObject({
+  name: z.string().trim().min(1).max(80), deviceLimit: z.number().int().min(1).max(100),
+  durationMonths: z.union([z.literal(1), z.literal(3), z.literal(6)]),
+  currency: z.enum(["RUB", "USD", "XTR"]), amountMinor: z.number().int().min(1).max(100_000_000),
+});
+
+// Immediate and scheduled publications share the same offer lock and versioning rules.
+export async function publishPlanTerms(db: Prisma.TransactionClient, plan: Plan, terms: z.infer<typeof offerTerms>, now: Date) {
+  if (!plan.isActive) throw new AppError(409, "PLAN_INACTIVE");
+  const key = { planId: plan.id, currency: terms.currency, durationMonths: terms.durationMonths };
+  const price = await db.planPrice.upsert({ where: { planId_durationMonths_currency: key },
+    create: { ...key, amount: terms.amountMinor }, update: { amount: terms.amountMinor, isActive: true } });
+  const offer = await publishOffer(db, { ...plan, name: terms.name, deviceLimit: terms.deviceLimit }, price, now);
+  const after = await db.plan.update({ where: { id: plan.id }, data: { revision: { increment: 1 } } });
+  return { id: offer.id, priceId: price.id, offerVersion: offer.version, version: after.revision, amountMinor: offer.amount,
+    currency: offer.currency, durationMonths: offer.durationMonths, deviceLimit: offer.deviceLimit };
 }
 
 export async function requireCurrentOffer(db: Prisma.TransactionClient, id: string) {

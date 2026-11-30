@@ -302,10 +302,39 @@ model Plan {
   revision    Int @default(0)
   createdAt   DateTime @default(now())
 
+  publications OfferPublication[]
   prices PlanPrice[]
   orders Order[]
 
   @@index([createdAt, id])
+}
+
+enum OfferPublicationStatus {
+  SCHEDULED
+  PUBLISHED
+  CANCELED
+  SUPERSEDED
+}
+
+model OfferPublication {
+  id             String @id @default(uuid())
+  planId         String
+  planRevision   Int
+  actorId        String
+  name           String
+  deviceLimit    Int
+  durationMonths Int
+  currency       Currency
+  amountMinor    Int
+  dueAt          DateTime
+  status         OfferPublicationStatus @default(SCHEDULED)
+  offerVersionId String?
+  finishedAt     DateTime?
+  createdAt      DateTime @default(now())
+  plan           Plan @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  @@index([status, dueAt])
+  @@index([planId, createdAt])
 }
 
 model PlanPrice {

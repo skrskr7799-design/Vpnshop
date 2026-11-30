@@ -13,8 +13,16 @@ export function PlanCreate() {
       { name: "deviceLimit", label: "Лимит устройств", type: "number", value: 5 },
     ]} />;
 }
-export function PlanActions({ plan, versions }: { plan: Row; versions: Row[] }) {
+export function PlanActions({ plan, versions, publications }: { plan: Row; versions: Row[]; publications: Row[] }) {
   const version = String(plan.revision);
+  const pending = publications.find(row => row.status === "SCHEDULED");
+  const fields = [
+    { name: "name", label: "Название", value: String(plan.name) },
+    { name: "durationMonths", label: "Месяцы", type: "number" as const, value: 1 },
+    { name: "currency", label: "Валюта", options: ["RUB", "USD", "XTR"] },
+    { name: "amountMinor", label: "Сумма в минимальных единицах", type: "number" as const },
+    { name: "deviceLimit", label: "Лимит устройств", type: "number" as const, value: Number(plan.deviceLimit) },
+  ];
   return <>
     <Action title="Обновить черновик тарифа" operation="plan.update" permission="plans:write" target={plan.id} version={version}
       fields={[{ name: "name", label: "Название", value: String(plan.name) },
@@ -24,13 +32,18 @@ export function PlanActions({ plan, versions }: { plan: Row; versions: Row[] }) 
         const offer = versions.find(row => !row.withdrawnAt && row.currency === body.currency && Number(row.durationMonths) === Number(body.durationMonths));
         return offer && { name: offer.name, durationMonths: offer.durationMonths, amountMinor: offer.amount, currency: offer.currency, deviceLimit: offer.deviceLimit };
       }}
-      fields={[{ name: "name", label: "Название", value: String(plan.name) },
-        { name: "durationMonths", label: "Месяцы", type: "number", value: 1 },
-        { name: "currency", label: "Валюта", options: ["RUB", "USD", "XTR"] },
-        { name: "amountMinor", label: "Сумма в минимальных единицах", type: "number" },
-        { name: "deviceLimit", label: "Лимит устройств", type: "number", value: Number(plan.deviceLimit) }]} />
+      fields={fields} />
       : <Action title="Активировать тариф для новых публикаций" operation="plan.update" permission="plans:write"
         target={plan.id} version={version} payload={{ isActive: true }} />}
+    <section className="mz-card panel">
+      <h2>Расписание публикаций</h2>
+      <p>Дата и время вводятся в часовом поясе устройства. Если тариф изменится, запланированная версия не заменит новые условия.</p>
+      {publications.length > 0 && <Table rows={publications} columns={["status", "dueAt", "name", "amountMinor", "currency", "durationMonths"]} />}
+      {Boolean(plan.isActive) && !pending && <Action title="Запланировать публикацию" operation="plan.schedule" permission="plans:write"
+        target={plan.id} version={version} fields={[...fields, { name: "dueAt", label: "Дата и время", type: "datetime-local" }]} />}
+      {pending && <Action title="Отменить запланированную публикацию" operation="plan.cancel_schedule" permission="plans:write"
+        target={plan.id} version={version} payload={{ publicationId: pending.id }} context={String(pending.name)} />}
+    </section>
     {versions.filter(row => !row.withdrawnAt).map(row => <Action key={row.id} title={`Снять предложение · ${row.currency} · ${row.durationMonths} мес.`}
       operation="plan.retire_offer" permission="plans:write" target={plan.id} version={version} payload={{ offerId: row.id }} />)}
     {Boolean(plan.isActive) && <Action title="Снять все предложения тарифа" operation="plan.retire" permission="plans:write" target={plan.id} version={version} />}

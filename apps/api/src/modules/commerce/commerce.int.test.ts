@@ -11,6 +11,7 @@ import { paidOrder } from "../admin/admin.fixtures";
 import { addMonths } from "../remnawave/remnawave.dates";
 import { as, buildTestAdminApp, createEnrolledAdmin } from "../admin/admin.test-helpers";
 import { ACCESS_COOKIE } from "../auth/auth.constants";
+import { publishDueOffers } from "./offer-publications";
 import { createSession } from "../auth/session.service";
 
 let app: FastifyInstance;
@@ -250,4 +251,44 @@ it("releases a checkout key when the insert rolls back", async () => {
   const retried = await checkout(userId, key, offer.offerVersionId);
   expect(retried.userId).toBe(userId);
   expect(await prisma.order.count()).toBe(1);
+});
+
+const scheduleOffer = async (amountMinor: number) => admin.command("plan.schedule", planId, await planRevision(), {
+  name: "Pro", deviceLimit: 5, durationMonths: 1, currency: "RUB", amountMinor,
+  dueAt: new Date(Date.now() + 3600_000).toISOString(),
+});
+
+it("publishes a due offer once under concurrent workers and preserves earlier checkout snapshots", async () => {
+  const previous = await publish();
+  const original = await buy(previous.offerVersionId);
+  expect(original.statusCode).toBe(201);
+  const scheduled = await scheduleOffer(24000);
+  expect(scheduled.statusCode).toBe(200);
+  const id = scheduled.json().result.id;
+  expect((await scheduleOffer(25000)).json().error.code).toBe("OFFER_ALREADY_SCHEDULED");
+  expect(await publishDueOffers()).toBe(0);
+  expect((await catalog())[0]?.id).toBe(previous.offerVersionId);
+  await prisma.offerPublication.update({ where: { id }, data: { dueAt: new Date(0) } });
+  expect((await Promise.all([publishDueOffers(), publishDueOffers()])).reduce((a, b) => a + b)).toBe(1);
+  const version = (await catalog())[0]!;
+  expect(version.price.amountMinor).toBe(24000);
+  expect(version.id).not.toBe(previous.offerVersionId);
+  expect((await buy(previous.offerVersionId)).json().error.code).toBe("OFFER_CHANGED");
+  expect(await prisma.order.findUnique({ where: { id: original.json().orderId } }))
+    .toMatchObject({ amount: 19000, offerVersionId: previous.offerVersionId });
+  expect(await prisma.offerVersion.count()).toBe(2);
+});
+
+it("keeps canceled and stale schedules from replacing current offers", async () => {
+  const previous = await publish();
+  const canceled = (await scheduleOffer(24000)).json().result.id;
+  expect((await admin.command("plan.cancel_schedule", planId, await planRevision(), { publicationId: canceled })).statusCode).toBe(200);
+  const stale = (await scheduleOffer(25000)).json().result.id;
+  await price(26000);
+  await prisma.offerPublication.updateMany({ data: { dueAt: new Date(0) } });
+  expect(await publishDueOffers()).toBe(1);
+  expect((await catalog())[0]?.price.amountMinor).toBe(26000);
+  expect(await prisma.offerPublication.findUnique({ where: { id: stale } })).toMatchObject({ status: "SUPERSEDED" });
+  expect(await prisma.offerPublication.findUnique({ where: { id: canceled } })).toMatchObject({ status: "CANCELED" });
+  expect(await prisma.offerVersion.findUnique({ where: { id: previous.offerVersionId } })).not.toBeNull();
 });

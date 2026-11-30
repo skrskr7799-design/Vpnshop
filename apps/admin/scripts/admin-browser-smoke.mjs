@@ -398,6 +398,11 @@ try {
           await until(text("Результат требует сверки"));
           return;
         }
+        if (screen.id === "offer-schedule") {
+          await click("Запланировать публикацию");
+          await until("Boolean(document.querySelector('input[type=datetime-local]'))");
+          return;
+        }
         await click("Опубликовать предложение");
         await fill("amountMinor", "10000");
         await fill("reason", "Локальная визуальная проверка");
@@ -422,6 +427,7 @@ try {
         { id: "fulfillment-details", path: "/jobs/job-pending", ready: job.id },
         { id: "plans", path: "/plans", ready: plan.name },
         { id: "offer-versions", path: "/plans/fixture-plan", ready: "offer-002" },
+        { id: "offer-schedule", path: "/plans/fixture-plan", ready: "Расписание публикаций", afterLoad: true },
         { id: "offer-confirmation", path: "/plans/fixture-plan", ready: "offer-002", afterLoad: true },
         { id: "support", path: "/support", ready: ticket.id },
         { id: "support-thread", path: "/support/case-1", ready: "Переписка" },

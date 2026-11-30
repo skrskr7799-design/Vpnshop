@@ -28,6 +28,7 @@ export async function resetDatabase(timeout?: number): Promise<void> {
     await tx.paymentCase.deleteMany();
     await tx.payment.deleteMany();
     await tx.order.deleteMany();
+    await tx.offerPublication.deleteMany();
     await tx.offerVersion.deleteMany();
     await tx.planPrice.deleteMany();
     await tx.plan.deleteMany();

@@ -20,6 +20,7 @@ export function RequestState({ state }: { state: { isPending: boolean; error: un
   return state.error ? <ErrorState message={errorText(state.error)} retry={state.refetch} /> : null;
 }
 const labels: Record<string, string> = {
+  dueAt: "Запланировано на", publicationId: "Публикация",
   registration: "Новые регистрации", payments: "Новые платежи", support: "Новые обращения", maintenance: "Обслуживание",
   runtimeConfigVersion: "Версия публичной конфигурации", remnawave: "Remnawave", smtp: "SMTP", google: "Google",
   telegram: "Telegram", platega: "Platega",
@@ -375,19 +376,19 @@ export function Detail({ title, path, children, hideTitle = false }: {
   return <><Breadcrumbs><Link to={back} state={{ focusRow: state?.focusRow }}><Icon name="back" size={16} />К списку</Link></Breadcrumbs>
     {!hideTitle && <PageHeader title={title} />}<RequestState state={query} />{query.data && children(query.data, query.refetch)}</>;
 }
-export function PlanDetail({ actions }: { actions?: (plan: Row, rows: Row[]) => ReactNode }) {
+export function PlanDetail({ actions }: { actions?: (plan: Row, rows: Row[], publications: Row[]) => ReactNode }) {
   const { id } = useParams();
   const [params, setParams] = useSearchParams();
   const cursor = params.get("cursor");
   const path = "/plans/" + encodeURIComponent(id ?? "") + "/versions";
-  const query = useAdmin<Page & { plan: Row }>(path + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));
+  const query = useAdmin<Page & { plan: Row; publications?: Row[] }>(path + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));
   return <><Breadcrumbs><Link to="/plans"><Icon name="back" size={16} />К тарифам</Link></Breadcrumbs>
     <PageHeader title="История предложений" description="Действующие предложения и неизменяемые версии условий." /><RequestState state={query} />{query.data && <>
     <section className="mz-card panel"><Facts data={query.data.plan} keys={["name", "code", "revision", "deviceLimit", "isActive"]} /></section>
     <Table rows={query.data.items} columns={["id", "version", "name", "amount", "currency", "deviceLimit", "durationMonths", "publishedAt", "withdrawnAt"]} />
     <Pagination onFirst={cursor ? () => setParams({}) : undefined}
       onNext={query.data.nextCursor ? () => setParams({ cursor: query.data!.nextCursor! }) : undefined} />
-    {actions?.(query.data.plan, query.data.items)}
+    {actions?.(query.data.plan, query.data.items, query.data.publications ?? [])}
   </>}</>;
 }
 

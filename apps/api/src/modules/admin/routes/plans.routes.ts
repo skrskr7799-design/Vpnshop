@@ -32,7 +32,12 @@ export const adminPlansRoutes: FastifyPluginAsync = async (app) => {
       select: { id: true, planPriceId: true, version: true, name: true, amount: true, currency: true,
         deviceLimit: true, durationMonths: true, publishedAt: true, withdrawnAt: true },
     });
-    return { plan, ...keysetPage(scope, rows.map(row => ({ ...row, createdAt: row.publishedAt })), limit, row => row) };
+    const publications = await prisma.offerPublication.findMany({
+      where: { planId: id }, orderBy: newestFirst, take: 10,
+      select: { id: true, status: true, dueAt: true, finishedAt: true, name: true, amountMinor: true,
+        currency: true, durationMonths: true, deviceLimit: true, offerVersionId: true },
+    });
+    return { plan, publications, ...keysetPage(scope, rows.map(row => ({ ...row, createdAt: row.publishedAt })), limit, row => row) };
   });
 
 };

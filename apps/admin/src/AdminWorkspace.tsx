@@ -402,7 +402,7 @@ export default function AdminWorkspace() {
       </>}</Detail>} />
       <Route path="plans" element={<List title="Тарифы" path="/plans" columns={["name", "code", "revision", "deviceLimit", "isActive"]}
         filters={[["active", "Активен", ["true", "false"]]]} destination={row => "/plans/" + row.id}><PlanCreate /></List>} />
-      <Route path="plans/:id" element={<PlanDetail actions={(plan, versions) => <PlanActions plan={plan} versions={versions} />} />} />
+      <Route path="plans/:id" element={<PlanDetail actions={(plan, versions, publications) => <PlanActions plan={plan} versions={versions} publications={publications} />} />} />
       <Route path="support" element={<SupportQueue />} />
       <Route path="support/:id" element={<SupportDetail command={ticket => <SupportActions ticket={ticket} />} />} />
       <Route path="audit" element={<Permit permission="audit:read"><List title="Аудит" path="/audit"
