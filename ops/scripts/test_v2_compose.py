@@ -314,6 +314,12 @@ class Deployment(unittest.TestCase):
             path.chmod(0o400)
         conf = self.render("single", base | all_vars)
         self.assertTrue(all_services <= conf["services"].keys() and all_secrets <= conf["secrets"].keys())
+        for name in ("worker", "public-api", "admin-api"):
+            self.assertEqual(conf["services"][name]["environment"]["REMNAWAVE_ACCESS_WRITES_ENABLED"], "false")
+        writes = self.render("single", base | all_vars | {"REMNAWAVE_ACCESS_WRITES_ENABLED": "true"})
+        for name in ("worker", "public-api", "admin-api"):
+            self.assertEqual(writes["services"][name]["environment"]["REMNAWAVE_ACCESS_WRITES_ENABLED"], "true")
+
 
     def test_addr_and_role_errors(self):
         for role, link, overrides, error in (
@@ -388,6 +394,12 @@ class Deployment(unittest.TestCase):
         shutil.copyfile(self.secrets / "core_gw_key", wrong)
         wrong.chmod(0o400)
         self.rejects("edge", CONFIG["edge", "private"], "Certificate and key differ")
+
+    def test_rejects_access_writes_outside_isolated_panel(self):
+        self.rejects("single", CONFIG["single", "private"] | {"REMNAWAVE_ACCESS_WRITES_ENABLED": "true"},
+                     "require isolated staging egress")
+        self.rejects("edge", CONFIG["edge", "private"] | {"REMNAWAVE_ACCESS_WRITES_ENABLED": "true"},
+                     "unsupported or derived variables")
 
     def test_rejects_production_panel_and_plain_text_secrets(self):
         self.rejects("single", CONFIG["single", "private"] | {"MZT_ENABLE_PANEL_EGRESS": "1", "REMNAWAVE_REVISION_MODE": "staging"},

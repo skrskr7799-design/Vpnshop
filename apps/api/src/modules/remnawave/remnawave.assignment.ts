@@ -25,11 +25,17 @@ export interface AssignmentPanel {
   disableUser(id: number): Promise<void>;
   enableUser(id: number): Promise<void>;
   getUserDevices?(id: number): ReturnType<RemnawaveClient["getUserDevices"]>;
+  accessWrites?: {
+    assertSupported(): Promise<void>;
+    rotate(id: number, replacement: string): Promise<void>;
+    unlink(id: number, hwid?: string): Promise<void>;
+    readRotation(id: number): Promise<{ user: PanelUser; shortUuid: string } | null>;
+  };
   getSubscriptionLink(id: number): Promise<{ user: PanelUser; url: string } | null>;
 }
 
 export function assignmentPanel(client: RemnawaveClient, installation: {
-  instance: string; origin: string; linkOrigin: string; timeoutMs: number; allowedSquads?: readonly string[];
+  instance: string; origin: string; linkOrigin: string; timeoutMs: number; allowedSquads?: readonly string[]; accessWrites?: boolean;
 }): AssignmentPanel {
   type User = NonNullable<Awaited<ReturnType<RemnawaveClient["getUserById"]>>>;
   const normalize = (user: User): PanelUser => ({
@@ -59,6 +65,17 @@ export function assignmentPanel(client: RemnawaveClient, installation: {
     disableUser: id => client.setEnabled(id, false),
     enableUser: id => client.setEnabled(id, true),
     getUserDevices: id => client.getUserDevices(id),
+    ...(installation.accessWrites ? { accessWrites: {
+      async assertSupported() {
+        if ((await client.getMetadata()).version !== "3.4.9") throw new Error("PANEL_ACCESS_CONTRACT");
+      },
+      rotate: (id: number, replacement: string) => client.revokeSubscriptionForStaging(id, replacement),
+      unlink: (id: number, hwid?: string) => client.deleteDevicesForStaging(id, hwid),
+      async readRotation(id: number) {
+        const user = await client.getUserById(id);
+        return user ? { user: normalize(user), shortUuid: user.shortUuid } : null;
+      },
+    } } : {}),
     async getSubscriptionLink(id) {
       const user = await client.getUserById(id);
       if (!user) return null;

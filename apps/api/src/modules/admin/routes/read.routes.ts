@@ -8,6 +8,9 @@ import { prisma } from "../../../lib/prisma";
 import { subscriptionOverview } from "../../account/projections";
 import { dbNow } from "../../commerce/offers";
 import { snapshot } from "../../commerce/orders";
+import { panelAccessStatus } from "../../fulfillment/panel-access-actions";
+import { subscriptionDevices } from "../../fulfillment/subscription-access";
+import type { AssignmentPanel } from "../../remnawave/remnawave.assignment";
 import { listCustomerNotices } from "../../notifications/customer-notices";
 import { adminOf, requireAdmin } from "../admin.middleware";
 import { overdueJobs, registrationCohort, stuckPayments } from "../operational-filters";
@@ -133,7 +136,7 @@ const orderDto = (row: Order) => ({
   revision: row.period?.subscription.revision ?? null, delivery: row.period?.assignments[0]?.job?.status ?? "NOT_REQUESTED",
 });
 
-export const adminReadRoutes: FastifyPluginAsync = async app => {
+export const adminReadRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = async (app, { panel }) => {
   app.get("/users", { preHandler: requireAdmin("users:read") }, async req => {
     const { cursor, limit, status, registeredFrom, registeredTo, paidInWindow } = keysetQuery.extend({
       status: userStatus.optional(), registeredFrom: z.iso.datetime().optional(), registeredTo: z.iso.datetime().optional(),
@@ -213,6 +216,18 @@ export const adminReadRoutes: FastifyPluginAsync = async app => {
         holds: subscription.holds.map(({ reason, source, ...hold }) => staff ? { ...hold, reason, source } : hold),
       },
     };
+  });
+  app.get("/users/:id/panel-access", { preHandler: requireAdmin("access:write") }, async req => {
+    const { id } = params.parse(req.params);
+    if (!await prisma.user.findFirst({ where: { id, role: "USER" }, select: { id: true } })) throw missing();
+    return panelAccessStatus(prisma, id, panel);
+  });
+  app.get("/users/:id/panel-devices", {
+    preHandler: requireAdmin("access:write"), config: { rateLimit: { max: 12, timeWindow: "1 minute" } },
+  }, async req => {
+    const { id } = params.parse(req.params);
+    if (!await prisma.user.findFirst({ where: { id, role: "USER" }, select: { id: true } })) throw missing();
+    return subscriptionDevices(id, panel);
   });
   app.get("/users/:id/notices", { preHandler: requireAdmin("users:write") }, async req => {
     const userId = params.parse(req.params).id;

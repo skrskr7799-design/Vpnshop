@@ -14,6 +14,7 @@ export function stagingPanelSettings() {
     return undefined;
   }
   const result = z.object({
+    REMNAWAVE_ACCESS_WRITES_ENABLED: z.enum(["true", "false"]).default("false"),
     REMNAWAVE_STAGING_ORIGIN: httpsOrigin,
     REMNAWAVE_STAGING_LINK_ORIGIN: httpsOrigin,
     REMNAWAVE_STAGING_TOKEN: z.string().min(1),
@@ -40,6 +41,7 @@ export function stagingPanel(timeoutMs: number) {
     panel: assignmentPanel(client, {
       instance: config.REMNAWAVE_STAGING_INSTANCE, origin: config.REMNAWAVE_STAGING_ORIGIN,
       linkOrigin: config.REMNAWAVE_STAGING_LINK_ORIGIN, timeoutMs, allowedSquads: config.REMNAWAVE_STAGING_SQUADS,
+      accessWrites: config.REMNAWAVE_ACCESS_WRITES_ENABLED === "true",
     }),
   };
 }

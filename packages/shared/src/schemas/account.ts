@@ -40,9 +40,18 @@ export const renewalPreviewSchema = z.strictObject({ estimatedEndAt: z.iso.datet
 export type RenewalPreview = z.infer<typeof renewalPreviewSchema>;
 export const ownerDevicesSchema = z.strictObject({
   total: z.number().int().nonnegative(), limit: z.number().int().nonnegative().nullable(),
-  items: z.array(z.strictObject({ platform: z.string().nullable(), model: z.string().nullable(),
+  items: z.array(z.strictObject({ selector: z.string().regex(/^[a-f0-9]{64}$/).optional(), platform: z.string().nullable(), model: z.string().nullable(),
     registeredAt: z.iso.datetime(), updatedAt: z.iso.datetime() })),
 });
+export type PanelAccessManagement = {
+  enabled: boolean;
+  linkAllowed: boolean;
+  remaining: number;
+  version: string;
+  actions: { id: string; kind: "ROTATE" | "UNLINK_ONE" | "UNLINK_ALL";
+    status: "QUEUED" | "DISPATCHED" | "REVIEW" | "CONFIRMED" | "CANCELED";
+    createdAt: string; updatedAt: string }[];
+};
 export type OwnerDevices = z.infer<typeof ownerDevicesSchema>;
 export type OwnerSubscription = z.infer<typeof subscriptionSummarySchema>;
 export type OwnerPayment = Omit<z.infer<typeof paymentAttemptSchema>, "status" | "channel" | "expiresAt"> & {

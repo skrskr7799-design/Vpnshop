@@ -5,6 +5,7 @@ import { claimNextJob, LeaseLost, renewLease, renewOwnedLease, rescheduleJob } f
 
 import type { AssignmentPanel } from "../remnawave/remnawave.assignment";
 import { processRevision } from "./revision.processor";
+import { processPanelAccess } from "./panel-access-actions";
 import { claimRevision } from "./revision.queue";
 
 export type WorkerOptions = Omit<ProcessorDeps, "api"> & { api?: ProcessorDeps["api"] } & { pollIntervalMs?: number; leaseMs?: number; maintenance?: () => Promise<number>; panel?: AssignmentPanel; waitForSquadProfile?: boolean };
@@ -68,6 +69,7 @@ export function createFulfillmentWorker(options: WorkerOptions) {
         await execute(() => renewOwnedLease(job, leaseMs), () => processRevision(job, panel));
         processed++;
       }
+      if (!stopping) processed += await processPanelAccess(panel);
       return processed;
     }
     const api = options.api;

@@ -22,7 +22,8 @@ DROP POLICY IF EXISTS mzt_order_checkout ON "Order";
 CREATE POLICY mzt_order_checkout ON "Order" FOR INSERT TO mzt_public WITH CHECK (
   status = 'PENDING' AND "paidAt" IS NULL AND "fulfilledAt" IS NULL AND "offerVersionId" IS NOT NULL
 );
-GRANT UPDATE ("email","emailVerifiedAt","emailLoginDisabled","activationRequired","updatedAt") ON "User" TO mzt_public;
+GRANT SELECT,INSERT ON "PanelAccessAction" TO mzt_public;
+GRANT UPDATE ("email","emailVerifiedAt","emailLoginDisabled","activationRequired","panelRotationUses","updatedAt") ON "User" TO mzt_public;
 ALTER TABLE "User" ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS mzt_public_user_read ON "User";
 CREATE POLICY mzt_public_user_read ON "User" FOR SELECT TO mzt_public USING (true);
@@ -61,11 +62,14 @@ GRANT SELECT,INSERT,DELETE ON "AdminRecoveryCode","AdminTotp" TO mzt_admin;
 GRANT UPDATE ON "AdminTotp","AdminRecoveryCode" TO mzt_admin;
 GRANT SELECT,INSERT ON "AuditLog","AdminCommand","SupportMessage","SupportEvent","PeriodGrant" TO mzt_admin;
 GRANT SELECT ON "Adjustment" TO mzt_admin;
+GRANT SELECT,INSERT,UPDATE ("status","checkAt","updatedAt") ON "PanelAccessAction" TO mzt_admin;
 GRANT SELECT,INSERT,UPDATE ON "FulfillmentJob","DesiredAssignment" TO mzt_admin;
 GRANT SELECT, UPDATE ("nextCheckAt","updatedAt") ON "Payment" TO mzt_admin;
 GRANT SELECT,UPDATE ON "SessionFamily","Session" TO mzt_admin;
 GRANT SELECT,DELETE ON "IdentityProof","OAuthFlow" TO mzt_admin;
 
+GRANT SELECT (id,"subscriptionLinkAllowed") ON "AdminOperationalSettings" TO mzt_worker;
+GRANT SELECT,UPDATE ("status","checkAt","updatedAt","replacementHash") ON "PanelAccessAction" TO mzt_worker;
 GRANT SELECT ON "User","Order","MerchantAccount","PaymentTransaction","OrderAllocation","PeriodGrant","ServiceHold","Adjustment" TO mzt_worker;
 GRANT SELECT,UPDATE ON "Subscription" TO mzt_worker;
 GRANT SELECT,INSERT ON "DesiredAssignment","PanelObservation","AuditLog" TO mzt_worker;

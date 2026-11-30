@@ -196,7 +196,7 @@ BEGIN
   IF NOT EXISTS (SELECT FROM "User" u JOIN "SessionFamily" f ON f."userId" = u.id
                  JOIN "AuthIdentity" i ON i."userId" = u.id
                  WHERE u.id = 'v201-customer' AND u.email = 'v201@example.invalid'
-                   AND u."subscriptionLinkPolicy" = 'INHERIT' AND f.id = 'v201-family'
+                   AND u."subscriptionLinkPolicy" = 'INHERIT' AND u."panelRotationUses" = 0 AND f.id = 'v201-family'
                    AND f."loginMethod" IS NULL AND f."revokedAt" IS NULL
                    AND i."providerId" = 'fixture-google-sub' AND i."verifiedAt" IS NOT NULL) OR
      NOT EXISTS (SELECT FROM "AdminOperationalSettings" WHERE id = 'default' AND version = 5
@@ -227,6 +227,7 @@ GRANT USAGE ON SCHEMA test_guard, public TO vpnshop_suite;
 GRANT EXECUTE ON FUNCTION mzt_lock_offer_plan(text), mzt_lock_order(text) TO vpnshop_suite;
 GRANT SELECT ON "_prisma_migrations" TO vpnshop_suite;
 GRANT SELECT, INSERT, UPDATE, DELETE ON "NotificationOutbox", "CustomerNotice" TO vpnshop_suite;
+GRANT SELECT, INSERT, UPDATE, DELETE ON "PanelAccessAction" TO vpnshop_suite;
 GRANT SELECT ON test_guard.instance TO vpnshop_suite;
 GRANT SELECT, INSERT, UPDATE, DELETE ON "User","AuthIdentity","Session","PendingRegistration",
   "VerificationToken","AdminTotp","AdminRecoveryCode","AdminSession","Plan","PlanPrice","OfferVersion","Order",

@@ -33,7 +33,7 @@ PRODUCT_FLAGS = {"REGISTRATION_ENABLED", "SUPPORT_ENABLED", "MAINTENANCE_MODE", 
 PRODUCT = PRODUCT_FLAGS | PRODUCT_LINKS | {"BRAND_NAME", "SUPPORT_EMAIL", "LOG_LEVEL"}
 APPS = {"PUBLIC_ORIGIN", "ADMIN_HOSTNAME", "ADMIN_ORIGIN", "ADMIN_BIND_IP", "ADMIN_CLIENT_CIDRS", "ADMIN_TLS_PORT",
         "ADMIN_ACCESS_MODE", "ADMIN_2FA_POLICY", "ADMIN_SESSION_HOURS", "ADMIN_IDLE_MINUTES", "CHECKOUT_TTL_MINUTES", "MAIL_FROM",
-        "GOOGLE_AUTH_ENABLED", "TELEGRAM_AUTH_ENABLED", "GOOGLE_CLIENT_ID", "TELEGRAM_CLIENT_ID", "TELEGRAM_OIDC_VERIFIED", "REMNAWAVE_REVISION_MODE",
+        "GOOGLE_AUTH_ENABLED", "TELEGRAM_AUTH_ENABLED", "GOOGLE_CLIENT_ID", "TELEGRAM_CLIENT_ID", "TELEGRAM_OIDC_VERIFIED", "REMNAWAVE_REVISION_MODE", "REMNAWAVE_ACCESS_WRITES_ENABLED",
         "BACKUP_MONITOR", "PANEL_MONITOR", "ALERTMANAGER_CONFIG"} | PANEL | OFFSITE | FLAGS | PRODUCT
 DEFAULT = {"MZT_DEPLOY_ENV": "production", "ADMIN_ACCESS_MODE": "private", "ADMIN_2FA_POLICY": "required", "LINK_MODE": "private",
            "PUBLIC_TLS_PORT": "443", "ADMIN_TLS_PORT": "443", "PUBLIC_BIND_IP": "127.0.0.1",
@@ -289,6 +289,8 @@ def design(role, raw, secrets):
         v["REMNAWAVE_REVISION_MODE"] = "off"
         v["PANEL_MONITOR"] = "false"
     require(v.get("REMNAWAVE_REVISION_MODE", "off") == ("staging" if panel else "off"), "Panel egress requires explicit staging revision mode")
+    require(not enabled(v, "REMNAWAVE_ACCESS_WRITES_ENABLED", "true", "false") or panel,
+            "Panel access writes require isolated staging egress")
     if panel:
         require(v["MZT_DEPLOY_ENV"] == "staging", "Panel egress supports isolated staging only")
         for key in ("REMNAWAVE_STAGING_ORIGIN", "REMNAWAVE_STAGING_LINK_ORIGIN"):

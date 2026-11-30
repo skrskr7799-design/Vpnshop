@@ -19,6 +19,8 @@ export const REMNAWAVE_ROUTES = {
   internalSquads: "/api/internal-squads/",
   metadata: "/api/system/metadata",
   revokeSubscription: (id: number) => `/api/users/${id}/actions/revoke`,
+  deleteDevice: "/api/hwid/devices/delete",
+  deleteAllDevices: "/api/hwid/devices/delete-all",
   userDevices: (id: number) => `/api/hwid/devices/${id}`,
 } as const;
 
@@ -117,6 +119,12 @@ export class RemnawaveClient {
     const shortUuid = z.string().regex(/^[A-Za-z0-9_-]{16,64}$/).parse(replacement);
     await this.request({ method: "POST", path: REMNAWAVE_ROUTES.revokeSubscription(id),
       schema: userResponseSchema, body: { shortUuid, revokeOnlyPasswords: false } });
+  }
+
+  async deleteDevicesForStaging(id: number, hwid?: string): Promise<void> {
+    await this.request({ method: "POST",
+      path: hwid === undefined ? REMNAWAVE_ROUTES.deleteAllDevices : REMNAWAVE_ROUTES.deleteDevice,
+      schema: hwidDevicesResponseSchema, body: hwid === undefined ? { userId: id } : { userId: id, hwid } });
   }
 
   async getUserDevices(id: number) {

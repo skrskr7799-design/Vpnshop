@@ -10,6 +10,8 @@ import { sha256 } from "../../lib/crypto";
 import { VERIFY_TTL_MS } from "../auth/auth.constants";
 import { lockIdentityOwner, revokeAllUserSessions } from "../auth/session.service";
 import { dbNow, lockPlanForEdit, publishOffer, withdrawOffer } from "../commerce/offers";
+import type { AssignmentPanel } from "../remnawave/remnawave.assignment";
+import { enqueuePanelAccess, panelAccessInput, recheckPanelAccess } from "../fulfillment/panel-access-actions";
 import { scheduleRevisionVerification } from "../fulfillment/revision.queue";
 import { hasPendingEvidence } from "../subscriptions/allocation";
 import { releaseStoredHold, storeHold } from "../subscriptions/holds";
@@ -366,3 +368,33 @@ export const storeCommands = {
       create: { id: "default", version: 1, ...input }, update: { version: { increment: 1 }, ...input } }) as Promise<Prisma.InputJsonObject>;
   }),
 };
+
+
+export function panelAccessCommands(panel?: AssignmentPanel) {
+  async function customer(ctx: CommandContext) {
+    const user = await lockIdentityOwner(ctx.db, versionTarget(ctx));
+    if (!user || user.role !== "USER") throw new AppError(404, "NOT_FOUND");
+    expectVersion(ctx.expectedVersion, user.updatedAt);
+    return user;
+  }
+  return {
+    "user.panel_access.request": command("access:write", panelAccessInput, async (ctx, input) => {
+      const user = await customer(ctx);
+      const action = await enqueuePanelAccess(ctx.db, user.id, ctx.commandId, input, false, panel);
+      return { actionId: action.id, kind: action.kind, status: action.status };
+    }),
+    "user.panel_access.recheck": command("access:write", z.strictObject({ actionId: id }), async (ctx, input) => {
+      if (!panel?.accessWrites) throw new AppError(503, "PANEL_ACCESS_WRITES_DISABLED");
+      const user = await customer(ctx);
+      await recheckPanelAccess(ctx.db, user.id, input.actionId, ctx.now);
+      return { actionId: input.actionId, status: "DISPATCHED" };
+    }),
+    "user.panel_access.reset_budget": command("access:write", empty, async ctx => {
+      const user = await customer(ctx);
+      const { updatedAt } = await ctx.db.user.update({ where: { id: user.id }, data: {
+        panelRotationUses: 0, updatedAt: new Date(Math.max(+ctx.now, +user.updatedAt + 1)),
+      } });
+      return { previous: user.panelRotationUses, remaining: 2, version: updatedAt.toISOString() };
+    }),
+  };
+}

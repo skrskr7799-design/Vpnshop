@@ -3,12 +3,13 @@ import type { FastifyPluginAsync } from "fastify";
 import { AppError } from "../../lib/errors";
 import { keysetQuery } from "../../lib/keyset";
 import { listOrders, listPayments, listPeriods, orderProjection, subscriptionOverview } from "../account/projections";
-import { requireLiveFamily } from "../auth/session.service";
+import { lockIdentityOwner, requireLiveFamily } from "../auth/session.service";
 import { prisma } from "../../lib/prisma";
 import { authenticate } from "../auth/authenticate";
 import { paymentOwnerRoutes } from "../payments/payments.routes";
 import type { PaymentProviderAdapter } from "../payments/provider";
 import { getCurrentUser } from "../auth/auth.service";
+import { enqueuePanelAccess, panelAccessInput, panelAccessStatus } from "../fulfillment/panel-access-actions";
 import { subscriptionDevices, subscriptionLink } from "../fulfillment/subscription-access";
 import type { AssignmentPanel } from "../remnawave/remnawave.assignment";
 import { computeTargetExpireAt } from "../remnawave/remnawave.dates";
@@ -65,6 +66,26 @@ export const commerceRoutes: FastifyPluginAsync<{ payments?: PaymentProviderAdap
       const devices = await subscriptionDevices(req.auth!.userId, panel);
       await requireLiveFamily(req.auth!);
       return devices;
+    });
+    orders.get("/me/subscription/management", async req => {
+      const status = await panelAccessStatus(prisma, req.auth!.userId, panel);
+      await requireLiveFamily(req.auth!);
+      return status;
+    });
+    orders.post("/me/subscription/management", {
+      bodyLimit: 1024, config: { rateLimit: { max: 10, timeWindow: "1 minute" } },
+    }, async (req, reply) => {
+      const blocked = restriction();
+      if (blocked === "MAINTENANCE_MODE") throw new AppError(503, blocked);
+      const key = checkoutKeySchema.parse(req.headers["idempotency-key"]);
+      const input = panelAccessInput.parse(req.body);
+      const auth = req.auth!;
+      const action = await prisma.$transaction(async db => {
+        await lockIdentityOwner(db, auth.userId);
+        await requireLiveFamily(auth, db);
+        return enqueuePanelAccess(db, auth.userId, key, input, true, panel);
+      });
+      return reply.code(202).send(action);
     });
     orders.get("/me/subscription/renewal", async req => {
       const { offerVersionId } = checkoutBodySchema.parse(req.query);

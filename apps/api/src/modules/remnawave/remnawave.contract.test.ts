@@ -4,6 +4,8 @@ import {
   GetMetadataCommand,
   GetUserByIdCommand,
   GetUserHwidDevicesCommand,
+  DeleteUserHwidDeviceCommand,
+  DeleteAllUserHwidDevicesCommand,
   DisableUserCommand,
   EnableUserCommand,
   RevokeUserSubscriptionCommand,
@@ -45,9 +47,16 @@ describe("контракт Remnawave 3.4.17", () => {
     }).success).toBe(true);
   });
 
-  it("matches the HWID route and projects only display-safe fields from the official response", () => {
+  it("matches HWID read and mutation commands and strips network metadata", () => {
     expect(REMNAWAVE_ROUTES.userDevices(7)).toBe(GetUserHwidDevicesCommand.url("7"));
     expect(GetUserHwidDevicesCommand.endpointDetails.REQUEST_METHOD.toLowerCase()).toBe("get");
+    expect(REMNAWAVE_ROUTES.deleteDevice).toBe(DeleteUserHwidDeviceCommand.url);
+    expect(REMNAWAVE_ROUTES.deleteAllDevices).toBe(DeleteAllUserHwidDevicesCommand.url);
+    expect(DeleteUserHwidDeviceCommand.endpointDetails.REQUEST_METHOD.toLowerCase()).toBe("post");
+    expect(DeleteAllUserHwidDevicesCommand.endpointDetails.REQUEST_METHOD.toLowerCase()).toBe("post");
+    expect(DeleteUserHwidDeviceCommand.RequestBodySchema.parse({ userId: 7, hwid: "synthetic-device" }))
+      .toEqual({ userId: 7, hwid: "synthetic-device" });
+    expect(DeleteAllUserHwidDevicesCommand.RequestBodySchema.parse({ userId: 7 })).toEqual({ userId: 7 });
     const timestamp = "2026-11-01T10:00:00.000Z";
     const source = { response: { total: 1, devices: [{
       hwid: "synthetic-device", userId: 7, platform: "Android", osVersion: null, deviceModel: "Fixture",
@@ -55,7 +64,7 @@ describe("контракт Remnawave 3.4.17", () => {
     }] } };
     expect(GetUserHwidDevicesCommand.ResponseSchema.safeParse(source).success).toBe(true);
     expect(hwidDevicesResponseSchema.parse(source).response.devices).toEqual([{
-      userId: 7, platform: "Android", deviceModel: "Fixture", createdAt: new Date(timestamp), updatedAt: new Date(timestamp),
+      userId: 7, hwid: "synthetic-device", platform: "Android", deviceModel: "Fixture", createdAt: new Date(timestamp), updatedAt: new Date(timestamp),
     }]);
   });
 

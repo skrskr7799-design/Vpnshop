@@ -119,6 +119,8 @@ enum SubscriptionLinkPolicy {
 }
 
 model User {
+  panelRotationUses Int @default(0)
+  panelAccessActions PanelAccessAction[]
   subscriptionLinkPolicy SubscriptionLinkPolicy @default(INHERIT)
   id              String     @id @default(uuid())
   email           String?    @unique // lowercase, владение определяется emailVerifiedAt
@@ -1018,4 +1020,40 @@ model NotificationOutbox {
   attempts    Int      @default(0)
 
   @@index([dueAt])
+}
+
+enum PanelAccessKind {
+  ROTATE
+  UNLINK_ONE
+  UNLINK_ALL
+}
+
+enum PanelAccessStatus {
+  QUEUED
+  DISPATCHED
+  REVIEW
+  CONFIRMED
+  CANCELED
+}
+
+model PanelAccessAction {
+  id                String            @id @default(uuid())
+  userId            String
+  requestKey        String
+  kind              PanelAccessKind
+  status            PanelAccessStatus @default(QUEUED)
+  customerRequested Boolean
+  selector          String?
+  subscriptionId    String
+  revision          Int
+  targetHash        String
+  replacementHash   String?
+  checkAt           DateTime          @default(now())
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  user              User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, requestKey])
+  @@index([status, checkAt])
+  @@index([userId, createdAt])
 }

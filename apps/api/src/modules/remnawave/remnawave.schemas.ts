@@ -37,6 +37,7 @@ export const hwidDevicesResponseSchema = envelope(z.object({
   total: z.number().int().nonnegative(),
   devices: z.array(z.object({
     userId: z.number().int().positive(),
+    hwid: z.string().min(1).max(512).optional(),
     platform: z.string().nullable(),
     deviceModel: z.string().nullable(),
     createdAt: isoDate,

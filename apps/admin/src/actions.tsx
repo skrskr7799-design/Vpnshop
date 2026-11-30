@@ -1,3 +1,6 @@
+import { useState } from "react";
+import type { OwnerDevices, PanelAccessManagement } from "@vpn/shared";
+import { Button } from "@vpn/ui";
 import { Link } from "react-router";
 import { Action } from "./commands";
 import { useCan, useSession } from "./session";
@@ -33,7 +36,51 @@ export function PlanActions({ plan, versions }: { plan: Row; versions: Row[] }) 
     {Boolean(plan.isActive) && <Action title="Снять все предложения тарифа" operation="plan.retire" permission="plans:write" target={plan.id} version={version} />}
   </>;
 }
+function PanelAccessActions({ row }: { row: Row }) {
+  const [showDevices, setShowDevices] = useState(false);
+  const { data } = useAdmin<PanelAccessManagement>(`/users/${row.id}/panel-access`, 5_000);
+  if (!data?.enabled) return null;
+  const current = data.actions.find(action => ["QUEUED", "DISPATCHED", "REVIEW"].includes(action.status));
+  const context = String(row.email ?? row.id);
+  return <section className="mz-card panel">
+    <h2>Ссылка и устройства</h2>
+    <p>У клиента осталось перевыпусков {data.remaining} из 2.</p>
+    {data.actions[0] && <p role="status">{({
+      QUEUED: "Операция в очереди", DISPATCHED: "Ожидается проверка панели", REVIEW: "Результат требует сверки",
+      CONFIRMED: "Последняя операция подтверждена", CANCELED: "Последняя операция отменена до отправки",
+    })[data.actions[0].status]}</p>}
+    {current?.status === "REVIEW" && <Action title="Повторить проверку результата" operation="user.panel_access.recheck"
+      permission="access:write" target={row.id} version={data.version} payload={{ actionId: current.id }} context={context} />}
+    {!current && <Action title="Принудительно перевыпустить ссылку" operation="user.panel_access.request" permission="access:write"
+      target={row.id} version={data.version} payload={{ kind: "ROTATE" }} context={context} />}
+    {data.remaining < 2 && <Action title="Восстановить лимит перевыпусков" operation="user.panel_access.reset_budget"
+      permission="access:write" target={row.id} version={data.version} context={context} />}
+    <Button variant="secondary" aria-expanded={showDevices} onClick={() => setShowDevices(!showDevices)}>
+      {showDevices ? "Скрыть устройства" : "Показать устройства"}
+    </Button>
+    {showDevices && <PanelDeviceActions row={row} version={data.version} blocked={Boolean(current)} />}
+  </section>;
+}
+
+function PanelDeviceActions({ row, version, blocked }: { row: Row; version: string; blocked: boolean }) {
+  const query = useAdmin<OwnerDevices>(`/users/${row.id}/panel-devices`, 10_000);
+  const context = String(row.email ?? row.id);
+  return <>
+    <RequestState state={query} />
+    {query.data && <p>Зарегистрировано устройств: {query.data.total}</p>}
+    {!blocked && Boolean(query.data?.total) && <Action title="Отвязать все устройства" operation="user.panel_access.request"
+      permission="access:write" target={row.id} version={version} payload={{ kind: "UNLINK_ALL" }} context={context} />}
+    {query.data?.items.map((device, index) => <div key={device.selector ?? device.registeredAt + index}>
+      <p>{device.model || device.platform || "Устройство"} · {new Date(device.registeredAt).toLocaleDateString("ru-RU")}</p>
+      {!blocked && device.selector && <Action title="Отвязать устройство" operation="user.panel_access.request"
+        permission="access:write" target={row.id} version={version} payload={{ kind: "UNLINK_ONE", selector: device.selector }}
+        context={context + " · " + (device.model || device.platform || "Устройство")} />}
+    </div>)}
+  </>;
+}
+
 export function AccessActions({ row }: { row: Row }) {
+  const canManagePanel = useCan("access:write");
   const subscription = row.subscription as { id: string; revision: number; binding: { blockedReason?: string } | null; holds: Row[] } | null;
   const revision = subscription?.revision ?? 0;
   return <>
@@ -48,6 +95,7 @@ export function AccessActions({ row }: { row: Row }) {
         { value: "INHERIT", label: "Наследовать настройку магазина" },
         { value: "ALLOW", label: "Разрешить получение" }, { value: "DENY", label: "Запретить получение" },
       ], value: row.subscriptionLinkPolicy }]} />}
+    {canManagePanel && subscription?.binding && <PanelAccessActions row={row} />}
     <Action title="Удержать VPN-доступ" operation="user.hold" permission="access:write" target={row.id} version={revision}
       fields={[{ name: "kind", label: "Основание", options: ["ADMIN", "FRAUD", "SERVICE_CONFLICT"] }]} />
     {subscription?.holds.filter(hold => !hold.releasedAt && String(hold.source ?? "").startsWith("staff:")).map(hold =>

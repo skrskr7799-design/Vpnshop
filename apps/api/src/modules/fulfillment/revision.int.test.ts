@@ -16,6 +16,7 @@ import { placeStaffHold, releaseStaffHold } from "../subscriptions/holds";
 import { lockSubscription, projectAssignment, refreshDueAssignments, subscriptionTransaction } from "../subscriptions/store";
 import { createFulfillmentWorker } from "./fulfillment.worker";
 import { processRevision } from "./revision.processor";
+import { processPanelAccess, recheckPanelAccess } from "./panel-access-actions";
 import { claimRevision, requestRevisionCheck } from "./revision.queue";
 
 const squad = "11111111-1111-4111-8111-111111111111";
@@ -412,4 +413,102 @@ it("retains a paid obligation while the panel is paused and recovers its squad p
   expect(fixture.current).toMatchObject({ expiresAt: grant.endAt, squads: [squad] });
   expect(await prisma.paymentTransaction.count()).toBe(1);
   expect(await prisma.periodGrant.count()).toBe(1);
+});
+
+it("atomically reserves two customer rotations and reconciles a lost response without writing twice", async () => {
+  await (await booking()).capture();
+  await tick();
+  let shortUuid = "before";
+  const rotate = vi.fn(async (_id: number, replacement: string) => {
+    shortUuid = replacement;
+    throw new Error("Lost response after applying write");
+  });
+  const panel = { ...fixture.panel, getUserDevices: async () => ({ total: 0, devices: [] }), accessWrites: {
+    assertSupported: async () => {},
+    rotate, unlink: vi.fn(),
+    readRotation: async () => ({ user: fixture.current!, shortUuid }),
+  } };
+  const app = await buildApp({ panel });
+  const { accessToken } = await createSession(user, {});
+  const base = { cookies: { vpn_at: accessToken }, headers: { origin: env.WEB_ORIGIN } };
+  const management = "/api/me/subscription/management";
+  const enqueue = (key: string) => app.inject({ ...base, method: "POST", url: management,
+    headers: { ...base.headers, "idempotency-key": key }, payload: { kind: "ROTATE" } });
+  const dueAccess = () => prisma.panelAccessAction.updateMany({ where: { status: "DISPATCHED" }, data: { checkAt: new Date(0) } });
+  try {
+    const key = randomUUID();
+    const [a, b] = await Promise.all([enqueue(key), enqueue(key)]);
+    expect([a.statusCode, b.statusCode]).toEqual([202, 202]);
+    expect(a.json().id).toBe(b.json().id);
+    expect((await enqueue(randomUUID())).json().error.code).toBe("PANEL_ACCESS_PENDING");
+    expect((await app.inject({ ...base, method: "POST", url: "/api/me/subscription/access", payload: {} })).json().error.code)
+      .toBe("PANEL_ROTATION_PENDING");
+    await Promise.all([processPanelAccess(panel), processPanelAccess(panel)]);
+    expect(rotate).toHaveBeenCalledTimes(1);
+    expect((await app.inject({ ...base, url: management })).body).not.toContain(shortUuid);
+    await dueAccess();
+    await processPanelAccess(panel);
+    expect(rotate).toHaveBeenCalledTimes(1);
+    expect(await prisma.panelAccessAction.findUnique({ where: { id: a.json().id } })).toMatchObject({ status: "CONFIRMED" });
+
+    rotate.mockImplementationOnce(async () => { throw new Error("Disconnected before remote application"); });
+    const second = await enqueue(randomUUID());
+    expect(second.statusCode).toBe(202);
+    await processPanelAccess(panel);
+    await dueAccess();
+    await processPanelAccess(panel);
+    expect(await prisma.panelAccessAction.findUnique({ where: { id: second.json().id } })).toMatchObject({ status: "REVIEW" });
+    await recheckPanelAccess(prisma, user.id, second.json().id, new Date(0));
+    await processPanelAccess(panel);
+    expect(rotate).toHaveBeenCalledTimes(2);
+    // Complete delayed matching evidence, with no additional HTTP mutation.
+    shortUuid = rotate.mock.calls[1]![1];
+    await recheckPanelAccess(prisma, user.id, second.json().id, new Date(0));
+    await processPanelAccess(panel);
+
+    expect((await enqueue(randomUUID())).json().error.code).toBe("PANEL_ROTATION_LIMIT");
+    expect((await app.inject({ ...base, url: management })).json().remaining).toBe(0);
+  } finally { await app.close(); }
+});
+
+it("unlinks only the observed registration and keeps device actions outside the rotation budget", async () => {
+  await (await booking()).capture();
+  await tick();
+  const createdAt = new Date();
+  let devices = ["private-hwid-one", "private-hwid-two"].map(hwid => ({
+    hwid, userId: fixture.current!.id, deviceModel: "Synthetic", platform: "Android", createdAt, updatedAt: createdAt,
+  }));
+  const unlink = vi.fn(async (_id: number, hwid?: string) => {
+    devices = hwid ? devices.filter(device => device.hwid !== hwid) : [];
+  });
+  const panel = { ...fixture.panel, getUserDevices: async () => ({ total: devices.length, devices }), accessWrites: {
+    assertSupported: async () => {}, rotate: vi.fn(), unlink, readRotation: vi.fn(),
+  } };
+  const app = await buildApp({ panel });
+  const token = (await createSession(user, {})).accessToken;
+  const management = "/api/me/subscription/management";
+  const cookies = { vpn_at: token };
+  const enqueue = (payload: object) => app.inject({ method: "POST", url: management, cookies,
+    headers: { origin: env.WEB_ORIGIN, "idempotency-key": randomUUID() }, payload });
+  async function work() {
+    await processPanelAccess(panel);
+    await prisma.panelAccessAction.updateMany({ where: { status: "DISPATCHED" }, data: { checkAt: new Date(0) } });
+    await processPanelAccess(panel);
+  }
+  try {
+    const list = await app.inject({ url: "/api/me/subscription/devices", cookies });
+    expect(list.body).not.toContain("private-hwid");
+    expect((await enqueue({ kind: "UNLINK_ONE", selector: "a".repeat(64) })).statusCode).toBe(202);
+    await work();
+    expect(unlink).not.toHaveBeenCalled();
+    expect((await enqueue({ kind: "UNLINK_ONE", selector: list.json().items[0].selector })).statusCode).toBe(202);
+    await work();
+    expect(unlink).toHaveBeenCalledExactlyOnceWith(922, "private-hwid-one");
+    expect(devices).toHaveLength(1);
+    expect((await enqueue({ kind: "UNLINK_ALL" })).statusCode).toBe(202);
+    await work();
+    expect(unlink).toHaveBeenLastCalledWith(922, undefined);
+    expect(devices).toHaveLength(0);
+    expect((await app.inject({ url: management, cookies })).json().remaining).toBe(2);
+  } finally { await app.close(); }
 });
