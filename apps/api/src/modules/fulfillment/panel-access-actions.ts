@@ -5,7 +5,7 @@ import { AppError } from "../../lib/errors";
 import { prisma } from "../../lib/prisma";
 import { dbNow } from "../commerce/offers";
 import type { AssignmentPanel } from "../remnawave/remnawave.assignment";
-import { matchesProfile } from "../remnawave/remnawave.assignment";
+import { coversProfile } from "../remnawave/remnawave.assignment";
 import { lockSubscription } from "../subscriptions/store";
 import { absoluteProfile } from "./revision.processor";
 import { bindingIdentityMatches } from "./revision.queue";
@@ -123,7 +123,7 @@ export async function processPanelAccess(panel: AssignmentPanel): Promise<number
       const id = Number(target.binding.remoteUserId);
       const remote = await panel.readBack(id);
       if (!remote || !bindingIdentityMatches(target.binding, remote) || remote.status !== "ACTIVE" ||
-          !matchesProfile(remote, absoluteProfile(target.desired))) return false;
+          !coversProfile(remote, absoluteProfile(target.desired))) return false;
       let hwid: string | undefined;
       if (action.kind === "UNLINK_ONE") {
         const list = await panel.getUserDevices!(id);

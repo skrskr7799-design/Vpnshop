@@ -1118,3 +1118,47 @@ model AdminAudiencePreview {
   consumedAt       DateTime?
   createdAt        DateTime @default(now())
 }
+
+enum PanelInventoryStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  CANCELED
+  FAILED
+}
+
+model PanelInventory {
+  id            String @id @default(uuid())
+  panelInstance String
+  panelOrigin   String
+  status        PanelInventoryStatus @default(QUEUED)
+  offset        Int @default(0)
+  expectedTotal Int?
+  lastRemoteId  BigInt?
+  matched       Int @default(0)
+  unbound       Int @default(0)
+  conflicts     Int @default(0)
+  dueAt         DateTime @default(now())
+  leaseId       String?
+  leaseUntil    DateTime?
+  failures      Int @default(0)
+  errorCode     String?
+  createdAt     DateTime @default(now())
+  finishedAt    DateTime?
+  findings      PanelInventoryFinding[]
+
+  @@index([createdAt, id])
+}
+
+model PanelInventoryFinding {
+  id           String @id @default(uuid())
+  inventoryId  String
+  remoteUserId BigInt
+  userId       String?
+  code         String
+  createdAt    DateTime @default(now())
+  inventory    PanelInventory @relation(fields: [inventoryId], references: [id], onDelete: Cascade)
+
+  @@unique([inventoryId, remoteUserId])
+  @@index([inventoryId, createdAt])
+}

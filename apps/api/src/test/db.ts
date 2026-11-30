@@ -51,6 +51,7 @@ export async function resetDatabase(timeout?: number): Promise<void> {
     await tx.adminAudiencePreview.deleteMany();
     await tx.customerSegment.deleteMany();
     await tx.panelAccessAction.deleteMany();
+    await tx.panelInventory.deleteMany();
     await tx.user.deleteMany();
   }, options);
 }

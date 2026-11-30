@@ -5,6 +5,7 @@ import {
   internalSquadsResponseSchema,
   metadataResponseSchema,
   userResponseSchema,
+  usersPageSchema,
   type RemnawaveUser,
   type RemnawaveUserStatus,
 } from "./remnawave.schemas";
@@ -39,7 +40,9 @@ export type RemnawaveClientConfig = {
   fetchImpl?: typeof fetch;
 };
 
-export type CreateUserInput = {
+export type PanelContacts = { email?: string; telegramId?: number };
+
+export type CreateUserInput = PanelContacts & {
   description?: string;
   username: string; // 3-36 символов: буквы, цифры, _ и -
   expireAt: Date;
@@ -50,7 +53,7 @@ export type CreateUserInput = {
   trafficLimitBytes?: number;
 };
 
-export type UpdateUserInput = {
+export type UpdateUserInput = PanelContacts & {
   id: number;
   expireAt?: Date;
   /** Вручную можно выставить только ACTIVE или DISABLED */
@@ -101,6 +104,13 @@ export class RemnawaveClient {
       if (err instanceof RemnawaveError && err.kind === "not_found" && (!this.config.strictErrors || err.errorCode === "A063")) return null;
       throw err;
     }
+  }
+
+  async getUsersPage(start: number, size: number) {
+    // 3.4.9's repository fixes descending order by users.id and ignores client sorting.
+    const query = new URLSearchParams({ start: String(start), size: String(size) });
+    const { response } = await this.request({ method: "GET", path: REMNAWAVE_ROUTES.users + "?" + query, schema: usersPageSchema });
+    return response;
   }
 
   async getUserById(id: number): Promise<RemnawaveUser | null> {
@@ -282,6 +292,8 @@ async function toHttpError(res: Response, method: string, path: string, strict: 
 export function toCreateBody(input: CreateUserInput) {
   return {
     username: input.username,
+    ...(input.email && { email: input.email }),
+    ...(input.telegramId && { telegramId: input.telegramId }),
     ...(input.description && { description: input.description }),
     status: input.status ?? "ACTIVE",
     expireAt: input.expireAt.toISOString(),
@@ -295,6 +307,8 @@ export function toCreateBody(input: CreateUserInput) {
 export function toUpdateBody(input: UpdateUserInput) {
   return {
     id: input.id,
+    ...(input.email && { email: input.email }),
+    ...(input.telegramId && { telegramId: input.telegramId }),
     ...(input.expireAt && { expireAt: input.expireAt.toISOString() }),
     ...(input.status && { status: input.status satisfies RemnawaveUserStatus }),
     ...(input.activeInternalSquads && { activeInternalSquads: input.activeInternalSquads }),

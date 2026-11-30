@@ -85,7 +85,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/auth/logout") { signedIn = false; return res.writeHead(204).end(); }
   const admin = role === "OWNER";
   const permissions = ["dashboard:read", "users:read", "orders:read", "plans:read", "support:read", "support:reply", "ops:read", "jobs:read",
-    ...(admin ? ["access:write", "plans:write", "finance:read", "audit:read", "staff:read", "staff:write", "users:create", "users:write", "security:self", "support:write"] : [])];
+    ...(admin ? ["jobs:write", "access:write", "plans:write", "finance:read", "audit:read", "staff:read", "staff:write", "users:create", "users:write", "security:self", "support:write"] : [])];
   if (path === "/api/me") return json({ user: { id: role, username: role.toLowerCase(), email: role.toLowerCase() + "@example.invalid", role },
     security: { policy: "required", enrolled: true, requiresTotp: true, version: 3 }, permissions });
   if (path === "/api/dashboard") return json({ asOf: now, users: block({ total: 1010, new: 18 }), subscriptions: block({ active: 82 }), orders: block({ paid: 56 }),
@@ -123,6 +123,8 @@ const server = createServer(async (req, res) => {
     { key: "worker", state: "STALE", observedAt: now, data: null, reasonCode: "WORKER_STALE" },
     { key: "panel", state: "UNAVAILABLE", observedAt: null, data: null, reasonCode: "PANEL_UNAVAILABLE" },
   ], alerts: [{ id: "panel", kind: "panel", reasonCode: "PANEL_UNAVAILABLE" }] });
+  if (path === "/api/operations/inventory") return json({ configured: true, pageSize: 50, cadenceSeconds: 10,
+    ...pages([{ id: "inventory-fixture", status: "RUNNING", offset: 50, expectedTotal: 251, matched: 48, unbound: 1, conflicts: 1, createdAt: now }]) });
   if (path === "/api/operations/panel-access") return json(pages([
     { id: "panel-action-fixture", kind: "ROTATE", status: "REVIEW", userId: customer.id, updatedAt: now },
   ]));
@@ -440,6 +442,7 @@ try {
         { id: "audit-details", path: "/audit/audit-fixture-001", ready: historical.action },
         { id: "segments", path: "/segments", ready: "Сохранённые сегменты" },
         { id: "operations", path: "/operations", ready: "Источник недоступен" },
+        { id: "panel-inventory", path: "/operations/inventory", ready: "Нижняя оценка" },
         { id: "panel-access-review", path: "/operations/panel-access", ready: "panel-action-fixture" },
         { id: "not-found", path: "/page-not-found", ready: "Страница не найдена" },
       ] });

@@ -14,6 +14,8 @@ export const remnawaveUserSchema = z.object({
   description: z.string().nullable().optional(),
   shortUuid: z.string(),
   username: z.string(),
+  email: z.email().nullish(),
+  telegramId: z.number().int().positive().nullish(),
   status: z.enum(USER_STATUSES),
   trafficLimitBytes: z.number(),
   expireAt: isoDate,
@@ -28,6 +30,9 @@ export type RemnawaveUser = z.infer<typeof remnawaveUserSchema>;
 const envelope = <T extends z.ZodType>(schema: T) => z.object({ response: schema });
 
 export const userResponseSchema = envelope(remnawaveUserSchema);
+export const usersPageSchema = envelope(z.object({ users: z.array(remnawaveUserSchema).max(100),
+  total: z.number().int().min(0).max(2_000_000_000),
+}));
 export const internalSquadsResponseSchema = envelope(
   z.object({ internalSquads: z.array(z.object({ uuid: z.string(), name: z.string() })) }),
 );

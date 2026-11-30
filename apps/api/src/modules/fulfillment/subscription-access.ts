@@ -3,7 +3,7 @@ import type { PanelBinding, Prisma } from "@prisma/client";
 import { AppError } from "../../lib/errors";
 import { prisma } from "../../lib/prisma";
 import { dbNow } from "../commerce/offers";
-import { matchesProfile, type AssignmentPanel } from "../remnawave/remnawave.assignment";
+import { coversProfile, type AssignmentPanel } from "../remnawave/remnawave.assignment";
 import { absoluteProfile } from "./revision.processor";
 import { bindingIdentityMatches, driftIntervalMs } from "./revision.queue";
 
@@ -72,7 +72,7 @@ export async function subscriptionLink(userId: string, panel?: AssignmentPanel) 
   });
   const after = await accessTarget(userId, panel);
   if (!result || before.desired.id !== after.desired.id || before.confirmedRotations !== after.confirmedRotations || !bindingIdentityMatches(after.binding, result.user) ||
-      result.user.status !== "ACTIVE" || !matchesProfile(result.user, absoluteProfile(after.desired))) {
+      result.user.status !== "ACTIVE" || !coversProfile(result.user, absoluteProfile(after.desired))) {
     throw new AppError(409, "ACCESS_NOT_READY");
   }
   return { subscriptionUrl: result.url };
@@ -84,7 +84,7 @@ export async function subscriptionDevices(userId: string, panel?: AssignmentPane
   const id = Number(before.binding.remoteUserId);
   const remote = await panel.readBack(id).catch(() => { throw new AppError(503, "DEVICES_UNAVAILABLE"); });
   if (!remote || !bindingIdentityMatches(before.binding, remote) || remote.status !== "ACTIVE" ||
-      !matchesProfile(remote, absoluteProfile(before.desired))) throw new AppError(409, "ACCESS_NOT_READY");
+      !coversProfile(remote, absoluteProfile(before.desired))) throw new AppError(409, "ACCESS_NOT_READY");
   const result = await panel.getUserDevices(id).catch(() => { throw new AppError(503, "DEVICES_UNAVAILABLE"); });
   const after = await accessTarget(userId, panel, false);
   if (before.desired.id !== after.desired.id || !bindingIdentityMatches(after.binding, remote)) {

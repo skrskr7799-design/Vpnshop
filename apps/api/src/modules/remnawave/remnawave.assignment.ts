@@ -1,4 +1,4 @@
-import type { RemnawaveClient } from "./remnawave.client";
+import type { PanelContacts, RemnawaveClient } from "./remnawave.client";
 import type { RemnawaveUserStatus } from "./remnawave.schemas";
 
 export type PanelUser = {
@@ -9,6 +9,8 @@ export type PanelUser = {
   expiresAt: Date;
   deviceLimit: number | null;
   squads: string[];
+  email?: string | null;
+  telegramId?: number | null;
 };
 
 export type AbsoluteProfile = { expiresAt: Date; deviceLimit: number; squads: string[] };
@@ -20,10 +22,13 @@ export interface AssignmentPanel {
   allowedSquads?: readonly string[];
   findUser(username: string): Promise<PanelUser | null>;
   readBack(id: number): Promise<PanelUser | null>;
-  createUser(username: string, marker: string, profile: AbsoluteProfile): Promise<void>;
+  createUser(username: string, marker: string, profile: AbsoluteProfile, contacts?: PanelContacts): Promise<void>;
+  updateContacts?(id: number, contacts: PanelContacts): Promise<void>;
   updateAbsoluteProfile(id: number, profile: AbsoluteProfile): Promise<void>;
   disableUser(id: number): Promise<void>;
   enableUser(id: number): Promise<void>;
+  readUsersPage?(offset: number, limit: number): Promise<{ users: PanelUser[]; total: number }>;
+  inventoryIntervalMs?: number;
   getUserDevices?(id: number): ReturnType<RemnawaveClient["getUserDevices"]>;
   accessWrites?: {
     assertSupported(): Promise<void>;
@@ -35,17 +40,22 @@ export interface AssignmentPanel {
 }
 
 export function assignmentPanel(client: RemnawaveClient, installation: {
-  instance: string; origin: string; linkOrigin: string; timeoutMs: number; allowedSquads?: readonly string[]; accessWrites?: boolean;
+  instance: string; origin: string; linkOrigin: string; timeoutMs: number; allowedSquads?: readonly string[]; accessWrites?: boolean; contactWrites?: boolean; inventoryIntervalMs?: number;
 }): AssignmentPanel {
   type User = NonNullable<Awaited<ReturnType<RemnawaveClient["getUserById"]>>>;
   const normalize = (user: User): PanelUser => ({
     id: user.id, username: user.username, marker: user.description ?? null, status: user.status,
-    expiresAt: user.expireAt, deviceLimit: user.hwidDeviceLimit,
+    expiresAt: user.expireAt, deviceLimit: user.hwidDeviceLimit, email: user.email, telegramId: user.telegramId,
     squads: user.activeInternalSquads.map(squad => squad.uuid.toLowerCase()).sort(),
   });
   return {
     instance: installation.instance, origin: installation.origin, timeoutMs: installation.timeoutMs,
     allowedSquads: installation.allowedSquads,
+    inventoryIntervalMs: installation.inventoryIntervalMs,
+    async readUsersPage(offset, limit) {
+      const result = await client.getUsersPage(offset, limit);
+      return { total: result.total, users: result.users.map(normalize) };
+    },
     async findUser(username) {
       const user = await client.getUserByUsername(username);
       return user ? normalize(user) : null;
@@ -54,14 +64,17 @@ export function assignmentPanel(client: RemnawaveClient, installation: {
       const user = await client.getUserById(id);
       return user ? normalize(user) : null;
     },
-    async createUser(username, marker, profile) {
+    async createUser(username, marker, profile, contacts) {
       await client.createUser({ username, description: marker, expireAt: profile.expiresAt,
-        hwidDeviceLimit: profile.deviceLimit, activeInternalSquads: profile.squads });
+        hwidDeviceLimit: profile.deviceLimit, activeInternalSquads: profile.squads, ...(installation.contactWrites && contacts) });
     },
     async updateAbsoluteProfile(id, profile) {
       await client.updateUser({ id, expireAt: profile.expiresAt, hwidDeviceLimit: profile.deviceLimit,
         activeInternalSquads: profile.squads });
     },
+    ...(installation.contactWrites && { async updateContacts(id: number, contacts: PanelContacts) {
+      await client.updateUser({ id, ...contacts });
+    } }),
     disableUser: id => client.setEnabled(id, false),
     enableUser: id => client.setEnabled(id, true),
     getUserDevices: id => client.getUserDevices(id),
@@ -91,4 +104,10 @@ export function assignmentPanel(client: RemnawaveClient, installation: {
 export function matchesProfile(user: PanelUser, profile: AbsoluteProfile) {
   return user.expiresAt.getTime() === profile.expiresAt.getTime() && user.deviceLimit === profile.deviceLimit &&
     JSON.stringify([...new Set(user.squads)].sort()) === JSON.stringify([...new Set(profile.squads)].sort());
+}
+
+
+// A longer observed expiry does not grant additional commercial entitlement.
+export function coversProfile(user: PanelUser, profile: AbsoluteProfile) {
+  return +user.expiresAt >= +profile.expiresAt && matchesProfile(user, { ...profile, expiresAt: user.expiresAt });
 }

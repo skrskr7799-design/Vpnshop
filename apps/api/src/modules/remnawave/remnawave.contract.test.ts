@@ -2,6 +2,7 @@ import {
   CreateUserCommand,
   GetInternalSquadsCommand,
   GetMetadataCommand,
+  GetUsersCommand,
   GetUserByIdCommand,
   GetUserHwidDevicesCommand,
   DeleteUserHwidDeviceCommand,
@@ -23,6 +24,9 @@ import { remnawaveUsernameFor } from "./remnawave.username";
 // клиент использует собственные схемы, а контракт нужен тут, чтобы заметить расхождение при обновлении.
 describe("контракт Remnawave 3.4.17", () => {
   it("маршруты и методы совпадают с официальными", () => {
+    expect(REMNAWAVE_ROUTES.users).toBe(GetUsersCommand.url);
+    expect(GetUsersCommand.RequestQuerySchema.parse({ start: "50", size: "50" }))
+      .toMatchObject({ start: 50, size: 50 });
     expect(REMNAWAVE_ROUTES.users).toBe(CreateUserCommand.url);
     expect(REMNAWAVE_ROUTES.users).toBe(UpdateUserCommand.url);
     expect(REMNAWAVE_ROUTES.userByUsername("vs_abc")).toBe(GetUserByUsernameCommand.url("vs_abc"));
@@ -66,6 +70,17 @@ describe("контракт Remnawave 3.4.17", () => {
     expect(hwidDevicesResponseSchema.parse(source).response.devices).toEqual([{
       userId: 7, hwid: "synthetic-device", platform: "Android", deviceModel: "Fixture", createdAt: new Date(timestamp), updatedAt: new Date(timestamp),
     }]);
+  });
+
+  it("uses first-class contact fields for create and contact-only PATCH", () => {
+    const contacts = { email: "verified@example.invalid", telegramId: 1246789 };
+    const created = toCreateBody({ ...contacts, username: "fixture_contact", expireAt: new Date(Date.now() + 3600_000),
+      hwidDeviceLimit: 3, activeInternalSquads: [] });
+    expect(CreateUserCommand.RequestBodySchema.parse(created)).toMatchObject(contacts);
+    const updated = toUpdateBody({ id: 5, ...contacts });
+    expect(UpdateUserCommand.RequestBodySchema.parse(updated)).toMatchObject(contacts);
+    expect(updated).toEqual({ id: 5, ...contacts });
+    expect(toUpdateBody({ id: 5 })).toEqual({ id: 5 });
   });
 
   it("тело создания пользователя проходит официальную валидацию", () => {

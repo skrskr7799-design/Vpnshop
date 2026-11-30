@@ -69,12 +69,17 @@ GRANT SELECT, UPDATE ("nextCheckAt","updatedAt") ON "Payment" TO mzt_admin;
 GRANT SELECT,UPDATE ON "SessionFamily","Session" TO mzt_admin;
 GRANT SELECT,DELETE ON "IdentityProof","OAuthFlow" TO mzt_admin;
 
+GRANT SELECT,INSERT,UPDATE ("status","finishedAt","leaseId","leaseUntil") ON "PanelInventory" TO mzt_admin;
+GRANT SELECT ON "PanelInventoryFinding" TO mzt_admin;
+GRANT SELECT,UPDATE ON "PanelInventory" TO mzt_worker;
+GRANT SELECT,INSERT ON "PanelInventoryFinding" TO mzt_worker;
 GRANT SELECT,INSERT,UPDATE ("status","finishedAt") ON "OfferPublication" TO mzt_admin;
 GRANT SELECT,UPDATE ("status","finishedAt","offerVersionId") ON "OfferPublication" TO mzt_worker;
 GRANT SELECT,UPDATE (revision) ON "Plan" TO mzt_worker;
 GRANT SELECT,INSERT,UPDATE (amount,"isActive") ON "PlanPrice" TO mzt_worker;
 GRANT SELECT,INSERT,UPDATE ("withdrawnAt") ON "OfferVersion" TO mzt_worker;
 GRANT SELECT ("userId","deactivatedAt") ON "StaffCredential" TO mzt_worker;
+GRANT SELECT ("userId",provider,"providerId","verifiedAt") ON "AuthIdentity" TO mzt_worker;
 GRANT SELECT (id,"subscriptionLinkAllowed") ON "AdminOperationalSettings" TO mzt_worker;
 GRANT SELECT,UPDATE ("status","checkAt","updatedAt","replacementHash") ON "PanelAccessAction" TO mzt_worker;
 GRANT SELECT ON "User","Order","MerchantAccount","PaymentTransaction","OrderAllocation","PeriodGrant","ServiceHold","Adjustment" TO mzt_worker;

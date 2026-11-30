@@ -14,6 +14,8 @@ export function stagingPanelSettings() {
     return undefined;
   }
   const result = z.object({
+    REMNAWAVE_INVENTORY_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(300).default(10),
+    REMNAWAVE_CONTACT_WRITES_ENABLED: z.enum(["true", "false"]).default("false"),
     REMNAWAVE_ACCESS_WRITES_ENABLED: z.enum(["true", "false"]).default("false"),
     REMNAWAVE_STAGING_ORIGIN: httpsOrigin,
     REMNAWAVE_STAGING_LINK_ORIGIN: httpsOrigin,
@@ -41,6 +43,8 @@ export function stagingPanel(timeoutMs: number) {
     panel: assignmentPanel(client, {
       instance: config.REMNAWAVE_STAGING_INSTANCE, origin: config.REMNAWAVE_STAGING_ORIGIN,
       linkOrigin: config.REMNAWAVE_STAGING_LINK_ORIGIN, timeoutMs, allowedSquads: config.REMNAWAVE_STAGING_SQUADS,
+      inventoryIntervalMs: config.REMNAWAVE_INVENTORY_INTERVAL_SECONDS * 1000,
+      contactWrites: config.REMNAWAVE_CONTACT_WRITES_ENABLED === "true",
       accessWrites: config.REMNAWAVE_ACCESS_WRITES_ENABLED === "true",
     }),
   };

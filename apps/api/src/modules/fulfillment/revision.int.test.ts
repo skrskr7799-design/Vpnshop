@@ -13,8 +13,9 @@ import { createFakePanel } from "../remnawave/remnawave.testing";
 import { RemnawaveError } from "../remnawave/remnawave.errors";
 import { allocateCapture } from "../subscriptions/allocation";
 import { placeStaffHold, releaseStaffHold } from "../subscriptions/holds";
-import { lockSubscription, projectAssignment, refreshDueAssignments, subscriptionTransaction } from "../subscriptions/store";
+import { createSubscription, lockSubscription, projectAssignment, refreshDueAssignments, subscriptionTransaction } from "../subscriptions/store";
 import { createFulfillmentWorker } from "./fulfillment.worker";
+import { advancePanelInventory } from "./panel-inventory";
 import { processRevision } from "./revision.processor";
 import { processPanelAccess, recheckPanelAccess } from "./panel-access-actions";
 import { claimRevision, requestRevisionCheck } from "./revision.queue";
@@ -192,13 +193,23 @@ it("rejects a stale late writer and rechecks the latest confirmed disable", asyn
   expect(fixture.current?.status).toBe("DISABLED");
 });
 
-it("repairs drift of expiry, limit and squads after CONFIRMED and keeps a manual disable", async () => {
+it("records external profile drift and does not issue a corrective write during a periodic read", async () => {
   const grant = await (await booking()).capture();
   await tick();
-  fixture.change({ ...fixture.current!, deviceLimit: 11, expiresAt: new Date(0), squads: [secondSquad] });
+  const observed = { ...fixture.current!, deviceLimit: 11, expiresAt: new Date(+grant.endAt + 86_400_000), squads: [secondSquad] };
+  fixture.change(observed);
   await due();
   await tick();
-  expect(fixture.current).toMatchObject({ expiresAt: grant.endAt, deviceLimit: 5, squads: [squad] });
+  expect(fixture.current).toEqual(observed);
+  expect(fixture.panel.updateAbsoluteProfile).not.toHaveBeenCalled();
+  expect((await jobFor()).lastError).toBe("PANEL_PROFILE_DRIFT");
+  expect(await prisma.panelObservation.findFirst({ where: { comparison: "PANEL_PROFILE_DRIFT" } }))
+    .toMatchObject({ expiresAt: observed.expiresAt, deviceLimit: 11 });
+});
+
+it("does not enable a manual disable", async () => {
+  await (await booking()).capture();
+  await tick();
   fixture.current!.status = "DISABLED";
   await due();
   await tick();
@@ -532,4 +543,100 @@ it("discards a previous link if a rotation completes during the panel read", asy
     expect(reply.statusCode).toBe(409);
     expect(reply.body).not.toContain(secret);
   } finally { await app.close(); }
+});
+
+
+it("only sends verified contact fields and fills a missing contact through revision read-back", async () => {
+  const telegramId = 536728913;
+  await prisma.authIdentity.create({ data: { userId: user.id, provider: "TELEGRAM",
+    providerId: String(telegramId), verifiedAt: new Date() } });
+  const updateContacts = vi.fn(async (_id: number, patch: { email?: string; telegramId?: number }) => {
+    fixture.change({ ...fixture.current!, ...patch });
+  });
+  const panel = { ...fixture.panel, updateContacts };
+  await (await booking()).capture();
+  await processRevision((await claimRevision("initial-contacts", 5000))!, panel);
+  expect(fixture.current).toMatchObject({ telegramId, email: null });
+  expect(updateContacts).not.toHaveBeenCalled();
+  await prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } });
+  await due();
+  await processRevision((await claimRevision("bound-contacts", 5000))!, panel);
+  expect(updateContacts).toHaveBeenCalledExactlyOnceWith(922, { email: user.email });
+  expect(fixture.current?.email).toBe(user.email);
+  fixture.change({ ...fixture.current!, email: "conflicting@example.invalid" });
+  await due();
+  await processRevision((await claimRevision("contact-conflict", 5000))!, panel);
+  expect(updateContacts).toHaveBeenCalledTimes(1);
+  expect(fixture.current?.email).toBe("conflicting@example.invalid");
+  expect(await prisma.panelObservation.count({ where: { comparison: "PANEL_CONTACT_CONFLICT" } })).toBe(1);
+  expect(JSON.stringify(await prisma.panelObservation.findMany({ select: { comparison: true, status: true } }))).not.toContain("conflicting@example.invalid");
+});
+
+
+it("observes a manual extension without issuing a credit or disabling it at a natural period boundary", async () => {
+  const start = new Date(Date.now() - 10_000);
+  const end = new Date(Date.now() + 60_000);
+  await subscriptionTransaction(db => createSubscription(db, user.id));
+  const purchase = await booking();
+  await purchase.capture({ startAt: start, endAt: end, serial: 1 });
+  await tick();
+  const externalExpiry = new Date(+end + 86_400_000);
+  fixture.change({ ...fixture.current!, expiresAt: externalExpiry });
+  await due();
+  await tick();
+  expect((await jobFor()).status).toBe("CONFIRMED");
+  expect(await prisma.panelObservation.count({ where: { comparison: "PANEL_EXTENSION_OBSERVED" } })).toBe(1);
+  expect(fixture.panel.updateAbsoluteProfile).not.toHaveBeenCalled();
+  const originalMoneyFacts = await prisma.paymentTransaction.count();
+  await subscriptionTransaction(async db =>
+    projectAssignment(db, (await lockSubscription(db, user.id))!, new Date(+end + 1), "PERIOD_BOUNDARY", true));
+  await due();
+  await tick();
+  expect((await jobFor()).lastError).toBe("PANEL_EXTENSION_RETAINED");
+  expect(fixture.panel.disableUser).not.toHaveBeenCalled();
+  expect(fixture.current?.expiresAt).toEqual(externalExpiry);
+  expect(await prisma.periodGrant.count()).toBe(1);
+  expect(await prisma.paymentTransaction.count()).toBe(originalMoneyFacts);
+});
+
+it("resumes a read-only panel inventory after lease loss and persists sanitized findings", async () => {
+  await (await booking()).capture();
+  await tick();
+  const bound = fixture.current!;
+  const external = (id: number) => ({ ...bound, id, email: "not-in-report@example.invalid" });
+  const scan = await prisma.panelInventory.create({ data: { panelInstance: fixture.panel.instance, panelOrigin: fixture.panel.origin } });
+  const readUsersPage = vi.fn(async (offset: number, limit: number) => ({
+    total: 51, users: offset === 0 ? Array.from({ length: limit }, (_, index) => external(2000 - index)) : [bound],
+  }));
+  const panel = { ...fixture.panel, readUsersPage };
+  expect((await Promise.all([advancePanelInventory(panel), advancePanelInventory(panel)])).reduce((a, b) => a + b)).toBe(1);
+  expect(readUsersPage).toHaveBeenCalledExactlyOnceWith(0, 50);
+  expect(await prisma.panelInventory.findUnique({ where: { id: scan.id } })).toMatchObject({ status: "RUNNING", offset: 50 });
+  await prisma.panelInventory.update({ where: { id: scan.id }, data: {
+    leaseId: "terminated-worker", leaseUntil: new Date(0), dueAt: new Date(0),
+  } });
+  await advancePanelInventory(panel);
+  expect(readUsersPage).toHaveBeenLastCalledWith(50, 50);
+  expect(await prisma.panelInventory.findUnique({ where: { id: scan.id } }))
+    .toMatchObject({ status: "COMPLETED", offset: 51, matched: 1, unbound: 50 });
+  expect(await prisma.panelInventoryFinding.count({ where: { inventoryId: scan.id, code: "UNBOUND_PANEL_USER" } })).toBe(50);
+  expect(fixture.panel.updateAbsoluteProfile).not.toHaveBeenCalled();
+  expect(fixture.panel.disableUser).not.toHaveBeenCalled();
+});
+
+it("discards a page received after cancellation and stops an unstable remote inventory without a destructive action", async () => {
+  const create = () => prisma.panelInventory.create({ data: { panelInstance: fixture.panel.instance, panelOrigin: fixture.panel.origin } });
+  const canceled = await create();
+  const readUsersPage = vi.fn(async () => {
+    await prisma.panelInventory.update({ where: { id: canceled.id }, data: { status: "CANCELED", leaseId: null } });
+    return { users: [], total: 0 };
+  });
+  await advancePanelInventory({ ...fixture.panel, readUsersPage });
+  expect(await prisma.panelInventory.findUnique({ where: { id: canceled.id } })).toMatchObject({ status: "CANCELED", offset: 0 });
+  const unstable = await create();
+  readUsersPage.mockResolvedValue({ users: [], total: 50 });
+  await advancePanelInventory({ ...fixture.panel, readUsersPage });
+  expect(await prisma.panelInventory.findUnique({ where: { id: unstable.id } }))
+    .toMatchObject({ status: "FAILED", errorCode: "PANEL_INVENTORY_CHANGED", offset: 0 });
+  expect(await prisma.panelInventoryFinding.count()).toBe(0);
 });

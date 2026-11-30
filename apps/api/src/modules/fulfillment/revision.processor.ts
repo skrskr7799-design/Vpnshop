@@ -1,9 +1,11 @@
+import { dbNow } from "../commerce/offers";
 import { isUniqueViolation } from "../../lib/db-errors";
 import { randomUUID } from "node:crypto";
 import type { DesiredAssignment, PanelBinding } from "@prisma/client";
-import { matchesProfile, type AbsoluteProfile, type AssignmentPanel, type PanelUser } from "../remnawave/remnawave.assignment";
+import { coversProfile, matchesProfile, type AbsoluteProfile, type AssignmentPanel, type PanelUser } from "../remnawave/remnawave.assignment";
 import { RemnawaveError } from "../remnawave/remnawave.errors";
 import { remnawaveUsernameFor } from "../remnawave/remnawave.username";
+import { confirmedPanelContacts, contactChanges } from "./panel-contacts";
 import { backoffMs } from "./fulfillment.backoff";
 import { LeaseLost } from "./fulfillment.queue";
 import {
@@ -24,8 +26,10 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
   let sentWrite = false;
   let disableConfirmed = false;
   let writeAmbiguous = false;
+  let contactConflict = false;
   const budget = panel.timeoutMs + 250;
   const guard = () => guardedRevision(job, budget, async () => {});
+  const contacts = () => guardedRevision(job, budget, db => confirmedPanelContacts(db, job.userId));
   const read = async (binding: PanelBinding) => {
     await guard();
     observed = binding.remoteUserId === null ? await panel.findUser(binding.username) :
@@ -73,14 +77,21 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
       if (desired.enabled && panel.allowedSquads && desired.internalSquads.some(id => !panel.allowedSquads?.includes(id))) {
         throw new RevisionReview("STAGING_SQUAD_UNAPPROVED");
       }
-      return { desired, binding };
+      const previous = binding.confirmedRevision === null ? null : await db.desiredAssignment.findUnique({
+        where: { subscriptionId_revision: { subscriptionId: job.subscriptionId, revision: binding.confirmedRevision } },
+      });
+      const held = !desired.enabled && !!await db.serviceHold.findFirst({
+        where: { subscriptionId: job.subscriptionId, releasedAt: null }, select: { id: true },
+      });
+      return { desired, binding, previous, held };
     });
     let { binding } = target;
     if (binding.blockedReason && target.desired.enabled) throw new RevisionReview(binding.blockedReason);
     let user = await read(binding);
     if (!user && target.desired.enabled) {
       const profile = absoluteProfile(target.desired);
-      await write(() => panel.createUser(binding.username, binding.marker, profile), { createDispatched: true });
+      const initialContacts = panel.updateContacts ? await contacts() : undefined;
+      await write(() => panel.createUser(binding.username, binding.marker, profile, initialContacts), { createDispatched: true });
       binding = { ...binding, createDispatched: true };
       user = await read(binding);
       if (!user) throw new RemnawaveError("unavailable", null, "Create requires read-back");
@@ -88,6 +99,10 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
     if (user) {
       binding = await ensureBound(binding, user);
       if (!target.desired.enabled) {
+        if (target.desired.reason === "PERIOD_BOUNDARY" && !target.held && user.status === "ACTIVE" &&
+            user.expiresAt > await guardedRevision(job, budget, db => dbNow(db))) {
+          throw new RevisionReview("PANEL_EXTENSION_RETAINED");
+        }
         if (user.status !== "DISABLED") {
           const id = user.id;
           // Clear provenance ahead of dispatch. An ambiguous disable cannot authorize a future enable.
@@ -99,13 +114,21 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
         const profile = absoluteProfile(target.desired);
         if (user.status === "LIMITED") throw new RevisionReview("PANEL_LIMITED");
         if (user.status === "DISABLED" && !binding.disabledByShop) throw new RevisionReview("MANUAL_DISABLE_REVIEW");
-        if (!matchesProfile(user, profile)) {
+        if (!coversProfile(user, profile)) {
+          const previous = target.previous?.enabled ? absoluteProfile(target.previous) : undefined;
+          const externalSettingsChanged = previous &&
+            !matchesProfile(user, { ...previous, expiresAt: user.expiresAt }) &&
+            !matchesProfile(user, { ...profile, expiresAt: user.expiresAt });
+          if (binding.confirmedRevision === target.desired.revision || externalSettingsChanged) {
+            throw new RevisionReview("PANEL_PROFILE_DRIFT");
+          }
           const id = user.id;
-          await write(() => panel.updateAbsoluteProfile(id, profile));
+          const expiresAt = user.expiresAt > profile.expiresAt ? user.expiresAt : profile.expiresAt;
+          await write(() => panel.updateAbsoluteProfile(id, { ...profile, expiresAt }));
           user = await read(binding);
         }
         if (user?.status === "DISABLED" && binding.disabledByShop) {
-          if (!matchesProfile(user, profile)) throw new RevisionReview("PROFILE_MISMATCH_BEFORE_ENABLE");
+          if (!coversProfile(user, profile)) throw new RevisionReview("PROFILE_MISMATCH_BEFORE_ENABLE");
           const id = user.id;
           // Consume the permit before sending enable.
           await write(() => panel.enableUser(id), { disabledByShop: false });
@@ -115,13 +138,29 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
         }
       }
     }
+    if (user?.status === "ACTIVE" && target.desired.enabled && panel.updateContacts &&
+        coversProfile(user, absoluteProfile(target.desired))) {
+      const trusted = await contacts();
+      const { patch, conflict } = contactChanges(user, trusted);
+      contactConflict = conflict;
+      if (patch.email || patch.telegramId) {
+        const id = user.id;
+        await write(() => panel.updateContacts!(id, patch));
+        user = await read(binding);
+        if (!user || (patch.email && user.email?.toLowerCase() !== patch.email) ||
+            (patch.telegramId && user.telegramId !== patch.telegramId)) {
+          throw new RemnawaveError("unavailable", null, "Panel contact write requires read-back");
+        }
+      }
+    }
     const matched = target.desired.enabled
-      ? user?.status === "ACTIVE" && matchesProfile(user, absoluteProfile(target.desired))
+      ? user?.status === "ACTIVE" && coversProfile(user, absoluteProfile(target.desired))
       : !user || user.status === "DISABLED";
     if (!matched) throw new RemnawaveError("unavailable", null, "Read-back differs from assignment");
     writeAmbiguous = false;
+    const extension = user && target.desired.expiresAt && user.expiresAt > target.desired.expiresAt;
     const settled = await settleRevision(job, panel.instance, {
-      status: "CONFIRMED", code: "MATCHED", delayMs: driftIntervalMs, observed, observedAt,
+      status: "CONFIRMED", code: contactConflict ? "PANEL_CONTACT_CONFLICT" : extension ? "PANEL_EXTENSION_OBSERVED" : "MATCHED", delayMs: driftIntervalMs, observed, observedAt,
       bindingPatch: disableConfirmed ? { disabledByShop: true } : target.desired.enabled ? { disabledByShop: false } : undefined,
     });
     if (!settled && sentWrite) await requestRevisionCheck(job);

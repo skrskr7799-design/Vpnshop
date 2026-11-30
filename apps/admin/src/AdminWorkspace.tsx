@@ -309,6 +309,7 @@ const serviceReason: Record<string, string> = {
 };
 
 function Operations() {
+  const canInvestigate = useCan("jobs:write");
   const service = useAdmin<{ asOf: string; services: ServiceStatus[]; product?: Record<string, unknown>; panelAccessReview?: number }>("/operations/status", 30_000);
   return <><PageHeader title="Сервисы" description="Состояние фоновых процессов и внешних зависимостей." />
     <RequestState state={service} />
@@ -330,7 +331,26 @@ function Operations() {
         {source.reasonCode && <p>{serviceReason[source.reasonCode] ?? source.reasonCode}</p>}
         {source.data && <Facts data={source.data} />}
       </section>)}</div></>}
+    {canInvestigate && <Link className={buttonClass("secondary")} to="/operations/inventory">Полная предварительная сверка панели</Link>}
     <Settings />
+  </>;
+}
+
+function Inventory() {
+  const state = useAdmin<{ items: import("./views").Row[]; configured: boolean; pageSize: number; cadenceSeconds: number }>("/operations/inventory", 5_000);
+  const current = state.data?.items.find(row => ["QUEUED", "RUNNING"].includes(String(row.status)));
+  const remaining = current?.expectedTotal != null ? Math.max(0, Number(current.expectedTotal) - Number(current.offset)) : null;
+  return <><PageHeader title="Предварительная сверка панели" description="Чтение инвентаря Remnawave и поиск расхождений в привязках." />
+    <RequestState state={state} />
+    {state.data && <section className="mz-card panel">
+      <p>До {state.data.pageSize} записей на запрос с паузой от {state.data.cadenceSeconds} с. Первая страница определит оставшийся объём.</p>
+      {remaining !== null && <p role="status">Осталось {remaining}. Нижняя оценка {Math.max(0, Math.ceil(remaining / state.data.pageSize) - 1) * state.data.cadenceSeconds} с.</p>}
+      {!state.data.configured && <p>Доступна после подключения изолированного стенда.</p>}
+      {state.data.configured && !current && <Action title="Начать предварительную сверку" operation="inventory.start" target="panel" version={0} permission="jobs:write" />}
+      {current && <Action title="Остановить сверку" operation="inventory.cancel" target={current.id} version={0} permission="jobs:write" />}
+    </section>}
+    <List title="История сверок" path="/operations/inventory" nested columns={["status", "offset", "expectedTotal", "matched", "unbound", "conflicts", "errorCode", "createdAt"]}
+      destination={row => `/operations/inventory/${row.id}`} />
   </>;
 }
 
@@ -428,6 +448,11 @@ export default function AdminWorkspace() {
       <Route path="security" element={<OwnSessions />} />
       <Route path="segments" element={<Permit permission="users:write"><Audiences /></Permit>} />
       <Route path="operations" element={<Operations />} />
+      <Route path="operations/inventory" element={<Permit permission="jobs:write"><Inventory /></Permit>} />
+      <Route path="operations/inventory/:id" element={<Permit permission="jobs:write"><ForId render={id =>
+        <List title="Расхождения панели" path={`/operations/inventory/${id}/findings`} columns={["code", "remoteUserId", "userId", "createdAt"]}>
+          <Link to="/operations/inventory">Все запуски</Link>
+        </List>} /></Permit>} />
       <Route path="operations/panel-access" element={<Permit permission="access:write">
         <List title="Операции подписочного доступа" path="/operations/panel-access"
           columns={["id", "kind", "status", "userId", "updatedAt"]}
