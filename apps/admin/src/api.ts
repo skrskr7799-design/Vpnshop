@@ -18,6 +18,10 @@ export async function api<T>(path: string, options: {
 }
 
 const messages: Record<string, string> = {
+  AUDIENCE_TOO_LARGE: "Выберите сегмент из не более 200 клиентов.",
+  AUDIENCE_PREVIEW_CHANGED: "Сформируйте новый предпросмотр перед подтверждением.",
+  OFFER_ALREADY_SCHEDULED: "Для тарифа уже есть ожидающая публикация.",
+  PANEL_INVENTORY_RUNNING: "Сверка уже выполняется. Откройте список запусков.",
   VERSION_CONFLICT: "Объект изменился. Обновите данные и проверьте действие.",
   STEP_UP_REQUIRED: "Подтверждение истекло или не соответствует команде. Подтвердите заново.",
   IDEMPOTENCY_CONFLICT: "Этот ключ уже связан с другой операцией.",

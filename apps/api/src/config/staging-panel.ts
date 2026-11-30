@@ -14,6 +14,7 @@ export function stagingPanelSettings() {
     return undefined;
   }
   const result = z.object({
+    REMNAWAVE_TRUSTED_DISCOVERY_TAG: z.string().regex(/^[A-Z0-9_]{1,16}$/).optional(),
     REMNAWAVE_INVENTORY_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(300).default(10),
     REMNAWAVE_CONTACT_WRITES_ENABLED: z.enum(["true", "false"]).default("false"),
     REMNAWAVE_ACCESS_WRITES_ENABLED: z.enum(["true", "false"]).default("false"),
@@ -25,7 +26,7 @@ export function stagingPanelSettings() {
     REMNAWAVE_STAGING_SQUADS: z.string().transform(value =>
       Array.from(new Set(value.split(",").map(id => id.trim().toLowerCase()))).sort(),
     ).pipe(z.array(z.uuid()).min(1)),
-  }).safeParse({ ...process.env, REMNAWAVE_STAGING_TOKEN: readSecret("REMNAWAVE_STAGING_TOKEN"),
+  }).safeParse({ ...process.env, REMNAWAVE_TRUSTED_DISCOVERY_TAG: process.env.REMNAWAVE_TRUSTED_DISCOVERY_TAG || undefined, REMNAWAVE_STAGING_TOKEN: readSecret("REMNAWAVE_STAGING_TOKEN"),
     REMNAWAVE_STAGING_API_KEY: readSecret("REMNAWAVE_STAGING_API_KEY") });
   if (!result.success) throw new Error("Invalid isolated Remnawave staging configuration");
   return result.data;
@@ -43,6 +44,7 @@ export function stagingPanel(timeoutMs: number) {
     panel: assignmentPanel(client, {
       instance: config.REMNAWAVE_STAGING_INSTANCE, origin: config.REMNAWAVE_STAGING_ORIGIN,
       linkOrigin: config.REMNAWAVE_STAGING_LINK_ORIGIN, timeoutMs, allowedSquads: config.REMNAWAVE_STAGING_SQUADS,
+      discoveryTag: config.REMNAWAVE_TRUSTED_DISCOVERY_TAG,
       inventoryIntervalMs: config.REMNAWAVE_INVENTORY_INTERVAL_SECONDS * 1000,
       contactWrites: config.REMNAWAVE_CONTACT_WRITES_ENABLED === "true",
       accessWrites: config.REMNAWAVE_ACCESS_WRITES_ENABLED === "true",

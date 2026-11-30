@@ -5,6 +5,7 @@ import { claimNextJob, LeaseLost, renewLease, renewOwnedLease, rescheduleJob } f
 
 import type { AssignmentPanel } from "../remnawave/remnawave.assignment";
 import { processRevision } from "./revision.processor";
+import { scheduleIdentityDiscovery } from "./panel-discovery";
 import { advancePanelInventory } from "./panel-inventory";
 import { processPanelAccess } from "./panel-access-actions";
 import { claimRevision } from "./revision.queue";
@@ -22,6 +23,7 @@ export function createFulfillmentWorker(options: WorkerOptions) {
   let wake: (() => void) | undefined;
   let lastHeartbeat = 0;
   let healthy = false;
+  let nextDiscoveryCheck = 0;
 
   function alive() {
     lastHeartbeat = Date.now();
@@ -71,6 +73,10 @@ export function createFulfillmentWorker(options: WorkerOptions) {
         processed++;
       }
       if (!stopping) processed += await processPanelAccess(panel);
+      if (!stopping && panel.discoveryTag && Date.now() >= nextDiscoveryCheck) {
+        nextDiscoveryCheck = Date.now() + 60_000;
+        await scheduleIdentityDiscovery(panel, new Date());
+      }
       if (!stopping) processed += await advancePanelInventory(panel);
       return processed;
     }

@@ -15,6 +15,7 @@ import { allocateCapture } from "../subscriptions/allocation";
 import { placeStaffHold, releaseStaffHold } from "../subscriptions/holds";
 import { createSubscription, lockSubscription, projectAssignment, refreshDueAssignments, subscriptionTransaction } from "../subscriptions/store";
 import { createFulfillmentWorker } from "./fulfillment.worker";
+import { scheduleIdentityDiscovery } from "./panel-discovery";
 import { advancePanelInventory } from "./panel-inventory";
 import { processRevision } from "./revision.processor";
 import { processPanelAccess, recheckPanelAccess } from "./panel-access-actions";
@@ -639,4 +640,38 @@ it("discards a page received after cancellation and stops an unstable remote inv
   expect(await prisma.panelInventory.findUnique({ where: { id: unstable.id } }))
     .toMatchObject({ status: "FAILED", errorCode: "PANEL_INVENTORY_CHANGED", offset: 0 });
   expect(await prisma.panelInventoryFinding.count()).toBe(0);
+});
+
+it("discovers trusted contact candidates once per cadence and classifies duplicates without importing access", async () => {
+  const trusted = await prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } });
+  const telegramOnly = await createUser({ email: null });
+  await prisma.authIdentity.create({ data: { userId: telegramOnly.id, provider: "TELEGRAM",
+    providerId: "312345678", verifiedAt: new Date() } });
+  const unverified = await createUser();
+  const remote = (id: number, email?: string | null, telegramId?: number) => ({
+    id, username: "discovery-" + id, marker: "source-profile-" + id,
+    status: "ACTIVE" as const, expiresAt: new Date(Date.now() + 3600_000), squads: [squad], deviceLimit: 1,
+    tag: "VERIFIED_SHOP", email, telegramId,
+  });
+  const items = [
+    remote(6, trusted.email), remote(5, trusted.email),
+    remote(4, null, 312345678), remote(3, unverified.email),
+    remote(2, trusted.email, 312345678), { ...remote(1, null, 312345678), tag: "UNTRUSTED" },
+  ];
+  const readUsersPage = vi.fn(async () => ({ users: items, total: items.length }));
+  const panel = { ...fixture.panel, readUsersPage, discoveryTag: "VERIFIED_SHOP" };
+  await Promise.all([scheduleIdentityDiscovery(panel, new Date()), scheduleIdentityDiscovery(panel, new Date())]);
+  expect(await prisma.panelInventory.count()).toBe(1);
+  await advancePanelInventory(panel);
+  await scheduleIdentityDiscovery(panel, new Date());
+  expect(await prisma.panelInventory.count()).toBe(1);
+  expect(await prisma.panelInventoryFinding.count({ where: { userId: trusted.id, code: "PANEL_CONTACT_AMBIGUOUS" } })).toBe(2);
+  expect(await prisma.panelInventoryFinding.count({ where: { userId: telegramOnly.id, code: "PANEL_CONTACT_AMBIGUOUS" } })).toBe(2);
+  expect(await prisma.panelInventoryFinding.findFirst({ where: { remoteUserId: 3n } }))
+    .toMatchObject({ code: "UNBOUND_PANEL_USER", userId: null });
+  expect(await prisma.panelInventoryFinding.findFirst({ where: { remoteUserId: 2n } }))
+    .toMatchObject({ code: "PANEL_CONTACT_AMBIGUOUS", userId: null });
+  expect(await prisma.panelBinding.count()).toBe(0);
+  expect(await prisma.periodGrant.count()).toBe(0);
+  expect(await prisma.paymentTransaction.count()).toBe(0);
 });

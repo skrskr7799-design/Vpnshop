@@ -71,8 +71,9 @@ GRANT SELECT,DELETE ON "IdentityProof","OAuthFlow" TO mzt_admin;
 
 GRANT SELECT,INSERT,UPDATE ("status","finishedAt","leaseId","leaseUntil") ON "PanelInventory" TO mzt_admin;
 GRANT SELECT ON "PanelInventoryFinding" TO mzt_admin;
-GRANT SELECT,UPDATE ON "PanelInventory" TO mzt_worker;
-GRANT SELECT,INSERT ON "PanelInventoryFinding" TO mzt_worker;
+GRANT SELECT,INSERT,UPDATE ON "PanelInventory" TO mzt_worker;
+GRANT SELECT,INSERT,UPDATE (code) ON "PanelInventoryFinding" TO mzt_worker;
+GRANT SELECT ("userId","createdAt") ON "SessionFamily" TO mzt_worker;
 GRANT SELECT,INSERT,UPDATE ("status","finishedAt") ON "OfferPublication" TO mzt_admin;
 GRANT SELECT,UPDATE ("status","finishedAt","offerVersionId") ON "OfferPublication" TO mzt_worker;
 GRANT SELECT,UPDATE (revision) ON "Plan" TO mzt_worker;

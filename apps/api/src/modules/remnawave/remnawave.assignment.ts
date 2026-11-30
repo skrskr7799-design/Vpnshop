@@ -11,6 +11,7 @@ export type PanelUser = {
   squads: string[];
   email?: string | null;
   telegramId?: number | null;
+  tag?: string | null;
 };
 
 export type AbsoluteProfile = { expiresAt: Date; deviceLimit: number; squads: string[] };
@@ -29,6 +30,7 @@ export interface AssignmentPanel {
   enableUser(id: number): Promise<void>;
   readUsersPage?(offset: number, limit: number): Promise<{ users: PanelUser[]; total: number }>;
   inventoryIntervalMs?: number;
+  discoveryTag?: string;
   getUserDevices?(id: number): ReturnType<RemnawaveClient["getUserDevices"]>;
   accessWrites?: {
     assertSupported(): Promise<void>;
@@ -40,18 +42,19 @@ export interface AssignmentPanel {
 }
 
 export function assignmentPanel(client: RemnawaveClient, installation: {
-  instance: string; origin: string; linkOrigin: string; timeoutMs: number; allowedSquads?: readonly string[]; accessWrites?: boolean; contactWrites?: boolean; inventoryIntervalMs?: number;
+  instance: string; origin: string; linkOrigin: string; timeoutMs: number; allowedSquads?: readonly string[]; accessWrites?: boolean; contactWrites?: boolean; inventoryIntervalMs?: number; discoveryTag?: string;
 }): AssignmentPanel {
   type User = NonNullable<Awaited<ReturnType<RemnawaveClient["getUserById"]>>>;
   const normalize = (user: User): PanelUser => ({
     id: user.id, username: user.username, marker: user.description ?? null, status: user.status,
-    expiresAt: user.expireAt, deviceLimit: user.hwidDeviceLimit, email: user.email, telegramId: user.telegramId,
+    expiresAt: user.expireAt, deviceLimit: user.hwidDeviceLimit, email: user.email, telegramId: user.telegramId, tag: user.tag,
     squads: user.activeInternalSquads.map(squad => squad.uuid.toLowerCase()).sort(),
   });
   return {
     instance: installation.instance, origin: installation.origin, timeoutMs: installation.timeoutMs,
     allowedSquads: installation.allowedSquads,
     inventoryIntervalMs: installation.inventoryIntervalMs,
+    discoveryTag: installation.discoveryTag,
     async readUsersPage(offset, limit) {
       const result = await client.getUsersPage(offset, limit);
       return { total: result.total, users: result.users.map(normalize) };

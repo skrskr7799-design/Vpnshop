@@ -20,6 +20,8 @@ export function RequestState({ state }: { state: { isPending: boolean; error: un
   return state.error ? <ErrorState message={errorText(state.error)} retry={state.refetch} /> : null;
 }
 const labels: Record<string, string> = {
+  offset: "Проверено", expectedTotal: "Всего на панели", matched: "Совпало", unbound: "Без привязки",
+  conflicts: "Расхождения привязок", remoteUserId: "ID панели", errorCode: "Код ошибки",
   dueAt: "Запланировано на", publicationId: "Публикация",
   registration: "Новые регистрации", payments: "Новые платежи", support: "Новые обращения", maintenance: "Обслуживание",
   runtimeConfigVersion: "Версия публичной конфигурации", remnawave: "Remnawave", smtp: "SMTP", google: "Google",

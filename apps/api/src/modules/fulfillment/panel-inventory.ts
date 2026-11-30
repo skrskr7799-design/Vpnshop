@@ -3,6 +3,7 @@ import type { PanelInventory } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { dbNow } from "../commerce/offers";
 import { coversProfile, type AssignmentPanel, type PanelUser } from "../remnawave/remnawave.assignment";
+import { identifyPanelCandidates } from "./panel-discovery";
 import { absoluteProfile } from "./revision.processor";
 import { bindingIdentityMatches } from "./revision.queue";
 
@@ -20,7 +21,7 @@ export async function advancePanelInventory(panel: AssignmentPanel): Promise<num
   if (!inventory) return 0;
   const leaseId = randomUUID();
   const claim = await prisma.panelInventory.updateMany({ where: {
-    id: inventory.id, status: inventory.status, leaseId: inventory.leaseId, offset: inventory.offset,
+    id: inventory.id, status: inventory.status, leaseId: inventory.leaseId, offset: inventory.offset, dueAt: inventory.dueAt,
   }, data: { status: "RUNNING", leaseId, leaseUntil: new Date(+now + panel.timeoutMs + 30_000) } });
   if (!claim.count) return 0;
   const pace = panel.inventoryIntervalMs ?? defaultIntervalMs;
@@ -52,18 +53,36 @@ export async function advancePanelInventory(panel: AssignmentPanel): Promise<num
     } }) : [];
     const byRemote = new Map(bindings.map(b => [b.remoteUserId, b]));
     const bySubscription = new Map(revisions.map(revision => [revision.subscriptionId, revision]));
+    const candidates = inventory.discoveryTag && inventory.discoveryTag === panel.discoveryTag
+      ? await identifyPanelCandidates(db, page.users.filter(row => !byRemote.has(BigInt(row.id))), inventory.discoveryTag, finished)
+      : new Map<number, { userId: string | null; code: string }>();
+    const possibleIds = [...new Set([...candidates.values()].flatMap(item => item.userId ? [item.userId] : []))];
+    const localSubscriptions = possibleIds.length ? await db.subscription.findMany({
+      where: { userId: { in: possibleIds } }, select: { userId: true },
+    }) : [];
+    const alreadySubscribed = new Set(localSubscriptions.map(row => row.userId));
+    const earlier = possibleIds.length ? await db.panelInventoryFinding.findMany({
+      where: { inventoryId: inventory.id, userId: { in: possibleIds } }, select: { id: true, userId: true },
+    }) : [];
+    const multiplicity = new Map<string, number>();
+    for (const item of [...candidates.values(), ...earlier]) {
+      if (item.userId) multiplicity.set(item.userId, (multiplicity.get(item.userId) ?? 0) + 1);
+    }
     const findings = page.users.flatMap(remote => {
       const binding = byRemote.get(BigInt(remote.id));
       const desired = binding && bySubscription.get(binding.subscriptionId);
-      const code = !binding ? "UNBOUND_PANEL_USER" : !bindingIdentityMatches(binding, remote) ? "PANEL_IDENTITY_CONFLICT" :
+      const candidate = candidates.get(remote.id);
+      const unboundCode = candidate?.userId && (multiplicity.get(candidate.userId) ?? 0) > 1 ? "PANEL_CONTACT_AMBIGUOUS" :
+        candidate?.userId && alreadySubscribed.has(candidate.userId) ? "PANEL_CONTACT_LOCAL_SUBSCRIPTION" : candidate?.code;
+      const code = !binding ? unboundCode ?? "UNBOUND_PANEL_USER" : !bindingIdentityMatches(binding, remote) ? "PANEL_IDENTITY_CONFLICT" :
         !desired ? "LOCAL_ASSIGNMENT_MISSING" : desired.enabled
           ? remote.status !== "ACTIVE" || !coversProfile(remote, absoluteProfile(desired)) ? "PANEL_PROFILE_DRIFT" :
             desired.expiresAt && remote.expiresAt > desired.expiresAt ? "PANEL_EXTENSION_OBSERVED" : null
           : remote.status === "DISABLED" ? null : "PANEL_STATUS_DRIFT";
       return code ? [{ inventoryId: inventory.id, remoteUserId: BigInt(remote.id), code,
-        userId: binding?.subscription.userId ?? null }] : [];
+        userId: binding?.subscription.userId ?? candidate?.userId ?? null }] : [];
     });
-    const unbound = findings.filter(row => row.code === "UNBOUND_PANEL_USER").length;
+    const unbound = page.users.length - bindings.length;
     const offset = inventory.offset + page.users.length;
     const completed = offset === page.total;
     const advanced = await db.panelInventory.updateMany({ where: { id: inventory.id, status: "RUNNING", leaseId }, data: {
@@ -73,7 +92,12 @@ export async function advancePanelInventory(panel: AssignmentPanel): Promise<num
       conflicts: { increment: findings.length - unbound }, leaseId: null, leaseUntil: null,
       dueAt: new Date(+finished + pace), errorCode: null, failures: 0,
     } });
-    if (advanced.count && findings.length) await db.panelInventoryFinding.createMany({ data: findings });
+    if (advanced.count && findings.length) {
+      await db.panelInventoryFinding.createMany({ data: findings });
+      const ambiguous = earlier.filter(item => item.userId && (multiplicity.get(item.userId) ?? 0) > 1).map(row => row.id);
+      if (ambiguous.length) await db.panelInventoryFinding.updateMany({ where: { id: { in: ambiguous } },
+        data: { code: "PANEL_CONTACT_AMBIGUOUS" } });
+    }
   });
   return 1;
 }

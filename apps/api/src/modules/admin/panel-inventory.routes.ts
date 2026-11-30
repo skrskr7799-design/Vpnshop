@@ -17,11 +17,10 @@ export function inventoryCommands(panel?: AssignmentPanel) {
       if (ctx.targetId !== "panel") throw new AppError(400, "INVALID_TARGET");
       expectVersion(ctx.expectedVersion, 0);
       if (!panel?.readUsersPage) throw new AppError(503, "PANEL_UNAVAILABLE");
-      if (await ctx.db.panelInventory.findFirst({ where: { panelInstance: panel.instance, status: { in: ["QUEUED", "RUNNING"] } } })) {
-        throw new AppError(409, "PANEL_INVENTORY_RUNNING");
-      }
-      const run = await ctx.db.panelInventory.create({ data: { panelInstance: panel.instance, panelOrigin: panel.origin }, select: { id: true, status: true } });
-      return run;
+      const run = await ctx.db.panelInventory.createMany({ data: { id: ctx.commandId, panelInstance: panel.instance,
+        panelOrigin: panel.origin, discoveryTag: panel.discoveryTag }, skipDuplicates: true });
+      if (!run.count) throw new AppError(409, "PANEL_INVENTORY_RUNNING");
+      return { id: ctx.commandId, status: "QUEUED" };
     }),
     "inventory.cancel": command("jobs:write", empty, async ctx => {
       expectVersion(ctx.expectedVersion, 0);

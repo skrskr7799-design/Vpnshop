@@ -159,6 +159,7 @@ model User {
   customerNotices CustomerNotice[]
   @@index([role, createdAt, id])
   @@index([role, displayName, createdAt, id])
+  @@index([emailVerifiedAt])
 }
 
 // Один способ входа = одна запись. Почта, Google и Telegram
@@ -175,6 +176,7 @@ model AuthIdentity {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@index([verifiedAt])
   @@unique([provider, providerId])
   @@unique([userId, provider])
 }
@@ -769,6 +771,7 @@ model SessionFamily {
   proofs IdentityProof[]
 
   @@index([userId, revokedAt, expiresAt])
+  @@index([createdAt])
 }
 
 model OAuthFlow {
@@ -1131,6 +1134,7 @@ model PanelInventory {
   id            String @id @default(uuid())
   panelInstance String
   panelOrigin   String
+  discoveryTag  String?
   status        PanelInventoryStatus @default(QUEUED)
   offset        Int @default(0)
   expectedTotal Int?
@@ -1161,4 +1165,5 @@ model PanelInventoryFinding {
 
   @@unique([inventoryId, remoteUserId])
   @@index([inventoryId, createdAt])
+  @@index([inventoryId, userId])
 }
