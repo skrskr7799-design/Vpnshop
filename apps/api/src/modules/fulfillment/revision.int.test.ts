@@ -512,3 +512,24 @@ it("unlinks only the observed registration and keeps device actions outside the 
     expect((await app.inject({ url: management, cookies })).json().remaining).toBe(2);
   } finally { await app.close(); }
 });
+
+it("discards a previous link if a rotation completes during the panel read", async () => {
+  await (await booking()).capture();
+  await tick();
+  const target = await binding();
+  fixture.panel.getSubscriptionLink.mockImplementationOnce(async () => {
+    await prisma.panelAccessAction.create({ data: {
+      userId: user.id, requestKey: randomUUID(), kind: "ROTATE", status: "CONFIRMED", customerRequested: false,
+      subscriptionId: target.subscriptionId, revision: target.confirmedRevision!, targetHash: "fixture",
+    } });
+    return { user: fixture.current!, url: secret };
+  });
+  const app = await buildApp({ panel: fixture.panel });
+  try {
+    const { accessToken } = await createSession(user, {});
+    const reply = await app.inject({ method: "POST", url: "/api/me/subscription/access",
+      headers: { origin: env.WEB_ORIGIN }, cookies: { vpn_at: accessToken }, payload: {} });
+    expect(reply.statusCode).toBe(409);
+    expect(reply.body).not.toContain(secret);
+  } finally { await app.close(); }
+});

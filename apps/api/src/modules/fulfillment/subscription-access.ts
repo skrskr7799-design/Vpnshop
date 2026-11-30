@@ -52,12 +52,15 @@ export async function readAccessTarget(db: Prisma.TransactionClient, userId: str
 
 function accessTarget(userId: string, panel: AssignmentPanel, forLink = true) {
   return prisma.$transaction(async db => {
-    const rotation = forLink ? await db.panelAccessAction.findFirst({
-      where: { userId, kind: "ROTATE", status: { not: "CANCELED" } },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true, status: true },
-    }) : null;
-    if (rotation && rotation.status !== "CONFIRMED") throw new AppError(409, "PANEL_ROTATION_PENDING");
-    return { ...await readAccessTarget(db, userId, panel, forLink), rotationId: rotation?.id };
+    let confirmedRotations = 0;
+    if (forLink) {
+      const rotations = { userId, kind: "ROTATE" as const };
+      if (await db.panelAccessAction.findFirst({
+        where: { ...rotations, status: { in: [...activePanelAccess] } }, select: { id: true },
+      })) throw new AppError(409, "PANEL_ROTATION_PENDING");
+      confirmedRotations = await db.panelAccessAction.count({ where: { ...rotations, status: "CONFIRMED" } });
+    }
+    return { ...await readAccessTarget(db, userId, panel, forLink), confirmedRotations };
   }, { isolationLevel: "RepeatableRead" });
 }
 
@@ -68,7 +71,7 @@ export async function subscriptionLink(userId: string, panel?: AssignmentPanel) 
     throw new AppError(503, "PANEL_UNAVAILABLE");
   });
   const after = await accessTarget(userId, panel);
-  if (!result || before.desired.id !== after.desired.id || before.rotationId !== after.rotationId || !bindingIdentityMatches(after.binding, result.user) ||
+  if (!result || before.desired.id !== after.desired.id || before.confirmedRotations !== after.confirmedRotations || !bindingIdentityMatches(after.binding, result.user) ||
       result.user.status !== "ACTIVE" || !matchesProfile(result.user, absoluteProfile(after.desired))) {
     throw new AppError(409, "ACCESS_NOT_READY");
   }
