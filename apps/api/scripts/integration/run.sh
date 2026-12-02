@@ -196,8 +196,8 @@ INSERT INTO "Plan" (id,code,name,"deviceLimit") VALUES ('v201-plan','baseline','
 INSERT INTO "PlanPrice" (id,"planId","durationMonths",currency,amount) VALUES ('v201-price','v201-plan',1,'RUB',42000);
 INSERT INTO "OfferVersion" (id,"planPriceId",version,name,"durationMonths","deviceLimit",currency,amount,"publishedAt")
 VALUES ('v201-offer','v201-price',1,'Before upgrade',1,4,'RUB',42000,NOW());
-INSERT INTO "Order" (id,"userId","planId","durationMonths","deviceLimit",currency,amount,"offerVersionId","expiresAt","updatedAt")
-  VALUES ('v201-order','v201-customer','v201-plan',1,4,'RUB',42000,'v201-offer',NOW()+INTERVAL '1 day',NOW());
+INSERT INTO "Order" (id,"userId","planId","durationMonths","deviceLimit",currency,amount,"offerVersionId","checkoutKeyHash","checkoutPolicyVersion","expiresAt","updatedAt")
+  VALUES ('v201-order','v201-customer','v201-plan',1,4,'RUB',42000,'v201-offer','v201-checkout-identity',1,NOW()+INTERVAL '1 day',NOW());
 INSERT INTO "Payment" (id,"orderId",provider,"externalId",amount,currency,"updatedAt")
   VALUES ('v201-payment','v201-order','PLATEGA','v201-external-payment',42000,'RUB',NOW());
 INSERT INTO "Subscription" (id,"userId") VALUES ('v201-subscription','v201-customer');
