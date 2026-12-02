@@ -41,43 +41,47 @@ async function findCustomers(query: string, canReadOrders: boolean, canReadFinan
   const telegramId = /^\d{2,20}$/.test(query) ? query : undefined;
   const bound = 12;
 
-  const [orderMatches, paymentMatches, subscriptionMatches, telegramMatches, panelMatches] = await Promise.all([
+  const paymentMatches = canReadFinance ? prisma.$queryRaw<{ userId: string }[]>`
+    WITH matches AS (
+      SELECT id, "orderId" FROM "Payment" WHERE id = ${uuid.success ? uuid.data : null}
+      UNION
+      SELECT id, "orderId" FROM "Payment" WHERE "externalId" = ${query}
+      UNION
+      SELECT id, "orderId" FROM "Payment" WHERE "merchantReference" = ${query}
+    )
+    SELECT o."userId" FROM matches m
+    JOIN "Order" o ON o.id = m."orderId" JOIN "User" u ON u.id = o."userId"
+    WHERE u.role = 'USER' ORDER BY m.id LIMIT ${bound + 1}` : [];
+  const [orders, payments, subscriptions, telegram, bindings, displayNames, emailOwner, mzt] = await Promise.all([
     canReadOrders && uuid.success ? prisma.order.findMany({
       where: { id: uuid.data }, select: { userId: true }, take: 1,
     }) : [],
-    canReadFinance ? prisma.payment.findMany({
-      where: { OR: [
-        ...(uuid.success ? [{ id: uuid.data }] : []),
-        { externalId: query }, { merchantReference: query },
-      ], order: { user: { role: "USER" } } },
-      select: { order: { select: { userId: true } } }, orderBy: { id: "asc" }, take: bound + 1,
-    }) : [],
-    uuid.success ? prisma.subscription.findMany({
-      where: { id: uuid.data }, select: { userId: true }, take: 1,
-    }) : [],
+    paymentMatches,
+    uuid.success ? prisma.subscription.findMany({ where: { id: uuid.data }, select: { userId: true }, take: 1 }) : [],
     telegramId ? prisma.authIdentity.findMany({
       where: { provider: "TELEGRAM", providerId: telegramId }, select: { userId: true }, take: 1,
     }) : [],
     canReadFinance ? prisma.panelBinding.findMany({ where: { username: query },
       select: { subscription: { select: { userId: true } } }, orderBy: { subscriptionId: "asc" }, take: bound + 1,
     }) : [],
+    prisma.user.findMany({ where: { role: "USER", displayName: query },
+      select: { id: true }, orderBy: newestFirst, take: bound + 1 }),
+    email.success ? prisma.user.findUnique({ where: { email: email.data, role: "USER", emailVerifiedAt: { not: null } },
+      select: { id: true } }) : null,
+    /^[A-Za-z0-9_]{3,24}$/.test(query)
+      ? prisma.mztName.findUnique({ where: { key: query.toLowerCase() }, select: { userId: true } }) : null,
   ]);
-  const users = [...new Set([
-    ...orderMatches.map(row => row.userId), ...paymentMatches.map(row => row.order.userId),
-    ...subscriptionMatches.map(row => row.userId), ...telegramMatches.map(row => row.userId),
-    ...panelMatches.map(row => row.subscription.userId),
-    ...(uuid.success ? [uuid.data] : []),
-  ])];
-  const rows = await prisma.user.findMany({
-    where: { role: "USER", OR: [
-      { id: { in: users } },
-      ...(email.success ? [{ email: email.data, emailVerifiedAt: { not: null } }] : []),
-      { displayName: query }, { mztName: { is: { key: query.toLowerCase() } } },
-    ] },
-    select: userSelect, orderBy: newestFirst, take: bound + 1,
-  });
+  const users = new Set([
+    ...orders.map(row => row.userId), ...payments.map(row => row.userId),
+    ...subscriptions.map(row => row.userId), ...telegram.map(row => row.userId),
+    ...bindings.map(row => row.subscription.userId), ...displayNames.map(row => row.id),
+    ...(emailOwner ? [emailOwner.id] : []), ...(mzt?.userId ? [mzt.userId] : []), ...(uuid.success ? [uuid.data] : []),
+  ]);
+  const rows = users.size ? await prisma.user.findMany({
+    where: { role: "USER", id: { in: [...users] } }, select: userSelect, orderBy: newestFirst, take: bound + 1,
+  }) : [];
   return { items: rows.slice(0, bound).map(row => publicUser(row, false)), nextCursor: null,
-    truncated: rows.length > bound || paymentMatches.length > bound || panelMatches.length > bound };
+    truncated: rows.length > bound || payments.length > bound || bindings.length > bound };
 }
 const jobSelect = {
   id: true, orderId: true, status: true, attempts: true, verificationEpoch: true, writes: true,
