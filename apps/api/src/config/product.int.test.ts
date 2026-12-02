@@ -55,3 +55,25 @@ it("returns versioned config over public HTTP and applies Core gates without hid
     await app.close();
   }
 });
+
+it("persists per-method registration policy without disabling existing OAuth accounts", async () => {
+  const google = { email: "verified@example.invalid", emailVerified: true, providerId: "google-existing" };
+  const telegram = { email: null, emailVerified: false, providerId: "10010" };
+  const existing = await loginWithProfile("GOOGLE", google);
+  await prisma.adminOperationalSettings.create({ data: {
+    id: "default", registrationEnabled: false, emailRegistrationEnabled: false,
+    googleRegistrationEnabled: false, telegramRegistrationEnabled: true,
+  } });
+  await expect(loginWithProfile("TELEGRAM", telegram)).rejects.toMatchObject({ code: "REGISTRATION_CLOSED" });
+  await prisma.adminOperationalSettings.update({ where: { id: "default" }, data: { registrationEnabled: true } });
+  await expect(loginWithProfile("TELEGRAM", telegram)).resolves.toMatchObject({ role: "USER" });
+  await expect(loginWithProfile("GOOGLE", google)).resolves.toMatchObject({ id: existing.id });
+  await expect(loginWithProfile("GOOGLE", { ...google, providerId: "unknown" }))
+    .rejects.toMatchObject({ code: "REGISTRATION_CLOSED" });
+  const app = await buildApp();
+  try {
+    const response = await app.inject({ method: "POST", url: "/api/auth/register", headers: { origin: env.WEB_ORIGIN },
+      payload: { email: "new@example.invalid", password: "synthetic-password" } });
+    expect(response.json().error.code).toBe("REGISTRATION_CLOSED");
+  } finally { await app.close(); }
+});

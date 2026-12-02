@@ -1,3 +1,4 @@
+import { lockRegistrationPolicyChange, registrationSettings } from "../auth/registration-policy";
 import type { Prisma } from "@prisma/client";
 import { createPlanSchema, emailField, supportText, updatePlanSchema } from "@vpn/shared";
 import { z } from "zod";
@@ -163,10 +164,11 @@ export const storeCommands = {
       throw new AppError(409, "REGISTRATION_REFERENCE_MISMATCH");
     await lockRegistration(ctx.db, pending.email);
     if (await emailInUse(ctx.db, pending.email)) throw new AppError(409, "USER_EMAIL_IN_USE");
+    const latest = await ctx.db.pendingRegistration.findUnique({ where: { id: pending.id }, select: { emailVerifiedAt: true } });
     const consumed = await ctx.db.pendingRegistration.deleteMany({ where: { id: pending.id, expiresAt: { gt: await dbNow(ctx.db) } } });
     if (consumed.count !== 1) throw new AppError(409, "VERSION_CONFLICT");
     try {
-      const user = await createEmailAccount(ctx.db, { email: pending.email, passwordHash: pending.passwordHash, manualActivatedAt: ctx.now });
+      const user = await createEmailAccount(ctx.db, { email: pending.email, passwordHash: pending.passwordHash, emailVerifiedAt: latest?.emailVerifiedAt ?? undefined, manualActivatedAt: ctx.now });
       await ctx.db.pendingRegistration.deleteMany({ where: { email: pending.email } });
       return { id: user.id, active: true, method: "MANUAL", activatedAt: ctx.now.toISOString() };
     } catch (error) {
@@ -367,6 +369,19 @@ export const storeCommands = {
       update: { version: { increment: 1 }, subscriptionLinkAllowed: input.allowed },
     });
     return { previous: old?.subscriptionLinkAllowed ?? true, allowed: current.subscriptionLinkAllowed, version: current.version };
+  }),
+  "settings.registration": command("settings:write", z.strictObject({
+    registrationEnabled: z.boolean(), emailRegistrationEnabled: z.boolean(),
+    googleRegistrationEnabled: z.boolean(), telegramRegistrationEnabled: z.boolean(),
+  }), async (ctx, input) => {
+    if (ctx.targetId !== "default") throw new AppError(400, "INVALID_TARGET");
+    await lockRegistrationPolicyChange(ctx.db);
+    const id = "default";
+    const previous = await ctx.db.adminOperationalSettings.findUnique({ where: { id } });
+    expectVersion(ctx.expectedVersion, previous?.version ?? 0);
+    const current = await ctx.db.adminOperationalSettings.upsert({ where: { id },
+      create: { id, version: 1, ...input }, update: { version: { increment: 1 }, ...input } });
+    return { previous: registrationSettings(previous), ...registrationSettings(current), version: current.version };
   }),
   "settings.update": command("settings:write", z.strictObject({
     fulfillmentLagWarnSeconds: z.number().int().min(30).max(86_400),

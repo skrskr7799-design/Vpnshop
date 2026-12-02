@@ -13,6 +13,7 @@ export const productMetadata = z.strictObject({
 export const publicProductMetadata = z.strictObject({ version: z.literal(1), product: productMetadata });
 export const publicProductConfig = publicProductMetadata.extend({
   availability: z.strictObject({
+    registrationMethods: z.object({ email: z.boolean(), google: z.boolean(), telegram: z.boolean() }).optional(),
     registration: z.boolean(), payments: z.boolean(), support: z.boolean(),
     maintenance: z.boolean(), google: z.boolean(), telegram: z.boolean(),
   }),

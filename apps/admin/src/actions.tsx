@@ -235,6 +235,16 @@ function SettingsDetail() {
   const query = useAdmin<Row>("/operations/settings");
   return <><h2>Настройки магазина</h2><RequestState state={query} />
     {query.data && <><Facts data={query.data} />
+      <section className="mz-card panel"><h2>Регистрация и авторизация</h2>
+        <p>Общий переключатель управляет созданием аккаунтов. Вход сохраняется. Заявки по email подтверждает оператор.</p>
+        <Action title="Изменить правила регистрации" operation="settings.registration" permission="settings:write"
+          target="default" version={String(query.data.version)} fields={[
+            { name: "registrationEnabled", label: "Разрешить новые регистрации", type: "checkbox", value: String(query.data.registrationEnabled !== false) },
+            { name: "emailRegistrationEnabled", label: "Регистрация по email", type: "checkbox", value: String(query.data.emailRegistrationEnabled !== false) },
+            { name: "telegramRegistrationEnabled", label: "Регистрация через Telegram", type: "checkbox", value: String(query.data.telegramRegistrationEnabled !== false) },
+            { name: "googleRegistrationEnabled", label: "Регистрация через Google", type: "checkbox", value: String(query.data.googleRegistrationEnabled !== false) },
+          ]} />
+      </section>
       <Action title="Изменить политику доступа к ссылкам" operation="settings.subscription_link_policy"
         permission="settings:write" target="default" version={String(query.data.version)}
         fields={[{ name: "allowed", label: "Разрешить выдачу ссылок по умолчанию", type: "checkbox",

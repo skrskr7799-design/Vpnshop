@@ -1,3 +1,4 @@
+import { registrationSettings } from "../../auth/registration-policy";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { AppError } from "../../../lib/errors";
@@ -53,7 +54,7 @@ export function registerStoreRoutes(app: FastifyInstance, execute: Execute) {
     req => execute(req, "settings.update", "default"));
   app.get("/operations/settings", { preHandler: requireAdmin("settings:write") }, async () => {
     const row = await prisma.adminOperationalSettings.findUnique({ where: { id: "default" } });
-    return row ?? defaultSettings;
+    return { ...(row ?? defaultSettings), ...registrationSettings(row) };
   });
   app.get("/orders/:id/refunds", { preHandler: requireAdmin("finance:read") }, async req => {
     const orderId = id(req);

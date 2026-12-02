@@ -2,13 +2,16 @@ import { OAUTH_PROVIDERS } from "@vpn/shared";
 import { OAUTH_LABELS, oauthStartUrl, useOAuthProviders } from "../../features/auth/oauth";
 import { buttonClass } from "../Button/Button";
 import { readEntryMethod } from "../../features/auth/entry";
+import { useProductConfig } from "../../config";
 import { ProviderIcon } from "./ProviderIcon";
 import "./OAuthButtons.css";
 
 // Кнопки входа через внешние сервисы. Показываются только для включённых на сервере.
-export function OAuthButtons({ returnTo, placement = "below" }: { returnTo?: string; placement?: "above" | "below" }) {
+export function OAuthButtons({ returnTo, placement = "below", registration = false }: { returnTo?: string; placement?: "above" | "below"; registration?: boolean }) {
   const { data } = useOAuthProviders();
-  const enabled = OAUTH_PROVIDERS.filter((provider) => data?.[provider]);
+  const availability = useProductConfig().data?.availability;
+  const enabled = OAUTH_PROVIDERS.filter(provider => data?.[provider] && (!registration ||
+    availability?.registrationMethods?.[provider] === true));
   const lastMethod = readEntryMethod();
   if (lastMethod && lastMethod !== "email" && enabled.includes(lastMethod)) {
     enabled.splice(enabled.indexOf(lastMethod), 1);

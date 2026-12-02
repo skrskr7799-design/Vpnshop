@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "../../lib/prisma";
 import { resetDatabase } from "../../test/db";
 import { createUser } from "../../test/factories";
+import { as, buildTestAdminApp, createEnrolledAdmin } from "../admin/admin.test-helpers";
 import { sendMail } from "../mail/mail.service";
 import { createEmailAccount, requestEmailVerification, setEmailPassword, forgotPassword, getCurrentUser, login, register, resetPassword, verifyEmail } from "./auth.service";
 import { REFRESH_REUSE_GRACE_MS } from "./auth.constants";
@@ -24,21 +25,36 @@ beforeEach(async () => {
   vi.mocked(sendMail).mockClear();
 });
 
+async function approve(email: string, reference: string) {
+  const pending = await prisma.pendingRegistration.findFirstOrThrow({ where: { email, emailVerifiedAt: { not: null } } });
+  const operator = await createEnrolledAdmin("approval@example.invalid");
+  const app = await buildTestAdminApp();
+  try {
+    const response = await as(app, operator.sessionToken).command("user.registration.activate", pending.id, pending.createdAt.toISOString(),
+      { registrationReference: reference });
+    expect(response.statusCode, response.body).toBe(200);
+  } finally { await app.close(); }
+}
+
 async function registerAndVerify(email: string, password = PASSWORD) {
-  await register({ email, password }, ctx);
+  const reference = await register({ email, password }, ctx);
   await verifyEmail(tokenFrom(lastMail()));
+  await approve(email, reference);
   return prisma.user.findUniqueOrThrow({ where: { email } });
 }
 
 describe("регистрация и подтверждение почты", () => {
-  it("до подтверждения аккаунта нет, после ссылки он создаётся", async () => {
-    await register({ email: "new@example.com", password: PASSWORD }, ctx);
+  it("ссылка подтверждает адрес, а аккаунт создаёт ручное одобрение", async () => {
+    const reference = await register({ email: "new@example.com", password: PASSWORD }, ctx);
     expect(await prisma.user.count()).toBe(0);
     expect(await prisma.pendingRegistration.count()).toBe(1);
     expect(lastMail()).toMatchObject({ to: "new@example.com" });
 
     await verifyEmail(tokenFrom(lastMail()));
 
+    expect(await prisma.user.count()).toBe(0);
+    await expect(login({ email: "new@example.com", password: PASSWORD }, ctx)).rejects.toMatchObject({ code: "INVALID_CREDENTIALS" });
+    await approve("new@example.com", reference);
     const user = await prisma.user.findUniqueOrThrow({ where: { email: "new@example.com" }, include: { identities: true } });
     expect(user.emailVerifiedAt).not.toBeNull();
     expect(user.identities).toHaveLength(1);
@@ -53,7 +69,8 @@ describe("регистрация и подтверждение почты", () =
     const token = tokenFrom(lastMail());
     await verifyEmail(token);
     await expect(verifyEmail(token)).rejects.toMatchObject({ code: "INVALID_TOKEN" });
-    expect(await prisma.user.count()).toBe(1);
+    expect(await prisma.user.count()).toBe(0);
+    expect(await prisma.pendingRegistration.count({ where: { emailVerifiedAt: { not: null } } })).toBe(1);
   });
 
   it("просроченная ссылка не работает", async () => {
@@ -63,12 +80,13 @@ describe("регистрация и подтверждение почты", () =
     expect(await prisma.user.count()).toBe(0);
   });
 
-  it("два параллельных клика по одной ссылке создают ровно один аккаунт", async () => {
+  it("параллельные клики фиксируют доказательство один раз", async () => {
     await register({ email: "race@example.com", password: PASSWORD }, ctx);
     const token = tokenFrom(lastMail());
     const results = await Promise.allSettled([verifyEmail(token), verifyEmail(token), verifyEmail(token)]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
-    expect(await prisma.user.count()).toBe(1);
+    expect(await prisma.user.count()).toBe(0);
+    expect(await prisma.pendingRegistration.count({ where: { emailVerifiedAt: { not: null } } })).toBe(1);
   });
 
   it("повторная регистрация существующего email: заявка не создаётся, на почту уходит «аккаунт уже есть»", async () => {
@@ -92,8 +110,9 @@ describe("регистрация и подтверждение почты", () =
     await register({ email: "victim@example.com", password: "attacker-password-1" }, ctx);
     const attackerToken = tokenFrom(lastMail());
     // Владелец ящика регистрируется сам и подтверждает свою ссылку
-    await register({ email: "victim@example.com", password: "victim-password-1" }, ctx);
+    const reference = await register({ email: "victim@example.com", password: "victim-password-1" }, ctx);
     await verifyEmail(tokenFrom(lastMail()));
+    await approve("victim@example.com", reference);
 
     // Вход возможен только с паролем владельца
     await expect(login({ email: "victim@example.com", password: "attacker-password-1" }, ctx)).rejects.toMatchObject({
@@ -285,7 +304,8 @@ it("serializes confirmation of separate registrations for the same address", asy
   const results = await Promise.allSettled(mails().map(mail => verifyEmail(tokenFrom(mail))));
   expect(results.filter(result => result.status === "fulfilled")).toHaveLength(1);
   expect(results.find(result => result.status === "rejected")).toMatchObject({ reason: { code: "INVALID_TOKEN" } });
-  expect(await prisma.user.count({ where: { email } })).toBe(1);
+  expect(await prisma.user.count({ where: { email } })).toBe(0);
+  expect(await prisma.pendingRegistration.count({ where: { email, emailVerifiedAt: { not: null } } })).toBe(1);
 });
 
 it("can verify a manually activated account without resetting its credentials or removing a block", async () => {

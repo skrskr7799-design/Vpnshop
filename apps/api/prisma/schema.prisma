@@ -209,6 +209,7 @@ model Session {
 
 // Separate claims may exist for the same email. No claim can sign in.
 model PendingRegistration {
+  emailVerifiedAt DateTime?
   id           String   @id @default(uuid())
   email        String
   passwordHash String?  // Empty for an operator-created reservation
@@ -1022,6 +1023,10 @@ model RefundIntent {
 }
 
 model AdminOperationalSettings {
+  registrationEnabled Boolean?
+  emailRegistrationEnabled Boolean @default(true)
+  googleRegistrationEnabled Boolean @default(true)
+  telegramRegistrationEnabled Boolean @default(true)
   subscriptionLinkAllowed Boolean @default(true)
   twoFactorPolicy String?
   id                       String @id

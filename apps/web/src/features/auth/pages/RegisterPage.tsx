@@ -35,7 +35,7 @@ export function RegisterPage({ initialEmail = "", onBack }: { initialEmail?: str
         title="Заявка на регистрацию"
         lead={registration.data.emailAvailable === false
           ? "Автоматические письма недоступны. Обратитесь к оператору магазина для ручной активации."
-          : "При регистрации по почте проверьте входящие. Для ручного подтверждения обратитесь к оператору."}
+          : "Подтвердите владение почтой по ссылке из письма и обратитесь к оператору для активации."}
       >
         {registration.data.registrationReference && <p>При ручной проверке сообщите оператору номер заявки:
           {" "}<code>{registration.data.registrationReference}</code>.</p>}
@@ -53,7 +53,7 @@ export function RegisterPage({ initialEmail = "", onBack }: { initialEmail?: str
 
   return (
     <AuthPage title="Создать аккаунт">
-      <form
+      {availability?.registrationMethods?.email !== false && <form
         className="auth-form"
         noValidate
         onSubmit={handleSubmit(({ email, password }) => registration.mutate({ email, password }))}
@@ -85,8 +85,8 @@ export function RegisterPage({ initialEmail = "", onBack }: { initialEmail?: str
         <Button type="submit" loading={registration.isPending}>
           Создать аккаунт
         </Button>
-      </form>
-      {!onBack && <OAuthButtons />}
+      </form>}
+      <OAuthButtons registration />
       <ProductLinks kind="legal" />
       {back}
     </AuthPage>

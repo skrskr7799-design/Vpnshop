@@ -20,7 +20,7 @@ export function VerifyEmailPage() {
 
   if (isSuccess) {
     return (
-      <AuthPage title="Почта подтверждена" lead="Владение адресом подтверждено.">
+      <AuthPage title="Почта подтверждена" lead="Владение адресом подтверждено. Если вы подали заявку на регистрацию, дождитесь активации оператором.">
         <ButtonLink to="/account/security">Продолжить</ButtonLink>
       </AuthPage>
     );

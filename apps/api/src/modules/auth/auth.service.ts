@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { requireAdmission } from "../../config/product";
+import { registrationStatus, requireRegistration } from "./registration-policy";
 import { emailAvailable, env } from "../../config/env";
 import { enqueueMail } from "../mail/outbox";
 import type { FastifyBaseLogger } from "fastify";
@@ -53,7 +53,8 @@ export const toPublicUser = (user: Pick<User, "id" | "email" | "role" | "emailVe
 // Всегда отвечает одинаково (наружу ничего не утекает): есть такой аккаунт или нет,
 // узнать можно только из письма на этот адрес.
 export async function register({ email, password }: RegisterInput, ctx: AuthContext): Promise<string> {
-  requireAdmission(env, "registration");
+  if (env.MAINTENANCE_MODE) throw new AppError(503, "MAINTENANCE_MODE");
+  if (!(await registrationStatus(prisma)).email) throw new AppError(403, "REGISTRATION_CLOSED");
   const reference = randomUUID();
   if (!await consumeMailBudget(email, "register")) return reference;
   const passwordHash = await hashPassword(password);
@@ -61,7 +62,7 @@ export async function register({ email, password }: RegisterInput, ctx: AuthCont
   await prisma.pendingRegistration.deleteMany({ where: { expiresAt: { lt: now } } });
 
   const mail = await prisma.$transaction(async db => {
-    requireAdmission(env, "registration");
+    await requireRegistration(db, "email");
     await lockRegistration(db, email);
     if (await emailInUse(db, email)) {
       if (!emailAvailable) return undefined;
@@ -111,10 +112,14 @@ export async function verifyEmail(token: string, claims?: AuthClaims): Promise<v
         if (await db.pendingRegistration.findFirst({
           where: { email: pending.email, passwordHash: null, expiresAt: { gt: now } }, select: { id: true },
         })) throw new AppError(400, "INVALID_TOKEN");
-        const taken = await db.pendingRegistration.deleteMany({ where: { id: pending.id, expiresAt: { gt: now } } });
-        if (taken.count !== 1) throw new AppError(400, "INVALID_TOKEN");
-        await createEmailAccount(db, { email: pending.email, passwordHash: pending.passwordHash, emailVerifiedAt: now });
-        await db.pendingRegistration.deleteMany({ where: { email: pending.email } });
+        const recorded = await db.pendingRegistration.updateMany({ where: {
+          id: pending.id, tokenHash, expiresAt: { gt: now },
+        }, data: { tokenHash: null, emailVerifiedAt: now } });
+        if (recorded.count !== 1) throw new AppError(400, "INVALID_TOKEN");
+        // Keep the claimant's application and password for the independent approval.
+        await db.pendingRegistration.updateMany({
+          where: { email: pending.email, id: { not: pending.id }, tokenHash: { not: null } }, data: { tokenHash: null },
+        });
         return;
       }
       const record = await db.verificationToken.findUnique({ where: { tokenHash } });
@@ -133,7 +138,7 @@ export async function verifyEmail(token: string, claims?: AuthClaims): Promise<v
       });
       if (used.count !== 1) throw new AppError(400, "INVALID_TOKEN");
       await db.user.update({ where: { id: owner.id }, data: {
-        email: record.email, emailVerifiedAt: now, activationRequired: false,
+        email: record.email, emailVerifiedAt: now,
       } });
       await db.authIdentity.updateMany({
         where: { userId: owner.id, provider: "EMAIL", providerId: record.email }, data: { verifiedAt: now },
