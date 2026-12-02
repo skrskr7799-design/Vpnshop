@@ -4,7 +4,7 @@ import { useProductConfig } from "../../config";
 import { ProductLinks } from "../../components/ProductLinks";
 import type { OwnerSubscription } from "@vpn/shared";
 import { skipToken, useQuery } from "@tanstack/react-query";
-import { BrandMark, Button, Drawer, ErrorState, Icon, IconButton, LabyrinthBackground, MobileNavigation, Skeleton, type IconName } from "@vpn/ui";
+import { BrandMark, Button, Drawer, ErrorState, Icon, IconButton, LabyrinthBackground, MobileNavigation, PageHeaderAside, Skeleton, type IconName } from "@vpn/ui";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { request } from "../../api/client";
@@ -58,10 +58,10 @@ export const errorMessage = (error: unknown) => error instanceof ApiError ?
   : "Связь прервалась. Проверьте соединение.";
 
 export const labels: Record<string, string> = {
-  ACTIVE: "Право действует", READY: "Доступ подтверждён", WAITING: "Ожидает подтверждения", HELD: "Приостановлено",
+  ACTIVE: "Подписка активна", READY: "Доступ подтверждён", WAITING: "Ожидает подтверждения", HELD: "Приостановлено",
   SCHEDULED: "Запланировано", EXPIRED: "Срок истёк", EMPTY: "Периода нет", LEGACY_REVIEW: "Требуется сверка",
   NOT_REQUESTED: "Выдача не начата", REVIEW: "Требуется проверка", OPEN: "Открыт", ALLOCATED: "Зачтён",
-  CANCELED: "Отменён", LEGACY: "Историческая запись", UNKNOWN: "Исход операции уточняется",
+  CANCELED: "Отменён", LEGACY: "Историческая запись", UNKNOWN: "Проверяем результат оплаты",
   CAPTURE_RECORDED: "Поступление подтверждено", LATE_CAPTURE: "Позднее поступление",
   REFUNDED: "Возврат подтверждён", PARTIAL_REFUND: "Частичный возврат",
   CREATED: "Создана", SUBMITTING: "Отправляется", AWAITING_CUSTOMER: "Ожидается оплата",
@@ -122,21 +122,22 @@ export function AccountShell() {
   const links = (close?: () => void) => <nav className="mzt-nav" aria-label="Разделы кабинета">{navigation.map(({ path, title, icon }) =>
     <NavLink end={path === "/account"} key={path} to={path} className="mz-nav-link" onClick={close}><Icon name={icon} size={18} />{title}</NavLink>)}</nav>;
   const exit = <Button variant="quiet" onClick={() => logout.mutate()}><Icon name="out" size={17} />Выйти</Button>;
-  if (data?.mztNameRequired) return <AuthPage title="Выберите имя MZT"><NameSelection>{exit}</NameSelection></AuthPage>;
+  const notice = <Link to="/account/notices" className="mzt-notice-link"
+            aria-label={unread ? "Сервисные сообщения, непрочитано: " + unread : "Сервисные сообщения"}>
+            <Icon name="bell" size={20} />
+            {unread > 0 && <span aria-hidden="true">{Math.min(99, unread)}{unread > 99 ? "+" : ""}</span>}
+          </Link>;
+  if (data?.mztNameRequired) return <AuthPage title="Выберите имя"><NameSelection>{exit}</NameSelection></AuthPage>;
   return <div className="mzt-account">
     <LabyrinthBackground />
     <a className="mz-skip" href="#account-main">Перейти к содержимому</a>
-    <aside className="mzt-rail mz-cut mz-floating-rail"><div className="mzt-rail__brand"><Link to="/account" className="mz-brand-home"><BrandMark /></Link><p className="mzt-product-brand">{brand === "MZT" ? "Личный кабинет" : brand}</p></div>{links()}<div className="mzt-rail-exit"><p>{data?.mztName ?? data?.email}</p>{exit}</div></aside>
+    <aside className="mzt-rail mz-cut mz-floating-rail"><div className="mzt-rail__brand"><Link to="/account" className="mz-brand-home"><BrandMark variant="wordmark" /></Link><p className="mzt-product-brand">Личный кабинет</p></div>{links()}<div className="mzt-rail-exit"><p title={data?.mztName ?? data?.email ?? undefined}>{data?.mztName ?? data?.email}</p>{exit}</div></aside>
     <div className="mzt-workspace">
       <header className="mzt-top">
         <div className="mzt-top__mobile"><IconButton icon="menu" label="Открыть меню" aria-expanded={menu} onClick={() => setMenu(true)} />
           <Link to="/account" className="mz-brand-home"><BrandMark /></Link></div>
         <div className="mzt-top__right">
-          <Link to="/account/notices" className="mzt-notice-link"
-            aria-label={unread ? "Сервисные сообщения, непрочитано: " + unread : "Сервисные сообщения"}>
-            <Icon name="bell" size={20} />
-            {unread > 0 && <span aria-hidden="true">{Math.min(99, unread)}{unread > 99 ? "+" : ""}</span>}
-          </Link>
+          {notice}
         </div>
       </header>
       <Drawer open={menu} title="Личный кабинет" onClose={() => setMenu(false)}>{links(() => {
@@ -145,7 +146,9 @@ export function AccountShell() {
       })}<div className="mzt-rail-exit">{exit}</div></Drawer>
       <main id="account-main" className="mzt-content" ref={main} tabIndex={-1}>
         {product?.availability.maintenance && <p><Link to="/maintenance">Техническое обслуживание</Link></p>}
-        <Outlet key={data?.sessionId} />
+        <PageHeaderAside.Provider value={<span className="mzt-heading-notice">{notice}</span>}>
+          <Outlet key={data?.sessionId} />
+        </PageHeaderAside.Provider>
         <footer><ProductLinks kind="legal" /></footer>
       </main>
     </div>

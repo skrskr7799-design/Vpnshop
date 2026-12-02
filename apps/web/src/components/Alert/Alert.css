@@ -1,6 +1,6 @@
 .alert {
   --alert-color: var(--mz-info);
-  --alert-bg: var(--mz-info-bg);
+  --alert-bg: var(--mz-raised);
   padding: .7rem .85rem;
   border-inline-start: 2px solid var(--alert-color);
   color: var(--alert-color);
@@ -8,5 +8,5 @@
   text-align: start;
   font-size: .875rem;
 }
-.alert--error { --alert-color: var(--mz-danger); --alert-bg: var(--mz-danger-bg); }
-.alert--success { --alert-color: var(--mz-success); --alert-bg: var(--mz-success-bg); }
+.alert--error { --alert-color: var(--mz-form-error); }
+.alert--success { --alert-color: var(--mz-success); }

@@ -61,10 +61,15 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
       const mark = [...document.querySelectorAll(".mz-brand-mark")].find(mark => mark.checkVisibility());
       const { width, height } = mark.getBoundingClientRect();
       const home = mark.closest("a")?.getBoundingClientRect();
-      return mark.alt === "MZT" && new URL(mark.currentSrc).origin === location.origin
-        && mark.naturalWidth === mark.naturalHeight && width === height
+      const wordmark = mark.classList.contains("mz-brand-mark--wordmark");
+      const resource = new URL(mark.currentSrc);
+      const aspect = wordmark ? 747 / 250 : 1;
+      return mark.alt === "MZT" && resource.origin === location.origin
+        && resource.pathname.includes(wordmark ? "mzt-wordmark-dark-" : "mzt-master-")
+        && Math.abs(mark.naturalWidth / mark.naturalHeight - aspect) < .02
+        && Math.abs(width / height - aspect) < .02
         && (!home || (home.width >= 44 && home.height >= 44));
-    })()`), `${site} ${screen.id} local square logo and usable home target`);
+    })()`), `${site} ${screen.id} local logo and correct aspect ratio and usable home target`);
   }
 
   const screenIndex = ["# Chromium · " + site, "", "Сборка приложения с синтетическими API-данными.", "",
@@ -73,6 +78,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
     for (const width of viewports) {
       await viewport(width, width < 768 ? 844 : screen.id === "login" ? 810 : 920);
       await visit(screen);
+      await evaluate("window.scrollTo(0,0)");
       const geometry = await evaluate(`({
         viewport: innerWidth, root: document.documentElement.scrollWidth,
         headings: [...document.querySelectorAll('main h1')].filter(x => x.checkVisibility()).length,
@@ -81,7 +87,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
           if (!rail?.checkVisibility()) return null;
           const main = document.querySelector("main").getBoundingClientRect();
           const bounds = rail.getBoundingClientRect();
-          return { width: bounds.width, margin: bounds.left, separation: main.left - bounds.right, work: main.width };
+          return { width: bounds.width, margin: bounds.left, top: bounds.top, bottom: innerHeight - bounds.bottom, separation: main.left - bounds.right, work: main.width };
         })(),
         modal: (() => {
           const dialog = document.querySelector("dialog[open]:not(.mz-drawer)");
@@ -99,6 +105,8 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
       if (geometry.workspace) {
         assert.equal(geometry.workspace.width, 220, `${site} ${screen.id} rail width`);
         assert.equal(geometry.workspace.margin, 12, `${site} ${screen.id} rail margin`);
+        assert.equal(geometry.workspace.top, 12, `${site} ${screen.id} rail top inset`);
+        assert.equal(geometry.workspace.bottom, 12, `${site} ${screen.id} rail bottom inset`);
         assert.ok(geometry.workspace.separation >= 24, `${site} ${screen.id} rail separation`);
         if (site === "web") assert.ok(geometry.workspace.work <= 960, `${site} ${screen.id} work area width`);
       }

@@ -207,3 +207,39 @@
 .mzt-device-limit { display: flex; gap: 4px; max-width: 16rem; }
 .mzt-device-limit span { height: 5px; flex: 1; border-radius: 2px; background: var(--mz-line); }
 .mzt-device-limit span[data-occupied] { background: var(--mz-violet); }
+
+.mzt-rail-exit p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mzt-heading-notice { display: none; flex: none; align-self: center; }
+.mzt-notice-link, .mzt-top .mz-icon-button { border: 1px solid var(--mz-line); background: var(--mz-rail); border-radius: 8px; }
+.mzt-notice-link span { inset: -4px -4px auto auto; color: var(--mz-on-violet); background: var(--mz-violet); }
+@media (min-width: 820px) {
+  .mzt-top { display: none; }
+  .mzt-heading-notice { display: block; }
+  .mzt-content { padding-block-start: 28px; }
+}
+@media (max-width: 819px) {
+  .mzt-top { padding-block-start: max(10px, env(safe-area-inset-top)); background: transparent; border: 0; }
+  .mz-dialog .mz-control, .mzt-form :is(input, select, textarea) { font-size: 16px; }
+}
+.mzt-top .mz-brand-home { justify-self: center; }
+.mzt-checkout-note { display: flex; align-items: start; gap: .5rem; color: var(--mz-secondary); font-size: .8125rem; }
+.mzt-checkout-note svg { flex: none; color: var(--mz-violet); margin-block-start: 2px; }
+@media (max-width: 600px) {
+  .mzt-checkout-actions { display: flex; flex-direction: column-reverse; align-items: stretch; gap: 6px; }
+}
+
+.mzt-hero-clock { display: grid; place-items: center; position: relative; }
+.mzt-hero-clock > .mz-tooltip { position: absolute; inset: auto 0 0 auto; }
+.mzt-hero-devices { flex-wrap: wrap; }
+.mzt-hero-devices .mz-icon-button, .mzt-hero-clock .mz-icon-button { min-height: 44px; }
+.mzt-catalog .mzt-offer { grid-template-rows: auto auto 1fr auto; }
+@media (max-width: 550px) {
+  .mzt-dashboard .mzt-subscription-summary, .mzt-content .mzt-subscription-summary { gap: 8px; padding: 16px; }
+  .mzt-subscription-summary .mz-chronograph { width: min(42%, 132px); }
+  .mzt-subscription-summary__detail { gap: 6px; }
+  .mzt-hero-clock > .mz-tooltip { inset-inline-end: 9%; }
+}
+
+.mzt-platform .mz-button[aria-pressed="true"] { color: var(--mz-on-selected); background: var(--mz-selected); border-color: var(--mz-violet); }
+.mzt-connect-details { padding-block: 4px; }
+.mzt-connect-details > summary { padding-inline: 12px; }

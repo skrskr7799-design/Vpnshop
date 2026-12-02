@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { BrandMark, Button, FormField, Input, LabyrinthBackground, MazeOpening, SubscriptionChronograph, StatusIndicator, statusTone } from "./index";
+import { BrandMark, Button, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone } from "./index";
 
 describe("MZT UI semantics", () => {
   it("renders a pending native button with its original accessible name", () => {
@@ -27,17 +27,16 @@ describe("MZT UI semantics", () => {
     expect(renderToStaticMarkup(<StatusIndicator status={status}>Состояние</StatusIndicator>)).toContain("Состояние");
   });
 
-  it("renders eight shared rings with motion only during the entry transition", () => {
+  it("keeps the eight background rings and uses the original logo assembly for entry", () => {
     const still = renderToStaticMarkup(<LabyrinthBackground scene="admin" />);
-    const opening = renderToStaticMarkup(<MazeOpening />);
-    for (const markup of [still, opening]) {
-      expect(markup.match(/class="mz-orbit-ring"/g)).toHaveLength(8);
-      expect(markup).toContain('aria-hidden="true"');
-      expect(markup).not.toMatch(/href="(?:https?:)?\/\//);
-    }
+    const opening = renderToStaticMarkup(<BrandOpening />);
+    expect(still.match(/class="mz-orbit-ring"/g)).toHaveLength(8);
+    expect(still).toContain('aria-hidden="true"');
     expect(still).toContain("maze-v5-glints.svg");
     expect(still).not.toContain("animateMotion");
-    expect(opening).toContain('<animateMotion path="M973 500H500"');
+    expect(opening).toContain("mzt-assembly.svg");
+    expect(opening).toContain('role="status"');
+    expect(opening).not.toContain("mz-orbit-ring");
   });
 
   it("shows days without assuming a percentage when the confirmed interval is unknown", () => {
@@ -52,6 +51,7 @@ describe("MZT UI semantics", () => {
 
   it("exposes an accessible brand image and reserves its square proportions", () => {
     const html = renderToStaticMarkup(<BrandMark />);
-    expect(html).toMatch(/<img[^>]+src="[^"]*mzt-logo.svg"[^>]+width="804" height="804" alt="MZT"/);
+    expect(html).toMatch(/<img[^>]+src="[^"]*mzt-master.svg[^"]*"[^>]+width="940" height="940" alt="MZT"/);
+    expect(renderToStaticMarkup(<BrandMark variant="wordmark" />)).toContain('width="747" height="250"');
   });
 });

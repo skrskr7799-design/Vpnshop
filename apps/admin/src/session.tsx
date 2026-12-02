@@ -1,4 +1,4 @@
-import { BrandMark, Button, CodeDisplay, Icon, Input, MazeOpening, playEntry, SignatureScene } from "@vpn/ui";
+import { BrandMark, Button, CodeDisplay, Icon, Input, PasswordInput, BrandOpening, playEntry, SignatureScene } from "@vpn/ui";
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router";
@@ -18,6 +18,7 @@ export function Login({ invitation = false }: { invitation?: boolean }) {
   const cache = useQueryClient();
   const [stage, setStage] = useState<{ step: string; token: string; secret?: string }>();
   const [recoveryCodes, setCodes] = useState<string[]>([]);
+  const [attempt, setAttempt] = useState(0);
   const [issue, setIssue] = useState("");
   const [pending, setPending] = useState(false);
   const [recover, setRecover] = useState(false);
@@ -50,7 +51,7 @@ export function Login({ invitation = false }: { invitation?: boolean }) {
     event.preventDefault();
     if (pending) return;
     const fields = new FormData(event.currentTarget);
-    setPending(true); setIssue("");
+    setAttempt(count => count + 1); setPending(true); setIssue("");
     try {
       if (invitation) {
         await api("/auth/invitations/accept", { method: "POST", body: { token: fields.get("token"), username: fields.get("username"), password: fields.get("password") } });
@@ -77,12 +78,12 @@ export function Login({ invitation = false }: { invitation?: boolean }) {
     finally { setPending(false); }
   }
   const changing = stage?.step === "change_password";
-  return <>{opening && <MazeOpening />}<div className="mz-entry-content" inert={opening}><SignatureScene brand={<BrandMark />}>
+  return <>{opening && <BrandOpening />}<div className="mz-entry-content" inert={opening}><SignatureScene brand={<BrandMark />}>
     <section className="admin-signin">
     <h1>{invitation ? "Приглашение" : changing ? "Задайте новый пароль" : stage ? "Подтвердите вход" : "Вход"}</h1>
     {!stage && !recoveryCodes.length && <p className="login__context">{invitation ?
       "Используйте код, полученный от администратора." : "Используйте имя пользователя своей служебной учётной записи."}</p>}
-    {issue && <p role="alert">{issue}</p>}
+    {issue && <p className="mz-error mz-form-shake" key={attempt} role="alert">{issue}</p>}
     {recoveryCodes.length > 0 ? <><h2>Резервные коды</h2>
       <p>Сохраните коды отдельно от пароля. Они показаны один раз.</p>
       <ul className="codes">{recoveryCodes.map(code => <li key={code}><CodeDisplay>{code}</CodeDisplay></li>)}</ul>
@@ -92,10 +93,9 @@ export function Login({ invitation = false }: { invitation?: boolean }) {
       {!stage && <label>Имя пользователя<span className="mz-input-icon"><Icon name="users" size={19} />
         <Input name="username" required minLength={3} maxLength={48} pattern={"[A-Za-z0-9][A-Za-z0-9._\\-]{2,47}"}
           autoComplete="username" autoCapitalize="none" spellCheck={false} /></span></label>}
-      {(!stage || changing) && <label>{changing ? "Новый пароль" : "Пароль"}<span className="mz-input-icon"><Icon name="lock" size={19} />
-        <Input name="password" type="password" required minLength={changing || invitation ? 12 : undefined} maxLength={128}
-          autoComplete={invitation || changing ? "new-password" : "current-password"} /></span></label>}
-      {changing && <label>Повторите пароль<Input name="confirm" type="password" required minLength={12} maxLength={128} autoComplete="new-password" /></label>}
+      {(!stage || changing) && <label>{changing ? "Новый пароль" : "Пароль"}<PasswordInput name="password" required minLength={changing || invitation ? 12 : undefined} maxLength={128}
+          autoComplete={invitation || changing ? "new-password" : "current-password"} /></label>}
+      {changing && <label>Повторите пароль<PasswordInput name="confirm" required minLength={12} maxLength={128} autoComplete="new-password" /></label>}
       {stage?.secret && <p>Добавьте ключ в приложение-аутентификатор. <CodeDisplay>{stage.secret}</CodeDisplay></p>}
       {stage && !changing && <label>{recover ? "Резервный код" : "Код приложения"}<Input name="code" required autoComplete="one-time-code"
         inputMode={recover ? "text" : "numeric"} pattern={recover ? undefined : "[0-9]{6}"} /></label>}

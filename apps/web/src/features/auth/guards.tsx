@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useIsMutating } from "@tanstack/react-query";
-import { MazeOpening } from "@vpn/ui";
+import { BrandOpening } from "@vpn/ui";
 import { Navigate, Outlet, useLocation, useNavigate } from "react-router";
 import { PageStatus } from "../../components/PageStatus/PageStatus";
 import { useMe } from "./queries";
@@ -46,7 +46,7 @@ function OAuthEntry({ method }: { method?: "google" | "telegram" }) {
     return () => controller.abort();
   }, [method, location, navigate]);
 
-  return opening ? <MazeOpening /> : <PageStatus kind="loading" />;
+  return opening ? <BrandOpening /> : <PageStatus kind="loading" />;
 }
 
 // Страницы входа и регистрации: вошедшего пользователя отправляем дальше.

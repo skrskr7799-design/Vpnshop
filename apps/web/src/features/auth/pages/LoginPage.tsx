@@ -15,13 +15,14 @@ import { authApi, logoutHidden, publishSessionEvent, setLogoutHidden } from "../
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useLogin } from "../queries";
 import { getRedirectTarget } from "../redirect";
-import { Icon, MazeOpening } from "@vpn/ui";
+import { Icon, BrandOpening } from "@vpn/ui";
 import { playEntry, readEntryMethod } from "../entry";
 
 const RegisterPage = lazy(() => import("./RegisterPage").then(m => ({ default: m.RegisterPage })));
 
 export function LoginPage() {
   const [opening, setOpening] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const openingController = useRef<AbortController>(null);
   useEffect(() => () => openingController.current?.abort(), []);
   const login = useLogin(async () => {
@@ -58,7 +59,7 @@ export function LoginPage() {
   const providers = !logoutPending && stage === "email" &&
     <OAuthButtons returnTo={returnTo === "/account" ? undefined : returnTo} placement={emailFirst ? "below" : "above"} />;
   return (
-    <>{opening && <MazeOpening />}<div className="mz-entry-content" inert={opening}>
+    <>{opening && <BrandOpening />}<div className="mz-entry-content" inert={opening}>
     <AuthPage title="Войти в кабинет">
       {!emailFirst && providers}
       {logoutPending && <Alert variant="error">
@@ -70,6 +71,7 @@ export function LoginPage() {
       <form className="auth-form auth-form--signin" noValidate onSubmit={event => {
         event.preventDefault();
         if (login.isPending || logoutPending) return;
+        setAttempt(count => count + 1);
         if (stage === "email") {
           void trigger("email", { shouldFocus: true }).then(valid => { if (valid) setStage("password"); });
           return;
@@ -80,7 +82,7 @@ export function LoginPage() {
           },
         }))(event);
       }}>
-        {login.isError && <p className="auth-signin-error" role="alert">{getErrorMessage(login.error)}</p>}
+        {login.isError && <p className="auth-signin-error mz-form-shake" key={attempt} role="alert">{getErrorMessage(login.error)}</p>}
         {!login.isError && oauthError && <Alert variant="error">{getMessageByCode(oauthError)}</Alert>}
         <Field
           label="Электронная почта"

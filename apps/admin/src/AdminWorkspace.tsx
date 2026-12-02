@@ -1,5 +1,5 @@
 import { useProductBrand } from "./config";
-import { Badge, BrandMark, Button, CodeDisplay, Dialog, Drawer, EmptyState, Icon, IconButton, Input, LabyrinthBackground, MobileNavigation, PageHeader, SignatureScene, StatusIndicator, Tabs, Timeline, buttonClass, type IconName } from "@vpn/ui";
+import { Badge, BrandMark, Button, CodeDisplay, Dialog, Drawer, EmptyState, Icon, IconButton, InfoTip, Input, LabyrinthBackground, MobileNavigation, PageHeader, SignatureScene, StatusIndicator, Tabs, Timeline, buttonClass, type IconName } from "@vpn/ui";
 import { supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -160,7 +160,7 @@ function Shell() {
         <Icon name={icon} size={18} />{title}</NavLink>)}
     </section>)}
   </nav>;
-  const profile = <div className="admin-rail-profile"><span>{session.user.username ?? session.user.email}</span>
+  const profile = <div className="admin-rail-profile"><span className="admin-rail-name" title={session.user.username ?? session.user.email ?? undefined}>{session.user.username ?? session.user.email}</span>
     <Badge tone="accent">{session.user.role}</Badge>
     <Button variant="quiet" onClick={() => void logout()}><Icon name="out" size={16} />Выйти</Button></div>;
   return hidden ? <SignatureScene brand={<BrandMark />}>
@@ -169,7 +169,7 @@ function Shell() {
   </SignatureScene> : <div className="shell">
     <LabyrinthBackground scene="admin" />
     <a className="skip" href="#main">Перейти к содержимому</a>
-    <aside className="sidebar mz-cut mz-floating-rail"><div className="admin-brand"><Link to="/" className="mz-brand-home"><BrandMark /></Link><span className="admin-product-brand">{brand === "MZT" ? "Администрирование" : brand}</span></div>{navigation()}{profile}</aside>
+    <aside className="sidebar mz-cut mz-floating-rail"><div className="admin-brand"><Link to="/" className="mz-brand-home"><BrandMark variant="wordmark" /></Link><span className="admin-product-brand">Управление</span></div>{navigation()}{profile}</aside>
     <div className="body"><header className="admin-topbar">
       <div className="admin-topbar__mobile"><IconButton icon="menu" label="Открыть меню" aria-expanded={menu} onClick={() => setMenu(true)} />
         <Link to="/" className="mz-brand-home"><BrandMark /></Link></div>
@@ -254,8 +254,8 @@ function CustomerDetails({ row }: { row: Row }) {
     <section className="mz-card customer-summary" aria-label="Карточка пользователя">
       <PageHeader title={name} description={row.mztName && row.email ? String(row.email) : undefined} />
       <div className="mz-actions">
-        {typeof row.status === "string" && <StatusIndicator status={row.status}>{states[row.status] ?? row.status}</StatusIndicator>}
-        {typeof row.activation === "string" && <StatusIndicator status={row.activation}>{states[row.activation] ?? row.activation}</StatusIndicator>}
+        {typeof row.status === "string" && <StatusIndicator status={row.status}>Аккаунт · {states[row.status] ?? row.status}</StatusIndicator>}
+        {typeof row.activation === "string" && <StatusIndicator status={row.activation}>Активация · {states[row.activation] ?? row.activation}</StatusIndicator>}
         {typeof row.right === "string" && <StatusIndicator status={row.right}>Подписка · {states[row.right] ?? row.right}</StatusIndicator>}
       </div>
       {coverage && <div className="customer-summary__coverage">
@@ -425,12 +425,22 @@ function Operations() {
 function Inventory() {
   const state = useAdmin<{ items: import("./views").Row[]; configured: boolean; pageSize: number; cadenceSeconds: number }>("/operations/inventory", 5_000);
   const current = state.data?.items.find(row => ["QUEUED", "RUNNING"].includes(String(row.status)));
-  const remaining = current?.expectedTotal != null ? Math.max(0, Number(current.expectedTotal) - Number(current.offset)) : null;
+  const checked = Number(current?.offset ?? 0);
+  const total = current?.expectedTotal == null ? null : Number(current.expectedTotal);
+  const measured = total !== null && Number.isInteger(total) && total > 0 && checked >= 0 && checked <= total;
   return <><PageHeader title="Предварительная сверка панели" description="Чтение инвентаря Remnawave и поиск расхождений в привязках." />
     <RequestState state={state} />
     {state.data && <section className="mz-card panel">
-      <p>До {state.data.pageSize} записей на запрос с паузой от {state.data.cadenceSeconds} с. Первая страница определит оставшийся объём.</p>
-      {remaining !== null && <p role="status">Осталось {remaining}. Нижняя оценка {Math.max(0, Math.ceil(remaining / state.data.pageSize) - 1) * state.data.cadenceSeconds} с.</p>}
+      <div className="admin-panel-title"><h2>Текущий процесс</h2>
+        <InfoTip label="Как считаются расхождения" text="Сверка сравнивает полученную страницу профилей с локальными привязками. Подтверждение контактов и конфликтов выполняется отдельно." />
+      </div>
+      <p className="admin-meta">До {state.data.pageSize} записей на запрос с паузой от {state.data.cadenceSeconds} с.</p>
+      {current && <div className="admin-inventory-progress">
+        <p role="status">Проверено {checked}{measured ? ` из ${total}` : ""} · {valueText(current.status)}</p>
+        <progress aria-label="Прогресс сверки" max={measured ? total : undefined} value={measured ? checked : undefined} />
+        <Facts data={current} keys={["matched", "unbound", "conflicts"]} />
+        <Link to={`/operations/inventory/${current.id}`}>Посмотреть расхождения</Link>
+      </div>}
       {!state.data.configured && <p>Доступна после подключения изолированного стенда.</p>}
       {state.data.configured && !current && <Action title="Начать предварительную сверку" operation="inventory.start" target="panel" version={0} permission="jobs:write"
         fields={[{ name: "pauseNewPurchases", label: "Приостановить новые покупки и изменения подключения до 15 минут", type: "checkbox" }]} />}
@@ -586,18 +596,42 @@ function useAssignees() {
 }
 
 function SupportQueue() {
-  const staff = useAssignees();
   const { pathname } = useLocation();
-  const detail = pathname !== "/support";
+  return pathname === "/support" ? <SupportCaseList /> : <div className="admin-support-workspace">
+    <aside aria-label="Список обращений"><SupportRail /></aside><section><Outlet /></section>
+  </div>;
+}
+
+function SupportCaseList() {
+  const staff = useAssignees();
   const options = [{ value: "unassigned", label: "Без назначения" },
     ...(staff.data?.items ?? []).map(row => ({ value: row.id, label: row.username }))];
-  const caseList = <List title="Обращения" path="/support/cases" columns={detail ? ["subject", "status", "unread"] : ticketColumns}
-    filters={detail ? [] : [...ticketFilters, ["assigneeId", "Ответственный", options]]} destination={row => "/support/" + row.id} nested={detail}>
+  return <List title="Обращения" path="/support/cases" columns={ticketColumns}
+    filters={[...ticketFilters, ["assigneeId", "Ответственный", options]]} destination={row => "/support/" + row.id}>
     {staff.isError && <RequestState state={staff} />}
   </List>;
-  return detail ? <div className="admin-support-workspace">
-    <aside aria-label="Список обращений">{caseList}</aside><section><Outlet /></section>
-  </div> : caseList;
+}
+
+function SupportRail() {
+  const { pathname, state } = useLocation();
+  const returnTo = typeof state?.returnTo === "string" && state.returnTo.startsWith("/support?") ? state.returnTo : "/support";
+  const filters = new URLSearchParams(returnTo.split("?")[1] ?? "");
+  const query = useAdmin<{ items: Row[] }>("/support/cases" + (filters.size ? "?" + filters : ""), 30_000);
+  return <section className="mz-card panel">
+    <h2>Обращения</h2>
+    <RequestState state={query} />
+    {query.data && !query.isError && (query.data.items.length ? <ul className="admin-support-list">
+      {query.data.items.map(ticket => {
+        const to = "/support/" + ticket.id;
+        return <li key={ticket.id}><Link to={to} state={{ returnTo, focusRow: ticket.id }}
+          aria-current={pathname === to ? "page" : undefined}>
+          <strong>{String(ticket.subject || ticket.id)}</strong>
+          <span>{valueText(ticket.status)}</span>
+          <small className="admin-meta">{valueText(ticket.updatedAt)}{Number(ticket.unread) > 0 ? ` · Новых: ${ticket.unread}` : ""}</small>
+        </Link></li>;
+      })}
+    </ul> : <p className="admin-meta">Обращений нет.</p>)}
+  </section>;
 }
 
 function SupportActions({ ticket }: { ticket: { id: string; [key: string]: unknown } }) {

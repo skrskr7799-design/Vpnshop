@@ -8,11 +8,6 @@ type Notice = { id: string; title: string; body: string; createdAt: string; read
 
 export function NoticesPage() {
   const cache = useQueryClient();
-  const preferences = useOwner<{ marketing: boolean }>("/me/notices/preferences");
-  const consent = useMutation({
-    mutationFn: (marketing: boolean) => request<{ marketing: boolean }>("/me/notices/preferences", { method: "POST", body: { marketing } }),
-    onSuccess: () => preferences.refetch(),
-  });
   const read = useMutation({
     mutationFn: (id: string) => request<void>(`/me/notices/${id}/read`, {
       method: "POST", idempotencyKey: crypto.randomUUID(),
@@ -24,14 +19,6 @@ export function NoticesPage() {
   });
   return <>
     <PageHeader title="Сервисные сообщения" />
-    {preferences.data && <Card className="mzt-panel">
-      <h2>Маркетинговые сообщения</h2>
-      <p className="mz-muted">{preferences.data.marketing ? "Вы согласились получать предложения в кабинете." : "Согласие на получение предложений выключено."}</p>
-      <Button variant="secondary" loading={consent.isPending} onClick={() => consent.mutate(!preferences.data!.marketing)}>
-        {preferences.data.marketing ? "Отозвать согласие" : "Разрешить предложения"}
-      </Button>
-      {consent.isError && <p role="alert">{errorMessage(consent.error)}</p>}
-    </Card>}
     {read.isError && <p role="alert">{errorMessage(read.error)}</p>}
     <PageList<Notice> path="/me/notices" empty="Сообщений пока нет" render={notice => <>
       <div className="mzt-panel-heading"><h2>{notice.title}</h2><time dateTime={notice.createdAt}>{date(notice.createdAt)}</time></div>
@@ -43,4 +30,20 @@ export function NoticesPage() {
       </Button>}
     </>} />
   </>;
+}
+
+export function NoticePreferences() {
+  const preferences = useOwner<{ marketing: boolean }>("/me/notices/preferences");
+  const consent = useMutation({
+    mutationFn: (marketing: boolean) => request<{ marketing: boolean }>("/me/notices/preferences", { method: "POST", body: { marketing } }),
+    onSuccess: () => preferences.refetch(),
+  });
+  return <>{preferences.data && !preferences.isError && <Card className="mzt-panel">
+      <h2>Уведомления</h2>
+      <p className="mz-muted">{preferences.data.marketing ? "Вы согласились получать предложения в кабинете." : "Согласие на получение предложений выключено."}</p>
+      <Button variant="secondary" loading={consent.isPending} onClick={() => consent.mutate(!preferences.data!.marketing)}>
+        {preferences.data.marketing ? "Отозвать согласие" : "Разрешить предложения"}
+      </Button>
+      {consent.isError && <p role="alert">{errorMessage(consent.error)}</p>}
+    </Card>}</>;
 }

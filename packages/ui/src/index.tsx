@@ -1,15 +1,11 @@
-import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ComponentPropsWithRef, type HTMLAttributes,
+import { createContext, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ComponentPropsWithRef, type HTMLAttributes,
   type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { Icon, type IconName } from "./icons";
 import { LabyrinthBackground } from "./maze";
 export { Icon, type IconName } from "./icons";
-export { LabyrinthBackground, MazeOpening, SubscriptionChronograph, mazeOpeningMs, playEntry } from "./maze";
+export { LabyrinthBackground, SubscriptionChronograph } from "./maze";
 
-const brandMarkUrl = new URL("./assets/mzt-logo.svg", import.meta.url).href;
-
-export function BrandMark() {
-  return <img className="mz-brand-mark" src={brandMarkUrl} width={804} height={804} alt="MZT" />;
-}
+export { BrandMark, BrandOpening, playEntry } from "./brand";
 
 type Tone = "neutral" | "success" | "warning" | "danger" | "info" | "accent";
 export function buttonClass(kind = "primary", block = false) {
@@ -23,7 +19,7 @@ export function Button({ variant = "primary", block, loading, disabled, type = "
   </button>;
 }
 export function IconButton({ icon, label, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string }) {
-  return <Button variant="quiet" {...props} className="mz-icon-button" aria-label={label}><Icon name={icon} /></Button>;
+  return <Button variant="quiet" {...props} className={"mz-icon-button " + (props.className ?? "")} aria-label={label}><Icon name={icon} /></Button>;
 }
 export function Input({ className = "", ...props }: ComponentPropsWithRef<"input">) {
   return <input {...props} className={"mz-control " + className} />;
@@ -58,7 +54,17 @@ export function Switch({ children, ...props }: Omit<InputHTMLAttributes<HTMLInpu
 export function Tabs({ label, items, value, onChange, children }: { label: string; items: { value: string; label: string }[];
   value: string; onChange: (value: string) => void; children: ReactNode }) {
   const id = useId();
+  const list = useRef<HTMLDivElement>(null);
   const selected = items.findIndex(item => item.value === value);
+  useEffect(() => {
+    const rail = list.current;
+    const tab = rail?.children[selected];
+    if (!rail || !tab || rail.scrollWidth <= rail.clientWidth) return;
+    const viewport = rail.getBoundingClientRect();
+    const rect = tab.getBoundingClientRect();
+    if (rect.left < viewport.left) rail.scrollLeft -= viewport.left - rect.left + 6;
+    else if (rect.right > viewport.right) rail.scrollLeft += rect.right - viewport.right + 6;
+  }, [selected]);
   function handleKey(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 :
       event.key === "ArrowRight" ? (index + 1) % items.length : event.key === "ArrowLeft" ? (index + items.length - 1) % items.length : null;
@@ -67,7 +73,7 @@ export function Tabs({ label, items, value, onChange, children }: { label: strin
     onChange(items[next]!.value);
     document.getElementById(id + "-" + next)?.focus();
   }
-  return <><div role="tablist" aria-label={label} className="mz-tabs">{items.map((item, index) =>
+  return <><div role="tablist" aria-label={label} className="mz-tabs" ref={list}>{items.map((item, index) =>
     <button className="mz-tab" key={item.value} role="tab" type="button" aria-selected={index === selected} tabIndex={index === selected ? 0 : -1}
       id={id + "-" + index} aria-controls={id + "-panel"} onClick={() => onChange(item.value)}
       onKeyDown={event => handleKey(event, index)}>{item.label}</button>)}</div>
@@ -141,7 +147,49 @@ export function Drawer(props: DialogProps) {
 }
 export function Tooltip({ text, children }: { text: string; children: (id: string) => ReactNode }) {
   const id = useId();
-  return <span className="mz-tooltip">{children(id)}<span role="tooltip" id={id}>{text}</span></span>;
+  const anchor = useRef<HTMLSpanElement>(null);
+  const tip = useRef<HTMLSpanElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  function hide() {
+    clearTimeout(timer.current);
+    if (tip.current?.matches(":popover-open")) tip.current.hidePopover();
+  }
+  function show() {
+    clearTimeout(timer.current);
+    const rect = anchor.current?.getBoundingClientRect();
+    const popup = tip.current;
+    if (!rect || !popup?.showPopover || popup.matches(":popover-open")) return;
+    popup.showPopover();
+    const width = popup.offsetWidth;
+    const left = Math.max(8, Math.min(innerWidth - width - 8, rect.left + (rect.width - width) / 2));
+    const below = rect.bottom + 6 + popup.offsetHeight <= innerHeight;
+    popup.style.left = left + "px";
+    popup.style.top = Math.max(8, below ? rect.bottom + 6 : rect.top - popup.offsetHeight - 6) + "px";
+  }
+  useEffect(() => {
+    window.addEventListener("scroll", hide, true);
+    window.addEventListener("resize", hide);
+    return () => {
+      hide();
+      window.removeEventListener("scroll", hide, true);
+      window.removeEventListener("resize", hide);
+    };
+  }, []);
+  return <span className="mz-tooltip" ref={anchor} onPointerEnter={event => {
+    if (event.pointerType === "mouse") timer.current = setTimeout(show, 400);
+  }} onPointerLeave={event => { if (event.pointerType === "mouse" && !anchor.current?.contains(document.activeElement)) hide(); }}
+    onFocus={event => { if (event.target.matches(":focus-visible")) show(); }} onBlur={hide}
+    onClick={show} onKeyDown={event => {
+      if (event.key === "Escape" && tip.current?.matches(":popover-open")) {
+        event.preventDefault();
+        event.stopPropagation();
+        hide();
+      }
+    }}>{children(id)}<span ref={tip} popover="auto" role="tooltip" id={id}>{text}</span></span>;
+}
+
+export function InfoTip({ label, text }: { label: string; text: string }) {
+  return <Tooltip text={text}>{id => <IconButton icon="help" label={label} aria-describedby={id} />}</Tooltip>;
 }
 export function Toast({ children }: { children: ReactNode }) {
   return <div className="mz-toast" role="status">{children}</div>;
@@ -174,9 +222,12 @@ export function Pagination({ onFirst, onNext }: { onFirst?: () => void; onNext?:
 export function Breadcrumbs({ children }: { children: ReactNode }) {
   return <nav aria-label="Навигационная цепочка" className="mz-breadcrumbs">{children}</nav>;
 }
-export function PageHeader({ title, description, actions }: { title: string; description?: ReactNode; actions?: ReactNode }) {
-  return <header className="mz-page-header"><div><h1 tabIndex={-1}>{title}</h1>{description && <p>{description}</p>}</div>
-    {actions && <div className="mz-actions">{actions}</div>}</header>;
+export const PageHeaderAside = createContext<ReactNode>(null);
+export function PageHeader({ title, eyebrow, description, actions }: { title: string; eyebrow?: ReactNode; description?: ReactNode; actions?: ReactNode }) {
+  const aside = useContext(PageHeaderAside);
+  return <header className="mz-page-header"><div>{eyebrow && <p className="mz-page-eyebrow">{eyebrow}</p>}
+    <h1 tabIndex={-1}>{title}</h1>{description && <p>{description}</p>}</div>
+    {actions && <div className="mz-actions">{actions}</div>}{aside}</header>;
 }
 export function DetailList({ items, className = "" }: { items: { label: string; value: ReactNode }[]; className?: string }) {
   return <dl className={"mz-detail-list " + className}>{items.map(item =>

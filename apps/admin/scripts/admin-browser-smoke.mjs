@@ -298,6 +298,10 @@ try {
   await until("Boolean(document.querySelector('.admin-customer'))");
   assert.ok(await evaluate("!document.querySelector('.admin-compact-users').checkVisibility() && !location.href.includes('synthetic@example.invalid')"));
   assert.equal(await evaluate("document.querySelectorAll('[role=tablist] [role=tab]').length"), 7);
+  await evaluate('document.querySelector("[role=tab][aria-selected=true]").focus()');
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "End", code: "End", windowsVirtualKeyCode: 35 });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: "End", code: "End", windowsVirtualKeyCode: 35 });
+  await until("document.activeElement.textContent === 'Журнал' && document.querySelector('.admin-customer .mz-tabs').scrollLeft > 0");
   await click("К списку");
   await until("location.pathname === '/users' && location.search.includes('status=ACTIVE')");
   await click(customer.email);
@@ -462,7 +466,7 @@ try {
         { id: "audit-details", path: "/audit/audit-fixture-001", ready: historical.action },
         { id: "segments", path: "/segments", ready: "Сохранённые сегменты" },
         { id: "operations", path: "/operations", ready: "Источник недоступен" },
-        { id: "panel-inventory", path: "/operations/inventory", ready: "Нижняя оценка" },
+        { id: "panel-inventory", path: "/operations/inventory", ready: "Проверено 50" },
         { id: "panel-adoption", path: "/operations/inventory/inventory-completed", ready: "Принять профиль" },
         { id: "panel-access-review", path: "/operations/panel-access", ready: "panel-action-fixture" },
         { id: "not-found", path: "/page-not-found", ready: "Страница не найдена" },

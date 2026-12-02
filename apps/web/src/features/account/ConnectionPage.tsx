@@ -1,4 +1,4 @@
-import { Button, Card, CopyField, Dialog, Icon, PageHeader, type IconName, StatusIndicator, buttonClass } from "@vpn/ui";
+import { Button, Card, CopyField, Dialog, Icon, InfoTip, PageHeader, type IconName, StatusIndicator, buttonClass } from "@vpn/ui";
 import qrcode from "qrcode-generator";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
@@ -162,7 +162,8 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
     {access.data?.enabled && <div className="mzt-actions">
       <Button variant="secondary" disabled={Boolean(active) || !access.data.linkAllowed || access.data.remaining === 0}
         onClick={() => choose("ROTATE", "Перевыпустить ссылку подписки")}>Перевыпустить ссылку</Button>
-      <p>Самостоятельных перевыпусков осталось {access.data.remaining} из 2.</p>
+      <p>Доступно перевыпусков: {access.data.remaining} из 2.</p>
+      <InfoTip label="Что происходит при перевыпуске" text="Старая ссылка перестанет работать. Новую нужно импортировать на своих устройствах." />
       {latest && <p role="status">{({
         QUEUED: "Операция поставлена в очередь.", DISPATCHED: "Проверяем результат в панели.",
         REVIEW: "Результат требует сверки. Обратитесь в поддержку.",
@@ -209,37 +210,41 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
 
 export function ConnectionPage() {
   const [platform, setPlatform] = useState(detectedPlatform);
+  const [otherDevice, setOtherDevice] = useState(false);
   const selection = platforms[platform];
   const paymentsEnabled = useProductConfig().data?.availability.payments === true;
   const overview = useOwner<OwnerSubscription>("/me/subscription");
   const subscription = !overview.isError && overview.data?.subscription;
   const period = subscription && subscription.currentPeriod;
   return <><PageHeader title="Подключение" description="Добавьте подписку MZT в VPN-клиент." />
-    <div className="mzt-actions"><a href="#connect-guide" className={buttonClass("secondary")}>Как подключиться</a>
-      <button type="button" className={buttonClass("secondary")} onClick={() => {
-        setPlatform("other");
-        document.getElementById("connect-platform")?.focus();
-      }}>Подключить другое устройство</button></div>
-    <ConnectionCard />
+    <Card className="mzt-panel" id="connect-guide">
+      <h2>Выберите платформу</h2>
+      <div className="mzt-platform" role="group" aria-label="Платформа">
+        {(["ios", "android", "windows", "mac", "androidTv", "appleTv"] as const).map(key =>
+          <Button key={key} variant="secondary" aria-pressed={platform === key} onClick={() => { setPlatform(key); setOtherDevice(false); }}>
+            <Icon name={platforms[key].icon} size={18} />{key === "ios" ? "iOS" : platforms[key].label}
+          </Button>)}
+      </div>
+      <h3>Как подключиться{platform !== "other" ? " · " + selection.label : ""}</h3>
+      <ol className="mzt-steps">
+        <li>{selection.source ? <>Установите из {selection.source} VPN-клиент с импортом подписок по ссылке.</>
+          : "На нужном устройстве откройте VPN-клиент, который поддерживает импорт подписок."}</li>
+        <li>Импортируйте ссылку подписки или отсканируйте QR-код в приложении, если оно поддерживает QR.</li>
+        <li>Обновите список в приложении и выберите доступный профиль.</li>
+      </ol>
+      <Button variant="secondary" aria-expanded={otherDevice} onClick={() => setOtherDevice(!otherDevice)}>
+        <Icon name="qr" size={18} />Подключить другое устройство
+      </Button>
+      {otherDevice && <p className="mz-muted">Откройте ссылку и QR ниже и отсканируйте код с нужного устройства.</p>}
+    </Card>
+    <details className="mzt-disclosure mzt-connect-details" open={otherDevice || undefined}>
+      <summary>Ссылка и QR-код</summary><ConnectionCard />
+    </details>
     <RegisteredDevices enabled={Boolean(subscription && displayDelivery(subscription) === "READY")} />
     {paymentsEnabled && subscription && ["ACTIVE", "EXPIRED"].includes(subscription.rightStatus) &&
       <Card className="mzt-panel"><h2 className="mzt-section-title"><Icon name="clock" size={20} />Продление</h2>
         {subscription.coverageEndsAt && <p>Доступ до {date(subscription.coverageEndsAt)}{period && ` · До ${period.deviceLimit} устройств`}</p>}
         <Link className={buttonClass("secondary")} to="/account/plans?renewal=1">Продлить подписку</Link>
       </Card>}
-    <Card className="mzt-panel" id="connect-guide"><h2 className="mzt-section-title"><Icon name="help" size={20} />Как подключиться</h2>
-      <div className="mzt-platform"><Icon name={selection.icon} size={22} />
-        <label htmlFor="connect-platform">Устройство</label>
-        <select id="connect-platform" className="mz-control" value={platform} onChange={event => setPlatform(event.target.value as Platform)}>
-          {Object.entries(platforms).map(([key, value]) => <option key={key} value={key}>{value.label}</option>)}
-        </select>
-      </div>
-      <ol className="mzt-steps">
-        <li>{selection.source ? <>Установите из {selection.source} VPN-клиент с импортом подписок по ссылке.</>
-          : "На нужном устройстве откройте VPN-клиент, который поддерживает импорт подписок."}</li>
-        <li>Скопируйте ссылку подписки или покажите QR-код и отсканируйте его с нужного устройства, если клиент поддерживает QR.</li>
-        <li>Импортируйте подписку, обновите список и выберите доступный профиль.</li>
-      </ol>
-    </Card>
   </>;
 }

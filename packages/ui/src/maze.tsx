@@ -1,11 +1,7 @@
-import { useEffect, useId, useRef, type CSSProperties } from "react";
+import { useEffect, useId, useRef } from "react";
 import { mazeRings, mazeSpokes } from "./assets/maze-v5";
 
 const glints = new URL("./assets/maze-v5-glints.svg", import.meta.url).href;
-
-export const mazeOpeningMs = 740;
-const ringOffsets = [-22, 24, -18, 34, -24, 24, -30, 17];
-const route = "M973 500H500";
 
 export function LabyrinthBackground({ scene = "edge" }: { scene?: "login" | "edge" | "admin" }) {
   const container = useRef<HTMLSpanElement>(null);
@@ -28,13 +24,7 @@ export function SubscriptionChronograph({ days, fraction, warning }: { days: num
   </div>;
 }
 
-export function MazeOpening() {
-  return <div className="mz-maze-opening" role="status" aria-label="Открываем кабинет">
-    <OrbitMaze className="mz-maze-opening__maze" opening />
-  </div>;
-}
-
-function OrbitMaze({ className, opening = false, remaining }: { className: string; opening?: boolean; remaining?: number }) {
+function OrbitMaze({ className, remaining }: { className: string; remaining?: number }) {
   const gradientId = useId();
   return <svg className={className} viewBox="0 0 1000 1000" aria-hidden="true" focusable="false" fill="none">
     <defs>
@@ -45,46 +35,14 @@ function OrbitMaze({ className, opening = false, remaining }: { className: strin
       </linearGradient>
     </defs>
     <g stroke={`url(#${gradientId})`} strokeWidth="17" strokeLinecap="butt">
-      {mazeRings.map((path, index) =>
-        <path key={path} d={path} className="mz-orbit-ring"
-          style={{ "--mz-ring-offset": `${ringOffsets[index]}deg` } as CSSProperties} />)}
+      {mazeRings.map(path => <path key={path} d={path} className="mz-orbit-ring" />)}
       <path d={mazeSpokes} className="mz-orbit-spokes" />
     </g>
-    {!opening && <image className="mz-orbit-glints" href={glints} width="1000" height="1000" />}
+    <image className="mz-orbit-glints" href={glints} width="1000" height="1000" />
     {remaining !== undefined && <g strokeWidth="9">
       <circle cx="500" cy="500" r="490" pathLength="100" stroke="var(--mz-line)" strokeDasharray="1 1" />
       {remaining > 0 && <circle cx="500" cy="500" r="490" pathLength="1" stroke="currentColor"
         strokeDasharray={`${Math.min(1, remaining)} 1`} transform="rotate(-90 500 500)" />}
     </g>}
-    {opening && <g className="mz-orbit-light">
-      <path d={route} pathLength="100" className="mz-orbit-trail" />
-      <circle r="8" opacity="0" fill="#f2e5ff">
-        <animateMotion path={route} begin="250ms" dur="390ms" fill="freeze" />
-        <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.1;.8;1" begin="250ms" dur="430ms" />
-      </circle>
-      <circle cx="500" cy="500" className="mz-orbit-center" r="11" />
-    </g>}
   </svg>;
-}
-
-export async function playEntry(show: () => void, signal?: AbortSignal) {
-  const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  if (motion.matches || document.documentElement.hasAttribute("data-mzt-reduce-motion") || document.hidden || signal?.aborted) return;
-
-  show();
-  await new Promise<void>(resolve => {
-    const timer = window.setTimeout(finish, mazeOpeningMs);
-
-    function finish() {
-      window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", finish);
-      motion.removeEventListener("change", finish);
-      signal?.removeEventListener("abort", finish);
-      resolve();
-    }
-
-    document.addEventListener("visibilitychange", finish);
-    motion.addEventListener("change", finish);
-    signal?.addEventListener("abort", finish);
-  });
 }

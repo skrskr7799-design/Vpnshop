@@ -25,6 +25,7 @@ let noticeRead = false;
 let loginMethod = "email";
 let loginOutcome = "invalid";
 let loginRequests = 0;
+let nameChecks = 0;
 let checkoutKeys = [];
 let history = [];
 let ticket;
@@ -69,6 +70,11 @@ const server = createServer(async (req, res) => {
       legalRefundUrl: "https://example.invalid/refunds", legalPrivacyUrl: "https://example.invalid/privacy" },
     availability: { registration: false, payments: false, support: false, maintenance: productState === "maintenance",
       google: false, telegram: false } });
+  }
+  if (path === "/api/auth/name/availability") {
+    nameChecks++;
+    for await (const _ of req) { /* Drain the synthetic request. */ }
+    return json({ available: true, panel: "CHECKED" });
   }
   if (path === "/api/auth/me") return signedIn ? json({ user, sessionId, loginMethod }) : json({ error: { code: "UNAUTHENTICATED" } }, 401);
   if (path === "/api/auth/login") {
@@ -211,12 +217,18 @@ try {
   await send("Page.navigate", { url: origin + "/account" });
   await until(text("Зарегистрировано устройств: 1 из 3"));
   await fit();
+  await evaluate(`document.querySelector('button[aria-label="Как рассчитан срок"]').click()`);
+  await until('Boolean(document.querySelector("[role=tooltip]:popover-open"))');
+  await evaluate(`document.querySelector('button[aria-label="Как рассчитан срок"]').focus()`);
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await until('!document.querySelector("[role=tooltip]:popover-open")');
   assert.equal(accessRequests, 0);
   assert.equal(await evaluate(text(url)), false);
   await evaluate(`document.querySelector(".mz-mobile-nav a[href='/account/subscription']").click()`);
   await until(text("Состояние подписки"));
   await evaluate(`document.querySelector(".mz-mobile-nav a[href='/account']").click()`);
-  await until(text("Добро пожаловать, Roman_With_24_Characters"));
+  await until(text("Roman_With_24_Characters"));
   await evaluate('document.querySelector(`button[aria-label="Открыть меню"]`).click()');
   await until('Boolean(document.querySelector("dialog[open]"))');
   await click("Тарифы");
@@ -242,7 +254,7 @@ try {
   await until(text("Действие не завершилось"));
   await click("Создать заказ");
   await until(text("Оплата сейчас недоступна"));
-  await until(text("Исход операции уточняется"));
+  await until(text("Проверяем результат оплаты"));
   assert.ok(checkoutKeys[0] && checkoutKeys[0] === checkoutKeys[1]);
   await click("Помощь с заказом");
   await until(text("Новое обращение"));
@@ -263,6 +275,7 @@ try {
   `);
   await click("Отправить");
   await until(text("Можно уточнить?"));
+  await evaluate('document.querySelector(".mzt-disclosure summary").click()');
   await click("Закрыть обращение");
   await click("Закрыть");
   await until(text("Обращение закрыто."));
@@ -276,6 +289,8 @@ try {
   await menu("Профиль");
   await until(text("Chromium Smoke"));
   await menu("Подключение");
+  await until(text("Выберите платформу"));
+  await click("Подключить другое устройство");
   await until(text("Показать ссылку и QR"));
   await click("Показать устройства");
   await until(text("Synthetic device"));
@@ -327,25 +342,26 @@ try {
     return rect.top >= 0 && rect.bottom <= innerHeight;
   })()`));
   await click("Войти");
-  await until(text("Неверный email или пароль"));
-  assert.equal(await evaluate('Boolean(document.querySelector(".mz-maze-opening"))'), false);
+  await until(text("Неверная почта или пароль"));
+  assert.equal(await evaluate('Boolean(document.querySelector(".mz-brand-opening"))'), false);
   loginOutcome = "unconfirmed";
   await click("Войти");
   await until(text("Не удалось подтвердить вход"));
-  assert.equal(await evaluate('Boolean(document.querySelector(".mz-maze-opening"))'), false);
+  assert.equal(await evaluate('Boolean(document.querySelector(".mz-brand-opening"))'), false);
   loginOutcome = "confirmed";
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
   await click("Войти");
-  await until('Boolean(document.querySelector(".mz-maze-opening"))');
+  await until('Boolean(document.querySelector(".mz-brand-opening img")?.naturalWidth)');
+  assert.ok(await evaluate('document.querySelector(".mz-brand-opening img").src.includes("mzt-assembly-")'));
   signedIn = false;
   await until(text("Не удалось подтвердить вход"));
   assert.equal(await evaluate('Boolean(document.querySelector(".mzt-account"))'), false);
   await fillAuth({ password: "not-a-real-password" });
   await click("Войти");
-  await until('Boolean(document.querySelector(".mz-maze-opening"))');
+  await until('Boolean(document.querySelector(".mz-brand-opening"))');
   await until("location.pathname.startsWith('/account')");
   assert.equal(await evaluate("localStorage.getItem('mzt.last-sign-in-method')"), "email");
-  assert.equal(await evaluate('Boolean(document.querySelector(".mz-maze-opening"))'), false);
+  assert.equal(await evaluate('Boolean(document.querySelector(".mz-brand-opening"))'), false);
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   await send("Page.navigate", { url: origin + "/account?signed-in-with=google" });
   await until("location.search === '' && Boolean(document.querySelector('.mzt-account'))");
@@ -354,7 +370,7 @@ try {
   await send("Page.navigate", { url: origin + "/account?signed-in-with=google" });
   await until("location.search === '' && Boolean(document.querySelector('.mzt-account'))");
   assert.equal(await evaluate("localStorage.getItem('mzt.last-sign-in-method')"), "google");
-  assert.equal(await evaluate('Boolean(document.querySelector(".mz-maze-opening"))'), false);
+  assert.equal(await evaluate('Boolean(document.querySelector(".mz-brand-opening"))'), false);
   signedIn = false;
   await fit();
   const password = "local-test-password";
@@ -366,7 +382,10 @@ try {
   oauthEnabled = false;
   await send("Page.navigate", { url: origin + "/register" });
   await until(text("Создать аккаунт"));
+  await fillAuth({ mztName: "Rom" });
   await fillAuth({ mztName: "Roman_With_24_Characters" });
+  await until(text("Имя доступно"));
+  assert.equal(nameChecks, 1);
   await fillAuth({ email: "synthetic@example.invalid", password, confirmPassword: "different-password" });
   await click("Создать аккаунт");
   await until(text("Пароли не совпадают"));
@@ -471,7 +490,7 @@ try {
         { id: "order", path: "/account/orders/order-smoke", ready: "Попытки оплаты" },
         { id: "orders", path: "/account/orders", ready: offer.name },
         { id: "subscription", path: "/account/subscription", ready: "Состояние подписки" },
-        { id: "connection", path: "/account/connect", ready: "Показать ссылку и QR", afterLoad: true },
+        { id: "connection", path: "/account/connect", ready: "Выберите платформу", afterLoad: true },
         { id: "notices", path: "/account/notices", ready: "Сервисное обновление" },
         { id: "support", path: "/account/support", ready: "Мои обращения" },
         { id: "support-thread", path: "/account/support/case-smoke", ready: "Можно уточнить?" },

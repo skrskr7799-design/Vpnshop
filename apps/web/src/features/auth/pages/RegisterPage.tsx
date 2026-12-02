@@ -6,7 +6,7 @@ import { ProductLinks } from "../../../components/ProductLinks";
 import { Alert } from "../../../components/Alert/Alert";
 import { AuthPage } from "../../../components/AuthPage/AuthPage";
 import { Button } from "../../../components/Button/Button";
-import { ButtonLink } from "../../../components/Button/ButtonLink";
+import { Icon } from "@vpn/ui";
 import { Field } from "../../../components/Field/Field";
 import { PasswordField } from "../../../components/Field/PasswordField";
 import { OAuthButtons } from "../../../components/OAuthButtons/OAuthButtons";
@@ -17,8 +17,8 @@ import { registerFormSchema, type RegisterForm } from "../schemas";
 
 export function RegisterPage({ initialEmail = "", onBack }: { initialEmail?: string; onBack?: () => void }) {
   const back = onBack
-    ? <Button type="button" variant="secondary" onClick={onBack}>Вернуться ко входу</Button>
-    : <ButtonLink to="/login" variant="secondary">Вернуться ко входу</ButtonLink>;
+    ? <button type="button" className="auth-back" onClick={onBack}><Icon name="back" size={16} />Вернуться ко входу</button>
+    : <Link className="auth-back" to="/login"><Icon name="back" size={16} />Вернуться ко входу</Link>;
   const registration = useRegister();
   const availability = useProductConfig().data?.availability;
   const {

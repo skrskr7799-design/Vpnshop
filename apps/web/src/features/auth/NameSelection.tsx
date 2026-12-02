@@ -1,27 +1,39 @@
 import { mztNameSchema } from "@vpn/shared";
 import { useMutation } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { request } from "../../api/client";
 import { Button } from "../../components/Button/Button";
 import { Field } from "../../components/Field/Field";
 import { getErrorMessage } from "./errors";
+import { Icon } from "@vpn/ui";
 import { useMe } from "./queries";
 
 export function NameField({ value, onChange, error, signedIn = false }: { value: string; onChange: (value: string) => void; error?: string; signedIn?: boolean }) {
-  const check = useMutation({ mutationFn: (name: string) => request<{ available: boolean; panel: string }>(signedIn ? "/auth/me/name/availability" : "/auth/name/availability", {
-    method: "POST", body: { name },
-  }) });
-  const current = check.variables === value;
+  const [result, setResult] = useState<{ name: string; status: string }>();
+  useEffect(() => {
+    if (!mztNameSchema.safeParse(value).success) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      const endpoint = signedIn ? "/auth/me/name/availability" : "/auth/name/availability";
+      void request<{ available: boolean; panel: string }>(endpoint, {
+        method: "POST", body: { name: value }, signal: controller.signal,
+      }).then(({ available, panel }) => {
+        if (controller.signal.aborted) return;
+        const status = !available ? "Имя уже занято" : panel === "NOT_CONFIGURED"
+          ? "Имя свободно в магазине. Проверка на панели пока недоступна." : "Имя доступно";
+        setResult({ name: value, status });
+      }).catch(error => {
+        if (!controller.signal.aborted) setResult({ name: value, status: getErrorMessage(error) });
+      });
+    }, 850);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [value, signedIn]);
   return <>
-    <Field label="Имя MZT" name="mztName" value={value} onChange={event => onChange(event.target.value)}
-      autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={24} error={error}
-      hint="3–24 латинские буквы, цифры или подчёркивания" />
-    <p>Выбирайте имя внимательно. После регистрации изменить его будет невозможно.</p>
-    <Button type="button" variant="secondary" disabled={!mztNameSchema.safeParse(value).success}
-      loading={check.isPending} onClick={() => check.mutate(value)}>Проверить доступность имени</Button>
-    {current && check.isError && <p role="alert">{getErrorMessage(check.error)}</p>}
-    {current && check.data && <p role="status">{!check.data.available ? "Имя недоступно." :
-      check.data.panel === "NOT_CONFIGURED" ? "Имя свободно в магазине. Проверка на панели пока недоступна." : "Имя доступно."}</p>}
+    <Field label="Имя" name="mztName" value={value} onChange={event => { setResult(undefined); onChange(event.target.value); }}
+      placeholder="Укажите имя" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+      maxLength={24} error={error} hint="От 3 до 24 символов: латинские буквы, цифры и подчёркивания" />
+    <p className="auth-name-lock"><Icon name="lock" size={14} />После регистрации имя изменить нельзя</p>
+    <p className="auth-name-status mz-muted" role="status">{result?.name === value ? result.status : ""}</p>
   </>;
 }
 
