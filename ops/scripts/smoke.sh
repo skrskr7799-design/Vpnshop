@@ -165,9 +165,15 @@ docker run --rm --network "${COMPOSE_PROJECT_NAME}_admin-ingress" --read-only --
       headers: { Host: "admin.mzt.test", "X-Forwarded-For": "127.0.0.1" } },
       r => { r.resume(); if (r.statusCode !== 403) { console.error("Expected isolated ACL rejection, received", r.statusCode); process.exit(1); } })
       .on("error", e => { console.error("Isolated ACL TLS request failed", e.code); process.exit(1); });'
-jq -nc --arg password "smoke-$(openssl rand -hex 18)" '{email:"synthetic@example.invalid",password:$password}' > "$tmp/customer.credentials"
+jq -nc --arg password "smoke-$(openssl rand -hex 18)" '{email:"synthetic@example.invalid",password:$password,name:"Smoke_Registration"}' > "$tmp/customer.credentials"
 request public 18443 -fsS -X POST -H 'Origin: https://public.mzt.test:18443' -H 'Content-Type: application/json' \
-  --data-binary @"$tmp/customer.credentials" https://public.mzt.test:18443/api/auth/register | jq -e '.ok'
+  --data-binary @"$tmp/customer.credentials" https://public.mzt.test:18443/api/auth/register | jq -e '.ok and (.registrationReference | type == "string")'
+dc exec -T db psql -U postgres -d vpnshop -At <<'SQL' | grep -qx t
+SELECT EXISTS (
+  SELECT FROM "PendingRegistration" r JOIN "MztName" n ON n."pendingId" = r.id
+  WHERE r.email = 'synthetic@example.invalid' AND n."key" = 'smoke_registration'
+) AND NOT EXISTS (SELECT FROM "User" WHERE email = 'synthetic@example.invalid');
+SQL
 request public 18443 -fsS https://public.mzt.test:18443/api/plans | jq -e '.offers | length == 0'
 dc exec -T db psql -U postgres -d vpnshop -Atc '
 SELECT count(*)=1 FROM "NotificationOutbox" WHERE payload NOT LIKE '"'"'%synthetic@example.invalid%'"'"'
