@@ -26,6 +26,17 @@ export async function scheduleIdentityDiscovery(panel: AssignmentPanel, now: Dat
   if (changes?.exists) await prisma.panelInventory.createMany({ data: scope, skipDuplicates: true });
 }
 
+export async function knownPanelProfile(db: Prisma.TransactionClient, panel: AssignmentPanel, userId: string) {
+  if (!panel.discoveryTag) return false;
+  const baseline = await db.panelInventory.findFirst({ where: {
+    panelInstance: panel.instance, panelOrigin: panel.origin, discoveryTag: panel.discoveryTag, status: "COMPLETED",
+  }, orderBy: [{ finishedAt: "desc" }, { id: "desc" }], select: { id: true } });
+  if (!baseline) return false;
+  return !!await db.panelInventoryFinding.findFirst({ where: { inventoryId: baseline.id, userId,
+    code: { in: ["PANEL_CONTACT_CANDIDATE", "PANEL_CONTACT_LOCAL_SUBSCRIPTION", "PANEL_CONTACT_AMBIGUOUS"] },
+  }, select: { id: true } });
+}
+
 export async function identifyPanelCandidates(db: Prisma.TransactionClient, users: PanelUser[], trustedTag: string, now: Date) {
   const emails = users.flatMap(user => user.email ? [user.email.toLowerCase()] : []);
   const subjects = users.flatMap(user => Number.isSafeInteger(user.telegramId) ? [String(user.telegramId)] : []);

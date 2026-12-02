@@ -6,6 +6,7 @@ import type { DesiredAssignment, PanelBinding } from "@prisma/client";
 import { coversProfile, matchesProfile, type AbsoluteProfile, type AssignmentPanel, type PanelUser } from "../remnawave/remnawave.assignment";
 import { RemnawaveError } from "../remnawave/remnawave.errors";
 import { remnawaveUsernameFor } from "../remnawave/remnawave.username";
+import { knownPanelProfile } from "./panel-discovery";
 import { confirmedPanelContacts, contactChanges } from "./panel-contacts";
 import { backoffMs } from "./fulfillment.backoff";
 import { LeaseLost } from "./fulfillment.queue";
@@ -92,6 +93,9 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
     let user = await read(binding);
     if (!user && target.desired.enabled) {
       if (target.importedExtension) throw new RevisionReview("PANEL_IDENTITY_CONFLICT");
+      if (!binding.createDispatched && await guardedRevision(job, budget, db => knownPanelProfile(db, panel, job.userId))) {
+        throw new RevisionReview("PANEL_EXISTING_PROFILE_REVIEW");
+      }
       const profile = absoluteProfile(target.desired);
       const initialContacts = panel.updateContacts ? await contacts() : undefined;
       await write(() => panel.createUser(binding.username, binding.marker, profile, initialContacts), { createDispatched: true });

@@ -219,6 +219,23 @@ it("does not enable a manual disable", async () => {
   expect(fixture.panel.enableUser).not.toHaveBeenCalled();
 });
 
+it("keeps a paid order while a known existing profile is awaiting ownership review", async () => {
+  const panel = { ...fixture.panel, discoveryTag: "VERIFIED_SHOP" };
+  const scan = await prisma.panelInventory.create({ data: { panelInstance: panel.instance, panelOrigin: panel.origin,
+    discoveryTag: panel.discoveryTag, status: "COMPLETED", expectedTotal: 1, offset: 1, finishedAt: await dbNow(prisma),
+  } });
+  await prisma.panelInventoryFinding.create({ data: { inventoryId: scan.id, remoteUserId: 77n, userId: user.id,
+    code: "PANEL_CONTACT_CANDIDATE" } });
+  await (await booking()).capture();
+  const job = await claimRevision("review", 5000);
+  await processRevision(job!, panel);
+  expect((await jobFor()).lastError).toBe("PANEL_EXISTING_PROFILE_REVIEW");
+  expect((await binding()).remoteUserId).toBeNull();
+  expect(fixture.panel.createUser).not.toHaveBeenCalled();
+  expect(await prisma.periodGrant.count()).toBe(1);
+  expect(await prisma.paymentTransaction.count()).toBe(1);
+});
+
 it("uses the configured cadence after a successful panel check without delaying initial allocation", async () => {
   await (await booking()).capture();
   const job = await claimRevision("cadence", 5000);
