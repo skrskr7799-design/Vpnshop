@@ -86,10 +86,10 @@ export async function advancePanelAdoption(panel: AssignmentPanel) {
   };
 
   if (!await eligibleFinding(prisma, panel, finding)) return review("PANEL_CANDIDATE_STALE");
+  const contacts = await confirmedPanelContacts(prisma, userId);
   let remote: PanelUser | null;
   try {
     remote = await panel.readBack(Number(finding.remoteUserId));
-    const contacts = await confirmedPanelContacts(prisma, userId);
     if (!remote || !profileProof(panel, remote, finding, now) || !matchesContacts(remote, contacts)) {
       return review("PANEL_ADOPTION_PROOF_CHANGED");
     }

@@ -9,9 +9,10 @@ export async function confirmedPanelContacts(db: Prisma.TransactionClient, userI
   } });
   if (!owner || owner.role !== "USER" || owner.status !== "ACTIVE" || owner.activationRequired) return {};
   const email = owner.emailVerifiedAt ? z.email().safeParse(owner.email) : undefined;
-  const telegram = await db.authIdentity.findMany({
-    where: { userId, provider: "TELEGRAM", verifiedAt: { not: null } }, take: 2, select: { providerId: true },
-  });
+  // The worker can read verified provider references. Limit explicitly on a readable column.
+  const telegram = await db.$queryRaw<{ providerId: string }[]>`
+    SELECT "providerId" FROM "AuthIdentity" WHERE "userId" = ${userId}
+      AND provider = 'TELEGRAM' AND "verifiedAt" IS NOT NULL ORDER BY "providerId" LIMIT 2`;
   const subject = telegram.length === 1 ? telegram[0]!.providerId : "";
   const telegramId = /^[1-9][0-9]{0,15}$/.test(subject) ? Number(subject) : NaN;
   return { ...(email?.success && { email: email.data.toLowerCase() }),

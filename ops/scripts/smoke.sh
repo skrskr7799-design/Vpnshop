@@ -202,7 +202,13 @@ AND has_column_privilege('mzt_public','"CustomerNotice"','readAt','UPDATE')
 AND NOT has_column_privilege('mzt_public','"CustomerNotice"','body','UPDATE')
 AND NOT has_table_privilege('mzt_public','"CustomerNotice"','INSERT')
 AND has_table_privilege('mzt_admin','"CustomerNotice"','INSERT')
-AND NOT has_column_privilege('mzt_admin','"CustomerNotice"','readAt','UPDATE');
+AND NOT has_column_privilege('mzt_admin','"CustomerNotice"','readAt','UPDATE')
+AND has_column_privilege('mzt_worker','"AuthIdentity"','providerId','SELECT')
+AND NOT has_column_privilege('mzt_worker','"AuthIdentity"','passwordHash','SELECT')
+AND has_column_privilege('mzt_worker','"Subscription"','userId','INSERT')
+AND NOT has_column_privilege('mzt_worker','"PeriodGrant"','allocationId','INSERT')
+AND has_function_privilege('mzt_worker','mzt_lock_panel_profile_owner(text)','EXECUTE')
+AND NOT has_function_privilege('mzt_public','mzt_lock_panel_profile_owner(text)','EXECUTE');
 SQL
 for service in db public-api admin-api worker billing notifications web admin public-edge admin-edge exporter prometheus alertmanager alert-sink; do
   [[ "$(dc exec -T "$service" id -u)" != 0 ]]

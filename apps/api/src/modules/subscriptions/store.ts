@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Prisma, Subscription } from "@prisma/client";
 import { stagingPanelSettings } from "../../config/staging-panel";
 import { prisma } from "../../lib/prisma";
@@ -32,9 +33,10 @@ export async function createSubscription(db: Db, userId: string) {
       UNION ALL SELECT 1 FROM "Order" o WHERE o."userId" = ${userId} AND o.status IN ('PAID','FULFILLED')
         AND NOT EXISTS (SELECT 1 FROM "OrderAllocation" a WHERE a."orderId" = o.id)
     ) AS existing`;
-  await db.subscription.createMany({
-    data: [{ userId, legacyUnverified: legacy?.existing ?? false }], skipDuplicates: true,
-  });
+  await db.$executeRaw`
+    INSERT INTO "Subscription" (id, "userId", "legacyUnverified")
+    VALUES (${randomUUID()}, ${userId}, ${legacy?.existing ?? false})
+    ON CONFLICT ("userId") DO NOTHING`;
   return (await lockSubscription(db, userId))!;
 }
 
