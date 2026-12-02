@@ -5,11 +5,10 @@ import { prisma } from "../../../lib/prisma";
 import { dbNow } from "../../commerce/offers";
 import { writeAudit } from "../admin.audit";
 
-type Db = Prisma.TransactionClient;
+import { lockStaffWrites } from "./write-lock";
+export { lockStaffWrites } from "./write-lock";
 
-export async function lockStaffWrites(db: Db) {
-  await db.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(394662, 1)`;
-}
+type Db = Prisma.TransactionClient;
 
 export const requiresFactor = (enrolled: boolean) =>
   env.ADMIN_2FA_POLICY === "required" || env.ADMIN_2FA_POLICY === "optional" && enrolled;

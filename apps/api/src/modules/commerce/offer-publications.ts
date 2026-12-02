@@ -1,6 +1,6 @@
 import type { Plan } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
-import { lockStaffWrites } from "../admin/auth/policy";
+import { lockStaffWrites } from "../admin/auth/write-lock";
 import { writeAudit } from "../admin/admin.audit";
 import { can, isAdminRole } from "../admin/admin.permissions";
 import { dbNow, offerTerms, publishPlanTerms } from "./offers";
