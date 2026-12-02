@@ -122,6 +122,13 @@ function detectedPlatform(): Platform {
   return "other";
 }
 
+function deviceIcon(platform: string | null): IconName {
+  if (/tv/i.test(platform ?? "")) return "tv";
+  if (/ios|android/i.test(platform ?? "")) return "phone";
+  if (/mac|windows/i.test(platform ?? "")) return "laptop";
+  return "monitor";
+}
+
 function RegisteredDevices({ enabled }: { enabled: boolean }) {
   const [open, setOpen] = useState(false);
   const devices = useOwner<OwnerDevices>(enabled && open ? "/me/subscription/devices" : null, 10_000);
@@ -174,15 +181,25 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
     {open && <>
       <LoadState pending={devices.isPending} error={devices.error} retry={devices.refetch} />
       {devices.data && <>
-        <p>{devices.data.total} {devices.data.limit ? `из ${devices.data.limit}` : "зарегистрировано"}</p>
+        <p>{devices.data.total} {devices.data.limit === null ? "зарегистрировано" : `из ${devices.data.limit}`}</p>
+        {Boolean(devices.data.limit && devices.data.limit <= 12) && <div className="mzt-device-limit" aria-hidden="true">
+          {Array.from({ length: devices.data.limit ?? 0 }, (_, index) => <span key={index} data-occupied={index < devices.data.total || undefined} />)}
+        </div>}
         {devices.data.items.length === 0 && <p>Зарегистрированных устройств пока нет.</p>}
         {access.data?.enabled && devices.data.total > 0 && <Button variant="secondary" disabled={Boolean(active)}
           onClick={() => choose("UNLINK_ALL", "Отвязать все устройства")}>Отвязать все устройства</Button>}
-        <ul className="mzt-steps">{devices.data.items.map((item, index) => <li key={item.registeredAt + index}>
-          {item.model || item.platform || "Устройство"}{item.platform && item.model ? ` · ${item.platform}` : ""}
-          <p className="mz-muted">Добавлено {date(item.registeredAt)} · Запись обновлена {date(item.updatedAt)}</p>
-          {access.data?.enabled && item.selector && <Button variant="secondary" disabled={Boolean(active)}
-            onClick={() => choose("UNLINK_ONE", "Отвязать " + (item.model || item.platform || "устройство"), item.selector)}>Отвязать</Button>}
+        <ul className="mzt-device-list">{devices.data.items.map((item, index) => <li key={item.selector ?? item.registeredAt + index}>
+          <Icon name={deviceIcon(item.platform)} size={20} />
+          <div>
+            <strong>{item.model || item.platform || "Модель не указана"}</strong>
+            {item.platform && item.model && <small>{item.platform}</small>}
+            <small>Добавлено {date(item.registeredAt)} · Обновлено {date(item.updatedAt)}</small>
+          </div>
+          {access.data?.enabled && item.selector && <details>
+            <summary aria-label="Действия с устройством"><Icon name="more" size={18} /></summary>
+            <Button variant="secondary" disabled={Boolean(active)} onClick={() =>
+              choose("UNLINK_ONE", "Отвязать " + (item.model || item.platform || "устройство"), item.selector)}>Отвязать</Button>
+          </details>}
         </li>)}</ul>
         {devices.data.items.length < devices.data.total && <p>Показаны доступные записи списка.</p>}
       </>}
@@ -198,6 +215,11 @@ export function ConnectionPage() {
   const subscription = !overview.isError && overview.data?.subscription;
   const period = subscription && subscription.currentPeriod;
   return <><PageHeader title="Подключение" description="Добавьте подписку MZT в VPN-клиент." />
+    <div className="mzt-actions"><a href="#connect-guide" className={buttonClass("secondary")}>Как подключиться</a>
+      <button type="button" className={buttonClass("secondary")} onClick={() => {
+        setPlatform("other");
+        document.getElementById("connect-platform")?.focus();
+      }}>Подключить другое устройство</button></div>
     <ConnectionCard />
     <RegisteredDevices enabled={Boolean(subscription && displayDelivery(subscription) === "READY")} />
     {paymentsEnabled && subscription && ["ACTIVE", "EXPIRED"].includes(subscription.rightStatus) &&
@@ -205,7 +227,7 @@ export function ConnectionPage() {
         {subscription.coverageEndsAt && <p>Доступ до {date(subscription.coverageEndsAt)}{period && ` · До ${period.deviceLimit} устройств`}</p>}
         <Link className={buttonClass("secondary")} to="/account/plans?renewal=1">Продлить подписку</Link>
       </Card>}
-    <Card className="mzt-panel"><h2 className="mzt-section-title"><Icon name="help" size={20} />Как подключиться</h2>
+    <Card className="mzt-panel" id="connect-guide"><h2 className="mzt-section-title"><Icon name="help" size={20} />Как подключиться</h2>
       <div className="mzt-platform"><Icon name={selection.icon} size={22} />
         <label htmlFor="connect-platform">Устройство</label>
         <select id="connect-platform" className="mz-control" value={platform} onChange={event => setPlatform(event.target.value as Platform)}>

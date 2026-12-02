@@ -77,28 +77,19 @@ const navigation: { path: string; title: string; icon: IconName }[] = [
   { path: "/account/connect", title: "Подключение", icon: "connect" },
   { path: "/account/orders", title: "Заказы", icon: "receipt" },
   { path: "/account/support", title: "Поддержка", icon: "support" },
-  { path: "/account/security", title: "Безопасность", icon: "key" },
+  { path: "/account/security", title: "Профиль", icon: "users" },
 ];
 
-const quickLinks = navigation.filter(({ path }) => ["/account", "/account/subscription", "/account/connect"].includes(path));
+const quickLinks = ["/account", "/account/connect", "/account/subscription", "/account/support", "/account/security"]
+  .map(path => navigation.find(item => item.path === path)!);
 
 export function displayDelivery(subscription: NonNullable<OwnerSubscription["subscription"]>) {
   return subscription.delivery.status === "READY" && !subscription.delivery.observationFresh ? "WAITING" : subscription.delivery.status;
 }
 
-function subscriptionFraction(summary?: OwnerSubscription) {
-  const period = summary?.subscription?.currentPeriod;
-  if (!period || summary?.subscription?.rightStatus !== "ACTIVE" || period.kind !== "PURCHASE") return undefined;
-  const duration = Date.parse(period.endAt) - Date.parse(period.startAt);
-  const remaining = Date.parse(period.effectiveEndAt) - Date.parse(summary.serverTime);
-  if (!(duration > 0) || !(remaining > 0)) return undefined;
-  return Math.min(1, remaining / duration);
-}
-
 export function AccountShell() {
   const logout = useLogout();
   const { data } = useMe();
-  const subscription = useOwner<OwnerSubscription>(data?.mztNameRequired ? null : "/me/subscription");
   const notices = useOwner<{ unread: number }>(data?.mztNameRequired ? null : "/me/notices/unread", 30_000);
   const unread = notices.isError ? 0 : notices.data?.unread ?? 0;
   const product = useProductConfig().data;
@@ -111,20 +102,36 @@ export function AccountShell() {
     main.current?.focus({ preventScroll: true });
     document.title = (pathname === "/account/notices" ? "Сервисные сообщения" : active.title) + " — " + brand;
   }, [pathname, active.title, brand]);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const update = () => document.documentElement.toggleAttribute("data-mzt-keyboard",
+      viewport.scale === 1 && window.innerHeight - viewport.height > 130
+      && document.activeElement instanceof HTMLElement
+      && document.activeElement.matches("textarea, input:not([type=checkbox]):not([type=radio])"));
+    viewport.addEventListener("resize", update);
+    document.addEventListener("focusin", update);
+    document.addEventListener("focusout", update);
+    return () => {
+      viewport.removeEventListener("resize", update);
+      document.removeEventListener("focusin", update);
+      document.removeEventListener("focusout", update);
+      document.documentElement.removeAttribute("data-mzt-keyboard");
+    };
+  }, []);
   const links = (close?: () => void) => <nav className="mzt-nav" aria-label="Разделы кабинета">{navigation.map(({ path, title, icon }) =>
     <NavLink end={path === "/account"} key={path} to={path} className="mz-nav-link" onClick={close}><Icon name={icon} size={18} />{title}</NavLink>)}</nav>;
   const exit = <Button variant="quiet" onClick={() => logout.mutate()}><Icon name="out" size={17} />Выйти</Button>;
   if (data?.mztNameRequired) return <AuthPage title="Выберите имя MZT"><NameSelection>{exit}</NameSelection></AuthPage>;
-  return <div className={`mzt-account${pathname === "/account" ? " mzt-account--overview" : ""}`}>
-    <LabyrinthBackground remaining={subscription.isError ? undefined : subscriptionFraction(subscription.data)} />
+  return <div className="mzt-account">
+    <LabyrinthBackground />
     <a className="mz-skip" href="#account-main">Перейти к содержимому</a>
-    <aside className="mzt-rail"><div className="mzt-rail__brand"><Link to="/account" className="mz-brand-home"><BrandMark /></Link><p className="mzt-product-brand">{brand === "MZT" ? "Личный кабинет" : brand}</p></div>{links()}<div className="mzt-rail-exit">{exit}</div></aside>
+    <aside className="mzt-rail mz-cut mz-floating-rail"><div className="mzt-rail__brand"><Link to="/account" className="mz-brand-home"><BrandMark /></Link><p className="mzt-product-brand">{brand === "MZT" ? "Личный кабинет" : brand}</p></div>{links()}<div className="mzt-rail-exit"><p>{data?.mztName ?? data?.email}</p>{exit}</div></aside>
     <div className="mzt-workspace">
       <header className="mzt-top">
         <div className="mzt-top__mobile"><IconButton icon="menu" label="Открыть меню" aria-expanded={menu} onClick={() => setMenu(true)} />
           <Link to="/account" className="mz-brand-home"><BrandMark /></Link></div>
         <div className="mzt-top__right">
-          <span className="mzt-top__context">{data?.mztName ?? data?.email}</span>
           <Link to="/account/notices" className="mzt-notice-link"
             aria-label={unread ? "Сервисные сообщения, непрочитано: " + unread : "Сервисные сообщения"}>
             <Icon name="bell" size={20} />
@@ -142,8 +149,10 @@ export function AccountShell() {
         <footer><ProductLinks kind="legal" /></footer>
       </main>
     </div>
-    <MobileNavigation label="Быстрые разделы кабинета" expanded={menu} onMore={() => setMenu(true)}>
-      {quickLinks.map(({ path, title, icon }) => <NavLink key={path} end={path === "/account"} to={path}><Icon name={icon} size={19} />{title}</NavLink>)}
+    <MobileNavigation label="Быстрые разделы кабинета">
+      {quickLinks.map(({ path, title, icon }) => <NavLink key={path} end={path === "/account"} to={path} aria-label={title}>
+        <Icon name={icon} size={19} />{path === "/account/connect" ? "Доступ" : path === "/account/support" ? "Помощь" : title}
+      </NavLink>)}
     </MobileNavigation>
   </div>;
 }

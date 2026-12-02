@@ -50,7 +50,6 @@ export function LoginPage() {
     if (stage === "password") setFocus("password");
   }, [stage, setFocus]);
 
-  if (opening) return <MazeOpening />;
   if (stage === "register") return <Suspense fallback={<AuthPage title="Создать аккаунт"><p role="status">Загрузка…</p></AuthPage>}>
     <RegisterPage initialEmail={getValues("email")} onBack={() => setStage("password")} />
   </Suspense>;
@@ -59,6 +58,7 @@ export function LoginPage() {
   const providers = !logoutPending && stage === "email" &&
     <OAuthButtons returnTo={returnTo === "/account" ? undefined : returnTo} placement={emailFirst ? "below" : "above"} />;
   return (
+    <>{opening && <MazeOpening />}<div className="mz-entry-content" inert={opening}>
     <AuthPage title="Войти в кабинет">
       {!emailFirst && providers}
       {logoutPending && <Alert variant="error">
@@ -123,6 +123,6 @@ export function LoginPage() {
             resetField("password"); login.reset(); setStage("register");
           }}>Зарегистрироваться</button>
         </p>}
-    </AuthPage>
+    </AuthPage></div></>
   );
 }

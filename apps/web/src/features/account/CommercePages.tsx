@@ -2,8 +2,8 @@ import { useMe } from "../auth/queries";
 import { useProductConfig } from "../../config";
 import { ProductLinks } from "../../components/ProductLinks";
 import { Badge, Breadcrumbs, Button, Card, Dialog, EmptyState, Icon, PageHeader, Pagination, StatusIndicator,
-  Timeline, buttonClass } from "@vpn/ui";
-import type { Offer, OwnerOrderDetail, OwnerOrderSummary, OwnerPayment, OwnerPeriod, OwnerSubscription, Page, PaymentChannel, RenewalPreview } from "@vpn/shared";
+  SubscriptionChronograph, Timeline, buttonClass } from "@vpn/ui";
+import type { Offer, OwnerDevices, OwnerOrderDetail, OwnerOrderSummary, OwnerPayment, OwnerPeriod, OwnerSubscription, Page, PaymentChannel, RenewalPreview } from "@vpn/shared";
 import { useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { request } from "../../api/client";
@@ -27,54 +27,64 @@ export function DashboardPage() {
   const pendingOrder = !sub && latest?.orderState === "OPEN" ? latest : null;
   const delivery = sub ? displayDelivery(sub) : null;
   const ready = !overview.isError && sub?.rightStatus === "ACTIVE" && delivery === "READY";
-  const remaining = sub?.coverageEndsAt && overview.data
-    ? Math.max(0, Math.ceil((Date.parse(sub.coverageEndsAt) - Date.parse(overview.data.serverTime)) / 86_400_000)) : null;
-  const headline = ready ? "Подключение готово" : sub?.rightStatus === "HELD" ? "Доступ приостановлен"
+  // This endpoint returns registered devices. It cannot report live connections.
+  const devices = useOwner<OwnerDevices>(ready ? "/me/subscription/devices" : null);
+  const deviceCount = devices.isError ? undefined : devices.data?.total;
+  const now = Date.parse(overview.data?.serverTime ?? "");
+  const day = 86_400_000;
+  const days = sub?.coverageEndsAt ? Math.max(0, Math.ceil((Date.parse(sub.coverageEndsAt) - now) / day))
+    : sub?.rightStatus === "EXPIRED" ? 0 : null;
+  const periodEnd = Date.parse(period?.effectiveEndAt ?? "");
+  const periodLength = periodEnd - Date.parse(period?.startAt ?? "");
+  const fraction = sub?.rightStatus === "ACTIVE" && periodLength > 0
+    && period?.effectiveEndAt === sub.coverageEndsAt ? Math.max(0, Math.min(1, (periodEnd - now) / periodLength)) : undefined;
+  // Use the same seven-day horizon as the expiring subscriptions segment.
+  const expiring = ready && days !== null && days > 0 && days <= 7;
+  const headline = sub?.rightStatus === "HELD" ? "Доступ приостановлен"
     : sub?.rightStatus === "EXPIRED" ? "Подписка истекла" : sub?.rightStatus === "SCHEDULED" ? "Подписка запланирована"
     : delivery === "REVIEW" ? "Подключение на проверке"
+    : expiring ? "Подписка скоро истечёт"
+    : ready ? "Активная подписка"
     : sub?.rightStatus === "ACTIVE" ? "Готовим подключение"
     : pendingOrder?.moneyStatus === "CAPTURE_RECORDED" ? "Оплата подтверждена"
     : pendingOrder?.moneyStatus === "UNKNOWN" ? "Проверяем оплату"
     : pendingOrder?.moneyStatus === "WAITING" ? "Заказ ожидает оплаты" : "Подключите MZT";
-  const detail = ready ? "Добавьте подписку в VPN-клиент, чтобы начать пользоваться доступом."
-    : sub?.rightStatus === "HELD" ? "Напишите в поддержку, чтобы узнать причину приостановки."
+  const detail = sub?.rightStatus === "HELD" ? "Напишите в поддержку, чтобы узнать причину приостановки."
     : sub?.rightStatus === "SCHEDULED" ? "Начало следующего периода указано в подписке."
-    : sub?.rightStatus === "EXPIRED" ? "Выберите новое предложение, чтобы продлить доступ."
-    : sub?.rightStatus === "ACTIVE" ? "Оплаченный период учтён. Доступ появится после подтверждения подключения."
-    : pendingOrder?.moneyStatus === "CAPTURE_RECORDED" ? "Поступление учтено. Проверьте состояние начисления в деталях заказа."
-    : pendingOrder?.moneyStatus === "UNKNOWN" ? "Дождитесь уточнения исхода в деталях заказа, прежде чем повторять оплату."
-    : pendingOrder?.moneyStatus === "WAITING" ? "Срок и доступные действия указаны в деталях заказа."
+    : sub?.rightStatus === "EXPIRED" ? "Выберите предложение, чтобы возобновить доступ."
+    : ready && sub.coverageEndsAt ? `Действует до ${date(sub.coverageEndsAt)}`
+    : sub?.rightStatus === "ACTIVE" ? "Период учтён. Доступ появится после подтверждения профиля."
+    : pendingOrder ? "Состояние операции и доступные действия указаны в заказе."
     : "Выберите срок подписки и лимит устройств.";
-  const primary = ready ? { path: "/account/connect", label: "Подключиться" }
-    : sub?.rightStatus === "HELD" || delivery === "REVIEW" ? { path: "/account/support", label: "Написать в поддержку" }
+  const primary = sub?.rightStatus === "HELD" || delivery === "REVIEW" ? { path: "/account/support", label: "Написать в поддержку" }
     : pendingOrder ? { path: "/account/orders/" + pendingOrder.id, label: "Открыть заказ" }
+    : expiring || sub?.rightStatus === "EXPIRED" ? { path: "/account/plans?renewal=1", label: expiring ? "Продлить" : "Возобновить подписку" }
+    : ready && deviceCount === 0 ? { path: "/account/connect", label: "Подключить устройство" }
     : sub?.rightStatus === "ACTIVE" || sub?.rightStatus === "SCHEDULED"
-      ? { path: "/account/subscription", label: "Посмотреть подписку" }
-      : { path: "/account/plans", label: sub ? "Продлить" : "Выбрать тариф" };
+      ? { path: "/account/subscription", label: "Управлять подпиской" }
+      : { path: "/account/plans", label: "Выбрать тариф" };
   return <div className="mzt-dashboard">
-    <PageHeader title={customer?.mztName ? "Добро пожаловать, " + customer.mztName : "Мой кабинет"} description="Управление подпиской и подключениями." />
+    <PageHeader title={customer?.mztName ? "Добро пожаловать, " + customer.mztName : "Мой кабинет"} />
     {customer?.mztName === null && <p><Link to="/account/security">Выбрать постоянное имя MZT</Link></p>}
     <LoadState pending={overview.isPending} error={overview.error} retry={overview.refetch} />
     {overview.data && !overview.isError && <>
       <Card className="mzt-subscription-summary">
         <div className="mzt-subscription-summary__detail">
-          <StatusIndicator status={sub?.rightStatus ?? pendingOrder?.moneyStatus ?? "EMPTY"}>{sub?.rightStatus === "ACTIVE"
-            ? "Активная подписка" : sub ? label(sub.rightStatus) : pendingOrder ? label(pendingOrder.moneyStatus) : "Нет подписки"}</StatusIndicator>
-          <h2>{period?.snapshot ? `${titleOf(period.snapshot)} · ${period.snapshot.durationMonths} мес.` : headline}</h2>
-          <p className="mz-muted">{sub?.coverageEndsAt ? `Действует до ${date(sub.coverageEndsAt)}` : detail}</p>
+          <StatusIndicator status={sub?.rightStatus ?? pendingOrder?.moneyStatus ?? "EMPTY"} tone={expiring ? "warning" : undefined}>
+            {delivery && !ready ? label(delivery) : sub ? label(sub.rightStatus) : pendingOrder ? label(pendingOrder.moneyStatus) : "Нет подписки"}
+          </StatusIndicator>
+          <h2>{headline}</h2>
+          <p className="mz-muted">{detail}</p>
+          {period && <p className="mzt-hero-devices"><Icon name="monitor" size={18} />
+            {deviceCount === undefined ? `Лимит устройств: ${period.deviceLimit}`
+              : `Зарегистрировано устройств: ${deviceCount} из ${devices.data?.limit ?? period.deviceLimit}`}
+          </p>}
+          <div className="mz-actions mzt-subscription-summary__actions">
+            <Link className={buttonClass()} to={primary.path}>{primary.label}</Link>
+          </div>
         </div>
-        <div className="mz-actions mzt-subscription-summary__actions">
-          <Link className={buttonClass()} to={primary.path}>{primary.label}</Link>
-        </div>
+        <SubscriptionChronograph days={days} fraction={fraction} warning={expiring} />
       </Card>
-      <div className="mzt-account-facts">
-        <Card className="mz-cut--stat"><Icon name="clock" size={19} /><div><h2>Осталось</h2>
-          <p>{remaining === null ? "—" : `${remaining} дн.`}</p></div></Card>
-        <Card className="mz-cut--stat"><Icon name="terminal" size={19} /><div><h2>Лимит устройств</h2>
-          <p>{period ? `До ${period.deviceLimit}` : "—"}</p></div></Card>
-        <Card className="mz-cut--stat"><Icon name="pulse" size={19} /><div><h2>Готовность профиля</h2>
-          <p><StatusIndicator status={delivery ?? "EMPTY"}>{delivery ? label(delivery) : "Не запрошено"}</StatusIndicator></p></div></Card>
-      </div>
       <ConnectionCard compact />
     </>}
     {!overview.isPending && !orders.isPending && <div className="mzt-account-overview-bottom">
@@ -172,16 +182,18 @@ export function PlansPage() {
   </>;
 }
 
-export function PageList<T extends { id: string }>({ path, empty, render, refetchInterval }: {
-  path: string; empty: string; refetchInterval?: number; render: (item: T) => ReactNode;
+export function PageList<T extends { id: string }>({ path, empty, render, refetchInterval, timeline = false }: {
+  path: string; empty: string; refetchInterval?: number; timeline?: boolean; render: (item: T) => ReactNode;
 }) {
   const [cursor, setCursor] = useState<string>();
   const suffix = cursor ? `?${new URLSearchParams({ cursor })}` : "";
   const query = useOwner<Page<T>>(path + suffix, refetchInterval);
   return <>
     <LoadState pending={query.isPending} error={query.error} retry={query.refetch} />
-    {query.data?.items.length === 0 && <EmptyState title={empty} />}
-    <div className="mzt-stack">{query.data?.items.map(item => <Panel key={item.id}>{render(item)}</Panel>)}</div>
+    {!query.isError && query.data?.items.length === 0 && <EmptyState title={empty} />}
+    {!query.isError && (timeline ? <div className="mzt-history-list"><Timeline>
+      {query.data?.items.map(item => <li key={item.id}>{render(item)}</li>)}
+    </Timeline></div> : <div className="mzt-stack">{query.data?.items.map(item => <Panel key={item.id}>{render(item)}</Panel>)}</div>)}
     <Pagination onFirst={cursor ? () => setCursor(undefined) : undefined}
       onNext={query.data?.nextCursor ? () => setCursor(query.data!.nextCursor!) : undefined} />
   </>;
@@ -198,9 +210,10 @@ function OrderFacts({ order }: { order: OwnerOrderSummary }) {
 }
 
 export function OrdersPage() {
-  return <><PageHeader title="Заказы" description="История покупок, оплаты и выдачи доступа." /><PageList<OwnerOrderSummary> path="/orders" empty="Заказов пока нет." render={order => <>
+  return <><PageHeader title="Заказы" description="История покупок, оплаты и выдачи доступа." /><PageList<OwnerOrderSummary> path="/orders" timeline empty="Заказов пока нет." render={order => <>
     <div className="mzt-feature-row"><h2><Link className="mzt-record-link" to={`/account/orders/${order.id}`}>{titleOf(order.snapshot)} <Icon name="arrow" size={16} /></Link></h2>
-      <strong className="mzt-order-price">{amount(order.snapshot.price.amountMinor, order.snapshot.price.currency)}</strong></div><OrderFacts order={order} />
+      <strong className="mzt-order-price">{amount(order.snapshot.price.amountMinor, order.snapshot.price.currency)}</strong></div><p className="mz-muted">{date(order.createdAt)} · {label(order.moneyStatus)}</p>
+    <details className="mzt-disclosure"><summary>Детали заказа</summary><OrderFacts order={order} /></details>
   </>} /></>;
 }
 
@@ -233,7 +246,7 @@ export function OrderPage() {
     <PageHeader title="Заказ" description="Условия предложения, оплата и состояние выдачи." />
     {needsName && <p role="alert">Перед оплатой выберите постоянное имя MZT. <Link to="/account/security?purchaseName=1">Перейти в профиль</Link></p>}
     <LoadState pending={query.isPending} error={query.error} retry={query.refetch} />
-    {order && <>
+    {order && !query.isError && <>
       <Panel><div className="mzt-feature-row"><div><h2>{titleOf(order.snapshot)}</h2><p className="mz-muted">{order.snapshot.durationMonths} мес. · до {order.snapshot.deviceLimit} устройств</p></div>
         <p className="mzt-price">{amount(order.snapshot.price.amountMinor, order.snapshot.price.currency)}</p></div>
         <OrderFacts order={order} />
@@ -245,7 +258,7 @@ export function OrderPage() {
         {order.refunds.map(refund => <p key={refund.id}>Возврат {amount(refund.amountMinor, refund.currency)} · {date(refund.confirmedAt)}</p>)}
       </Panel>
       <h2 className="mzt-section-title"><Icon name="receipt" size={19} />Попытки оплаты</h2>
-      <PageList<OwnerPayment> key={order.id} path={path + "/payments"} empty="Платёжных попыток пока нет." render={attempt => <>
+      <PageList<OwnerPayment> key={order.id} path={path + "/payments"} timeline empty="Платёжных попыток пока нет." render={attempt => <>
         <p><StatusIndicator status={attempt.status} tone={["CREATED", "SUBMITTING", "AWAITING_CUSTOMER", "PROCESSING"].includes(attempt.status) ? "neutral" : undefined}>{label(attempt.status)}</StatusIndicator> · {date(attempt.updatedAt)}</p>
         {attempt.confirmedCaptures.map(fact => <p key={fact.id}>Поступление {amount(fact.amountMinor, fact.currency)} · {date(fact.confirmedAt)}</p>)}
       </>} />
@@ -262,7 +275,7 @@ export function SubscriptionPage() {
     {overview.data && !sub && <EmptyState title="Доступ ещё не подключён">
       <Link className={buttonClass("secondary")} to="/account/plans">Посмотреть тарифы</Link>
     </EmptyState>}
-    {sub && delivery && <Panel className="mzt-subscription-detail"><div className="mzt-feature-row">
+    {sub && delivery && !overview.isError && <Panel className="mzt-subscription-detail"><div className="mzt-feature-row">
       <h2 className="mzt-section-title"><Icon name="layers" size={20} />Состояние подписки</h2><Link className={buttonClass()} to="/account/plans">Продлить</Link></div>
       <dl className="mzt-record-facts">
         <dt>Оплаченное право</dt><dd><StatusIndicator status={sub.rightStatus}>{label(sub.rightStatus)}</StatusIndicator></dd>
@@ -272,11 +285,11 @@ export function SubscriptionPage() {
         <dt>Следующее изменение</dt><dd>{date(sub.nextBoundaryAt)}</dd>
       </dl></Panel>}
     <h2 className="mzt-section-title"><Icon name="clock" size={19} />Периоды доступа</h2>
-    <PageList<OwnerPeriod> path="/me/subscription/periods" empty="Оплаченных периодов пока нет." render={period => <>
-      <Timeline><li><h3>{period.snapshot ? titleOf(period.snapshot) : "Компенсация"} · {period.deviceLimit} устройств</h3>
+    <PageList<OwnerPeriod> path="/me/subscription/periods" timeline empty="Периодов доступа пока нет." render={period => <>
+      <h3>{period.snapshot ? titleOf(period.snapshot) : ({ PURCHASE: "Покупка", COMPENSATION: "Компенсация", PANEL: "Период из панели", ADMIN: "Изменение администратором" })[period.kind]} · {period.deviceLimit} устройств</h3>
       <p>{date(period.startAt)} — {date(period.endAt)}</p>
       {period.adjustments.map(item => <p key={item.id}>Корректировка права с {date(item.effectiveAt)}</p>)}
-      {period.orderId && <Link className="mzt-record-link" to={`/account/orders/${period.orderId}`}>Заказ периода <Icon name="arrow" size={16} /></Link>}</li></Timeline>
+      {period.orderId && <Link className="mzt-record-link" to={`/account/orders/${period.orderId}`}>Заказ периода <Icon name="arrow" size={16} /></Link>}
     </>} />
   </>;
 }

@@ -13,7 +13,8 @@ import { setTimeout as delay } from "node:timers/promises";
 const dist = resolve(import.meta.dirname, "../dist");
 const profile = await mkdtemp(join(tmpdir(), "mzt-browser-smoke-"));
 const now = new Date().toISOString();
-const later = new Date(Date.now() + 86_400_000).toISOString();
+const later = new Date(Date.now() + 30 * 86_400_000).toISOString();
+const soon = new Date(Date.parse(now) + 2 * 86_400_000).toISOString();
 const url = "https://links.example.invalid/s/synthetic-secret";
 const payload = "<img src=x onerror=window.__supportUnsafe=true>";
 const emailToken = "synthetic-email-token";
@@ -29,6 +30,7 @@ let history = [];
 let ticket;
 let failLogout = true;
 let subscriptionState = "ACTIVE";
+let registeredDevices = 1;
 let accessRequests = 0;
 let slowOverview = false;
 let oauthEnabled = false;
@@ -118,15 +120,17 @@ const server = createServer(async (req, res) => {
     return res.writeHead(204).end();
   }
   if (path === "/api/me/subscription/management") return json({ enabled: true, linkAllowed: true, remaining: 2, version: now, actions: [] });
-  if (path === "/api/me/subscription/devices") return json({ total: 1, limit: 3, items: [{ selector: "a".repeat(64), platform: "Android", model: "Synthetic device", registeredAt: now, updatedAt: now }] });
+  if (path === "/api/me/subscription/devices") return json({ total: registeredDevices, limit: 3, items: registeredDevices ? [{ selector: "a".repeat(64), platform: "Android", model: "Synthetic device", registeredAt: now, updatedAt: now }] : [] });
   if (path === "/api/me/subscription/renewal") return json({ estimatedEndAt: later });
   if (path === "/api/me/subscription") {
     if (slowOverview) await delay(850);
     if (subscriptionState === "ERROR") return json({ error: { code: "INTERNAL" } }, 503);
-    const active = subscriptionState === "ACTIVE";
+    const active = ["ACTIVE", "EXPIRING", "WAITING"].includes(subscriptionState);
+    const end = subscriptionState === "EXPIRING" ? soon : later;
     return json({ serverTime: now, subscription: subscriptionState === "EMPTY" ? null : {
-      rightStatus: subscriptionState, currentPeriod: active ? period : null, coverageEndsAt: active ? later : null, paidThroughAt: later,
-      delivery: { status: active ? "READY" : "EXPIRED", observedAt: now, observationFresh: active },
+      rightStatus: active ? "ACTIVE" : subscriptionState, currentPeriod: active ? { ...period, endAt: end, effectiveEndAt: end } : null,
+      coverageEndsAt: active ? end : null, paidThroughAt: later,
+      delivery: { status: subscriptionState === "WAITING" ? "WAITING" : active ? "READY" : "EXPIRED", observedAt: now, observationFresh: active },
     } });
   }
   if (path === "/api/me/subscription/periods") return json(page([period]));
@@ -205,7 +209,7 @@ try {
   await send("Network.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   await send("Page.navigate", { url: origin + "/account" });
-  await until(text("Доступ подтверждён"));
+  await until(text("Зарегистрировано устройств: 1 из 3"));
   await fit();
   assert.equal(accessRequests, 0);
   assert.equal(await evaluate(text(url)), false);
@@ -213,7 +217,7 @@ try {
   await until(text("Состояние подписки"));
   await evaluate(`document.querySelector(".mz-mobile-nav a[href='/account']").click()`);
   await until(text("Добро пожаловать, Roman_With_24_Characters"));
-  await evaluate('[...document.querySelectorAll(".mz-mobile-nav button")].find(x => x.textContent.trim() === "Ещё").click()');
+  await evaluate('document.querySelector(`button[aria-label="Открыть меню"]`).click()');
   await until('Boolean(document.querySelector("dialog[open]"))');
   await click("Тарифы");
   await until(text("Выбрать"));
@@ -269,7 +273,7 @@ try {
   await click("Отметить прочитанным");
   await until('!document.querySelector(".mzt-notice-link").getAttribute("aria-label").includes("непрочитано:")');
   await fit();
-  await menu("Безопасность");
+  await menu("Профиль");
   await until(text("Chromium Smoke"));
   await menu("Подключение");
   await until(text("Показать ссылку и QR"));
@@ -405,13 +409,18 @@ try {
   await until(text("Активная подписка"));
   await until(text("Последние заказы"));
   slowOverview = false;
-  for (const [state, expected] of [["EMPTY", "Нет подписки"], ["EXPIRED", "Подписка истекла"], ["ERROR", "Действие не завершилось"]]) {
+  for (const [state, expected] of [["EMPTY", "Нет подписки"], ["EXPIRED", "Подписка истекла"], ["WAITING", "Готовим подключение"], ["EXPIRING", "Подписка скоро истечёт"], ["ERROR", "Действие не завершилось"]]) {
     subscriptionState = state;
     await send("Page.navigate", { url: origin + "/account" });
     await until(text(expected));
-    assert.equal(await evaluate(text("Показать ссылку и QR")), false);
+    assert.equal(await evaluate(text("Показать ссылку и QR")), state === "EXPIRING");
     await fit();
   }
+  subscriptionState = "ACTIVE";
+  registeredDevices = 0;
+  await send("Page.navigate", { url: origin + "/account" });
+  await until(text("Подключить устройство"));
+  registeredDevices = 1;
   subscriptionState = "ACTIVE";
   assert.equal(accessRequests, 2);
   console.log("Chromium 360 px: checkout retry and UNKNOWN, support, local QR/copy/hide/logout, account states, auth validation/OAuth/registration/verify/reset passed");
@@ -425,6 +434,8 @@ try {
         oauthEnabled = Boolean(screen.oauth);
         mailEnabled = !screen.noMail;
         productState = screen.product;
+        subscriptionState = screen.subscription ?? "ACTIVE";
+        registeredDevices = screen.devices ?? 1;
         if (screen.id === "support") ticket.unread = 1;
       },
       afterLoad: async screen => {
@@ -450,6 +461,11 @@ try {
         { id: "oauth-login", path: "/login?error=OAUTH_DENIED", ready: "Google", guest: true, oauth: true },
         { id: "not-found", path: "/page-not-found", ready: "Страница не найдена", guest: true },
         { id: "dashboard", path: "/account", ready: "Показать ссылку и QR", measure: true },
+        { id: "subscription-empty", path: "/account", ready: "Нет подписки", subscription: "EMPTY" },
+        { id: "subscription-first-device", path: "/account", ready: "Подключить устройство", devices: 0 },
+        { id: "subscription-expiring", path: "/account", ready: "Подписка скоро истечёт", subscription: "EXPIRING" },
+        { id: "subscription-expired", path: "/account", ready: "Подписка истекла", subscription: "EXPIRED" },
+        { id: "subscription-delivery", path: "/account", ready: "Готовим подключение", subscription: "WAITING" },
         { id: "plans", path: "/account/plans", ready: offer.name },
         { id: "checkout", path: "/account/plans", ready: offer.name, afterLoad: true },
         { id: "order", path: "/account/orders/order-smoke", ready: "Попытки оплаты" },

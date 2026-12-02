@@ -1,5 +1,5 @@
-import { BrandMark, Button, CodeDisplay, Icon, Input, SignatureScene } from "@vpn/ui";
-import { createContext, useContext, useState, type FormEvent } from "react";
+import { BrandMark, Button, CodeDisplay, Icon, Input, MazeOpening, playEntry, SignatureScene } from "@vpn/ui";
+import { createContext, useContext, useEffect, useRef, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router";
 import { api, errorText } from "./api";
@@ -21,9 +21,18 @@ export function Login({ invitation = false }: { invitation?: boolean }) {
   const [issue, setIssue] = useState("");
   const [pending, setPending] = useState(false);
   const [recover, setRecover] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const entry = useRef<AbortController>(null);
+  useEffect(() => () => entry.current?.abort(), []);
   async function entered() {
     cache.removeQueries({ predicate: query => query.queryKey[0] !== "admin-me" });
-    cache.setQueryData(["admin-me"], await api<Principal>("/me"));
+    const controller = new AbortController();
+    entry.current?.abort();
+    entry.current = controller;
+    const principal = await api<Principal>("/me", { signal: controller.signal });
+    await playEntry(() => setOpening(true), controller.signal);
+    if (controller.signal.aborted) return;
+    cache.setQueryData(["admin-me"], principal);
     navigate("/", { replace: true });
   }
   async function advance(result: { step: string; stageToken?: string }) {
@@ -68,7 +77,7 @@ export function Login({ invitation = false }: { invitation?: boolean }) {
     finally { setPending(false); }
   }
   const changing = stage?.step === "change_password";
-  return <SignatureScene brand={<BrandMark />}>
+  return <>{opening && <MazeOpening />}<div className="mz-entry-content" inert={opening}><SignatureScene brand={<BrandMark />}>
     <section className="admin-signin">
     <h1>{invitation ? "Приглашение" : changing ? "Задайте новый пароль" : stage ? "Подтвердите вход" : "Вход"}</h1>
     {!stage && !recoveryCodes.length && <p className="login__context">{invitation ?
@@ -77,7 +86,7 @@ export function Login({ invitation = false }: { invitation?: boolean }) {
     {recoveryCodes.length > 0 ? <><h2>Резервные коды</h2>
       <p>Сохраните коды отдельно от пароля. Они показаны один раз.</p>
       <ul className="codes">{recoveryCodes.map(code => <li key={code}><CodeDisplay>{code}</CodeDisplay></li>)}</ul>
-      <Button onClick={() => { setCodes([]); void entered(); }}>Коды сохранены</Button>
+      <Button onClick={() => { setCodes([]); void entered().catch(error => setIssue(errorText(error))); }}>Коды сохранены</Button>
     </> : <form onSubmit={event => void submit(event)} key={stage?.token ?? "login"}>
       {invitation && <label>Код приглашения<Input name="token" required autoComplete="off" /></label>}
       {!stage && <label>Имя пользователя<span className="mz-input-icon"><Icon name="users" size={19} />
@@ -97,5 +106,5 @@ export function Login({ invitation = false }: { invitation?: boolean }) {
       </div>}
     </form>}
     {!stage && !recoveryCodes.length && <Link to={invitation ? "/login" : "/invitation"}>{invitation ? "Ко входу" : "У меня есть приглашение"}</Link>}
-  </section></SignatureScene>;
+  </section></SignatureScene></div></>;
 }

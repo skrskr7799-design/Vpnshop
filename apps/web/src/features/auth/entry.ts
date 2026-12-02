@@ -1,4 +1,4 @@
-import { mazeOpeningMs } from "@vpn/ui";
+export { playEntry } from "@vpn/ui";
 import type { OAuthProviderId } from "@vpn/shared";
 
 export const loginMutationKey = ["auth", "login"] as const;
@@ -36,26 +36,4 @@ export function setMotionDisabled(disabled: boolean) {
     else localStorage.removeItem(motionKey);
   } catch { /* Browser storage is optional. */ }
   document.documentElement.toggleAttribute("data-mzt-reduce-motion", disabled);
-}
-
-export async function playEntry(show: () => void, signal?: AbortSignal) {
-  const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  if (motion.matches || document.documentElement.hasAttribute("data-mzt-reduce-motion") || document.hidden || signal?.aborted) return;
-
-  show();
-  await new Promise<void>(resolve => {
-    const timer = window.setTimeout(finish, mazeOpeningMs);
-
-    function finish() {
-      window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", finish);
-      motion.removeEventListener("change", finish);
-      signal?.removeEventListener("abort", finish);
-      resolve();
-    }
-
-    document.addEventListener("visibilitychange", finish);
-    motion.addEventListener("change", finish);
-    signal?.addEventListener("abort", finish);
-  });
 }

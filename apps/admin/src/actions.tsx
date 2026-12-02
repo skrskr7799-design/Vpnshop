@@ -1,7 +1,7 @@
 import { MZT_RESERVED_NAMES } from "@vpn/shared";
 import { useState } from "react";
 import type { OwnerDevices, PanelAccessManagement } from "@vpn/shared";
-import { Button } from "@vpn/ui";
+import { Button, Tabs } from "@vpn/ui";
 import { Link } from "react-router";
 import { Action } from "./commands";
 import { useCan, useSession } from "./session";
@@ -93,23 +93,31 @@ function PanelDeviceActions({ row, version, blocked }: { row: Row; version: stri
   </>;
 }
 
-export function AccessActions({ row }: { row: Row }) {
+function subscriptionChangeContext(row: Row) {
+  const coverage = row.coverage as { endsAt?: string | null; deviceLimit?: number | null } | null;
+  const ends = coverage?.endsAt ? new Date(coverage.endsAt).toLocaleString("ru-RU") : "—";
+  return `Текущее окончание: ${ends}. Лимит устройств: ${coverage?.deviceLimit ?? "—"}.`;
+}
+
+export function AccessActions({ row, section }: { row: Row; section: "account" | "subscription" | "devices" }) {
   const canManagePanel = useCan("access:write");
   const subscription = row.subscription as { id: string; revision: number; canChange?: boolean; binding: { blockedReason?: string; remoteUserId?: string | null } | null; holds: Row[] } | null;
   const revision = subscription?.revision ?? 0;
-  return <>
+  if (section === "devices") return canManagePanel && subscription?.binding ? <PanelAccessActions row={row} /> : <p className="admin-meta">Управление устройствами недоступно.</p>;
+  if (section === "account") return <>
     {row.activation === "PENDING" && row.status === "ACTIVE" && <Action title="Активировать аккаунт вручную"
       operation="user.activate" permission="users:write" target={row.id} version={String(row.version)}
       context={String(row.email ?? row.id)} />}
     <Action title={row.status === "BLOCKED" ? "Восстановить вход" : "Заблокировать вход"} operation="user.account_status"
       permission="users:write" target={row.id} version={String(row.version)} payload={{ status: row.status === "BLOCKED" ? "ACTIVE" : "BLOCKED" }} />
+  </>;
+  return <>
     {typeof row.subscriptionLinkPolicy === "string" && <Action title="Изменить доступ к ссылке подписки"
       operation="user.subscription_link_policy" permission="access:write" target={row.id} version={String(row.version)}
       fields={[{ name: "policy", label: "Политика", options: [
         { value: "INHERIT", label: "Наследовать настройку магазина" },
         { value: "ALLOW", label: "Разрешить получение" }, { value: "DENY", label: "Запретить получение" },
       ], value: row.subscriptionLinkPolicy }]} />}
-    {canManagePanel && subscription?.binding && <PanelAccessActions row={row} />}
     <Action title="Удержать VPN-доступ" operation="user.hold" permission="access:write" target={row.id} version={revision}
       fields={[{ name: "kind", label: "Основание", options: ["ADMIN", "FRAUD", "SERVICE_CONFLICT"] }]} />
     {subscription?.holds.filter(hold => !hold.releasedAt && String(hold.source ?? "").startsWith("staff:")).map(hold =>
@@ -126,11 +134,11 @@ export function AccessActions({ row }: { row: Row }) {
       fields={[{ name: "reviewId", label: "ID операторского дела" }]} />}
     {subscription?.canChange && subscription.binding?.remoteUserId && <>
       <Action title="Продлить подписку" operation="subscription.change" permission="subscription:adjust" target={row.id} version={revision}
-        payload={{ kind: "EXTEND" }} fields={[{ name: "expiresAt", label: "Новая дата окончания", type: "datetime-local" }]} />
+        context={subscriptionChangeContext(row)} payload={{ kind: "EXTEND" }} fields={[{ name: "expiresAt", label: "Новая дата окончания", type: "datetime-local" }]} />
       <Action title="Сократить подписку" operation="subscription.change" permission="subscription:adjust" target={row.id} version={revision}
-        payload={{ kind: "SHORTEN" }} fields={[{ name: "expiresAt", label: "Новая дата окончания", type: "datetime-local" }]} />
+        context={subscriptionChangeContext(row)} payload={{ kind: "SHORTEN" }} fields={[{ name: "expiresAt", label: "Новая дата окончания", type: "datetime-local" }]} />
       <Action title="Изменить лимит устройств" operation="subscription.change" permission="subscription:adjust" target={row.id} version={revision}
-        payload={{ kind: "DEVICES" }} fields={[{ name: "deviceLimit", label: "Новый лимит", type: "number" }]} />
+        context={subscriptionChangeContext(row)} payload={{ kind: "DEVICES" }} fields={[{ name: "deviceLimit", label: "Новый лимит", type: "number" }]} />
     </>}
     {Boolean(revision) && <Action title="Компенсировать время инцидента" operation="subscription.compensate"
       permission="subscription:adjust" target={row.id} version={revision} fields={[
@@ -247,14 +255,18 @@ export function Settings() {
 }
 function SettingsDetail() {
   const query = useAdmin<Row>("/operations/settings");
-  return <><h2>Настройки магазина</h2><RequestState state={query} />
-    {query.data && <><Facts data={query.data} />
-      <section className="mz-card panel"><h2>Идентификаторы пользователей</h2>
+  const [category, setCategory] = useState("access");
+  const categories = [{ value: "access", label: "Регистрация и авторизация" }, { value: "identity", label: "Идентификаторы" },
+    { value: "subscription", label: "Подписочный доступ" }, { value: "operations", label: "Операционные пороги" }];
+  return <section className="mz-card panel admin-settings"><h2>Настройки магазина</h2><RequestState state={query} />
+    {query.data && !query.isError && <Tabs label="Категории настроек" items={categories} value={category} onChange={setCategory}>
+      {category === "identity" &&
+      <section><h3>Идентификаторы пользователей</h3>
         <p>Имя MZT содержит 3–24 латинские буквы, цифры или подчёркивания. Уникальность проверяется без учёта регистра. После закрепления имя изменить нельзя.</p>
         <p>Префикс новых профилей: <code>MZT_</code>. Существующие профили сохраняют имя.</p>
         <p>Зарезервированы: {MZT_RESERVED_NAMES.join(", ")} и префикс <code>MZT_</code>.</p>
-      </section>
-      <section className="mz-card panel"><h2>Регистрация и авторизация</h2>
+      </section>}
+      {category === "access" && <section><h3>Регистрация и авторизация</h3>
         <p>Общий переключатель управляет созданием аккаунтов. Вход сохраняется. Заявки по email подтверждает оператор.</p>
         <Action title="Изменить правила регистрации" operation="settings.registration" permission="settings:write"
           target="default" version={String(query.data.version)} fields={[
@@ -263,14 +275,14 @@ function SettingsDetail() {
             { name: "telegramRegistrationEnabled", label: "Регистрация через Telegram", type: "checkbox", value: String(query.data.telegramRegistrationEnabled !== false) },
             { name: "googleRegistrationEnabled", label: "Регистрация через Google", type: "checkbox", value: String(query.data.googleRegistrationEnabled !== false) },
           ]} />
-      </section>
-      <Action title="Изменить политику доступа к ссылкам" operation="settings.subscription_link_policy"
+      </section>}
+      {category === "subscription" && <Action title="Изменить политику доступа к ссылкам" operation="settings.subscription_link_policy"
         permission="settings:write" target="default" version={String(query.data.version)}
         fields={[{ name: "allowed", label: "Разрешить выдачу ссылок по умолчанию", type: "checkbox",
-          value: String(query.data.subscriptionLinkAllowed === true) }]} />
-      <Action title="Изменить пороги" operation="settings.update" permission="settings:write" target="default" version={String(query.data.version)}
+          value: String(query.data.subscriptionLinkAllowed === true) }]} />}
+      {category === "operations" && <Action title="Изменить пороги" operation="settings.update" permission="settings:write" target="default" version={String(query.data.version)}
         fields={[{ name: "fulfillmentLagWarnSeconds", label: "Задержка выдачи (сек)", type: "number", value: Number(query.data.fulfillmentLagWarnSeconds) },
-          { name: "paymentLagWarnSeconds", label: "Задержка платежа (сек)", type: "number", value: Number(query.data.paymentLagWarnSeconds) }]} />
-    </>}
-  </>;
+          { name: "paymentLagWarnSeconds", label: "Задержка платежа (сек)", type: "number", value: Number(query.data.paymentLagWarnSeconds) }]} />}
+    </Tabs>}
+  </section>;
 }

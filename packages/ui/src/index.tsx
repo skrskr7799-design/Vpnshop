@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type Com
 import { Icon, type IconName } from "./icons";
 import { LabyrinthBackground } from "./maze";
 export { Icon, type IconName } from "./icons";
-export { LabyrinthBackground, MazeOpening, mazeOpeningMs } from "./maze";
+export { LabyrinthBackground, MazeOpening, SubscriptionChronograph, mazeOpeningMs, playEntry } from "./maze";
 
 const brandMarkUrl = new URL("./assets/mzt-logo.svg", import.meta.url).href;
 
@@ -25,7 +25,7 @@ export function Button({ variant = "primary", block, loading, disabled, type = "
 export function IconButton({ icon, label, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string }) {
   return <Button variant="quiet" {...props} className="mz-icon-button" aria-label={label}><Icon name={icon} /></Button>;
 }
-export function Input({ className = "", ...props }: InputHTMLAttributes<HTMLInputElement>) {
+export function Input({ className = "", ...props }: ComponentPropsWithRef<"input">) {
   return <input {...props} className={"mz-control " + className} />;
 }
 export function Textarea({ className = "", ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
@@ -68,7 +68,7 @@ export function Tabs({ label, items, value, onChange, children }: { label: strin
     document.getElementById(id + "-" + next)?.focus();
   }
   return <><div role="tablist" aria-label={label} className="mz-tabs">{items.map((item, index) =>
-    <button key={item.value} role="tab" type="button" aria-selected={index === selected} tabIndex={index === selected ? 0 : -1}
+    <button className="mz-tab" key={item.value} role="tab" type="button" aria-selected={index === selected} tabIndex={index === selected ? 0 : -1}
       id={id + "-" + index} aria-controls={id + "-panel"} onClick={() => onChange(item.value)}
       onKeyDown={event => handleKey(event, index)}>{item.label}</button>)}</div>
     <div role="tabpanel" id={id + "-panel"} aria-labelledby={id + "-" + selected} tabIndex={0}>{children}</div></>;
@@ -104,10 +104,10 @@ export function SignatureScene({ brand, children, mainId }: { brand: ReactNode; 
   </div>;
 }
 export function MobileNavigation({ label, expanded, onMore, children }: {
-  label: string; expanded: boolean; onMore: () => void; children: ReactNode;
+  label: string; expanded?: boolean; onMore?: () => void; children: ReactNode;
 }) {
   return <nav className="mz-mobile-nav" aria-label={label}>{children}
-    <button type="button" aria-expanded={expanded} onClick={onMore}><Icon name="more" size={19} />Ещё</button>
+    {onMore && <button type="button" aria-expanded={expanded} onClick={onMore}><Icon name="more" size={19} />Ещё</button>}
   </nav>;
 }
 type DialogProps = { open: boolean; title: string; onClose: () => void; children: ReactNode; busy?: boolean; className?: string };

@@ -138,6 +138,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/users/id-customer/panel-access") return json({ enabled: true, linkAllowed: true, remaining: 1, version: now,
     actions: [{ id: "panel-action-fixture", kind: "ROTATE", status: "REVIEW", createdAt: now, updatedAt: now }] });
   if (path === "/api/users/id-customer") return json({ ...customer, right: "ACTIVE",
+    coverage: { endsAt: new Date(Date.parse(now) + 20 * 86_400_000).toISOString(), deviceLimit: 5, delivery: "READY" },
     subscription: capturingScreens ? { id: "fixture-subscription", revision: 2, binding: { status: "CONFIRMED" }, holds: [] } : null, version: now,
     identities: [{ provider: "EMAIL" }, { provider: "TELEGRAM" }],
     ...(admin && { access: { hasPassword: true, mailAvailable: false, emailResetEligible: false } }) });
@@ -277,21 +278,30 @@ try {
   await click("Применить фильтры");
   await until("new URLSearchParams(location.search).get('status') === 'ACTIVE'");
   assert.equal(await evaluate("Boolean(document.querySelector('.mz-drawer[open]'))"), false);
-  await evaluate('document.querySelector(".admin-search-trigger").click()');
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "k", code: "KeyK", modifiers: 2, windowsVirtualKeyCode: 75 });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: "k", code: "KeyK", modifiers: 2, windowsVirtualKeyCode: 75 });
   await until(text("Поиск клиентов"));
   await evaluate(`(() => {
     const field = document.querySelector("#admin-search-query");
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, "synthetic@example.invalid");
     field.dispatchEvent(new Event("input", { bubbles: true }));
   })()`);
+  await until("document.activeElement.id === 'admin-search-query'");
   await click("Найти");
-  await click(customer.email);
-  await until('Boolean(document.querySelector(".mz-drawer[open]"))');
-  assert.ok(await evaluate("Boolean(document.querySelector('.admin-compact-users')) && !location.href.includes('synthetic@example.invalid')"));
+  await until("Boolean(document.querySelector('.admin-search-results a'))");
+  await evaluate('document.querySelector("#admin-search-query").focus()');
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 });
+  await until("Boolean(document.activeElement.closest('.admin-search-results'))");
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+  await until("Boolean(document.querySelector('.admin-customer'))");
+  assert.ok(await evaluate("!document.querySelector('.admin-compact-users').checkVisibility() && !location.href.includes('synthetic@example.invalid')"));
+  assert.equal(await evaluate("document.querySelectorAll('[role=tablist] [role=tab]').length"), 7);
   await click("К списку");
-  await until("location.pathname === '/users' && !document.querySelector('.mz-drawer[open]')");
+  await until("location.pathname === '/users' && location.search.includes('status=ACTIVE')");
   await click(customer.email);
-  await until('Boolean(document.querySelector(".mz-drawer[open]"))');
+  await until("Boolean(document.querySelector('.admin-customer'))");
   await click("К списку");
   await until("document.activeElement.id === 'row-id-customer'");
   await menu("Тарифы");
@@ -345,12 +355,13 @@ try {
   await submitRoutine("Создать заявку клиента");
   await until(text("user.create-saved"));
   await click(customer.email);
-  await until(text("Email и пароль, Telegram"));
-  assert.ok(await evaluate(text("почтовая отправка отключена")));
   await click("Активировать аккаунт вручную");
   await submitRoutine("Активировать аккаунт вручную");
   await until(text("user.activate-saved"));
   assert.equal(stepUps, beforeRoutine);
+  await click("Безопасность");
+  await until(text("Email и пароль, Telegram"));
+  assert.ok(await evaluate(text("почтовая отправка отключена")));
   await click("Установить новый пароль");
   await fill("password", fixtureReplacement);
   await confirmIdentity(false);
@@ -361,7 +372,7 @@ try {
   await until(text("Политика: Обязательна"));
   assert.deepEqual(visitedStaffOperations, ["staff.create", "staff.role", "user.create", "user.activate", "user.password.set", "revoke-others"]);
   await fit();
-  await click("Выйти");
+  await menu("Выйти");
   await login("support@example.invalid");
   await until(text("Открытые обращения"));
   assert.equal(await evaluate(text("Движения по валюте")), false);
@@ -387,7 +398,7 @@ try {
   assert.equal(stepUps, beforeReply);
   await fit();
   assert.ok(requests.every(value => value.startsWith(origin) || value.startsWith("data:")));
-  await click("Выйти");
+  await menu("Выйти");
   await until(text("Вход"));
   await fill("username", "initial-owner");
   await fill("password", fixtureSignInPassword);
@@ -404,7 +415,8 @@ try {
     await visualQa({ site: "admin", dist, send, evaluate, until, origin,
       prepare: screen => { signedIn = !screen.guest; role = "OWNER"; },
       afterLoad: async screen => {
-        if (screen.id === "user-details") {
+        if (screen.id === "user-devices") {
+          await click("Устройства");
           await until(text("Результат требует сверки"));
           return;
         }
@@ -424,7 +436,8 @@ try {
         { id: "invitation", path: "/invitation", ready: "Код приглашения", guest: true },
         { id: "dashboard", path: "/", ready: "Движения по валюте", measure: true },
         { id: "users", path: "/users", ready: customer.email },
-        { id: "user-details", path: "/users/id-customer", ready: customer.email, afterLoad: true },
+        { id: "user-details", path: "/users/id-customer", ready: "Профиль" },
+        { id: "user-devices", path: "/users/id-customer", ready: "Профиль", afterLoad: true },
         { id: "user-periods", path: "/users/id-customer/periods", ready: order.id },
         { id: "subscriptions", path: "/subscriptions", ready: customer.id },
         { id: "orders", path: "/orders", ready: order.id },

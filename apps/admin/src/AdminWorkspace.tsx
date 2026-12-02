@@ -1,5 +1,5 @@
 import { useProductBrand } from "./config";
-import { Badge, BrandMark, Button, CodeDisplay, Dialog, Drawer, EmptyState, Icon, IconButton, Input, LabyrinthBackground, MobileNavigation, PageHeader, SignatureScene, StatusIndicator, Timeline, buttonClass, type IconName } from "@vpn/ui";
+import { Badge, BrandMark, Button, CodeDisplay, Dialog, Drawer, EmptyState, Icon, IconButton, Input, LabyrinthBackground, MobileNavigation, PageHeader, SignatureScene, StatusIndicator, Tabs, Timeline, buttonClass, type IconName } from "@vpn/ui";
 import { supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -10,15 +10,15 @@ import { AccessActions, CustomerCredentials, Invite, OrderActions, PlanActions, 
 import { api, ApiError, errorText } from "./api";
 import { Session, useCan, useSession, type Principal } from "./session";
 import { Dashboard, Detail, Facts, jobColumns, jobFilters, List, orderColumns, orderFilters, PlanDetail,
-  RequestState, SupportDetail, ticketColumns, ticketFilters, states, useAdmin, valueText } from "./views";
+  RequestState, SupportDetail, type Row, ticketColumns, ticketFilters, states, useAdmin, valueText } from "./views";
 
 const groups: { title: string; links: [path: string, title: string, permission: string, icon: IconName][] }[] = [
-  { title: "Рабочая область", links: [["/", "Обзор", "dashboard:read", "grid"], ["/users", "Пользователи", "users:read", "users"],
+  { title: "Управление магазином", links: [["/", "Обзор", "dashboard:read", "grid"], ["/users", "Пользователи", "users:read", "users"],
     ["/orders", "Заказы", "orders:read", "receipt"], ["/payments", "Финансы", "finance:read", "money"],
-    ["/subscriptions", "Подписки", "users:read", "layers"], ["/jobs", "Выдача", "jobs:read", "connect"],
-    ["/plans", "Тарифы", "plans:read", "layers"], ["/support", "Поддержка", "support:read", "support"]] },
-  { title: "Управление", links: [["/audit", "Аудит", "audit:read", "receipt"], ["/staff", "Сотрудники", "staff:read", "users"],
-    ["/segments", "Сегменты", "users:write", "users"], ["/operations", "Сервисы", "ops:read", "pulse"], ["/security", "Сессии", "", "key"]] },
+    ["/subscriptions", "Подписки", "users:read", "layers"], ["/plans", "Тарифы", "plans:read", "layers"]] },
+  { title: "Коммуникации", links: [["/support", "Поддержка", "support:read", "support"], ["/segments", "Сегменты", "users:write", "users"]] },
+  { title: "Система", links: [["/operations", "Сервисы", "ops:read", "pulse"], ["/jobs", "Выдача", "jobs:read", "connect"],
+    ["/audit", "Аудит", "audit:read", "receipt"], ["/staff", "Сотрудники", "staff:read", "users"], ["/security", "Сессии", "", "key"]] },
 ];
 
 function Guard() {
@@ -43,6 +43,24 @@ function CustomerSearch() {
   const [result, setResult] = useState<CustomerSearchResult>();
   const [error, setError] = useState("");
   const request = useRef<AbortController>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const location = useLocation();
+  const returnTo = location.pathname === "/users" ? "/users" + location.search : "/users";
+
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k" || event.repeat) return;
+      if (document.querySelector("dialog[open]:not(.admin-command-palette)")) return;
+      event.preventDefault();
+      setOpen(true);
+      input.current?.focus();
+    };
+    document.addEventListener("keydown", shortcut);
+    return () => document.removeEventListener("keydown", shortcut);
+  }, []);
+  useEffect(() => {
+    if (open) input.current?.focus();
+  }, [open]);
 
   useEffect(() => () => request.current?.abort(), []);
 
@@ -73,12 +91,21 @@ function CustomerSearch() {
 
   return <>
     <Button className="admin-search-trigger" variant="quiet" onClick={() => setOpen(true)} aria-haspopup="dialog">
-      <Icon name="search" size={18} /><span className="admin-search-label">Поиск клиентов</span>
+      <Icon name="search" size={18} /><span className="admin-search-label">Поиск клиентов</span><kbd>Ctrl / ⌘ K</kbd>
     </Button>
-    <Dialog open={open} title="Поиск клиентов" onClose={close}>
+    <Dialog open={open} title="Поиск клиентов" onClose={close} className="admin-command-palette">
+      <div onKeyDown={event => {
+        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+        const links = Array.from(event.currentTarget.querySelectorAll<HTMLAnchorElement>(".admin-search-results a"));
+        if (!links.length) return;
+        event.preventDefault();
+        const at = links.indexOf(document.activeElement as HTMLAnchorElement);
+        const next = event.key === "ArrowDown" ? links[at + 1] : links[at < 0 ? links.length - 1 : at - 1];
+        (next ?? input.current)?.focus();
+      }}>
       <form className="admin-search-form" onSubmit={event => void search(event)}>
         <label htmlFor="admin-search-query">Почта, имя, Telegram ID, заказ, платёж или UUID подписки</label>
-        <Input id="admin-search-query" value={term} onChange={event => setTerm(event.target.value)}
+        <Input ref={input} id="admin-search-query" value={term} onChange={event => setTerm(event.target.value)}
           autoComplete="off" maxLength={160} minLength={2} required />
         <Button type="submit" disabled={term.trim().length < 2} loading={pending}><Icon name="search" size={18} />Найти</Button>
       </form>
@@ -86,13 +113,14 @@ function CustomerSearch() {
       {result && <div aria-live="polite">
         {!result.items.length && <p>Клиенты не найдены.</p>}
         {result.truncated && <p>Показаны первые результаты. Уточните запрос по идентификатору.</p>}
-        {result.items.length > 0 && <ul className="admin-search-results">
-          {result.items.map(item => <li key={item.id}><Link to={"/users/" + item.id} onClick={close}>
+        {result.items.length > 0 && <><h3>Клиенты</h3><ul className="admin-search-results">
+          {result.items.map(item => <li key={item.id}><Link to={"/users/" + item.id + (location.pathname === "/users" ? location.search : "")} state={{ returnTo }} onClick={close}>
             {item.displayName || item.email || item.id}
             {item.displayName && item.email && <small>{item.email}</small>}
           </Link></li>)}
-        </ul>}
+        </ul></>}
       </div>}
+      </div>
     </Dialog>
   </>;
 }
@@ -129,28 +157,29 @@ function Shell() {
     {visibleGroups.filter(group => group.links.length).map(group => <section key={group.title}>
       <p>{group.title}</p>
       {group.links.map(([path, title, , icon]) => <NavLink end={path === "/"} key={path} to={path} className="mz-nav-link" onClick={close}>
-        <Icon name={icon} size={17} />{title}</NavLink>)}
+        <Icon name={icon} size={18} />{title}</NavLink>)}
     </section>)}
   </nav>;
+  const profile = <div className="admin-rail-profile"><span>{session.user.username ?? session.user.email}</span>
+    <Badge tone="accent">{session.user.role}</Badge>
+    <Button variant="quiet" onClick={() => void logout()}><Icon name="out" size={16} />Выйти</Button></div>;
   return hidden ? <SignatureScene brand={<BrandMark />}>
     <div className="admin-signin"><h1>Выход из панели</h1><p role="status">{error || "Выходим…"}</p>
       {error && <Button variant="secondary" onClick={() => void logout()}>Повторить выход</Button>}</div>
-  </SignatureScene> : <div className={`shell${location.pathname === "/" ? " shell--overview" : ""}`}>
+  </SignatureScene> : <div className="shell">
     <LabyrinthBackground scene="admin" />
     <a className="skip" href="#main">Перейти к содержимому</a>
-    <aside className="sidebar"><div className="admin-brand"><Link to="/" className="mz-brand-home"><BrandMark /></Link><span className="admin-product-brand">{brand === "MZT" ? "Администрирование" : brand}</span></div>{navigation()}</aside>
+    <aside className="sidebar mz-cut mz-floating-rail"><div className="admin-brand"><Link to="/" className="mz-brand-home"><BrandMark /></Link><span className="admin-product-brand">{brand === "MZT" ? "Администрирование" : brand}</span></div>{navigation()}{profile}</aside>
     <div className="body"><header className="admin-topbar">
       <div className="admin-topbar__mobile"><IconButton icon="menu" label="Открыть меню" aria-expanded={menu} onClick={() => setMenu(true)} />
         <Link to="/" className="mz-brand-home"><BrandMark /></Link></div>
       <span className="admin-topbar__context">{active}</span>
-      <div className="admin-topbar__identity">{session.permissions.includes("users:read") && <CustomerSearch />}<span className="admin-topbar__email">{session.user.username ?? session.user.email}</span>
-        <Badge tone="accent">{session.user.role}</Badge>
-        <Button variant="quiet" onClick={() => void logout()}><Icon name="out" size={16} />Выйти</Button></div>
+      <div className="admin-topbar__identity">{session.permissions.includes("users:read") && <CustomerSearch />}</div>
     </header>
       <Drawer open={menu} title="Администрирование" onClose={() => setMenu(false)}>{navigation(() => {
         setMenu(false);
         requestAnimationFrame(() => main.current?.focus({ preventScroll: true }));
-      })}</Drawer>
+      })}{profile}</Drawer>
       <main id="main" className="admin-main" ref={main} tabIndex={-1}><Outlet /></main></div>
     <MobileNavigation label="Быстрые разделы админки" expanded={menu} onMore={() => setMenu(true)}>
       {quickLinks.map(([path, title, , icon]) => <NavLink end={path === "/"} key={path} to={path}><Icon name={icon} size={19} />{title}</NavLink>)}
@@ -167,55 +196,112 @@ function Permit({ permission, children }: { permission: string; children: ReactN
 function Users() {
   const canSeeFinance = useCan("finance:read");
   const canActivate = useCan("users:write");
-  const { search } = useLocation();
-  return <><List title="Пользователи" path="/users" columns={["email", "id", "status", "activation", "emailVerified", "createdAt"]}
+  const { pathname, search } = useLocation();
+  const listOpen = pathname === "/users";
+  const restore = useRef<{ y: number; focusId?: string }>(undefined);
+  useEffect(() => {
+    if (!listOpen || !restore.current) return;
+    const { y, focusId } = restore.current;
+    const frame = requestAnimationFrame(() => {
+      window.scrollTo(0, y);
+      if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [listOpen]);
+  return <><div hidden={!listOpen} onClickCapture={event => {
+    const link = (event.target as HTMLElement).closest<HTMLAnchorElement>("a[id^='row-']");
+    if (link) restore.current = { y: window.scrollY, focusId: link.id };
+  }}><List title="Пользователи" path="/users" columns={["email", "id", "status", "activation", "emailVerified", "createdAt"]}
     filters={[["status", "Статус", ["ACTIVE", "BLOCKED"]], ["registeredFrom", "Начало периода регистрации (UTC)"],
       ["registeredTo", "Конец периода регистрации (UTC)"], ...(canSeeFinance ?
         [["paidInWindow", "Оплатили в периоде", ["true"]] as [string, string, string[]]] : [])]}
     destination={row => "/users/" + row.id + search}>
     <UserCreate />
     {canActivate && <Link className={buttonClass("secondary")} to="/users/registrations">Ожидающие регистрации</Link>}
-  </List><Outlet /></>;
+  </List></div><Outlet /></>;
 }
+const customerTabs = [
+  { value: "overview", label: "Обзор" }, { value: "subscription", label: "Подписка" },
+  { value: "devices", label: "Устройства" }, { value: "finance", label: "Финансы" },
+  { value: "security", label: "Безопасность" }, { value: "contact", label: "Связь" },
+  { value: "journal", label: "Журнал" },
+];
+
 function UserDetails() {
-  const location = useLocation();
-  const navigate = useNavigate();
+  const { id } = useParams();
+  useEffect(() => { window.scrollTo(0, 0); }, [id]);
+  return <Detail title="Карточка пользователя" path="/users" hideTitle>
+    {row => <CustomerDetails key={row.id} row={row} />}
+  </Detail>;
+}
+
+function CustomerDetails({ row }: { row: Row }) {
+  const { hash } = useLocation();
+  const [tab, setTab] = useState(() => hash === "#devices" ? "devices" : "overview");
   const canSeeSessions = useCan("users:write");
   const canSeeAudit = useCan("audit:read");
-  const { focusRow } = (location.state ?? {}) as { focusRow?: string };
-  function close() {
-    void navigate("/users" + location.search, { replace: true, state: { focusRow } });
-  }
-  return <Drawer open title="Карточка пользователя" onClose={close}>
-    <Detail title="Пользователь" path="/users" hideTitle>{row => <>
-    <section className="mz-card panel"><h3>Профиль</h3><Facts data={row}
-      keys={["mztName", "displayName", "email", "emailVerified", "activation", "status", "createdAt", "lastSessionAt", "id"]
-        .filter(key => Object.hasOwn(row, key))} />
+  const canSeeOrders = useCan("orders:read");
+  const canSeeFinance = useCan("finance:read");
+  const canSeeJobs = useCan("jobs:read");
+  const canSeeSupport = useCan("support:read");
+  const coverage = row.coverage as { endsAt?: string | null; deviceLimit?: number | null } | null;
+  const ends = coverage?.endsAt ? Date.parse(coverage.endsAt) : null;
+  const days = ends === null ? null : Math.max(0, Math.ceil((ends - Date.now()) / 86_400_000));
+  const counts = row.counts as { orders?: number } | undefined;
+  const name = String(row.mztName ?? row.displayName ?? row.email ?? "Клиент");
+  const tabs = customerTabs.filter(item => item.value !== "finance" || canSeeOrders || canSeeFinance);
+  return <article className="admin-customer">
+    <section className="mz-card customer-summary" aria-label="Карточка пользователя">
+      <PageHeader title={name} description={row.mztName && row.email ? String(row.email) : undefined} />
+      <div className="mz-actions">
+        {typeof row.status === "string" && <StatusIndicator status={row.status}>{states[row.status] ?? row.status}</StatusIndicator>}
+        {typeof row.activation === "string" && <StatusIndicator status={row.activation}>{states[row.activation] ?? row.activation}</StatusIndicator>}
+        {typeof row.right === "string" && <StatusIndicator status={row.right}>Подписка · {states[row.right] ?? row.right}</StatusIndicator>}
+      </div>
+      {coverage && <div className="customer-summary__coverage">
+        {days !== null && <span><strong>{days}</strong> дн. · до {valueText(coverage.endsAt)}</span>}
+        {coverage.deviceLimit != null && <span><Icon name="monitor" size={18} />Лимит устройств: {coverage.deviceLimit}</span>}
+      </div>}
     </section>
-    <section className="mz-card panel"><h3>Подписка</h3><Facts data={row}
-      keys={["right", "coverage", "subscription", "subscriptionLinkPolicy"].filter(key => Object.hasOwn(row, key))} />
-    </section>
-    <section className="mz-card panel"><h3>История</h3>
-      <nav className="mz-actions" aria-label="Связанные записи пользователя">
-        <Link className={buttonClass("secondary")} to={"/orders?userId=" + row.id}>Заказы</Link>
-        <Link className={buttonClass("secondary")} to={"/jobs?userId=" + row.id}>Выдача</Link>
-        <Link className={buttonClass("secondary")} to={"/support?forUserId=" + row.id}>Обращения</Link>
-        <Link className={buttonClass("secondary")} to={"/users/" + row.id + "/periods"}>Периоды</Link>
-        {canSeeSessions && <>
-          <Link className={buttonClass("secondary")} to={`/users/${row.id}/sessions`}>Сессии</Link>
-          <Link className={buttonClass("secondary")} to={`/users/${row.id}/notices`}>Сообщения</Link>
-        </>}
+    <Tabs label="Разделы карточки пользователя" items={tabs} value={tab} onChange={setTab}>
+      {tab === "overview" && <section className="mz-card panel"><h2>Профиль</h2><Facts data={row}
+        keys={["mztName", "email", "emailVerified", "createdAt", "lastSessionAt", "id"].filter(key => Object.hasOwn(row, key))} />
+        <AccessActions row={row} section="account" />
+      </section>}
+      {tab === "subscription" && <>
+        <section className="mz-card panel"><h2>Подписка</h2><Facts data={row}
+          keys={["right", "coverage", "subscription", "subscriptionLinkPolicy"].filter(key => Object.hasOwn(row, key))} />
+          <Link className={buttonClass("secondary")} to={`/users/${row.id}/periods`}>Периоды доступа</Link>
+        </section>
+        <AccessActions row={row} section="subscription" />
+      </>}
+      {tab === "devices" && <AccessActions row={row} section="devices" />}
+      {tab === "finance" && <section className="mz-card panel"><h2>Финансы и заказы</h2>
+        {canSeeOrders && typeof counts?.orders === "number" &&
+          <p>Всего заказов: {valueText(counts.orders)}</p>}
+        {canSeeOrders && <Link className={buttonClass("secondary")} to={`/orders?userId=${row.id}`}>Заказы клиента</Link>}
+      </section>}
+      {tab === "security" && <section className="mz-card panel"><h2>Способы входа и сессии</h2>
+        <CustomerCredentials row={row} />
+        {canSeeSessions && <><Link className={buttonClass("secondary")} to={`/users/${row.id}/sessions`}>Сессии клиента</Link>
+          <Action title="Завершить все сессии клиента" operation="user.sessions.revoke" permission="users:write"
+            target={row.id} version={String(row.version)} context={String(row.email ?? row.id)} /></>}
+      </section>}
+      {tab === "contact" && <section className="mz-card panel"><h2>Обращения и сообщения</h2>
+        <div className="mz-actions">
+          {canSeeSupport && <Link className={buttonClass("secondary")} to={`/support?forUserId=${row.id}`}>Обращения</Link>}
+          {canSeeSessions && <Link className={buttonClass("secondary")} to={`/users/${row.id}/notices`}>Сообщения</Link>}
+        </div>
+        <Action title="Отправить сервисное сообщение" operation="user.notice.send" permission="users:write"
+          target={row.id} version={String(row.version)} context={String(row.email ?? row.id)}
+          fields={[{ name: "title", label: "Тема" }, { name: "body", label: "Текст", type: "textarea" }]} />
+      </section>}
+      {tab === "journal" && (canSeeJobs || canSeeAudit ? <section className="mz-card panel"><h2>История операций</h2><div className="mz-actions">
+        {canSeeJobs && <Link className={buttonClass("secondary")} to={`/jobs?userId=${row.id}`}>Выдача</Link>}
         {canSeeAudit && <Link className={buttonClass("secondary")} to={`/audit?entityId=${row.id}`}>Аудит</Link>}
-      </nav>
-    </section>
-    <Action title="Отправить сервисное сообщение" operation="user.notice.send" permission="users:write"
-      target={row.id} version={String(row.version)} context={String(row.email ?? row.id)}
-      fields={[{ name: "title", label: "Тема" }, { name: "body", label: "Текст", type: "textarea" }]} />
-    <CustomerCredentials row={row} />
-    <Action title="Завершить все сессии клиента" operation="user.sessions.revoke" permission="users:write"
-      target={row.id} version={String(row.version)} context={String(row.email ?? row.id)} />
-    <AccessActions row={row} />
-  </>}</Detail></Drawer>;
+      </div></section> : <EmptyState title="Журнал недоступен для вашей роли" />)}
+    </Tabs>
+  </article>;
 }
 function OrderDetails() {
   const finance = useCan("finance:read");
@@ -433,8 +519,9 @@ export default function AdminWorkspace() {
       <Route path="plans" element={<List title="Тарифы" path="/plans" columns={["name", "code", "revision", "deviceLimit", "isActive"]}
         filters={[["active", "Активен", ["true", "false"]]]} destination={row => "/plans/" + row.id}><PlanCreate /></List>} />
       <Route path="plans/:id" element={<PlanDetail actions={(plan, versions, publications) => <PlanActions plan={plan} versions={versions} publications={publications} />} />} />
-      <Route path="support" element={<SupportQueue />} />
-      <Route path="support/:id" element={<SupportDetail command={ticket => <SupportActions ticket={ticket} />} />} />
+      <Route path="support" element={<SupportQueue />}>
+        <Route path=":id" element={<SupportDetail command={ticket => <SupportActions ticket={ticket} />} />} />
+      </Route>
       <Route path="audit" element={<Permit permission="audit:read"><List title="Аудит" path="/audit"
         columns={["action", "actorId", "permission", "entityId", "reason", "commandId", "createdAt"]}
         filters={[["action", "Действие"], ["entity", "Объект"], ["actorId", "ID сотрудника"], ["entityId", "ID объекта"]]} destination={row => "/audit/" + row.id} /></Permit>} />
@@ -482,7 +569,7 @@ export default function AdminWorkspace() {
           filters={[["status", "Состояние", [{ value: "REVIEW", label: "Требует сверки" },
             { value: "QUEUED", label: "В очереди" }, { value: "DISPATCHED", label: "Проверяется" },
             { value: "CONFIRMED", label: "Подтверждено" }, { value: "CANCELED", label: "Отменено" }]]]}
-          destination={row => `/users/${row.userId}`}>
+          destination={row => `/users/${row.userId}#devices`}>
           <p>По умолчанию показаны операции с неопределённым результатом. Откройте карточку клиента для повторного чтения панели.</p>
         </List>
       </Permit>} />
@@ -500,12 +587,17 @@ function useAssignees() {
 
 function SupportQueue() {
   const staff = useAssignees();
+  const { pathname } = useLocation();
+  const detail = pathname !== "/support";
   const options = [{ value: "unassigned", label: "Без назначения" },
     ...(staff.data?.items ?? []).map(row => ({ value: row.id, label: row.username }))];
-  return <List title="Обращения" path="/support/cases" columns={ticketColumns}
-    filters={[...ticketFilters, ["assigneeId", "Ответственный", options]]} destination={row => "/support/" + row.id}>
+  const caseList = <List title="Обращения" path="/support/cases" columns={detail ? ["subject", "status", "unread"] : ticketColumns}
+    filters={detail ? [] : [...ticketFilters, ["assigneeId", "Ответственный", options]]} destination={row => "/support/" + row.id} nested={detail}>
     {staff.isError && <RequestState state={staff} />}
   </List>;
+  return detail ? <div className="admin-support-workspace">
+    <aside aria-label="Список обращений">{caseList}</aside><section><Outlet /></section>
+  </div> : caseList;
 }
 
 function SupportActions({ ticket }: { ticket: { id: string; [key: string]: unknown } }) {

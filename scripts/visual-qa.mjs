@@ -19,7 +19,7 @@ export function serveAsset(req, res, mime, filename, body, { pwa = false } = {})
   } else res.end(body);
 }
 
-const snapshotWidths = [390, 768, 1440];
+const snapshotWidths = [320, 390, 768, 1024, 1440, 1920];
 const viewports = [320, 360, 375, 390, 428, 430, 768, 1024, 1440, 1920];
 const textExists = value => "Boolean(document.querySelector('main')?.innerText.includes(" + JSON.stringify(value) + "))";
 const monitor = `
@@ -68,16 +68,25 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
   }
 
   const screenIndex = ["# Chromium · " + site, "", "Сборка приложения с синтетическими API-данными.", "",
-    "| Экран | Маршрут | Телефон | Планшет | Десктоп |", "| --- | --- | --- | --- | --- |"];
+    "| Экран | Маршрут | " + snapshotWidths.join(" px | ") + " px |", "| --- | --- |" + " --- |".repeat(snapshotWidths.length)];
   for (const screen of screens) {
     for (const width of viewports) {
       await viewport(width, width < 768 ? 844 : screen.id === "login" ? 810 : 920);
       await visit(screen);
       const geometry = await evaluate(`({
         viewport: innerWidth, root: document.documentElement.scrollWidth,
-        headings: document.querySelectorAll('main h1').length,
+        headings: [...document.querySelectorAll('main h1')].filter(x => x.checkVisibility()).length,
+        workspace: (() => {
+          const rail = document.querySelector(".mz-floating-rail");
+          if (!rail?.checkVisibility()) return null;
+          const main = document.querySelector("main").getBoundingClientRect();
+          const bounds = rail.getBoundingClientRect();
+          return { width: bounds.width, margin: bounds.left, separation: main.left - bounds.right, work: main.width };
+        })(),
         modal: (() => {
-          const rect = document.querySelector("dialog[open]:not(.mz-drawer)")?.getBoundingClientRect();
+          const dialog = document.querySelector("dialog[open]:not(.mz-drawer)");
+          const rect = dialog?.getBoundingClientRect();
+          if (dialog?.classList.contains("mzt-checkout-dialog") && innerWidth <= 600) return Math.abs(rect.bottom - innerHeight) <= 8;
           return !rect || Math.abs(rect.top + rect.bottom - innerHeight) <= 8;
         })(),
         unlabeled: [...document.querySelectorAll('input,select,textarea')].filter(x => x.checkVisibility() &&
@@ -87,7 +96,13 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
       })`);
       assert.ok(geometry.root <= width && geometry.viewport === width, `${site} ${screen.id} overflow at ${width}: ${JSON.stringify(geometry)}`);
       assert.equal(geometry.headings, 1, `${site} ${screen.id} page heading`);
-      assert.ok(geometry.modal, `${site} ${screen.id} centered dialog at ${width}px`);
+      if (geometry.workspace) {
+        assert.equal(geometry.workspace.width, 220, `${site} ${screen.id} rail width`);
+        assert.equal(geometry.workspace.margin, 12, `${site} ${screen.id} rail margin`);
+        assert.ok(geometry.workspace.separation >= 24, `${site} ${screen.id} rail separation`);
+        if (site === "web") assert.ok(geometry.workspace.work <= 960, `${site} ${screen.id} work area width`);
+      }
+      assert.ok(geometry.modal, `${site} ${screen.id} dialog placement at ${width}px`);
       assert.deepEqual(geometry.unlabeled, [], `${site} ${screen.id} field labels`);
       assert.deepEqual(geometry.narrow, [], `${site} ${screen.id} control targets`);
       metrics.responsive.push({ screen: screen.id, width });

@@ -1,5 +1,5 @@
 import { NameSelection } from "../NameSelection";
-import { Badge, Button, Card, ConfirmDialog, EmptyState, Icon, PageHeader } from "@vpn/ui";
+import { Badge, Button, Card, ConfirmDialog, EmptyState, Icon, PageHeader, Switch } from "@vpn/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
 import { useState } from "react";
@@ -36,16 +36,17 @@ export function SecurityPage() {
     finally { setBusy(false); }
   }
   return <>
-    <PageHeader title="Безопасность" description={user?.email ? "Почта аккаунта: " + user.email : "Способы входа и активные устройства."} />
-    <section className="mz-card mzt-panel"><h2>Имя MZT</h2>
+    <PageHeader title="Профиль" description="Аккаунт, способы входа и настройки безопасности." />
+    <section className="mz-card mzt-panel"><h2>Аккаунт</h2>
+      {user?.email && <p>Почта аккаунта: {user.email}</p>}
       {!user?.mztName && params.get("purchaseName") === "1" && <p>Для первой покупки выберите постоянное имя MZT.</p>}
-      {user?.mztName ? <p>{user.mztName}</p> : <NameSelection />}
+      {user?.mztName ? <p>Имя MZT: <strong>{user.mztName}</strong></p> : <NameSelection />}
     </section>
     <div className="mzt-security-grid"><Card className="mzt-panel"><LoginMethods /></Card>
     <Card className="mzt-panel" aria-labelledby="sessions-title">
-      <h2 className="mzt-section-title" id="sessions-title"><Icon name="terminal" size={20} />Активные устройства</h2>
+      <h2 className="mzt-section-title" id="sessions-title"><Icon name="terminal" size={20} />Сессии аккаунта</h2>
       <LoadState pending={devices.isPending} error={devices.error} retry={devices.refetch} />
-      {devices.data?.sessions.length === 0 && <EmptyState title="Активных устройств нет" />}
+      {devices.data?.sessions.length === 0 && <EmptyState title="Активных сессий нет" />}
       {!!devices.data?.sessions.length && <ul className="login-methods__list">{devices.data.sessions.map(device => <li className="login-methods__row" key={device.id}>
         <div><Badge tone={device.current ? "accent" : "neutral"}>{device.current ? "Текущее устройство" : "Другой вход"}</Badge>
           <p>{device.device}</p>
@@ -59,10 +60,10 @@ export function SecurityPage() {
     </Card>
     <Card className="mzt-panel" aria-labelledby="display-preferences-title">
       <h2 className="mzt-section-title" id="display-preferences-title">Интерфейс</h2>
-      <label className="mz-check"><input type="checkbox" checked={reducedMotion} onChange={event => {
+      <Switch checked={reducedMotion} onChange={event => {
         setReducedMotion(event.target.checked);
         setMotionDisabled(event.target.checked);
-      }} /> Свести анимацию к минимуму на этом устройстве</label>
+      }}>Свести анимацию к минимуму на этом устройстве</Switch>
     </Card></div>
     <ConfirmDialog open={target !== null} title="Отозвать доступ" confirmLabel="Отозвать" busy={busy}
       onClose={() => { setTarget(null); setError(""); }} onConfirm={() => void revoke(target === "others" ? undefined : target?.id)}>

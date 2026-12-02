@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { BrandMark, Button, FormField, Input, LabyrinthBackground, MazeOpening, StatusIndicator, statusTone } from "./index";
+import { BrandMark, Button, FormField, Input, LabyrinthBackground, MazeOpening, SubscriptionChronograph, StatusIndicator, statusTone } from "./index";
 
 describe("MZT UI semantics", () => {
   it("renders a pending native button with its original accessible name", () => {
@@ -38,6 +38,16 @@ describe("MZT UI semantics", () => {
     expect(still).toContain("maze-v5-glints.svg");
     expect(still).not.toContain("animateMotion");
     expect(opening).toContain('<animateMotion path="M973 500H500"');
+  });
+
+  it("shows days without assuming a percentage when the confirmed interval is unknown", () => {
+    const countOnly = renderToStaticMarkup(<SubscriptionChronograph days={12} warning={false} />);
+    expect(countOnly).toContain("<strong>12</strong>");
+    expect(countOnly).not.toContain("stroke-dasharray");
+    const withPeriod = renderToStaticMarkup(<SubscriptionChronograph days={2} fraction={0.25} warning />);
+    expect(withPeriod).toContain('data-warning="true"');
+    expect(withPeriod).toContain('stroke-dasharray="0.25 1"');
+    expect(withPeriod.match(/class="mz-orbit-ring"/g)).toHaveLength(8);
   });
 
   it("exposes an accessible brand image and reserves its square proportions", () => {

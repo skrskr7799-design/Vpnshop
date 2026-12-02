@@ -152,7 +152,7 @@ export function List({ title, path, columns, filters = [], destination, children
   const data = search ?? query.data;
   useEffect(() => {
     if (!state?.focusRow || !data || (path === "/users" && location.pathname !== "/users")) return;
-    const frame = requestAnimationFrame(() => document.getElementById("row-" + state.focusRow)?.focus());
+    const frame = requestAnimationFrame(() => document.getElementById("row-" + state.focusRow)?.focus({ preventScroll: path === "/users" }));
     return () => cancelAnimationFrame(frame);
   }, [state?.focusRow, data, location.key, location.pathname, path]);
   const filterForm = filters.length > 0 && <form key={filters.map(([key]) => params.get(key)).join("|")} className="mz-cut filters" aria-label="Фильтры списка"
@@ -235,8 +235,8 @@ type DashboardData = {
   subscriptions?: MetricSource<Record<string, unknown>>;
   orders?: MetricSource<Record<string, unknown>>;
   finance?: MetricSource<Record<string, unknown>[]>;
-  payments?: MetricSource;
-  jobs?: MetricSource;
+  payments?: MetricSource<Record<string, unknown>>;
+  jobs?: MetricSource<Record<string, unknown>>;
   support?: MetricSource<Record<string, unknown>>;
   panel?: MetricSource;
   worker?: MetricSource;
@@ -325,6 +325,7 @@ export function Dashboard() {
   const finance = useCan("finance:read");
   const services = useCan("ops:read");
   const jobs = useCan("jobs:read");
+  const canReadSupport = useCan("support:read");
   const canReadUsers = useCan("users:read");
   const data = query.data;
   const movements = finance ? data?.finance : undefined;
@@ -332,15 +333,33 @@ export function Dashboard() {
     <PageHeader title="Админ-панель MZT" description="Управление сервисом, пользователями и подписками." />
     <RequestState state={query} />
     {data && !query.isError && <>
+      <section className="admin-attention" aria-labelledby="admin-attention-title">
+        <div className="admin-panel-title"><h2 id="admin-attention-title"><Icon name="warning" size={19} />Требуют внимания</h2>
+          <time className="admin-meta" dateTime={data.asOf}>Снимок {valueText(data.asOf)}</time></div>
+        <div className="admin-attention__cards">
+          {jobs && <>
+            <Link to="/jobs?overdue=true"><DashboardMetric title="Задержки выдачи" icon="clock" source={data.jobs} field="overdue" /></Link>
+            <Link to="/jobs?status=NEEDS_REVIEW"><DashboardMetric title="Ошибки и сверка выдачи" icon="connect" source={data.jobs} field="errors" /></Link>
+          </>}
+          {finance && <Link to="/payments/attempts?stuck=true"><DashboardMetric title="Платежи на сверке" icon="receipt" source={data.payments} field="stuck" /></Link>}
+          {canReadSupport && <Link to="/support"><DashboardMetric title="Открытые обращения" icon="support" source={data.support} field="open" /></Link>}
+        </div>
+        {data.alerts.length ? <ul className="admin-alert-list">{data.alerts.map(({ kind, reasonCode }) =>
+          <li key={kind + reasonCode}><Icon name="pulse" size={16} />
+            {kind === "panel" && services ? <Link to="/operations">{sourceReason[reasonCode] ?? reasonCode}</Link>
+              : sourceReason[reasonCode] ?? reasonCode}</li>)}</ul>
+          : <p className="admin-meta">Открытых предупреждений нет.</p>}
+      </section>
+      <h2>Показатели магазина</h2>
       <div className="admin-balance-kpis">
-        <DashboardMetric title="Пользователи" icon="users" source={data.users} field="total" detailField="new" />
+        <DashboardMetric title="Новые клиенты" icon="users" source={data.users} field="new" detailField="total" />
         <DashboardMetric title="Активные подписки" icon="layers" source={data.subscriptions} field="active" detailField="panelReady" />
         <DashboardMetric title="Зачтённые заказы" icon="receipt" source={data.orders} field="paid" />
         {finance ? <MetricCard label="Движения по валюте" icon="money" value={movements?.state === "FRESH" && movements.data?.length
           ? <div className="admin-currency-values">{movements.data.map(row => <p key={String(row.currency)}>
             {typeof row.captured === "string" ? currencyMovement(row.captured, String(row.currency)) : "—"}</p>)}</div> : "—"}>
           {movements ? <><p className="admin-meta">Поступления за период</p><Freshness source={movements} /></> : <p className="admin-meta">Нет данных</p>}
-        </MetricCard> : <DashboardMetric title="Открытые обращения" icon="support" source={data.support} field="open" />}
+        </MetricCard> : null}
       </div>
       <div className="admin-balance-grid admin-balance-grid--primary">
         <Card>
@@ -355,18 +374,8 @@ export function Dashboard() {
         </Card>
         {services && <DashboardServices dashboard={data} />}
       </div>
-      <div className="admin-balance-grid admin-balance-grid--secondary">
+      <div className="admin-balance-grid admin-balance-grid--recent">
         {canReadUsers && <RecentUsers />}
-        <Card>
-          <div className="admin-panel-title"><h2><Icon name="warning" size={19} />Требуют внимания</h2></div>
-          {data.alerts.length ? <ul className="admin-alert-list">{data.alerts.map(({ kind, reasonCode }) =>
-            <li key={kind + reasonCode}><Icon name="pulse" size={16} />
-              {reasonCode === "JOBS_OVERDUE" && jobs ? <Link to="/jobs?overdue=true">{sourceReason[reasonCode]}</Link>
-                : reasonCode === "PAYMENTS_STUCK" && finance ? <Link to="/payments/attempts?stuck=true">{sourceReason[reasonCode]}</Link>
-                : sourceReason[reasonCode] ?? reasonCode}</li>)}</ul>
-            : <p className="admin-meta">Открытых предупреждений нет.</p>}
-          <DashboardSource title="Поддержка" source={data.support} />
-        </Card>
       </div>
     </>}
   </div>;
@@ -381,7 +390,7 @@ export function Detail({ title, path, children, hideTitle = false }: {
   const back = state?.returnTo && (state.returnTo === fallback || state.returnTo.startsWith(fallback + "?")) ? state.returnTo : fallback;
   const query = useAdmin<Row>(path + "/" + encodeURIComponent(id ?? ""));
   return <><Breadcrumbs><Link to={back} state={{ focusRow: state?.focusRow }}><Icon name="back" size={16} />К списку</Link></Breadcrumbs>
-    {!hideTitle && <PageHeader title={title} />}<RequestState state={query} />{query.data && children(query.data, query.refetch)}</>;
+    {!hideTitle && <PageHeader title={title} />}<RequestState state={query} />{query.data && !query.isError && children(query.data, query.refetch)}</>;
 }
 export function PlanDetail({ actions }: { actions?: (plan: Row, rows: Row[], publications: Row[]) => ReactNode }) {
   const { id } = useParams();
@@ -424,7 +433,7 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
       {canReadUsers && typeof query.data.case.userId === "string" && <p><Link to={"/users/" + query.data.case.userId}>Карточка пользователя</Link></p>}
       {typeof query.data.case.orderId === "string" && <Link to={"/orders/" + query.data.case.orderId}>Связанный заказ</Link>}
     </section>
-    <section className="mz-card panel"><h2>Переписка</h2><ol className="messages">
+    <section className="mz-card panel"><h2>Переписка</h2><ol className="messages admin-messenger">
       {[...query.data.messages.items].reverse().map(message => <li key={message.id} data-author={message.author}>
         <p>{message.author === "STAFF" ? "Поддержка" : "Клиент"} · {valueText(message.createdAt)}</p><p>{String(message.text)}</p>
       </li>)}</ol>
