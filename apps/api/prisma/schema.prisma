@@ -1208,6 +1208,11 @@ model PanelInventoryFinding {
   inventoryId  String
   remoteUserId BigInt
   userId       String?
+  adoptionState String?
+  adoptionActorId String?
+  adoptionLeaseId String?
+  adoptionLeaseUntil DateTime?
+  adoptionCode String?
   code         String
   createdAt    DateTime @default(now())
   inventory    PanelInventory @relation(fields: [inventoryId], references: [id], onDelete: Cascade)
@@ -1215,6 +1220,7 @@ model PanelInventoryFinding {
   @@unique([inventoryId, remoteUserId])
   @@index([inventoryId, createdAt])
   @@index([inventoryId, userId])
+  @@index([adoptionState, adoptionLeaseUntil])
 }
 
 model MztName {

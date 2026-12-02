@@ -113,6 +113,13 @@ export class RemnawaveClient {
     return response;
   }
 
+  async findUsersByContact(field: "email" | "telegramId", value: string) {
+    const query = new URLSearchParams({ start: "0", size: "10",
+      filters: JSON.stringify([{ id: field, value }]), filterModes: JSON.stringify({ [field]: "contains" }) });
+    const { response } = await this.request({ method: "GET", path: REMNAWAVE_ROUTES.users + "?" + query, schema: usersPageSchema });
+    return response;
+  }
+
   async getUserById(id: number): Promise<RemnawaveUser | null> {
     try {
       const { response } = await this.request({

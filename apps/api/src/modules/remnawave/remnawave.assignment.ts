@@ -29,6 +29,7 @@ export interface AssignmentPanel {
   disableUser(id: number): Promise<void>;
   enableUser(id: number): Promise<void>;
   readUsersPage?(offset: number, limit: number): Promise<{ users: PanelUser[]; total: number }>;
+  findUsersByContact?(field: "email" | "telegramId", value: string): Promise<{ users: PanelUser[]; total: number }>;
   importExtensions?: boolean;
   syncIntervalMs?: number;
   inventoryIntervalMs?: number;
@@ -44,7 +45,7 @@ export interface AssignmentPanel {
 }
 
 export function assignmentPanel(client: RemnawaveClient, installation: {
-  instance: string; origin: string; linkOrigin: string; timeoutMs: number; allowedSquads?: readonly string[]; accessWrites?: boolean; contactWrites?: boolean; importExtensions?: boolean; syncIntervalMs?: number; inventoryIntervalMs?: number; discoveryTag?: string;
+  instance: string; origin: string; linkOrigin: string; timeoutMs: number; allowedSquads?: readonly string[]; accessWrites?: boolean; contactWrites?: boolean; allowAdoption?: boolean; importExtensions?: boolean; syncIntervalMs?: number; inventoryIntervalMs?: number; discoveryTag?: string;
 }): AssignmentPanel {
   type User = NonNullable<Awaited<ReturnType<RemnawaveClient["getUserById"]>>>;
   const normalize = (user: User): PanelUser => ({
@@ -59,6 +60,12 @@ export function assignmentPanel(client: RemnawaveClient, installation: {
     syncIntervalMs: installation.syncIntervalMs,
     importExtensions: installation.importExtensions,
     discoveryTag: installation.discoveryTag,
+    ...(installation.allowAdoption && installation.discoveryTag && {
+      async findUsersByContact(field, value) {
+        const result = await client.findUsersByContact(field, value);
+        return { total: result.total, users: result.users.map(normalize) };
+      },
+    }),
     async readUsersPage(offset, limit) {
       const result = await client.getUsersPage(offset, limit);
       return { total: result.total, users: result.users.map(normalize) };

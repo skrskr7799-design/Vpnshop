@@ -419,6 +419,12 @@ class Deployment(unittest.TestCase):
                 self.rejects("single", CONFIG["single", "private"] | {"REMNAWAVE_SYNC_INTERVAL_SECONDS": interval},
                              "Invalid panel sync interval")
 
+    def test_profile_adoption_requires_isolated_panel_and_trusted_tag(self):
+        self.rejects("single", CONFIG["single", "private"] | {"REMNAWAVE_PROFILE_ADOPTION_ENABLED": "true"},
+                     "requires isolated staging egress and a trusted discovery tag")
+        self.rejects("edge", CONFIG["edge", "private"] | {"REMNAWAVE_PROFILE_ADOPTION_ENABLED": "true"},
+                     "unsupported or derived variables")
+
     def test_rejects_extension_import_outside_isolated_panel(self):
         self.rejects("single", CONFIG["single", "private"] | {"REMNAWAVE_EXTENSION_IMPORT_ENABLED": "true"},
                      "requires isolated staging egress")

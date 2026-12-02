@@ -5,6 +5,7 @@ import { keysetPage, keysetQuery, keysetWhere, newestFirst } from "../../lib/key
 import { prisma } from "../../lib/prisma";
 import { dbNow } from "../commerce/offers";
 import { lockPurchaseAdmission } from "../commerce/purchase-admission";
+import { cancelInventoryAdoption, latestAdoptionInventory, queueInventoryAdoption, queuePanelAdoption } from "../fulfillment/panel-adoption";
 import { inventoryPageSize } from "../fulfillment/panel-inventory";
 import type { AssignmentPanel } from "../remnawave/remnawave.assignment";
 import { requireAdmin } from "./admin.middleware";
@@ -26,6 +27,18 @@ export function inventoryCommands(panel?: AssignmentPanel) {
       if (!run.count) throw new AppError(409, "PANEL_INVENTORY_RUNNING");
       return { id: ctx.commandId, status: "QUEUED", purchasePauseUntil: purchasePauseUntil?.toISOString() ?? null };
     }),
+    "inventory.adopt_candidate": command("bindings:write", empty, async ctx => {
+      expectVersion(ctx.expectedVersion, 0);
+      return queuePanelAdoption(ctx.db, panel, z.uuid().parse(ctx.targetId), ctx.actor.userId);
+    }),
+    "inventory.apply_candidates": command("bindings:write", empty, async ctx => {
+      expectVersion(ctx.expectedVersion, 0);
+      return queueInventoryAdoption(ctx.db, panel, z.uuid().parse(ctx.targetId), ctx.actor.userId);
+    }),
+    "inventory.cancel_adoption": command("bindings:write", empty, async ctx => {
+      expectVersion(ctx.expectedVersion, 0);
+      return cancelInventoryAdoption(ctx.db, z.uuid().parse(ctx.targetId));
+    }),
     "inventory.cancel": command("jobs:write", empty, async ctx => {
       expectVersion(ctx.expectedVersion, 0);
       const result = await ctx.db.panelInventory.updateMany({
@@ -46,7 +59,13 @@ export const inventoryRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = 
       select: { id: true, status: true, offset: true, expectedTotal: true, matched: true, unbound: true, conflicts: true,
         createdAt: true, finishedAt: true, errorCode: true, failures: true, purchasePauseUntil: true },
     });
-    return { ...keysetPage(scope, rows, limit, row => row), configured: !!panel?.readUsersPage,
+    const latest = await latestAdoptionInventory(prisma, panel);
+    const pending = await prisma.panelInventoryFinding.groupBy({
+      by: ["inventoryId"], where: { inventoryId: { in: rows.map(row => row.id) }, adoptionState: "QUEUED" }, _count: true,
+    });
+    const queue = new Map(pending.map(row => [row.inventoryId, row._count]));
+    return { ...keysetPage(scope, rows, limit, row => ({ ...row, adoptionAvailable: row.id === latest,
+      adoptionQueued: queue.get(row.id) ?? 0 })), configured: !!panel?.readUsersPage,
       pageSize: inventoryPageSize, cadenceSeconds: (panel?.inventoryIntervalMs ?? 10_000) / 1000 };
   });
   app.get("/operations/inventory/:id/findings", { preHandler: requireAdmin("jobs:write") }, async req => {
@@ -55,8 +74,12 @@ export const inventoryRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = 
     const scope = "panel-inventory:" + id;
     const rows = await prisma.panelInventoryFinding.findMany({
       where: { inventoryId: id, ...keysetWhere(scope, cursor) }, orderBy: newestFirst, take: limit + 1,
-      select: { id: true, userId: true, remoteUserId: true, code: true, createdAt: true },
+      select: { id: true, userId: true, remoteUserId: true, code: true, adoptionState: true, adoptionCode: true, createdAt: true },
     });
-    return keysetPage(scope, rows, limit, row => ({ ...row, remoteUserId: row.remoteUserId.toString() }));
+    const latest = await latestAdoptionInventory(prisma, panel);
+    return keysetPage(scope, rows, limit, row => ({ ...row, remoteUserId: row.remoteUserId.toString(),
+      adoptionAvailable: id === latest && row.code === "PANEL_CONTACT_CANDIDATE" &&
+        (row.adoptionState === null || row.adoptionState === "REVIEW"),
+    }));
   });
 };

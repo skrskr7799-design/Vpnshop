@@ -81,10 +81,12 @@ GRANT SELECT,UPDATE ON "SessionFamily","Session" TO mzt_admin;
 GRANT SELECT,DELETE ON "IdentityProof","OAuthFlow" TO mzt_admin;
 
 GRANT SELECT,INSERT,UPDATE ("status","finishedAt","leaseId","leaseUntil") ON "PanelInventory" TO mzt_admin;
-GRANT SELECT ON "PanelInventoryFinding" TO mzt_admin;
+GRANT SELECT,UPDATE ("adoptionState","adoptionActorId","adoptionCode","adoptionLeaseId","adoptionLeaseUntil")
+  ON "PanelInventoryFinding" TO mzt_admin;
+GRANT EXECUTE ON FUNCTION mzt_lock_panel_profile_owner(text) TO mzt_worker;
 GRANT UPDATE ("blockedReason") ON "PanelBinding" TO mzt_admin;
 GRANT SELECT,INSERT,UPDATE ON "PanelInventory" TO mzt_worker;
-GRANT SELECT,INSERT,UPDATE (code) ON "PanelInventoryFinding" TO mzt_worker;
+GRANT SELECT,INSERT,UPDATE (code,"adoptionState","adoptionCode","adoptionLeaseId","adoptionLeaseUntil") ON "PanelInventoryFinding" TO mzt_worker;
 GRANT SELECT ("userId","createdAt") ON "SessionFamily" TO mzt_worker;
 GRANT SELECT,INSERT,UPDATE ("status","finishedAt") ON "OfferPublication" TO mzt_admin;
 GRANT SELECT,UPDATE ("status","finishedAt","offerVersionId") ON "OfferPublication" TO mzt_worker;
@@ -96,12 +98,14 @@ GRANT SELECT ("userId",provider,"providerId","verifiedAt") ON "AuthIdentity" TO 
 GRANT SELECT (id,"subscriptionLinkAllowed") ON "AdminOperationalSettings" TO mzt_worker;
 GRANT SELECT,UPDATE ("status","checkAt","updatedAt","replacementHash") ON "PanelAccessAction" TO mzt_worker;
 GRANT SELECT ON "User","Order","MerchantAccount","PaymentTransaction","OrderAllocation","PeriodGrant","ServiceHold","Adjustment" TO mzt_worker;
-GRANT SELECT,UPDATE ON "Subscription" TO mzt_worker;
+GRANT SELECT,UPDATE,INSERT (id,"userId","legacyUnverified") ON "Subscription" TO mzt_worker;
 GRANT INSERT (id,"subscriptionId",serial,"startAt","endAt","createdAt","calendarVersion","deviceLimit","panelObservationId")
   ON "PeriodGrant" TO mzt_worker;
 GRANT SELECT,INSERT ON "DesiredAssignment","PanelObservation","AuditLog" TO mzt_worker;
 GRANT SELECT,INSERT,UPDATE ON "FulfillmentJob","FulfillmentLease","PanelBinding" TO mzt_worker;
 GRANT SELECT,INSERT,UPDATE,DELETE ON "WorkerHeartbeat" TO mzt_worker;
+
+GRANT SELECT (id,squads) ON "PanelObservation" TO mzt_billing;
 
 -- Finance is closed. The local process can inspect queue state but cannot create money facts.
 GRANT SELECT (status,"nextCheckAt","accountId") ON "Payment" TO mzt_billing;

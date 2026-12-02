@@ -48,7 +48,7 @@ const instantEquals = (a: Date | null, b: Date | null) => a?.getTime() === b?.ge
 export async function projectAssignment(db: Db, subscription: Subscription, now: Date, reason: string, force = false) {
   const candidates = await db.periodGrant.findMany({
     where: { subscriptionId: subscription.id, endAt: { gt: now } },
-    orderBy: { startAt: "asc" }, include: { adjustment: true },
+    orderBy: { startAt: "asc" }, include: { adjustment: true, panelObservation: { select: { squads: true } } },
   });
   const bounds = candidates.flatMap(grant => {
     const end = grant.adjustment?.effectiveAt ?? grant.endAt;
@@ -65,7 +65,9 @@ export async function projectAssignment(db: Db, subscription: Subscription, now:
     where: { subscriptionId_revision: { subscriptionId: subscription.id, revision: subscription.revision } },
   }) : undefined;
   const data = {
-    internalSquads: projected ? stagingPanelSettings()?.REMNAWAVE_STAGING_SQUADS ?? previous?.internalSquads ?? [] : [],
+    internalSquads: projected
+      ? projected.grant.panelObservation?.squads ?? stagingPanelSettings()?.REMNAWAVE_STAGING_SQUADS ?? previous?.internalSquads ?? []
+      : [],
     subscriptionId: subscription.id, enabled: projected !== null,
     grantId: projected?.grant.id ?? null, deviceLimit: projected?.grant.deviceLimit ?? null,
     expiresAt: projected?.end ?? null, nextBoundaryAt,

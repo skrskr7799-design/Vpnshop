@@ -124,7 +124,14 @@ const server = createServer(async (req, res) => {
     { key: "panel", state: "UNAVAILABLE", observedAt: null, data: null, reasonCode: "PANEL_UNAVAILABLE" },
   ], alerts: [{ id: "panel", kind: "panel", reasonCode: "PANEL_UNAVAILABLE" }] });
   if (path === "/api/operations/inventory") return json({ configured: true, pageSize: 50, cadenceSeconds: 10,
-    ...pages([{ id: "inventory-fixture", status: "RUNNING", offset: 50, expectedTotal: 251, matched: 48, unbound: 1, conflicts: 1, createdAt: now }]) });
+    ...pages([{ id: "inventory-fixture", status: "RUNNING", offset: 50, expectedTotal: 251, matched: 48, unbound: 1, conflicts: 1, createdAt: now },
+      { id: "inventory-completed", status: "COMPLETED", offset: 251, expectedTotal: 251, matched: 249, unbound: 1, conflicts: 1,
+        createdAt: now, adoptionAvailable: true, adoptionQueued: 1 }]) });
+  if (path === "/api/operations/inventory/inventory-completed/findings") return json(pages([
+    { id: "profile-finding", userId: customer.id, remoteUserId: "771", code: "PANEL_CONTACT_CANDIDATE", adoptionState: null, adoptionAvailable: true, createdAt: now },
+    { id: "profile-adopted", userId: "customer-fixture-2", remoteUserId: "772", code: "PANEL_CONTACT_CANDIDATE", adoptionState: "ADOPTED",
+      adoptionCode: "PANEL_PROFILE_ADOPTED", adoptionAvailable: false, createdAt: now },
+  ]));
   if (path === "/api/operations/panel-access") return json(pages([
     { id: "panel-action-fixture", kind: "ROTATE", status: "REVIEW", userId: customer.id, updatedAt: now },
   ]));
@@ -443,6 +450,7 @@ try {
         { id: "segments", path: "/segments", ready: "Сохранённые сегменты" },
         { id: "operations", path: "/operations", ready: "Источник недоступен" },
         { id: "panel-inventory", path: "/operations/inventory", ready: "Нижняя оценка" },
+        { id: "panel-adoption", path: "/operations/inventory/inventory-completed", ready: "Принять профиль" },
         { id: "panel-access-review", path: "/operations/panel-access", ready: "panel-action-fixture" },
         { id: "not-found", path: "/page-not-found", ready: "Страница не найдена" },
       ] });

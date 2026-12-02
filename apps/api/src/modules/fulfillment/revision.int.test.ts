@@ -15,6 +15,8 @@ import { allocateCapture } from "../subscriptions/allocation";
 import { placeStaffHold, releaseStaffHold } from "../subscriptions/holds";
 import { createSubscription, lockSubscription, projectAssignment, refreshDueAssignments, subscriptionTransaction } from "../subscriptions/store";
 import { createFulfillmentWorker } from "./fulfillment.worker";
+import { createEnrolledAdmin } from "../admin/admin.test-helpers";
+import { advancePanelAdoption, cancelInventoryAdoption, queueInventoryAdoption, queuePanelAdoption } from "./panel-adoption";
 import { scheduleIdentityDiscovery } from "./panel-discovery";
 import { advancePanelInventory } from "./panel-inventory";
 import { processRevision } from "./revision.processor";
@@ -234,6 +236,68 @@ it("keeps a paid order while a known existing profile is awaiting ownership revi
   expect(fixture.panel.createUser).not.toHaveBeenCalled();
   expect(await prisma.periodGrant.count()).toBe(1);
   expect(await prisma.paymentTransaction.count()).toBe(1);
+});
+
+it.each(["unique", "ambiguous", "unavailable"] as const)("adopts an operator-reviewed existing profile only with %s fresh contact evidence", async mode => {
+  const email = "profile-match@example.invalid";
+  await prisma.user.update({ where: { id: user.id }, data: { email, emailVerifiedAt: await dbNow(prisma) } });
+  const operator = await createEnrolledAdmin("adoption-admin@example.invalid", "ADMIN");
+  const expiry = new Date(+await dbNow(prisma) + 7 * 86_400_000);
+  const profile = { id: 771, username: "ArtEm_Legacy", marker: "verified-import", status: "ACTIVE" as const,
+    tag: "VERIFIED_SHOP", expiresAt: expiry, deviceLimit: 5, squads: [squad], email, telegramId: null };
+  fixture.change(profile);
+  const lookup = vi.fn(async () => {
+    if (mode === "unavailable") throw new Error("synthetic network outage");
+    return mode === "ambiguous" ? { total: 2, users: [profile, { ...profile, id: 772 }] } : { total: 1, users: [profile] };
+  });
+  const panel = { ...fixture.panel, discoveryTag: profile.tag, allowedSquads: [squad], findUsersByContact: lookup };
+  const scan = await prisma.panelInventory.create({ data: { panelInstance: panel.instance, panelOrigin: panel.origin,
+    discoveryTag: panel.discoveryTag, status: "COMPLETED", expectedTotal: 1, offset: 1, finishedAt: await dbNow(prisma),
+  } });
+  const finding = await prisma.panelInventoryFinding.create({ data: { inventoryId: scan.id, remoteUserId: BigInt(profile.id),
+    userId: user.id, code: "PANEL_CONTACT_CANDIDATE" } });
+  await prisma.$transaction(db => queuePanelAdoption(db, panel, finding.id, operator.userId));
+  const results = await Promise.all([advancePanelAdoption(panel), advancePanelAdoption(panel)]);
+  expect(results.reduce((a,b) => a+b, 0)).toBe(1);
+  expect(await advancePanelAdoption(panel)).toBe(0);
+  expect(lookup).toHaveBeenCalledExactlyOnceWith("email", email);
+  expect(await prisma.paymentTransaction.count()).toBe(0);
+  expect(fixture.panel.createUser).not.toHaveBeenCalled();
+  expect(fixture.panel.updateAbsoluteProfile).not.toHaveBeenCalled();
+  expect(fixture.panel.disableUser).not.toHaveBeenCalled();
+  if (mode !== "unique") {
+    const code = mode === "ambiguous" ? "PANEL_CONTACT_AMBIGUOUS" : "PANEL_READ_FAILED";
+    expect(await prisma.panelInventoryFinding.findUnique({ where: { id: finding.id } })).toMatchObject({ adoptionState: "REVIEW", adoptionCode: code });
+    expect(await prisma.subscription.count()).toBe(0);
+    return;
+  }
+  const adopted = await binding();
+  expect(adopted).toMatchObject({ username: profile.username, remoteUserId: BigInt(profile.id), marker: profile.marker });
+  expect(await prisma.periodGrant.findFirstOrThrow()).toMatchObject({ endAt: expiry, orderId: null, allocationId: null, deviceLimit: 5 });
+  await tick();
+  expect((await jobFor()).status).toBe("CONFIRMED");
+  expect(fixture.current).toEqual(profile);
+  expect(fixture.panel.updateAbsoluteProfile).not.toHaveBeenCalled();
+  expect((await (await booking()).capture()).startAt).toEqual(expiry);
+});
+
+it("applies only eligible findings from a complete preview and cancels uncommitted adoption", async () => {
+  const panel = { ...fixture.panel, discoveryTag: "VERIFIED_SHOP", findUsersByContact: vi.fn() };
+  const operator = await createEnrolledAdmin("bulk-adoption-admin@example.invalid", "ADMIN");
+  const scan = await prisma.panelInventory.create({ data: { panelInstance: panel.instance, panelOrigin: panel.origin,
+    discoveryTag: panel.discoveryTag, status: "COMPLETED", expectedTotal: 2, offset: 2, finishedAt: await dbNow(prisma),
+  } });
+  await prisma.panelInventoryFinding.createMany({ data: [
+    { inventoryId: scan.id, remoteUserId: 601n, userId: user.id, code: "PANEL_CONTACT_CANDIDATE" },
+    { inventoryId: scan.id, remoteUserId: 602n, userId: user.id, code: "PANEL_CONTACT_AMBIGUOUS" },
+  ] });
+  const apply = () => prisma.$transaction(db => queueInventoryAdoption(db, panel, scan.id, operator.userId));
+  expect(await apply()).toMatchObject({ queued: 1 });
+  expect(await apply()).toMatchObject({ queued: 0 });
+  expect(await prisma.$transaction(db => cancelInventoryAdoption(db, scan.id))).toMatchObject({ canceled: 1 });
+  expect(await advancePanelAdoption(panel)).toBe(0);
+  expect(await prisma.subscription.count()).toBe(0);
+  expect(panel.findUsersByContact).not.toHaveBeenCalled();
 });
 
 it("uses the configured cadence after a successful panel check without delaying initial allocation", async () => {

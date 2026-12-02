@@ -44,7 +44,7 @@ export async function readAccessTarget(db: Prisma.TransactionClient, userId: str
   if (!desired || !binding || !binding.remoteUserId || binding.panelInstance !== panel.instance ||
       binding.origin !== panel.origin || binding.confirmedRevision !== desired.revision ||
       desired.job?.status !== "CONFIRMED" || !binding.confirmedAt ||
-      now.getTime() - binding.confirmedAt.getTime() > 2 * driftIntervalMs) {
+      now.getTime() - binding.confirmedAt.getTime() > 2 * (panel.syncIntervalMs ?? driftIntervalMs)) {
     throw new AppError(409, "ACCESS_NOT_READY");
   }
   return { desired, binding };

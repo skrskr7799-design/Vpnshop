@@ -17,6 +17,7 @@ export function stagingPanelSettings() {
     REMNAWAVE_TRUSTED_DISCOVERY_TAG: z.string().regex(/^[A-Z0-9_]{1,16}$/).optional(),
     REMNAWAVE_SYNC_INTERVAL_SECONDS: z.coerce.number().int().min(60).max(3600).default(60),
     REMNAWAVE_INVENTORY_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(300).default(10),
+    REMNAWAVE_PROFILE_ADOPTION_ENABLED: z.enum(["true", "false"]).default("false"),
     REMNAWAVE_EXTENSION_IMPORT_ENABLED: z.enum(["true", "false"]).default("false"),
     REMNAWAVE_CONTACT_WRITES_ENABLED: z.enum(["true", "false"]).default("false"),
     REMNAWAVE_ACCESS_WRITES_ENABLED: z.enum(["true", "false"]).default("false"),
@@ -30,7 +31,7 @@ export function stagingPanelSettings() {
     ).pipe(z.array(z.uuid()).min(1)),
   }).safeParse({ ...process.env, REMNAWAVE_TRUSTED_DISCOVERY_TAG: process.env.REMNAWAVE_TRUSTED_DISCOVERY_TAG || undefined, REMNAWAVE_STAGING_TOKEN: readSecret("REMNAWAVE_STAGING_TOKEN"),
     REMNAWAVE_STAGING_API_KEY: readSecret("REMNAWAVE_STAGING_API_KEY") });
-  if (!result.success) throw new Error("Invalid isolated Remnawave staging configuration");
+  if (!result.success || (result.data.REMNAWAVE_PROFILE_ADOPTION_ENABLED === "true" && !result.data.REMNAWAVE_TRUSTED_DISCOVERY_TAG)) throw new Error("Invalid isolated Remnawave staging configuration");
   return result.data;
 }
 
@@ -49,6 +50,7 @@ export function stagingPanel(timeoutMs: number) {
       discoveryTag: config.REMNAWAVE_TRUSTED_DISCOVERY_TAG,
       syncIntervalMs: config.REMNAWAVE_SYNC_INTERVAL_SECONDS * 1000,
       inventoryIntervalMs: config.REMNAWAVE_INVENTORY_INTERVAL_SECONDS * 1000,
+      allowAdoption: config.REMNAWAVE_PROFILE_ADOPTION_ENABLED === "true",
       importExtensions: config.REMNAWAVE_EXTENSION_IMPORT_ENABLED === "true",
       contactWrites: config.REMNAWAVE_CONTACT_WRITES_ENABLED === "true",
       accessWrites: config.REMNAWAVE_ACCESS_WRITES_ENABLED === "true",

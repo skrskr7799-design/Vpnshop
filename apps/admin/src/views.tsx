@@ -20,6 +20,7 @@ export function RequestState({ state }: { state: { isPending: boolean; error: un
   return state.error ? <ErrorState message={errorText(state.error)} retry={state.refetch} /> : null;
 }
 const labels: Record<string, string> = {
+  adoptionState: "Принятие профиля", adoptionCode: "Результат принятия",
   offset: "Проверено", expectedTotal: "Всего на панели", matched: "Совпало", unbound: "Без привязки",
   conflicts: "Расхождения привязок", remoteUserId: "ID панели", errorCode: "Код ошибки",
   purchasePauseUntil: "Ограничение покупок до", dueAt: "Запланировано на", publicationId: "Публикация",
@@ -55,6 +56,7 @@ const labels: Record<string, string> = {
   comparison: "Сверка", lastSeenAt: "Активность", userAgent: "Устройство", revokedAt: "Отозвана", current: "Текущая",
 };
 export const states: Record<string, string> = {
+  PANEL: "Период из Remnawave", QUEUED: "В очереди", ADOPTED: "Принят",
   DEACTIVATED: "Деактивирован", MANUAL: "Ручная", REVOKED: "Отозвана", ENROLLED: "Подключён",
   FRESH: "Актуально", STALE: "Данные устарели", UNAVAILABLE: "Источник недоступен", CONFIRMED: "Подтверждено",
   VERIFY_PENDING: "Требуется сверка", NEEDS_REVIEW: "Требует решения", SUPERSEDED: "Заменено ревизией",
@@ -109,16 +111,16 @@ export function Table({ rows, columns, destination, compactUsers }: {
 }
 type FilterOption = string | { value: string; label: string };
 type Filter = [key: string, title: string, values?: readonly FilterOption[]];
-export function List({ title, path, columns, filters = [], destination, children, actions, nested = false }: {
+export function List({ title, path, columns, filters = [], destination, children, actions, nested = false, polling }: {
   title: string; path: string; columns: string[]; filters?: Filter[]; destination?: (row: Row) => string;
-  children?: ReactNode; actions?: (rows: Row[]) => ReactNode; nested?: boolean;
+  children?: ReactNode; actions?: (rows: Row[]) => ReactNode; nested?: boolean; polling?: number;
 }) {
   const [params, setParams] = useSearchParams();
   const queryString = new URLSearchParams();
   for (const [key] of filters) if (params.get(key)) queryString.set(key, params.get(key)!);
   if (params.get("cursor")) queryString.set("cursor", params.get("cursor")!);
   const key = queryString.toString();
-  const query = useAdmin<Page>(path + (key ? (path.includes("?") ? "&" : "?") + key : ""), path === "/support/cases" ? 30_000 : undefined);
+  const query = useAdmin<Page>(path + (key ? (path.includes("?") ? "&" : "?") + key : ""), polling ?? (path === "/support/cases" ? 30_000 : undefined));
   const [search, setSearch] = useState<Page>();
   const [finding, setFinding] = useState(false);
   const lookup = useRef<AbortController>(null);

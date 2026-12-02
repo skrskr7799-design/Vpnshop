@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import type { OwnerOrderSummary, OwnerPayment, OwnerPeriod, OwnerSubscription } from "@vpn/shared";
+import { stagingPanelSettings } from "../../config/staging-panel";
 import { prisma } from "../../lib/prisma";
 import { keysetPage, keysetWhere, newestFirst } from "../../lib/keyset";
 import { AppError } from "../../lib/errors";
@@ -13,7 +14,7 @@ const periodInclude = { adjustment: true, order: { include: { offerVersion: true
 type PeriodRow = Prisma.PeriodGrantGetPayload<{ include: typeof periodInclude }>;
 const boundary = (grant: Pick<PeriodRow, "endAt" | "adjustment">) => grant.adjustment?.effectiveAt ?? grant.endAt;
 const periodDto = (grant: PeriodRow): OwnerPeriod => ({
-  id: grant.id, orderId: grant.orderId, kind: grant.order ? "PURCHASE" : "COMPENSATION", deviceLimit: grant.deviceLimit, serial: grant.serial, startAt: grant.startAt.toISOString(), endAt: grant.endAt.toISOString(),
+  id: grant.id, orderId: grant.orderId, kind: grant.order ? "PURCHASE" : grant.panelObservationId ? "PANEL" : "COMPENSATION", deviceLimit: grant.deviceLimit, serial: grant.serial, startAt: grant.startAt.toISOString(), endAt: grant.endAt.toISOString(),
   effectiveEndAt: boundary(grant).toISOString(), snapshot: grant.order && snapshot(grant.order),
   adjustments: grant.adjustment ? [{ id: grant.adjustment.id, effectiveAt: grant.adjustment.effectiveAt.toISOString(), kind: grant.adjustment.reason }] : [],
 });
@@ -43,7 +44,7 @@ export async function subscriptionOverview(userId: string, panel?: AssignmentPan
     } }, include: { job: true } });
     const observedAt = sub.panelBinding?.confirmedAt ?? null;
     const observationFresh = !!panel && sub.panelBinding?.panelInstance === panel.instance &&
-      sub.panelBinding.origin === panel.origin && !!observedAt && +now - +observedAt <= 2 * driftIntervalMs &&
+      sub.panelBinding.origin === panel.origin && !!observedAt && +now - +observedAt <= 2 * (panel.syncIntervalMs ?? driftIntervalMs) &&
       sub.panelBinding?.confirmedRevision === sub.revision && assignment?.job?.status === "CONFIRMED";
     const rightStatus = sub.legacyUnverified ? "LEGACY_REVIEW" : sub.holds.length || sub.panelBinding?.blockedReason ? "HELD"
       : active ? "ACTIVE" : remaining.length ? "SCHEDULED" : tail ? "EXPIRED" : "EMPTY";
@@ -80,7 +81,7 @@ const orderInclude = {
 } satisfies Prisma.OrderInclude;
 type OrderRow = Prisma.OrderGetPayload<{ include: typeof orderInclude }>;
 
-function projectOrder(order: OrderRow, now: Date) {
+function projectOrder(order: OrderRow, now: Date, intervalMs: number) {
   const ledger = order.payments.flatMap(payment => payment.ledger);
   const captures = ledger.filter(fact => fact.kind === "CAPTURE");
   const refunds = ledger.filter(fact => fact.kind === "REFUND");
@@ -100,7 +101,7 @@ function projectOrder(order: OrderRow, now: Date) {
     : grant.startAt > now ? "SCHEDULED"
     : assignment?.job?.status === "NEEDS_REVIEW" ? "REVIEW"
     : assignment?.job?.status === "CONFIRMED" && sub?.revision === assignment.revision &&
-      assignment.revision === sub?.panelBinding?.confirmedRevision && confirmed && +now - +confirmed <= 2 * driftIntervalMs
+      assignment.revision === sub?.panelBinding?.confirmedRevision && confirmed && +now - +confirmed <= 2 * intervalMs
       ? "READY" : "WAITING";
   const orderState = order.allocation ? "ALLOCATED" : order.status === "CANCELED" ? "CANCELED"
     : order.status === "EXPIRED" || (order.status === "PENDING" && order.expiresAt <= now) ? "EXPIRED"
@@ -114,18 +115,21 @@ function projectOrder(order: OrderRow, now: Date) {
   })) };
 }
 
+const orderSyncInterval = () => (stagingPanelSettings()?.REMNAWAVE_SYNC_INTERVAL_SECONDS ?? driftIntervalMs / 1000) * 1000;
+
 export async function listOrders(userId: string, limit: number, cursor?: string) {
   const scope = `orders:${userId}`;
   const now = await dbNow(prisma);
   const rows = await prisma.order.findMany({ where: { userId, ...keysetWhere(scope, cursor) },
     include: orderInclude, orderBy: newestFirst, take: limit + 1 });
-  return keysetPage(scope, rows, limit, order => projectOrder(order, now).summary);
+  const intervalMs = orderSyncInterval();
+  return keysetPage(scope, rows, limit, order => projectOrder(order, now, intervalMs).summary);
 }
 
 export async function orderProjection(userId: string, id: string, now: Date) {
   const order = await prisma.order.findFirst({ where: { id, userId }, include: orderInclude });
   if (!order) throw new AppError(404, "NOT_FOUND");
-  const entry = projectOrder(order, now);
+  const entry = projectOrder(order, now, orderSyncInterval());
   return { ...entry.summary, refunds: entry.refunds };
 }
 

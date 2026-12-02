@@ -6,6 +6,7 @@ import { claimNextJob, LeaseLost, renewLease, renewOwnedLease, rescheduleJob } f
 import type { AssignmentPanel } from "../remnawave/remnawave.assignment";
 import { processRevision } from "./revision.processor";
 import { scheduleIdentityDiscovery } from "./panel-discovery";
+import { advancePanelAdoption } from "./panel-adoption";
 import { advancePanelInventory } from "./panel-inventory";
 import { processPanelAccess } from "./panel-access-actions";
 import { claimRevision } from "./revision.queue";
@@ -80,6 +81,7 @@ export function createFulfillmentWorker(options: WorkerOptions) {
         await scheduleIdentityDiscovery(panel, new Date());
       }
       if (!stopping) processed += await advancePanelInventory(panel);
+      if (!stopping) processed += await advancePanelAdoption(panel);
       return localProcessed + processed;
     }
     const api = options.api;

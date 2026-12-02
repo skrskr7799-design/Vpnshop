@@ -350,8 +350,16 @@ function Inventory() {
         fields={[{ name: "pauseNewPurchases", label: "Приостановить новые покупки и изменения подключения до 15 минут", type: "checkbox" }]} />}
       {current && <Action title="Остановить сверку" operation="inventory.cancel" target={current.id} version={0} permission="jobs:write" />}
     </section>}
-    <List title="История сверок" path="/operations/inventory" nested columns={["status", "offset", "expectedTotal", "matched", "unbound", "conflicts", "purchasePauseUntil", "errorCode", "createdAt"]}
-      destination={row => `/operations/inventory/${row.id}`} />
+    <List title="История сверок" path="/operations/inventory" nested polling={5_000} columns={["status", "offset", "expectedTotal", "matched", "unbound", "conflicts", "purchasePauseUntil", "errorCode", "createdAt"]}
+      destination={row => `/operations/inventory/${row.id}`}
+      actions={rows => rows.map(row => <section key={row.id}>
+        {row.adoptionAvailable === true && <Action title={"Применить подтверждаемые совпадения · " + row.id.slice(0, 8)}
+          operation="inventory.apply_candidates" permission="bindings:write" target={row.id} version={0}
+          context="Каждый профиль проверяется отдельно. Записи с конфликтом остаются на ручной сверке." />}
+        {Number(row.adoptionQueued) > 0 && <Action title={"Остановить применение · " + row.id.slice(0, 8)}
+          operation="inventory.cancel_adoption" permission="bindings:write" target={row.id} version={0}
+          context={`В очереди ${String(row.adoptionQueued)}. Уже принятые профили сохранятся.`} />}
+      </section>)} />
   </>;
 }
 
@@ -451,7 +459,11 @@ export default function AdminWorkspace() {
       <Route path="operations" element={<Operations />} />
       <Route path="operations/inventory" element={<Permit permission="jobs:write"><Inventory /></Permit>} />
       <Route path="operations/inventory/:id" element={<Permit permission="jobs:write"><ForId render={id =>
-        <List title="Расхождения панели" path={`/operations/inventory/${id}/findings`} columns={["code", "remoteUserId", "userId", "createdAt"]}>
+        <List title="Расхождения панели" path={`/operations/inventory/${id}/findings`} polling={5_000} columns={["code", "remoteUserId", "userId", "adoptionState", "adoptionCode", "createdAt"]}
+          actions={rows => rows.filter(row => row.adoptionAvailable === true).map(row =>
+            <Action key={row.id} title={"Принять профиль · " + row.id.slice(0, 8)} operation="inventory.adopt_candidate"
+              permission="bindings:write" target={row.id} version={0}
+              context="Worker заново сверит подтверждённые контакты и уникальность. Профиль и его настройки в панели сохранятся." />)}>
           <Link to="/operations/inventory">Все запуски</Link>
         </List>} /></Permit>} />
       <Route path="operations/panel-access" element={<Permit permission="access:write">

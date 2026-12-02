@@ -17,7 +17,7 @@ const later = new Date(Date.now() + 86_400_000).toISOString();
 const url = "https://links.example.invalid/s/synthetic-secret";
 const payload = "<img src=x onerror=window.__supportUnsafe=true>";
 const emailToken = "synthetic-email-token";
-const user = { id: "synthetic-user", email: "test@example.invalid", role: "USER" };
+const user = { id: "synthetic-user", email: "test@example.invalid", role: "USER", mztName: "Roman_With_24_Characters" };
 const sessionId = "synthetic-browser-session";
 let signedIn = true;
 let noticeRead = false;
@@ -212,7 +212,7 @@ try {
   await evaluate(`document.querySelector(".mz-mobile-nav a[href='/account/subscription']").click()`);
   await until(text("Состояние подписки"));
   await evaluate(`document.querySelector(".mz-mobile-nav a[href='/account']").click()`);
-  await until(text("Мой кабинет"));
+  await until(text("Добро пожаловать, Roman_With_24_Characters"));
   await evaluate('[...document.querySelectorAll(".mz-mobile-nav button")].find(x => x.textContent.trim() === "Ещё").click()');
   await until('Boolean(document.querySelector("dialog[open]"))');
   await click("Тарифы");
@@ -362,7 +362,7 @@ try {
   oauthEnabled = false;
   await send("Page.navigate", { url: origin + "/register" });
   await until(text("Создать аккаунт"));
-  await fillAuth({ mztName: "SmokeRoman" });
+  await fillAuth({ mztName: "Roman_With_24_Characters" });
   await fillAuth({ email: "synthetic@example.invalid", password, confirmPassword: "different-password" });
   await click("Создать аккаунт");
   await until(text("Пароли не совпадают"));

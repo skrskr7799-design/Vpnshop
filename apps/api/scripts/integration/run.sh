@@ -255,7 +255,7 @@ INSERT INTO test_guard.instance VALUES ('$VPNSHOP_TEST_MARKER');
 GRANT USAGE ON SCHEMA test_guard, public TO vpnshop_suite;
 GRANT EXECUTE ON FUNCTION mzt_lock_offer_plan(text), mzt_lock_order(text) TO vpnshop_suite;
 GRANT SELECT ON "_prisma_migrations" TO vpnshop_suite;
-GRANT EXECUTE ON FUNCTION mzt_lock_notice_recipient(text) TO vpnshop_suite;
+GRANT EXECUTE ON FUNCTION mzt_lock_notice_recipient(text), mzt_lock_panel_profile_owner(text) TO vpnshop_suite;
 GRANT SELECT, INSERT, UPDATE, DELETE ON "NotificationOutbox", "CustomerNotice", "OfferPublication", "CustomerSegment", "AdminAudiencePreview", "AudienceCampaign", "AudienceCampaignRecipient", "PanelInventory", "PanelInventoryFinding", "MztName" TO vpnshop_suite;
 GRANT SELECT, INSERT, UPDATE, DELETE ON "PanelAccessAction" TO vpnshop_suite;
 GRANT SELECT ON test_guard.instance TO vpnshop_suite;
