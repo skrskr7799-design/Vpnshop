@@ -3,6 +3,9 @@ BEGIN;
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO mzt_public,mzt_admin,mzt_worker,mzt_billing,mzt_notifications,mzt_backup,mzt_monitor;
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM mzt_public,mzt_admin,mzt_worker,mzt_billing,mzt_notifications,mzt_backup,mzt_monitor;
+-- Logical restores omit ACLs. Reapply the PUBLIC denial before granting the intended callers.
+REVOKE EXECUTE ON FUNCTION mzt_lock_offer_plan(text), mzt_lock_order(text),
+  mzt_lock_notice_recipient(text), mzt_lock_panel_profile_owner(text) FROM PUBLIC;
 GRANT SELECT (migration_name,finished_at,rolled_back_at) ON "_prisma_migrations"
   TO mzt_public,mzt_admin,mzt_worker,mzt_billing,mzt_notifications,mzt_monitor;
 
