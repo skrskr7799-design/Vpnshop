@@ -17,14 +17,16 @@ type Preview = { id: string; version: number; count: number; command: Record<str
 
 function Confirmation({ preview, onResult }: { preview: Preview; onResult: (rows: Row[]) => void }) {
   const query = useAdmin<{ recipients: Row[]; expiresAt: string }>(`/segments/preview/${preview.id}`);
-  const action = preview.command.kind === "REVOKE_SESSIONS" ? "Отозвать сессии" : "Отправить сообщение";
+  const compensation = preview.command.kind === "COMPENSATE";
+  const action = compensation ? "Начислить дни" : preview.command.kind === "REVOKE_SESSIONS" ? "Отозвать сессии" : "Отправить сообщение";
   return <Card className="panel">
     <h2>Предпросмотр</h2>
     <p>{action} · получателей {preview.count}</p>
     <RequestState state={query} />
     {query.data && <>
       <p>Подтверждение доступно до {new Date(query.data.expiresAt).toLocaleTimeString("ru-RU")}.</p>
-      <Table rows={query.data.recipients} columns={["id"]} />
+      <a className="mz-button" href={`/api/segments/preview/${preview.id}/export`}>Скачать CSV</a>
+      <Table rows={query.data.recipients} columns={compensation ? ["id", "status"] : ["id"]} />
       {preview.count > 0 && <Action title={action} operation="audience.apply" permission="users:write"
         target={preview.id} version={preview.version} payload={preview.command} context={`Получателей: ${preview.count}`}
         after={response => onResult(response.result.outcomes as Row[])} />}
@@ -42,7 +44,7 @@ export function Audiences() {
   const version = Number(segment?.revision ?? 0);
   function reset(next = "all") { setSelected(next); setPreview(undefined); setOutcomes(undefined); }
   return <>
-    <PageHeader title="Сегменты и массовые операции" description="Проверьте состав аудитории перед отправкой сообщения или отзывом сессий." />
+    <PageHeader title="Сегменты и массовые операции" description="Проверьте состав аудитории перед отправкой сообщения, отзывом сессий или начислением дней." />
     <RequestState state={segments} />
     <Card className="panel"><h2>Сохранённые сегменты</h2>
       <Action title="Сохранить сегмент" operation="segment.create" permission="users:write" target="new" version={0}
@@ -64,6 +66,12 @@ export function Audiences() {
         target={selected} version={version} fields={noticeFields} after={(response, command) => {
           setOutcomes(undefined); setPreview({ id: String(response.result.id), count: Number(response.result.count), version, command });
         }} />
+      <Action title="Предпросмотр начисления дней" operation="audience.preview" permission="subscription:adjust"
+        target={selected} version={version} payload={{ kind: "COMPENSATE" }} fields={[
+          { name: "incidentId", label: "Идентификатор инцидента" }, { name: "days", label: "Число дней (1–30)", type: "number" },
+        ]} after={(response, command) => {
+          setOutcomes(undefined); setPreview({ id: String(response.result.id), count: Number(response.result.count), version, command });
+        }} />
       <Action title="Предпросмотр отзыва сессий" operation="audience.preview" permission="users:write"
         target={selected} version={version} payload={{ kind: "REVOKE_SESSIONS" }} after={(response, command) => {
           setOutcomes(undefined); setPreview({ id: String(response.result.id), count: Number(response.result.count), version, command });
@@ -74,6 +82,8 @@ export function Audiences() {
       <Table rows={outcomes.map(row => ({ ...row, status: ({
         REVOKED: "Сессии отозваны", SENT: "Доставлено в кабинет", CHANGED: "Пропущено · данные изменились",
         NO_CONSENT: "Пропущено · согласие отозвано",
+        COMPENSATED: "Дни начислены", ALREADY_COMPENSATED: "Уже начислено за этот инцидент",
+        INELIGIBLE: "Пропущено · нет подходящего оплаченного периода",
       })[String(row.status)] ?? row.status }))} columns={["id", "status"]} />
     </Card>}
   </>;

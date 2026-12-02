@@ -7,6 +7,9 @@ import { AppError } from "../../lib/errors";
 import { keysetPage, keysetQuery, keysetWhere, newestFirst } from "../../lib/keyset";
 import { prisma } from "../../lib/prisma";
 import { lockIdentityOwner, revokeAllUserSessions } from "../auth/session.service";
+import { appendCompensation, requireCompensationPolicy } from "../subscriptions/compensation";
+import { writeAudit } from "./admin.audit";
+import { can } from "./admin.permissions";
 import { adminOf, requireAdmin } from "./admin.middleware";
 import { command, expectVersion } from "./commands";
 
@@ -14,11 +17,15 @@ const day = 86_400_000;
 const maxAudience = 200;
 const effects = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("REVOKE_SESSIONS") }),
+  z.strictObject({ kind: z.literal("COMPENSATE"), incidentId: z.string().regex(/^[A-Za-z0-9._-]{3,100}$/),
+    days: z.number().int().min(1).max(30) }),
   z.strictObject({ kind: z.literal("SERVICE"), title: supportText.max(120), body: supportText }),
   z.strictObject({ kind: z.literal("MARKETING"), title: supportText.max(120), body: supportText }),
 ]);
 const segmentInput = z.strictObject({ name: z.string().trim().min(1).max(100), kind: z.enum(["ALL", "RECENT", "DORMANT", "EXPIRING"]) });
-const snapshot = z.array(z.strictObject({ id: z.string(), version: z.iso.datetime() })).max(maxAudience);
+const snapshot = z.array(z.strictObject({ id: z.uuid(), version: z.iso.datetime(), basis: z.strictObject({
+  periodId: z.uuid(), revision: z.number().int().nonnegative(),
+}).nullish() })).max(maxAudience);
 const all = { id: "all", kind: "ALL", revision: 0, archived: false } as const;
 
 function members(kind: CustomerSegmentKind, now: Date): Prisma.UserWhereInput {
@@ -54,6 +61,10 @@ export const audienceCommands = {
     return { id: segment.id, archived: true };
   }),
   "audience.preview": command("users:write", effects, async (ctx, effect) => {
+    if (effect.kind === "COMPENSATE") {
+      if (!can(ctx.actor.role, "subscription:adjust")) throw new AppError(403, "FORBIDDEN");
+      requireCompensationPolicy();
+    }
     const segment = ctx.targetId === "all" ? all :
       await ctx.db.customerSegment.findUnique({ where: { id: z.uuid().parse(ctx.targetId) } });
     if (!segment || segment.archived) throw new AppError(404, "NOT_FOUND");
@@ -62,15 +73,28 @@ export const audienceCommands = {
       ...members(segment.kind, ctx.now), ...(effect.kind === "MARKETING" && { marketingNoticesOptIn: true }),
     }, orderBy: { id: "asc" }, take: maxAudience + 1, select: { id: true, updatedAt: true } });
     if (recipients.length > maxAudience) throw new AppError(409, "AUDIENCE_TOO_LARGE");
+    const bases = new Map<string, { periodId: string; revision: number }>();
+    if (effect.kind === "COMPENSATE") {
+      const periods = await ctx.db.periodGrant.findMany({
+        where: { subscription: { userId: { in: recipients.map(row => row.id) }, legacyUnverified: false },
+          startAt: { lte: ctx.now }, endAt: { gt: ctx.now }, orderId: { not: null }, adjustment: { is: null } },
+        select: { id: true, subscription: { select: { userId: true, revision: true } } },
+      });
+      for (const period of periods) bases.set(period.subscription.userId, { periodId: period.id, revision: period.subscription.revision });
+    }
     const id = ctx.commandId;
     const expiresAt = new Date(+ctx.now + 15 * 60_000);
     const data = { id, segmentId: segment.id, segmentRevision: segment.revision, effectHash: effectHash(effect), expiresAt,
-      recipients: recipients.map(row => ({ id: row.id, version: row.updatedAt.toISOString() })) };
+      recipients: recipients.map(row => ({ id: row.id, version: row.updatedAt.toISOString(), ...(effect.kind === "COMPENSATE" && { basis: bases.get(row.id) ?? null }) })) };
     await ctx.db.adminAudiencePreview.upsert({ where: { actorId: ctx.actor.userId },
       create: { ...data, actorId: ctx.actor.userId }, update: { ...data, consumedAt: null } });
     return { id, count: recipients.length, expiresAt: expiresAt.toISOString() };
   }),
   "audience.apply": command("users:write", effects, async (ctx, effect) => {
+    if (effect.kind === "COMPENSATE") {
+      if (!can(ctx.actor.role, "subscription:adjust")) throw new AppError(403, "FORBIDDEN");
+      requireCompensationPolicy();
+    }
     const preview = await ctx.db.adminAudiencePreview.findUnique({ where: { id: z.uuid().parse(ctx.targetId) } });
     if (!preview || preview.actorId !== ctx.actor.userId) throw new AppError(404, "NOT_FOUND");
     expectVersion(ctx.expectedVersion, preview.segmentRevision);
@@ -96,6 +120,24 @@ export const audienceCommands = {
         outcomes.push({ id: target.id, status: "CHANGED" });
         continue;
       }
+      if (effect.kind === "COMPENSATE") {
+        let status = "INELIGIBLE";
+        if (target.basis) {
+          try {
+            await appendCompensation(ctx.db, target.id, String(target.basis.revision), ctx.reason, {
+              incidentId: effect.incidentId, durationSeconds: effect.days * 86_400, affectedPeriodId: target.basis.periodId,
+            });
+            status = "COMPENSATED";
+          } catch (error) {
+            if (!(error instanceof AppError)) throw error;
+            if (error.code === "INCIDENT_ALREADY_COMPENSATED") status = "ALREADY_COMPENSATED";
+            else if (error.code === "VERSION_CONFLICT") status = "CHANGED";
+            else if (error.code !== "INELIGIBLE_PERIOD") throw error;
+          }
+        }
+        outcomes.push({ id: target.id, status });
+        continue;
+      }
       if (effect.kind === "REVOKE_SESSIONS") {
         await revokeAllUserSessions(user.id, ctx.db);
         await ctx.db.user.update({ where: { id: user.id }, data: { updatedAt: new Date(Math.max(+ctx.now, +user.updatedAt + 1)) } });
@@ -118,12 +160,31 @@ export const audienceRoutes: FastifyPluginAsync = async app => {
     });
     return keysetPage(scope, rows, limit, row => row);
   });
+  app.get("/segments/preview/:id/export", { preHandler: requireAdmin("users:write") }, async (req, reply) => {
+    const { id } = z.strictObject({ id: z.uuid() }).parse(req.params);
+    const actor = adminOf(req);
+    const ids = await prisma.$transaction(async db => {
+      const preview = await db.adminAudiencePreview.findFirst({ where: {
+        id, actorId: actor.userId, consumedAt: null, expiresAt: { gt: new Date() },
+      }, select: { recipients: true } });
+      if (!preview) throw new AppError(404, "NOT_FOUND");
+      // Only validated UUIDs are emitted. Spreadsheet formulas and personal data cannot enter a cell.
+      const rows = snapshot.parse(preview.recipients).map(row => row.id);
+      await writeAudit(db, { actorId: actor.userId, role: actor.role, permission: "users:write", action: "audience.export",
+        entity: "audience", entityId: id, data: { count: rows.length } });
+      return rows;
+    });
+    return reply.header("Cache-Control", "private, no-store").header("Content-Disposition", "attachment; filename=audience.csv")
+      .type("text/csv; charset=utf-8").send(["customer_id", ...ids, ""].join("\r\n"));
+  });
   app.get("/segments/preview/:id", { preHandler: requireAdmin("users:write") }, async req => {
     const { id } = z.strictObject({ id: z.uuid() }).parse(req.params);
     const preview = await prisma.adminAudiencePreview.findFirst({ where: {
       id, actorId: adminOf(req).userId, consumedAt: null, expiresAt: { gt: new Date() },
     }, select: { recipients: true, expiresAt: true, segmentRevision: true } });
     if (!preview) throw new AppError(404, "NOT_FOUND");
-    return { ...preview, recipients: snapshot.parse(preview.recipients).map(row => ({ id: row.id })) };
+    return { ...preview, recipients: snapshot.parse(preview.recipients).map(row => ({ id: row.id, ...(row.basis !== undefined && {
+      status: row.basis ? "Подходит для начисления" : "Нет подходящего оплаченного периода",
+    }) })) };
   });
 };

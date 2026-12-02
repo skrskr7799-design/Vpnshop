@@ -14,6 +14,7 @@ import { dbNow, lockPlanForEdit, offerTerms, publishPlanTerms, withdrawOffer } f
 import type { AssignmentPanel } from "../remnawave/remnawave.assignment";
 import { enqueuePanelAccess, panelAccessInput, recheckPanelAccess } from "../fulfillment/panel-access-actions";
 import { scheduleRevisionVerification } from "../fulfillment/revision.queue";
+import { appendCompensation } from "../subscriptions/compensation";
 import { hasPendingEvidence } from "../subscriptions/allocation";
 import { releaseStoredHold, storeHold } from "../subscriptions/holds";
 import { createSubscription, lockSubscription, projectAssignment } from "../subscriptions/store";
@@ -325,26 +326,7 @@ export const storeCommands = {
     incidentId: z.string().regex(/^[A-Za-z0-9._-]{3,100}$/), affectedPeriodId: id,
     durationSeconds: z.number().int().min(60).max(86_400 * 30),
   }), async (ctx, input) => {
-    // B2 must be approved before a production time credit can affect entitlement.
-    if (process.env.ADMIN_COMPENSATION_POLICY !== "incident-append-v1") throw new AppError(409, "COMPENSATION_POLICY_PENDING");
-    const subscription = await lockSubscription(ctx.db, versionTarget(ctx));
-    if (!subscription || subscription.legacyUnverified) throw new AppError(409, "INELIGIBLE_PERIOD");
-    expectVersion(ctx.expectedVersion, subscription.revision);
-    const basis = await ctx.db.periodGrant.findFirst({ where: {
-      id: input.affectedPeriodId, subscriptionId: subscription.id, orderId: { not: null }, adjustment: { is: null },
-    } });
-    if (!basis) throw new AppError(409, "INELIGIBLE_PERIOD");
-    if (await ctx.db.periodGrant.findUnique({ where: { subscriptionId_incidentId: { subscriptionId: subscription.id, incidentId: input.incidentId } } })) {
-      throw new AppError(409, "INCIDENT_ALREADY_COMPENSATED");
-    }
-    const tail = await ctx.db.periodGrant.findFirst({ where: { subscriptionId: subscription.id }, orderBy: { serial: "desc" } });
-    const now = await dbNow(ctx.db);
-    const startAt = new Date(Math.max(+now, +(tail?.endAt ?? now)));
-    const credit = await ctx.db.periodGrant.create({ data: { subscriptionId: subscription.id, serial: (tail?.serial ?? 0) + 1,
-      incidentId: input.incidentId, basisGrantId: basis.id, compensationReason: ctx.reason, calendarVersion: 1,
-      startAt, endAt: new Date(+startAt + input.durationSeconds * 1000), deviceLimit: basis.deviceLimit, createdAt: now } });
-    const desired = await projectAssignment(ctx.db, subscription, now, "SERVICE_COMPENSATION", true);
-    return { id: credit.id, startAt: startAt.toISOString(), endAt: credit.endAt.toISOString(), revision: desired.revision };
+    return appendCompensation(ctx.db, versionTarget(ctx), ctx.expectedVersion, ctx.reason, input);
   }),
   "user.notice.send": command("users:write", z.strictObject({ title: supportText.max(120), body: supportText }), async (ctx, input) => {
     const user = await lockIdentityOwner(ctx.db, versionTarget(ctx));

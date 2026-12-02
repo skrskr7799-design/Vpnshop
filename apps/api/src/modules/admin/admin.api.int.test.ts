@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { env } from "../../config/env";
 import { prisma } from "../../lib/prisma";
 import { resetDatabase } from "../../test/db";
@@ -393,4 +393,51 @@ it("revokes only the sessions captured at preview and skips changed recipients",
     expect(response.statusCode).toBe(401);
   } finally { await publicApp.close(); }
   expect(await prisma.sessionFamily.count({ where: { userId: createdAfter.id, revokedAt: null } })).toBe(1);
+});
+
+it("exports only snapshot IDs and applies one incident credit per eligible customer without financial movements", async () => {
+  const first = await createUser({ email: "private-compensation@example.invalid" });
+  const second = await createUser();
+  const ineligible = await createUser();
+  const firstOrder = await paidOrder(first.id);
+  await paidOrder(second.id);
+  const effect = { kind: "COMPENSATE", incidentId: "panel-outage-fixture", days: 2 };
+  const financeBefore = await prisma.paymentTransaction.count();
+  vi.stubEnv("ADMIN_COMPENSATION_POLICY", "incident-append-v1");
+  try {
+    expect((await supportApi.command("audience.preview", "all", 0, effect)).statusCode).toBe(403);
+    const preview = await api.command("audience.preview", "all", 0, effect);
+    expect(preview.statusCode, preview.body).toBe(200);
+    const { id } = preview.json().result;
+    const url = `/api/segments/preview/${id}/export`;
+    const other = await createEnrolledAdmin("other@example.invalid", "ADMIN");
+    expect((await as(app, other.sessionToken).get(url)).statusCode).toBe(404);
+    expect((await supportApi.get(url)).statusCode).toBe(403);
+    const exported = await api.get(url);
+    expect(exported.headers["content-disposition"]).toContain("attachment");
+    expect(exported.headers["cache-control"]).toContain("no-store");
+    expect(exported.body.split("\r\n")).toEqual(["customer_id", ...[first.id, second.id, ineligible.id].sort(), ""]);
+    expect(exported.body).not.toContain(first.email);
+    expect(await prisma.auditLog.count({ where: { action: "audience.export", entityId: id } })).toBe(1);
+
+    const key = randomUUID();
+    const applied = await api.command("audience.apply", id, 0, effect, { key });
+    expect(applied.statusCode, applied.body).toBe(200);
+    expect(applied.json().result.outcomes).toEqual(expect.arrayContaining([
+      { id: first.id, status: "COMPENSATED" }, { id: second.id, status: "COMPENSATED" },
+      { id: ineligible.id, status: "INELIGIBLE" },
+    ]));
+    expect((await api.command("audience.apply", id, 0, effect, { key })).json()).toEqual(applied.json());
+    const freshPreview = await api.command("audience.preview", "all", 0, effect);
+    const repeated = await api.command("audience.apply", freshPreview.json().result.id, 0, effect);
+    expect(repeated.statusCode, repeated.body).toBe(200);
+    expect(repeated.json().result.outcomes).toContainEqual({ id: first.id, status: "ALREADY_COMPENSATED" });
+    const grants = await prisma.periodGrant.findMany({ where: { incidentId: effect.incidentId } });
+    expect(grants).toHaveLength(2);
+    expect(grants.find(grant => grant.basisGrantId === firstOrder.grant.id)?.startAt).toEqual(firstOrder.grant.endAt);
+    expect(await prisma.paymentTransaction.count()).toBe(financeBefore);
+    expect((await api.get(url)).statusCode).toBe(404);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
