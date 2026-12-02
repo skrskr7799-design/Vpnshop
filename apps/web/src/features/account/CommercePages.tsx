@@ -124,6 +124,10 @@ export function PlansPage() {
       });
       navigate(`/account/orders/${order.orderId}`);
     } catch (err) {
+      if (err instanceof ApiError && err.code === "MZT_PURCHASE_NAME_REQUIRED") {
+        navigate("/account/security?purchaseName=1");
+        return;
+      }
       setError(errorMessage(err));
       if (err instanceof ApiError && ["OFFER_CHANGED", "OFFER_UNAVAILABLE"].includes(err.code)) {
         setChoice(undefined);
@@ -208,21 +212,26 @@ export function OrderPage() {
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const key = useRef(new Map<string, string>());
+  const [needsName, setNeedsName] = useState(false);
   async function startPayment(channel: PaymentChannel) {
     const idempotencyKey = key.current.get(channel) ?? crypto.randomUUID();
     key.current.set(channel, idempotencyKey);
-    setPending(true); setError("");
+    setPending(true); setError(""); setNeedsName(false);
     try {
       const result = await request<{ nextAction: { type: "WAIT" } | { type: "REDIRECT"; url: string } }>(path + "/payments", {
         method: "POST", body: { channel }, idempotencyKey,
       });
       if (result.nextAction.type === "REDIRECT") window.location.assign(result.nextAction.url);
       else await query.refetch();
-    } catch (err) { setError(errorMessage(err)); }
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "MZT_PURCHASE_NAME_REQUIRED") setNeedsName(true);
+      else setError(errorMessage(err));
+    }
     finally { setPending(false); }
   }
   return <><Breadcrumbs><Link to="/account/orders"><Icon name="back" size={16} />Все заказы</Link></Breadcrumbs>
     <PageHeader title="Заказ" description="Условия предложения, оплата и состояние выдачи." />
+    {needsName && <p role="alert">Перед оплатой выберите постоянное имя MZT. <Link to="/account/security?purchaseName=1">Перейти в профиль</Link></p>}
     <LoadState pending={query.isPending} error={query.error} retry={query.refetch} />
     {order && <>
       <Panel><div className="mzt-feature-row"><div><h2>{titleOf(order.snapshot)}</h2><p className="mz-muted">{order.snapshot.durationMonths} мес. · до {order.snapshot.deviceLimit} устройств</p></div>

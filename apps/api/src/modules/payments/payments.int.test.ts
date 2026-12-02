@@ -23,8 +23,10 @@ let fixture: ReturnType<typeof mockProvider>;
 let buyer: Awaited<ReturnType<typeof customer>>;
 let account: Awaited<ReturnType<typeof merchantAccount>>;
 
-async function customer() {
+async function customer(named = true) {
   const user = await createUser();
+  const name = "Fixture_" + user.id.slice(0, 12).replace(/-/g, "");
+  if (named) await prisma.mztName.create({ data: { userId: user.id, name, key: name.toLowerCase() } });
   const { accessToken } = await createSession(user, {});
   return { userId: user.id, cookies: { [ACCESS_COOKIE]: accessToken } };
 }
@@ -80,6 +82,14 @@ function capture(payment: Awaited<ReturnType<typeof newAttempt>>, movement: Part
 const caseExists = async (kind: string) => expect(await prisma.paymentCase.count({ where: { kind } })).toBeGreaterThan(0);
 const fetchPayment = (id: string) => prisma.payment.findUniqueOrThrow({ where: { id } });
 const due = (id: string) => prisma.payment.update({ where: { id }, data: { nextCheckAt: new Date(0) } });
+
+it("rejects a new payment for a pre-existing unpaid order until an unbound customer chooses a name", async () => {
+  const unnamed = await customer(false);
+  const existing = await order();
+  const unpaid = await checkout(unnamed.userId, randomUUID(), existing.offerVersionId!);
+  expect((await create(unpaid.id, randomUUID(), "SBP", unnamed)).json()).toMatchObject({ error: { code: "MZT_PURCHASE_NAME_REQUIRED" } });
+  expect(await prisma.payment.count({ where: { orderId: unpaid.id } })).toBe(0);
+});
 
 it("creates one invoice despite parallel identical requests and protects both owner endpoints", async () => {
   const local = await order();

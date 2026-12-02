@@ -1,6 +1,7 @@
 import { NameSelection } from "../NameSelection";
 import { Badge, Button, Card, ConfirmDialog, EmptyState, Icon, PageHeader } from "@vpn/ui";
 import { useQuery } from "@tanstack/react-query";
+import { useSearchParams } from "react-router";
 import { useState } from "react";
 import { request } from "../../../api/client";
 import { LoginMethods } from "../components/LoginMethods";
@@ -14,6 +15,7 @@ import { motionDisabled, setMotionDisabled } from "../entry";
 export function SecurityPage() {
   const [reducedMotion, setReducedMotion] = useState(motionDisabled);
   const { data: user } = useMe();
+  const [params] = useSearchParams();
   const logout = useLogout();
   const [error, setError] = useState("");
   const [target, setTarget] = useState<Device | "others" | null>(null);
@@ -36,6 +38,7 @@ export function SecurityPage() {
   return <>
     <PageHeader title="Безопасность" description={user?.email ? "Почта аккаунта: " + user.email : "Способы входа и активные устройства."} />
     <section className="mz-card mzt-panel"><h2>Имя MZT</h2>
+      {!user?.mztName && params.get("purchaseName") === "1" && <p>Для первой покупки выберите постоянное имя MZT.</p>}
       {user?.mztName ? <p>{user.mztName}</p> : <NameSelection />}
     </section>
     <div className="mzt-security-grid"><Card className="mzt-panel"><LoginMethods /></Card>

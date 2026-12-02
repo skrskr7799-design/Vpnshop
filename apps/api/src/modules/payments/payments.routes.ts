@@ -21,7 +21,7 @@ export function paymentOwnerRoutes(app: FastifyInstance, adapter?: PaymentProvid
     const { channel } = createPaymentSchema.parse(req.body);
     const key = checkoutKeySchema.parse(req.headers["idempotency-key"]);
     if (!adapter) throw new AppError(503, "PAYMENTS_DISABLED");
-    const attempt = await createAttempt(await merchantAccount(adapter), adapter, req.auth!.userId, id, channel, key, restriction);
+    const attempt = await createAttempt(await merchantAccount(adapter), adapter, req.auth!.userId, id, channel, key, restriction, true);
     const pending = ["SUBMITTING", "UNKNOWN"].includes(attempt.status);
     return reply.code(pending ? 202 : 201).send(await attemptResult(attempt, true));
   });

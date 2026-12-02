@@ -12,3 +12,14 @@ export async function requirePurchaseAdmission(db: Prisma.TransactionClient) {
       AND "purchasePauseUntil" > (clock_timestamp() AT TIME ZONE 'UTC')) AS paused`;
   if (state?.paused) throw new AppError(503, "PANEL_RECONCILIATION_ACTIVE");
 }
+
+export async function requirePurchaseName(db: Prisma.TransactionClient, userId: string) {
+  const user = await db.user.findUnique({ where: { id: userId }, select: {
+    remnawaveUserId: true, mztName: { select: { key: true } },
+    subscription: { select: { panelBinding: { select: { createDispatched: true, remoteUserId: true } } } },
+  } });
+  const binding = user?.subscription?.panelBinding;
+  if (user && !user.mztName && !user.remnawaveUserId && !binding?.createDispatched && !binding?.remoteUserId) {
+    throw new AppError(409, "MZT_PURCHASE_NAME_REQUIRED");
+  }
+}

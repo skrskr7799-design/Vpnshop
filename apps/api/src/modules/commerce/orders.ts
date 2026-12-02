@@ -1,4 +1,4 @@
-import { requirePurchaseAdmission } from "./purchase-admission";
+import { requirePurchaseAdmission, requirePurchaseName } from "./purchase-admission";
 import type { OfferVersion, Order } from "@prisma/client";
 import type { OrderSnapshot } from "@vpn/shared";
 import { env } from "../../config/env";
@@ -10,7 +10,7 @@ import { dbNow, requireCurrentOffer } from "./offers";
 const orderWithVersion = { offerVersion: true } as const;
 const CHECKOUT_POLICY_VERSION = 1;
 
-export async function checkout(userId: string, key: string, offerVersionId: string, restriction?: () => string | undefined) {
+export async function checkout(userId: string, key: string, offerVersionId: string, restriction?: () => string | undefined, requireName = false) {
   const checkoutKeyHash = sha256(key);
   return prisma.$transaction(async db => {
     // The lock is scoped to this checkout key; the unique index is the durable guarantee.
@@ -31,6 +31,7 @@ export async function checkout(userId: string, key: string, offerVersionId: stri
     const denied = restriction?.();
     if (denied) throw new AppError(503, denied);
     await requirePurchaseAdmission(db);
+    if (requireName) await requirePurchaseName(db, userId);
 
     // Lock the same plan row as all staff publication and retirement commands.
     // Concurrent buyers can hold this lock together.

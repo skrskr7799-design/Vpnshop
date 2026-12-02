@@ -55,7 +55,7 @@ export const commerceRoutes: FastifyPluginAsync<{ payments?: PaymentProviderAdap
     orders.post("/orders", async (req, reply) => {
       const { offerVersionId } = checkoutBodySchema.parse(req.body);
       const key = checkoutKeySchema.parse(req.headers["idempotency-key"]);
-      const order = await checkout(req.auth!.userId, key, offerVersionId, restriction);
+      const order = await checkout(req.auth!.userId, key, offerVersionId, restriction, true);
       return reply.code(201).send({ orderId: order.id, snapshot: snapshot(order), expiresAt: order.expiresAt.toISOString() });
     });
 

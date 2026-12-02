@@ -20,8 +20,10 @@ let admin: ReturnType<typeof as>;
 let planId: string;
 let buyer: Awaited<ReturnType<typeof customer>>;
 
-async function customer() {
+async function customer(named = true) {
   const user = await createUser();
+  const name = "Fixture_" + user.id.slice(0, 12).replace(/-/g, "");
+  if (named) await prisma.mztName.create({ data: { userId: user.id, name, key: name.toLowerCase() } });
   const { accessToken } = await createSession(user, {});
   return { user, cookies: { [ACCESS_COOKIE]: accessToken } };
 }
@@ -52,6 +54,19 @@ const retire = async (offerId: string) => admin.command("plan.retire_offer", pla
 const buy = (offerVersionId: string, key = randomUUID() as string, customer = buyer, extra = {}) =>
   app.inject({ method: "POST", url: "/api/orders", cookies: customer.cookies,
     headers: { origin: env.WEB_ORIGIN, "Idempotency-Key": key }, payload: { offerVersionId, ...extra } });
+
+it("requires an immutable name for new checkout but retains existing purchases", async () => {
+  const offer = await publish();
+  const unnamed = await customer(false);
+  const key = randomUUID();
+  expect((await buy(offer.offerVersionId, key, unnamed)).json()).toMatchObject({ error: { code: "MZT_PURCHASE_NAME_REQUIRED" } });
+  expect(await prisma.order.count({ where: { userId: unnamed.user.id } })).toBe(0);
+  await prisma.mztName.create({ data: { key: "fixed_customer", name: "Fixed_Customer", userId: unnamed.user.id } });
+  expect((await buy(offer.offerVersionId, key, unnamed)).statusCode).toBe(201);
+  const legacy = await customer(false);
+  await prisma.user.update({ where: { id: legacy.user.id }, data: { remnawaveUserId: 771 } });
+  expect((await buy(offer.offerVersionId, randomUUID(), legacy)).statusCode).toBe(201);
+});
 
 async function catalog(query = "") {
   const response = await app.inject({ url: `/api/plans${query}` });
