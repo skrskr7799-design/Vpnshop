@@ -170,7 +170,7 @@ model AuthIdentity {
   provider     AuthProvider
   providerId   String // email (lowercase) / Google sub / Telegram user id
   passwordHash String? // только для EMAIL, argon2id
-  temporaryPasswordExpiresAt DateTime?
+  passwordRecoveryRequired Boolean @default(false)
   verifiedAt   DateTime?
   createdAt    DateTime     @default(now())
 

@@ -184,6 +184,8 @@ sql vpnshop_v201 <<'SQL'
 INSERT INTO "User" (id,email,"updatedAt") VALUES ('v201-customer','v201@example.invalid',NOW());
 INSERT INTO "AuthIdentity" (id,"userId",provider,"providerId","verifiedAt")
   VALUES ('v201-identity','v201-customer','GOOGLE','fixture-google-sub',NOW());
+INSERT INTO "AuthIdentity" (id,"userId",provider,"providerId","passwordHash","temporaryPasswordExpiresAt")
+  VALUES ('v201-retired','v201-customer','EMAIL','v201@example.invalid','retire-fixture-hash',NOW()+INTERVAL '1 day');
 INSERT INTO "SessionFamily" (id,"userId","expiresAt")
   VALUES ('v201-family','v201-customer',NOW()+INTERVAL '1 day');
 INSERT INTO "AdminOperationalSettings" (id,version,"paymentLagWarnSeconds") VALUES ('default',5,300);
@@ -206,7 +208,8 @@ BEGIN
      NOT EXISTS (SELECT FROM "AdminOperationalSettings" WHERE id = 'default' AND version = 5
                  AND "paymentLagWarnSeconds" = 300 AND "subscriptionLinkAllowed") OR
      NOT EXISTS (SELECT FROM "OfferVersion" WHERE id = 'v201-offer' AND amount = 42000 AND "withdrawnAt" IS NULL) OR
-     EXISTS (SELECT FROM "PanelInventory" WHERE "purchasePauseUntil" IS NOT NULL) THEN
+     EXISTS (SELECT FROM "PanelInventory" WHERE "purchasePauseUntil" IS NOT NULL) OR
+     NOT EXISTS (SELECT FROM "AuthIdentity" WHERE id = 'v201-retired' AND "passwordHash" IS NULL AND "passwordRecoveryRequired") THEN
     RAISE EXCEPTION 'V2.0.1 session, identity or operator settings changed during upgrade';
   END IF;
 END

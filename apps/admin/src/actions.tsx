@@ -171,7 +171,7 @@ export function UserCreate() {
 }
 export function CustomerCredentials({ row }: { row: Row }) {
   const allowed = useCan("users:write");
-  const access = row.access as { hasPassword: boolean; mailAvailable: boolean; emailResetEligible: boolean } | undefined;
+  const access = row.access as { hasPassword: boolean; passwordRecoveryRequired?: boolean; mailAvailable: boolean; emailResetEligible: boolean } | undefined;
   if (!allowed || !access) return null;
   const providers = (row.identities as { provider: string }[] | undefined) ?? [];
   const methods = [
@@ -183,7 +183,8 @@ export function CustomerCredentials({ row }: { row: Row }) {
   return <section className="mz-card panel">
     <h2>Управление доступом</h2>
     <p>Способы входа: {methods.join(", ") || "нет подключённых способов"}.</p>
-    {access.hasPassword ? <>
+    {access.passwordRecoveryRequired && <p>Требуется восстановление пароля клиента.</p>}
+    {access.hasPassword || access.passwordRecoveryRequired ? <>
       <p>Установка нового пароля завершит все сессии клиента и отменит прежние ссылки сброса.</p>
       <Action {...target} title="Установить новый пароль" operation="user.password.set"
         fields={[{ name: "password", label: "Новый постоянный пароль", type: "password" }]} />

@@ -182,7 +182,7 @@ export const adminReadRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = 
   app.get("/users/:id", { preHandler: requireAdmin("users:read") }, async req => {
     const userId = params.parse(req.params).id;
     const row = await prisma.user.findFirst({ where: { id: userId, role: "USER" },
-      select: { ...userSelect, subscriptionLinkPolicy: true, emailLoginDisabled: true, identities: { select: { provider: true, providerId: true, verifiedAt: true, passwordHash: true } },
+      select: { ...userSelect, subscriptionLinkPolicy: true, emailLoginDisabled: true, identities: { select: { provider: true, providerId: true, verifiedAt: true, passwordHash: true, passwordRecoveryRequired: true } },
         subscription: { select: { id: true, revision: true, legacyUnverified: true, nextBoundaryAt: true,
           panelBinding: { select: bindingSelect },
           holds: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 50, select: {
@@ -199,11 +199,11 @@ export const adminReadRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = 
     const currentPeriod = overview?.currentPeriod;
     const seen = staff ? await prisma.sessionFamily.findFirst({ where: { userId },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { createdAt: true } }) : null;
-    const password = row.identities.find(identity => identity.provider === "EMAIL" && !!identity.passwordHash);
+    const password = row.identities.find(identity => identity.provider === "EMAIL" && (!!identity.passwordHash || identity.passwordRecoveryRequired));
     return { ...publicUser(row, staff),
       identities: row.identities.map(({ provider, verifiedAt }) => ({ provider, verifiedAt })), counts: row._count,
       ...(can(adminOf(req).role, "access:write") && { subscriptionLinkPolicy: row.subscriptionLinkPolicy }),
-      ...(staff && { access: { hasPassword: !!password, mailAvailable: emailAvailable && !!env.MAIL_QUEUE_KEY,
+      ...(staff && { access: { hasPassword: !!password?.passwordHash, passwordRecoveryRequired: !!password?.passwordRecoveryRequired, mailAvailable: emailAvailable && !!env.MAIL_QUEUE_KEY,
         emailResetEligible: row.status === "ACTIVE" && !!row.emailVerifiedAt && !row.emailLoginDisabled && password?.providerId === row.email } }),
       right: overview?.rightStatus ?? "EMPTY",
       ...(staff && { lastSessionAt: seen?.createdAt ?? null }),

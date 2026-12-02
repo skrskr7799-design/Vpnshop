@@ -73,8 +73,8 @@ function authorize(provider: OAuthProvider, flow: OAuthFlow) {
   return { authorizeUrl: url.href, expiresAt: flow.expiresAt };
 }
 
-const validIdentity = (identity: { provider: AuthProvider; verifiedAt: Date | null; passwordHash: string | null; temporaryPasswordExpiresAt: Date | null }, providers: ProviderMap) =>
-  identity.provider === "EMAIL" ? !!identity.passwordHash && !identity.temporaryPasswordExpiresAt :
+const validIdentity = (identity: { provider: AuthProvider; verifiedAt: Date | null; passwordHash: string | null }, providers: ProviderMap) =>
+  identity.provider === "EMAIL" ? !!identity.passwordHash :
     !!identity.verifiedAt && providers.has(identity.provider.toLowerCase() as OAuthProviderId);
 
 export const oauthRoutes: FastifyPluginAsync<{ providers: ProviderMap }> = async (app, { providers }) => {
@@ -130,12 +130,12 @@ export const oauthRoutes: FastifyPluginAsync<{ providers: ProviderMap }> = async
     if (input.method === "EMAIL") {
       const matches = before?.passwordHash ? await verifyPassword(before.passwordHash, input.password!) :
         (await verifyAgainstDummy(input.password!), false);
-      if (!matches || !before || before.temporaryPasswordExpiresAt) throw new AppError(403, "REAUTH_FAILED");
+      if (!matches || !before) throw new AppError(403, "REAUTH_FAILED");
       return prisma.$transaction(async db => {
         await lockIdentityOwner(db, claims.userId);
         await requireLiveFamily(claims, db);
         const identity = await db.authIdentity.findUnique({ where: { id: before.id } });
-        if (!identity || identity.temporaryPasswordExpiresAt || identity.passwordHash !== before.passwordHash) throw new AppError(403, "REAUTH_FAILED");
+        if (!identity || identity.passwordHash !== before.passwordHash) throw new AppError(403, "REAUTH_FAILED");
         const proof = await db.identityProof.create({
           data: { familyId: claims.sid, target: input.target, purpose: input.purpose, expiresAt: proofExpiry() },
         });

@@ -73,9 +73,9 @@ async function customerPassword(ctx: CommandContext) {
   expectVersion(ctx.expectedVersion, owner.updatedAt);
   const credential = await ctx.db.authIdentity.findUnique({
     where: { userId_provider: { userId: owner.id, provider: "EMAIL" } },
-    select: { id: true, providerId: true, passwordHash: true },
+    select: { id: true, providerId: true, passwordHash: true, passwordRecoveryRequired: true },
   });
-  if (!credential?.passwordHash) throw new AppError(409, "PASSWORD_NOT_CONFIGURED");
+  if (!credential || (!credential.passwordHash && !credential.passwordRecoveryRequired)) throw new AppError(409, "PASSWORD_NOT_CONFIGURED");
   return { owner, credential };
 }
 
@@ -188,7 +188,7 @@ export const storeCommands = {
   "user.password.set": command("users:write", z.strictObject({ password: z.string().min(10).max(128) }), async (ctx, input) => {
     const { owner, credential } = await customerPassword(ctx);
     await ctx.db.authIdentity.update({ where: { id: credential.id },
-      data: { passwordHash: await hashPassword(input.password), temporaryPasswordExpiresAt: null }, select: { id: true } });
+      data: { passwordHash: await hashPassword(input.password), passwordRecoveryRequired: false }, select: { id: true } });
     await invalidatePasswordResets(ctx.db, owner.id, ctx.now);
     await ctx.db.identityProof.deleteMany({ where: { family: { userId: owner.id } } });
     await revokeAllUserSessions(owner.id, ctx.db);

@@ -346,3 +346,15 @@ it("adds a real email to a provider account only in the initiating session and r
   expect(await prisma.sessionFamily.count({ where: { userId: user.id, revokedAt: null } })).toBe(0);
   await expect(login({ email, password: PASSWORD }, ctx)).resolves.toMatchObject({ user: { id: user.id, emailVerified: true } });
 });
+
+it("recovers a retired customer credential through the permanent reset flow", async () => {
+  const email = "retired-credential@example.invalid";
+  const user = await prisma.user.create({ data: { email, emailVerifiedAt: new Date(),
+    identities: { create: { provider: "EMAIL", providerId: email, passwordRecoveryRequired: true } } } });
+  await expect(login({ email, password: PASSWORD }, ctx)).rejects.toMatchObject({ code: "INVALID_CREDENTIALS" });
+  await forgotPassword({ email }, ctx);
+  await resetPassword({ token: tokenFrom(lastMail()), password: PASSWORD });
+  await expect(login({ email, password: PASSWORD }, ctx)).resolves.toMatchObject({ user: { id: user.id } });
+  expect(await prisma.authIdentity.findUnique({ where: { userId_provider: { userId: user.id, provider: "EMAIL" } } }))
+    .toMatchObject({ passwordRecoveryRequired: false });
+});

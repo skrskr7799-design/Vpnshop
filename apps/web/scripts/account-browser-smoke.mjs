@@ -426,12 +426,7 @@ try {
         if (screen.id === "support") ticket.unread = 1;
       },
       afterLoad: async screen => {
-        if (screen.id === "initial-password") {
-          await fillAuth({ email: "synthetic@example.invalid" });
-          await click("Продолжить");
-          await click("У меня временный пароль");
-          await until(text("Сменить пароль"));
-        } else if (screen.id === "connection") {
+        if (screen.id === "connection") {
           await click("Показать устройства");
           await until(text("Synthetic device"));
         } else {
@@ -441,7 +436,6 @@ try {
       },
       screens: [
         { id: "login", path: "/login", ready: "Войти в кабинет", guest: true, measure: true },
-        { id: "initial-password", path: "/login", ready: "Войти в кабинет", guest: true, afterLoad: true },
         { id: "maintenance", path: "/maintenance", ready: "Техническое обслуживание", guest: true, product: "maintenance" },
         { id: "registration-closed", path: "/register", ready: "Регистрация закрыта", guest: true, product: "closed" },
         { id: "payments-closed", path: "/account/plans", ready: "Покупка временно недоступна", product: "closed" },

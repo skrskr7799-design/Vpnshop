@@ -197,7 +197,7 @@ export async function setEmailPassword(claims: AuthClaims, confirmationId: strin
     await db.authIdentity.upsert({
       where: { userId_provider: { userId: owner.id, provider: "EMAIL" } },
       create: { userId: owner.id, provider: "EMAIL", providerId: owner.email, passwordHash, verifiedAt: owner.emailVerifiedAt },
-      update: { passwordHash, temporaryPasswordExpiresAt: null },
+      update: { passwordHash, passwordRecoveryRequired: false },
     });
     await db.user.update({ where: { id: owner.id }, data: { emailLoginDisabled: false } });
     await db.verificationToken.updateMany({ where: { userId: owner.id, type: "PASSWORD_RESET", usedAt: null }, data: { usedAt: new Date() } });
@@ -207,33 +207,12 @@ export async function setEmailPassword(claims: AuthClaims, confirmationId: strin
 
 export function createEmailAccount(db: Prisma.TransactionClient, input: {
   email: string; passwordHash: string; emailVerifiedAt?: Date; displayName?: string;
-  activationRequired?: boolean; manualActivatedAt?: Date; temporaryPasswordExpiresAt?: Date;
+  activationRequired?: boolean; manualActivatedAt?: Date;
 }) {
-  const { passwordHash, temporaryPasswordExpiresAt, ...user } = input;
+  const { passwordHash, ...user } = input;
   return db.user.create({ data: { ...user, identities: { create: {
-    provider: "EMAIL", providerId: user.email, passwordHash, verifiedAt: user.emailVerifiedAt, temporaryPasswordExpiresAt,
+    provider: "EMAIL", providerId: user.email, passwordHash, verifiedAt: user.emailVerifiedAt,
   } } }, select: { id: true } });
-}
-
-export async function changeTemporaryUserPassword(email: string, temporaryPassword: string, password: string) {
-  const identity = await prisma.authIdentity.findUnique({ where: { provider_providerId: { provider: "EMAIL", providerId: email } } });
-  const valid = identity?.passwordHash ? await verifyPassword(identity.passwordHash, temporaryPassword)
-    : (await verifyAgainstDummy(temporaryPassword), false);
-  if (!identity || !valid || !identity.temporaryPasswordExpiresAt || identity.temporaryPasswordExpiresAt <= new Date())
-    throw new AppError(401, "INVALID_CREDENTIALS");
-  if (temporaryPassword === password) throw new AppError(400, "PASSWORD_MUST_CHANGE");
-  const passwordHash = await hashPassword(password);
-  await prisma.$transaction(async db => {
-    const owner = await lockIdentityOwner(db, identity.userId);
-    if (!owner || owner.role !== "USER" || owner.status !== "ACTIVE" || owner.emailLoginDisabled)
-      throw new AppError(403, "ACCOUNT_BLOCKED");
-    const consumed = await db.authIdentity.updateMany({
-      where: { id: identity.id, passwordHash: identity.passwordHash, temporaryPasswordExpiresAt: { gt: new Date() } },
-      data: { passwordHash, temporaryPasswordExpiresAt: null },
-    });
-    if (consumed.count !== 1) throw new AppError(401, "INVALID_CREDENTIALS");
-    await revokeAllUserSessions(identity.userId, db);
-  });
 }
 
 // ───────────── Вход ─────────────
@@ -260,10 +239,6 @@ export async function login(
     if (owner?.status !== "ACTIVE" || owner.role !== "USER" || owner.emailLoginDisabled) throw new AppError(403, "ACCOUNT_BLOCKED");
     const current = await db.authIdentity.findUnique({ where: { id: identity.id } });
     if (!current || current.passwordHash !== identity.passwordHash) throw new AppError(401, "INVALID_CREDENTIALS");
-    if (current.temporaryPasswordExpiresAt) {
-      if (current.temporaryPasswordExpiresAt <= new Date()) throw new AppError(401, "INVALID_CREDENTIALS");
-      throw new AppError(403, "TEMPORARY_PASSWORD");
-    }
     if (owner.activationRequired) throw new AppError(403, "ACTIVATION_PENDING");
     const tokens = await createSession(owner, { ip: ctx.ip, userAgent: ctx.userAgent, loginMethod: "EMAIL" }, db);
     return { user: toPublicUser(owner), ...tokens };
@@ -323,7 +298,7 @@ export async function resetPassword({ token, password }: ResetPasswordInput): Pr
     await tx.authIdentity.upsert({
       where: { userId_provider: { userId: user.id, provider: "EMAIL" } },
       create: { userId: user.id, provider: "EMAIL", providerId: user.email, passwordHash, verifiedAt: now },
-      update: { passwordHash, temporaryPasswordExpiresAt: null },
+      update: { passwordHash, passwordRecoveryRequired: false },
     });
     // после смены пароля все устройства должны войти заново
     await revokeAllUserSessions(user.id, tx);
