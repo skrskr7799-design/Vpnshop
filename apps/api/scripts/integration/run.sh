@@ -181,9 +181,12 @@ git -C ../.. archive 8849e848ea78d0bf5d6032fd34c184ebbc64d762 apps/api/prisma | 
 export DATABASE_URL="$base/vpnshop_v201"
 pnpm exec prisma migrate deploy --schema "$tmp/v201/apps/api/prisma/schema.prisma"
 sql vpnshop_v201 <<'SQL'
-INSERT INTO "User" (id,email,"updatedAt") VALUES ('v201-customer','v201@example.invalid',NOW());
+INSERT INTO "User" (id,email,"updatedAt") VALUES
+  ('v201-customer','v201@example.invalid',NOW()), ('v201-permanent','v201-permanent@example.invalid',NOW());
 INSERT INTO "AuthIdentity" (id,"userId",provider,"providerId","verifiedAt")
   VALUES ('v201-identity','v201-customer','GOOGLE','fixture-google-sub',NOW());
+INSERT INTO "AuthIdentity" (id,"userId",provider,"providerId","passwordHash")
+  VALUES ('v201-regular','v201-permanent','EMAIL','v201-permanent@example.invalid','keep-fixture-hash');
 INSERT INTO "AuthIdentity" (id,"userId",provider,"providerId","passwordHash","temporaryPasswordExpiresAt")
   VALUES ('v201-retired','v201-customer','EMAIL','v201@example.invalid','retire-fixture-hash',NOW()+INTERVAL '1 day');
 INSERT INTO "SessionFamily" (id,"userId","expiresAt")
@@ -193,6 +196,13 @@ INSERT INTO "Plan" (id,code,name,"deviceLimit") VALUES ('v201-plan','baseline','
 INSERT INTO "PlanPrice" (id,"planId","durationMonths",currency,amount) VALUES ('v201-price','v201-plan',1,'RUB',42000);
 INSERT INTO "OfferVersion" (id,"planPriceId",version,name,"durationMonths","deviceLimit",currency,amount,"publishedAt")
 VALUES ('v201-offer','v201-price',1,'Before upgrade',1,4,'RUB',42000,NOW());
+INSERT INTO "Order" (id,"userId","planId","durationMonths","deviceLimit",currency,amount,"offerVersionId","expiresAt","updatedAt")
+  VALUES ('v201-order','v201-customer','v201-plan',1,4,'RUB',42000,'v201-offer',NOW()+INTERVAL '1 day',NOW());
+INSERT INTO "Payment" (id,"orderId",provider,"externalId",amount,currency,"updatedAt")
+  VALUES ('v201-payment','v201-order','PLATEGA','v201-external-payment',42000,'RUB',NOW());
+INSERT INTO "Subscription" (id,"userId") VALUES ('v201-subscription','v201-customer');
+INSERT INTO "PanelBinding" ("subscriptionId","panelInstance",origin,username,marker,"remoteUserId")
+  VALUES ('v201-subscription','v201-panel','https://panel.example.invalid','Existing_Panel_Name','v201-marker',420);
 SQL
 pnpm exec prisma migrate deploy
 check_schema
@@ -209,6 +219,16 @@ BEGIN
                  AND "paymentLagWarnSeconds" = 300 AND "subscriptionLinkAllowed") OR
      NOT EXISTS (SELECT FROM "OfferVersion" WHERE id = 'v201-offer' AND amount = 42000 AND "withdrawnAt" IS NULL) OR
      EXISTS (SELECT FROM "PanelInventory" WHERE "purchasePauseUntil" IS NOT NULL) OR
+     EXISTS (SELECT FROM "MztName") OR
+     EXISTS (SELECT FROM "User" WHERE id LIKE 'v201-%' AND "mztNameRequired") OR
+     EXISTS (SELECT FROM "AudienceCampaign") OR
+     NOT EXISTS (SELECT FROM "AuthIdentity" WHERE id = 'v201-regular' AND "passwordHash" = 'keep-fixture-hash' AND NOT "passwordRecoveryRequired") OR
+     NOT EXISTS (SELECT FROM "Payment" p JOIN "Order" o ON o.id = p."orderId"
+                 WHERE p.id = 'v201-payment' AND p."externalId" = 'v201-external-payment' AND p.amount = 42000
+                   AND o.id = 'v201-order' AND o."offerVersionId" = 'v201-offer') OR
+     NOT EXISTS (SELECT FROM "Subscription" s JOIN "PanelBinding" b ON b."subscriptionId" = s.id
+                 WHERE s.id = 'v201-subscription' AND s."userId"='v201-customer' AND b.username = 'Existing_Panel_Name'
+                   AND b."remoteUserId" = 420 AND b.marker = 'v201-marker') OR
      NOT EXISTS (SELECT FROM "AuthIdentity" WHERE id = 'v201-retired' AND "passwordHash" IS NULL AND "passwordRecoveryRequired") THEN
     RAISE EXCEPTION 'V2.0.1 session, identity or operator settings changed during upgrade';
   END IF;
@@ -235,7 +255,8 @@ INSERT INTO test_guard.instance VALUES ('$VPNSHOP_TEST_MARKER');
 GRANT USAGE ON SCHEMA test_guard, public TO vpnshop_suite;
 GRANT EXECUTE ON FUNCTION mzt_lock_offer_plan(text), mzt_lock_order(text) TO vpnshop_suite;
 GRANT SELECT ON "_prisma_migrations" TO vpnshop_suite;
-GRANT SELECT, INSERT, UPDATE, DELETE ON "NotificationOutbox", "CustomerNotice", "OfferPublication", "CustomerSegment", "AdminAudiencePreview", "PanelInventory", "PanelInventoryFinding", "MztName" TO vpnshop_suite;
+GRANT EXECUTE ON FUNCTION mzt_lock_notice_recipient(text) TO vpnshop_suite;
+GRANT SELECT, INSERT, UPDATE, DELETE ON "NotificationOutbox", "CustomerNotice", "OfferPublication", "CustomerSegment", "AdminAudiencePreview", "AudienceCampaign", "AudienceCampaignRecipient", "PanelInventory", "PanelInventoryFinding", "MztName" TO vpnshop_suite;
 GRANT SELECT, INSERT, UPDATE, DELETE ON "PanelAccessAction" TO vpnshop_suite;
 GRANT SELECT ON test_guard.instance TO vpnshop_suite;
 GRANT SELECT, INSERT, UPDATE, DELETE ON "User","AuthIdentity","Session","PendingRegistration",

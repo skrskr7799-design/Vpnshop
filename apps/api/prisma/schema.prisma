@@ -1131,6 +1131,41 @@ model AdminAudiencePreview {
   createdAt        DateTime @default(now())
 }
 
+enum AudienceDelivery {
+  PENDING
+  SENT
+  CHANGED
+  NO_CONSENT
+  AUTHORIZATION_REVOKED
+}
+
+model AudienceCampaign {
+  id        String @id
+  actorId   String
+  segmentId String
+  segmentRevision Int
+  total     Int
+  marketing Boolean
+  title     String?
+  body      String?
+  queuedAt  DateTime @default(now())
+  completedAt DateTime?
+  recipients AudienceCampaignRecipient[]
+
+  @@index([completedAt, queuedAt, id])
+}
+
+model AudienceCampaignRecipient {
+  campaignId String
+  userId     String
+  version    DateTime
+  status     AudienceDelivery @default(PENDING)
+  campaign AudienceCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@id([campaignId, userId])
+  @@index([campaignId, status, userId])
+}
+
 enum PanelInventoryStatus {
   QUEUED
   RUNNING

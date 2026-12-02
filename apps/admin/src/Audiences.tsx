@@ -15,7 +15,16 @@ const noticeFields: Field[] = [
 ];
 type Preview = { id: string; version: number; count: number; command: Record<string, string | number | boolean | null> };
 
-function Confirmation({ preview, onResult }: { preview: Preview; onResult: (rows: Row[]) => void }) {
+const resultLabels: Record<string, string> = {
+  REVOKED: "Сессии отозваны", SENT: "Доставлено в кабинет", CHANGED: "Пропущено · данные изменились",
+  NO_CONSENT: "Пропущено · согласие отозвано", PENDING: "В очереди",
+  AUTHORIZATION_REVOKED: "Пропущено · полномочия отозваны",
+  COMPENSATED: "Дни начислены", ALREADY_COMPENSATED: "Уже начислено за этот инцидент",
+  INELIGIBLE: "Пропущено · нет подходящего оплаченного периода",
+};
+const resultRows = (rows: Row[]) => rows.map(row => ({ ...row, status: resultLabels[String(row.status)] ?? row.status }));
+
+function Confirmation({ preview, onResult }: { preview: Preview; onResult: (rows: Row[], campaignId?: string) => void }) {
   const query = useAdmin<{ recipients: Row[]; expiresAt: string }>(`/segments/preview/${preview.id}`);
   const compensation = preview.command.kind === "COMPENSATE";
   const action = compensation ? "Начислить дни" : preview.command.kind === "REVOKE_SESSIONS" ? "Отозвать сессии" : "Отправить сообщение";
@@ -26,10 +35,28 @@ function Confirmation({ preview, onResult }: { preview: Preview; onResult: (rows
     {query.data && <>
       <p>Подтверждение доступно до {new Date(query.data.expiresAt).toLocaleTimeString("ru-RU")}.</p>
       <a className="mz-button" href={`/api/segments/preview/${preview.id}/export`}>Скачать CSV</a>
+      {preview.count > query.data.recipients.length && <p>В таблице первые {query.data.recipients.length} получателей. Полный список доступен в CSV.</p>}
       <Table rows={query.data.recipients} columns={compensation ? ["id", "status"] : ["id"]} />
       {preview.count > 0 && <Action title={action} operation="audience.apply" permission="users:write"
         target={preview.id} version={preview.version} payload={preview.command} context={`Получателей: ${preview.count}`}
-        after={response => onResult(response.result.outcomes as Row[])} />}
+        after={response => onResult((response.result.outcomes ?? []) as Row[], response.result.campaign ? preview.id : undefined)} />}
+    </>}
+  </Card>;
+}
+
+function CampaignResults({ id }: { id: string }) {
+  const [after, setAfter] = useState<string>();
+  const query = useAdmin<{ items: Row[]; total: number; processed: number; completedAt: string | null; next: string | null }>(
+    "/segments/campaign/" + id + (after ? "?after=" + encodeURIComponent(after) : ""), 4000);
+  return <Card className="panel"><h2>Результаты рассылки</h2>
+    <RequestState state={query} />
+    {query.data && <>
+      <p>{query.data.completedAt ? "Завершена" : "В обработке"} · {query.data.processed} из {query.data.total}</p>
+      <Table rows={resultRows(query.data.items)} columns={["id", "status"]} />
+      <div className="mz-actions">
+        {after && <button className="mz-button" onClick={() => setAfter(undefined)}>К началу списка</button>}
+        {query.data.next && <button className="mz-button" onClick={() => setAfter(query.data?.next ?? undefined)}>Далее</button>}
+      </div>
     </>}
   </Card>;
 }
@@ -39,6 +66,8 @@ export function Audiences() {
   const [cursor, setCursor] = useState<string>();
   const [preview, setPreview] = useState<Preview>();
   const [outcomes, setOutcomes] = useState<Row[]>();
+  const [campaign, setCampaign] = useState<string>();
+  const campaigns = useAdmin<{ items: Row[] }>("/segments/campaign");
   const segments = useAdmin<Page>("/segments" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));
   const segment = segments.data?.items.find(row => row.id === selected);
   const version = Number(segment?.revision ?? 0);
@@ -61,7 +90,7 @@ export function Audiences() {
         target={segment.id} version={version} after={() => reset()} />}
     </Card>
     <Card className="panel" key={selected}><h2>Операция</h2>
-      <p>Маркетинговое сообщение получат только клиенты, давшие согласие. Предпросмотр поддерживает до 200 получателей.</p>
+      <p>Маркетинговое сообщение получат только клиенты, давшие согласие. Рассылки до 5 000 получателей обрабатываются пакетами. Отзыв сессий и компенсации доступны для групп до 200 клиентов.</p>
       <Action title="Предпросмотр сообщения" operation="audience.preview" permission="users:write"
         target={selected} version={version} fields={noticeFields} after={(response, command) => {
           setOutcomes(undefined); setPreview({ id: String(response.result.id), count: Number(response.result.count), version, command });
@@ -77,14 +106,22 @@ export function Audiences() {
           setOutcomes(undefined); setPreview({ id: String(response.result.id), count: Number(response.result.count), version, command });
         }} />
     </Card>
-    {preview && <Confirmation key={preview.id} preview={preview} onResult={rows => { setOutcomes(rows); setPreview(undefined); }} />}
+    {preview && <Confirmation key={preview.id} preview={preview} onResult={(rows, run) => {
+      setOutcomes(run ? undefined : rows);
+      setCampaign(run);
+      setPreview(undefined);
+    }} />}
     {outcomes && <Card className="panel"><h2>Результаты по клиентам</h2>
-      <Table rows={outcomes.map(row => ({ ...row, status: ({
-        REVOKED: "Сессии отозваны", SENT: "Доставлено в кабинет", CHANGED: "Пропущено · данные изменились",
-        NO_CONSENT: "Пропущено · согласие отозвано",
-        COMPENSATED: "Дни начислены", ALREADY_COMPENSATED: "Уже начислено за этот инцидент",
-        INELIGIBLE: "Пропущено · нет подходящего оплаченного периода",
-      })[String(row.status)] ?? row.status }))} columns={["id", "status"]} />
+      <Table rows={resultRows(outcomes)} columns={["id", "status"]} />
     </Card>}
+    {(campaigns.data?.items.length ?? 0) > 0 && <Card className="panel"><h2>Последние рассылки</h2>
+      <label>Кампания<Select value={campaign ?? ""} onChange={event => setCampaign(event.target.value || undefined)}>
+        <option value="">Выберите рассылку</option>
+        {campaigns.data?.items.map(row => <option key={row.id} value={row.id}>
+          {new Date(String(row.queuedAt)).toLocaleString("ru-RU")} · {String(row.total)} получателей
+        </option>)}
+      </Select></label>
+    </Card>}
+    {campaign && <CampaignResults key={campaign} id={campaign} />}
   </>;
 }

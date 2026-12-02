@@ -37,6 +37,10 @@ it("resumes OAuth name onboarding and gates commerce until the name is finalized
     expect((await app.inject({ url: "/api/auth/me", cookies })).json().user).toMatchObject({ mztNameRequired: true, mztName: null });
     expect((await app.inject({ url: "/api/orders", cookies })).json().error.code).toBe("MZT_NAME_REQUIRED");
     const set = (name: string) => app.inject({ url: "/api/auth/me/name", method: "POST", headers: origin, cookies, payload: { name } });
+    await prisma.adminOperationalSettings.create({ data: { id: "default", telegramRegistrationEnabled: false } });
+    expect((await set("Roman")).json().error.code).toBe("REGISTRATION_CLOSED");
+    expect(await prisma.mztName.count()).toBe(0);
+    await prisma.adminOperationalSettings.update({ where: { id: "default" }, data: { telegramRegistrationEnabled: true } });
     expect((await set("Roman")).json()).toEqual({ name: "Roman" });
     expect((await app.inject({ url: "/api/orders", cookies })).statusCode).toBe(200);
     expect((await set("Another")).json().error.code).toBe("MZT_NAME_FIXED");

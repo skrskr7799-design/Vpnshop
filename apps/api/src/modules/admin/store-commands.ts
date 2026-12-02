@@ -17,7 +17,7 @@ import { scheduleRevisionVerification } from "../fulfillment/revision.queue";
 import { appendCompensation } from "../subscriptions/compensation";
 import { hasPendingEvidence } from "../subscriptions/allocation";
 import { releaseStoredHold, storeHold } from "../subscriptions/holds";
-import { createSubscription, lockSubscription, projectAssignment } from "../subscriptions/store";
+import { createSubscription, lockSubscription } from "../subscriptions/store";
 import { lockEntitlementAccount, lockOrder, noteCase } from "../payments/store";
 import { command, expectVersion, type CommandContext } from "./commands";
 

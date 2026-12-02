@@ -6,6 +6,7 @@ import { prisma } from "../../lib/prisma";
 import { resetDatabase } from "../../test/db";
 import { createJob, createOrder, createUser } from "../../test/factories";
 import { createSession } from "../auth/session.service";
+import { deliverCampaignBatch } from "./audience-campaigns";
 import { buildAdminApp } from "./admin-app";
 import { paidOrder, financeFact } from "./admin.fixtures";
 import { as, buildTestAdminApp, createEnrolledAdmin, type EnrolledAdmin } from "./admin.test-helpers";
@@ -440,4 +441,37 @@ it("exports only snapshot IDs and applies one incident credit per eligible custo
   } finally {
     vi.unstubAllEnvs();
   }
+});
+
+it("delivers a large snapshot in atomic batches and rechecks each recipient's consent", async () => {
+  const recipients = Array.from({ length: 205 }, () => ({ id: randomUUID(), marketingNoticesOptIn: true }));
+  await prisma.user.createMany({ data: recipients });
+  const effect = { kind: "MARKETING", title: "Large campaign", body: "Large campaign content" };
+  const preview = await api.command("audience.preview", "all", 0, effect);
+  expect(preview.statusCode, preview.body).toBe(200);
+  expect(preview.json().result.count).toBe(205);
+  const { id } = preview.json().result;
+  const key = randomUUID();
+  const applied = await api.command("audience.apply", id, 0, effect, { key });
+  expect(applied.statusCode, applied.body).toBe(200);
+  expect(applied.json().result).toEqual({ id, campaign: true, count: 205 });
+  expect((await api.command("audience.apply", id, 0, effect, { key })).json()).toEqual(applied.json());
+  expect(await prisma.customerNotice.count()).toBe(0);
+  const [late] = recipients.sort((a,b) => b.id.localeCompare(a.id));
+  const batches = await Promise.all([deliverCampaignBatch(), deliverCampaignBatch()]);
+  expect(batches.reduce((sum, count) => sum + count, 0)).toBe(50);
+  await prisma.user.update({ where: { id: late!.id }, data: { marketingNoticesOptIn: false } });
+  const newCustomer = await createUser();
+  for (let i = 0; i < 10; i++) await deliverCampaignBatch();
+  expect(await deliverCampaignBatch()).toBe(0);
+  expect(await prisma.customerNotice.count()).toBe(204);
+  expect(await prisma.customerNotice.count({ where: { userId: { in: [late!.id, newCustomer.id] } } })).toBe(0);
+  expect(await prisma.audienceCampaign.findUnique({ where: { id } })).toMatchObject({ title: null, body: null, completedAt: expect.any(Date) });
+  expect(await prisma.audienceCampaignRecipient.count({ where: { campaignId: id, status: "NO_CONSENT" } })).toBe(1);
+  const status = await api.get(`/api/segments/campaign/${id}`);
+  expect(status.statusCode).toBe(200);
+  expect(status.json()).toMatchObject({ total: 205, processed: 205, next: expect.any(String) });
+  expect(status.json().items).toHaveLength(50);
+  expect((await supportApi.get(`/api/segments/campaign/${id}`)).statusCode).toBe(403);
+  expect(JSON.stringify(await prisma.auditLog.findMany({ where: { action: "audience.apply" } }))).not.toContain(effect.body);
 });

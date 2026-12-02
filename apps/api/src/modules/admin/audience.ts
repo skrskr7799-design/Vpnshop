@@ -1,4 +1,3 @@
-import type { CustomerSegmentKind, Prisma } from "@prisma/client";
 import { supportText } from "@vpn/shared";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
@@ -11,10 +10,11 @@ import { appendCompensation, requireCompensationPolicy } from "../subscriptions/
 import { writeAudit } from "./admin.audit";
 import { can } from "./admin.permissions";
 import { adminOf, requireAdmin } from "./admin.middleware";
+import { all, members } from "./audience-members";
 import { command, expectVersion } from "./commands";
 
-const day = 86_400_000;
 const maxAudience = 200;
+const maxCampaign = 5000;
 const effects = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("REVOKE_SESSIONS") }),
   z.strictObject({ kind: z.literal("COMPENSATE"), incidentId: z.string().regex(/^[A-Za-z0-9._-]{3,100}$/),
@@ -25,24 +25,7 @@ const effects = z.discriminatedUnion("kind", [
 const segmentInput = z.strictObject({ name: z.string().trim().min(1).max(100), kind: z.enum(["ALL", "RECENT", "DORMANT", "EXPIRING"]) });
 const snapshot = z.array(z.strictObject({ id: z.uuid(), version: z.iso.datetime(), basis: z.strictObject({
   periodId: z.uuid(), revision: z.number().int().nonnegative(),
-}).nullish() })).max(maxAudience);
-const all = { id: "all", kind: "ALL", revision: 0, archived: false } as const;
-
-function members(kind: CustomerSegmentKind, now: Date): Prisma.UserWhereInput {
-  const base = { role: "USER", status: "ACTIVE", activationRequired: false } as const;
-  if (kind === "RECENT") return { ...base, createdAt: { gte: new Date(+now - 30 * day) } };
-  if (kind === "DORMANT") return { ...base, createdAt: { lt: new Date(+now - 30 * day) },
-    sessionFamilies: { none: { createdAt: { gte: new Date(+now - 30 * day) } } } };
-  if (kind === "EXPIRING") return { ...base, subscription: {
-    legacyUnverified: false, holds: { none: { releasedAt: null } },
-    periods: {
-      some: { startAt: { lte: now }, endAt: { gt: now, lte: new Date(+now + 7 * day) }, adjustment: { is: null } },
-      none: { endAt: { gt: new Date(+now + 7 * day) }, adjustment: { is: null } },
-    },
-  } };
-  return base;
-}
-
+}).nullish() })).max(maxCampaign);
 const effectHash = (effect: z.infer<typeof effects>) => sha256(JSON.stringify(effect));
 
 export const audienceCommands = {
@@ -69,10 +52,11 @@ export const audienceCommands = {
       await ctx.db.customerSegment.findUnique({ where: { id: z.uuid().parse(ctx.targetId) } });
     if (!segment || segment.archived) throw new AppError(404, "NOT_FOUND");
     expectVersion(ctx.expectedVersion, segment.revision);
+    const limit = effect.kind === "SERVICE" || effect.kind === "MARKETING" ? maxCampaign : maxAudience;
     const recipients = await ctx.db.user.findMany({ where: {
       ...members(segment.kind, ctx.now), ...(effect.kind === "MARKETING" && { marketingNoticesOptIn: true }),
-    }, orderBy: { id: "asc" }, take: maxAudience + 1, select: { id: true, updatedAt: true } });
-    if (recipients.length > maxAudience) throw new AppError(409, "AUDIENCE_TOO_LARGE");
+    }, orderBy: { id: "asc" }, take: limit + 1, select: { id: true, updatedAt: true } });
+    if (recipients.length > limit) throw new AppError(409, limit === maxCampaign ? "CAMPAIGN_TOO_LARGE" : "AUDIENCE_TOO_LARGE");
     const bases = new Map<string, { periodId: string; revision: number }>();
     if (effect.kind === "COMPENSATE") {
       const periods = await ctx.db.periodGrant.findMany({
@@ -104,8 +88,20 @@ export const audienceCommands = {
     const segment = preview.segmentId === "all" ? all :
       await ctx.db.customerSegment.findUnique({ where: { id: preview.segmentId } });
     if (!segment || segment.archived || segment.revision !== preview.segmentRevision) throw new AppError(409, "AUDIENCE_PREVIEW_CHANGED");
+    const recipients = snapshot.parse(preview.recipients);
+    if (recipients.length > maxAudience && (effect.kind === "SERVICE" || effect.kind === "MARKETING")) {
+      await ctx.db.audienceCampaign.create({ data: {
+        id: preview.id, actorId: ctx.actor.userId, segmentId: segment.id, segmentRevision: segment.revision,
+        total: recipients.length, title: effect.title, body: effect.body, marketing: effect.kind === "MARKETING",
+      } });
+      await ctx.db.audienceCampaignRecipient.createMany({ data: recipients.map(row => ({
+        campaignId: preview.id, userId: row.id, version: new Date(row.version),
+      })) });
+      await ctx.db.adminAudiencePreview.update({ where: { id: preview.id }, data: { consumedAt: ctx.now, recipients: [] } });
+      return { id: preview.id, campaign: true, count: recipients.length };
+    }
     const outcomes: { id: string; status: string }[] = [];
-    for (const target of snapshot.parse(preview.recipients)) {
+    for (const target of recipients) {
       const user = await lockIdentityOwner(ctx.db, target.id);
       if (effect.kind === "MARKETING" && user && !user.marketingNoticesOptIn) {
         outcomes.push({ id: target.id, status: "NO_CONSENT" });
@@ -160,6 +156,27 @@ export const audienceRoutes: FastifyPluginAsync = async app => {
     });
     return keysetPage(scope, rows, limit, row => row);
   });
+  app.get("/segments/campaign", { preHandler: requireAdmin("users:write") }, async req => {
+    const actorId = adminOf(req).userId;
+    const items = await prisma.audienceCampaign.findMany({ where: { actorId }, orderBy: [{ queuedAt: "desc" }, { id: "desc" }], take: 50,
+      select: { id: true, total: true, queuedAt: true, completedAt: true, marketing: true } });
+    return { items };
+  });
+  app.get("/segments/campaign/:id", { preHandler: requireAdmin("users:write") }, async req => {
+    const { id } = z.strictObject({ id: z.uuid() }).parse(req.params);
+    const { after } = z.object({ after: z.uuid().optional() }).parse(req.query);
+    const campaign = await prisma.audienceCampaign.findFirst({ where: { id, actorId: adminOf(req).userId },
+      select: { total: true, completedAt: true } });
+    if (!campaign) throw new AppError(404, "NOT_FOUND");
+    const rows = await prisma.audienceCampaignRecipient.findMany({
+      where: { campaignId: id, userId: { gt: after } }, orderBy: { userId: "asc" }, take: 51,
+      select: { userId: true, status: true },
+    });
+    const pending = await prisma.audienceCampaignRecipient.count({ where: { campaignId: id, status: "PENDING" } });
+    return { ...campaign, processed: campaign.total - pending,
+      items: rows.slice(0, 50).map(row => ({ id: row.userId, status: row.status })),
+      next: rows.length > 50 ? rows[49]!.userId : null };
+  });
   app.get("/segments/preview/:id/export", { preHandler: requireAdmin("users:write") }, async (req, reply) => {
     const { id } = z.strictObject({ id: z.uuid() }).parse(req.params);
     const actor = adminOf(req);
@@ -183,7 +200,7 @@ export const audienceRoutes: FastifyPluginAsync = async app => {
       id, actorId: adminOf(req).userId, consumedAt: null, expiresAt: { gt: new Date() },
     }, select: { recipients: true, expiresAt: true, segmentRevision: true } });
     if (!preview) throw new AppError(404, "NOT_FOUND");
-    return { ...preview, recipients: snapshot.parse(preview.recipients).map(row => ({ id: row.id, ...(row.basis !== undefined && {
+    return { ...preview, recipients: snapshot.parse(preview.recipients).slice(0, maxAudience).map(row => ({ id: row.id, ...(row.basis !== undefined && {
       status: row.basis ? "Подходит для начисления" : "Нет подходящего оплаченного периода",
     }) })) };
   });

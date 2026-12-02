@@ -5,6 +5,7 @@ import { prisma } from "../../lib/prisma";
 import { dbNow } from "../commerce/offers";
 import type { AssignmentPanel } from "../remnawave/remnawave.assignment";
 import { type AuthClaims } from "./jwt";
+import { requireRegistration } from "./registration-policy";
 import { lockIdentityOwner, requireLiveFamily } from "./session.service";
 
 type Db = Prisma.TransactionClient;
@@ -42,7 +43,11 @@ export async function finalizeCustomerName(auth: AuthClaims, name: string, panel
   if (!(await nameAvailabilityForCustomer(auth, name, panel)).available) throw new AppError(409, "MZT_NAME_TAKEN");
   return prisma.$transaction(async db => {
     await lockIdentityOwner(db, auth.userId);
-    await requireLiveFamily(auth, db);
+    const session = await requireLiveFamily(auth, db);
+    if (session.user.mztNameRequired) {
+      if (session.loginMethod !== "GOOGLE" && session.loginMethod !== "TELEGRAM") throw new AppError(403, "REGISTRATION_CLOSED");
+      await requireRegistration(db, session.loginMethod === "GOOGLE" ? "google" : "telegram");
+    }
     if (await db.mztName.findUnique({ where: { userId: auth.userId } })) throw new AppError(409, "MZT_NAME_FIXED");
     await claimName(db, name, { userId: auth.userId });
     await db.user.updateMany({ where: { id: auth.userId, mztNameRequired: true }, data: { mztNameRequired: false } });

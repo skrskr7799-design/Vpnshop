@@ -48,6 +48,7 @@ export async function resetDatabase(timeout?: number): Promise<void> {
     await tx.authMailWindow.deleteMany();
     // AuthIdentity, Session, VerificationToken and staff credentials cascade from User.
     await tx.customerNotice.deleteMany();
+    await tx.audienceCampaign.deleteMany();
     await tx.adminAudiencePreview.deleteMany();
     await tx.customerSegment.deleteMany();
     await tx.panelAccessAction.deleteMany();

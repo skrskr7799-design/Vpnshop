@@ -18,6 +18,7 @@ export async function api<T>(path: string, options: {
 }
 
 const messages: Record<string, string> = {
+  CAMPAIGN_TOO_LARGE: "Для рассылки выберите сегмент из не более 5 000 клиентов.",
   AUDIENCE_TOO_LARGE: "Выберите сегмент из не более 200 клиентов.",
   AUDIENCE_PREVIEW_CHANGED: "Сформируйте новый предпросмотр перед подтверждением.",
   OFFER_ALREADY_SCHEDULED: "Для тарифа уже есть ожидающая публикация.",
