@@ -182,7 +182,9 @@ function Shell() {
       })}{profile}</Drawer>
       <main id="main" className="admin-main" ref={main} tabIndex={-1}><Outlet /></main></div>
     <MobileNavigation label="Быстрые разделы админки" expanded={menu} onMore={() => setMenu(true)}>
-      {quickLinks.map(([path, title, , icon]) => <NavLink end={path === "/"} key={path} to={path}><Icon name={icon} size={19} />{title}</NavLink>)}
+      {quickLinks.map(([path, title, , icon]) => <NavLink end={path === "/"} key={path} to={path} aria-label={title}>
+        <Icon name={icon} size={19} />{path === "/users" ? "Клиенты" : title}
+      </NavLink>)}
     </MobileNavigation>
   </div>;
 }

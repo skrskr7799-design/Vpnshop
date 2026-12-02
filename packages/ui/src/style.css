@@ -243,7 +243,7 @@ textarea.mz-control { resize: vertical; }
   .mz-mobile-nav > :is(a,button) {
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     gap: 5px; padding: 4px 2px; flex: 1 1 0; min-width: 44px; min-height: 52px;
-    color: var(--mz-secondary); text-align: center; text-decoration: none; overflow-wrap: anywhere;
+    color: var(--mz-secondary); text-align: center; text-decoration: none; white-space: nowrap;
     background: transparent; border: 0; border-radius: 8px; font-size: .6875rem; line-height: 1.16;
   }
   .mz-mobile-nav > button { cursor: pointer; }
