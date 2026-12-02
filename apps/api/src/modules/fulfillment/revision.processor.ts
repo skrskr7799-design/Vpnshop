@@ -65,7 +65,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
 
   try {
     if (job.attempts > maxAttempts) throw new RevisionReview("ATTEMPT_BUDGET_EXHAUSTED");
-    const target = await guardedRevision(job, budget, async (db, desired) => {
+    const target = await guardedRevision(job, budget, async (db, desired, _now, importedExtension) => {
       const mzt = await db.mztName.findUnique({ where: { userId: job.userId }, select: { name: true } });
       const username = mzt ? mztPanelUsername(mzt.name) : `stg_${remnawaveUsernameFor(job.userId).slice(3)}`;
       await db.panelBinding.createMany({ data: [{
@@ -85,12 +85,13 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
       const held = !desired.enabled && !!await db.serviceHold.findFirst({
         where: { subscriptionId: job.subscriptionId, releasedAt: null }, select: { id: true },
       });
-      return { desired, binding, previous, held };
+      return { desired, binding, previous, held, importedExtension };
     });
     let { binding } = target;
     if (binding.blockedReason && target.desired.enabled) throw new RevisionReview(binding.blockedReason);
     let user = await read(binding);
     if (!user && target.desired.enabled) {
+      if (target.importedExtension) throw new RevisionReview("PANEL_IDENTITY_CONFLICT");
       const profile = absoluteProfile(target.desired);
       const initialContacts = panel.updateContacts ? await contacts() : undefined;
       await write(() => panel.createUser(binding.username, binding.marker, profile, initialContacts), { createDispatched: true });
@@ -121,7 +122,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
           const externalSettingsChanged = previous &&
             !matchesProfile(user, { ...previous, expiresAt: user.expiresAt }) &&
             !matchesProfile(user, { ...profile, expiresAt: user.expiresAt });
-          if (binding.confirmedRevision === target.desired.revision || externalSettingsChanged) {
+          if (target.importedExtension || binding.confirmedRevision === target.desired.revision || externalSettingsChanged) {
             throw new RevisionReview("PANEL_PROFILE_DRIFT");
           }
           const id = user.id;
@@ -162,6 +163,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
     writeAmbiguous = false;
     const extension = user && target.desired.expiresAt && user.expiresAt > target.desired.expiresAt;
     const settled = await settleRevision(job, panel.instance, {
+      importExtension: !!(panel.importExtensions && extension && !sentWrite && !contactConflict && binding.confirmedRevision === job.revision),
       status: "CONFIRMED", code: contactConflict ? "PANEL_CONTACT_CONFLICT" : extension ? "PANEL_EXTENSION_OBSERVED" : "MATCHED", delayMs: driftIntervalMs, observed, observedAt,
       bindingPatch: disableConfirmed ? { disabledByShop: true } : target.desired.enabled ? { disabledByShop: false } : undefined,
     });

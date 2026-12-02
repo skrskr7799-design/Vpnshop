@@ -12,7 +12,7 @@ export function mockPanel() {
     remote = { ...remote, ...profile, status: remote.status === "DISABLED" ? "DISABLED" : "ACTIVE" };
   };
   const panel = {
-    instance: "staging-test", origin: "https://panel.example.invalid", timeoutMs: 20,
+    instance: "staging-test", origin: "https://panel.example.invalid", timeoutMs: 20, importExtensions: false as boolean,
     findUser: vi.fn(async (_username: string) => remote && structuredClone(remote)),
     readBack: vi.fn(async (_id: number) => remote && structuredClone(remote)),
     createUser: vi.fn(async (username: string, marker: string, profile: AbsoluteProfile, contacts?: PanelContacts) => {

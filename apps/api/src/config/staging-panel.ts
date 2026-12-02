@@ -16,6 +16,7 @@ export function stagingPanelSettings() {
   const result = z.object({
     REMNAWAVE_TRUSTED_DISCOVERY_TAG: z.string().regex(/^[A-Z0-9_]{1,16}$/).optional(),
     REMNAWAVE_INVENTORY_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(300).default(10),
+    REMNAWAVE_EXTENSION_IMPORT_ENABLED: z.enum(["true", "false"]).default("false"),
     REMNAWAVE_CONTACT_WRITES_ENABLED: z.enum(["true", "false"]).default("false"),
     REMNAWAVE_ACCESS_WRITES_ENABLED: z.enum(["true", "false"]).default("false"),
     REMNAWAVE_STAGING_ORIGIN: httpsOrigin,
@@ -46,6 +47,7 @@ export function stagingPanel(timeoutMs: number) {
       linkOrigin: config.REMNAWAVE_STAGING_LINK_ORIGIN, timeoutMs, allowedSquads: config.REMNAWAVE_STAGING_SQUADS,
       discoveryTag: config.REMNAWAVE_TRUSTED_DISCOVERY_TAG,
       inventoryIntervalMs: config.REMNAWAVE_INVENTORY_INTERVAL_SECONDS * 1000,
+      importExtensions: config.REMNAWAVE_EXTENSION_IMPORT_ENABLED === "true",
       contactWrites: config.REMNAWAVE_CONTACT_WRITES_ENABLED === "true",
       accessWrites: config.REMNAWAVE_ACCESS_WRITES_ENABLED === "true",
     }),

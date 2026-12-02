@@ -219,6 +219,43 @@ it("does not enable a manual disable", async () => {
   expect(fixture.panel.enableUser).not.toHaveBeenCalled();
 });
 
+it("imports a verified bound manual extension once, and purchases renew from its end", async () => {
+  const paid = await (await booking()).capture();
+  await tick();
+  const original = fixture.current!;
+  const externalExpiry = new Date(+paid.endAt + 7 * 86_400_000);
+  fixture.change({ ...original, expiresAt: externalExpiry });
+  await due();
+  await tick();
+  expect(await prisma.periodGrant.count()).toBe(1); // Explicit opt-in is required.
+  fixture.panel.importExtensions = true;
+  await due();
+  await tick();
+  const extension = await prisma.periodGrant.findFirstOrThrow({ where: { panelObservationId: { not: null } } });
+  expect(extension).toMatchObject({ startAt: paid.endAt, endAt: externalExpiry, orderId: null, allocationId: null });
+  await due();
+  await tick();
+  expect(await prisma.periodGrant.count()).toBe(2);
+  expect(await prisma.paymentTransaction.count()).toBe(1);
+  expect(await prisma.auditLog.count({ where: { action: "subscription.panel_extension_imported" } })).toBe(1);
+  expect(fixture.panel.updateAbsoluteProfile).not.toHaveBeenCalled();
+  expect(fixture.current).toMatchObject({ id: original.id, username: original.username, expiresAt: externalExpiry });
+  expect((await (await booking()).capture()).startAt).toEqual(externalExpiry);
+  expect(await prisma.paymentTransaction.count()).toBe(2);
+});
+
+it("records a conflicting remote limit without importing or writing a paid period", async () => {
+  const paid = await (await booking()).capture();
+  await tick();
+  fixture.panel.importExtensions = true;
+  fixture.change({ ...fixture.current!, deviceLimit: 8, expiresAt: new Date(+paid.endAt + 86_400_000) });
+  await due();
+  await tick();
+  expect((await jobFor()).lastError).toBe("PANEL_PROFILE_DRIFT");
+  expect(await prisma.periodGrant.count()).toBe(1);
+  expect(fixture.panel.updateAbsoluteProfile).not.toHaveBeenCalled();
+});
+
 it.each(["username", "remote-id", "missing"] as const)("isolates %s conflicts and keeps operator evidence", async scenario => {
   await (await booking()).capture();
   const base = { id: 45, username: "unknown", marker: "foreign", status: "ACTIVE" as const,

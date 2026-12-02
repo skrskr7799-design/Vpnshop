@@ -401,6 +401,12 @@ class Deployment(unittest.TestCase):
         self.rejects("edge", CONFIG["edge", "private"] | {"REMNAWAVE_ACCESS_WRITES_ENABLED": "true"},
                      "unsupported or derived variables")
 
+    def test_rejects_extension_import_outside_isolated_panel(self):
+        self.rejects("single", CONFIG["single", "private"] | {"REMNAWAVE_EXTENSION_IMPORT_ENABLED": "true"},
+                     "requires isolated staging egress")
+        self.rejects("edge", CONFIG["edge", "private"] | {"REMNAWAVE_EXTENSION_IMPORT_ENABLED": "true"},
+                     "unsupported or derived variables")
+
     def test_rejects_production_panel_and_plain_text_secrets(self):
         self.rejects("single", CONFIG["single", "private"] | {"MZT_ENABLE_PANEL_EGRESS": "1", "REMNAWAVE_REVISION_MODE": "staging"},
                      "isolated staging")

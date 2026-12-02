@@ -657,6 +657,8 @@ model PeriodGrant {
   adjustment Adjustment?
   assignments DesiredAssignment[]
 
+  panelObservationId String? @unique
+  panelObservation PanelObservation? @relation(fields: [panelObservationId], references: [id], onDelete: Restrict)
   incidentId String?
   basisGrantId String?
   compensationReason String?
@@ -757,6 +759,7 @@ model PanelObservation {
   comparison String
 
   assignment DesiredAssignment @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  importedPeriod PeriodGrant?
 
   @@index([assignmentId, receivedAt])
 }
