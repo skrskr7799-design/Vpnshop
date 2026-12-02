@@ -10,7 +10,7 @@ import { advancePanelInventory } from "./panel-inventory";
 import { processPanelAccess } from "./panel-access-actions";
 import { claimRevision } from "./revision.queue";
 
-export type WorkerOptions = Omit<ProcessorDeps, "api"> & { api?: ProcessorDeps["api"] } & { pollIntervalMs?: number; leaseMs?: number; maintenance?: () => Promise<number>; panel?: AssignmentPanel; waitForSquadProfile?: boolean };
+export type WorkerOptions = Omit<ProcessorDeps, "api"> & { api?: ProcessorDeps["api"] } & { pollIntervalMs?: number; leaseMs?: number; maintenance?: () => Promise<number>; panel?: AssignmentPanel; panelReady?: () => Promise<boolean>; waitForSquadProfile?: boolean };
 export type FulfillmentWorker = ReturnType<typeof createFulfillmentWorker>;
 
 export function createFulfillmentWorker(options: WorkerOptions) {
@@ -56,13 +56,15 @@ export function createFulfillmentWorker(options: WorkerOptions) {
 
   async function tick(): Promise<number> {
     if (stopping) return 0;
+    let localProcessed = 0;
     if (options.maintenance) {
-      const processed = await options.maintenance();
+      localProcessed = await options.maintenance();
       alive();
-      if (!options.panel) return processed;
+      if (!options.panel) return localProcessed;
     }
     const panel = options.panel;
     if (panel) {
+      if (stopping || (options.panelReady && !await options.panelReady())) return localProcessed;
       let processed = 0;
       while (!stopping && processed < MAX_JOBS_PER_TICK) {
         const job = await claimRevision(owner, leaseMs, options.waitForSquadProfile);
@@ -78,7 +80,7 @@ export function createFulfillmentWorker(options: WorkerOptions) {
         await scheduleIdentityDiscovery(panel, new Date());
       }
       if (!stopping) processed += await advancePanelInventory(panel);
-      return processed;
+      return localProcessed + processed;
     }
     const api = options.api;
     if (!api) throw new Error("No legacy processor configured");

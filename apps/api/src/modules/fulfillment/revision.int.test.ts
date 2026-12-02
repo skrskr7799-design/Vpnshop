@@ -405,6 +405,26 @@ it("keeps a verification request delivered during a newer worker's lease and dra
   }
 });
 
+it("continues local maintenance and keeps external leases untouched while the contract is unavailable", async () => {
+  const grant = await (await booking()).capture();
+  const local = vi.fn(async () => 2);
+  const panelReady = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+  const worker = createFulfillmentWorker({
+    panel: fixture.panel, internalSquadUuids: [squad], maintenance: local, panelReady,
+    leaseMs: 5000, log: { info() {}, warn() {}, error() {} },
+  });
+  expect(await worker.tick()).toBe(2);
+  expect(local).toHaveBeenCalledTimes(1);
+  expect(worker.status().ready).toBe(true);
+  expect(await jobFor()).toMatchObject({ attempts: 0 });
+  expect(fixture.panel.createUser).not.toHaveBeenCalled();
+  expect(await worker.tick()).toBeGreaterThan(2);
+  expect(local).toHaveBeenCalledTimes(2);
+  expect(await jobFor()).toMatchObject({ status: "CONFIRMED" });
+  expect(fixture.current?.expiresAt).toEqual(grant.endAt);
+  expect(await prisma.paymentTransaction.count()).toBe(1);
+});
+
 it("retains a paid obligation while the panel is paused and recovers its squad profile on resume", async () => {
   vi.stubEnv("REMNAWAVE_ENABLED", "false");
   vi.stubEnv("REMNAWAVE_STAGING_TOKEN", "");

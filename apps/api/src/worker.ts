@@ -25,18 +25,34 @@ if (!settings.success) throw new Error("Invalid worker configuration: " +
 const config = settings.data;
 const probes = Fastify({ logger: serviceLogger("worker"), disableRequestLogging: true });
 const staging = stagingPanel(config.WORKER_HTTP_TIMEOUT_MS);
-if (staging) {
-  const metadata = await staging.client.getMetadata().catch(() => { throw new Error("Staging metadata unavailable"); });
-  if (metadata.version !== "3.4.9") throw new Error("Staging panel version differs from the pinned contract");
-  const known = await staging.client.listInternalSquads().catch(() => { throw new Error("Staging squads unavailable"); });
-  if (staging.squads.some(id => !known.some(squad => squad.uuid.toLowerCase() === id))) {
-    throw new Error("Unknown staging internal squad");
+let panelVerified = false;
+let nextPanelCheck = 0;
+async function stagingReady() {
+  if (!staging) return false;
+  if (Date.now() < nextPanelCheck) return panelVerified;
+  panelVerified = false;
+  try {
+    const metadata = await staging.client.getMetadata();
+    if (metadata.version !== "3.4.9") {
+      probes.log.warn({ reasonCode: "PANEL_CONTRACT_MISMATCH" }, "Remnawave operations paused");
+      return false;
+    }
+    const known = await staging.client.listInternalSquads();
+    panelVerified = staging.squads.every(id => known.some(squad => squad.uuid.toLowerCase() === id));
+    if (!panelVerified) probes.log.warn({ reasonCode: "PANEL_SQUAD_UNKNOWN" }, "Remnawave operations paused");
+    return panelVerified;
+  } catch {
+    probes.log.warn({ reasonCode: "PANEL_CHECK_UNAVAILABLE" }, "Remnawave operations paused");
+    return false;
+  } finally {
+    nextPanelCheck = Date.now() + (panelVerified ? 5 * 60_000 : 60_000);
   }
 }
 const legacy = process.env.NODE_ENV === "test" && process.env.REMNAWAVE_ENABLED !== "false" && !staging ? z.object(panelSettings).parse(process.env) : undefined;
 const worker = createFulfillmentWorker({
   // Staging is explicit. Default runtime processes local period boundaries only.
   panel: staging?.panel,
+  panelReady: staging ? stagingReady : undefined,
   waitForSquadProfile: !!staging,
   maintenance: legacy ? undefined : async () => {
     if (!await databaseReady()) throw new Error("SCHEMA_NOT_READY");
