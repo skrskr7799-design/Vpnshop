@@ -30,6 +30,7 @@ export interface AssignmentPanel {
   enableUser(id: number): Promise<void>;
   readUsersPage?(offset: number, limit: number): Promise<{ users: PanelUser[]; total: number }>;
   importExtensions?: boolean;
+  syncIntervalMs?: number;
   inventoryIntervalMs?: number;
   discoveryTag?: string;
   getUserDevices?(id: number): ReturnType<RemnawaveClient["getUserDevices"]>;
@@ -43,7 +44,7 @@ export interface AssignmentPanel {
 }
 
 export function assignmentPanel(client: RemnawaveClient, installation: {
-  instance: string; origin: string; linkOrigin: string; timeoutMs: number; allowedSquads?: readonly string[]; accessWrites?: boolean; contactWrites?: boolean; importExtensions?: boolean; inventoryIntervalMs?: number; discoveryTag?: string;
+  instance: string; origin: string; linkOrigin: string; timeoutMs: number; allowedSquads?: readonly string[]; accessWrites?: boolean; contactWrites?: boolean; importExtensions?: boolean; syncIntervalMs?: number; inventoryIntervalMs?: number; discoveryTag?: string;
 }): AssignmentPanel {
   type User = NonNullable<Awaited<ReturnType<RemnawaveClient["getUserById"]>>>;
   const normalize = (user: User): PanelUser => ({
@@ -55,6 +56,7 @@ export function assignmentPanel(client: RemnawaveClient, installation: {
     instance: installation.instance, origin: installation.origin, timeoutMs: installation.timeoutMs,
     allowedSquads: installation.allowedSquads,
     inventoryIntervalMs: installation.inventoryIntervalMs,
+    syncIntervalMs: installation.syncIntervalMs,
     importExtensions: installation.importExtensions,
     discoveryTag: installation.discoveryTag,
     async readUsersPage(offset, limit) {

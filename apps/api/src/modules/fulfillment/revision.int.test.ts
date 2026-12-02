@@ -219,6 +219,18 @@ it("does not enable a manual disable", async () => {
   expect(fixture.panel.enableUser).not.toHaveBeenCalled();
 });
 
+it("uses the configured cadence after a successful panel check without delaying initial allocation", async () => {
+  await (await booking()).capture();
+  const job = await claimRevision("cadence", 5000);
+  expect(job).not.toBeNull();
+  const before = +await dbNow(prisma);
+  await processRevision(job!, { ...fixture.panel, syncIntervalMs: 600_000 });
+  const confirmed = await jobFor();
+  expect(confirmed.status).toBe("CONFIRMED");
+  expect(+confirmed.nextAttemptAt).toBeGreaterThanOrEqual(before + 600_000);
+  expect(await claimRevision("early", 5000)).toBeNull();
+});
+
 it("imports a verified bound manual extension once, and purchases renew from its end", async () => {
   const paid = await (await booking()).capture();
   await tick();

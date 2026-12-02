@@ -401,6 +401,12 @@ class Deployment(unittest.TestCase):
         self.rejects("edge", CONFIG["edge", "private"] | {"REMNAWAVE_ACCESS_WRITES_ENABLED": "true"},
                      "unsupported or derived variables")
 
+    def test_panel_sync_interval_has_safe_bounds(self):
+        for interval in ("59", "3601", "disabled"):
+            with self.subTest(interval=interval):
+                self.rejects("single", CONFIG["single", "private"] | {"REMNAWAVE_SYNC_INTERVAL_SECONDS": interval},
+                             "Invalid panel sync interval")
+
     def test_rejects_extension_import_outside_isolated_panel(self):
         self.rejects("single", CONFIG["single", "private"] | {"REMNAWAVE_EXTENSION_IMPORT_ENABLED": "true"},
                      "requires isolated staging egress")
