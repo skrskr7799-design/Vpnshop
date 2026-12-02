@@ -17,7 +17,7 @@ import { scheduleRevisionVerification } from "../fulfillment/revision.queue";
 import { appendCompensation } from "../subscriptions/compensation";
 import { hasPendingEvidence } from "../subscriptions/allocation";
 import { releaseStoredHold, storeHold } from "../subscriptions/holds";
-import { createSubscription, lockSubscription } from "../subscriptions/store";
+import { createSubscription, lockSubscription, periodTail, projectAssignment } from "../subscriptions/store";
 import { lockEntitlementAccount, lockOrder, noteCase } from "../payments/store";
 import { command, expectVersion, type CommandContext } from "./commands";
 
@@ -403,6 +403,50 @@ export function panelAccessCommands(panel?: AssignmentPanel) {
     return user;
   }
   return {
+    "subscription.change": command("subscription:adjust", z.discriminatedUnion("kind", [
+      z.strictObject({ kind: z.literal("EXTEND"), expiresAt: z.iso.datetime() }),
+      z.strictObject({ kind: z.literal("SHORTEN"), expiresAt: z.iso.datetime() }),
+      z.strictObject({ kind: z.literal("DEVICES"), deviceLimit: z.number().int().positive().max(2147483647) }),
+    ]), async (ctx, input) => {
+      if (!panel?.accessWrites) throw new AppError(503, "PANEL_ACCESS_WRITES_DISABLED");
+      const subscription = await lockSubscription(ctx.db, versionTarget(ctx));
+      if (!subscription || subscription.legacyUnverified) throw new AppError(409, "SUBSCRIPTION_NOT_EDITABLE");
+      expectVersion(ctx.expectedVersion, subscription.revision);
+      const now = await dbNow(ctx.db);
+      const tail = await periodTail(ctx.db, subscription.id);
+      const binding = await ctx.db.panelBinding.findUnique({ where: { subscriptionId: subscription.id }, select: { remoteUserId: true, panelInstance: true, origin: true } });
+      if (!binding?.remoteUserId || binding.panelInstance !== panel.instance || binding.origin !== panel.origin) throw new AppError(409, "SUBSCRIPTION_NOT_EDITABLE");
+      let appliedExpiry: Date | undefined;
+      if (input.kind === "DEVICES") {
+        await ctx.db.subscription.update({ where: { id: subscription.id }, data: { adminDeviceLimit: input.deviceLimit } });
+        subscription.adminDeviceLimit = input.deviceLimit;
+      } else {
+        const expiresAt = new Date(Math.max(+now, +new Date(input.expiresAt)));
+        appliedExpiry = expiresAt;
+        const startAt = new Date(Math.max(+now, +(tail.endAt ?? now)));
+        if (input.kind === "SHORTEN") {
+          if (!tail.endAt || expiresAt >= tail.endAt) throw new AppError(409, "INVALID_SUBSCRIPTION_TERM");
+          subscription.adminShortenRevision = subscription.revision + 1;
+          subscription.adminShortenAt = expiresAt;
+          await ctx.db.subscription.update({ where: { id: subscription.id }, data: { adminShortenRevision: subscription.adminShortenRevision, adminShortenAt: expiresAt } });
+          await ctx.db.periodGrant.updateMany({
+            where: { subscriptionId: subscription.id, endAt: { gt: expiresAt }, OR: [{ adminEndAt: null }, { adminEndAt: { gt: expiresAt } }] },
+            data: { adminEndAt: expiresAt },
+          });
+        } else {
+          if (expiresAt <= startAt) throw new AppError(409, "INVALID_SUBSCRIPTION_TERM");
+          const basis = await ctx.db.periodGrant.findFirst({ where: { subscriptionId: subscription.id }, orderBy: { serial: "desc" } });
+          if (!basis) throw new AppError(409, "SUBSCRIPTION_NOT_EDITABLE");
+          await ctx.db.periodGrant.create({ data: {
+            subscriptionId: subscription.id, serial: tail.serial + 1, startAt, endAt: expiresAt,
+            deviceLimit: subscription.adminDeviceLimit ?? basis.deviceLimit, calendarVersion: 1, createdAt: now, adminCommandId: ctx.commandId,
+          } });
+        }
+      }
+      const assignment = await projectAssignment(ctx.db, subscription, now, "ADMIN_" + input.kind, true);
+      return { revision: assignment.revision, kind: input.kind, previousEndAt: tail.endAt?.toISOString() ?? null,
+        ...(input.kind === "DEVICES" ? { deviceLimit: input.deviceLimit } : { expiresAt: appliedExpiry!.toISOString() }) };
+    }),
     "user.panel_access.request": command("access:write", panelAccessInput, async (ctx, input) => {
       const user = await customer(ctx);
       const action = await enqueuePanelAccess(ctx.db, user.id, ctx.commandId, input, false, panel);

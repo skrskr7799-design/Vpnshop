@@ -27,9 +27,9 @@ export function inventoryCommands(panel?: AssignmentPanel) {
       if (!run.count) throw new AppError(409, "PANEL_INVENTORY_RUNNING");
       return { id: ctx.commandId, status: "QUEUED", purchasePauseUntil: purchasePauseUntil?.toISOString() ?? null };
     }),
-    "inventory.adopt_candidate": command("bindings:write", empty, async ctx => {
+    "inventory.adopt_candidate": command("bindings:write", z.strictObject({ approval: z.string().regex(/^[a-f0-9]{64}$/).optional() }), async (ctx, input) => {
       expectVersion(ctx.expectedVersion, 0);
-      return queuePanelAdoption(ctx.db, panel, z.uuid().parse(ctx.targetId), ctx.actor.userId);
+      return queuePanelAdoption(ctx.db, panel, z.uuid().parse(ctx.targetId), ctx.actor.userId, input.approval);
     }),
     "inventory.apply_candidates": command("bindings:write", empty, async ctx => {
       expectVersion(ctx.expectedVersion, 0);
@@ -74,11 +74,11 @@ export const inventoryRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = 
     const scope = "panel-inventory:" + id;
     const rows = await prisma.panelInventoryFinding.findMany({
       where: { inventoryId: id, ...keysetWhere(scope, cursor) }, orderBy: newestFirst, take: limit + 1,
-      select: { id: true, userId: true, remoteUserId: true, code: true, adoptionState: true, adoptionCode: true, createdAt: true },
+      select: { id: true, userId: true, remoteUserId: true, code: true, adoptionState: true, adoptionCode: true, adoptionPreview: true, createdAt: true },
     });
     const latest = await latestAdoptionInventory(prisma, panel);
     return keysetPage(scope, rows, limit, row => ({ ...row, remoteUserId: row.remoteUserId.toString(),
-      adoptionAvailable: id === latest && row.code === "PANEL_CONTACT_CANDIDATE" &&
+      adoptionAvailable: id === latest && ["PANEL_CONTACT_CANDIDATE", "PANEL_CONTACT_LOCAL_SUBSCRIPTION"].includes(row.code) &&
         (row.adoptionState === null || row.adoptionState === "REVIEW"),
     }));
   });

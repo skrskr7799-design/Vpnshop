@@ -1,3 +1,4 @@
+import { periodTail } from "../subscriptions/store";
 import { catalogQuerySchema, checkoutBodySchema, checkoutKeySchema, orderParamsSchema } from "@vpn/shared";
 import type { FastifyPluginAsync } from "fastify";
 import { AppError } from "../../lib/errors";
@@ -94,8 +95,7 @@ export const commerceRoutes: FastifyPluginAsync<{ payments?: PaymentProviderAdap
         const version = await requireCurrentOffer(db, offerVersionId);
         const subscription = await db.subscription.findUnique({ where: { userId }, select: { id: true, legacyUnverified: true } });
         if (subscription?.legacyUnverified) throw new AppError(409, "LEGACY_ACCESS_UNVERIFIED");
-        const tail = subscription && await db.periodGrant.findFirst({ where: { subscriptionId: subscription.id },
-          orderBy: { serial: "desc" }, select: { endAt: true } });
+        const tail = subscription && await periodTail(db, subscription.id);
         const now = await dbNow(db);
         return { estimatedEndAt: computeTargetExpireAt(tail?.endAt ?? null, version.durationMonths, now).toISOString() };
       }, { isolationLevel: "RepeatableRead" });

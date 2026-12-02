@@ -46,6 +46,18 @@ export function auditDecision(db: Db, subscriptionId: string, action: string, da
 
 const instantEquals = (a: Date | null, b: Date | null) => a?.getTime() === b?.getTime();
 
+export function periodEnd(grant: { endAt: Date; adminEndAt: Date | null; adjustment?: { effectiveAt: Date } | null }) {
+  return new Date(Math.min(+grant.endAt, +(grant.adminEndAt ?? grant.endAt), +(grant.adjustment?.effectiveAt ?? grant.endAt)));
+}
+
+export async function periodTail(db: Db, subscriptionId: string) {
+  const [tail] = await db.$queryRaw<{ serial: number; endAt: Date | null }[]>`
+    SELECT COALESCE(max(serial), 0) AS serial,
+      max(COALESCE("adminEndAt", "endAt")) FILTER (WHERE COALESCE("adminEndAt", "endAt") > "startAt") AS "endAt"
+    FROM "PeriodGrant" WHERE "subscriptionId" = ${subscriptionId}`;
+  return tail!;
+}
+
 // Must be called under the subscription row lock.
 export async function projectAssignment(db: Db, subscription: Subscription, now: Date, reason: string, force = false) {
   const candidates = await db.periodGrant.findMany({
@@ -53,7 +65,7 @@ export async function projectAssignment(db: Db, subscription: Subscription, now:
     orderBy: { startAt: "asc" }, include: { adjustment: true, panelObservation: { select: { squads: true } } },
   });
   const bounds = candidates.flatMap(grant => {
-    const end = grant.adjustment?.effectiveAt ?? grant.endAt;
+    const end = periodEnd(grant);
     return end <= now || end <= grant.startAt ? [] : [{ grant, end }];
   });
   const first = bounds[0];
@@ -62,17 +74,34 @@ export async function projectAssignment(db: Db, subscription: Subscription, now:
   const held = subscription.legacyUnverified || !!await db.serviceHold.findFirst({
     where: { subscriptionId: subscription.id, releasedAt: null }, select: { id: true },
   });
-  const projected = active && !held ? active : null;
+  const projected = active && !held && reason !== "PANEL_ADOPTION_BASELINE" ? active : null;
   const previous = subscription.revision ? await db.desiredAssignment.findUniqueOrThrow({
     where: { subscriptionId_revision: { subscriptionId: subscription.id, revision: subscription.revision } },
   }) : undefined;
+  if (subscription.adminShortenRevision && reason !== "PANEL_ADOPTION_BASELINE") {
+    const binding = await db.panelBinding.findUnique({ where: { subscriptionId: subscription.id }, select: { confirmedRevision: true } });
+    const applied = binding?.confirmedRevision && binding.confirmedRevision >= subscription.adminShortenRevision &&
+      (!projected || await db.desiredAssignment.findFirst({ where: {
+        subscriptionId: subscription.id, revision: { gte: subscription.adminShortenRevision, lte: binding.confirmedRevision },
+        reason: "ADMIN_SHORTEN", enabled: true,
+        observations: { some: { status: "ACTIVE", comparison: "MATCHED" } },
+      }, select: { id: true } }));
+    if (!applied) reason = "ADMIN_SHORTEN";
+  }
+  let expiresAt = projected?.end ?? null;
+  if (expiresAt && ["ADMIN_EXTEND", "ADMIN_SHORTEN", "PANEL_PROFILE_RESOLVED"].includes(reason)) {
+    for (const period of bounds.slice(1)) {
+      if (period.grant.startAt > expiresAt) break;
+      expiresAt = period.end;
+    }
+  }
   const data = {
     internalSquads: projected
-      ? projected.grant.panelObservation?.squads ?? stagingPanelSettings()?.REMNAWAVE_STAGING_SQUADS ?? previous?.internalSquads ?? []
+      ? projected.grant.panelObservation?.squads ?? (subscription.adoptedSquads.length ? subscription.adoptedSquads : undefined) ?? stagingPanelSettings()?.REMNAWAVE_STAGING_SQUADS ?? previous?.internalSquads ?? []
       : [],
     subscriptionId: subscription.id, enabled: projected !== null,
-    grantId: projected?.grant.id ?? null, deviceLimit: projected?.grant.deviceLimit ?? null,
-    expiresAt: projected?.end ?? null, nextBoundaryAt,
+    grantId: projected?.grant.id ?? null, deviceLimit: projected ? subscription.adminDeviceLimit ?? projected.grant.deviceLimit : null,
+    expiresAt, nextBoundaryAt,
   };
   if (previous && !force) {
     if (previous.grantId === data.grantId && previous.enabled === data.enabled &&

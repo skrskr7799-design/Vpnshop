@@ -77,6 +77,7 @@ GRANT SELECT,INSERT,DELETE ON "AdminRecoveryCode","AdminTotp" TO mzt_admin;
 GRANT UPDATE ON "AdminTotp","AdminRecoveryCode" TO mzt_admin;
 GRANT SELECT,INSERT ON "AuditLog","AdminCommand","SupportMessage","SupportEvent","PeriodGrant" TO mzt_admin;
 GRANT SELECT ON "Adjustment" TO mzt_admin;
+GRANT UPDATE ("adminEndAt") ON "PeriodGrant" TO mzt_admin;
 GRANT SELECT,INSERT,UPDATE ("status","checkAt","updatedAt") ON "PanelAccessAction" TO mzt_admin;
 GRANT SELECT,INSERT,UPDATE ON "FulfillmentJob","DesiredAssignment" TO mzt_admin;
 GRANT SELECT, UPDATE ("nextCheckAt","updatedAt") ON "Payment" TO mzt_admin;
@@ -84,12 +85,12 @@ GRANT SELECT,UPDATE ON "SessionFamily","Session" TO mzt_admin;
 GRANT SELECT,DELETE ON "IdentityProof","OAuthFlow" TO mzt_admin;
 
 GRANT SELECT,INSERT,UPDATE ("status","finishedAt","leaseId","leaseUntil") ON "PanelInventory" TO mzt_admin;
-GRANT SELECT,UPDATE ("adoptionState","adoptionActorId","adoptionCode","adoptionLeaseId","adoptionLeaseUntil")
+GRANT SELECT,UPDATE ("adoptionState","adoptionActorId","adoptionCode","adoptionLeaseId","adoptionLeaseUntil","adoptionPreview","adoptionApproval")
   ON "PanelInventoryFinding" TO mzt_admin;
 GRANT EXECUTE ON FUNCTION mzt_lock_panel_profile_owner(text) TO mzt_worker;
 GRANT UPDATE ("blockedReason") ON "PanelBinding" TO mzt_admin;
 GRANT SELECT,INSERT,UPDATE ON "PanelInventory" TO mzt_worker;
-GRANT SELECT,INSERT,UPDATE (code,"adoptionState","adoptionCode","adoptionLeaseId","adoptionLeaseUntil") ON "PanelInventoryFinding" TO mzt_worker;
+GRANT SELECT,INSERT,UPDATE (code,"adoptionState","adoptionCode","adoptionLeaseId","adoptionLeaseUntil","adoptionPreview","adoptionApproval") ON "PanelInventoryFinding" TO mzt_worker;
 GRANT SELECT ("userId","createdAt") ON "SessionFamily" TO mzt_worker;
 GRANT SELECT,INSERT,UPDATE ("status","finishedAt") ON "OfferPublication" TO mzt_admin;
 GRANT SELECT,UPDATE ("status","finishedAt","offerVersionId") ON "OfferPublication" TO mzt_worker;

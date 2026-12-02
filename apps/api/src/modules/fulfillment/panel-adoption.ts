@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { PanelInventoryFinding, Prisma } from "@prisma/client";
 import { AppError } from "../../lib/errors";
 import { isUniqueViolation } from "../../lib/db-errors";
@@ -8,17 +8,20 @@ import { can, isAdminRole } from "../admin/admin.permissions";
 import { dbNow } from "../commerce/offers";
 import type { AssignmentPanel, PanelUser } from "../remnawave/remnawave.assignment";
 import type { PanelContacts } from "../remnawave/remnawave.client";
-import { auditDecision, createSubscription, projectAssignment, subscriptionTransaction } from "../subscriptions/store";
+import { auditDecision, createSubscription, periodEnd, periodTail, projectAssignment, subscriptionTransaction } from "../subscriptions/store";
 import { confirmedPanelContacts } from "./panel-contacts";
 
 const maxScanAge = 30 * 60_000;
 
-export async function queuePanelAdoption(db: Prisma.TransactionClient, panel: AssignmentPanel | undefined, id: string, actorId: string) {
+export async function queuePanelAdoption(db: Prisma.TransactionClient, panel: AssignmentPanel | undefined, id: string, actorId: string, approval?: string) {
   if (!panel?.findUsersByContact || !panel.discoveryTag) throw new AppError(503, "PANEL_ADOPTION_DISABLED");
   const candidate = await db.panelInventoryFinding.findUnique({ where: { id } });
   if (!candidate || !await eligibleFinding(db, panel, candidate)) throw new AppError(409, "PANEL_CANDIDATE_STALE");
-  const changed = await db.panelInventoryFinding.updateMany({ where: { id, OR: [{ adoptionState: null }, { adoptionState: "REVIEW" }] },
-    data: { adoptionState: "QUEUED", adoptionActorId: actorId, adoptionLeaseId: null, adoptionLeaseUntil: null, adoptionCode: null } });
+  const preview = candidate.adoptionPreview as { approval?: string; resolvable?: boolean } | null;
+  if (approval && (!preview?.resolvable || preview.approval !== approval)) throw new AppError(409, "PANEL_ADOPTION_PREVIEW_CHANGED");
+  const changed = await db.panelInventoryFinding.updateMany({ where: { id,
+    ...(approval && { adoptionPreview: { path: ["approval"], equals: approval } }), OR: [{ adoptionState: null }, { adoptionState: "REVIEW" }] },
+    data: { adoptionState: "QUEUED", adoptionActorId: actorId, adoptionApproval: approval ?? null, adoptionLeaseId: null, adoptionLeaseUntil: null, adoptionCode: null } });
   if (!changed.count) throw new AppError(409, "PANEL_ADOPTION_ALREADY_REQUESTED");
   return { id, status: "QUEUED" };
 }
@@ -34,7 +37,7 @@ export async function latestAdoptionInventory(db: Prisma.TransactionClient, pane
 }
 
 async function eligibleFinding(db: Prisma.TransactionClient, panel: AssignmentPanel, finding: PanelInventoryFinding) {
-  return !!finding.userId && finding.code === "PANEL_CONTACT_CANDIDATE" &&
+  return !!finding.userId && ["PANEL_CONTACT_CANDIDATE", "PANEL_CONTACT_LOCAL_SUBSCRIPTION"].includes(finding.code) &&
     await latestAdoptionInventory(db, panel) === finding.inventoryId;
 }
 
@@ -134,25 +137,76 @@ export async function advancePanelAdoption(panel: AssignmentPanel) {
       }
       // Payment allocation takes the same unique subscription key and row lock.
       const subscription = await createSubscription(db, userId);
-      if (subscription.legacyUnverified || subscription.revision !== 0) throw new AppError(409, "PANEL_ADOPTION_LOCAL_RIGHTS");
+      const binding = await db.panelBinding.findUnique({ where: { subscriptionId: subscription.id } });
+      if (subscription.legacyUnverified || binding?.remoteUserId != null || binding?.createDispatched ||
+          (binding && (binding.origin !== panel.origin || binding.panelInstance !== panel.instance))) {
+        throw new AppError(409, "PANEL_ADOPTION_LOCAL_RIGHTS");
+      }
+      if (await db.fulfillmentLease.findFirst({ where: { userId, jobId: { not: null }, expiresAt: { gt: at } } })) {
+        throw new AppError(409, "PANEL_ADOPTION_REVISION_BUSY");
+      }
+      const tail = await periodTail(db, subscription.id);
+      const resolving = subscription.revision !== 0;
+      if (resolving) {
+        const periods = await db.periodGrant.findMany({ where: { subscriptionId: subscription.id, endAt: { gt: at } },
+          include: { adjustment: true }, orderBy: { startAt: "asc" } });
+        const future = periods.filter(row => periodEnd(row) > at && periodEnd(row) > row.startAt);
+        const paidEndsAt = future.filter(row => row.orderId !== null).reduce<Date | null>((end, row) =>
+          !end || periodEnd(row) > end ? periodEnd(row) : end, null);
+        const localEnd = tail.endAt && tail.endAt > at ? tail.endAt : null;
+        const resultEnd = new Date(Math.max(+profile.expiresAt, +(localEnd ?? 0)));
+        const held = !!await db.serviceHold.findFirst({ where: { subscriptionId: subscription.id, releasedAt: null }, select: { id: true } });
+        let coverage = at;
+        const continuous = future.every(period => {
+          if (period.startAt > coverage) return false;
+          coverage = periodEnd(period);
+          return true;
+        });
+        const resolvable = !held && (!binding?.blockedReason || binding.blockedReason === "PANEL_IDENTITY_CONFLICT") && continuous &&
+          (!localEnd || +coverage === +localEnd) &&
+          (!subscription.adminDeviceLimit || subscription.adminDeviceLimit === profile.deviceLimit) &&
+          future.every(period => period.deviceLimit <= profile.deviceLimit!) &&
+          (profile.expiresAt >= resultEnd || !!panel.accessWrites);
+        const approval = createHash("sha256").update(JSON.stringify([finding.id, subscription.revision, profile.id,
+          profile.username, profile.marker, profile.expiresAt, profile.deviceLimit, [...profile.squads].sort(),
+          localEnd, paidEndsAt, resultEnd, resolvable])).digest("hex");
+        if (!resolvable || finding.adoptionApproval !== approval) {
+          await db.panelInventoryFinding.update({ where: { id }, data: {
+            adoptionState: "REVIEW", adoptionLeaseId: null, adoptionLeaseUntil: null, adoptionApproval: null,
+            adoptionCode: resolvable ? "PANEL_ADOPTION_CONFIRM_REQUIRED" : "PANEL_ADOPTION_LOCAL_RIGHTS",
+            adoptionPreview: { approval, resolvable, panelExpiresAt: profile.expiresAt.toISOString(),
+              localEndAt: localEnd?.toISOString() ?? null, paidEndsAt: paidEndsAt?.toISOString() ?? null,
+              resultEndsAt: resultEnd.toISOString(), deviceLimit: profile.deviceLimit },
+          } });
+          return;
+        }
+        await db.subscription.update({ where: { id: subscription.id }, data: {
+          adminDeviceLimit: profile.deviceLimit, adoptedSquads: profile.squads,
+        } });
+        subscription.adminDeviceLimit = profile.deviceLimit;
+        subscription.adoptedSquads = profile.squads;
+      }
       const baseline = await projectAssignment(db, subscription, at, "PANEL_ADOPTION_BASELINE", true);
-      await db.panelBinding.create({ data: {
-        subscriptionId: subscription.id, panelInstance: panel.instance, origin: panel.origin, username: profile.username,
-        marker: profile.marker!, remoteUserId: BigInt(profile.id), confirmedRevision: baseline.revision, confirmedAt: at,
-      } });
+      const identity = { username: profile.username, marker: profile.marker!, remoteUserId: BigInt(profile.id),
+        confirmedRevision: baseline.revision, confirmedAt: at, blockedReason: null };
+      await db.panelBinding.upsert({ where: { subscriptionId: subscription.id },
+        create: { subscriptionId: subscription.id, panelInstance: panel.instance, origin: panel.origin, ...identity },
+        update: identity });
       const observation = await db.panelObservation.create({ data: {
         assignmentId: baseline.id, panelInstance: panel.instance, revision: baseline.revision, remoteUserId: BigInt(profile.id),
         status: profile.status, expiresAt: profile.expiresAt, deviceLimit: profile.deviceLimit, squads: profile.squads,
         owner: leaseId, generation: 1n, comparison: "PANEL_PROFILE_ADOPTED", observedAt: now,
       } });
-      const period = await db.periodGrant.create({ data: {
-        subscriptionId: subscription.id, serial: 1, startAt: at, endAt: profile.expiresAt, createdAt: at,
+      const startAt = new Date(Math.max(+at, +(tail.endAt ?? at)));
+      const period = profile.expiresAt > startAt ? await db.periodGrant.create({ data: {
+        subscriptionId: subscription.id, serial: tail.serial + 1, startAt, endAt: profile.expiresAt, createdAt: at,
         deviceLimit: profile.deviceLimit!, calendarVersion: 1, panelObservationId: observation.id,
-      } });
-      await projectAssignment(db, { ...subscription, revision: baseline.revision }, at, "PANEL_PROFILE_ADOPTED", true);
+      } }) : null;
+      await projectAssignment(db, { ...subscription, revision: baseline.revision }, at,
+        resolving ? "PANEL_PROFILE_RESOLVED" : "PANEL_PROFILE_ADOPTED", true);
       await db.panelInventoryFinding.update({ where: { id },
         data: { adoptionState: "ADOPTED", adoptionLeaseId: null, adoptionLeaseUntil: null, adoptionCode: "PANEL_PROFILE_ADOPTED" } });
-      await auditDecision(db, subscription.id, "subscription.panel_profile_adopted", { findingId: id, periodId: period.id }, adoptionActorId);
+      await auditDecision(db, subscription.id, "subscription.panel_profile_adopted", { findingId: id, periodId: period?.id ?? null }, adoptionActorId);
     });
   } catch (error) {
     if (error instanceof AppError) return review(error.code);

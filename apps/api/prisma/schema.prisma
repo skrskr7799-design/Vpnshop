@@ -622,6 +622,10 @@ model OrderAllocation {
 }
 
 model Subscription {
+  adminDeviceLimit Int?
+  adminShortenRevision Int?
+  adminShortenAt DateTime?
+  adoptedSquads String[] @default([])
   id               String @id @default(uuid())
   userId           String @unique
   legacyUnverified Boolean @default(false)
@@ -640,6 +644,8 @@ model Subscription {
 }
 
 model PeriodGrant {
+  adminEndAt DateTime?
+  adminCommandId String? @unique
   id              String @id @default(uuid())
   subscriptionId  String
   orderId         String? @unique
@@ -1213,6 +1219,8 @@ model PanelInventoryFinding {
   adoptionLeaseId String?
   adoptionLeaseUntil DateTime?
   adoptionCode String?
+  adoptionPreview Json?
+  adoptionApproval String?
   code         String
   createdAt    DateTime @default(now())
   inventory    PanelInventory @relation(fields: [inventoryId], references: [id], onDelete: Cascade)

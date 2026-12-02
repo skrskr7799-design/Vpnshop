@@ -18,6 +18,9 @@ export async function api<T>(path: string, options: {
 }
 
 const messages: Record<string, string> = {
+  INVALID_SUBSCRIPTION_TERM: "Новая дата должна менять срок в выбранном направлении.",
+  SUBSCRIPTION_NOT_EDITABLE: "Для изменения нужна подтверждённая привязка подписки.",
+  PANEL_ADOPTION_PREVIEW_CHANGED: "Условия изменились. Перепроверьте конфликт и подтвердите новый результат.",
   CAMPAIGN_TOO_LARGE: "Для рассылки выберите сегмент из не более 5 000 клиентов.",
   AUDIENCE_TOO_LARGE: "Выберите сегмент из не более 200 клиентов.",
   AUDIENCE_PREVIEW_CHANGED: "Сформируйте новый предпросмотр перед подтверждением.",

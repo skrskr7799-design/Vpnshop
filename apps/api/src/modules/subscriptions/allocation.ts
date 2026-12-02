@@ -2,7 +2,7 @@ import type { MerchantAccount, Payment, PaymentTransaction } from "@prisma/clien
 import { dbNow } from "../commerce/offers";
 import { lockOrder, lockEntitlementAccount, noteCase } from "../payments/store";
 import { computeTargetExpireAt } from "../remnawave/remnawave.dates";
-import { auditDecision, createSubscription, projectAssignment, subscriptionTransaction, type Db } from "./store";
+import { auditDecision, createSubscription, projectAssignment, periodTail, subscriptionTransaction, type Db } from "./store";
 
 export const CALENDAR_VERSION = 1;
 
@@ -84,12 +84,10 @@ export async function allocateCapture(captureId: string) {
 
     const subscription = await createSubscription(db, order.userId);
     if (subscription.legacyUnverified) return review("LEGACY_ACCESS_UNVERIFIED");
-    const tail = await db.periodGrant.findFirst({
-      where: { subscriptionId: subscription.id }, orderBy: { serial: "desc" },
-    });
+    const tail = await periodTail(db, subscription.id);
     // Clock is read after acquiring the subscription lock, including after lock contention.
     const grantedAt = await dbNow(db);
-    const startAt = tail && tail.endAt > grantedAt ? tail.endAt : grantedAt;
+    const startAt = tail.endAt && tail.endAt > grantedAt ? tail.endAt : grantedAt;
     const allocation = await db.orderAllocation.create({ data: { orderId: order.id, captureId, createdAt: grantedAt } });
     const grant = await db.periodGrant.create({ data: {
       orderId: order.id, allocationId: allocation.id, subscriptionId: subscription.id,

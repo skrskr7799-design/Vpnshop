@@ -383,7 +383,7 @@ export default function AdminWorkspace() {
         </List>
       </Permit>} />
       <Route path="users/:id/periods" element={<ForId render={id => <List title="Периоды доступа" path={`/users/${id}/periods`}
-        columns={["orderId", "serial", "startAt", "endAt", "deviceLimit", "adjustment"]} />} />} />
+        columns={["orderId", "serial", "startAt", "endAt", "effectiveEndAt", "deviceLimit", "adjustment"]} />} />} />
       <Route path="users/:id/notices" element={<Permit permission="users:write"><ForId render={id =>
         <List title="Сервисные сообщения клиента" path={`/users/${id}/notices`}
           columns={["title", "body", "createdAt", "readAt"]}>
@@ -460,10 +460,20 @@ export default function AdminWorkspace() {
       <Route path="operations/inventory" element={<Permit permission="jobs:write"><Inventory /></Permit>} />
       <Route path="operations/inventory/:id" element={<Permit permission="jobs:write"><ForId render={id =>
         <List title="Расхождения панели" path={`/operations/inventory/${id}/findings`} polling={5_000} columns={["code", "remoteUserId", "userId", "adoptionState", "adoptionCode", "createdAt"]}
-          actions={rows => rows.filter(row => row.adoptionAvailable === true).map(row =>
-            <Action key={row.id} title={"Принять профиль · " + row.id.slice(0, 8)} operation="inventory.adopt_candidate"
-              permission="bindings:write" target={row.id} version={0}
-              context="Worker заново сверит подтверждённые контакты и уникальность. Профиль и его настройки в панели сохранятся." />)}>
+          actions={rows => rows.filter(row => row.adoptionAvailable === true).map(row => {
+            const preview = row.adoptionPreview as { approval: string; resolvable: boolean; panelExpiresAt: string;
+              paidEndsAt: string | null; localEndAt: string | null; resultEndsAt: string; deviceLimit: number } | null;
+            return <section key={row.id}>
+              {preview && <Facts data={{ panelExpiresAt: preview.panelExpiresAt, paidEndsAt: preview.paidEndsAt,
+                localEndAt: preview.localEndAt, resultEndsAt: preview.resultEndsAt, deviceLimit: preview.deviceLimit }} />}
+              <Action title={(row.code === "PANEL_CONTACT_LOCAL_SUBSCRIPTION" || preview ? "Перепроверить конфликт" : "Принять профиль") + " · " + row.id.slice(0, 8)}
+                operation="inventory.adopt_candidate" permission="bindings:write" target={row.id} version={0}
+                context="Worker заново сверит подтверждённые контакты и уникальность." />
+              {preview?.resolvable && <Action title="Подтвердить принятие с сохранением прав" operation="inventory.adopt_candidate"
+                permission="bindings:write" target={row.id} version={0} payload={{ approval: preview.approval }}
+                context="Локальные оплаченные периоды сохранятся. При необходимости срок профиля будет увеличен." />}
+            </section>;
+          })}>
           <Link to="/operations/inventory">Все запуски</Link>
         </List>} /></Permit>} />
       <Route path="operations/panel-access" element={<Permit permission="access:write">

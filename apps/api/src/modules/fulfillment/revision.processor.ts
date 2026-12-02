@@ -1,4 +1,5 @@
 import { mztPanelUsername } from "@vpn/shared";
+import { periodTail } from "../subscriptions/store";
 import { dbNow } from "../commerce/offers";
 import { isUniqueViolation } from "../../lib/db-errors";
 import { randomUUID } from "node:crypto";
@@ -66,7 +67,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
 
   try {
     if (job.attempts > maxAttempts) throw new RevisionReview("ATTEMPT_BUDGET_EXHAUSTED");
-    const target = await guardedRevision(job, budget, async (db, desired, _now, importedExtension) => {
+    const target = await guardedRevision(job, budget, async (db, desired, _now, importedExtension, inactiveCutoff) => {
       const mzt = await db.mztName.findUnique({ where: { userId: job.userId }, select: { name: true } });
       const username = mzt ? mztPanelUsername(mzt.name) : `stg_${remnawaveUsernameFor(job.userId).slice(3)}`;
       await db.panelBinding.createMany({ data: [{
@@ -74,6 +75,10 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
         marker: `vpnshop:${panel.instance}:${randomUUID()}`,
       }], skipDuplicates: true });
       const binding = await db.panelBinding.findUnique({ where: { subscriptionId: job.subscriptionId } });
+      if (binding && mzt && binding.panelInstance === panel.instance && binding.origin === panel.origin &&
+          !binding.createDispatched && binding.remoteUserId === null && binding.username !== username) {
+        binding.username = (await db.panelBinding.update({ where: { subscriptionId: binding.subscriptionId }, data: { username } })).username;
+      }
       if (!binding || binding.panelInstance !== panel.instance || binding.origin !== panel.origin) {
         throw new RevisionReview("PANEL_INSTALLATION_CONFLICT");
       }
@@ -86,10 +91,11 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
       const held = !desired.enabled && !!await db.serviceHold.findFirst({
         where: { subscriptionId: job.subscriptionId, releasedAt: null }, select: { id: true },
       });
-      return { desired, binding, previous, held, importedExtension };
+      return { desired, binding, previous, held, importedExtension, inactiveCutoff };
     });
+    if (target.desired.reason.startsWith("ADMIN_") && !panel.accessWrites) throw new RevisionReview("PANEL_ACCESS_WRITES_DISABLED");
     let { binding } = target;
-    if (binding.blockedReason && target.desired.enabled) throw new RevisionReview(binding.blockedReason);
+    if (binding.blockedReason && (target.desired.enabled || target.desired.reason === "PERIOD_BOUNDARY" || target.desired.reason.startsWith("ADMIN_"))) throw new RevisionReview(binding.blockedReason);
     let user = await read(binding);
     if (!user && target.desired.enabled) {
       if (target.importedExtension) throw new RevisionReview("PANEL_IDENTITY_CONFLICT");
@@ -106,9 +112,27 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
     if (user) {
       binding = await ensureBound(binding, user);
       if (!target.desired.enabled) {
+        const cutoff = target.inactiveCutoff;
+        if (cutoff && binding.confirmedRevision === job.revision &&
+            (user.status !== "DISABLED" || +user.expiresAt !== +cutoff)) throw new RevisionReview("PANEL_PROFILE_DRIFT");
         if (target.desired.reason === "PERIOD_BOUNDARY" && !target.held && user.status === "ACTIVE" &&
             user.expiresAt > await guardedRevision(job, budget, db => dbNow(db))) {
-          throw new RevisionReview("PANEL_EXTENSION_RETAINED");
+          const eligible = panel.importExtensions && await guardedRevision(job, 0, async (db, _, now) => {
+            const owner = await db.user.findUnique({ where: { id: job.userId }, select: { status: true, activationRequired: true } });
+            if (owner?.status !== "ACTIVE" || owner.activationRequired) return false;
+            const prior = await db.desiredAssignment.findFirst({ where: {
+              subscriptionId: job.subscriptionId, enabled: true, revision: { lte: binding.confirmedRevision ?? 0 },
+              observations: { some: { status: "ACTIVE", remoteUserId: binding.remoteUserId,
+                comparison: { in: ["MATCHED", "PANEL_EXTENSION_OBSERVED"] } } },
+            }, orderBy: { revision: "desc" } });
+            const tail = await periodTail(db, job.subscriptionId);
+            return !!prior && !!tail.endAt && tail.endAt <= now &&
+              matchesProfile(user!, { ...absoluteProfile(prior), expiresAt: user!.expiresAt });
+          });
+          if (!eligible) throw new RevisionReview("PANEL_EXTENSION_RETAINED");
+          await settleRevision(job, panel.instance, { status: "CONFIRMED", code: "PANEL_EXPIRED_EXTENSION_OBSERVED",
+            delayMs: driftIntervalMs, observed, observedAt, importExpired: true });
+          return;
         }
         if (user.status !== "DISABLED") {
           const id = user.id;
@@ -117,20 +141,31 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
           user = await read(binding);
           disableConfirmed = user?.status === "DISABLED";
         }
+        if (user?.status === "DISABLED" && cutoff && +user.expiresAt !== +cutoff) {
+          if (binding.confirmedRevision === job.revision || user.deviceLimit === null) throw new RevisionReview("PANEL_PROFILE_DRIFT");
+          const profile = { expiresAt: cutoff, deviceLimit: user.deviceLimit, squads: user.squads };
+          const id = user.id;
+          await write(() => panel.updateAbsoluteProfile(id, profile));
+          user = await read(binding);
+        }
       } else {
         const profile = absoluteProfile(target.desired);
         if (user.status === "LIMITED") throw new RevisionReview("PANEL_LIMITED");
         if (user.status === "DISABLED" && !binding.disabledByShop) throw new RevisionReview("MANUAL_DISABLE_REVIEW");
-        if (!coversProfile(user, profile)) {
+        const exactTerm = target.desired.reason === "ADMIN_SHORTEN";
+        const explicit = target.desired.reason.startsWith("ADMIN_");
+        const adopt = target.desired.reason === "PANEL_PROFILE_RESOLVED";
+        if (exactTerm ? !matchesProfile(user, profile) : !coversProfile(user, profile)) {
           const previous = target.previous?.enabled ? absoluteProfile(target.previous) : undefined;
           const externalSettingsChanged = previous &&
             !matchesProfile(user, { ...previous, expiresAt: user.expiresAt }) &&
             !matchesProfile(user, { ...profile, expiresAt: user.expiresAt });
-          if (target.importedExtension || binding.confirmedRevision === target.desired.revision || externalSettingsChanged) {
+          if ((target.importedExtension && !explicit && !adopt) || binding.confirmedRevision === target.desired.revision || externalSettingsChanged) {
             throw new RevisionReview("PANEL_PROFILE_DRIFT");
           }
+          if (adopt && !panel.accessWrites) throw new RevisionReview("PANEL_ACCESS_WRITES_DISABLED");
           const id = user.id;
-          const expiresAt = user.expiresAt > profile.expiresAt ? user.expiresAt : profile.expiresAt;
+          const expiresAt = !exactTerm && user.expiresAt > profile.expiresAt ? user.expiresAt : profile.expiresAt;
           await write(() => panel.updateAbsoluteProfile(id, { ...profile, expiresAt }));
           user = await read(binding);
         }
@@ -161,8 +196,9 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
       }
     }
     const matched = target.desired.enabled
-      ? user?.status === "ACTIVE" && coversProfile(user, absoluteProfile(target.desired))
-      : !user || user.status === "DISABLED";
+      ? user?.status === "ACTIVE" && (target.desired.reason === "ADMIN_SHORTEN" ? matchesProfile : coversProfile)(user, absoluteProfile(target.desired))
+      : !user || (user.status === "DISABLED" &&
+        (!target.inactiveCutoff || +user.expiresAt === +target.inactiveCutoff));
     if (!matched) throw new RemnawaveError("unavailable", null, "Read-back differs from assignment");
     writeAmbiguous = false;
     const extension = user && target.desired.expiresAt && user.expiresAt > target.desired.expiresAt;

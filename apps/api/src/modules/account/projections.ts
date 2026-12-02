@@ -1,3 +1,4 @@
+import { periodEnd } from "../subscriptions/store";
 import { Prisma } from "@prisma/client";
 import type { OwnerOrderSummary, OwnerPayment, OwnerPeriod, OwnerSubscription } from "@vpn/shared";
 import { stagingPanelSettings } from "../../config/staging-panel";
@@ -12,9 +13,9 @@ import { driftIntervalMs } from "../fulfillment/revision.queue";
 
 const periodInclude = { adjustment: true, order: { include: { offerVersion: true } } } as const;
 type PeriodRow = Prisma.PeriodGrantGetPayload<{ include: typeof periodInclude }>;
-const boundary = (grant: Pick<PeriodRow, "endAt" | "adjustment">) => grant.adjustment?.effectiveAt ?? grant.endAt;
+const boundary = periodEnd;
 const periodDto = (grant: PeriodRow): OwnerPeriod => ({
-  id: grant.id, orderId: grant.orderId, kind: grant.order ? "PURCHASE" : grant.panelObservationId ? "PANEL" : "COMPENSATION", deviceLimit: grant.deviceLimit, serial: grant.serial, startAt: grant.startAt.toISOString(), endAt: grant.endAt.toISOString(),
+  id: grant.id, orderId: grant.orderId, kind: grant.order ? "PURCHASE" : grant.panelObservationId ? "PANEL" : grant.adminCommandId ? "ADMIN" : "COMPENSATION", deviceLimit: grant.deviceLimit, serial: grant.serial, startAt: grant.startAt.toISOString(), endAt: grant.endAt.toISOString(),
   effectiveEndAt: boundary(grant).toISOString(), snapshot: grant.order && snapshot(grant.order),
   adjustments: grant.adjustment ? [{ id: grant.adjustment.id, effectiveAt: grant.adjustment.effectiveAt.toISOString(), kind: grant.adjustment.reason }] : [],
 });
@@ -52,7 +53,7 @@ export async function subscriptionOverview(userId: string, panel?: AssignmentPan
       : rightStatus === "HELD" ? "HELD" : rightStatus === "EXPIRED" ? "EXPIRED" : rightStatus === "SCHEDULED" ? "SCHEDULED"
       : rightStatus === "EMPTY" ? "NOT_REQUESTED"
       : observationFresh && assignment?.enabled && assignment.grantId === active?.id ? "READY" : "WAITING";
-    return { serverTime, subscription: { id: sub.id, rightStatus, linkAllowed: await subscriptionLinkAllowed(db, userId), currentPeriod: active && periodDto(active),
+    return { serverTime, subscription: { id: sub.id, rightStatus, linkAllowed: await subscriptionLinkAllowed(db, userId), currentPeriod: active && { ...periodDto(active), deviceLimit: sub.adminDeviceLimit ?? active.deviceLimit },
       coverageEndsAt: end?.toISOString() ?? null, paidThroughAt: last ? boundary(last).toISOString() : null,
       nextBoundaryAt: sub.nextBoundaryAt?.toISOString() ?? null, delivery: {
         status: delivery, observedAt: observedAt?.toISOString() ?? null, observationFresh,

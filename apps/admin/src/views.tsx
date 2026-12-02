@@ -20,6 +20,9 @@ export function RequestState({ state }: { state: { isPending: boolean; error: un
   return state.error ? <ErrorState message={errorText(state.error)} retry={state.refetch} /> : null;
 }
 const labels: Record<string, string> = {
+  effectiveEndAt: "Доступ до",
+  panelExpiresAt: "Срок на панели", paidEndsAt: "Оплаченные права до", localEndAt: "Локальный срок до",
+  resultEndsAt: "Срок после принятия",
   adoptionState: "Принятие профиля", adoptionCode: "Результат принятия",
   offset: "Проверено", expectedTotal: "Всего на панели", matched: "Совпало", unbound: "Без привязки",
   conflicts: "Расхождения привязок", remoteUserId: "ID панели", errorCode: "Код ошибки",

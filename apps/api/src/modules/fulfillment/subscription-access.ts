@@ -1,3 +1,4 @@
+import { periodEnd } from "../subscriptions/store";
 import { createHash } from "node:crypto";
 import type { PanelBinding, Prisma } from "@prisma/client";
 import { AppError } from "../../lib/errors";
@@ -37,7 +38,7 @@ export async function readAccessTarget(db: Prisma.TransactionClient, userId: str
   });
   if (desired && (!desired.enabled || !desired.expiresAt || desired.expiresAt <= now ||
       !desired.grant || desired.grant.startAt > now ||
-      (desired.grant.adjustment?.effectiveAt ?? desired.grant.endAt) <= now)) {
+      periodEnd(desired.grant) <= now)) {
     throw new AppError(409, "ACCESS_EXPIRED");
   }
   const binding = subscription.panelBinding;

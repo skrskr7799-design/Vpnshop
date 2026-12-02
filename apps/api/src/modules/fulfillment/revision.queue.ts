@@ -2,7 +2,7 @@ import { AppError } from "../../lib/errors";
 import type { DesiredAssignment, JobStatus, PanelBinding, Prisma } from "@prisma/client";
 import { dbNow } from "../commerce/offers";
 import type { PanelUser } from "../remnawave/remnawave.assignment";
-import { auditDecision, lockSubscription, subscriptionTransaction, type Db } from "../subscriptions/store";
+import { auditDecision, periodEnd, periodTail, projectAssignment, lockSubscription, subscriptionTransaction, type Db } from "../subscriptions/store";
 import { acquireLease, LeaseLost, leaseOwnership, type OwnedLease } from "./fulfillment.queue";
 
 export type RevisionJob = OwnedLease & {
@@ -47,7 +47,7 @@ export async function claimRevision(owner: string, leaseMs: number, waitForSquad
 }
 
 export function guardedRevision<T>(job: RevisionJob, budgetMs: number,
-  operation: (db: Db, desired: DesiredAssignment, now: Date, importedExtension: boolean) => Promise<T>) {
+  operation: (db: Db, desired: DesiredAssignment, now: Date, importedExtension: boolean, inactiveCutoff: Date | null) => Promise<T>) {
   return subscriptionTransaction(async db => {
     const subscription = await lockSubscription(db, job.userId);
     const [lease] = await db.$queryRaw<{ enough: boolean }[]>`
@@ -72,15 +72,18 @@ export function guardedRevision<T>(job: RevisionJob, budgetMs: number,
       const grant = desired.grant;
       const source = grant?.allocation ?? (grant?.incidentId && grant.basis?.subscriptionId === subscription.id
         ? grant.basis.allocation : null);
-      if (!grant || (!importedExtension && source?.capture.account.environment !== "MOCK") ||
-          grant.subscriptionId !== subscription.id || grant.deviceLimit !== desired.deviceLimit ||
+      if (!grant || (!importedExtension && !grant.adminCommandId && source?.capture.account.environment !== "MOCK") ||
+          grant.subscriptionId !== subscription.id || (subscription.adminDeviceLimit ?? grant.deviceLimit) !== desired.deviceLimit ||
           grant.startAt > now ||
-          (grant.adjustment?.effectiveAt ?? grant.endAt).getTime() !== desired.expiresAt.getTime() ||
+          (periodEnd(grant).getTime() !== desired.expiresAt.getTime() &&
+            (!["ADMIN_EXTEND", "ADMIN_SHORTEN", "PANEL_PROFILE_RESOLVED"].includes(desired.reason) ||
+             +periodEnd(grant) !== +(desired.nextBoundaryAt ?? 0) || +desired.expiresAt < +periodEnd(grant))) ||
           desired.internalSquads.length === 0) {
         throw new RevisionReview("STAGING_TARGET_UNAPPROVED");
       }
     }
-    return operation(db, desired, now, importedExtension);
+    const inactiveCutoff = !desired.enabled && desired.reason === "ADMIN_SHORTEN" ? subscription.adminShortenAt : null;
+    return operation(db, desired, now, importedExtension, inactiveCutoff);
   });
 }
 
@@ -98,7 +101,7 @@ export function markDispatch(job: RevisionJob, budgetMs: number, changes: Prisma
 }
 
 type Outcome = { status: JobStatus; code: string; delayMs: number; observed?: PanelUser | null;
-  observedAt?: Date; importExtension?: boolean; bindingPatch?: Prisma.PanelBindingUpdateInput };
+  observedAt?: Date; importExtension?: boolean; importExpired?: boolean; bindingPatch?: Prisma.PanelBindingUpdateInput };
 
 export async function settleRevision(job: RevisionJob, panelInstance: string, result: Outcome) {
   return subscriptionTransaction(async db => {
@@ -130,14 +133,19 @@ export async function settleRevision(job: RevisionJob, panelInstance: string, re
         deviceLimit: user?.deviceLimit, squads: user?.squads ?? [], comparison: result.code,
         observedAt: result.observedAt ?? now, receivedAt: now,
       } });
-      if (status === "CONFIRMED" && result.importExtension && user?.status === "ACTIVE" && user.deviceLimit !== null) {
-        const tail = await db.periodGrant.findFirst({ where: { subscriptionId: job.subscriptionId }, orderBy: { serial: "desc" } });
-        if (tail && user.expiresAt > tail.endAt && tail.endAt >= now) {
+      if (status === "CONFIRMED" && (result.importExtension || result.importExpired) && user?.status === "ACTIVE" && user.deviceLimit !== null) {
+        const tail = await periodTail(db, job.subscriptionId);
+        const startAt = new Date(Math.max(+now, +(tail.endAt ?? now)));
+        if (user.expiresAt > startAt && (!result.importExpired || (tail.endAt && tail.endAt <= now))) {
           const period = await db.periodGrant.create({ data: {
-            subscriptionId: job.subscriptionId, serial: tail.serial + 1, startAt: tail.endAt,
+            subscriptionId: job.subscriptionId, serial: tail.serial + 1, startAt,
             endAt: user.expiresAt, createdAt: now, deviceLimit: user.deviceLimit, calendarVersion: 1, panelObservationId: evidence.id,
           } });
           await auditDecision(db, job.subscriptionId, "subscription.panel_extension_imported", { periodId: period.id, observationId: evidence.id });
+          if (result.importExpired) {
+            await projectAssignment(db, subscription!, now, "PANEL_EXPIRED_EXTENSION_IMPORTED", true);
+            return true;
+          }
         }
       }
     }

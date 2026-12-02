@@ -1,3 +1,4 @@
+import { periodEnd } from "../../subscriptions/store";
 import { Prisma, type JobStatus } from "@prisma/client";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
@@ -117,6 +118,7 @@ function movementDto(row: Prisma.PaymentTransactionGetPayload<{ select: typeof m
   return { ...row, amountMinor: row.amountMinor.toString() };
 }
 const periodSelect = {
+  adminEndAt: true,
   id: true, orderId: true, serial: true, createdAt: true, startAt: true, endAt: true, deviceLimit: true,
   adjustment: { select: { id: true, effectiveAt: true, reason: true } },
 } as const;
@@ -141,7 +143,7 @@ type Order = Prisma.OrderGetPayload<{ include: typeof orderInclude }>;
 const orderDto = (row: Order) => ({
   id: row.id, userId: row.userId, status: row.status, createdAt: row.createdAt, expiresAt: row.expiresAt, version: row.updatedAt,
   snapshot: snapshot(row), allocated: !!row.allocation, periodId: row.period?.id ?? null,
-  entitlement: row.period && { startAt: row.period.startAt, endsAt: row.period.adjustment?.effectiveAt ?? row.period.endAt },
+  entitlement: row.period && { startAt: row.period.startAt, endsAt: periodEnd(row.period) },
   revision: row.period?.subscription.revision ?? null, delivery: row.period?.assignments[0]?.job?.status ?? "NOT_REQUESTED",
 });
 
@@ -218,7 +220,7 @@ export const adminReadRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = 
       ...(staff && { lastSessionAt: seen?.createdAt ?? null }),
       coverage: overview && { endsAt: overview.coverageEndsAt, delivery: overview.delivery.status,
         periodName: currentPeriod?.snapshot?.name ?? null, deviceLimit: currentPeriod?.deviceLimit ?? null },
-      subscription: subscription && { id: subscription.id, revision: subscription.revision, legacy: subscription.legacyUnverified,
+      subscription: subscription && { id: subscription.id, revision: subscription.revision, canChange: !!panel?.accessWrites, legacy: subscription.legacyUnverified,
         nextBoundaryAt: subscription.nextBoundaryAt,
         binding: subscription.panelBinding && { ...subscription.panelBinding,
           username: staff ? subscription.panelBinding.username : undefined,
@@ -272,7 +274,7 @@ export const adminReadRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = 
     const scope = "admin-periods:" + userId;
     const rows = await prisma.periodGrant.findMany({ where: { subscription: { userId }, ...keysetWhere(scope, cursor) },
       select: periodSelect, orderBy: newestFirst, take: limit + 1 });
-    return keysetPage(scope, rows, limit, row => row);
+    return keysetPage(scope, rows, limit, row => ({ ...row, effectiveEndAt: periodEnd(row) }));
   });
   app.get("/subscriptions", { preHandler: requireAdmin("users:read") }, async req => {
     const { cursor, limit, userId } = keysetQuery.extend({ userId: id.optional() }).parse(req.query);

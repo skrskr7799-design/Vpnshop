@@ -95,7 +95,7 @@ function PanelDeviceActions({ row, version, blocked }: { row: Row; version: stri
 
 export function AccessActions({ row }: { row: Row }) {
   const canManagePanel = useCan("access:write");
-  const subscription = row.subscription as { id: string; revision: number; binding: { blockedReason?: string; remoteUserId?: string | null } | null; holds: Row[] } | null;
+  const subscription = row.subscription as { id: string; revision: number; canChange?: boolean; binding: { blockedReason?: string; remoteUserId?: string | null } | null; holds: Row[] } | null;
   const revision = subscription?.revision ?? 0;
   return <>
     {row.activation === "PENDING" && row.status === "ACTIVE" && <Action title="Активировать аккаунт вручную"
@@ -124,6 +124,14 @@ export function AccessActions({ row }: { row: Row }) {
     {subscription?.binding?.blockedReason && <Action title="Подтвердить сохранение запрета" operation="user.binding_review"
       permission="bindings:write" target={row.id} version={revision} payload={{ decision: "KEEP_HOLD" }}
       fields={[{ name: "reviewId", label: "ID операторского дела" }]} />}
+    {subscription?.canChange && subscription.binding?.remoteUserId && <>
+      <Action title="Продлить подписку" operation="subscription.change" permission="subscription:adjust" target={row.id} version={revision}
+        payload={{ kind: "EXTEND" }} fields={[{ name: "expiresAt", label: "Новая дата окончания", type: "datetime-local" }]} />
+      <Action title="Сократить подписку" operation="subscription.change" permission="subscription:adjust" target={row.id} version={revision}
+        payload={{ kind: "SHORTEN" }} fields={[{ name: "expiresAt", label: "Новая дата окончания", type: "datetime-local" }]} />
+      <Action title="Изменить лимит устройств" operation="subscription.change" permission="subscription:adjust" target={row.id} version={revision}
+        payload={{ kind: "DEVICES" }} fields={[{ name: "deviceLimit", label: "Новый лимит", type: "number" }]} />
+    </>}
     {Boolean(revision) && <Action title="Компенсировать время инцидента" operation="subscription.compensate"
       permission="subscription:adjust" target={row.id} version={revision} fields={[
         { name: "incidentId", label: "ID инцидента" }, { name: "affectedPeriodId", label: "ID затронутого периода" },
