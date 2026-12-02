@@ -52,25 +52,24 @@ afterAll(async () => {
   await resetDatabase(90_000);
 }, 120_000);
 
-it("finds exact customer references under a 100,000-row workload per entity", async () => {
-  const lookups = {
-    mztName: `BENCH_NAME_${index}`, email: `bench-${index}@example.invalid`, displayName: `Bench client ${index}`,
-    telegram: String(10_000_000 + index), order: id(2, index), subscription: id(5, index), payment: id(3, index),
-    providerReference: `fixture-external-${index}`, merchantReference: `fixture-invoice-${index}`,
-  };
-  for (const [method, query] of Object.entries(lookups)) {
-    const times: number[] = [];
-    for (let sample = 0; sample < 25; sample++) {
-      const start = performance.now();
-      const response = await api.post("/api/users/search", { query });
-      const elapsed = performance.now() - start;
-      expect(response.statusCode).toBe(200);
-      expect(response.json().items.map((row: { id: string }) => row.id)).toEqual([id(1, index)]);
-      if (sample >= 5) times.push(elapsed);
-    }
-    times.sort((a, b) => a - b);
-    const p95 = times[Math.ceil(times.length * 0.95) - 1]!;
-    console.log(`Customer search ${method}: p95 ${p95.toFixed(1)} ms (20 samples)`);
-    expect(p95, method).toBeLessThan(2_000);
+const lookups = {
+  mztName: `BENCH_NAME_${index}`, email: `bench-${index}@example.invalid`, displayName: `Bench client ${index}`,
+  telegram: String(10_000_000 + index), order: id(2, index), subscription: id(5, index), payment: id(3, index),
+  providerReference: `fixture-external-${index}`, merchantReference: `fixture-invoice-${index}`,
+};
+
+it.each(Object.entries(lookups))("finds exact %s references with a 100,000-row workload per entity", async (method, query) => {
+  const times: number[] = [];
+  for (let sample = 0; sample < 25; sample++) {
+    const start = performance.now();
+    const response = await api.post("/api/users/search", { query });
+    const elapsed = performance.now() - start;
+    expect(response.statusCode).toBe(200);
+    expect(response.json().items.map((row: { id: string }) => row.id)).toEqual([id(1, index)]);
+    if (sample >= 5) times.push(elapsed);
   }
-}, 100_000);
+  times.sort((a, b) => a - b);
+  const p95 = times[Math.ceil(times.length * 0.95) - 1]!;
+  console.log(`Customer search ${method}: p95 ${p95.toFixed(1)} ms (20 samples)`);
+  expect(p95, method).toBeLessThan(2_000);
+}, 60_000);
