@@ -401,6 +401,18 @@ class Deployment(unittest.TestCase):
         self.rejects("edge", CONFIG["edge", "private"] | {"REMNAWAVE_ACCESS_WRITES_ENABLED": "true"},
                      "unsupported or derived variables")
 
+    def test_incident_compensation_policy_is_admin_only(self):
+        for role in ("single", "core"):
+            with self.subTest(role=role):
+                base = CONFIG[role, "private"]
+                values = self.render(role, base | {"ADMIN_COMPENSATION_POLICY": "incident-append-v1"})["services"]
+                self.assertEqual(values["admin-api"]["environment"]["ADMIN_COMPENSATION_POLICY"], "incident-append-v1")
+                self.assertNotIn("ADMIN_COMPENSATION_POLICY", values["public-api"]["environment"])
+        self.rejects("single", CONFIG["single", "private"] | {"ADMIN_COMPENSATION_POLICY": "anything"},
+                     "Invalid ADMIN_COMPENSATION_POLICY")
+        self.rejects("edge", CONFIG["edge", "private"] | {"ADMIN_COMPENSATION_POLICY": "incident-append-v1"},
+                     "unsupported or derived variables")
+
     def test_panel_sync_interval_has_safe_bounds(self):
         for interval in ("59", "3601", "disabled"):
             with self.subTest(interval=interval):
