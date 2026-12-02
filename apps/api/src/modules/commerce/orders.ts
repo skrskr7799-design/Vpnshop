@@ -1,3 +1,4 @@
+import { requirePurchaseAdmission } from "./purchase-admission";
 import type { OfferVersion, Order } from "@prisma/client";
 import type { OrderSnapshot } from "@vpn/shared";
 import { env } from "../../config/env";
@@ -29,6 +30,7 @@ export async function checkout(userId: string, key: string, offerVersionId: stri
 
     const denied = restriction?.();
     if (denied) throw new AppError(503, denied);
+    await requirePurchaseAdmission(db);
 
     // Lock the same plan row as all staff publication and retirement commands.
     // Concurrent buyers can hold this lock together.

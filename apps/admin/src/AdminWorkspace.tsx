@@ -346,10 +346,11 @@ function Inventory() {
       <p>До {state.data.pageSize} записей на запрос с паузой от {state.data.cadenceSeconds} с. Первая страница определит оставшийся объём.</p>
       {remaining !== null && <p role="status">Осталось {remaining}. Нижняя оценка {Math.max(0, Math.ceil(remaining / state.data.pageSize) - 1) * state.data.cadenceSeconds} с.</p>}
       {!state.data.configured && <p>Доступна после подключения изолированного стенда.</p>}
-      {state.data.configured && !current && <Action title="Начать предварительную сверку" operation="inventory.start" target="panel" version={0} permission="jobs:write" />}
+      {state.data.configured && !current && <Action title="Начать предварительную сверку" operation="inventory.start" target="panel" version={0} permission="jobs:write"
+        fields={[{ name: "pauseNewPurchases", label: "Приостановить новые покупки и изменения подключения до 15 минут", type: "checkbox" }]} />}
       {current && <Action title="Остановить сверку" operation="inventory.cancel" target={current.id} version={0} permission="jobs:write" />}
     </section>}
-    <List title="История сверок" path="/operations/inventory" nested columns={["status", "offset", "expectedTotal", "matched", "unbound", "conflicts", "errorCode", "createdAt"]}
+    <List title="История сверок" path="/operations/inventory" nested columns={["status", "offset", "expectedTotal", "matched", "unbound", "conflicts", "purchasePauseUntil", "errorCode", "createdAt"]}
       destination={row => `/operations/inventory/${row.id}`} />
   </>;
 }

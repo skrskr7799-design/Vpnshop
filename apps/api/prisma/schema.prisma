@@ -1135,6 +1135,7 @@ model PanelInventory {
   panelInstance String
   panelOrigin   String
   discoveryTag  String?
+  purchasePauseUntil DateTime?
   status        PanelInventoryStatus @default(QUEUED)
   offset        Int @default(0)
   expectedTotal Int?
@@ -1152,6 +1153,7 @@ model PanelInventory {
   findings      PanelInventoryFinding[]
 
   @@index([createdAt, id])
+  @@index([purchasePauseUntil])
 }
 
 model PanelInventoryFinding {

@@ -3,6 +3,7 @@ import type { PanelAccessAction, PanelAccessStatus, Prisma } from "@prisma/clien
 import { z } from "zod";
 import { AppError } from "../../lib/errors";
 import { prisma } from "../../lib/prisma";
+import { requirePurchaseAdmission } from "../commerce/purchase-admission";
 import { dbNow } from "../commerce/offers";
 import type { AssignmentPanel } from "../remnawave/remnawave.assignment";
 import { coversProfile } from "../remnawave/remnawave.assignment";
@@ -47,6 +48,7 @@ export async function enqueuePanelAccess(db: Prisma.TransactionClient, userId: s
     const { id, kind, status, createdAt, updatedAt } = previous;
     return { id, kind, status, createdAt, updatedAt };
   }
+  if (customerRequested) await requirePurchaseAdmission(db);
   if (await db.panelAccessAction.findFirst({ where: { userId, status: { in: active } }, select: { id: true } })) {
     throw new AppError(409, "PANEL_ACCESS_PENDING");
   }

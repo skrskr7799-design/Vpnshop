@@ -338,3 +338,26 @@ it("rejects checkout and payment admission when the configured product cannot be
     env.PAYMENTS_ENABLED = previous;
   }
 });
+
+it("pauses new admission during an explicit panel scan while replay and settlement continue", async () => {
+  const first = await order();
+  const second = await order();
+  const key = randomUUID();
+  const created = await create(first.id, key);
+  const attemptId = paymentResponseSchema.parse(created.json()).attempt.id;
+  const scan = await prisma.panelInventory.create({ data: {
+    panelInstance: "staging-fixture", panelOrigin: "https://panel.example.invalid", status: "RUNNING",
+    purchasePauseUntil: new Date(Date.now() + 60_000),
+  } });
+  await expect(checkout(buyer.userId, randomUUID(), first.offerVersionId!))
+    .rejects.toMatchObject({ statusCode: 503, code: "PANEL_RECONCILIATION_ACTIVE" });
+  expect((await create(second.id)).json().error.code).toBe("PANEL_RECONCILIATION_ACTIVE");
+  expect(paymentResponseSchema.parse((await create(first.id, key)).json()).attempt.id).toBe(attemptId);
+  const attempt = await fetchPayment(attemptId);
+  expect((await post(randomUUID(), capture(attempt))).statusCode).toBe(200);
+  await processInbox(account);
+  expect(await prisma.paymentTransaction.count()).toBe(1);
+  expect(fixture.sent).toHaveLength(1);
+  await prisma.panelInventory.update({ where: { id: scan.id }, data: { purchasePauseUntil: new Date(0) } });
+  expect((await create(second.id)).statusCode).toBe(201);
+});

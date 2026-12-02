@@ -4,6 +4,7 @@ import { paymentAttemptSchema, type PaymentChannel } from "@vpn/shared";
 import { AppError } from "../../lib/errors";
 import { sha256 } from "../../lib/crypto";
 import { prisma } from "../../lib/prisma";
+import { requirePurchaseAdmission } from "../commerce/purchase-admission";
 import { dbNow } from "../commerce/offers";
 import { DefinitiveCreateRejection, safeInvoice, type PaymentProviderAdapter } from "./provider";
 import { lockEntitlementAccount, lockOrder, lockPaymentKey, nextCheck, noteCase } from "./store";
@@ -23,6 +24,7 @@ export async function createAttempt(
     }
     const denied = restriction?.();
     if (denied) throw new AppError(503, denied);
+    await requirePurchaseAdmission(db);
     const now = await dbNow(db);
     if (order.status !== "PENDING" || order.expiresAt <= now) throw new AppError(409, "ORDER_CLOSED");
     if (order.currency !== "RUB" || !order.offerVersionId || !adapter.channels.includes(channel)) {

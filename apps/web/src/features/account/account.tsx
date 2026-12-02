@@ -33,6 +33,7 @@ const errors: Record<string, string> = {
   SUPPORT_DISABLED: "Приём новых обращений временно прекращён.",
   OFFER_CHANGED: "Предложение изменилось. Проверьте актуальную цену и выберите тариф снова.",
   OFFER_UNAVAILABLE: "Предложение больше недоступно. Выберите другой тариф.",
+  PANEL_RECONCILIATION_ACTIVE: "Идёт сверка панели. Повторите позже. Уже принятые платежи обрабатываются.",
   PAYMENTS_DISABLED: "Оплата пока недоступна.", REAUTH_REQUIRED: "Подтвердите вход повторно.",
   PANEL_ACCESS_WRITES_DISABLED: "Изменения на панели отключены.",
   PANEL_ACCESS_PENDING: "Дождитесь сверки предыдущей операции.",

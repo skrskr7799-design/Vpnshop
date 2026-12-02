@@ -11,6 +11,7 @@ GRANT SELECT ON "User","Plan","PlanPrice","OfferVersion","Order","Payment","Orde
   TO mzt_public;
 GRANT INSERT ON "User","Order" TO mzt_public;
 GRANT SELECT (id,"subscriptionLinkAllowed") ON "AdminOperationalSettings" TO mzt_public;
+GRANT SELECT (status,"purchasePauseUntil") ON "PanelInventory" TO mzt_public;
 GRANT SELECT,UPDATE ("readAt") ON "CustomerNotice" TO mzt_public;
 GRANT SELECT,INSERT ON "CustomerNotice" TO mzt_admin;
 GRANT SELECT,INSERT,UPDATE ON "CustomerSegment","AdminAudiencePreview" TO mzt_admin;
