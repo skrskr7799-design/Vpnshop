@@ -24,10 +24,10 @@ const jobStatus = z.enum(["PENDING", "RUNNING", "DONE", "FAILED", "CONFIRMED", "
 const pageScope = (name: string, filter: object) => JSON.stringify([name, filter]);
 const missing = () => new AppError(404, "NOT_FOUND");
 const mask = (email: string | null) => email ? email.slice(0, 1) + "•••@" + email.split("@").at(-1) : null;
-const userSelect = { id: true, email: true, displayName: true, status: true, emailVerifiedAt: true,
+const userSelect = { mztName: { select: { name: true } }, id: true, email: true, displayName: true, status: true, emailVerifiedAt: true,
   activationRequired: true, manualActivatedAt: true, createdAt: true, updatedAt: true } as const;
 const publicUser = (row: Prisma.UserGetPayload<{ select: typeof userSelect }>, contact: boolean) => ({
-  id: row.id, email: contact ? row.email : mask(row.email), status: row.status, displayName: row.displayName, emailVerified: !!row.emailVerifiedAt,
+  id: row.id, mztName: row.mztName?.name ?? null, email: contact ? row.email : mask(row.email), status: row.status, displayName: row.displayName, emailVerified: !!row.emailVerifiedAt,
   activation: row.activationRequired ? "PENDING" : row.manualActivatedAt ? "MANUAL" : "ACTIVE", createdAt: row.createdAt, version: row.updatedAt,
 });
 const globalLookup = z.strictObject({ query: z.string().trim().min(2).max(160).refine(value => !/[\p{Cc}\p{Cf}]/u.test(value)) });
@@ -41,7 +41,7 @@ async function findCustomers(query: string, canReadOrders: boolean, canReadFinan
   const telegramId = /^\d{2,20}$/.test(query) ? query : undefined;
   const bound = 12;
 
-  const [orderMatches, paymentMatches, subscriptionMatches, telegramMatches] = await Promise.all([
+  const [orderMatches, paymentMatches, subscriptionMatches, telegramMatches, panelMatches] = await Promise.all([
     canReadOrders && uuid.success ? prisma.order.findMany({
       where: { id: uuid.data }, select: { userId: true }, take: 1,
     }) : [],
@@ -58,22 +58,26 @@ async function findCustomers(query: string, canReadOrders: boolean, canReadFinan
     telegramId ? prisma.authIdentity.findMany({
       where: { provider: "TELEGRAM", providerId: telegramId }, select: { userId: true }, take: 1,
     }) : [],
+    canReadFinance ? prisma.panelBinding.findMany({ where: { username: query },
+      select: { subscription: { select: { userId: true } } }, orderBy: { subscriptionId: "asc" }, take: bound + 1,
+    }) : [],
   ]);
   const users = [...new Set([
     ...orderMatches.map(row => row.userId), ...paymentMatches.map(row => row.order.userId),
     ...subscriptionMatches.map(row => row.userId), ...telegramMatches.map(row => row.userId),
+    ...panelMatches.map(row => row.subscription.userId),
     ...(uuid.success ? [uuid.data] : []),
   ])];
   const rows = await prisma.user.findMany({
     where: { role: "USER", OR: [
       { id: { in: users } },
       ...(email.success ? [{ email: email.data, emailVerifiedAt: { not: null } }] : []),
-      { displayName: query },
+      { displayName: query }, { mztName: { is: { key: query.toLowerCase() } } },
     ] },
     select: userSelect, orderBy: newestFirst, take: bound + 1,
   });
   return { items: rows.slice(0, bound).map(row => publicUser(row, false)), nextCursor: null,
-    truncated: rows.length > bound || paymentMatches.length > bound };
+    truncated: rows.length > bound || paymentMatches.length > bound || panelMatches.length > bound };
 }
 const jobSelect = {
   id: true, orderId: true, status: true, attempts: true, verificationEpoch: true, writes: true,
@@ -119,6 +123,7 @@ const observationSelect = {
 type Observation = Prisma.PanelObservationGetPayload<{ select: typeof observationSelect }>;
 const observationDto = (row: Observation) => ({ ...row, remoteUserId: row.remoteUserId?.toString() ?? null });
 const bindingSelect = {
+  username: true,
   panelInstance: true, remoteUserId: true, confirmedAt: true, confirmedRevision: true, blockedReason: true, disabledByShop: true,
 } as const;
 const orderInclude = {
@@ -212,6 +217,7 @@ export const adminReadRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = 
       subscription: subscription && { id: subscription.id, revision: subscription.revision, legacy: subscription.legacyUnverified,
         nextBoundaryAt: subscription.nextBoundaryAt,
         binding: subscription.panelBinding && { ...subscription.panelBinding,
+          username: staff ? subscription.panelBinding.username : undefined,
           remoteUserId: subscription.panelBinding.remoteUserId?.toString() ?? null },
         holds: subscription.holds.map(({ reason, source, ...hold }) => staff ? { ...hold, reason, source } : hold),
       },

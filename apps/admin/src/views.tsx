@@ -32,7 +32,7 @@ const labels: Record<string, string> = {
   identities: "Способы входа", provider: "Провайдер", verifiedAt: "Подтверждён",
   title: "Тема", body: "Сообщение", readAt: "Прочитано",
   subject: "Тема", customer: "Клиент", priority: "Приоритет", assignee: "Ответственный", unread: "Новые события",
-  username: "Имя пользователя", displayName: "Отображаемое имя", contactEmail: "Контакт",
+  mztName: "Имя MZT", username: "Имя пользователя", displayName: "Отображаемое имя", contactEmail: "Контакт",
   activation: "Активация", emailVerified: "Почта подтверждена", lastLoginAt: "Последний вход",
   activeSessions: "Активные сессии", temporaryUntil: "Первичная смена пароля сотрудника до",
   state: "Состояние", isActive: "В продаже", subscription: "Подписка", ready: "Готов к обработке", author: "Автор",

@@ -1,3 +1,4 @@
+import { MZT_RESERVED_NAMES } from "@vpn/shared";
 import { useState } from "react";
 import type { OwnerDevices, PanelAccessManagement } from "@vpn/shared";
 import { Button } from "@vpn/ui";
@@ -94,7 +95,7 @@ function PanelDeviceActions({ row, version, blocked }: { row: Row; version: stri
 
 export function AccessActions({ row }: { row: Row }) {
   const canManagePanel = useCan("access:write");
-  const subscription = row.subscription as { id: string; revision: number; binding: { blockedReason?: string } | null; holds: Row[] } | null;
+  const subscription = row.subscription as { id: string; revision: number; binding: { blockedReason?: string; remoteUserId?: string | null } | null; holds: Row[] } | null;
   const revision = subscription?.revision ?? 0;
   return <>
     {row.activation === "PENDING" && row.status === "ACTIVE" && <Action title="Активировать аккаунт вручную"
@@ -116,6 +117,10 @@ export function AccessActions({ row }: { row: Row }) {
         permission="access:write" target={row.id} version={revision} payload={{ holdId: hold.id }} />)}
     {Boolean(revision) && <Action title="Сверить актуальное назначение" operation="user.reconcile_access" permission="jobs:write"
       target={row.id} version={revision} />}
+    {subscription?.binding?.blockedReason === "PANEL_IDENTITY_CONFLICT" && subscription.binding.remoteUserId === null &&
+      <Action title="Перепроверить коллизию имени на панели" operation="user.binding_review"
+        permission="bindings:write" target={row.id} version={revision} payload={{ decision: "RECHECK_UNCLAIMED_USERNAME" }}
+        fields={[{ name: "reviewId", label: "ID операторского дела" }]} />}
     {subscription?.binding?.blockedReason && <Action title="Подтвердить сохранение запрета" operation="user.binding_review"
       permission="bindings:write" target={row.id} version={revision} payload={{ decision: "KEEP_HOLD" }}
       fields={[{ name: "reviewId", label: "ID операторского дела" }]} />}
@@ -236,6 +241,11 @@ function SettingsDetail() {
   const query = useAdmin<Row>("/operations/settings");
   return <><h2>Настройки магазина</h2><RequestState state={query} />
     {query.data && <><Facts data={query.data} />
+      <section className="mz-card panel"><h2>Идентификаторы пользователей</h2>
+        <p>Имя MZT содержит 3–24 латинские буквы, цифры или подчёркивания. Уникальность проверяется без учёта регистра. После закрепления имя изменить нельзя.</p>
+        <p>Префикс новых профилей: <code>MZT_</code>. Существующие профили сохраняют имя.</p>
+        <p>Зарезервированы: {MZT_RESERVED_NAMES.join(", ")} и префикс <code>MZT_</code>.</p>
+      </section>
       <section className="mz-card panel"><h2>Регистрация и авторизация</h2>
         <p>Общий переключатель управляет созданием аккаунтов. Вход сохраняется. Заявки по email подтверждает оператор.</p>
         <Action title="Изменить правила регистрации" operation="settings.registration" permission="settings:write"

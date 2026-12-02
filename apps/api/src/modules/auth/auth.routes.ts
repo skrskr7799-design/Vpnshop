@@ -1,5 +1,6 @@
 import {
   emailField,
+  mztNameSchema,
   forgotPasswordSchema,
   loginSchema,
   registerSchema,
@@ -23,7 +24,10 @@ import {
   verifyEmail,
   type AuthContext,
 } from "./auth.service";
-import { authenticate } from "./authenticate";
+import { authenticate, authenticateForName } from "./authenticate";
+import { prisma } from "../../lib/prisma";
+import { finalizeCustomerName, nameAvailability, nameAvailabilityForCustomer } from "./mzt-names";
+import type { AssignmentPanel } from "../remnawave/remnawave.assignment";
 import { clearAuthCookies, setAuthCookies } from "./cookies";
 import { listDevices, revokeDevice, revokeOtherDevices, revokeSessionFamily, rotateSession } from "./session.service";
 
@@ -36,15 +40,23 @@ const ctxOf = (req: FastifyRequest): AuthContext => ({
 // Жёсткие лимиты по IP поверх глобального
 const limit = (max: number, timeWindow: string) => ({ config: { rateLimit: { max, timeWindow } } });
 
-export async function authRoutes(app: FastifyInstance) {
+export async function authRoutes(app: FastifyInstance, { panel }: { panel?: AssignmentPanel }) {
   app.addHook("onRequest", async (_req, reply) => {
     reply.header("Cache-Control", "private, no-store").header("Referrer-Policy", "no-referrer");
   });
   app.post("/register", limit(5, "1 hour"), async (req, reply) => {
-    const registrationReference = await register(registerSchema.parse(req.body), ctxOf(req));
+    const registrationReference = await register(registerSchema.parse(req.body), ctxOf(req), panel);
     // одинаковый ответ независимо от того, есть ли уже аккаунт
     return reply.code(202).send({ ok: true, emailAvailable, registrationReference });
   });
+
+  const nameBody = z.strictObject({ name: mztNameSchema });
+  app.post("/name/availability", limit(20, "15 minutes"), async req =>
+    nameAvailability(prisma, nameBody.parse(req.body).name, panel));
+  app.post("/me/name/availability", { ...limit(20, "15 minutes"), preHandler: authenticateForName }, async req =>
+    nameAvailabilityForCustomer(req.auth!, nameBody.parse(req.body).name, panel));
+  app.post("/me/name", { ...limit(8, "15 minutes"), preHandler: authenticateForName }, async req =>
+    finalizeCustomerName(req.auth!, nameBody.parse(req.body).name, panel));
 
   app.post("/verify-email", limit(20, "1 hour"), async (req, reply) => {
     const access = req.cookies[ACCESS_COOKIE];
@@ -123,7 +135,7 @@ export async function authRoutes(app: FastifyInstance) {
     return reply.code(204).send();
   });
 
-  app.get("/me", { preHandler: authenticate }, async (req) => {
+  app.get("/me", { preHandler: authenticateForName }, async (req) => {
     return { user: await getCurrentUser(req.auth!.userId), sessionId: req.auth!.sid, loginMethod: req.auth!.loginMethod?.toLowerCase() ?? null };
   });
 }

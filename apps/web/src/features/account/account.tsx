@@ -1,3 +1,5 @@
+import { AuthPage } from "../../components/AuthPage/AuthPage";
+import { NameSelection } from "../auth/NameSelection";
 import { useProductConfig } from "../../config";
 import { ProductLinks } from "../../components/ProductLinks";
 import type { OwnerSubscription } from "@vpn/shared";
@@ -95,12 +97,12 @@ function subscriptionFraction(summary?: OwnerSubscription) {
 
 export function AccountShell() {
   const logout = useLogout();
-  const subscription = useOwner<OwnerSubscription>("/me/subscription");
-  const notices = useOwner<{ unread: number }>("/me/notices/unread", 30_000);
+  const { data } = useMe();
+  const subscription = useOwner<OwnerSubscription>(data?.mztNameRequired ? null : "/me/subscription");
+  const notices = useOwner<{ unread: number }>(data?.mztNameRequired ? null : "/me/notices/unread", 30_000);
   const unread = notices.isError ? 0 : notices.data?.unread ?? 0;
   const product = useProductConfig().data;
   const brand = product?.product.brandName ?? "MZT";
-  const { data } = useMe();
   const { pathname } = useLocation();
   const [menu, setMenu] = useState(false);
   const main = useRef<HTMLElement>(null);
@@ -112,6 +114,7 @@ export function AccountShell() {
   const links = (close?: () => void) => <nav className="mzt-nav" aria-label="Разделы кабинета">{navigation.map(({ path, title, icon }) =>
     <NavLink end={path === "/account"} key={path} to={path} className="mz-nav-link" onClick={close}><Icon name={icon} size={18} />{title}</NavLink>)}</nav>;
   const exit = <Button variant="quiet" onClick={() => logout.mutate()}><Icon name="out" size={17} />Выйти</Button>;
+  if (data?.mztNameRequired) return <AuthPage title="Выберите имя MZT"><NameSelection>{exit}</NameSelection></AuthPage>;
   return <div className={`mzt-account${pathname === "/account" ? " mzt-account--overview" : ""}`}>
     <LabyrinthBackground remaining={subscription.isError ? undefined : subscriptionFraction(subscription.data)} />
     <a className="mz-skip" href="#account-main">Перейти к содержимому</a>
@@ -121,7 +124,7 @@ export function AccountShell() {
         <div className="mzt-top__mobile"><IconButton icon="menu" label="Открыть меню" aria-expanded={menu} onClick={() => setMenu(true)} />
           <Link to="/account" className="mz-brand-home"><BrandMark /></Link></div>
         <div className="mzt-top__right">
-          <span className="mzt-top__context">{data?.email}</span>
+          <span className="mzt-top__context">{data?.mztName ?? data?.email}</span>
           <Link to="/account/notices" className="mzt-notice-link"
             aria-label={unread ? "Сервисные сообщения, непрочитано: " + unread : "Сервисные сообщения"}>
             <Icon name="bell" size={20} />

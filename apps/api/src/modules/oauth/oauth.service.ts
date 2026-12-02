@@ -35,6 +35,7 @@ export async function loginWithProfile(provider: AuthProvider, profile: Provider
       return tx.user.create({
         data: {
           email,
+          mztNameRequired: true,
           emailVerifiedAt: email ? now : null,
           identities: { create: { provider, providerId: profile.providerId, verifiedAt: now } },
         },

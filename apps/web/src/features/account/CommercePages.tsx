@@ -1,3 +1,4 @@
+import { useMe } from "../auth/queries";
 import { useProductConfig } from "../../config";
 import { ProductLinks } from "../../components/ProductLinks";
 import { Badge, Breadcrumbs, Button, Card, Dialog, EmptyState, Icon, PageHeader, Pagination, StatusIndicator,
@@ -17,6 +18,7 @@ function Panel({ children, className = "" }: { children: ReactNode; className?: 
 }
 
 export function DashboardPage() {
+  const { data: customer } = useMe();
   const overview = useSubscription();
   const orders = useOwner<Page<OwnerOrderSummary>>("/orders?limit=3");
   const sub = overview.data?.subscription;
@@ -50,7 +52,8 @@ export function DashboardPage() {
       ? { path: "/account/subscription", label: "Посмотреть подписку" }
       : { path: "/account/plans", label: sub ? "Продлить" : "Выбрать тариф" };
   return <div className="mzt-dashboard">
-    <PageHeader title="Мой кабинет" description="Управление подпиской и подключениями." />
+    <PageHeader title={customer?.mztName ? "Добро пожаловать, " + customer.mztName : "Мой кабинет"} description="Управление подпиской и подключениями." />
+    {customer?.mztName === null && <p><Link to="/account/security">Выбрать постоянное имя MZT</Link></p>}
     <LoadState pending={overview.isPending} error={overview.error} retry={overview.refetch} />
     {overview.data && !overview.isError && <>
       <Card className="mzt-subscription-summary">

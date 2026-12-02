@@ -1,3 +1,4 @@
+import { mztNameSchema } from "./mzt-name";
 import { z } from "zod";
 
 // Один и тот же контракт валидации для фронта и бэка.
@@ -10,7 +11,7 @@ export const emailField = z
 const newPassword = z.string().min(10).max(128);
 const token = z.string().min(20).max(200);
 
-export const registerSchema = z.object({ email: emailField, password: newPassword });
+export const registerSchema = z.object({ email: emailField, password: newPassword, name: mztNameSchema });
 export const loginSchema = z.object({ email: emailField, password: z.string().min(1).max(128) });
 export const verifyEmailSchema = z.object({ token });
 export const forgotPasswordSchema = z.object({ email: emailField });
@@ -23,4 +24,4 @@ export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
 
 // Публичное представление пользователя (то, что отдаёт API)
-export type PublicUser = { id: string; email: string | null; emailVerified?: boolean; role: "USER" | "OWNER" | "ADMIN" | "SUPPORT" };
+export type PublicUser = { id: string; email: string | null; emailVerified?: boolean; mztName?: string | null; mztNameRequired?: boolean; role: "USER" | "OWNER" | "ADMIN" | "SUPPORT" };

@@ -164,11 +164,19 @@ export const storeCommands = {
       throw new AppError(409, "REGISTRATION_REFERENCE_MISMATCH");
     await lockRegistration(ctx.db, pending.email);
     if (await emailInUse(ctx.db, pending.email)) throw new AppError(409, "USER_EMAIL_IN_USE");
-    const latest = await ctx.db.pendingRegistration.findUnique({ where: { id: pending.id }, select: { emailVerifiedAt: true } });
-    const consumed = await ctx.db.pendingRegistration.deleteMany({ where: { id: pending.id, expiresAt: { gt: await dbNow(ctx.db) } } });
-    if (consumed.count !== 1) throw new AppError(409, "VERSION_CONFLICT");
+    const latest = await ctx.db.pendingRegistration.findFirst({ where: { id: pending.id, expiresAt: { gt: await dbNow(ctx.db) } },
+      include: { mztName: true } });
+    if (!latest) throw new AppError(409, "VERSION_CONFLICT");
     try {
-      const user = await createEmailAccount(ctx.db, { email: pending.email, passwordHash: pending.passwordHash, emailVerifiedAt: latest?.emailVerifiedAt ?? undefined, manualActivatedAt: ctx.now });
+      const user = await createEmailAccount(ctx.db, { email: pending.email, passwordHash: pending.passwordHash,
+        emailVerifiedAt: latest.emailVerifiedAt ?? undefined, manualActivatedAt: ctx.now });
+      if (latest.mztName) {
+        const transferred = await ctx.db.mztName.updateMany({
+          where: { pendingId: pending.id, expiresAt: { gt: await dbNow(ctx.db) } },
+          data: { userId: user.id, pendingId: null, expiresAt: null },
+        });
+        if (transferred.count !== 1) throw new AppError(409, "MZT_NAME_TAKEN");
+      }
       await ctx.db.pendingRegistration.deleteMany({ where: { email: pending.email } });
       return { id: user.id, active: true, method: "MANUAL", activatedAt: ctx.now.toISOString() };
     } catch (error) {
@@ -247,13 +255,22 @@ export const storeCommands = {
   "user.reconcile_access": command("jobs:write", empty, async ctx =>
     scheduleRevisionVerification(ctx.db, versionTarget(ctx), Number(ctx.expectedVersion))),
   "user.binding_review": command("bindings:write", z.strictObject({
-    decision: z.enum(["KEEP_HOLD", "APPROVE_VERIFIED_BINDING"]), reviewId: z.string().regex(/^[A-Za-z0-9._-]{3,100}$/),
+    decision: z.enum(["KEEP_HOLD", "APPROVE_VERIFIED_BINDING", "RECHECK_UNCLAIMED_USERNAME"]), reviewId: z.string().regex(/^[A-Za-z0-9._-]{3,100}$/),
   }), async (ctx, input) => {
     const subscription = await lockSubscription(ctx.db, versionTarget(ctx));
     if (!subscription) throw new AppError(404, "NOT_FOUND");
     expectVersion(ctx.expectedVersion, subscription.revision);
     const binding = await ctx.db.panelBinding.findUnique({ where: { subscriptionId: subscription.id } });
-    if (!binding?.blockedReason || input.decision !== "KEEP_HOLD") throw new AppError(409, "BINDING_UNVERIFIED");
+    if (!binding?.blockedReason) throw new AppError(409, "BINDING_UNVERIFIED");
+    if (input.decision === "RECHECK_UNCLAIMED_USERNAME") {
+      if (binding.blockedReason !== "PANEL_IDENTITY_CONFLICT" || binding.remoteUserId !== null || binding.createDispatched) {
+        throw new AppError(409, "BINDING_UNVERIFIED");
+      }
+      await ctx.db.panelBinding.update({ where: { subscriptionId: subscription.id }, data: { blockedReason: null }, select: { subscriptionId: true } });
+      const queued = await scheduleRevisionVerification(ctx.db, subscription.userId, subscription.revision);
+      return { reviewId: input.reviewId, subscriptionId: subscription.id, decision: input.decision, ...queued };
+    }
+    if (input.decision !== "KEEP_HOLD") throw new AppError(409, "BINDING_UNVERIFIED");
     return { reviewId: input.reviewId, subscriptionId: subscription.id, decision: input.decision };
   }),
   "order.reconcile": command("finance:reconcile", z.strictObject({ attemptId: id.optional() }), async (ctx, input) => {

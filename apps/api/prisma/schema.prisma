@@ -119,6 +119,8 @@ enum SubscriptionLinkPolicy {
 }
 
 model User {
+  mztName MztName?
+  mztNameRequired Boolean @default(false)
   marketingNoticesOptIn Boolean @default(false)
   panelRotationUses Int @default(0)
   panelAccessActions PanelAccessAction[]
@@ -209,6 +211,7 @@ model Session {
 
 // Separate claims may exist for the same email. No claim can sign in.
 model PendingRegistration {
+  mztName MztName?
   emailVerifiedAt DateTime?
   id           String   @id @default(uuid())
   email        String
@@ -732,6 +735,7 @@ model PanelBinding {
   confirmedAt DateTime?
   subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
 
+  @@index([username])
   @@unique([panelInstance, username])
   @@unique([panelInstance, remoteUserId])
 }
@@ -1173,4 +1177,16 @@ model PanelInventoryFinding {
   @@unique([inventoryId, remoteUserId])
   @@index([inventoryId, createdAt])
   @@index([inventoryId, userId])
+}
+
+model MztName {
+  key       String @id
+  name      String
+  userId    String? @unique
+  pendingId String? @unique
+  expiresAt DateTime?
+  user      User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pending   PendingRegistration? @relation(fields: [pendingId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
 }

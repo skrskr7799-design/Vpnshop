@@ -675,3 +675,15 @@ it("discovers trusted contact candidates once per cadence and classifies duplica
   expect(await prisma.periodGrant.count()).toBe(0);
   expect(await prisma.paymentTransaction.count()).toBe(0);
 });
+
+it("persists the selected MZT username and refuses to adopt a foreign profile with the same name", async () => {
+  await prisma.mztName.create({ data: { userId: user.id, key: "roman", name: "Roman" } });
+  await (await booking()).capture();
+  fixture.change({ id: 78, username: "MZT_Roman", marker: "foreign", status: "ACTIVE", expiresAt: new Date(),
+    deviceLimit: 5, squads: [squad] });
+  await tick();
+  expect(await binding()).toMatchObject({ username: "MZT_Roman", remoteUserId: null, createDispatched: false,
+    blockedReason: "PANEL_IDENTITY_CONFLICT" });
+  expect(fixture.panel.createUser).not.toHaveBeenCalled();
+  expect(fixture.panel.updateAbsoluteProfile).not.toHaveBeenCalled();
+});

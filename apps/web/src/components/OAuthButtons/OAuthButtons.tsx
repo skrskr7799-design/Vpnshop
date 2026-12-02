@@ -11,7 +11,7 @@ export function OAuthButtons({ returnTo, placement = "below", registration = fal
   const { data } = useOAuthProviders();
   const availability = useProductConfig().data?.availability;
   const enabled = OAUTH_PROVIDERS.filter(provider => data?.[provider] && (!registration ||
-    availability?.registrationMethods?.[provider] === true));
+    (availability?.registrationMethods?.[provider] ?? availability?.registration) === true));
   const lastMethod = readEntryMethod();
   if (lastMethod && lastMethod !== "email" && enabled.includes(lastMethod)) {
     enabled.splice(enabled.indexOf(lastMethod), 1);

@@ -71,7 +71,8 @@ it("rehearses customer and staff journeys through public/admin HTTP with durable
 
     const email = "customer-release@example.invalid";
     const password = "release-only-testing-password";
-    expect((await post("/api/auth/register", { email, password })).statusCode).toBe(202);
+    const registration = await post("/api/auth/register", { email, password, name: "ReleaseFixture" });
+    expect(registration.statusCode).toBe(202);
     expect(await prisma.pendingRegistration.count({ where: { email } })).toBe(1);
     const mail = vi.mocked(sendMail).mock.calls.find(([, message]) => message.to === email)?.[1];
     expect(mail).toBeTruthy();
@@ -79,6 +80,10 @@ it("rehearses customer and staff journeys through public/admin HTTP with durable
     const token = new URLSearchParams(new URL(link).hash.slice(1)).get("token");
     expect((await post("/api/auth/verify-email", { token })).statusCode).toBe(204);
     expect((await post("/api/auth/verify-email", { token })).statusCode).toBe(400);
+    const application = await prisma.pendingRegistration.findFirstOrThrow({ where: { email } });
+    expect((await operator.command("user.registration.activate", application.id, application.createdAt.toISOString(), {
+      registrationReference: registration.json().registrationReference,
+    })).statusCode).toBe(200);
     const login = await post("/api/auth/login", { email, password });
     expect(login.statusCode).toBe(200);
     for (const cookie of login.cookies) cookies[cookie.name] = cookie.value;

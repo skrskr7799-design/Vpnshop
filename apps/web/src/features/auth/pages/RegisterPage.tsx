@@ -10,6 +10,7 @@ import { ButtonLink } from "../../../components/Button/ButtonLink";
 import { Field } from "../../../components/Field/Field";
 import { PasswordField } from "../../../components/Field/PasswordField";
 import { OAuthButtons } from "../../../components/OAuthButtons/OAuthButtons";
+import { NameField } from "../NameSelection";
 import { getErrorMessage } from "../errors";
 import { useRegister } from "../queries";
 import { registerFormSchema, type RegisterForm } from "../schemas";
@@ -22,11 +23,13 @@ export function RegisterPage({ initialEmail = "", onBack }: { initialEmail?: str
   const availability = useProductConfig().data?.availability;
   const {
     register,
+    watch,
+    setValue,
     handleSubmit,
     formState: { errors },
   } = useForm<RegisterForm>({
     resolver: zodResolver(registerFormSchema),
-    defaultValues: { email: initialEmail, password: "", confirmPassword: "" },
+    defaultValues: { email: initialEmail, name: "", password: "", confirmPassword: "" },
   });
 
   if (registration.isSuccess) {
@@ -56,7 +59,7 @@ export function RegisterPage({ initialEmail = "", onBack }: { initialEmail?: str
       {availability?.registrationMethods?.email !== false && <form
         className="auth-form"
         noValidate
-        onSubmit={handleSubmit(({ email, password }) => registration.mutate({ email, password }))}
+        onSubmit={handleSubmit(({ email, password, name }) => registration.mutate({ email, password, name }))}
       >
         {registration.isError && <Alert variant="error">{getErrorMessage(registration.error)}</Alert>}
         <Field
@@ -69,6 +72,7 @@ export function RegisterPage({ initialEmail = "", onBack }: { initialEmail?: str
           error={errors.email?.message}
           {...register("email")}
         />
+        <NameField value={watch("name")} onChange={name => setValue("name", name, { shouldValidate: true })} error={errors.name?.message} />
         <PasswordField
           label="Пароль"
           autoComplete="new-password"

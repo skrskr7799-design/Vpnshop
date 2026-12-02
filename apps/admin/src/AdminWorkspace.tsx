@@ -189,7 +189,7 @@ function UserDetails() {
   return <Drawer open title="Карточка пользователя" onClose={close}>
     <Detail title="Пользователь" path="/users" hideTitle>{row => <>
     <section className="mz-card panel"><h3>Профиль</h3><Facts data={row}
-      keys={["displayName", "email", "emailVerified", "activation", "status", "createdAt", "lastSessionAt", "id"]
+      keys={["mztName", "displayName", "email", "emailVerified", "activation", "status", "createdAt", "lastSessionAt", "id"]
         .filter(key => Object.hasOwn(row, key))} />
     </section>
     <section className="mz-card panel"><h3>Подписка</h3><Facts data={row}

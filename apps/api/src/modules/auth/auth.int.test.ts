@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { FastifyBaseLogger } from "fastify";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "../../lib/prisma";
@@ -5,7 +6,7 @@ import { resetDatabase } from "../../test/db";
 import { createUser } from "../../test/factories";
 import { as, buildTestAdminApp, createEnrolledAdmin } from "../admin/admin.test-helpers";
 import { sendMail } from "../mail/mail.service";
-import { createEmailAccount, requestEmailVerification, setEmailPassword, forgotPassword, getCurrentUser, login, register, resetPassword, verifyEmail } from "./auth.service";
+import { createEmailAccount, requestEmailVerification, setEmailPassword, forgotPassword, getCurrentUser, login, register as registerCustomer, resetPassword, verifyEmail } from "./auth.service";
 import { REFRESH_REUSE_GRACE_MS } from "./auth.constants";
 import { verifyAccessToken } from "./jwt";
 import { hashPassword } from "./password";
@@ -19,6 +20,9 @@ const PASSWORD = "correct-horse-battery";
 const mails = () => vi.mocked(sendMail).mock.calls.map(([, mail]) => mail);
 const lastMail = () => mails().at(-1)!;
 const tokenFrom = (mail: { text: string }) => new URLSearchParams(new URL(mail.text.match(/https?:\/\/\S+/)![0]).hash.slice(1)).get("token")!;
+
+const register = (input: { email: string; password: string }, context: typeof ctx) =>
+  registerCustomer({ ...input, name: "Fixture_" + randomBytes(5).toString("hex") }, context);
 
 beforeEach(async () => {
   await resetDatabase();

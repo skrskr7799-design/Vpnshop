@@ -76,7 +76,7 @@ export async function buildApp(options: { payments?: PaymentProviderAdapter; pan
       await api.register(ownerSupportRoutes);
       await api.register(ownerNoticeRoutes);
       await api.register(commerceRoutes, { payments, panel, restriction });
-      await api.register(authRoutes, { prefix: "/auth" });
+      await api.register(authRoutes, { prefix: "/auth", panel });
       await api.register(oauthRoutes, { prefix: "/auth/oauth", providers });
     },
     { prefix: "/api" },

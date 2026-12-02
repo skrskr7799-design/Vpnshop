@@ -78,6 +78,7 @@ const server = createServer(async (req, res) => {
   }
   if (path === "/api/auth/refresh") return json({ error: { code: "INVALID_SESSION" } }, 401);
   if (path === "/api/auth/oauth/providers") return json({ providers: { google: oauthEnabled, telegram: oauthEnabled }, emailAvailable: mailEnabled });
+  if (path === "/api/auth/name/availability") return json({ available: true, panel: "NOT_CONFIGURED" });
   if (path === "/api/auth/register") {
     req.resume();
     return json({ ok: true, emailAvailable: mailEnabled, registrationReference: "b1d28ae0-4b81-483d-809f-a38d76b7e125" });
@@ -361,6 +362,7 @@ try {
   oauthEnabled = false;
   await send("Page.navigate", { url: origin + "/register" });
   await until(text("Создать аккаунт"));
+  await fillAuth({ mztName: "SmokeRoman" });
   await fillAuth({ email: "synthetic@example.invalid", password, confirmPassword: "different-password" });
   await click("Создать аккаунт");
   await until(text("Пароли не совпадают"));

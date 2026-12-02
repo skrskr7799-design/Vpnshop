@@ -33,7 +33,7 @@ it("returns versioned config over public HTTP and applies Core gates without hid
     expect(configuration.product.brandName).toBe(env.BRAND_NAME);
     expect(configuration.availability).toMatchObject({ registration: false, payments: false, support: false });
     expect(Object.keys(configuration).sort()).toEqual(["availability", "product", "version"]);
-    expect((await post("/api/auth/register", { email: "blocked@example.invalid", password: "fixture-password" })).json().error.code)
+    expect((await post("/api/auth/register", { email: "blocked@example.invalid", name: "BlockedFixture", password: "fixture-password" })).json().error.code)
       .toBe("REGISTRATION_CLOSED");
     await expect(loginWithProfile("GOOGLE", { email: "new@example.invalid", emailVerified: true, providerId: "new-subject" }))
       .rejects.toMatchObject({ code: "REGISTRATION_CLOSED" });
@@ -48,7 +48,7 @@ it("returns versioned config over public HTTP and applies Core gates without hid
     expect(await prisma.pendingRegistration.count()).toBe(0);
     env.MAINTENANCE_MODE = true;
     expect((await app.inject({ url: "/api/health" })).statusCode).toBe(200);
-    expect((await post("/api/auth/register", { email: "blocked@example.invalid", password: "fixture-password" })).json().error.code)
+    expect((await post("/api/auth/register", { email: "blocked@example.invalid", name: "BlockedFixture", password: "fixture-password" })).json().error.code)
       .toBe("MAINTENANCE_MODE");
   } finally {
     Object.assign(env, previous);
@@ -73,7 +73,7 @@ it("persists per-method registration policy without disabling existing OAuth acc
   const app = await buildApp();
   try {
     const response = await app.inject({ method: "POST", url: "/api/auth/register", headers: { origin: env.WEB_ORIGIN },
-      payload: { email: "new@example.invalid", password: "synthetic-password" } });
+      payload: { email: "new@example.invalid", name: "NewFixture", password: "synthetic-password" } });
     expect(response.json().error.code).toBe("REGISTRATION_CLOSED");
   } finally { await app.close(); }
 });

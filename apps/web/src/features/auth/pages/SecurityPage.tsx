@@ -1,3 +1,4 @@
+import { NameSelection } from "../NameSelection";
 import { Badge, Button, Card, ConfirmDialog, EmptyState, Icon, PageHeader } from "@vpn/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -34,6 +35,9 @@ export function SecurityPage() {
   }
   return <>
     <PageHeader title="Безопасность" description={user?.email ? "Почта аккаунта: " + user.email : "Способы входа и активные устройства."} />
+    <section className="mz-card mzt-panel"><h2>Имя MZT</h2>
+      {user?.mztName ? <p>{user.mztName}</p> : <NameSelection />}
+    </section>
     <div className="mzt-security-grid"><Card className="mzt-panel"><LoginMethods /></Card>
     <Card className="mzt-panel" aria-labelledby="sessions-title">
       <h2 className="mzt-section-title" id="sessions-title"><Icon name="terminal" size={20} />Активные устройства</h2>

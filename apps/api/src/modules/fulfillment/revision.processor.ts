@@ -1,3 +1,4 @@
+import { mztPanelUsername } from "@vpn/shared";
 import { dbNow } from "../commerce/offers";
 import { isUniqueViolation } from "../../lib/db-errors";
 import { randomUUID } from "node:crypto";
@@ -65,7 +66,8 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
   try {
     if (job.attempts > maxAttempts) throw new RevisionReview("ATTEMPT_BUDGET_EXHAUSTED");
     const target = await guardedRevision(job, budget, async (db, desired) => {
-      const username = `stg_${remnawaveUsernameFor(job.userId).slice(3)}`;
+      const mzt = await db.mztName.findUnique({ where: { userId: job.userId }, select: { name: true } });
+      const username = mzt ? mztPanelUsername(mzt.name) : `stg_${remnawaveUsernameFor(job.userId).slice(3)}`;
       await db.panelBinding.createMany({ data: [{
         subscriptionId: job.subscriptionId, panelInstance: panel.instance, origin: panel.origin, username,
         marker: `vpnshop:${panel.instance}:${randomUUID()}`,

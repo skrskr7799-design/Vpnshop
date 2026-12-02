@@ -1,3 +1,4 @@
+import { registrationStatus } from "../../auth/registration-policy";
 import type { FastifyPluginAsync } from "fastify";
 import { overdueJobs, registrationCohort, stuckPayments } from "../operational-filters";
 import { emailAvailable, env } from "../../../config/env";
@@ -61,8 +62,10 @@ export const adminDashboardRoutes: FastifyPluginAsync<DashboardDeps> = async (ap
       } }) : 0,
       can(adminOf(req).role, "access:write") ? prisma.panelAccessAction.count({ where: { status: "REVIEW" } }) : undefined,
     ]);
+    const registration = await registrationStatus(prisma);
     const product = {
-      registration: env.REGISTRATION_ENABLED, payments: false, support: env.SUPPORT_ENABLED,
+      registration: registration.email || (registration.google && process.env.V2_GOOGLE_CONFIGURED === "true") ||
+        (registration.telegram && process.env.V2_TELEGRAM_CONFIGURED === "true"), payments: false, support: env.SUPPORT_ENABLED,
       maintenance: env.MAINTENANCE_MODE,
       remnawave: env.REMNAWAVE_ENABLED === false ? "DISABLED" :
         process.env.REMNAWAVE_REVISION_MODE === "staging" ? "CONFIGURED_UNVERIFIED" : "DISABLED",

@@ -1,3 +1,5 @@
+import { claimName, nameAvailability } from "./mzt-names";
+import type { AssignmentPanel } from "../remnawave/remnawave.assignment";
 import { randomUUID } from "node:crypto";
 import { registrationStatus, requireRegistration } from "./registration-policy";
 import { emailAvailable, env } from "../../config/env";
@@ -52,11 +54,13 @@ export const toPublicUser = (user: Pick<User, "id" | "email" | "role" | "emailVe
 // ───────────── Регистрация ─────────────
 // Всегда отвечает одинаково (наружу ничего не утекает): есть такой аккаунт или нет,
 // узнать можно только из письма на этот адрес.
-export async function register({ email, password }: RegisterInput, ctx: AuthContext): Promise<string> {
+export async function register({ email, password, name }: RegisterInput, ctx: AuthContext,
+  panel?: AssignmentPanel): Promise<string> {
   if (env.MAINTENANCE_MODE) throw new AppError(503, "MAINTENANCE_MODE");
   if (!(await registrationStatus(prisma)).email) throw new AppError(403, "REGISTRATION_CLOSED");
   const reference = randomUUID();
   if (!await consumeMailBudget(email, "register")) return reference;
+  if (!(await nameAvailability(prisma, name, panel)).available) throw new AppError(409, "MZT_NAME_TAKEN");
   const passwordHash = await hashPassword(password);
   const now = new Date();
   await prisma.pendingRegistration.deleteMany({ where: { expiresAt: { lt: now } } });
@@ -76,9 +80,10 @@ export async function register({ email, password }: RegisterInput, ctx: AuthCont
     });
     const token = emailAvailable && !reservation ? generateToken() : undefined;
     const expiresAt = new Date(+now + VERIFY_TTL_MS);
-    await db.pendingRegistration.create({ data: {
+    const request = await db.pendingRegistration.create({ data: {
       email, passwordHash, approvalHash: sha256(reference), expiresAt, ...(token && { tokenHash: sha256(token) }),
     } });
+    await claimName(db, name, { pendingId: request.id, expiresAt });
     if (!token) return undefined;
     const mail = verifyEmailMail(email, token);
     if (env.MAIL_QUEUE_KEY) await enqueueMail(db, mail, expiresAt);
@@ -307,8 +312,8 @@ export async function resetPassword({ token, password }: ResetPasswordInput): Pr
 
 // ───────────── Текущий пользователь ─────────────
 export async function getCurrentUser(userId: string): Promise<PublicUser> {
-  const user = await prisma.user.findUnique({ where: { id: userId } });
+  const user = await prisma.user.findUnique({ where: { id: userId }, include: { mztName: { select: { name: true } } } });
   if (!user) throw new AppError(401, "UNAUTHENTICATED");
   if (user.status !== "ACTIVE") throw new AppError(403, "ACCOUNT_BLOCKED");
-  return toPublicUser(user);
+  return { ...toPublicUser(user), mztName: user.mztName?.name ?? null, mztNameRequired: user.mztNameRequired && !user.mztName };
 }
