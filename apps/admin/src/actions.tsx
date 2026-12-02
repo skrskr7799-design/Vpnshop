@@ -5,7 +5,7 @@ import { Button, Tabs } from "@vpn/ui";
 import { Link } from "react-router";
 import { Action } from "./commands";
 import { useCan, useSession } from "./session";
-import { Facts, RequestState, Table, useAdmin, type Page, type Row } from "./views";
+import { RequestState, Table, useAdmin, type Page, type Row } from "./views";
 
 export function PlanCreate() {
   return <Action title="Создать тариф" operation="plan.create" permission="plans:write" version={0}
