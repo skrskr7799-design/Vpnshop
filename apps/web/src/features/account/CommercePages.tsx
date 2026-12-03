@@ -205,7 +205,7 @@ export function PageList<T extends { id: string }>({ path, empty, emptyIcon, emp
     {!query.isError && query.data?.items.length === 0 && <EmptyState title={empty} icon={emptyIcon}>{emptyDescription && <p className="mz-muted">{emptyDescription}</p>}</EmptyState>}
     {!query.isError && (timeline ? <div className="mzt-history-list"><Timeline>
       {query.data?.items.map(item => <li key={item.id}>{render(item)}</li>)}
-    </Timeline></div> : compact ? <ul className="mzt-compact-list">{query.data?.items.map(item => <li key={item.id}>{render(item)}</li>)}</ul> : <div className="mzt-stack">{query.data?.items.map(item => <Panel key={item.id}>{render(item)}</Panel>)}</div>)}
+    </Timeline></div> : compact ? <ul className="mzt-compact-list mz-cut">{query.data?.items.map(item => <li key={item.id}>{render(item)}</li>)}</ul> : <div className="mzt-stack">{query.data?.items.map(item => <Panel key={item.id}>{render(item)}</Panel>)}</div>)}
     <Pagination onFirst={cursor ? () => setCursor(undefined) : undefined}
       onNext={query.data?.nextCursor ? () => setCursor(query.data!.nextCursor!) : undefined} />
   </>;
