@@ -3,8 +3,13 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./auth": "./src/schemas/auth.ts",
+    "./product": "./src/schemas/product.ts",
+    "./constants": "./src/constants.ts",
+    "./mzt-name": "./src/schemas/mzt-name.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

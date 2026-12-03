@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { publicProductConfig } from "@vpn/shared";
+import { publicProductConfig } from "@vpn/shared/product";
 
 export function useProductConfig(enabled = true) {
   return useQuery({

@@ -1,4 +1,4 @@
-import { mztNameSchema } from "@vpn/shared";
+import { mztNameSchema } from "@vpn/shared/mzt-name";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { request } from "../../api/client";

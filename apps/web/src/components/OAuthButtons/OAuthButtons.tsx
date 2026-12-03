@@ -1,4 +1,4 @@
-import { OAUTH_PROVIDERS } from "@vpn/shared";
+import { OAUTH_PROVIDERS } from "@vpn/shared/constants";
 import { OAUTH_LABELS, oauthStartUrl, useOAuthProviders } from "../../features/auth/oauth";
 import { buttonClass } from "../Button/Button";
 import { readEntryMethod } from "../../features/auth/entry";

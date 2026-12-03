@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { loginSchema, type LoginInput } from "@vpn/shared";
+import { loginSchema, type LoginInput } from "@vpn/shared/auth";
 import { useForm } from "react-hook-form";
 import { Link, useLocation } from "react-router";
 import { useProductConfig } from "../../../config";
