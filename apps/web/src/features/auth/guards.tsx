@@ -3,6 +3,8 @@ import { useIsMutating } from "@tanstack/react-query";
 import { BrandOpening } from "@vpn/ui";
 import { Navigate, Outlet, useLocation, useNavigate } from "react-router";
 import { PageStatus } from "../../components/PageStatus/PageStatus";
+import { useProductConfig } from "../../config";
+import { useOAuthProviders } from "./oauth";
 import { useMe } from "./queries";
 import { loadDashboard, loginMutationKey, oauthMethodParam, playEntry, rememberEntryMethod } from "./entry";
 import { getRedirectTarget } from "./redirect";
@@ -54,6 +56,11 @@ export function GuestOnly() {
   const signingIn = useIsMutating({ mutationKey: loginMutationKey }) > 0;
   const me = useMe();
   const location = useLocation();
+  // Start public capability/config requests in parallel with session verification.
+  // They never gate the session decision or block email login on failure.
+  const login = location.pathname === "/login";
+  useProductConfig(login);
+  useOAuthProviders(login);
 
   if (me.isPending) return <PageStatus kind="loading" />;
   // API недоступен: форму всё равно показываем, ошибку пользователь увидит при отправке

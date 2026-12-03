@@ -477,7 +477,7 @@ try {
         { id: "activation-pending", path: "/activation", ready: "ручной активации", guest: true, noMail: true },
         { id: "verify-email", path: "/verify-email#token=" + emailToken, ready: "Почта подтверждена", guest: true },
         { id: "reset-password", path: "/reset-password#token=" + emailToken, ready: "Сохранить пароль", guest: true },
-        { id: "oauth-login", path: "/login?error=OAUTH_DENIED", ready: "Google", guest: true, oauth: true },
+        { id: "oauth-login", path: "/login?error=OAUTH_DENIED", ready: "Google", guest: true, oauth: true, measure: true },
         { id: "not-found", path: "/page-not-found", ready: "Страница не найдена", guest: true },
         { id: "dashboard", path: "/account", ready: "Показать ссылку и QR", measure: true },
         { id: "subscription-empty", path: "/account", ready: "Нет подписки", subscription: "EMPTY" },

@@ -23,12 +23,34 @@ const snapshotWidths = [320, 390, 768, 1024, 1440, 1920];
 const viewports = [320, 360, 375, 390, 428, 430, 768, 1024, 1440, 1920];
 const textExists = value => "Boolean(document.querySelector('main')?.innerText.includes(" + JSON.stringify(value) + "))";
 const monitor = `
-  window.__mztMetrics = { lcp: null, cls: 0 };
+  window.__mztMetrics = { lcp: null, cls: 0, cumulativeLayoutShift: 0, layoutShifts: [] };
+  let windowStart = -1, previousShift = -1, windowValue = 0;
+  const rect = r => ({ x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) });
   new PerformanceObserver(list => {
     for (const entry of list.getEntries()) window.__mztMetrics.lcp = entry.startTime;
   }).observe({ type: "largest-contentful-paint", buffered: true });
   new PerformanceObserver(list => {
-    for (const entry of list.getEntries()) if (!entry.hadRecentInput) window.__mztMetrics.cls += entry.value;
+    for (const entry of list.getEntries()) {
+      if (entry.hadRecentInput) continue;
+      const time = entry.startTime;
+      if (windowStart < 0 || time - previousShift >= 1000 || time - windowStart >= 5000) {
+        windowStart = time;
+        windowValue = 0;
+      }
+      previousShift = time;
+      windowValue += entry.value;
+      const metrics = window.__mztMetrics;
+      metrics.cls = Math.max(metrics.cls, windowValue);
+      metrics.cumulativeLayoutShift += entry.value;
+      if (metrics.layoutShifts.length < 30) metrics.layoutShifts.push({
+        atMs: Math.round(time), value: entry.value,
+        sources: (entry.sources ?? []).slice(0, 5).map(source => ({
+          tag: source.node?.nodeName ?? null,
+          classes: typeof source.node?.className === "string" ? source.node.className.slice(0, 120) : "",
+          previous: rect(source.previousRect), current: rect(source.currentRect),
+        })),
+      });
+    }
   }).observe({ type: "layout-shift", buffered: true });
 `;
 
@@ -210,10 +232,17 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
       })`));
     }
     samples.sort((a, b) => (a.lcp ?? Infinity) - (b.lcp ?? Infinity));
-    metrics.performance.push({ screen: screen.id, median: samples[1], samples });
+    const median = { ...samples[1], cls: samples.map(sample => sample.cls).sort((a, b) => a - b)[1],
+      cumulativeLayoutShift: samples.map(sample => sample.cumulativeLayoutShift).sort((a, b) => a - b)[1] };
+    metrics.performance.push({ screen: screen.id, median, samples });
+    console.log(`${site} ${screen.id}: median LCP ${median.lcp}ms, CLS ${median.cls.toFixed(4)}, cumulative shifts ${median.cumulativeLayoutShift.toFixed(4)}`);
   }
   await send("Emulation.setCPUThrottlingRate", { rate: 1 });
   await send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
   await writeFile(join(output, "qa.json"), JSON.stringify(metrics, null, 2) + "\n");
+  if (site === "web") {
+    const login = metrics.performance.find(result => result.screen === "login");
+    assert.ok(login && login.median.cls <= 0.1, `Client login CLS budget exceeded: ${JSON.stringify(login)}`);
+  }
   console.log(`${site}: ${metrics.responsive.length} viewport checks; screenshot and performance evidence in ${output}`);
 }
