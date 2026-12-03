@@ -7,7 +7,7 @@ from release_risk_policy import (
     BOOKWORM_ACCEPTANCES, EXPIRES, MAX_DB_AGE, evaluate, require_publication_window,
 )
 
-NOW = datetime(2026, 11, 27, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 3, tzinfo=timezone.utc)
 
 
 class ReleaseRiskPolicy(unittest.TestCase):
@@ -77,6 +77,23 @@ class ReleaseRiskPolicy(unittest.TestCase):
                 self.findings[0][field] = original
         self.findings.append(self.findings[0] | {"VulnerabilityID": "CVE-2026-99999"})
         self.assertEqual(self.decide()["blockingCritical"], 1)
+
+    def test_zlib_security_refresh_does_not_accept_old_or_future_versions(self):
+        cve = "CVE-2023-45853"
+        self.assertEqual(BOOKWORM_ACCEPTANCES[cve], ("zlib1g", "1:1.2.13.dfsg-1+deb12u1", "will_not_fix"))
+        finding = next(item for item in self.findings if item["VulnerabilityID"] == cve)
+        for version in ("1:1.2.13.dfsg-1", "1:1.2.13.dfsg-1+deb12u2"):
+            with self.subTest(version=version):
+                finding["InstalledVersion"] = version
+                self.versions["zlib1g"] = version
+                self.assertEqual(self.decide()["blockingCritical"], 1)
+        finding["InstalledVersion"] = self.versions["zlib1g"] = "1:1.2.13.dfsg-1+deb12u1"
+        self.assertEqual(self.decide()["blockingCritical"], 0)
+        for new_cve in ("CVE-2026-27171", "CVE-2026-85091"):
+            with self.subTest(cve=new_cve):
+                self.findings.append(dict(finding, VulnerabilityID=new_cve))
+                self.assertEqual(self.decide()["blockingCritical"], 1)
+                self.findings.pop()
 
     def test_reported_fixed_version_vetoes_even_if_status_is_unchanged(self):
         for finding in self.findings:

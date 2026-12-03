@@ -9,7 +9,7 @@ from pathlib import Path
 EXPIRES = datetime(2027, 5, 27, tzinfo=timezone.utc)
 MAX_DB_AGE = timedelta(days=7)
 BOOKWORM_ACCEPTANCES = {
-    "CVE-2023-45853": ("zlib1g", "1:1.2.13.dfsg-1", "will_not_fix"),
+    "CVE-2023-45853": ("zlib1g", "1:1.2.13.dfsg-1+deb12u1", "will_not_fix"),
     "CVE-2025-7458": ("libsqlite3-0", "3.40.1-2+deb12u2", "affected"),
     "CVE-2026-6653": ("libxml2", "2.9.14+dfsg-1.3~deb12u6", "fix_deferred"),
 }
