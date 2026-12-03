@@ -97,7 +97,7 @@ jobs:
           MZT_VISUAL_DIR: ${{ runner.temp }}/mzt-visual
           # Work-branch pushes retain all assertions, fixtures and metrics; only omit PNG capture.
           # Main, pull requests, manual runs and release workflow calls retain full evidence.
-          MZT_CAPTURE_SCREENSHOTS: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/work/') && 'false' || 'true' }}
+          MZT_CAPTURE_SCREENSHOTS: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/work/') && github.ref != 'refs/heads/work/v2.0.3-design-audit' && 'false' || 'true' }}
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           CHROMIUM_BIN="$(command -v google-chrome || command -v chromium)"
