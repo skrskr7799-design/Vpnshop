@@ -10,7 +10,7 @@ import { AccessActions, CustomerCredentials, Invite, OrderActions, PlanActions, 
 import { api, ApiError, errorText } from "./api";
 import { Session, useCan, useSession, type Principal } from "./session";
 import { Dashboard, Detail, Facts, jobColumns, jobFilters, List, orderColumns, orderFilters, PlanDetail,
-  RequestState, SupportDetail, Freshness, type Row, ticketColumns, ticketFilters, states, useAdmin, valueText } from "./views";
+  RequestState, SupportDetail, SupportTicketIdentity, Freshness, type Row, ticketColumns, ticketFilters, states, useAdmin, valueText } from "./views";
 
 const groups: { title: string; links: [path: string, title: string, permission: string, icon: IconName][] }[] = [
   { title: "Управление магазином", links: [["/", "Обзор", "dashboard:read", "grid"], ["/users", "Пользователи", "users:read", "users"],
@@ -620,9 +620,10 @@ function SupportRail() {
         const to = "/support/" + ticket.id;
         return <li key={ticket.id}><Link to={to} state={{ returnTo, focusRow: ticket.id }}
           aria-current={pathname === to ? "page" : undefined}>
-          <strong>{String(ticket.subject || ticket.id)}</strong>
+          <SupportTicketIdentity ticket={ticket} />
           <span>{valueText(ticket.status)}</span>
-          <small className="admin-meta">{valueText(ticket.updatedAt)}{Number(ticket.unread) > 0 ? ` · Новых: ${ticket.unread}` : ""}</small>
+          {typeof ticket.customer === "string" && ticket.customer && <small className="admin-meta">{ticket.customer}</small>}
+          <small className="admin-meta">{valueText(ticket.updatedAt)}{typeof ticket.unread === "number" && ticket.unread > 0 ? ` · Новых: ${ticket.unread}` : ""}</small>
         </Link></li>;
       })}
     </ul> : <p className="admin-meta">Обращений нет.</p>)}

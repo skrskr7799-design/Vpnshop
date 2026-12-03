@@ -437,3 +437,14 @@
 .admin-support-composer textarea { resize: vertical; }
 .admin-support-controls { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,12rem),1fr)); align-items: start; gap: 8px; border-block-start: 1px solid var(--mz-line); padding-block-start: 12px; }
 .admin-support-controls > * { min-width: 0; }
+
+/* P04-C: subject-first ticket navigation, one visual identity in both lists. */
+.admin-ticket-identity { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.admin-ticket-identity > strong { font-weight: 650; color: var(--mz-text); }
+.admin-ticket-identity > small { font-size: .72rem; font-weight: 450; }
+.admin-ticket-unread { display: inline-grid; place-items: center; min-inline-size: 22px; min-block-size: 22px; border-radius: 6px; padding-inline: 5px; color: var(--mz-violet-hover); background: var(--mz-selected); font-size: .75rem; font-variant-numeric: tabular-nums; }
+.admin-support-list a .admin-ticket-identity { gap: 3px; }
+@media (max-width: 819px) {
+  .admin-ticket-table:not([data-all-columns]) td[data-column="subject"] { grid-column: 1 / -1; }
+  .admin-ticket-table:not([data-all-columns]) td[data-column="unread"]:empty { display: none; }
+}

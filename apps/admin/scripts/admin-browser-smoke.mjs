@@ -243,6 +243,11 @@ try {
       (!document.querySelector("dialog[open]") || node.closest("dialog[open]") === [...document.querySelectorAll("dialog[open]")].at(-1)))`;
     await until(`(() => { const control = ${target}; if (!control) return false; control.click(); return true; })()`);
   }
+  const clickTicket = () => until(`(() => {
+    const link = document.getElementById(${JSON.stringify("row-" + ticket.id)});
+    if (!link || !link.checkVisibility()) return false;
+    link.click(); return true;
+  })()`);
   // Acknowledgement is concise, but the exact command ID remains accessible in details.
   async function verifyCommandResult(commandId) {
     const result = `[...document.querySelectorAll(".admin-command-result")].find(node =>
@@ -263,6 +268,11 @@ try {
     if (!button || button.disabled) return false;
     button.click();
     return true;
+  })()`);
+  const fillReply = value => evaluate(`(() => {
+    const field = document.querySelector(".admin-support-composer textarea[name=publicReply]");
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(field, ${JSON.stringify(value)});
+    field.dispatchEvent(new Event("input", { bubbles: true }));
   })()`);
   const fill = (name, value) => evaluate(`[...document.querySelectorAll('[name=' + ${JSON.stringify(name)} + ']')].find(node => node.checkVisibility() && (!document.querySelector('dialog[open]') || node.closest('dialog[open]') === [...document.querySelectorAll('dialog[open]')].at(-1))).value = ${JSON.stringify(value)}`);
   const menu = async value => {
@@ -471,14 +481,16 @@ try {
   await until(text("Политика: Обязательна"));
   assert.deepEqual(visitedStaffOperations, ["staff.create", "staff.role", "user.create", "user.activate", "user.password.set", "revoke-others"]);
   await menu("Поддержка");
-  await until(text(ticket.id));
-  await click(ticket.id);
+  await until(text(ticket.subject));
+  assert.ok(await evaluate('Boolean(document.querySelector(".admin-ticket-table td[data-column=subject] .admin-ticket-identity"))'));
+  assert.equal(await evaluate('document.querySelector(".admin-ticket-table td[data-column=unread] .admin-ticket-unread")?.textContent'), "2");
+  await clickTicket();
   await until('Boolean(document.querySelector(".admin-support-composer textarea[name=publicReply]")?.checkVisibility())');
   await click("Изменить статус");
   await fill("status", "IN_PROGRESS");
   await submitRoutine("Изменить статус");
   await verifyCommandResult("support.action-saved");
-  await fill("publicReply", "Ответ оператора с правом управления");
+  await fillReply("Ответ оператора с правом управления");
   await click("Ответить");
   await verifyCommandResult("support.reply-saved");
   await fit();
@@ -493,8 +505,8 @@ try {
   await send("Page.navigate", { url: origin + "/payments" });
   await until(text("Раздел закрыт"));
   await menu("Поддержка");
-  await until(text(ticket.id));
-  await click(ticket.id);
+  await until(text(ticket.subject));
+  await clickTicket();
   await until(text(html));
   assert.equal(await evaluate("Boolean(window.adminUnsafe || document.querySelector('.mz-conversation img'))"), false);
   assert.ok(await evaluate('Boolean(document.querySelector(".mz-conversation > [data-direction=incoming] .mz-message-text"))'));
@@ -504,9 +516,10 @@ try {
   const beforeReply = stepUps;
   await until('Boolean(document.querySelector(".admin-support-composer textarea[name=publicReply]")?.checkVisibility())');
   assert.equal(await evaluate(text("Изменить статус")), false);
-  await fill("publicReply", "Проверка ответа через рабочую форму");
+  await fillReply("Проверка ответа через рабочую форму");
   await click("Ответить");
   await verifyCommandResult("support.reply-saved");
+  await until('document.querySelector(".admin-support-composer textarea[name=publicReply]")?.value === ""');
   assert.equal(stepUps, beforeReply);
   await fit();
   assert.ok(requests.every(value => value.startsWith(origin) || value.startsWith("data:")));
@@ -564,7 +577,7 @@ try {
         { id: "offer-versions", path: "/plans/fixture-plan", ready: "offer-002" },
         { id: "offer-schedule", path: "/plans/fixture-plan", ready: "Расписание публикаций", afterLoad: true },
         { id: "offer-confirmation", path: "/plans/fixture-plan", ready: "offer-002", afterLoad: true },
-        { id: "support", path: "/support", ready: ticket.id },
+        { id: "support", path: "/support", ready: ticket.subject },
         { id: "support-thread", path: "/support/case-1", ready: "Переписка" },
         { id: "staff", path: "/staff", ready: staff.username },
         { id: "staff-details", path: "/staff/staff-001", ready: staff.email },

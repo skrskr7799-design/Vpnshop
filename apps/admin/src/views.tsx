@@ -137,7 +137,7 @@ export function FactComparison({ prior, next }: { prior: Record<string, unknown>
 const compactColumns: Record<string, string[]> = {
   "/users": ["email", "status", "activation"], "/orders": ["id", "orderPrice", "status"],
   "/payments/transactions": ["amountMinor", "kind", "allocation"], "/payments/attempts": ["id", "status", "orderId"],
-  "/subscriptions": ["userId", "nextBoundaryAt"], "/support/cases": ["id", "subject", "status", "updatedAt", "unread"],
+  "/subscriptions": ["userId", "nextBoundaryAt"], "/support/cases": ["subject", "customer", "status", "updatedAt", "unread"],
   "/audit": ["action", "actorId", "createdAt"],
   "/plans": ["name", "deviceLimit", "isActive"], "/staff": ["username", "role", "status"],
   "/payments/cases": ["id", "status", "nextCheckAt"], "/jobs": ["id", "status", "nextAttemptAt"],
@@ -161,9 +161,13 @@ function Identifier({ value }: { value: string }) {
   </span>;
 }
 
-export function Table({ rows, columns, destination, compactUsers, priority, emptyTitle, filtered = false }: {
+export function SupportTicketIdentity({ ticket }: { ticket: Row }) {
+  return <span className="admin-ticket-identity"><strong>{typeof ticket.subject === "string" && ticket.subject.trim() ? ticket.subject : "Обращение"}</strong>
+    <small className="admin-meta" title={ticket.id}>№ {ticket.id.slice(0, 8)}</small></span>;
+}
+export function Table({ rows, columns, destination, compactUsers, priority, emptyTitle, filtered = false, support = false }: {
   rows: Row[]; columns: string[]; destination?: (row: Row) => string; compactUsers?: boolean; priority?: string[];
-  emptyTitle?: string; filtered?: boolean;
+  emptyTitle?: string; filtered?: boolean; support?: boolean;
 }) {
   const location = useLocation();
   const returnTo = location.pathname + location.search;
@@ -171,7 +175,7 @@ export function Table({ rows, columns, destination, compactUsers, priority, empt
   if (!rows.length) return <EmptyState title={filtered ? "Ничего не найдено" : emptyTitle ?? "Записей пока нет"}>
     {filtered && <p className="admin-meta">Попробуйте изменить условия поиска или фильтры.</p>}</EmptyState>;
   return <div className={(compactUsers ? "table-scroll admin-compact-users" : "mz-cut table-scroll table-scroll--records")
-    + (priority ? " admin-table-responsive" : "")} data-all-columns={expanded || undefined}>
+    + (priority ? " admin-table-responsive" : "") + (support ? " admin-ticket-table" : "")} data-all-columns={expanded || undefined}>
     {priority && columns.some((key, index) => index !== 0 && !priority.includes(key)) && <Button className="admin-table-expand" variant="quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
       <Icon name="layers" size={16} />{expanded ? "Краткий вид" : "Все поля"}
     </Button>}
@@ -189,7 +193,8 @@ export function Table({ rows, columns, destination, compactUsers, priority, empt
         {index === 0 && destination
           ? <Link id={"row-" + row.id} state={{ returnTo, focusRow: row.id }} to={destination(row)}>{compactUsers && <Icon name="users" size={19} />}
             {compactUsers && typeof row.mztName === "string" && <b>{valueText(row.mztName)}</b>}
-            {key === "id" ? <span className="admin-key-link" title={row.id}><CodeDisplay>{row.id}</CodeDisplay></span> : valueText(value)}</Link>
+            {support && key === "subject" ? <SupportTicketIdentity ticket={row} /> : key === "id" ? <span className="admin-key-link" title={row.id}><CodeDisplay>{row.id}</CodeDisplay></span> : valueText(value)}</Link>
+          : support && key === "unread" ? (typeof value === "number" && value > 0 ? <span className="admin-ticket-unread" aria-label={`Новые события: ${value}`}>{value}</span> : null)
           : orderPrice ? <span className="admin-money">{currencyMovement(String(orderPrice.amountMinor), orderPrice.currency)}</span>
             : money !== null ? <span className="admin-money">{money}</span>
             : isKey && typeof value === "string" ? <Identifier value={value} /> : valueText(value)}
@@ -308,10 +313,10 @@ export function List({ title, path, columns, filters = [], destination, children
     </Disclosure>}
     {!search && <RequestState state={query} />}
     {data && <>
-      <DataListHeader title={search ? "Результаты поиска" : path === "/audit" ? "События" : "Список"} count={data.items.length} />
+      <DataListHeader title={search ? "Результаты поиска" : path === "/audit" ? "События" : path === "/support/cases" ? "Обращения на странице" : "Список"} count={data.items.length} />
       {path === "/audit" && data.items.length ? <AuditEvents rows={data.items} /> :
         <Table rows={data.items} columns={columns} destination={destination} compactUsers={path === "/users"}
-          priority={compactColumns[path.split("?")[0] ?? path]} emptyTitle={listEmptyTitles[path]}
+          priority={compactColumns[path.split("?")[0] ?? path]} emptyTitle={listEmptyTitles[path]} support={path === "/support/cases"}
           filtered={Boolean(search) || filters.some(([field]) => Boolean(params.get(field)))} />}
       {actions?.(data.items)}
       {!search && <Pagination
@@ -322,13 +327,13 @@ export function List({ title, path, columns, filters = [], destination, children
 }
 export const orderColumns = ["id", "orderPrice", "status", "delivery", "userId", "createdAt"];
 export const jobColumns = ["id", "status", "revision", "attempts", "reasonCode", "leaseUntil", "nextAttemptAt"];
-export const ticketColumns = ["id", "subject", "customer", "category", "status", "priority", "assignee", "unread", "orderId", "updatedAt"];
+export const ticketColumns = ["subject", "status", "customer", "category", "priority", "assignee", "unread", "updatedAt", "orderId"];
 export const jobFilters: Filter[] = [["status", "Статус", ["PENDING", "VERIFY_PENDING", "NEEDS_REVIEW", "RUNNING", "CONFIRMED", "RETRY_WAIT", "SUPERSEDED", "FAILED"]],
   ["userId", "ID пользователя"], ["overdue", "Просрочено", ["true"]]];
 export const orderFilters: Filter[] = [["userId", "ID пользователя"], ["status", "Статус", ["PENDING", "PAID", "FULFILLED", "REFUNDED", "EXPIRED", "CANCELED"]]];
 export const ticketFilters: Filter[] = [["search", "Тема или ID"], ["status", "Статус", supportStatus.options],
   ["category", "Категория", supportCategory.options], ["priority", "Приоритет", supportPriority.options],
-  ["orderId", "ID заказа"], ["forUserId", "ID владельца"]];
+  ["orderId", "ID заказа"], ["forUserId", "ID клиента"]];
 
 function currencyMovement(value: string, currency: string) {
   return formatMinorAmount(value, currency) ?? `${value} ${currency} (мин. ед.)`;
@@ -546,6 +551,12 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
   const messages = query.data?.messages.items.slice().reverse() ?? [];
   const day = (value: unknown) => typeof value === "string" && isDate(value) ? new Date(value).toLocaleDateString("ru-RU", { dateStyle: "long" }) : "";
   const [copied, setCopied] = useState("");
+  function changePage(key: "cursor" | "historyCursor", value?: string) {
+    const next = new URLSearchParams(pagination);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setPagination(next);
+  }
   return <><Breadcrumbs><Link to={back} state={{ focusRow: state?.focusRow }}><Icon name="back" size={16} />К обращениям</Link></Breadcrumbs>
     <PageHeader title={String(query.data?.case.subject ?? "Обращение")} /><RequestState state={query} />{query.data && !query.isError && <>
     {ticket && <section className="mz-card panel admin-support-summary">
@@ -580,8 +591,8 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
       </Fragment>)}
     </Conversation>
       <ActionRail label="Навигация по переписке">
-        {query.data.messages.nextCursor && <Button variant="secondary" onClick={() => setPagination({ cursor: query.data!.messages.nextCursor! })}>Ранее</Button>}
-        {pagination.has("cursor") && <Button variant="secondary" onClick={() => setPagination({})}>К новым сообщениям</Button>}
+        {query.data.messages.nextCursor && <Button variant="secondary" onClick={() => changePage("cursor", query.data!.messages.nextCursor!)}>Ранее</Button>}
+        {pagination.has("cursor") && <Button variant="secondary" onClick={() => changePage("cursor")}>К новым сообщениям</Button>}
       </ActionRail>
       {command?.(query.data.case, query.refetch)}
     </section>
@@ -591,7 +602,10 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
           <p className="admin-meta">Автор: {valueText(entry.author)}</p>
           {entry.reason != null && <p className="admin-meta">Причина: {valueText(entry.reason)}</p>}
         </TimelineEntry>)}</Timeline> : <p className="admin-meta">Изменений статуса пока нет.</p>}
-      {query.data.history.nextCursor && <Button variant="secondary" onClick={() => setPagination({ historyCursor: query.data!.history.nextCursor! })}>Ранние статусы</Button>}
+      <ActionRail label="Навигация по истории">
+        {pagination.has("historyCursor") && <Button variant="quiet" onClick={() => changePage("historyCursor")}>Последние изменения</Button>}
+        {query.data.history.nextCursor && <Button variant="quiet" onClick={() => changePage("historyCursor", query.data!.history.nextCursor!)}>Ранние статусы</Button>}
+      </ActionRail>
     </Disclosure>
   </>}</>;
 }
