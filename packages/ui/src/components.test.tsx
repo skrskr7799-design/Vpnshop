@@ -1,8 +1,21 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { BrandMark, Button, Disclosure, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone } from "./index";
+import { BrandMark, Button, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone } from "./index";
 
 describe("MZT UI semantics", () => {
+  it("keeps page headings separate from actions for responsive layout", () => {
+    const html = renderToStaticMarkup(<PageHeader title="Поддержка" actions={<Button>Новое обращение</Button>} />);
+    expect(html).toContain('class="mz-page-heading"');
+    expect(html).toContain('class="mz-actions"');
+    expect(html).toContain("Поддержка");
+    expect(html).toContain("Новое обращение");
+  });
+  it("retains native mobile navigation and expanded menu semantics", () => {
+    const html = renderToStaticMarkup(<MobileNavigation label="Разделы" expanded={false} onMore={() => {}}><a href="/account">Обзор</a></MobileNavigation>);
+    expect(html).toContain('aria-label="Разделы"');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('href="/account"');
+  });
   it("preserves native disclosure semantics, content and danger presentation", () => {
     const html = renderToStaticMarkup(<Disclosure label="Остановить сверку" variant="action" icon="stop" danger open><p>Причина</p></Disclosure>);
     expect(html).toMatch(/<details[^>]*open=""/);

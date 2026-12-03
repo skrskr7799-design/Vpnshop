@@ -224,12 +224,12 @@ export function List({ title, path, columns, filters = [], destination, children
       <Button type="submit" variant="secondary">Применить фильтры</Button>
     </form>;
   return <>{nested ? <h2>{title}</h2> : <PageHeader title={title} />}{children}
-    {(path === "/users" || path === "/orders") && <form className={path === "/users" ? "mz-cut filters admin-users-search" : "mz-cut filters"} aria-label="Поиск записи" onSubmit={event => void find(event)}>
+    {(path === "/users" || path === "/orders") && <form className="mz-cut filters admin-record-search" aria-label="Поиск записи" onSubmit={event => void find(event)}>
       <label>Искать по<select name="kind"><option value="ORDER">ID</option>
         {path === "/users" && <option value="EMAIL">Email</option>}
         {path === "/orders" && finance && <><option value="MERCHANT_REFERENCE">Ссылка продавца</option><option value="TRANSACTION">Движение</option></>}
       </select></label><label>Точное значение<input name="term" required /></label><Button type="submit" loading={finding}>Найти</Button>
-      {search && <Button variant="secondary" onClick={() => setSearch(undefined)}>Вернуться к списку</Button>}
+      {search && <Button className="admin-search-reset" variant="secondary" onClick={() => setSearch(undefined)}>Вернуться к списку</Button>}
       {searchError && <p role="alert">{searchError}</p>}
     </form>}
     {filterForm && <Disclosure className="admin-users-filter" open={path !== "/users" && matchMedia("(min-width: 820px)").matches || undefined} icon="filter" label={filters.some(([field]) => params.has(field)) ? "Фильтры · применены" : "Фильтры"}>

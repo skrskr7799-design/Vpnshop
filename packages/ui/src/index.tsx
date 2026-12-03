@@ -120,9 +120,40 @@ export function SignatureScene({ brand, children, mainId }: { brand: ReactNode; 
     </main>
   </div>;
 }
+/** Hide fixed navigation when a focused editor is covered by a software keyboard. */
+function useMobileKeyboard() {
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    let frame = 0;
+    const update = () => {
+      const active = document.activeElement;
+      const editing = active instanceof HTMLElement && active.matches(
+        "textarea, input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=hidden]):not([type=range]):not([type=file]), [contenteditable=true]"
+      );
+      document.documentElement.toggleAttribute("data-mzt-keyboard",
+        editing && Math.abs(viewport.scale - 1) < .02 && window.innerHeight - viewport.height > 130);
+    };
+    const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(update); };
+    viewport.addEventListener("resize", schedule);
+    window.addEventListener("resize", schedule);
+    document.addEventListener("focusin", schedule);
+    document.addEventListener("focusout", schedule);
+    schedule();
+    return () => {
+      cancelAnimationFrame(frame);
+      viewport.removeEventListener("resize", schedule);
+      window.removeEventListener("resize", schedule);
+      document.removeEventListener("focusin", schedule);
+      document.removeEventListener("focusout", schedule);
+      document.documentElement.removeAttribute("data-mzt-keyboard");
+    };
+  }, []);
+}
 export function MobileNavigation({ label, expanded, onMore, children }: {
   label: string; expanded?: boolean; onMore?: () => void; children: ReactNode;
 }) {
+  useMobileKeyboard();
   return <nav className="mz-mobile-nav" aria-label={label}>{children}
     {onMore && <button type="button" aria-expanded={expanded} onClick={onMore}><Icon name="more" size={19} />Ещё</button>}
   </nav>;
@@ -236,7 +267,7 @@ export function Breadcrumbs({ children }: { children: ReactNode }) {
 export const PageHeaderAside = createContext<ReactNode>(null);
 export function PageHeader({ title, eyebrow, description, actions }: { title: string; eyebrow?: ReactNode; description?: ReactNode; actions?: ReactNode }) {
   const aside = useContext(PageHeaderAside);
-  return <header className="mz-page-header"><div>{eyebrow && <p className="mz-page-eyebrow">{eyebrow}</p>}
+  return <header className="mz-page-header"><div className="mz-page-heading">{eyebrow && <p className="mz-page-eyebrow">{eyebrow}</p>}
     <h1 tabIndex={-1}>{title}</h1>{description && <p>{description}</p>}</div>
     {actions && <div className="mz-actions">{actions}</div>}{aside}</header>;
 }

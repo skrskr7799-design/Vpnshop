@@ -102,27 +102,10 @@ export function AccountShell() {
     main.current?.focus({ preventScroll: true });
     document.title = (pathname === "/account/notices" ? "Сервисные сообщения" : active.title) + " — " + brand;
   }, [pathname, active.title, brand]);
-  useEffect(() => {
-    const viewport = window.visualViewport;
-    if (!viewport) return;
-    const update = () => document.documentElement.toggleAttribute("data-mzt-keyboard",
-      viewport.scale === 1 && window.innerHeight - viewport.height > 130
-      && document.activeElement instanceof HTMLElement
-      && document.activeElement.matches("textarea, input:not([type=checkbox]):not([type=radio])"));
-    viewport.addEventListener("resize", update);
-    document.addEventListener("focusin", update);
-    document.addEventListener("focusout", update);
-    return () => {
-      viewport.removeEventListener("resize", update);
-      document.removeEventListener("focusin", update);
-      document.removeEventListener("focusout", update);
-      document.documentElement.removeAttribute("data-mzt-keyboard");
-    };
-  }, []);
   const links = (close?: () => void) => <nav className="mzt-nav" aria-label="Разделы кабинета">{navigation.map(({ path, title, icon }) =>
     <NavLink end={path === "/account"} key={path} to={path} className="mz-nav-link" onClick={close}><Icon name={icon} size={18} />{title}</NavLink>)}</nav>;
   const exit = <Button variant="quiet" onClick={() => logout.mutate()}><Icon name="out" size={17} />Выйти</Button>;
-  const notice = <Link to="/account/notices" className="mzt-notice-link"
+  const notice = <Link to="/account/notices" className="mzt-notice-link mz-shell-control"
             aria-label={unread ? "Сервисные сообщения, непрочитано: " + unread : "Сервисные сообщения"}>
             <Icon name="bell" size={20} />
             {unread > 0 && <span aria-hidden="true">{Math.min(99, unread)}{unread > 99 ? "+" : ""}</span>}
@@ -133,10 +116,10 @@ export function AccountShell() {
     <a className="mz-skip" href="#account-main">Перейти к содержимому</a>
     <aside className="mzt-rail mz-cut mz-floating-rail"><div className="mzt-rail__brand"><Link to="/account" className="mz-brand-home"><BrandMark variant="wordmark" /></Link><p className="mzt-product-brand">Личный кабинет</p></div>{links()}<div className="mzt-rail-exit"><p title={data?.mztName ?? data?.email ?? undefined}>{data?.mztName ?? data?.email}</p>{exit}</div></aside>
     <div className="mzt-workspace">
-      <header className="mzt-top">
-        <div className="mzt-top__mobile"><IconButton icon="menu" label="Открыть меню" aria-expanded={menu} onClick={() => setMenu(true)} />
+      <header className="mzt-top mz-mobile-topbar">
+        <div className="mzt-top__mobile"><IconButton className="mz-shell-control mz-mobile-menu" icon="menu" label="Открыть меню" aria-expanded={menu} onClick={() => setMenu(true)} />
           <Link to="/account" className="mz-brand-home"><BrandMark /></Link></div>
-        <div className="mzt-top__right">
+        <div className="mzt-top__right mz-mobile-tools">
           {notice}
         </div>
       </header>

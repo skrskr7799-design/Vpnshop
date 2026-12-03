@@ -149,7 +149,7 @@
 @media (max-width: 819px) {
   .mzt-top { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); padding: 6px 16px; }
   .mzt-top .mzt-top__mobile { display: contents; }
-  .mzt-content { padding: 18px 16px calc(80px + env(safe-area-inset-bottom)); }
+  .mzt-content { padding: 18px 16px var(--mz-mobile-nav-clearance); }
   .mzt-dashboard { gap: 12px; }
 }
 @media (max-width: 550px) {
@@ -198,7 +198,6 @@
 .mzt-history-list .mzt-record-facts { padding-block-end: 8px; }
 #connect-guide { scroll-margin-top: 12px; }
 @media (max-width: 819px) {
-  html[data-mzt-keyboard] .mzt-account .mz-mobile-nav { display: none; }
 }
 @media (max-width: 600px) { dialog.mzt-checkout-dialog[open] { animation-duration: 280ms; } }
 
@@ -208,7 +207,7 @@
 
 .mzt-rail-exit p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mzt-heading-notice { display: none; flex: none; align-self: center; }
-.mzt-notice-link, .mzt-top .mz-icon-button { border: 1px solid var(--mz-line); background: var(--mz-rail); border-radius: 8px; }
+
 .mzt-notice-link span { inset: -4px -4px auto auto; color: var(--mz-on-violet); background: var(--mz-violet); }
 @media (min-width: 820px) {
   .mzt-top { display: none; }
@@ -241,3 +240,7 @@
 .mzt-platform .mz-button[aria-pressed="true"] { color: var(--mz-on-selected); background: var(--mz-selected); border-color: var(--mz-violet); }
 .mzt-connect-details { padding-block: 4px; }
 
+
+@media (max-width: 819px) {
+  .mzt-top.mz-mobile-topbar { min-height: 64px; gap: 8px; padding: max(10px, env(safe-area-inset-top, 0px)) 16px 6px; }
+}

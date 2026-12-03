@@ -46,3 +46,7 @@
 ## Критерии приёмки
 Каждый проход: тесты общих компонентов и адаптивных состояний, обе CI зелёные, скриншоты до/после затронутых экранов, нет горизонтального overflow документа, таблицы прокручиваются локально, длинные данные доступны, сохранены hit targets/контраст/focus; no main merge до согласованной финальной приёмки.
 Текущий qa.json: web login/dashboard LCP 1516/2000ms, CLS 0.23154/0.001589; admin login/dashboard LCP 1404/1868ms, CLS 0.000898/0. Статичные отчёты не подтверждают работу платежей/провайдеров в production. 
+
+## Implementation log
+- POLISH-01B: cc4403c — shared Disclosure, operation presentation and danger styles. First Toolchain CI failed because admin did not declare Vitest. Corrected admin test script and dependency using existing locked workspace version; no test skipped.
+- POLISH-02: shared mobile toolbar control geometry, consistent customer/order search, responsive PageHeader, wrapping customer tabs, shared keyboard-aware mobile navigation and bottom clearance. Code implementation; CI and screenshot/interactive acceptance pending. No claim of device-level keyboard verification.

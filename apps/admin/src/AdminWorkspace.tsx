@@ -90,8 +90,8 @@ function CustomerSearch() {
   }
 
   return <>
-    <Button className="admin-search-trigger" variant="quiet" onClick={() => setOpen(true)} aria-haspopup="dialog">
-      <Icon name="search" size={18} /><span className="admin-search-label">Поиск клиентов</span><kbd>Ctrl / ⌘ K</kbd>
+    <Button className="admin-search-trigger mz-shell-control" variant="secondary" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label="Поиск клиентов">
+      <Icon name="search" size={18} /><span className="admin-search-label">Поиск клиентов</span><kbd aria-hidden="true">Ctrl / ⌘ K</kbd>
     </Button>
     <Dialog open={open} title="Поиск клиентов" onClose={close} className="admin-command-palette">
       <div onKeyDown={event => {
@@ -170,11 +170,11 @@ function Shell() {
     <LabyrinthBackground scene="admin" />
     <a className="skip" href="#main">Перейти к содержимому</a>
     <aside className="sidebar mz-cut mz-floating-rail"><div className="admin-brand"><Link to="/" className="mz-brand-home"><BrandMark variant="wordmark" /></Link><span className="admin-product-brand">Управление</span></div>{navigation()}{profile}</aside>
-    <div className="body"><header className="admin-topbar">
-      <div className="admin-topbar__mobile"><IconButton icon="menu" label="Открыть меню" aria-expanded={menu} onClick={() => setMenu(true)} />
+    <div className="body"><header className="admin-topbar mz-mobile-topbar">
+      <div className="admin-topbar__mobile"><IconButton className="mz-shell-control mz-mobile-menu" icon="menu" label="Открыть меню" aria-expanded={menu} onClick={() => setMenu(true)} />
         <Link to="/" className="mz-brand-home"><BrandMark /></Link></div>
       <span className="admin-topbar__context">{active}</span>
-      <div className="admin-topbar__identity">{session.permissions.includes("users:read") && <CustomerSearch />}</div>
+      <div className="admin-topbar__identity mz-mobile-tools">{session.permissions.includes("users:read") && <CustomerSearch />}</div>
     </header>
       <Drawer open={menu} title="Администрирование" onClose={() => setMenu(false)}>{navigation(() => {
         setMenu(false);
