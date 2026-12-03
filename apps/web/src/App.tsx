@@ -6,11 +6,9 @@ import { GuestOnly, RequireAuth } from "./features/auth/guards";
 import { loadDashboard as Commerce } from "./features/auth/entry";
 import { LoginPage } from "./features/auth/pages/LoginPage";
 import { useProductConfig } from "./config";
-import { AuthPage } from "./components/AuthPage/AuthPage";
-import { ButtonLink } from "./components/Button/ButtonLink";
-import { ProductLinks } from "./components/ProductLinks";
-import { NotFoundPage } from "./pages/NotFoundPage";
 
+const Maintenance = lazy(() => import("./pages/MaintenancePage").then(m => ({ default: m.MaintenancePage })));
+const NotFoundPage = lazy(() => import("./pages/NotFoundPage").then(m => ({ default: m.NotFoundPage })));
 const AccountShell = lazy(() => import("./features/account/account").then(m => ({ default: m.AccountShell })));
 const RegisterPage = lazy(() => import("./features/auth/pages/RegisterPage").then(m => ({ default: m.RegisterPage })));
 const ActivationPage = lazy(() => import("./features/auth/pages/ActivationPage").then(m => ({ default: m.ActivationPage })));
@@ -35,15 +33,6 @@ function Home() {
   return <Navigate to={data?.availability.maintenance ? "/maintenance" : "/account"} replace />;
 }
 
-function Maintenance() {
-  const { data, isPending } = useProductConfig();
-  if (isPending) return <Skeleton />;
-  if (data && !data.availability.maintenance) return <Navigate to="/account" replace />;
-  return <AuthPage title="Техническое обслуживание"
-    lead="Новые регистрации, покупки и обращения временно приостановлены. Действующие заказы и обращения доступны в кабинете.">
-    <ButtonLink to="/account">Открыть кабинет</ButtonLink><ProductLinks kind="support" />
-  </AuthPage>;
-}
 
 export function App() {
   return (

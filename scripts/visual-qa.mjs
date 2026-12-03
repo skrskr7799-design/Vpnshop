@@ -245,7 +245,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
   }
   const index = Object.entries(metrics.assets).find(([name]) => /^index-.*\.js$/.test(name));
   const css = Object.entries(metrics.assets).find(([name]) => /^index-.*\.css$/.test(name));
-  assert.ok(index && index[1].gzip <= 150 * 1024, "First route JS gzip budget");
+  assert.ok(index && index[1].gzip <= 150 * 1024, `${site} first route JS gzip budget: ${index?.[1].gzip ?? "missing"} bytes / ${150 * 1024}`);
   assert.ok(css && css[1].gzip <= 25 * 1024, "First route CSS gzip budget");
   const fonts = Object.entries(metrics.assets).filter(([name]) => name.endsWith(".woff2"));
   assert.ok(fonts.reduce((sum, [, asset]) => sum + asset.bytes, 0) <= 90 * 1024, "Font budget");
@@ -262,6 +262,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
       await delay(500);
       samples.push(await evaluate(`({
         ...window.__mztMetrics,
+        scriptEncodedBytes: performance.getEntriesByType("resource").filter(entry => new URL(entry.name).pathname.endsWith(".js")).reduce((size, entry) => size + entry.encodedBodySize, 0),
         transferBytes: performance.getEntriesByType("resource").reduce((size, entry) => size + entry.transferSize, 0)
           + performance.getEntriesByType("navigation")[0].transferSize
       })`));
