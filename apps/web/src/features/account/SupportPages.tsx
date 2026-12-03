@@ -16,7 +16,7 @@ const categories: Record<CaseSummary["category"], string> = {
   GENERAL: "Общий вопрос", SUBSCRIPTION: "Подписка", TECHNICAL: "Техническая проблема", ACCOUNT: "Аккаунт",
 };
 
-const dayLabel = (value: string) => new Date(value).toLocaleDateString("ru-RU", { dateStyle: "long" });
+const dayLabel = (value: string | undefined) => value ? new Date(value).toLocaleDateString("ru-RU", { dateStyle: "long" }) : "";
 const timeLabel = (value: string) => new Date(value).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
 
 function useSend() {
@@ -155,7 +155,7 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
         </ActionRail>}
         <Conversation appearance="private">
           {messages.map((message, index) => <Fragment key={message.id}>
-            {(index === 0 || dayLabel(messages[index - 1].createdAt) !== dayLabel(message.createdAt)) &&
+            {(index === 0 || dayLabel(messages[index - 1]?.createdAt) !== dayLabel(message.createdAt)) &&
               <ConversationDay dateTime={message.createdAt} label={dayLabel(message.createdAt)} />}
             <ConversationMessage author={message.author} sender={message.author === "STAFF" ? "Поддержка MZT" : "Вы"}
               outgoing={message.author === "CUSTOMER"} dateTime={message.createdAt} timeLabel={timeLabel(message.createdAt)} text={message.text} />
