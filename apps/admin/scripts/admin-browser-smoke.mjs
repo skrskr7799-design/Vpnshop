@@ -27,7 +27,7 @@ const visitedStaffOperations = [];
 let stepUps = 0;
 const customer = { activation: "PENDING", emailVerified: false, id: "id-customer", email: "p•••@example.invalid", status: "ACTIVE", createdAt: now };
 const plan = { id: "fixture-plan", name: "MZT Standard", code: "standard", revision: 1, deviceLimit: 5, isActive: true };
-const ticket = { id: "case-1", subject: "Уточнение по выдаче доступа", category: "DELIVERY", orderId: "order-1", status: "OPEN",
+const ticket = { id: "case-1", customer: customer.email, userId: customer.id, createdAt: now, subject: "Уточнение по выдаче доступа", category: "DELIVERY", orderId: "order-1", status: "OPEN",
   priority: "HIGH", assignee: "team-operator", assigneeId: "staff-001", unread: 2, updatedAt: now };
 const html = '<img src=x onerror="window.adminUnsafe=true">';
 const order = { id: "order-1", userId: customer.id, status: "PAID", delivery: "VERIFY_PENDING", version: 2,
@@ -169,6 +169,19 @@ const server = createServer(async (req, res) => {
   }
   if (path.startsWith("/api/commands/")) {
     const operation = path.split("/")[3];
+    if (operation === "support.reply" || operation === "support.action") {
+      assert.equal(input.confirmationId, undefined);
+      assert.equal(input.reason, undefined);
+      if (operation === "support.reply") {
+        assert.deepEqual(Object.keys(input.command), ["publicReply"]);
+        ticket.status = "WAITING_CUSTOMER";
+      } else {
+        assert.equal(role, "OWNER");
+        assert.deepEqual(Object.keys(input.command), ["status"]);
+        ticket.status = input.command.status;
+      }
+      return json({ commandId: operation + "-saved", result: { replied: operation === "support.reply", after: ticket.status } });
+    }
     if (["staff.create", "user.create", "user.activate", "staff.role", "support.reply", "user.password.set"].includes(operation)) {
       if (["staff.role", "staff.create", "user.password.set"].includes(operation)) assert.equal(input.confirmationId, "confirmation-test");
       else assert.equal(input.confirmationId, undefined);
@@ -457,6 +470,17 @@ try {
   await click("Завершить остальные сессии");
   await until(text("Политика: Обязательна"));
   assert.deepEqual(visitedStaffOperations, ["staff.create", "staff.role", "user.create", "user.activate", "user.password.set", "revoke-others"]);
+  await menu("Поддержка");
+  await until(text(ticket.id));
+  await click(ticket.id);
+  await until('Boolean(document.querySelector(".admin-support-composer textarea[name=publicReply]")?.checkVisibility())');
+  await click("Изменить статус");
+  await fill("status", "IN_PROGRESS");
+  await submitRoutine("Изменить статус");
+  await verifyCommandResult("support.action-saved");
+  await fill("publicReply", "Ответ оператора с правом управления");
+  await click("Ответить");
+  await verifyCommandResult("support.reply-saved");
   await fit();
   await menu("Выйти");
   await login("support@example.invalid");
@@ -478,9 +502,10 @@ try {
   assert.ok(await evaluate(text("Ответить")));
   assert.equal(await evaluate(text("Назначить ответственного")), false);
   const beforeReply = stepUps;
-  await click("Ответить");
+  await until('Boolean(document.querySelector(".admin-support-composer textarea[name=publicReply]")?.checkVisibility())');
+  assert.equal(await evaluate(text("Изменить статус")), false);
   await fill("publicReply", "Проверка ответа через рабочую форму");
-  await submitRoutine("Ответить");
+  await click("Ответить");
   await verifyCommandResult("support.reply-saved");
   assert.equal(stepUps, beforeReply);
   await fit();

@@ -17,9 +17,9 @@ type Envelope = {
 };
 type Preview = Omit<Envelope, "confirmationId"> & { targetId: string };
 export type Result = { commandId: string; result: Record<string, unknown>; invitationToken?: string; stageToken?: string };
-export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, after, context }: {
+export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, after, context, inlineReply = false }: {
   title: string; operation: string; permission: string; target: string | ((body: Command) => string);
-  version: string | number; fields?: Field[]; payload?: Command; baseline?: (command: Command) => Record<string, unknown> | undefined; after?: (response: Result, command: Command) => unknown; context?: string;
+  version: string | number; fields?: Field[]; payload?: Command; baseline?: (command: Command) => Record<string, unknown> | undefined; after?: (response: Result, command: Command) => unknown; context?: string; inlineReply?: boolean;
 }) {
   const allowed = useCan(permission);
   const policy = adminCommandPolicy(operation, payload);
@@ -49,6 +49,10 @@ export function Action({ title, operation, permission, target, version, fields =
     for (const field of fields.filter(field => field.type === "password")) {
       const control = event.currentTarget.elements.namedItem(field.name);
       if (control instanceof HTMLInputElement) control.value = "";
+    }
+    if (inlineReply && !command.publicReply) {
+      setError("Введите текст ответа.");
+      return;
     }
     const prepared = { targetId: typeof target === "function" ? target(command) : target,
       command, expectedVersion: String(version), ...(policy.reason && { reason: String(values.get("reason") ?? "").trim() }) };
@@ -108,11 +112,11 @@ export function Action({ title, operation, permission, target, version, fields =
   const prior = preview ? baseline?.(preview.command) : undefined;
   const visibleCommand = preview ? Object.fromEntries(Object.entries(preview.command).filter(([key]) => !fields.some(field => field.name === key && field.type === "password"))) : {};
   const waiting = result?.result.status === "WAITING_EXTERNAL" || result?.result.state === "WAITING_EXTERNAL";
-  return <Disclosure className="command" variant="action" label={title} {...presentation} onToggle={event => { if (!event.currentTarget.open) setResult(undefined); }}>
+  const content = <>
     {result && <section className="admin-command-result">
       <Feedback tone={waiting ? "warning" : "info"}>{waiting ? "Ожидаем подтверждения внешнего сервиса" :
         (operation === "support.reply" || operation === "support.action") && result.result.replied === true
-          ? "Ответ записан" : "Результат получен"}</Feedback>
+          ? "Ответ отправлен" : operation === "support.action" && typeof result.result.after === "string" ? "Обращение обновлено" : "Результат получен"}</Feedback>
       {!waiting && (result.result.status != null || result.result.state != null) &&
         <p className="admin-meta">Состояние: {valueText(result.result.status ?? result.result.state)}</p>}
       {result.invitationToken && <p>Одноразовый код для защищённой передачи <CodeDisplay>{result.invitationToken}</CodeDisplay></p>}
@@ -132,13 +136,13 @@ export function Action({ title, operation, permission, target, version, fields =
         {control => field.options ? <Select {...control} name={field.name} defaultValue={field.value}>{field.required === false && <option value="">—</option>}
           {field.options.map(option => typeof option === "string" ? <option key={option} value={option}>{states[option] ?? option}</option> :
             <option key={option.value} value={option.value}>{option.label}</option>)}</Select>
-          : field.type === "textarea" ? <Textarea {...control} name={field.name} rows={3} maxLength={2000} required={field.required ?? true} />
+          : field.type === "textarea" ? <Textarea {...control} name={field.name} rows={inlineReply ? 2 : 3} maxLength={2000} placeholder={inlineReply ? "Напишите ответ клиенту…" : undefined} disabled={inlineReply && pending} required={field.required ?? true} />
           : field.type === "password" ? <PasswordInput {...control} name={field.name} minLength={12} maxLength={128} autoComplete="new-password" required={field.required ?? true} />
           : <Input {...control} name={field.name} type={field.type ?? "text"} defaultValue={field.value} required={field.required ?? true} />}
       </FormField>)}
       {policy.reason && <FormField label="Причина изменения" hint="Укажите причину для журнала действий.">{control =>
         <Textarea {...control} name="reason" minLength={5} maxLength={500} rows={2} required />}</FormField>}
-      <Button type="submit" variant={presentation.danger && !policy.stepUp ? "danger" : "secondary"} loading={pending}>{policy.stepUp ? "Проверить изменения" : title}</Button>
+      <Button type="submit" variant={inlineReply ? "primary" : presentation.danger && !policy.stepUp ? "danger" : "secondary"} loading={pending}>{policy.stepUp ? "Проверить изменения" : title}</Button>
     </form>}
     <Dialog open={previewOpen} onClose={closePreview} title={title} busy={pending} className="command-confirm">
       {preview && <>
@@ -159,5 +163,7 @@ export function Action({ title, operation, permission, target, version, fields =
           </form>}
       </>}
     </Dialog>
-  </Disclosure>;
+  </>;
+  return inlineReply ? <section className="command admin-support-composer" aria-label="Ответ клиенту">{content}</section> :
+    <Disclosure className="command" variant="action" label={title} {...presentation} onToggle={event => { if (!event.currentTarget.open) setResult(undefined); }}>{content}</Disclosure>;
 }

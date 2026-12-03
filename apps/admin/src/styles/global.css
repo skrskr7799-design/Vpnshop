@@ -422,3 +422,18 @@
 @media (max-width: 819px) {
   html[data-mzt-keyboard] .admin-main { padding-block-end: max(24px, env(safe-area-inset-bottom, 0px)); }
 }
+
+/* P04-B: metadata, conversation and operator commands are separate surfaces. */
+.admin-support-summary-top, .admin-support-reference { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
+.admin-support-summary-top { justify-content: space-between; }
+.admin-support-facts { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,9rem),1fr)); gap: 12px; min-width: 0; }
+.admin-support-facts > div { display: grid; align-content: start; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.admin-support-facts dt { font-size: .75rem; color: var(--mz-secondary); }
+.admin-support-facts dd { margin: 0; font-size: .88rem; display: grid; gap: 3px; }
+.admin-support-facts a { display: inline-flex; align-items: center; min-height: 44px; font-size: .8rem; }
+.admin-support-composer { background: var(--mz-rail); border: 1px solid var(--mz-line); border-radius: 12px; padding: 12px; display: grid; gap: 8px; }
+.admin-support-composer form { max-width: none; margin: 0; gap: 8px; }
+.admin-support-composer form > button { justify-self: end; }
+.admin-support-composer textarea { resize: vertical; }
+.admin-support-controls { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,12rem),1fr)); align-items: start; gap: 8px; border-block-start: 1px solid var(--mz-line); padding-block-start: 12px; }
+.admin-support-controls > * { min-width: 0; }

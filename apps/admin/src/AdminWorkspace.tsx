@@ -525,7 +525,7 @@ export default function AdminWorkspace() {
         filters={[["active", "Активен", ["true", "false"]]]} destination={row => "/plans/" + row.id}><PlanCreate /></List>} />
       <Route path="plans/:id" element={<PlanDetail actions={(plan, versions, publications) => <PlanActions plan={plan} versions={versions} publications={publications} />} />} />
       <Route path="support" element={<SupportQueue />}>
-        <Route path=":id" element={<SupportDetail command={ticket => <SupportActions ticket={ticket} />} />} />
+        <Route path=":id" element={<SupportDetail command={ticket => <SupportActions key={ticket.id} ticket={ticket} />} />} />
       </Route>
       <Route path="audit" element={<Permit permission="audit:read"><List title="Журнал действий" path="/audit"
         columns={["action", "actorId", "permission", "entityId", "reason", "commandId", "createdAt"]}
@@ -634,20 +634,23 @@ function SupportActions({ ticket }: { ticket: { id: string; [key: string]: unkno
   const assigned = typeof ticket.assigneeId === "string" ? ticket.assigneeId : "";
   const options = (staff.data?.items ?? []).map(row => ({ value: row.id, label: row.username }));
   const canManage = useCan("support:write");
+  const canReply = useCan("support:reply");
   const common = { target: ticket.id, version: String(ticket.updatedAt), context: String(ticket.subject ?? ticket.id) };
+  const replyAvailable = ticket.status !== "CLOSED" && ticket.status !== "RESOLVED";
+  const statusOptions = ticket.status === "RESOLVED" ? ["OPEN", "CLOSED"] : supportStatus.options.filter(status => status !== ticket.status);
   return <>
-    {ticket.status !== "CLOSED" && (canManage ?
-      <Action {...common} title="Ответить или изменить статус" operation="support.action" permission="support:write" fields={[
-        { name: "status", label: "Новый статус", options: supportStatus.options, required: false },
-        { name: "publicReply", label: "Публичный ответ", type: "textarea", required: false },
-      ]} /> : ticket.status !== "RESOLVED" &&
-      <Action {...common} title="Ответить" operation="support.reply" permission="support:reply"
-        fields={[{ name: "publicReply", label: "Публичный ответ", type: "textarea" }]} />)}
-    {canManage && <><Action {...common} title="Изменить приоритет" operation="support.action" permission="support:write"
+    {replyAvailable && (canReply || canManage) && <Action key={ticket.id + ":reply"} {...common} title="Ответить" inlineReply
+      operation={canReply ? "support.reply" : "support.action"} permission={canReply ? "support:reply" : "support:write"}
+      fields={[{ name: "publicReply", label: "Ответ клиенту", type: "textarea", hint: "Сообщение увидит клиент." }]} />}
+    {!replyAvailable && <p className="admin-meta">{ticket.status === "CLOSED" ? "Обращение закрыто." : "Обращение решено. Для ответа сначала откройте его снова."}</p>}
+    {canManage && <div className="admin-support-controls" aria-label="Управление обращением">
+      {ticket.status !== "CLOSED" && <Action key={ticket.id + ":status"} {...common} title="Изменить статус" operation="support.action" permission="support:write"
+        fields={[{ name: "status", label: "Новый статус", options: statusOptions }]} />}
+      <Action {...common} title="Изменить приоритет" operation="support.action" permission="support:write"
       fields={[{ name: "priority", label: "Приоритет", options: [{ value: "LOW", label: "Низкий" }, { value: "NORMAL", label: "Обычный" },
         { value: "HIGH", label: "Высокий" }, { value: "URGENT", label: "Срочный" }], value: String(ticket.priority ?? "NORMAL") }]} />
     <RequestState state={staff} />
     {staff.data && <Action key={assigned} {...common} title="Назначить ответственного" operation="support.action" permission="support:write"
-      fields={[{ name: "assigneeId", label: "Ответственный", options, required: false, clearable: true, value: assigned }]} />}</>}
+      fields={[{ name: "assigneeId", label: "Ответственный", options, required: false, clearable: true, value: assigned }]} />}</div>}
   </>;
 }

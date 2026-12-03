@@ -1,8 +1,8 @@
 import { Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, EmptyState, ErrorState, Icon, IconButton, InfoTip, MetricCard, PageHeader, Pagination,
-  Skeleton, StatusIndicator, Timeline, TimelineEntry, Conversation, ConversationMessage, ActionRail, DataListHeader, EventLog, EventLogEntry, ObservationStatus, type IconName } from "@vpn/ui";
+  Skeleton, StatusIndicator, Timeline, TimelineEntry, Conversation, ConversationDay, ConversationMessage, ActionRail, DataListHeader, EventLog, EventLogEntry, ObservationStatus, type IconName } from "@vpn/ui";
 import { formatMinorAmount, supportCategory, supportPriority, supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { api, errorText } from "./api";
 import { useCan, useSession } from "./session";
@@ -542,19 +542,42 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
   }, [cache, path, through, unread, query.dataUpdatedAt]);
   const state = useLocation().state as { returnTo?: string; focusRow?: string } | null;
   const back = state?.returnTo?.startsWith("/support?") ? state.returnTo : "/support";
+  const ticket = query.data?.case;
+  const messages = query.data?.messages.items.slice().reverse() ?? [];
+  const day = (value: unknown) => typeof value === "string" && isDate(value) ? new Date(value).toLocaleDateString("ru-RU", { dateStyle: "long" }) : "";
+  const [copied, setCopied] = useState("");
   return <><Breadcrumbs><Link to={back} state={{ focusRow: state?.focusRow }}><Icon name="back" size={16} />К обращениям</Link></Breadcrumbs>
     <PageHeader title={String(query.data?.case.subject ?? "Обращение")} /><RequestState state={query} />{query.data && !query.isError && <>
-    <Disclosure className="panel" icon="receipt" label="Сведения об обращении"><Facts data={query.data.case} keys={["id", "subject", "userId", "status", "category", "priority", "assignee", "updatedAt"]} />
+    {ticket && <section className="mz-card panel admin-support-summary">
+      <div className="admin-support-summary-top">
+        <div className="admin-support-reference"><span className="admin-meta" title={ticket.id}>№ {ticket.id.slice(0, 8)}</span>
+          <IconButton icon="copy" label="Копировать номер обращения" onClick={() => {
+            void navigator.clipboard.writeText(ticket.id).then(() => setCopied(ticket.id)).catch(() => setCopied(""));
+          }} />{copied === ticket.id && <span className="admin-meta" role="status">Скопировано</span>}</div>
+        {typeof ticket.status === "string" && <StatusIndicator status={ticket.status} appearance="capsule">{states[ticket.status] ?? ticket.status}</StatusIndicator>}
+      </div>
+      <dl className="admin-support-facts">
+        <div><dt>Клиент</dt><dd>{typeof ticket.customer === "string" && ticket.customer ? ticket.customer : "Не указан"}
+          {canReadUsers && typeof ticket.userId === "string" && <Link to={"/users/" + ticket.userId}>Карточка пользователя</Link>}</dd></div>
+        <div><dt>Категория</dt><dd>{valueText(ticket.category)}</dd></div>
+        <div><dt>Приоритет</dt><dd>{valueText(ticket.priority)}</dd></div>
+        <div><dt>Ответственный</dt><dd>{ticket.assignee ? valueText(ticket.assignee) : "Не назначен"}</dd></div>
+        <div><dt>Обновлено</dt><dd>{valueText(ticket.updatedAt)}</dd></div>
+      </dl>
+      {typeof ticket.orderId === "string" && <Link to={"/orders/" + ticket.orderId}>Связанный заказ</Link>}
+    <Disclosure icon="receipt" label="Сведения об обращении"><Facts data={ticket} keys={["id", "userId", "createdAt"]} />
       {Array.isArray(query.data.case.customerIdentities) && query.data.case.customerIdentities.length > 0 &&
         <ul aria-label="Способы входа клиента">{query.data.case.customerIdentities.map(item => <li key={String(item)}>{String(item)}</li>)}</ul>}
-      {canReadUsers && typeof query.data.case.userId === "string" && <p><Link to={"/users/" + query.data.case.userId}>Карточка пользователя</Link></p>}
-      {typeof query.data.case.orderId === "string" && <Link to={"/orders/" + query.data.case.orderId}>Связанный заказ</Link>}
-    </Disclosure>
-    <section className="mz-card panel"><h2>Переписка</h2><Conversation>
-      {[...query.data.messages.items].reverse().map(message => <ConversationMessage key={message.id} author={String(message.author)}
-        sender={message.author === "STAFF" ? "Поддержка" : "Клиент"} outgoing={message.author === "STAFF"}
-        dateTime={typeof message.createdAt === "string" ? message.createdAt : undefined}
-        timeLabel={valueText(message.createdAt)} text={String(message.text)} />)}
+    </Disclosure></section>}
+    <section className="mz-card panel admin-support-conversation"><h2>Переписка</h2><Conversation>
+      {messages.map((message, index) => <Fragment key={message.id}>
+        {typeof message.createdAt === "string" && day(message.createdAt) && (index === 0 || day(messages[index - 1]?.createdAt) !== day(message.createdAt)) &&
+          <ConversationDay dateTime={message.createdAt} label={day(message.createdAt)} />}
+        <ConversationMessage author={String(message.author)}
+          sender={message.author === "STAFF" ? "Поддержка" : "Клиент"} outgoing={message.author === "STAFF"}
+          dateTime={typeof message.createdAt === "string" ? message.createdAt : undefined}
+          timeLabel={typeof message.createdAt === "string" && isDate(message.createdAt) ? new Date(message.createdAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) : "—"} text={String(message.text)} />
+      </Fragment>)}
     </Conversation>
       <ActionRail label="Навигация по переписке">
         {query.data.messages.nextCursor && <Button variant="secondary" onClick={() => setPagination({ cursor: query.data!.messages.nextCursor! })}>Ранее</Button>}
@@ -562,7 +585,7 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
       </ActionRail>
       {command?.(query.data.case, query.refetch)}
     </section>
-    <Disclosure className="panel" icon="clock" label="История статусов">{query.data.history.items.length ? <Timeline appearance="activity">{query.data.history.items.map(entry =>
+    <Disclosure className="panel" icon="clock" label="История обращения">{query.data.history.items.length ? <Timeline appearance="activity">{query.data.history.items.map(entry =>
         <TimelineEntry key={entry.id} title={valueText(entry.status)} dateTime={typeof entry.createdAt === "string" ? entry.createdAt : undefined}
           timeLabel={valueText(entry.createdAt)}>
           <p className="admin-meta">Автор: {valueText(entry.author)}</p>
