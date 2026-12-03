@@ -256,3 +256,9 @@
 /* Financial text is never clipped; retain the full amount in every view. */
 .mzt-price, .mzt-order-price, .mzt-latest-orders__amount { font-variant-numeric: tabular-nums; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .mzt-record-facts dt, .mzt-detail dt { overflow-wrap: break-word; min-width: 0; }
+
+/* At 320px reserve enough space for complete status words, not an isolated
+   final letter. Labels still wrap and amounts/identifiers remain intact. */
+@media (max-width: 430px) {
+  .mzt-record-facts { grid-template-columns: minmax(0, .68fr) minmax(0, 1.32fr); column-gap: 8px; }
+}

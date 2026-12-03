@@ -92,7 +92,7 @@ export function DashboardPage() {
   const overview = useSubscription();
   const orders = useOwner<Page<OwnerOrderSummary>>("/orders?limit=3");
   return <div className="mzt-dashboard">
-    <PageHeader eyebrow={customer?.mztName ? "Добро пожаловать" : undefined} title={customer?.mztName ?? "Мой кабинет"} />
+    <PageHeader eyebrow={customer?.mztName ? "Добро пожаловать" : undefined} title={customer?.mztName ?? "Мой кабинет"} breakTitleAtSeparators />
     {customer?.mztName === null && <p><Link to="/account/security">Выбрать имя</Link></p>}
     <LoadState pending={overview.isPending} error={overview.error} retry={overview.refetch} />
     {overview.data && !overview.isError && <>

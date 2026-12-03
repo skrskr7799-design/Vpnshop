@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ComponentPropsWithRef, type HTMLAttributes,
+import { Fragment, createContext, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ComponentPropsWithRef, type HTMLAttributes,
   type DetailsHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { Icon, type IconName } from "./icons";
 import { LabyrinthBackground } from "./maze";
@@ -268,10 +268,10 @@ export function Breadcrumbs({ children }: { children: ReactNode }) {
   return <nav aria-label="Навигационная цепочка" className="mz-breadcrumbs">{children}</nav>;
 }
 export const PageHeaderAside = createContext<ReactNode>(null);
-export function PageHeader({ title, eyebrow, description, actions }: { title: string; eyebrow?: ReactNode; description?: ReactNode; actions?: ReactNode }) {
+export function PageHeader({ title, eyebrow, description, actions, breakTitleAtSeparators = false }: { title: string; eyebrow?: ReactNode; description?: ReactNode; actions?: ReactNode; breakTitleAtSeparators?: boolean }) {
   const aside = useContext(PageHeaderAside);
   return <header className="mz-page-header"><div className="mz-page-heading">{eyebrow && <p className="mz-page-eyebrow">{eyebrow}</p>}
-    <h1 tabIndex={-1}>{title}</h1>{description && <p>{description}</p>}</div>
+    <h1 tabIndex={-1}>{breakTitleAtSeparators ? title.split(/([_-])/).map((part, index) => <Fragment key={index}>{part}{(part === "_" || part === "-") && <wbr />}</Fragment>) : title}</h1>{description && <p>{description}</p>}</div>
     {actions && <div className="mz-actions">{actions}</div>}{aside}</header>;
 }
 export function DetailList({ items, className = "" }: { items: { label: string; value: ReactNode }[]; className?: string }) {

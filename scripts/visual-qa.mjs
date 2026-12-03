@@ -145,6 +145,41 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
       assert.ok(geometry.modal, `${site} ${screen.id} dialog placement at ${width}px`);
       assert.deepEqual(geometry.unlabeled, [], `${site} ${screen.id} field labels`);
       assert.deepEqual(geometry.narrow, [], `${site} ${screen.id} control targets`);
+      if (site === "web" && screen.id === "order" && width === 320) {
+        assert.ok(await evaluate(`(() => {
+          const label = [...document.querySelectorAll(".mzt-record-facts .mz-status-label")].find(x => x.textContent.includes("подтверждения"));
+          if (!label) return false;
+          const node = label.firstChild;
+          const word = "подтверждения";
+          const start = node.textContent.indexOf(word);
+          if (start < 0) return false;
+          const range = document.createRange();
+          range.setStart(node, start); range.setEnd(node, start + word.length);
+          return range.getClientRects().length === 1;
+        })()`), "Payment status keeps the word confirmation intact at 320px");
+      }
+      if (site === "web" && screen.id === "dashboard" && width === 320) {
+        assert.ok(await evaluate(`(() => {
+          const heading = document.querySelector(".mz-page-heading h1");
+          return heading?.textContent === "Roman_With_24_Characters" && heading.querySelectorAll("wbr").length === 3;
+        })()`), "Full customer name with preferred separator breaks");
+      }
+      if ([320,390].includes(width) && (site === "web" && ["plans","support-thread"].includes(screen.id) ||
+          site === "admin" && screen.id === "user-details")) {
+        const clearance = await evaluate(`(() => {
+          const nav = document.querySelector(".mz-mobile-nav");
+          const controls = [...document.querySelectorAll("main a, main button, main input, main textarea, main summary")]
+            .filter(x => x.checkVisibility() && !x.closest("dialog"));
+          const last = controls.at(-1);
+          if (!nav || !last || !nav.checkVisibility()) return null;
+          last.scrollIntoView({block: "end", inline: "nearest", behavior: "instant"});
+          const target = last.getBoundingClientRect();
+          return { bottom: target.bottom, top: target.top, navTop: nav.getBoundingClientRect().top };
+        })()`);
+        assert.ok(clearance && clearance.top >= -1 && clearance.bottom <= clearance.navTop + 1,
+          `${site} ${screen.id} bottom navigation clearance at ${width}: ${JSON.stringify(clearance)}`);
+        await evaluate("window.scrollTo(0,0)");
+      }
       metrics.responsive.push({ screen: screen.id, width });
       if (snapshotWidths.includes(width)) {
         await evaluate("window.scrollTo(0,0)");

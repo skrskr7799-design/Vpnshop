@@ -3,6 +3,11 @@ import { describe, expect, it } from "vitest";
 import { BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone } from "./index";
 
 describe("MZT UI semantics", () => {
+  it("adds preferred name breaks without changing the visible identifier", () => {
+    const html = renderToStaticMarkup(<PageHeader title="Roman_With_24_Characters" breakTitleAtSeparators />);
+    expect(html).toContain("Roman_<wbr/>With_<wbr/>24_<wbr/>Characters");
+    expect(html.replace(/<wbr\/>/g, "")).toContain("Roman_With_24_Characters");
+  });
   it("keeps confirmation actions accessible and disabled while busy", () => {
     const html = renderToStaticMarkup(<ConfirmDialog open title="Подтверждение" confirmLabel="Выполнить" busy onClose={() => {}} onConfirm={() => {}}>Проверка</ConfirmDialog>);
     expect(html).toContain("mz-dialog-header");

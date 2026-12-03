@@ -98,7 +98,7 @@ textarea.mz-control { resize: vertical; }
 .mz-badge[data-tone="danger"] { --mz-tone: var(--mz-danger); --mz-tone-bg: var(--mz-danger-bg); }
 .mz-badge[data-tone="info"] { --mz-tone: var(--mz-info); --mz-tone-bg: var(--mz-info-bg); }
 .mz-badge[data-tone="accent"] { --mz-tone: var(--mz-on-selected); --mz-tone-bg: var(--mz-selected); }
-.mz-status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.mz-status-dot { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .mz-status-label { min-width: 0; overflow-wrap: break-word; word-break: normal; }
 .mz-card { background: var(--mz-surface); border: 1px solid var(--mz-line); border-radius: var(--mz-card-radius);
   padding: clamp(1rem, 2vw, 1.6rem); min-width: 0; }
