@@ -575,3 +575,8 @@ html:has(.mz-mobile-sidebar[open]) { overflow: hidden; }
 @media (forced-colors: active) {
   .mz-dialog.mz-mobile-sidebar { border-color: ButtonText; background: Canvas; }
 }
+
+/* Shared quiet date separator; the operator conversation keeps its structured header. */
+.mz-conversation-day { justify-self: stretch; text-align: center; color: var(--mz-secondary); font-size: .75rem; padding: 8px 0 2px; overflow-wrap: anywhere; }
+.mz-conversation[data-appearance="private"] > .mz-message { gap: 4px; border-radius: 15px 15px 15px 5px; }
+.mz-conversation[data-appearance="private"] > .mz-message[data-direction="outgoing"] { border-radius: 15px 15px 5px 15px; }

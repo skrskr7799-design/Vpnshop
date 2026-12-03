@@ -194,8 +194,8 @@ export function PlansPage() {
   </>;
 }
 
-export function PageList<T extends { id: string }>({ path, empty, emptyIcon, emptyDescription, render, refetchInterval, timeline = false }: {
-  path: string; empty: string; emptyIcon?: IconName; emptyDescription?: string; refetchInterval?: number; timeline?: boolean; render: (item: T) => ReactNode;
+export function PageList<T extends { id: string }>({ path, empty, emptyIcon, emptyDescription, render, refetchInterval, timeline = false, compact = false }: {
+  path: string; empty: string; emptyIcon?: IconName; emptyDescription?: string; refetchInterval?: number; timeline?: boolean; compact?: boolean; render: (item: T) => ReactNode;
 }) {
   const [cursor, setCursor] = useState<string>();
   const suffix = cursor ? `?${new URLSearchParams({ cursor })}` : "";
@@ -205,7 +205,7 @@ export function PageList<T extends { id: string }>({ path, empty, emptyIcon, emp
     {!query.isError && query.data?.items.length === 0 && <EmptyState title={empty} icon={emptyIcon}>{emptyDescription && <p className="mz-muted">{emptyDescription}</p>}</EmptyState>}
     {!query.isError && (timeline ? <div className="mzt-history-list"><Timeline>
       {query.data?.items.map(item => <li key={item.id}>{render(item)}</li>)}
-    </Timeline></div> : <div className="mzt-stack">{query.data?.items.map(item => <Panel key={item.id}>{render(item)}</Panel>)}</div>)}
+    </Timeline></div> : compact ? <ul className="mzt-compact-list">{query.data?.items.map(item => <li key={item.id}>{render(item)}</li>)}</ul> : <div className="mzt-stack">{query.data?.items.map(item => <Panel key={item.id}>{render(item)}</Panel>)}</div>)}
     <Pagination onFirst={cursor ? () => setCursor(undefined) : undefined}
       onNext={query.data?.nextCursor ? () => setCursor(query.data!.nextCursor!) : undefined} />
   </>;

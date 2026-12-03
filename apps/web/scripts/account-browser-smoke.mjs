@@ -302,10 +302,17 @@ try {
   `);
   await click("Отправить");
   await until(text("Можно уточнить?"));
-  await evaluate('document.querySelector(".mzt-disclosure summary").click()');
+  assert.equal(await evaluate('document.querySelectorAll(".mz-conversation-day").length'), 1);
+  assert.ok(await evaluate('Boolean(document.querySelector(".mz-conversation[data-appearance=private]"))'));
+  assert.ok(await evaluate('Boolean(document.querySelector(".mzt-thread-form button[type=submit]:disabled"))'));
   await click("Закрыть обращение");
   await click("Закрыть");
   await until(text("Обращение закрыто."));
+  assert.equal(await evaluate('Boolean(document.querySelector(".mzt-thread-form"))'), false);
+  await fit();
+  await click("Все обращения");
+  await until('Boolean(document.querySelector(".mzt-support-row"))');
+  assert.equal(await evaluate('document.querySelectorAll(".mzt-support-row .mz-badge").length'), 0);
   await fit();
   await until('document.querySelector(".mzt-notice-link").getAttribute("aria-label").includes("непрочитано: 1")');
   await evaluate('document.querySelector(".mzt-notice-link").click()');

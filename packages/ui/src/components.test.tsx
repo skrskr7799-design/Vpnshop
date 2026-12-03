@@ -1,8 +1,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, Conversation, ConversationMessage, Timeline, TimelineEntry, ActionRail, DataListHeader, EventLog, EventLogEntry, Feedback, ObservationStatus, MetricCard } from "./index";
+import { BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, Conversation, ConversationDay, ConversationMessage, Timeline, TimelineEntry, ActionRail, DataListHeader, EventLog, EventLogEntry, Feedback, ObservationStatus, MetricCard } from "./index";
 
 describe("MZT UI semantics", () => {
+  it("renders an optional private conversation day without inventing message state", () => {
+    const html = renderToStaticMarkup(<Conversation appearance="private"><ConversationDay dateTime="2026-12-03T18:32:00Z" label="3 декабря 2026 г." /></Conversation>);
+    expect(html).toContain('data-appearance="private"');
+    expect(html).toContain('class="mz-conversation-day"');
+    expect(html).toContain('datetime="2026-12-03T18:32:00Z"');
+  });
   it("adds preferred name breaks without changing the visible identifier", () => {
     const html = renderToStaticMarkup(<PageHeader title="Roman_With_24_Characters" breakTitleAtSeparators />);
     expect(html).toContain("Roman_<wbr/>With_<wbr/>24_<wbr/>Characters");

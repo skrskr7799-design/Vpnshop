@@ -1,10 +1,10 @@
 import { useProductConfig } from "../../config";
 import { ProductLinks } from "../../components/ProductLinks";
-import { Disclosure, Badge, Breadcrumbs, Button, ConfirmDialog, Dialog, Icon, PageHeader, StatusIndicator, Timeline, TimelineEntry, Conversation, ConversationMessage, ActionRail } from "@vpn/ui";
+import { Disclosure, Badge, Breadcrumbs, Button, ConfirmDialog, Dialog, Icon, PageHeader, StatusIndicator, Timeline, TimelineEntry, Conversation, ConversationDay, ConversationMessage, ActionRail } from "@vpn/ui";
 import type { CaseSummary, OwnerOrderSummary, Page, SupportDetail } from "@vpn/shared";
 import { supportCategory } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { request } from "../../api/client";
 import { date, errorMessage, label, LoadState, useOwner } from "./account";
@@ -15,6 +15,9 @@ const categories: Record<CaseSummary["category"], string> = {
   PAYMENT: "Оплата", DELIVERY: "Выдача доступа", ACCESS: "Подключение", OTHER: "Другой вопрос",
   GENERAL: "Общий вопрос", SUBSCRIPTION: "Подписка", TECHNICAL: "Техническая проблема", ACCOUNT: "Аккаунт",
 };
+
+const dayLabel = (value: string) => new Date(value).toLocaleDateString("ru-RU", { dateStyle: "long" });
+const timeLabel = (value: string) => new Date(value).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
 
 function useSend() {
   const intent = useRef<{ fingerprint: string; key: string } | null>(null);
@@ -78,12 +81,17 @@ export function SupportPage() {
         {error && <p role="alert">{error}</p>}
       </form>
     </Dialog>
-    <section className="mzt-help-list"><h2 className="mzt-section-title"><Icon name="receipt" size={19} />Мои обращения</h2>
-    <PageList<CaseSummary> path={path} refetchInterval={30_000} empty="Обращений пока нет." render={ticket => <>
-      <h3><Link className="mzt-record-link" to={`/account/support/${ticket.id}`}>{ticket.subject || categories[ticket.category]} <Icon name="arrow" size={16} /></Link></h3>
-      <p><StatusIndicator status={ticket.status}>{label(ticket.status)}</StatusIndicator> · {categories[ticket.category]} · {date(ticket.updatedAt)}</p>
-      <p>№ {ticket.id.slice(0, 8)} {!!ticket.unread && <Badge tone="accent">Новые события · {ticket.unread}</Badge>}</p>
-    </>} /></section>
+    <section className="mzt-help-list"><h2 className="mzt-section-title"><Icon name="support" size={19} />Мои обращения</h2>
+    <PageList<CaseSummary> path={path} refetchInterval={30_000} compact empty="Обращений пока нет." emptyIcon="support"
+      emptyDescription={closed ? "Ранее созданные обращения будут отображаться здесь." : "Если потребуется помощь, создайте обращение."} render={ticket =>
+      <Link className="mzt-support-row" to={`/account/support/${ticket.id}`}>
+        <span className="mzt-support-row-icon"><Icon name="support" size={19} /></span>
+        <span className="mzt-support-row-main"><strong>{ticket.subject || categories[ticket.category]}</strong>
+          <span className="mzt-support-meta"><StatusIndicator status={ticket.status}>{label(ticket.status)}</StatusIndicator><span>{categories[ticket.category]}</span></span>
+          <span className="mz-muted">№ {ticket.id.slice(0, 8)} · {date(ticket.updatedAt)}</span>
+        </span>
+        <span className="mzt-support-row-end">{!!ticket.unread && <Badge tone="accent" aria-label={`Новые события: ${ticket.unread}`}>{ticket.unread}</Badge>}<Icon name="arrow" size={16} /></span>
+      </Link>} /></section>
     <ProductLinks kind="support" />
   </>;
 }
@@ -113,6 +121,7 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
   const { send, pending, error } = useSend();
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!draft.trim() || pending) return;
     const result = await send(`${ticketPath}/messages`, { message: draft.trim() });
     if (result) {
       setDraft("");
@@ -122,6 +131,7 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
     }
   }
   const ticket = query.data?.case;
+  const messages = query.data?.messages.items.slice().reverse() ?? [];
   const [confirmClose, setConfirmClose] = useState(false);
   async function transition(action: "close" | "reopen") {
     const result = await send(`${ticketPath}/status`, { action });
@@ -131,35 +141,44 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
   }
   return <><Breadcrumbs><Link to="/account/support"><Icon name="back" size={16} />Все обращения</Link></Breadcrumbs><PageHeader title="Обращение" />
     <LoadState pending={query.isPending} error={query.error} retry={query.refetch} />
-    {ticket && !query.isError && <section className="mz-card mzt-panel"><h2 className="mzt-message">{ticket.subject || categories[ticket.category]}</h2>
-      <p><StatusIndicator status={ticket.status}>{label(ticket.status)}</StatusIndicator> · {categories[ticket.category]} · № {ticket.id.slice(0, 8)} · {date(ticket.updatedAt)}</p>
-      {ticket.orderId && <Link className="mzt-record-link" to={`/account/orders/${ticket.orderId}`}>Связанный заказ <Icon name="arrow" size={16} /></Link>}
-      <Conversation>
-        {query.data?.messages.items.slice().reverse().map(message => <ConversationMessage key={message.id}
-          author={message.author} sender={message.author === "STAFF" ? "Поддержка" : "Вы"}
-          outgoing={message.author === "CUSTOMER"} dateTime={message.createdAt} timeLabel={date(message.createdAt)} text={message.text} />)}
-      </Conversation>
-      <div className="mzt-actions">
-        {cursor && <Button variant="secondary" onClick={() => setCursor(undefined)}>Новые сообщения</Button>}
-        {query.data?.messages.nextCursor && <Button variant="secondary" onClick={() => setCursor(query.data!.messages.nextCursor!)}>Ранние сообщения</Button>}
+    {ticket && !query.isError && <section className="mz-card mzt-panel mzt-support-thread">
+      <header className="mzt-support-heading">
+        <div className="mzt-support-meta"><span className="mz-muted">№ {ticket.id.slice(0, 8)}</span><StatusIndicator status={ticket.status} appearance="capsule">{label(ticket.status)}</StatusIndicator></div>
+        <h2>{ticket.subject || categories[ticket.category]}</h2>
+        <div className="mzt-support-meta"><span>{categories[ticket.category]}</span><span>Обновлено: {date(ticket.updatedAt)}</span></div>
+        {ticket.orderId && <Link className="mzt-record-link" to={`/account/orders/${ticket.orderId}`}>Связанный заказ <Icon name="arrow" size={16} /></Link>}
+      </header>
+      <div className="mzt-support-chat">
+        {(cursor || query.data?.messages.nextCursor) && <ActionRail label="Навигация по переписке">
+          {cursor && <Button variant="quiet" onClick={() => setCursor(undefined)}>Новые сообщения</Button>}
+          {query.data?.messages.nextCursor && <Button variant="quiet" onClick={() => setCursor(query.data!.messages.nextCursor!)}>Ранние сообщения</Button>}
+        </ActionRail>}
+        <Conversation appearance="private">
+          {messages.map((message, index) => <Fragment key={message.id}>
+            {(index === 0 || dayLabel(messages[index - 1].createdAt) !== dayLabel(message.createdAt)) &&
+              <ConversationDay dateTime={message.createdAt} label={dayLabel(message.createdAt)} />}
+            <ConversationMessage author={message.author} sender={message.author === "STAFF" ? "Поддержка MZT" : "Вы"}
+              outgoing={message.author === "CUSTOMER"} dateTime={message.createdAt} timeLabel={timeLabel(message.createdAt)} text={message.text} />
+          </Fragment>)}
+        </Conversation>
+        {messages.length === 0 && <p className="mz-muted">Сообщений пока нет.</p>}
       </div>
       {ticket.status === "CLOSED" ? <p>Обращение закрыто.</p> : ticket.status === "RESOLVED" ? <p>Поддержка отметила обращение решённым. Его можно открыть снова.</p> : <form className="mzt-form mzt-thread-form" onSubmit={event => void submit(event)}>
-        <label>Ответ<textarea value={draft} onChange={event => setDraft(event.target.value)} rows={3} maxLength={2000} required /></label>
-        <div className="mzt-actions"><Button type="submit" loading={pending}>Отправить</Button></div>
+        <label>Сообщение<textarea value={draft} onChange={event => setDraft(event.target.value)} rows={2} maxLength={2000} placeholder="Напишите сообщение…" disabled={pending} required /></label>
+        <div className="mzt-support-send"><Button type="submit" loading={pending} disabled={!draft.trim()}><Icon name="send" size={17} />Отправить</Button></div>
       </form>}
       {error && !confirmClose && <p role="alert">{error}</p>}
-      {ticket.status !== "CLOSED" && <div className="mzt-actions">
-        {ticket.status === "RESOLVED" && <Button variant="secondary" loading={pending} onClick={() => void transition("reopen")}>Открыть снова</Button>}
-        <Disclosure className="mzt-disclosure" variant="action" icon="support" label="Действия с обращением">
-          <Button variant="danger" disabled={pending} onClick={() => setConfirmClose(true)}>Закрыть обращение</Button>
-        </Disclosure>
-      </div>}
+      {ticket.status !== "CLOSED" && <ActionRail label="Действия с обращением">
+        {ticket.status === "RESOLVED" && <Button variant="secondary" loading={pending} onClick={() => void transition("reopen")}><Icon name="refresh" size={16} />Открыть снова</Button>}
+        <Button variant="quiet" disabled={pending} onClick={() => setConfirmClose(true)}><Icon name="check" size={16} />Закрыть обращение</Button>
+      </ActionRail>}
       <ConfirmDialog open={confirmClose} title="Закрыть обращение" confirmLabel="Закрыть" busy={pending}
         onClose={() => setConfirmClose(false)} onConfirm={() => void transition("close")}>
         <p>Обращение № {ticket.id.slice(0, 8)} будет закрыто. Переписка останется в истории.</p>
         {error && <p role="alert">{error}</p>}
       </ConfirmDialog>
-      <Disclosure className="mzt-disclosure" icon="clock" label="История статусов">
+      <Disclosure className="mzt-disclosure" icon="clock" label="История обращения">
+        {query.data?.history.items.length === 0 && <p className="mz-muted">Изменений статуса пока нет.</p>}
         <Timeline appearance="activity">{query.data?.history.items.map(entry =>
           <TimelineEntry key={entry.id} title={label(entry.status)} dateTime={entry.createdAt} timeLabel={date(entry.createdAt)} />)}</Timeline>
         <ActionRail label="Навигация по истории">

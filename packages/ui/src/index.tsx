@@ -363,8 +363,11 @@ export function TimelineEntry({ title, dateTime, timeLabel, children }: {
     <div className="mz-activity-copy"><strong>{title}</strong>{children}</div>
     <time dateTime={dateTime} className="mz-activity-time">{timeLabel}</time></li>;
 }
-export function Conversation({ children }: { children: ReactNode }) {
-  return <ol className="mz-conversation" aria-label="Переписка">{children}</ol>;
+export function Conversation({ children, appearance }: { children: ReactNode; appearance?: "private" }) {
+  return <ol className="mz-conversation" data-appearance={appearance} aria-label="Переписка">{children}</ol>;
+}
+export function ConversationDay({ dateTime, label }: { dateTime: string; label: ReactNode }) {
+  return <li className="mz-conversation-day"><time dateTime={dateTime}>{label}</time></li>;
 }
 /** Message bodies remain plain text; the viewer determines the outgoing side. */
 export function ConversationMessage({ author, sender, outgoing, dateTime, timeLabel, text }: {
