@@ -46,7 +46,9 @@ const unsettledMovement = { ...movement, id: "movement-002", currency: "USD", al
 const paymentAttempt = { id: "attempt-001", orderId: order.id, status: "SUCCEEDED", amount: 27000, currency: "RUB", channel: "PLATEGA", provider: "PLATEGA", createdAt: now, updatedAt: now, nextCheckAt: null };
 const paymentCase = { id: "case-payment-001", kind: "UNKNOWN", status: "OPEN", priority: 2, nextCheckAt: now, updatedAt: now, version: 1 };
 const staff = { username: "team-operator", id: "staff-001", email: "team@example.invalid", role: "ADMIN", version: 3, status: "ACTIVE", enrollmentState: "CONFIRMED" };
-const session = { id: "session-fixture-001", userAgent: "Chromium Smoke", current: true, lastSeenAt: now, expiresAt: now, revokedAt: null };
+const session = { id: "session-fixture-001", userAgent: "Raw fixture UA must not render", current: true, state: "ACTIVE", createdAt: now, lastSeenAt: now, expiresAt: now, revokedAt: null,
+  client: { deviceType: "mobile", browser: "Safari", os: "iOS" }, network: { prefix: "192.0.2.0/24", source: "login", approximateCity: null } };
+const expiredSession = { ...session, id: "session-expired", current: false, state: "EXPIRED", client: null, network: { prefix: null, source: "login" } };
 const historical = { id: "audit-fixture-001", action: "plan.publish", actorId: staff.id, actorUsername: staff.username, permission: "plans:write",
   entityId: plan.id, commandId: "local-audit-command", reason: "Локальная проверка", createdAt: now };
 const listCustomer = Array.from({ length: 1010 }, (_, index) => index === 0 ? customer : {
@@ -119,7 +121,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/jobs/job-pending") return json(job);
   if (path === "/api/staff") return json(pages([staff]));
   if (path === "/api/staff/staff-001") return json(staff);
-  if (path === "/api/staff/staff-001/sessions" || path === "/api/auth/sessions") return json(pages([session]));
+  if (path === "/api/staff/staff-001/sessions" || path === "/api/auth/sessions") return json(pages([session, expiredSession]));
   if (path === "/api/audit") return json(pages([historical]));
   if (path === "/api/audit/audit-fixture-001") return json(historical);
   if (path === "/api/subscriptions") return json(pages([{ id: "subscription-fixture-001", userId: customer.id, revision: 3,
@@ -538,6 +540,12 @@ try {
   await verifyCommandResult("user.password.set-saved");
   await click("К списку");
   await menu("Сессии");
+  await until(text("Safari · iOS"));
+  assert.ok(await evaluate(text("192.0.2.0/24")));
+  assert.ok(await evaluate(text("Текущий сеанс")));
+  assert.equal(await evaluate(text("Raw fixture UA must not render")), false);
+  assert.equal(await evaluate('document.querySelectorAll(".admin-session-card > button").length'), 1);
+  await fit();
   await click("Завершить остальные сессии");
   await until(text("Политика: Обязательна"));
   assert.deepEqual(visitedStaffOperations, ["staff.create", "staff.role", "user.create", "user.activate", "user.password.set", "revoke-others"]);
@@ -655,8 +663,8 @@ try {
         { id: "support-thread", path: "/support/case-1", ready: "Переписка" },
         { id: "staff", path: "/staff", ready: staff.username },
         { id: "staff-details", path: "/staff/staff-001", ready: staff.email },
-        { id: "staff-sessions", path: "/staff/staff-001/sessions", ready: session.id },
-        { id: "security", path: "/security", ready: session.id },
+        { id: "staff-sessions", path: "/staff/staff-001/sessions", ready: "Safari · iOS" },
+        { id: "security", path: "/security", ready: "Safari · iOS" },
         { id: "audit", path: "/audit", ready: "Публикация тарифа" },
         { id: "audit-details", path: "/audit/audit-fixture-001", ready: historical.action },
         { id: "segments", path: "/segments", ready: "Сохранённые сегменты" },
@@ -670,6 +678,7 @@ try {
     await until('Boolean(document.querySelector(".mz-event-log .mz-event-title a"))');
     assert.ok(await evaluate('document.querySelector(".mz-event-actor").textContent.includes("team-operator")'));
     assert.equal(await evaluate('document.querySelector(".mz-event-log").innerText.includes("plan.publish")'), false);
+    assert.ok(await evaluate('Boolean(document.querySelector(".admin-audit-day"))'));
     await click("Публикация тарифа");
     await until(text(historical.action));
     await send("Page.navigate", { url: origin + "/users?status=ACTIVE&cursor=1000" });

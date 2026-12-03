@@ -10,7 +10,7 @@ import { AccessActions, CustomerCredentials, Invite, OrderActions, PlanActions, 
 import { api, ApiError, errorText } from "./api";
 import { Session, useCan, useSession, type Principal } from "./session";
 import { Dashboard, Detail, Facts, jobColumns, jobFilters, List, orderColumns, orderFilters, PlanDetail,
-  RequestState, SupportDetail, SupportTicketIdentity, Freshness, type Row, ticketColumns, ticketFilters, states, useAdmin, valueText } from "./views";
+  RequestState, SupportDetail, SupportTicketIdentity, SessionCards, Freshness, type Row, ticketColumns, ticketFilters, states, useAdmin, valueText } from "./views";
 
 const groups: { title: string; links: [path: string, title: string, permission: string, icon: IconName][] }[] = [
   { title: "Управление магазином", links: [["/", "Обзор", "dashboard:read", "grid"], ["/users", "Пользователи", "users:read", "users"],
@@ -358,6 +358,14 @@ function ForId({ render }: { render: (id: string) => ReactNode }) {
   const { id } = useParams();
   return render(encodeURIComponent(id ?? ""));
 }
+function StaffOnboarding() {
+  const allowed = useCan("staff:write");
+  if (!allowed) return null;
+  return <section className="admin-manual-registration"><h2>Добавление сотрудника</h2>
+    <p className="admin-meta">Создайте учётную запись с временным паролем или сформируйте приглашение.</p>
+    <div className="admin-staff-onboarding"><StaffCreate /><Invite /></div>
+  </section>;
+}
 function OwnSessions() {
   const [issue, setIssue] = useState("");
   const [busy, setBusy] = useState(false);
@@ -385,14 +393,14 @@ function OwnSessions() {
   }
   const policies = { required: "Обязательна", optional: "По выбору", disabled: "Отключена" };
   return <List title="Безопасность и сессии" path="/auth/sessions"
-    columns={["id", "userAgent", "createdAt", "lastSeenAt", "expiresAt", "state", "current"]}
-    actions={rows => <><div className="actions">{rows.filter(row => !row.revokedAt && row.state !== "EXPIRED").map(row =>
-      <Button variant="danger" disabled={busy} key={row.id} onClick={() => void change("/auth/sessions/" + row.id, "DELETE")}>
-        {row.current ? "Завершить текущую сессию" : "Отозвать " + row.id.slice(0, 8)}</Button>)}</div>
-      <Button variant="danger" disabled={busy} onClick={() => void change("/auth/sessions/revoke-others", "POST")}>Завершить остальные сессии</Button>
+    columns={[]} renderRows={rows => <SessionCards rows={rows} action={row =>
+      <Button variant="danger" disabled={busy} onClick={() => void change("/auth/sessions/" + row.id, "DELETE")}>
+        {row.current ? "Завершить текущую сессию" : "Завершить сеанс"}</Button>} />}
+    footer={<><Button variant="danger" disabled={busy} onClick={() => void change("/auth/sessions/revoke-others", "POST")}>Завершить остальные сессии</Button>
       {issue && <p role="alert">{issue}</p>}</>}>
     {me.security && <section className="mz-card panel"><h2>Двухфакторная аутентификация</h2>
-      <p>Политика: {policies[me.security.policy]}. Ключ {me.security.enrolled ? "подключён" : "не подключён"}.</p>
+      <div className="admin-security-state"><p>Политика: {policies[me.security.policy]}</p>
+        <StatusIndicator status={me.security.enrolled ? "ENROLLED" : "PENDING"} tone={me.security.enrolled ? "success" : "neutral"}>{me.security.enrolled ? "Ключ подключён" : "Ключ не подключён"}</StatusIndicator></div>
       {me.security.policy === "optional" && !setup && codes.length === 0 && (me.security.enrolled ?
         <Action title="Отключить собственную 2FA и завершить сеанс" operation="staff.self.totp.disable"
           permission="security:self" target={me.user.id} version={me.security.version}
@@ -514,7 +522,7 @@ export default function AdminWorkspace() {
         </List>} /></Permit>} />
       <Route path="users/:id/sessions" element={<Permit permission="users:write"><ForId render={id =>
         <List title="Сессии клиента" path={`/users/${id}/sessions`}
-          columns={["state", "loginMethod", "userAgent", "createdAt", "lastSeenAt", "expiresAt", "revokedAt"]}>
+          columns={[]} listTitle="Сеансы клиента" emptyTitle="Сеансов пока нет" renderRows={rows => <SessionCards rows={rows} />}>
           <Link to={`/users/${id}`}>К карточке клиента</Link>
         </List>} /></Permit>} />
       <Route path="orders" element={<List title="Заказы" path="/orders" columns={orderColumns} filters={orderFilters}
@@ -564,17 +572,18 @@ export default function AdminWorkspace() {
         {row => <section className="mz-card panel"><Facts data={row} /></section>}
       </Detail></Permit>} />
       <Route path="staff" element={<Permit permission="staff:read"><List title="Сотрудники" path="/staff"
-        columns={["username", "displayName", "role", "status", "enrollmentState", "createdAt", "lastLoginAt", "activeSessions"]}
+        columns={["username", "role", "status", "activeSessions", "displayName", "enrollmentState", "createdAt", "lastLoginAt"]}
         filters={[["q", "Имя пользователя"], ["role", "Роль", ["OWNER", "ADMIN", "SUPPORT"]], ["status", "Статус", ["ACTIVE", "BLOCKED", "DEACTIVATED"]]]}
-        destination={row => "/staff/" + row.id}><StaffCreate /><Invite /></List></Permit>} />
-      <Route path="staff/:id" element={<Permit permission="staff:read"><Detail title="Сотрудник" path="/staff">{row => <>
-        <section className="mz-card panel"><Facts data={row} /></section><StaffActions row={row} />
+        destination={row => "/staff/" + row.id} footer={<StaffOnboarding />} /></Permit>} />
+      <Route path="staff/:id" element={<Permit permission="staff:read"><Detail title="Сотрудник" path="/staff" hideTitle>{row => <>
+        <PageHeader title={typeof row.username === "string" ? row.username : "Сотрудник"} description={typeof row.displayName === "string" ? row.displayName : undefined} />
+        <section className="mz-card panel"><div className="mz-actions">{valueText(row.role)}{valueText(row.status)}</div><Facts data={row} /></section><StaffActions row={row} />
       </>}</Detail></Permit>} />
       <Route path="staff/:id/sessions" element={<Permit permission="staff:read">
         <Detail title="Сессии сотрудника" path="/staff">{staff => <List title="Устройства" nested path={`/staff/${staff.id}/sessions`}
-          columns={["id", "userAgent", "createdAt", "lastSeenAt", "expiresAt", "state"]} actions={rows => rows.filter(row => !row.revokedAt).map(row =>
-            <Action key={row.id} title={"Отозвать сессию · " + row.id.slice(0, 8)} operation="staff.session.revoke"
-              permission="staff:write" version={String(staff.version)} target={staff.id} payload={{ sessionId: row.id }} />)} />}
+          columns={[]} listTitle="Сеансы сотрудника" emptyTitle="Сеансов пока нет" renderRows={rows => <SessionCards rows={rows} action={row =>
+            <Action key={row.id} title={"Отозвать сеанс · " + row.id.slice(0, 8)} operation="staff.session.revoke"
+              permission="staff:write" version={String(staff.version)} target={staff.id} payload={{ sessionId: row.id }} />} />} />}
         </Detail></Permit>} />
       <Route path="security" element={<OwnSessions />} />
       <Route path="segments" element={<Permit permission="users:write"><Audiences /></Permit>} />

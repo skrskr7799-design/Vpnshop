@@ -139,7 +139,7 @@ const compactColumns: Record<string, string[]> = {
   "/payments/transactions": ["amountMinor", "kind", "allocation", "id", "providerTime"], "/payments/attempts": ["id", "status", "orderId", "amount", "updatedAt", "nextCheckAt"],
   "/subscriptions": ["userId", "nextBoundaryAt", "panelBinding"], "/support/cases": ["subject", "customer", "status", "updatedAt", "unread"],
   "/audit": ["action", "actorId", "createdAt"],
-  "/plans": ["name", "deviceLimit", "isActive"], "/staff": ["username", "role", "status"],
+  "/plans": ["name", "deviceLimit", "isActive"], "/staff": ["username", "role", "status", "activeSessions"],
   "/payments/cases": ["id", "kind", "status", "nextCheckAt"], "/jobs": ["id", "status", "nextAttemptAt"],
   "/operations/inventory": ["status", "offset", "expectedTotal", "createdAt"],
   "/auth/sessions": ["id", "state", "lastSeenAt", "current"],
@@ -215,34 +215,55 @@ const listEmptyTitles: Record<string, string> = {
 const auditActionNames: Record<string, string> = {
   "support.action": "Действие с обращением", "support.reply": "Ответ на обращение",
   "admin.login": "Вход в админ-панель", "admin.login.password_ok": "Пароль проверен",
-  "plan.publish": "Публикация тарифа",
+  "plan.publish": "Публикация тарифа", "plan.create": "Создание тарифа", "plan.update": "Изменение тарифа",
+  "plan.schedule": "Планирование публикации", "plan.cancel_schedule": "Отмена запланированной публикации",
+  "plan.retire": "Снятие предложений тарифа", "plan.retire_offer": "Снятие предложения",
+  "admin.login.failed": "Неудачный вход", "admin.logout": "Выход из админ-панели",
+  "admin.login.recovery_code": "Использование резервного кода", "admin.step_up.denied": "Подтверждение отклонено",
+  "admin.2fa.failed": "Проверка второго фактора не пройдена", "admin.2fa.enrolled": "Подключение 2FA",
+  "staff.create": "Создание сотрудника", "staff.profile": "Изменение профиля сотрудника",
+  "staff.role": "Изменение роли сотрудника", "staff.status": "Изменение статуса сотрудника",
+  "staff.invite": "Приглашение сотрудника", "staff.invite.accept": "Принятие приглашения",
+  "staff.password.changed": "Смена пароля сотрудника", "staff.password.reset": "Назначение временного пароля",
+  "staff.sessions.revoke_others": "Завершение остальных сеансов", "staff.session.owner_revoke": "Отзыв собственного сеанса",
+  "staff.sessions.revoke": "Завершение сеансов сотрудника", "staff.session.revoke": "Отзыв сеанса сотрудника",
+  "user.create": "Создание заявки на регистрацию", "user.activate": "Активация аккаунта",
+  "user.registration.activate": "Подтверждение регистрации", "user.registration.cancel": "Отмена заявки на регистрацию",
+  "user.password.set": "Установка пароля клиента", "user.account_status": "Изменение статуса аккаунта",
 };
 function AuditEvents({ rows }: { rows: Row[] }) {
   const location = useLocation();
-  return <EventLog>{rows.map(row => {
+  return <EventLog>{rows.map((row, index) => {
     const action = typeof row.action === "string" ? row.action : "";
     const name = Object.prototype.hasOwnProperty.call(auditActionNames, action) ? auditActionNames[action] : "Другое действие";
     const actor = typeof row.actorUsername === "string" && row.actorUsername ? row.actorUsername :
       typeof row.actorId === "string" ? row.actorId : "Сотрудник не указан";
-    return <EventLogEntry key={row.id}
+    const day = (value: unknown) => typeof value === "string" && isDate(value) && Number.isFinite(Date.parse(value))
+      ? new Date(value).toLocaleDateString("ru-RU", { dateStyle: "long" }) : "Дата неизвестна";
+    const outcome = typeof row.outcome === "string" ? ({ SUCCEEDED: "Выполнено", DENIED: "Отклонено", FAILED: "Ошибка" } as Record<string, string>)[row.outcome] : undefined;
+    const entity = typeof row.entity === "string" ? ({ plan: "Тариф", staff: "Сотрудник", user: "Клиент", support: "Поддержка", admin: "Админ-панель", payment: "Платёж" } as Record<string, string>)[row.entity] ?? row.entity : null;
+    return <Fragment key={row.id}>
+      {(index === 0 || day(row.createdAt) !== day(rows[index - 1]?.createdAt)) && <li className="admin-audit-day"><span>{day(row.createdAt)}</span></li>}
+      <EventLogEntry
       title={<Link id={"row-" + row.id} state={{ returnTo: location.pathname + location.search, focusRow: row.id }}
         to={"/audit/" + row.id}>{name}<Icon name="arrow" size={16} /></Link>}
-      actor={actor} dateTime={typeof row.createdAt === "string" ? row.createdAt : undefined} timeLabel={valueText(row.createdAt)}>
-      {typeof row.entity === "string" && <span className="admin-meta">{valueText(row.entity)}</span>}
-      {row.outcome != null && <span className="admin-meta">Результат: {valueText(row.outcome)}</span>}
-    </EventLogEntry>;
+      actor={actor} dateTime={typeof row.createdAt === "string" ? row.createdAt : undefined}
+      timeLabel={typeof row.createdAt === "string" && Number.isFinite(Date.parse(row.createdAt)) ? new Date(row.createdAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) : "—"}>
+      {entity && <span className="admin-meta">{entity}{typeof row.entityId === "string" && <> · <span title={row.entityId}>{row.entityId.slice(0, 8)}</span></>}</span>}
+      {row.outcome != null && <span className="admin-meta">Результат: {outcome ?? "См. подробности"}</span>}
+    </EventLogEntry></Fragment>;
   })}</EventLog>;
 }
 const listTitles: Record<string, string> = {
   "/audit": "События", "/support/cases": "Обращения", "/users": "Клиенты", "/users/registrations": "Заявки на регистрацию",
   "/orders": "Заказы", "/payments/transactions": "Операции", "/payments/attempts": "Попытки оплаты", "/payments/cases": "Проверка операций",
-  "/subscriptions": "Подписки", "/plans": "Тарифы",
+  "/subscriptions": "Подписки", "/plans": "Тарифы", "/staff": "Сотрудники", "/auth/sessions": "Сеансы администратора",
 };
 type FilterOption = string | { value: string; label: string };
 type Filter = [key: string, title: string, values?: readonly FilterOption[]];
-export function List({ title, path, columns, filters = [], destination, children, actions, nested = false, polling, footer, listTitle, emptyTitle, priority }: {
+export function List({ title, path, columns, filters = [], destination, children, actions, nested = false, polling, footer, listTitle, emptyTitle, priority, renderRows }: {
   title: string; path: string; columns: string[]; filters?: Filter[]; destination?: (row: Row) => string;
-  children?: ReactNode; actions?: (rows: Row[]) => ReactNode; nested?: boolean; polling?: number; footer?: ReactNode; listTitle?: string; emptyTitle?: string; priority?: string[];
+  children?: ReactNode; actions?: (rows: Row[]) => ReactNode; nested?: boolean; polling?: number; footer?: ReactNode; listTitle?: string; emptyTitle?: string; priority?: string[]; renderRows?: (rows: Row[]) => ReactNode;
 }) {
   const [params, setParams] = useSearchParams();
   const queryString = new URLSearchParams();
@@ -322,7 +343,7 @@ export function List({ title, path, columns, filters = [], destination, children
     {!search && <RequestState state={query} />}
     {data && <>
       <DataListHeader title={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"} count={data.items.length} />
-      {path === "/audit" && data.items.length ? <AuditEvents rows={data.items} /> :
+      {renderRows && data.items.length ? renderRows(data.items) : path === "/audit" && data.items.length ? <AuditEvents rows={data.items} /> :
         <Table rows={data.items} columns={columns} destination={destination} compactUsers={path === "/users"}
           priority={priority ?? compactColumns[path.split("?")[0] ?? path]} emptyTitle={emptyTitle ?? listEmptyTitles[path]} support={path === "/support/cases"} orderList={path === "/orders"}
           filtered={Boolean(search) || filters.some(([field]) => Boolean(params.get(field)))} />}
@@ -333,6 +354,33 @@ export function List({ title, path, columns, filters = [], destination, children
     </>}
     {footer}
   </>;
+}
+/** Server-classified login metadata only; no raw user-agent or exact address. */
+export function SessionCards({ rows, action }: { rows: Row[]; action?: (row: Row) => ReactNode }) {
+  return <ul className="admin-session-list" aria-label="Сеансы">{rows.map(row => {
+    const client = row.client as { deviceType?: unknown; browser?: unknown; os?: unknown } | null | undefined;
+    const network = row.network as { prefix?: unknown; source?: unknown } | null | undefined;
+    const device = client?.deviceType === "mobile" ? "Телефон" : client?.deviceType === "tablet" ? "Планшет" : client?.deviceType === "desktop" ? "Компьютер" : "Устройство не определено";
+    const icon = client?.deviceType === "mobile" || client?.deviceType === "tablet" ? "phone" : client?.deviceType === "desktop" ? "monitor" : "key";
+    const state = row.state === "ACTIVE" ? "ACTIVE" : row.state === "EXPIRED" ? "EXPIRED" : row.state === "REVOKED" ? "REVOKED" : "UNKNOWN";
+    const stateLabel = state === "ACTIVE" ? "Активный сеанс" : state === "EXPIRED" ? "Истёк" : state === "REVOKED" ? "Отозван" : "Состояние неизвестно";
+    const software = [client?.browser, client?.os].filter(value => typeof value === "string" && value).join(" · ");
+    return <li key={row.id} className="admin-session-card">
+      <div className="admin-session-heading"><span className="admin-session-icon"><Icon name={icon} size={22} /></span>
+        <div className="admin-session-identity"><strong>{device}</strong><span className="admin-meta">{software || "Браузер и ОС не определены"}</span></div>
+        <StatusIndicator status={state} tone={state === "ACTIVE" ? "success" : "neutral"}>{stateLabel}</StatusIndicator>
+      </div>
+      {row.current === true && <p className="admin-session-current">Текущий сеанс</p>}
+      <dl className="admin-session-facts">
+        <div><dt>Последняя активность</dt><dd>{valueText(row.lastSeenAt)}</dd></div>
+        <div><dt>Истекает</dt><dd>{valueText(row.expiresAt)}</dd></div>
+        {state === "ACTIVE" && typeof network?.prefix === "string" && network.prefix && <div><dt>{network.source === "login" ? "Сеть при входе" : "Сеть при выдаче или обновлении сеанса"}</dt><dd>{network.prefix}</dd></div>}
+        {row.loginMethod != null && <div><dt>Способ входа</dt><dd>{valueText(row.loginMethod)}</dd></div>}
+      </dl>
+      <Disclosure label="Сведения о сеансе" icon="receipt"><Facts data={row} keys={["id", "createdAt", "revokedAt", "idleExpiresAt"].filter(key => Object.hasOwn(row, key))} /></Disclosure>
+      {state === "ACTIVE" && !row.revokedAt && action?.(row)}
+    </li>;
+  })}</ul>;
 }
 export const orderColumns = ["id", "orderPrice", "status", "delivery", "userId", "createdAt"];
 export const jobColumns = ["id", "status", "revision", "attempts", "reasonCode", "leaseUntil", "nextAttemptAt"];

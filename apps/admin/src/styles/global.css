@@ -482,3 +482,18 @@
 .admin-plan-code-value { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; font-size: .82rem; color: var(--mz-secondary); }
 .admin-plan-code-value .mz-code { overflow-wrap: anywhere; }
 .admin-plan-code .mz-actions { gap: 4px; }
+
+/* P05-D: quiet audit ledger and compact device cards from server classifications. */
+.admin-audit-day { list-style: none; padding: 12px 4px 4px; font-size: .75rem; color: var(--mz-secondary); border-block-end: 1px solid var(--mz-line); }
+.admin-session-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fit,minmax(min(100%,22rem),1fr)); }
+.admin-session-card { border: 1px solid var(--mz-line); background: var(--mz-surface); border-radius: 10px; padding: 12px; display: grid; align-content: start; gap: 10px; min-width: 0; }
+.admin-session-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.admin-session-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; background: var(--mz-rail); color: var(--mz-violet); flex: none; }
+.admin-session-identity { display: grid; gap: 3px; flex: 1 1 9rem; min-width: 0; overflow-wrap: anywhere; }
+.admin-session-current { margin: 0; color: var(--mz-violet-hover); font-size: .8rem; }
+.admin-session-facts { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,9rem),1fr)); gap: 8px; margin: 0; }
+.admin-session-facts dt { color: var(--mz-secondary); font-size: .73rem; }
+.admin-session-facts dd { margin: 3px 0 0; font-size: .83rem; overflow-wrap: anywhere; }
+.admin-session-card > .mz-button { justify-self: start; }
+.admin-security-state, .admin-staff-onboarding { display: flex; flex-wrap: wrap; gap: 10px; align-items: start; }
+.admin-staff-onboarding > * { flex: 1 1 15rem; min-width: 0; }
