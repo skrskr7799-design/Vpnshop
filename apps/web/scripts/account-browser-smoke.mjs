@@ -312,13 +312,6 @@ try {
   await fit();
   await click("Все обращения");
   await until('Boolean(document.querySelector(".mzt-support-row"))');
-  assert.ok(await evaluate(`(() => {
-    const list = document.querySelector(".mzt-compact-list");
-    return list?.classList.contains("mz-cut") &&
-      getComputedStyle(list).borderTopLeftRadius === "0px" &&
-      getComputedStyle(list, "::before").clipPath.startsWith("polygon(") &&
-      getComputedStyle(list, "::after").clipPath.startsWith("polygon(");
-  })()`), "Support list retains the shared MZT cut outer contour");
   assert.equal(await evaluate('document.querySelectorAll(".mzt-support-row .mzt-support-unread").length'), 0);
   await fit();
   await until('document.querySelector(".mzt-notice-link").getAttribute("aria-label").includes("непрочитано: 1")');

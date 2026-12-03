@@ -18,7 +18,7 @@ Frozen branch: `archive/v2.0.3-before-design-audit`. Working branch: `work/v2.0.
 
 ## 2. Locked shared primitives and scope
 
-Use existing `packages/ui/src/index.tsx`, `packages/ui/src/style.css`, `packages/ui/src/icons.tsx`, original assets and current tokens. Original Master/Wordmark/Assembly, labyrinth, subdued violet/graphite, typography, clipped outer cards, chronograph, approved desktop/tablet navigation and left floating mobile sidebar stay. No alternate brand or wholesale redesign. Reference `docs/design/references/mzt-fluid-no-js.html` is selectively approved direction, not runtime UI; exclude Fluid Empty State artwork. Existing contextual empty-state component remains valid.
+Use existing `packages/ui/src/index.tsx`, `packages/ui/src/style.css`, `packages/ui/src/icons.tsx`, original assets and current tokens. Original Master/Wordmark/Assembly, labyrinth, subdued violet/graphite, typography, existing selectively clipped outer cards, chronograph, approved desktop/tablet navigation and left floating mobile sidebar stay. No alternate brand or wholesale redesign. Reference `docs/design/references/mzt-fluid-no-js.html` is selectively approved direction, not runtime UI; exclude Fluid Empty State artwork. Existing contextual empty-state component remains valid.
 
 | Primitive | Reference / lock |
 |---|---|
@@ -30,7 +30,7 @@ Use existing `packages/ui/src/index.tsx`, `packages/ui/src/style.css`, `packages
 | MobileSidebar | cdca87c, preserve left floating inset, existing dock and desktop/tablet sidebar. |
 | EmptyState | Existing primitive, P03 contextual icon parameter; no new collection. |
 
-No replacing approved components simply to make everything look alike. Applying an existing primitive on another screen is not redesign. Any proposed visual deviation must name the actual defect, reference source and screenshot, compare current and reference on comparable data/viewports, and record owner decision.
+Owner clarification (2026-12-04): corner cuts are SELECTIVE, not mandatory on outer cards or lists. All required cuts are already in place. Preserve existing intentional rounded surfaces, including the compact support list. Do not add new cuts or convert rounded cards solely for visual uniformity. No replacing approved components simply to make everything look alike. Applying an existing primitive on another screen is not redesign. Any proposed visual deviation must name the actual defect, reference source and screenshot, compare current and reference on comparable data/viewports, and record owner decision.
 
 ## 3. Source audit results (cdca87c -> f0e7389)
 
@@ -69,3 +69,8 @@ Compared actual 390×844 P02 (cdca87c archive 15732548167) and current (ee49e9f 
 ## 6. Additional comparison at 320 and 1440 CSS pixels
 
 Reviewed actual historical P02 and current pre-correction screenshots (archives 15732548167 and 15755845186): first-device, delivery-pending and expired subscription at 320px, closed support at 320px, dashboard/connection/support thread/profile at 1440px (profile defect already corrected in 47fe3b8, validation pending). Active/expired hero, chronograph, maze, dock and connection panel remain recognizably MZT; do not revert. Date/remaining-days differences reflect fixture timestamps, not visual regressions. Support thread retains outer cut contour, adds date divider and separate composer; no rollback justified from these views. Concrete divergence: compact support list introduced P04 uses plain 10px rounded outer border, unlike prior cut panels and already approved outer-card geometry. Restore existing shared mz-cut paint layers and mzt-panel outline token on compact list only; preserve semantic ul/li, subject/status/category/reference, unread behavior, pagination, row hit areas and support workflow. Browser assertion checks shared cut class, zero corner radius and actual polygon paint layers. No new design or change to shared CSS. Current post-fix screenshots pending. Admin full screenshot comparison still blocked by running CI; no admin UI changes in this pass. P06 remains paused.
+
+
+## 7. Owner clarification — selective corner cuts, not universal
+
+Owner explicitly rejected the assumption in §6 that the rounded compact support list was a visual defect. The agreed v2.0.3 design already has all necessary cut corners; no further cut geometry should be added. §6's cut-restoration decision is superseded. Restore the three web files to their exact 47fe3b8 versions (before 2fb427a), retaining the earlier session grid fix and all support functionality; remove only the unneeded cut-specific test. No new contour, no global shared style change. This preference is binding for future MZT reviews, and not an instruction to remove existing approved cuts. Review only evidenced regressions, not consistency for its own sake.
