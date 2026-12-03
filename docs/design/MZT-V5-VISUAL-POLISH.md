@@ -50,3 +50,6 @@
 ## Implementation log
 - POLISH-01B: cc4403c — shared Disclosure, operation presentation and danger styles. First Toolchain CI failed because admin did not declare Vitest. Corrected admin test script and dependency using existing locked workspace version; no test skipped.
 - POLISH-02: shared mobile toolbar control geometry, consistent customer/order search, responsive PageHeader, wrapping customer tabs, shared keyboard-aware mobile navigation and bottom clearance. Code implementation; CI and screenshot/interactive acceptance pending. No claim of device-level keyboard verification.
+
+- POLISH-02 CI: da68923 deployment passed, Toolchain visual check failed on web dashboard at 320px (372px document viewport). Restore zero-basis shrinkable heading when no actions, constrain dashboard grid track, retain stacked actions at narrow widths. Root cause hypothesis pending browser verification. Expanded overflow diagnostics and disclosure target checks.
+- POLISH-03A: shared status text wrapping, shared subscription hero layout and device row, regular platform grid, human-readable admin field names and mobile priority fields for plans/staff/payment cases/jobs/inventory/sessions. Full table remains available. Financial formatting, dense detail cards, desktop width and full visual acceptance remain for POLISH-03B. No monetary semantics or API changes.

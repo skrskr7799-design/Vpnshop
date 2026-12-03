@@ -81,6 +81,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
       await evaluate("window.scrollTo(0,0)");
       const geometry = await evaluate(`({
         viewport: innerWidth, root: document.documentElement.scrollWidth,
+        overflow: [...document.querySelectorAll("main, main *, header, header *")].filter(x => x.checkVisibility() && x.getBoundingClientRect().right > document.documentElement.clientWidth + 1 && !x.closest(".mz-table-scroll")).slice(0, 10).map(x => ({ tag: x.tagName, class: String(x.className).slice(0, 100), right: Math.round(x.getBoundingClientRect().right) })),
         headings: [...document.querySelectorAll('main h1')].filter(x => x.checkVisibility()).length,
         workspace: (() => {
           const rail = document.querySelector(".mz-floating-rail");
@@ -97,11 +98,20 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         })(),
         unlabeled: [...document.querySelectorAll('input,select,textarea')].filter(x => x.checkVisibility() &&
           !x.labels?.length && !x.getAttribute('aria-label') && !x.hasAttribute('aria-labelledby')).map(x => x.name),
-        narrow: [...document.querySelectorAll('.mz-button, .mz-mobile-nav > a, .mz-mobile-nav > button')].filter(x => x.checkVisibility() &&
+        narrow: [...document.querySelectorAll('.mz-button, .mz-disclosure-trigger, .mz-mobile-nav > a, .mz-mobile-nav > button')].filter(x => x.checkVisibility() &&
           (x.offsetHeight < 44 || x.offsetWidth < 44)).map(x => x.textContent.trim())
       })`);
       assert.ok(geometry.root <= width && geometry.viewport === width, `${site} ${screen.id} overflow at ${width}: ${JSON.stringify(geometry)}`);
       assert.equal(geometry.headings, 1, `${site} ${screen.id} page heading`);
+      if (site === "web" && screen.id === "support" && width === 320) {
+        const title = await evaluate(`(() => {
+          const h = document.querySelector("main h1");
+          const range = document.createRange();
+          range.selectNodeContents(h);
+          return range.getClientRects().length;
+        })()`);
+        assert.equal(title, 1, "Support heading fits on one line at 320px");
+      }
       if (geometry.workspace) {
         assert.equal(geometry.workspace.width, 220, `${site} ${screen.id} rail width`);
         assert.equal(geometry.workspace.margin, 12, `${site} ${screen.id} rail margin`);

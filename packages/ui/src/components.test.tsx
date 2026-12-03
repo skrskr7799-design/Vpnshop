@@ -3,6 +3,11 @@ import { describe, expect, it } from "vitest";
 import { BrandMark, Button, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone } from "./index";
 
 describe("MZT UI semantics", () => {
+  it("keeps a status label together in one wrapping flex child", () => {
+    const html = renderToStaticMarkup(<StatusIndicator status="WAITING_EXTERNAL">Ожидает подтверждения</StatusIndicator>);
+    expect(html).toContain('<span class="mz-status-label">Ожидает подтверждения</span>');
+    expect(html).toContain('aria-hidden="true"');
+  });
   it("keeps page headings separate from actions for responsive layout", () => {
     const html = renderToStaticMarkup(<PageHeader title="Поддержка" actions={<Button>Новое обращение</Button>} />);
     expect(html).toContain('class="mz-page-heading"');

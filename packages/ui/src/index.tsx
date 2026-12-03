@@ -101,7 +101,7 @@ export function Badge({ tone = "neutral", children }: { tone?: Tone; children: R
   return <span className="mz-badge" data-tone={tone}>{children}</span>;
 }
 export function StatusIndicator({ status, tone = statusTone(status), children }: { status: string; tone?: Tone; children: ReactNode }) {
-  return <Badge tone={tone}><span className="mz-status-dot" aria-hidden="true" />{children}</Badge>;
+  return <Badge tone={tone}><span className="mz-status-dot" aria-hidden="true" /><span className="mz-status-label">{children}</span></Badge>;
 }
 export function Card({ className = "", ...props }: HTMLAttributes<HTMLElement>) {
   return <section {...props} className={"mz-card " + className} />;

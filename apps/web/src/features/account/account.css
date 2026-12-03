@@ -98,12 +98,12 @@
   --mz-brand-size: 56px; display: grid; justify-items: center; gap: 6px;
   text-align: center; padding-block: 2px 12px; color: var(--mz-muted); font-size: .76rem;
 }
-.mzt-dashboard { display: grid; gap: 16px; }
+.mzt-dashboard { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 16px; }
 .mzt-dashboard .mz-page-header { margin-block-end: 3px; }
 .mzt-content .mz-page-header h1 { font-size: clamp(1.625rem, 1.25rem + 1vw, 2rem); letter-spacing: -.025em; }
 .mzt-content .mz-page-header p { margin-block-start: 5px; font-size: .84rem; }
 .mzt-dashboard .mz-card, .mzt-connection { padding: clamp(12px, 1.45vw, 20px); }
-.mzt-dashboard .mzt-subscription-summary {
+.mzt-content .mzt-subscription-summary {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, .55fr); align-items: center;
   gap: clamp(12px, 3vw, 32px); padding: clamp(18px, 4vw, 42px); --mz-cut-size: 21px;
   --mz-fill: radial-gradient(ellipse at 83% 40%, #2B213B, transparent 66%), linear-gradient(125deg, #211B2A, #16141D);
@@ -112,7 +112,8 @@
 .mzt-subscription-summary__detail { min-width: 0; display: grid; gap: 9px; justify-items: start; }
 .mzt-content .mzt-subscription-summary__detail h2 { font-size: clamp(2rem, 1.35rem + 1.65vw, 3rem); font-weight: 700; letter-spacing: -.045em; }
 .mzt-subscription-summary__detail p { color: var(--mz-secondary); }
-.mzt-hero-devices { display: flex; align-items: center; gap: 8px; font-size: .875rem; }
+.mzt-hero-devices { display: grid; grid-template-columns: 18px minmax(0, 1fr) 44px; align-items: center; gap: 8px; font-size: .875rem; width: fit-content; max-width: 100%; min-width: 0; }
+.mzt-hero-devices__label { min-width: 0; overflow-wrap: break-word; }
 .mzt-hero-devices svg { flex: none; color: var(--mz-violet); }
 .mzt-subscription-summary__actions { margin-block-start: 7px; }
 .mzt-inline-link { display: inline-flex; align-items: center; min-height: 44px; gap: 5px; font-size: .81rem; }
@@ -154,7 +155,7 @@
 }
 @media (max-width: 550px) {
   .mzt-account-overview-bottom { grid-template-columns: minmax(0,1fr); gap: 10px; }
-  .mzt-dashboard .mzt-subscription-summary { grid-template-columns: minmax(0, 1fr); }
+  .mzt-content .mzt-subscription-summary { grid-template-columns: minmax(0, 1fr); }
   .mzt-subscription-summary__detail { grid-row: 2; }
   .mzt-subscription-summary .mz-chronograph { width: min(48%, 160px); }
   .mzt-subscription-summary__actions, .mzt-subscription-summary__actions .mz-button { width: 100%; }
@@ -162,7 +163,9 @@
   .mzt-connection__row .mz-button { grid-column: 1 / -1; }
 }
 
-.mzt-platform { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; margin-block-start: .75rem; }
+.mzt-platform { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: 8px; margin-block-start: .75rem; }
+.mzt-platform .mz-button { min-width: 0; padding-inline: 6px; overflow-wrap: break-word; }
+@media (max-width: 550px) { .mzt-platform { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .mzt-platform .mz-control { inline-size: min(16rem, 100%); }
 
 .mzt-rail-exit { padding: .6rem 8px 0; border-block-start: 1px solid var(--mz-line); }
@@ -227,11 +230,10 @@
 
 .mzt-hero-clock { display: grid; place-items: center; position: relative; }
 .mzt-hero-clock > .mz-tooltip { position: absolute; inset: auto 0 0 auto; }
-.mzt-hero-devices { flex-wrap: wrap; }
 .mzt-hero-devices .mz-icon-button, .mzt-hero-clock .mz-icon-button { min-height: 44px; }
 .mzt-catalog .mzt-offer { grid-template-rows: auto auto 1fr auto; }
 @media (max-width: 550px) {
-  .mzt-dashboard .mzt-subscription-summary, .mzt-content .mzt-subscription-summary { gap: 8px; padding: 16px; }
+  .mzt-content .mzt-subscription-summary { gap: 8px; padding: 16px; }
   .mzt-subscription-summary .mz-chronograph { width: min(42%, 132px); }
   .mzt-subscription-summary__detail { gap: 6px; }
   .mzt-hero-clock > .mz-tooltip { inset-inline-end: 9%; }
@@ -243,4 +245,10 @@
 
 @media (max-width: 819px) {
   .mzt-top.mz-mobile-topbar { min-height: 64px; gap: 8px; padding: max(10px, env(safe-area-inset-top, 0px)) 16px 6px; }
+}
+
+@media (max-width: 550px) {
+  .mzt-record-facts dd:has(.mz-badge) { min-width: 0; }
+  .mzt-record-facts .mz-badge { width: auto; }
+  .mzt-content .mzt-subscription-summary__detail { width: 100%; }
 }

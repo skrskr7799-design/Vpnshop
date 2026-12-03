@@ -20,6 +20,9 @@ export function RequestState({ state }: { state: { isPending: boolean; error: un
   return state.error ? <ErrorState message={errorText(state.error)} retry={state.refetch} /> : null;
 }
 const labels: Record<string, string> = {
+  nextCheckAt: "Следующая проверка", nextBoundaryAt: "Следующее изменение периода",
+  entityId: "ID объекта", commandId: "ID команды", panelBinding: "Привязка к панели",
+  _count: "Количество связанных записей", channel: "Канал оплаты",
   effectiveEndAt: "Доступ до",
   panelExpiresAt: "Срок на панели", paidEndsAt: "Оплаченные права до", localEndAt: "Локальный срок до",
   resultEndsAt: "Срок после принятия",
@@ -107,6 +110,10 @@ const compactColumns: Record<string, string[]> = {
   "/payments/transactions": ["amountMinor", "kind", "allocation"], "/payments/attempts": ["id", "status", "orderId"],
   "/subscriptions": ["userId", "nextBoundaryAt"], "/support/cases": ["id", "subject", "status", "updatedAt", "unread"],
   "/audit": ["action", "actorId", "createdAt"],
+  "/plans": ["name", "deviceLimit", "isActive"], "/staff": ["username", "role", "status"],
+  "/payments/cases": ["id", "status", "nextCheckAt"], "/jobs": ["id", "status", "nextAttemptAt"],
+  "/operations/inventory": ["status", "offset", "expectedTotal", "createdAt"],
+  "/auth/sessions": ["id", "state", "lastSeenAt", "current"],
 };
 
 function Identifier({ value }: { value: string }) {

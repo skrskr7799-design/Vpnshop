@@ -73,8 +73,8 @@ function SubscriptionHero({ summary, orders = [], onSubscription = false }: {
       <h2>{headline}</h2>
       <p className="mz-muted">{detail}</p>
       {period && <div className="mzt-hero-devices"><Icon name="monitor" size={18} />
-        {deviceCount === undefined ? `Лимит устройств: ${period.deviceLimit}`
-          : `Зарегистрировано устройств: ${deviceCount} из ${devices.data?.limit ?? period.deviceLimit}`}
+        <span className="mzt-hero-devices__label">{deviceCount === undefined ? `Лимит устройств: ${period.deviceLimit}`
+          : `Зарегистрировано устройств: ${deviceCount} из ${devices.data?.limit ?? period.deviceLimit}`}</span>
         <InfoTip label="Как учитываются устройства" text="Здесь показаны регистрации устройств. Количество подключений к VPN может отличаться." />
       </div>}
       <div className="mz-actions mzt-subscription-summary__actions">

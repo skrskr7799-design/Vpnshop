@@ -92,13 +92,14 @@ textarea.mz-control { resize: vertical; }
 .mz-tabs button[aria-selected="true"] { background: var(--mz-selected); border-color: var(--mz-violet); color: var(--mz-on-selected); }
 .mz-badge { --mz-tone: var(--mz-muted); --mz-tone-bg: var(--mz-raised);
   color: var(--mz-tone); background: var(--mz-tone-bg); padding: .22rem .56rem; border: 1px solid var(--mz-line); border-radius: 20px;
-  display: inline-flex; align-items: center; gap: .43rem; width: fit-content; max-width: 100%; font-size: .79rem; font-weight: 580; line-height: 1.35; }
+  display: inline-flex; align-items: center; gap: .43rem; width: fit-content; min-width: 0; max-width: 100%; font-size: .79rem; font-weight: 580; line-height: 1.35; overflow-wrap: break-word; }
 .mz-badge[data-tone="success"] { --mz-tone: var(--mz-success); --mz-tone-bg: var(--mz-success-bg); }
 .mz-badge[data-tone="warning"] { --mz-tone: var(--mz-warning); --mz-tone-bg: var(--mz-warning-bg); }
 .mz-badge[data-tone="danger"] { --mz-tone: var(--mz-danger); --mz-tone-bg: var(--mz-danger-bg); }
 .mz-badge[data-tone="info"] { --mz-tone: var(--mz-info); --mz-tone-bg: var(--mz-info-bg); }
 .mz-badge[data-tone="accent"] { --mz-tone: var(--mz-on-selected); --mz-tone-bg: var(--mz-selected); }
 .mz-status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.mz-status-label { min-width: 0; overflow-wrap: break-word; word-break: normal; }
 .mz-card { background: var(--mz-surface); border: 1px solid var(--mz-line); border-radius: var(--mz-card-radius);
   padding: clamp(1rem, 2vw, 1.6rem); min-width: 0; }
 .mz-metric { display: flex; align-items: flex-start; gap: var(--mz-space-3); }
@@ -315,9 +316,11 @@ textarea.mz-control { resize: vertical; }
 .mz-brand-home:has(.mz-brand-mark:not(.mz-brand-mark--wordmark)) { --mz-brand-size: 40px; }
 .mz-signature-brand .mz-brand-home:has(.mz-brand-mark) { --mz-brand-size: 80px; }
 
-.mz-page-header > .mz-page-heading { flex: 1 1 min(100%, 16rem); }
+.mz-page-header { min-width: 0; max-width: 100%; }
+.mz-page-header > .mz-page-heading { flex: 1 1 0; min-width: 0; max-width: 100%; }
 .mz-page-header > .mz-actions { flex: 0 1 auto; min-width: 0; }
-.mz-page-heading h1 { overflow-wrap: break-word; }
+.mz-page-heading h1 { overflow-wrap: anywhere; }
+.mz-page-header:has(> .mz-actions) .mz-page-heading h1 { overflow-wrap: break-word; }
 @media (max-width: 479px) {
   .mz-page-header { gap: 10px; }
   .mz-page-header:has(> .mz-actions) > .mz-page-heading { flex-basis: 100%; }
