@@ -52,7 +52,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 h1[tabindex="-1"]:focus { outline: none; }
 ::selection { background: var(--mz-violet); color: var(--mz-on-violet); }
 .mz-muted { color: var(--mz-muted); }
-.mz-error { color: var(--mz-form-error); }
+.mz-error, [role="alert"] { color: var(--mz-form-error); }
 .mz-brand-mark { display: block; inline-size: var(--mz-brand-size, 36px); block-size: auto; }
 .mz-brand-home { display: inline-grid; place-items: center; min-inline-size: 44px; min-block-size: 44px; }
 .mz-button, .mz-control, .mz-tabs > button { min-height: 44px; max-width: 100%; border: 1px solid var(--mz-control-border); border-radius: var(--mz-radius); background: var(--mz-raised); }
@@ -132,7 +132,7 @@ textarea.mz-control { resize: vertical; }
 .mz-empty, .mz-error-state { display: grid; gap: .75rem; justify-items: start; }
 .mz-empty svg { color: var(--mz-violet); }
 .mz-empty h2 { font-size: 1.1rem; }
-.mz-error-state { background: var(--mz-danger-bg); border-radius: var(--mz-radius); color: var(--mz-danger); padding: 1rem; }
+.mz-error-state { background: #241c25; border-radius: var(--mz-radius); color: var(--mz-form-error); padding: 1rem; }
 .mz-toast { color: var(--mz-info); font-size: .875rem; }
 .mz-table-scroll { max-width: 100%; overflow: auto; border: 1px solid var(--mz-line); border-radius: var(--mz-card-radius); }
 .mz-table-scroll table { width: 100%; border-collapse: collapse; text-align: start; }
@@ -332,7 +332,7 @@ html[data-mzt-reduce-motion] .mz-brand-opening { display: none; }
 
 .mz-form-shake { animation: mz-form-shake 280ms ease-out; }
 @keyframes mz-form-shake {
-  25% { transform: translateX(-4px); } 50% { transform: translateX(3px); } 75% { transform: translateX(-2px); }
+  25% { translate: -4px 0; } 50% { translate: 3px 0; } 75% { translate: -2px 0; }
 }
 @media (prefers-reduced-motion: reduce) { .mz-form-shake { animation-name: none !important; } }
 [data-mzt-reduce-motion] .mz-form-shake { animation-name: none !important; }
@@ -407,7 +407,7 @@ html[data-mzt-reduce-motion] .mz-brand-opening { display: none; }
 .mz-state-icon { display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--mz-line); border-radius: var(--mz-radius); background: var(--mz-rail); }
 .mz-state-copy { min-width: 0; overflow-wrap: anywhere; display: grid; gap: 8px; justify-items: start; }
 .mz-error-state.mz-state { border: 1px solid var(--mz-line); }
-.mz-error-state .mz-state-icon { color: var(--mz-danger); }
+.mz-error-state .mz-state-icon { color: var(--mz-form-error); }
 .mz-skeleton.mz-state { display: grid; align-content: center; }
 @media (max-width: 479px) {
   .mz-dialog-header { gap: 8px; }
@@ -417,3 +417,7 @@ html[data-mzt-reduce-motion] .mz-brand-opening { display: none; }
   .mz-empty.mz-state, .mz-error-state.mz-state { grid-template-columns: 32px minmax(0, 1fr); gap: 8px; }
   .mz-state-icon { width: 32px; height: 32px; }
 }
+
+/* Native invalid controls retain browser semantics and gain the same MZT border.
+   Only after validation feedback; never color untouched required fields. */
+.mz-form-shake:is(input,select,textarea):invalid { border-color: var(--mz-form-error); }

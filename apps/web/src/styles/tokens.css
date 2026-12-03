@@ -8,7 +8,7 @@
   --color-accent: var(--mz-violet);
   --color-accent-hover: var(--mz-violet-hover);
   --color-on-accent: var(--mz-on-violet);
-  --color-error: var(--mz-danger);
+  --color-error: var(--mz-form-error);
   --color-success: var(--mz-success);
   --radius-control: var(--mz-radius);
 }

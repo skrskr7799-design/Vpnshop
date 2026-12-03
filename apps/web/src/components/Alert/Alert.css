@@ -8,5 +8,5 @@
   text-align: start;
   font-size: .875rem;
 }
-.alert--error { --alert-color: var(--mz-form-error); }
+.alert--error { --alert-color: var(--mz-form-error); --alert-bg: #241c25; border-radius: var(--mz-radius); }
 .alert--success { --alert-color: var(--mz-success); }

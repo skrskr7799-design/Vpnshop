@@ -31,7 +31,6 @@
 .mzt-content button:not([class^="mz-"]) { cursor: pointer; }
 .mzt-content button:not([class^="mz-"]):hover { background: var(--mz-hover); }
 .mzt-content button:disabled { color: var(--mz-muted); cursor: default; }
-.mzt-content [role="alert"] { color: var(--mz-danger); }
 .mzt-form, .mzt-form label { display: grid; min-width: 0; gap: .55rem; }
 .mzt-form { gap: 1rem; max-width: 44rem; }
 .mzt-form label { font-size: .9rem; }

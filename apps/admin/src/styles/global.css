@@ -78,7 +78,6 @@
 .login h1 { font-size: clamp(1.65rem, 1.2rem + 1.6vw, 2.6rem); letter-spacing: -.045em; }
 .login .login__context { color: var(--muted); }
 .codes { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .4rem; padding-inline-start: 1.2rem; }
-.admin-main [role=alert], .login [role=alert] { color: var(--mz-danger); }
 .command { min-width: 0; }
 .command[open] > :not(summary):not(dialog) { margin-inline: 12px; }
 .command form { max-width: 44rem; margin-block: .8rem; }
@@ -152,7 +151,6 @@
 }
 .admin-signin .mz-input-icon input { padding-inline-start: 43px; }
 .admin-signin a { display: inline-flex; min-height: 44px; justify-content: center; align-items: center; font-size: .86rem; border-block-start: 1px solid var(--mz-line); }
-.admin-signin [role="alert"] { color: var(--mz-danger); }
 
 .shell { position: relative; isolation: isolate; font-size: .875rem; }
 .shell .body { position: relative; }

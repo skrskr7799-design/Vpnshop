@@ -3,6 +3,7 @@ import { Fragment, createContext, useContext, useEffect, useId, useRef, useState
 import { Icon, type IconName } from "./icons";
 import { LabyrinthBackground } from "./maze";
 export { Icon, type IconName } from "./icons";
+export { FormFeedback } from "./form-feedback";
 export { LabyrinthBackground, SubscriptionChronograph } from "./maze";
 
 export { BrandMark, BrandOpening, playEntry } from "./brand";
