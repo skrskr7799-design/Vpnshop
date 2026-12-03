@@ -515,6 +515,8 @@ it("resolves current audit usernames in one bounded lookup per page and preserve
   const entries = await Promise.all([admin.userId, support.userId, absentId, null, admin.userId].map((actorId, index) =>
     prisma.auditLog.create({ data: { actorId, action: "fixture.audit", entity: "Fixture", createdAt: new Date(10000 - index),
       data: { privateFixture: "not-projected" }, ip: "198.51.100.59" } })));
+  expect((await supportApi.get("/api/audit")).statusCode).toBe(403);
+  expect((await supportApi.get("/api/audit/" + entries[0]!.id)).statusCode).toBe(403);
   await prisma.staffCredential.update({ where: { userId: admin.userId }, data: { username: "renamed-fixture" } });
   await prisma.staffCredential.update({ where: { userId: support.userId }, data: { deactivatedAt: new Date() } });
   const lookup = vi.spyOn(prisma.staffCredential, "findMany");
@@ -541,6 +543,5 @@ it("resolves current audit usernames in one bounded lookup per page and preserve
     expect(anonymous.json()).toMatchObject({ actorId: null, actorUsername: null });
     expect((await prisma.auditLog.findUniqueOrThrow({ where: { id: entries[0]!.id } })).actorId).toBe(admin.userId);
   } finally { lookup.mockRestore(); }
-  expect((await supportApi.get("/api/audit")).statusCode).toBe(403);
-  expect((await supportApi.get("/api/audit/" + entries[0]!.id)).statusCode).toBe(403);
+  expect((await supportApi.get("/api/audit")).statusCode).toBe(401);
 });
