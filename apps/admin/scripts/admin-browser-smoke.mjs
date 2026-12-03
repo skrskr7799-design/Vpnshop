@@ -448,7 +448,8 @@ try {
   await until(text(ticket.id));
   await click(ticket.id);
   await until(text(html));
-  assert.equal(await evaluate("Boolean(window.adminUnsafe || document.querySelector('.messages img'))"), false);
+  assert.equal(await evaluate("Boolean(window.adminUnsafe || document.querySelector('.mz-conversation img'))"), false);
+  assert.ok(await evaluate('Boolean(document.querySelector(".mz-conversation > [data-direction=incoming] .mz-message-text"))'));
   assert.equal(await evaluate(text("Ответить или изменить статус")), false);
   assert.ok(await evaluate(text("Ответить")));
   assert.equal(await evaluate(text("Назначить ответственного")), false);

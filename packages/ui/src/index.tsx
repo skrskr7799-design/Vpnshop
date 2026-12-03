@@ -292,8 +292,29 @@ export function DetailList({ items, className = "" }: { items: { label: string; 
   return <dl className={"mz-detail-list " + className}>{items.map(item =>
     <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl>;
 }
-export function Timeline({ children }: { children: ReactNode }) {
-  return <ol className="mz-timeline">{children}</ol>;
+export function Timeline({ children, appearance = "trace" }: { children: ReactNode; appearance?: "trace" | "activity" }) {
+  return <ol className="mz-timeline" data-appearance={appearance}>{children}</ol>;
+}
+export function TimelineEntry({ title, dateTime, timeLabel, children }: {
+  title: ReactNode; dateTime?: string; timeLabel: ReactNode; children?: ReactNode;
+}) {
+  return <li className="mz-activity-entry"><span className="mz-activity-icon" aria-hidden="true"><Icon name="clock" size={16} /></span>
+    <div className="mz-activity-copy"><strong>{title}</strong>{children}</div>
+    <time dateTime={dateTime} className="mz-activity-time">{timeLabel}</time></li>;
+}
+export function Conversation({ children }: { children: ReactNode }) {
+  return <ol className="mz-conversation" aria-label="Переписка">{children}</ol>;
+}
+/** Message bodies remain plain text; the viewer determines the outgoing side. */
+export function ConversationMessage({ author, sender, outgoing, dateTime, timeLabel, text }: {
+  author: string; sender: string; outgoing: boolean; dateTime?: string; timeLabel: ReactNode; text: string;
+}) {
+  return <li className="mz-message" data-author={author} data-direction={outgoing ? "outgoing" : "incoming"}>
+    <div className="mz-message-meta"><strong>{sender}</strong><time dateTime={dateTime}>{timeLabel}</time></div>
+    <p className="mz-message-text">{text}</p></li>;
+}
+export function ActionRail({ label, children }: { label: string; children: ReactNode }) {
+  return <div role="group" aria-label={label} className="mz-action-rail">{children}</div>;
 }
 export function CodeDisplay({ children }: { children: ReactNode }) {
   return <code className="mz-code">{children}</code>;

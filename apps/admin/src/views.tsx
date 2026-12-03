@@ -1,5 +1,5 @@
 import { Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, EmptyState, ErrorState, Icon, IconButton, InfoTip, MetricCard, PageHeader, Pagination,
-  Skeleton, StatusIndicator, type IconName } from "@vpn/ui";
+  Skeleton, StatusIndicator, Timeline, TimelineEntry, Conversation, ConversationMessage, ActionRail, type IconName } from "@vpn/ui";
 import { formatMinorAmount, supportCategory, supportPriority, supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -514,17 +514,24 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
       {canReadUsers && typeof query.data.case.userId === "string" && <p><Link to={"/users/" + query.data.case.userId}>Карточка пользователя</Link></p>}
       {typeof query.data.case.orderId === "string" && <Link to={"/orders/" + query.data.case.orderId}>Связанный заказ</Link>}
     </Disclosure>
-    <section className="mz-card panel"><h2>Переписка</h2><ol className="messages admin-messenger">
-      {[...query.data.messages.items].reverse().map(message => <li key={message.id} data-author={message.author}>
-        <p>{message.author === "STAFF" ? "Поддержка" : "Клиент"} · {valueText(message.createdAt)}</p><p>{String(message.text)}</p>
-      </li>)}</ol>
-      <div className="mz-actions">
+    <section className="mz-card panel"><h2>Переписка</h2><Conversation>
+      {[...query.data.messages.items].reverse().map(message => <ConversationMessage key={message.id} author={String(message.author)}
+        sender={message.author === "STAFF" ? "Поддержка" : "Клиент"} outgoing={message.author === "STAFF"}
+        dateTime={typeof message.createdAt === "string" ? message.createdAt : undefined}
+        timeLabel={valueText(message.createdAt)} text={String(message.text)} />)}
+    </Conversation>
+      <ActionRail label="Навигация по переписке">
         {query.data.messages.nextCursor && <Button variant="secondary" onClick={() => setPagination({ cursor: query.data!.messages.nextCursor! })}>Ранее</Button>}
         {pagination.has("cursor") && <Button variant="secondary" onClick={() => setPagination({})}>К новым сообщениям</Button>}
-      </div>
+      </ActionRail>
       {command?.(query.data.case, query.refetch)}
     </section>
-    <Disclosure className="panel" icon="clock" label="История статусов"><Table rows={query.data.history.items} columns={["status", "author", "reason", "createdAt"]} />
+    <Disclosure className="panel" icon="clock" label="История статусов">{query.data.history.items.length ? <Timeline appearance="activity">{query.data.history.items.map(entry =>
+        <TimelineEntry key={entry.id} title={valueText(entry.status)} dateTime={typeof entry.createdAt === "string" ? entry.createdAt : undefined}
+          timeLabel={valueText(entry.createdAt)}>
+          <p className="admin-meta">Автор: {valueText(entry.author)}</p>
+          {entry.reason != null && <p className="admin-meta">Причина: {valueText(entry.reason)}</p>}
+        </TimelineEntry>)}</Timeline> : <p className="admin-meta">Изменений статуса пока нет.</p>}
       {query.data.history.nextCursor && <Button variant="secondary" onClick={() => setPagination({ historyCursor: query.data!.history.nextCursor! })}>Ранние статусы</Button>}
     </Disclosure>
   </>}</>;

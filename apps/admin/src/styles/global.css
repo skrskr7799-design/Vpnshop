@@ -68,10 +68,6 @@
 .facts dd { min-width: 0; }
 .facts dd > .facts { margin-block: 0; }
 .facts ul { margin: 0; padding-left: 1rem; }
-.messages { padding: 0; list-style: none; display: grid; gap: .65rem; }
-.messages li { padding: .7rem .85rem; background: var(--mz-rail); border-inline-start: 2px solid var(--border); white-space: pre-wrap; border-radius: 0 6px 6px 0; }
-.messages li[data-author="STAFF"] { border-inline-start-color: var(--mz-violet); }
-.messages li p:first-child { color: var(--muted); font-size: .82rem; }
 .login { min-height: 100dvh; display: grid; place-content: center; grid-template-columns: minmax(0, 29rem); padding: 1rem; }
 .login .panel { display: grid; gap: 1.1rem; padding: clamp(1.2rem, 4vw, 2.35rem); }
 .login .panel > * { margin-block-start: 0; }
@@ -283,9 +279,6 @@
 .admin-support-workspace > * { min-width: 0; }
 .admin-support-workspace > aside { display: none; }
 .admin-support-workspace > section > * + *, .admin-support-workspace > aside > * + * { margin-block-start: 12px; }
-.admin-messenger { display: grid; gap: 8px; }
-.admin-messenger > li { width: fit-content; max-width: 88%; }
-.admin-messenger > li[data-author="STAFF"] { justify-self: end; background: var(--mz-selected); }
 .table-scroll :is(th, td) { padding-block: 8px; }
 @media (min-width: 1200px) {
   .admin-support-workspace { display: grid; grid-template-columns: minmax(230px, .85fr) minmax(0, 2.15fr); gap: 16px; }
@@ -325,7 +318,6 @@
   border: 1px solid transparent; color: var(--mz-text); text-decoration: none; overflow-wrap: break-word;
 }
 .admin-support-list a:hover, .admin-support-list a[aria-current] { background: var(--mz-selected); border-color: var(--mz-line); }
-.admin-messenger > li > p:first-child { font-size: .75rem; color: var(--mz-secondary); }
 @media (min-width: 1200px) {
   .admin-support-workspace { grid-template-columns: minmax(220px, .9fr) minmax(0, 2.1fr); }
 }

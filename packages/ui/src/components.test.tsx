@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch } from "./index";
+import { BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, Conversation, ConversationMessage, Timeline, TimelineEntry, ActionRail } from "./index";
 
 describe("MZT UI semantics", () => {
   it("adds preferred name breaks without changing the visible identifier", () => {
@@ -54,6 +54,23 @@ describe("MZT UI semantics", () => {
     expect(html).toContain('name="reduceMotion"');
     expect(html).toContain('class="mz-switch-track" aria-hidden="true"');
     expect(html).toContain("Уменьшить анимацию");
+  });
+  it("renders shared conversation with native list structure and escaped plain text", () => {
+    const html = renderToStaticMarkup(<Conversation><ConversationMessage author="STAFF" sender="Поддержка" outgoing={false}
+      dateTime="2026-12-03T12:00:00Z" timeLabel="12:00" text="<img src=x onerror=alert(1)>" /></Conversation>);
+    expect(html).toContain('aria-label="Переписка"');
+    expect(html).toContain('data-direction="incoming"');
+    expect(html).toContain("2026-12-03T12:00:00Z");
+    expect(html).toContain("&lt;img");
+    expect(html).not.toContain("<img");
+  });
+  it("keeps an activity entry and action group semantic", () => {
+    const html = renderToStaticMarkup(<><Timeline appearance="activity"><TimelineEntry title="Статус изменён"
+      dateTime="2026-12-03T12:00:00Z" timeLabel="12:00">Причина</TimelineEntry></Timeline>
+      <ActionRail label="Действия"><Button>Копировать</Button></ActionRail></>);
+    expect(html).toContain('data-appearance="activity"');
+    expect(html).toContain("Причина");
+    expect(html).toContain('role="group" aria-label="Действия"');
   });
   it("keeps page headings separate from actions for responsive layout", () => {
     const html = renderToStaticMarkup(<PageHeader title="Поддержка" actions={<Button>Новое обращение</Button>} />);

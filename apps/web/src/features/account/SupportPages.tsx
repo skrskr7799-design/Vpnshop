@@ -1,6 +1,6 @@
 import { useProductConfig } from "../../config";
 import { ProductLinks } from "../../components/ProductLinks";
-import { Disclosure, Badge, Breadcrumbs, Button, ConfirmDialog, Dialog, Icon, PageHeader, StatusIndicator, Timeline } from "@vpn/ui";
+import { Disclosure, Badge, Breadcrumbs, Button, ConfirmDialog, Dialog, Icon, PageHeader, StatusIndicator, Timeline, TimelineEntry, Conversation, ConversationMessage, ActionRail } from "@vpn/ui";
 import type { CaseSummary, OwnerOrderSummary, Page, SupportDetail } from "@vpn/shared";
 import { supportCategory } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";
@@ -134,12 +134,11 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
     {ticket && !query.isError && <section className="mz-card mzt-panel"><h2 className="mzt-message">{ticket.subject || categories[ticket.category]}</h2>
       <p><StatusIndicator status={ticket.status}>{label(ticket.status)}</StatusIndicator> · {categories[ticket.category]} · № {ticket.id.slice(0, 8)} · {date(ticket.updatedAt)}</p>
       {ticket.orderId && <Link className="mzt-record-link" to={`/account/orders/${ticket.orderId}`}>Связанный заказ <Icon name="arrow" size={16} /></Link>}
-      <div className="mzt-messages" aria-label="Переписка"><Timeline>
-        {query.data?.messages.items.slice().reverse().map(message => <li key={message.id} data-author={message.author}>
-          <p><strong>{message.author === "STAFF" ? "Поддержка" : "Вы"}</strong> · {date(message.createdAt)}</p>
-          <p className="mzt-message">{message.text}</p>
-        </li>)}
-      </Timeline></div>
+      <Conversation>
+        {query.data?.messages.items.slice().reverse().map(message => <ConversationMessage key={message.id}
+          author={message.author} sender={message.author === "STAFF" ? "Поддержка" : "Вы"}
+          outgoing={message.author === "CUSTOMER"} dateTime={message.createdAt} timeLabel={date(message.createdAt)} text={message.text} />)}
+      </Conversation>
       <div className="mzt-actions">
         {cursor && <Button variant="secondary" onClick={() => setCursor(undefined)}>Новые сообщения</Button>}
         {query.data?.messages.nextCursor && <Button variant="secondary" onClick={() => setCursor(query.data!.messages.nextCursor!)}>Ранние сообщения</Button>}
@@ -161,12 +160,12 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
         {error && <p role="alert">{error}</p>}
       </ConfirmDialog>
       <Disclosure className="mzt-disclosure" icon="clock" label="История статусов">
-        <ul>{query.data?.history.items.map(entry =>
-          <li key={entry.id}>{label(entry.status)} · {date(entry.createdAt)}</li>)}</ul>
-        <div className="mzt-actions">
+        <Timeline appearance="activity">{query.data?.history.items.map(entry =>
+          <TimelineEntry key={entry.id} title={label(entry.status)} dateTime={entry.createdAt} timeLabel={date(entry.createdAt)} />)}</Timeline>
+        <ActionRail label="Навигация по истории">
           {historyCursor && <Button variant="secondary" onClick={() => setHistoryCursor(undefined)}>Последние изменения</Button>}
           {query.data?.history.nextCursor && <Button variant="secondary" onClick={() => setHistoryCursor(query.data!.history.nextCursor!)}>Ранние изменения</Button>}
-        </div>
+        </ActionRail>
       </Disclosure>
     </section>}
   </>;

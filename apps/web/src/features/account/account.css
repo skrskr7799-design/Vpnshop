@@ -62,9 +62,6 @@
 .mzt-steps li { padding: .3rem 0 .3rem .35rem; }
 .mzt-help-grid, .mzt-security-grid, .mzt-help-list, .mzt-auth-methods { display: grid; gap: .85rem; align-content: start; }
 .mzt-help-grid > *, .mzt-security-grid > * { min-width: 0; }
-.mzt-messages p { white-space: pre-wrap; }
-.mzt-messages li { padding-inline-start: .8rem; }
-.mzt-messages li[data-author="STAFF"] { background: var(--mz-rail); border-radius: 0 6px 6px 0; }
 .mzt-disclosure { margin-block: 4px; }
 .login-methods__list { display: grid; gap: 0; list-style: none; padding: 0; margin: 0; }
 .login-methods__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; padding-block: .65rem; }
@@ -183,12 +180,6 @@
 .mzt-notice-text { white-space: pre-wrap; overflow-wrap: anywhere; margin-block: .75rem; }
 
 .mzt-thread-form { max-width: none; }
-.mzt-messages .mz-timeline { border: 0; padding: 0; display: grid; gap: 8px; }
-.mzt-messages .mz-timeline > li { padding: 10px 12px; width: fit-content; max-width: min(86%, 58ch); border-radius: 8px; }
-.mzt-messages .mz-timeline > li::before { content: none; }
-.mzt-messages .mz-timeline > [data-author="STAFF"] { background: var(--mz-rail); }
-.mzt-messages .mz-timeline > [data-author="CUSTOMER"] { justify-self: end; background: var(--mz-selected); }
-.mzt-messages li > :first-child { color: var(--mz-secondary); font-size: .75rem; margin-block-end: 4px; }
 .mzt-device-list { list-style: none; margin: 0; padding: 0; }
 .mzt-device-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; border-block-start: 1px solid var(--mz-line); padding: 8px 0; }
 .mzt-device-list li > svg { color: var(--mz-violet); }

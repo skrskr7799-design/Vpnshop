@@ -273,7 +273,8 @@ try {
   assert.equal(ticket.subject, "Помощь с заказом для теста");
   await until(text("Помощь с заказом для теста"));
   assert.equal(verifiedReads, 1);
-  assert.equal(await evaluate("Boolean(window.__supportUnsafe || document.querySelector('.mzt-message img'))"), false);
+  assert.equal(await evaluate("Boolean(window.__supportUnsafe || document.querySelector('.mz-conversation img'))"), false);
+  assert.ok(await evaluate('Boolean(document.querySelector(".mz-conversation > [data-direction=outgoing] .mz-message-text"))'));
   await evaluate(`
     const input = document.querySelector("textarea");
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(input, "Можно уточнить?");
