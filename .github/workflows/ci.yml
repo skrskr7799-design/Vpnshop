@@ -95,6 +95,9 @@ jobs:
       - name: Responsive browser smoke and visual evidence
         env:
           MZT_VISUAL_DIR: ${{ runner.temp }}/mzt-visual
+          # Work-branch pushes retain all assertions, fixtures and metrics; only omit PNG capture.
+          # Main, pull requests, manual runs and release workflow calls retain full evidence.
+          MZT_CAPTURE_SCREENSHOTS: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/work/') && 'false' || 'true' }}
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           CHROMIUM_BIN="$(command -v google-chrome || command -v chromium)"
@@ -115,7 +118,7 @@ jobs:
           done
 
 
-      - name: Upload screenshot and performance evidence
+      - name: Upload responsive QA and performance evidence
         id: visual-artifact
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -128,4 +131,4 @@ jobs:
         if: ${{ !cancelled() && steps.visual-artifact.outputs.artifact-url != '' }}
         env:
           VISUAL_ARTIFACT_URL: ${{ steps.visual-artifact.outputs.artifact-url }}
-        run: printf '[MZT screenshots and screen indexes](%s)\n' "$VISUAL_ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
+        run: printf '[MZT QA reports and available screenshots](%s)\n' "$VISUAL_ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"

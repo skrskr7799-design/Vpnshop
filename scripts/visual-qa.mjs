@@ -59,7 +59,9 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
   await mkdir(output, { recursive: true });
   await send("Page.enable");
   await send("Page.addScriptToEvaluateOnNewDocument", { source: monitor });
-  const metrics = { responsive: [], performance: [], assets: {}, accessibility: {} };
+  const captureScreenshots = process.env.MZT_CAPTURE_SCREENSHOTS !== "false";
+  const metrics = { responsive: [], performance: [], assets: {}, accessibility: {}, screenshots: { enabled: captureScreenshots, count: 0 } };
+  console.log(`${site}: screenshot capture ${captureScreenshots ? "enabled" : "disabled (all responsive and performance checks retained)"}`);
   const viewport = (width, height = 900) => send("Emulation.setDeviceMetricsOverride", {
     width, height, deviceScaleFactor: 1, mobile: width < 768,
   });
@@ -94,8 +96,11 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
     })()`), `${site} ${screen.id} local logo and correct aspect ratio and usable home target`);
   }
 
-  const screenIndex = ["# Chromium · " + site, "", "Сборка приложения с синтетическими API-данными.", "",
-    "| Экран | Маршрут | " + snapshotWidths.join(" px | ") + " px |", "| --- | --- |" + " --- |".repeat(snapshotWidths.length)];
+  const screenIndex = ["# Chromium · " + site, "", "Сборка приложения с синтетическими API-данными.",
+    captureScreenshots ? "Полная коллекция скриншотов." : "Проверки выполнены без сохранения PNG. Метрики и результаты: qa.json.", "",
+    ...(captureScreenshots
+      ? ["| Экран | Маршрут | " + snapshotWidths.join(" px | ") + " px |", "| --- | --- |" + " --- |".repeat(snapshotWidths.length)]
+      : ["| Экран | Маршрут | Проверено размеров |", "| --- | --- | --- |"])];
   for (const screen of screens) {
     for (const width of viewports) {
       await viewport(width, width < 768 ? 844 : screen.id === "login" ? 810 : 920);
@@ -181,15 +186,18 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         await evaluate("window.scrollTo(0,0)");
       }
       metrics.responsive.push({ screen: screen.id, width });
-      if (snapshotWidths.includes(width)) {
+      if (captureScreenshots && snapshotWidths.includes(width)) {
         await evaluate("window.scrollTo(0,0)");
         await delay(200);
         const screenshot = await send("Page.captureScreenshot", { format: "png" });
         await writeFile(join(output, `${screen.id}-${width}.png`), Buffer.from(screenshot.data, "base64"));
+        metrics.screenshots.count++;
       }
     }
-    const links = snapshotWidths.map(width => `[${width} px](${screen.id}-${width}.png)`);
-    screenIndex.push(`| ${screen.id} | \`${new URL(screen.path, origin).pathname}\` | ${links.join(" | ")} |`);
+    const evidence = captureScreenshots
+      ? snapshotWidths.map(width => `[${width} px](${screen.id}-${width}.png)`).join(" | ")
+      : String(viewports.length);
+    screenIndex.push(`| ${screen.id} | \`${new URL(screen.path, origin).pathname}\` | ${evidence} |`);
     await writeFile(join(output, "INDEX.md"), screenIndex.join("\n") + "\n");
   }
 
@@ -280,5 +288,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
     const login = metrics.performance.find(result => result.screen === "login");
     assert.ok(login && login.median.cls <= 0.1, `Client login CLS budget exceeded: ${JSON.stringify(login)}`);
   }
-  console.log(`${site}: ${metrics.responsive.length} viewport checks; screenshot and performance evidence in ${output}`);
+  assert.equal(metrics.responsive.length, screens.length * viewports.length, "Full responsive matrix retained");
+  assert.equal(metrics.screenshots.count, captureScreenshots ? screens.length * snapshotWidths.length : 0, "Screenshot mode evidence count");
+  console.log(`${site}: ${metrics.responsive.length} viewport checks; ${metrics.screenshots.count} screenshots; QA and performance evidence in ${output}`);
 }
