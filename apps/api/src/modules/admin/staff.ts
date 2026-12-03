@@ -1,3 +1,4 @@
+import { sessionClient, sessionNetwork } from "../auth/session-presentation";
 import type { Prisma } from "@prisma/client";
 import { staffUsernameSchema } from "@vpn/shared";
 import { env } from "../../config/env";
@@ -253,11 +254,14 @@ export const staffRoutes: FastifyPluginAsync = async app => {
   async function sessionPage(userId: string, current: string, { limit, cursor }: z.infer<typeof keysetQuery>) {
     const scope = "staff-sessions:" + userId;
     const rows = await prisma.adminSession.findMany({
-      where: { userId, ...keysetWhere(scope, cursor) }, orderBy: newestFirst, take: limit + 1, select: safeSession,
+      where: { userId, ...keysetWhere(scope, cursor) }, orderBy: newestFirst, take: limit + 1, select: { ...safeSession, ip: true },
     });
     const now = new Date();
-    return keysetPage(scope, rows, limit, row => ({ ...row, current: row.id === current,
-      state: row.revokedAt ? "REVOKED" : row.expiresAt <= now || row.idleExpiresAt <= now ? "EXPIRED" : "ACTIVE" }));
+    return keysetPage(scope, rows, limit, ({ ip, ...row }) => {
+      const state = row.revokedAt ? "REVOKED" : row.expiresAt <= now || row.idleExpiresAt <= now ? "EXPIRED" : "ACTIVE";
+      return { ...row, current: row.id === current, state, client: sessionClient(row.userAgent),
+        network: sessionNetwork(state === "ACTIVE" ? ip : null, "login") };
+    });
   }
   app.get("/auth/sessions", { preHandler: requireAdmin() }, req => {
     const actor = adminOf(req);

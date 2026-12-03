@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { env } from "../../config/env";
+import { sha256 } from "../../lib/crypto";
 import { prisma } from "../../lib/prisma";
 import { resetDatabase } from "../../test/db";
 import { createJob, createOrder, createUser } from "../../test/factories";
@@ -148,12 +149,14 @@ it("version-checks and audits global and individual subscription link preference
 it("lists only the targeted customer's session history and revokes it idempotently through the command protocol", async () => {
   const target = await createUser();
   const other = await createUser();
-  const targetSession = await createSession(target, { loginMethod: "EMAIL", userAgent: "Fixture target" });
-  await createSession(other, { loginMethod: "GOOGLE", userAgent: "Fixture other" });
+  const targetSession = await createSession(target, { loginMethod: "EMAIL", userAgent: "Fixture target", ip: "198.51.100.24" });
+  await createSession(other, { loginMethod: "GOOGLE", userAgent: "Fixture other", ip: "192.0.2.94" });
   const url = "/api/users/" + target.id + "/sessions";
   const first = await api.get(url);
-  expect(first.json().items).toMatchObject([{ userAgent: "Fixture target", loginMethod: "EMAIL", state: "ACTIVE" }]);
-  expect(first.body).not.toMatch(/Fixture other|tokenHash/);
+  expect(first.json().items).toMatchObject([{ userAgent: "Fixture target", loginMethod: "EMAIL", state: "ACTIVE",
+    client: { deviceType: null, browser: null, os: null },
+    network: { prefix: "198.51.100.0/24", source: "session_issue_or_refresh", approximateCity: null } }]);
+  expect(first.body).not.toMatch(/Fixture other|tokenHash|192\.0\.2|198\.51\.100\.24/);
   expect(first.body).not.toContain(targetSession.refreshToken);
   expect((await supportApi.get(url)).statusCode).toBe(403);
   expect((await api.get("/api/users/" + admin.userId + "/sessions")).statusCode).toBe(404);
@@ -162,7 +165,7 @@ it("lists only the targeted customer's session history and revokes it idempotent
   const changed = await run();
   expect(changed.statusCode).toBe(200);
   expect((await run()).json().commandId).toBe(changed.json().commandId);
-  expect((await api.get(url)).json().items[0].state).toBe("REVOKED");
+  expect((await api.get(url)).json().items[0]).toMatchObject({ state: "REVOKED", network: { prefix: null } });
   expect(await prisma.sessionFamily.count({ where: { userId: other.id, revokedAt: null } })).toBe(1);
 });
 
@@ -474,4 +477,70 @@ it("delivers a large snapshot in atomic batches and rechecks each recipient's co
   expect(status.json().items).toHaveLength(50);
   expect((await supportApi.get(`/api/segments/campaign/${id}`)).statusCode).toBe(403);
   expect(JSON.stringify(await prisma.auditLog.findMany({ where: { action: "audience.apply" } }))).not.toContain(effect.body);
+});
+
+it("masks active staff networks without widening access or returning networks for expired and revoked entries", async () => {
+  const tokenHash = sha256(admin.sessionToken);
+  const current = await prisma.adminSession.update({ where: { tokenHash }, data: {
+    ip: "2001:db8:27:444::abcd", userAgent: "Mozilla/5.0 (Windows NT 10.0) Firefox/130.0",
+  } });
+  const old = { userId: admin.userId, userAgent: null, createdAt: new Date(1), lastSeenAt: new Date(1), ip: "192.0.2.71" };
+  await prisma.adminSession.createMany({ data: [
+    { ...old, tokenHash: sha256(randomUUID()), idleExpiresAt: new Date(1), expiresAt: current.expiresAt },
+    { ...old, tokenHash: sha256(randomUUID()), idleExpiresAt: current.idleExpiresAt, expiresAt: current.expiresAt, revokedAt: new Date() },
+  ] });
+  const own = await api.get("/api/auth/sessions?limit=1");
+  expect(own.statusCode).toBe(200);
+  expect(own.headers["cache-control"]).toBe("no-store");
+  expect(own.json().items).toMatchObject([{ id: current.id, current: true, state: "ACTIVE",
+    client: { deviceType: "desktop", browser: "Firefox", os: "Windows" },
+    network: { prefix: "2001:db8:27::/48", source: "login", approximateCity: null } }]);
+  expect(own.body).not.toMatch(/444::abcd|tokenHash/);
+  const history = await api.get("/api/auth/sessions?cursor=" + own.json().nextCursor);
+  expect(history.statusCode).toBe(200);
+  expect(history.json().items).toEqual(expect.arrayContaining(["EXPIRED", "REVOKED"].map(state =>
+    expect.objectContaining({ current: false, state, network: { prefix: null, source: "login", approximateCity: null } }))));
+  expect(history.body).not.toContain("192.0.2");
+  const url = `/api/staff/${admin.userId}/sessions`;
+  expect((await api.get(url)).statusCode).toBe(403);
+  expect((await supportApi.get(url)).statusCode).toBe(403);
+  const owner = await createEnrolledAdmin("owner@example.invalid", "OWNER");
+  const inspected = await as(app, owner.sessionToken).get(url);
+  expect(inspected.statusCode).toBe(200);
+  expect(inspected.json().items[0]).toMatchObject({ id: current.id, current: false, network: { prefix: "2001:db8:27::/48" } });
+});
+
+it("resolves current audit usernames in one bounded lookup per page and preserves historical actor IDs", async () => {
+  const absentId = randomUUID();
+  const entries = await Promise.all([admin.userId, support.userId, absentId, null, admin.userId].map((actorId, index) =>
+    prisma.auditLog.create({ data: { actorId, action: "fixture.audit", entity: "Fixture", createdAt: new Date(10000 - index),
+      data: { privateFixture: "not-projected" }, ip: "198.51.100.59" } })));
+  await prisma.staffCredential.update({ where: { userId: admin.userId }, data: { username: "renamed-fixture" } });
+  await prisma.staffCredential.update({ where: { userId: support.userId }, data: { deactivatedAt: new Date() } });
+  const lookup = vi.spyOn(prisma.staffCredential, "findMany");
+  try {
+    const path = "/api/audit?action=fixture.audit&limit=4";
+    const first = await api.get(path);
+    expect(first.statusCode).toBe(200);
+    expect(first.json().items.map((row: { actorUsername: string | null }) => row.actorUsername))
+      .toEqual(["renamed-fixture", support.username, null, null]);
+    expect(first.json().items.map((row: { actorId: string | null }) => row.actorId)).toEqual([admin.userId, support.userId, absentId, null]);
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(lookup).toHaveBeenLastCalledWith({
+      where: { userId: { in: [admin.userId, support.userId, absentId] } }, select: { userId: true, username: true },
+    });
+    const next = await api.get(path + "&cursor=" + first.json().nextCursor);
+    expect(next.json().items).toMatchObject([{ id: entries[4]!.id, actorUsername: "renamed-fixture" }]);
+    const detail = await api.get("/api/audit/" + entries[0]!.id);
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json()).toMatchObject({ actorId: admin.userId, actorUsername: "renamed-fixture", delta: null });
+    for (const response of [first, next, detail]) {
+      expect(response.body).not.toMatch(/198\.51\.100|not-projected|passwordHash|contactEmail|example\.com/);
+    }
+    const anonymous = await api.get("/api/audit/" + entries[3]!.id);
+    expect(anonymous.json()).toMatchObject({ actorId: null, actorUsername: null });
+    expect((await prisma.auditLog.findUniqueOrThrow({ where: { id: entries[0]!.id } })).actorId).toBe(admin.userId);
+  } finally { lookup.mockRestore(); }
+  expect((await supportApi.get("/api/audit")).statusCode).toBe(403);
+  expect((await supportApi.get("/api/audit/" + entries[0]!.id)).statusCode).toBe(403);
 });

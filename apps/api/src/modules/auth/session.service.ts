@@ -5,6 +5,7 @@ import { AppError } from "../../lib/errors";
 import { prisma } from "../../lib/prisma";
 import { REFRESH_REUSE_GRACE_MS, REFRESH_TTL_MS } from "./auth.constants";
 import { signAccessToken, type AuthClaims } from "./jwt";
+import { sessionClient, sessionNetwork } from "./session-presentation";
 
 export type SessionMeta = { ip?: string; userAgent?: string; loginMethod?: AuthProvider };
 export type IssuedTokens = { accessToken: string; refreshToken: string };
@@ -112,12 +113,37 @@ export async function revokeAllUserSessions(userId: string, db: Db = prisma): Pr
   await db.session.updateMany({ where: { userId, liveFamilyId: null, revokedAt: null }, data: { revokedAt: new Date() } });
 }
 
+// The indexed familyId lookup selects at most one live token per visible family.
+export async function sessionIps(userId: string, familyIds: string[], now: Date) {
+  if (!familyIds.length) return new Map<string, string | null>();
+  const rows = await prisma.$queryRaw<{ id: string; ip: string | null }[]>`
+    SELECT f.id, token.ip
+    FROM jsonb_array_elements_text(${JSON.stringify(familyIds)}::jsonb) AS requested(id)
+    JOIN "SessionFamily" AS f ON f.id = requested.id
+    CROSS JOIN LATERAL (
+      SELECT s.ip FROM "Session" AS s
+      WHERE s."familyId" = f.id AND s."liveFamilyId" = f.id
+        AND s."userId" = f."userId" AND s."revokedAt" IS NULL AND s."expiresAt" > ${now}
+      ORDER BY s."createdAt" DESC, s.id DESC
+      LIMIT 1
+    ) AS token
+    WHERE f."userId" = ${userId} AND f."revokedAt" IS NULL AND f."expiresAt" > ${now}
+  `;
+  return new Map(rows.map(row => [row.id, row.ip]));
+}
+
 export async function listDevices(claims: AuthClaims) {
-  const rows = await prisma.sessionFamily.findMany({ where: {
-    userId: claims.userId, expiresAt: { gt: new Date() }, revokedAt: null,
-  }, orderBy: [{ lastSeenAt: "desc" }, { id: "asc" }] });
-  return rows.map(({ id, createdAt, lastSeenAt, expiresAt, userAgent }) =>
-    ({ id, createdAt, lastSeenAt, expiresAt, device: userAgent ?? "Неизвестное устройство", current: id === claims.sid }));
+  const now = new Date();
+  const rows = await prisma.sessionFamily.findMany({
+    where: { userId: claims.userId, expiresAt: { gt: now }, revokedAt: null },
+    orderBy: [{ lastSeenAt: "desc" }, { id: "asc" }],
+    select: { id: true, createdAt: true, lastSeenAt: true, expiresAt: true, userAgent: true },
+  });
+  const ips = await sessionIps(claims.userId, rows.map(row => row.id), now);
+  return rows.map(({ id, createdAt, lastSeenAt, expiresAt, userAgent }) => ({
+    id, createdAt, lastSeenAt, expiresAt, device: userAgent ?? "Неизвестное устройство", current: id === claims.sid,
+    client: sessionClient(userAgent), network: sessionNetwork(ips.get(id), "session_issue_or_refresh"),
+  }));
 }
 
 export async function touchFamily(family: { id: string; lastSeenAt: Date }) {

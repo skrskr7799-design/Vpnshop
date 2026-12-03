@@ -1,3 +1,5 @@
+import { sessionClient, sessionNetwork } from "../../auth/session-presentation";
+import { sessionIps } from "../../auth/session.service";
 import { periodEnd } from "../../subscriptions/store";
 import { Prisma, type JobStatus } from "@prisma/client";
 import type { FastifyPluginAsync } from "fastify";
@@ -264,8 +266,12 @@ export const adminReadRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = 
       select: { id: true, createdAt: true, lastSeenAt: true, expiresAt: true, revokedAt: true, userAgent: true, loginMethod: true },
       orderBy: newestFirst, take: limit + 1 });
     const now = new Date();
-    return keysetPage(scope, rows, limit, ({ expiresAt, revokedAt, ...row }) =>
+    const page = keysetPage(scope, rows, limit, ({ expiresAt, revokedAt, ...row }) =>
       ({ ...row, expiresAt, revokedAt, state: revokedAt ? "REVOKED" : expiresAt <= now ? "EXPIRED" : "ACTIVE" }));
+    const ips = await sessionIps(userId, page.items.filter(row => row.state === "ACTIVE").map(row => row.id), now);
+    return { ...page, items: page.items.map(row => ({ ...row,
+      client: sessionClient(row.userAgent), network: sessionNetwork(ips.get(row.id), "session_issue_or_refresh"),
+    })) };
   });
   app.get("/users/:id/periods", { preHandler: requireAdmin("users:read") }, async req => {
     const userId = params.parse(req.params).id;

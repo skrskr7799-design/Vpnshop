@@ -89,3 +89,48 @@ it("blocks staff reset even for an existing valid token and guards the last logi
   expect((await app.inject({ method: "POST", url: "/api/auth/sessions/revoke-others", cookies, headers: { origin: "https://other.invalid" } })))
     .toMatchObject({ statusCode: 403 });
 });
+
+it("shows one masked network from the live token per own family without accepting forwarded headers from an untrusted peer", async () => {
+  const user = await createUser();
+  const first = await createSession(user, { ip: "198.51.100.182", userAgent: "Mozilla/5.0 (Android 12) Chrome/122.0 Mobile" });
+  const missing = await createSession(user, {});
+  const expired = await createSession(user, { ip: "192.0.2.77" });
+  const revoked = await createSession(user, { ip: "192.0.2.78" });
+  const sidOf = async (session: { accessToken: string }) => (await verifyAccessToken(session.accessToken))!.sid;
+  const [sid, missingId, expiredId, revokedId] = await Promise.all([first, missing, expired, revoked].map(sidOf));
+  await prisma.sessionFamily.update({ where: { id: expiredId }, data: { expiresAt: new Date(1) } });
+  await prisma.sessionFamily.update({ where: { id: revokedId }, data: { revokedAt: new Date() } });
+  await createSession(await createUser(), { ip: "192.0.2.90" });
+
+  const refresh = await app.inject({ method: "POST", url: "/api/auth/refresh", remoteAddress: "2001:db8:55:99::1234",
+    cookies: { vpn_rt: first.refreshToken }, headers: { ...headers, "x-forwarded-for": "10.15.16.99" } });
+  expect(refresh.statusCode).toBe(204);
+  const list = await app.inject({ url: "/api/auth/sessions", cookies: { vpn_at: refresh.cookies.find(cookie => cookie.name === "vpn_at")!.value } });
+  expect(list.statusCode).toBe(200);
+  expect(list.headers["cache-control"]).toBe("private, no-store");
+  expect(list.json().sessions).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: sid, current: true, client: { deviceType: "mobile", os: "Android", browser: "Chrome" },
+      network: { prefix: "2001:db8:55::/48", source: "session_issue_or_refresh", approximateCity: null } }),
+    expect.objectContaining({ id: missingId, current: false, network: { prefix: null, source: "session_issue_or_refresh", approximateCity: null } }),
+  ]));
+  expect(list.json().sessions).toHaveLength(2);
+  expect(list.body).not.toMatch(/10\.15\.16|198\.51\.100|192\.0\.2|::1234|tokenHash|refreshToken/);
+
+  // The forwarded chain is meaningful only when the immediate peer is trusted.
+  const trustedPeers = env.WEB_TRUSTED_PROXIES;
+  env.WEB_TRUSTED_PROXIES = ["10.0.0.2"];
+  let behindEdge: FastifyInstance;
+  try { behindEdge = await buildApp(); } finally { env.WEB_TRUSTED_PROXIES = trustedPeers; }
+  try {
+    const next = await behindEdge.inject({ method: "POST", url: "/api/auth/refresh", remoteAddress: "10.0.0.2",
+      cookies: { vpn_rt: refresh.cookies.find(cookie => cookie.name === "vpn_rt")!.value },
+      headers: { ...headers, "x-forwarded-for": "192.0.2.200, 203.0.113.88" } });
+    expect(next.statusCode).toBe(204);
+    const sessionList = await behindEdge.inject({ url: "/api/auth/sessions",
+      cookies: { vpn_at: next.cookies.find(cookie => cookie.name === "vpn_at")!.value } });
+    expect(sessionList.json().sessions.find((session: { id: string }) => session.id === sid)).toMatchObject({
+      current: true, network: { prefix: "203.0.113.0/24", source: "session_issue_or_refresh", approximateCity: null },
+    });
+    expect(sessionList.body).not.toMatch(/192\.0\.2|2001:db8:55|203\.0\.113\.88/);
+  } finally { await behindEdge.close(); }
+});
