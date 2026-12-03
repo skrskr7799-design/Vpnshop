@@ -1,6 +1,6 @@
 import { Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, EmptyState, ErrorState, Icon, IconButton, InfoTip, MetricCard, PageHeader, Pagination,
   Skeleton, StatusIndicator, type IconName } from "@vpn/ui";
-import { supportCategory, supportPriority, supportStatus } from "@vpn/shared";
+import { formatMinorAmount, supportCategory, supportPriority, supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
@@ -89,7 +89,7 @@ const domainLabels: Record<string, string> = {
   CAPTURE: "Поступление", REFUND: "Возврат", CHARGEBACK_DEBIT: "Списание по спору", CHARGEBACK_REVERSAL: "Возврат списания",
   OWNER: "Владелец", ADMIN: "Администратор", SUPPORT: "Поддержка", CUSTOMER: "Клиент", STAFF: "Сотрудник",
 };
-const label = (key: string) => labels[key] ?? key;
+const label = (key: string) => Object.prototype.hasOwnProperty.call(labels, key) ? labels[key]! : key;
 const isDate = (value: string) => /^\d{4}-\d\d-\d\dT/.test(value);
 export function valueText(value: unknown): ReactNode {
   if (value === null || value === undefined) return "—";
@@ -102,8 +102,24 @@ export function valueText(value: unknown): ReactNode {
   if (Array.isArray(value)) return value.length ? <ul>{value.map((item, index) => <li key={index}>{valueText(item)}</li>)}</ul> : "—";
   return <Facts data={value as Record<string, unknown>} />;
 }
+function fieldMoney(data: Record<string, unknown>, key: string): string | null {
+  const value = data[key];
+  if (key !== "amount" && key !== "amountMinor") return null;
+  if (typeof data.currency !== "string" || (typeof value !== "number" && typeof value !== "string")) return null;
+  return formatMinorAmount(value, data.currency);
+}
 export function Facts({ data, keys = Object.keys(data) }: { data: Record<string, unknown>; keys?: string[] }) {
-  return <dl className="facts">{keys.map(key => <div key={key}><dt>{label(key)}</dt><dd>{valueText(data[key])}</dd></div>)}</dl>;
+  return <dl className="facts">{keys.map(key => {
+    const value = data[key];
+    const money = fieldMoney(data, key);
+    const identifier = (key === "id" || key.endsWith("Id")) && typeof value === "string";
+    const complex = value !== null && typeof value === "object";
+    return <div key={key} data-fact-wide={complex || identifier || undefined}>
+      <dt>{money !== null ? "Сумма" : label(key)}</dt>
+      <dd>{money !== null ? <span className="admin-money">{money}</span> :
+        identifier ? <Identifier value={value} /> : valueText(value)}</dd>
+    </div>;
+  })}</dl>;
 }
 const compactColumns: Record<string, string[]> = {
   "/users": ["email", "status", "activation"], "/orders": ["id", "orderPrice", "status"],
@@ -146,23 +162,21 @@ export function Table({ rows, columns, destination, compactUsers, priority }: {
     </Button>}
     <p className="table-hint"><Icon name="arrow" size={15} />Таблицу можно прокручивать по горизонтали.</p>
     <DataTable label="Таблица результатов" columns={columns.map(id => ({
-      id, label: (id === "amount" || id === "amountMinor") && rows.every(row => typeof row.currency === "string")
-        ? "Сумма" : label(id),
+      id, label: rows.every(row => fieldMoney(row, id) !== null) ? "Сумма" : label(id),
     }))}>
     {rows.map(row => <tr key={row.id}>{columns.map((key, index) => {
       const value = row[key];
       const isKey = key === "id" || key.endsWith("Id");
       const orderPrice = key === "orderPrice" ? (row.snapshot as { price?: { amountMinor: number; currency: string } } | undefined)?.price : undefined;
-      const money = (key === "amount" || key === "amountMinor") &&
-        (typeof value === "string" || typeof value === "number") && typeof row.currency === "string";
-      return <td key={key} data-column={key} data-label={money ? "Сумма" : label(key)}
+      const money = fieldMoney(row, key);
+      return <td key={key} data-column={key} data-label={money !== null ? "Сумма" : label(key)}
         data-priority={index === 0 || priority?.includes(key) || undefined}>
         {index === 0 && destination
           ? <Link id={"row-" + row.id} state={{ returnTo, focusRow: row.id }} to={destination(row)}>{compactUsers && <Icon name="users" size={19} />}
             {compactUsers && typeof row.mztName === "string" && <b>{valueText(row.mztName)}</b>}
             {key === "id" ? <span className="admin-key-link" title={row.id}><CodeDisplay>{row.id}</CodeDisplay></span> : valueText(value)}</Link>
-          : orderPrice ? currencyMovement(String(orderPrice.amountMinor), orderPrice.currency)
-            : money ? currencyMovement(String(value), String(row.currency))
+          : orderPrice ? <span className="admin-money">{currencyMovement(String(orderPrice.amountMinor), orderPrice.currency)}</span>
+            : money !== null ? <span className="admin-money">{money}</span>
             : isKey && typeof value === "string" ? <Identifier value={value} /> : valueText(value)}
       </td>;
     })}</tr>)}
@@ -270,15 +284,7 @@ export const ticketFilters: Filter[] = [["search", "Тема или ID"], ["stat
   ["orderId", "ID заказа"], ["forUserId", "ID владельца"]];
 
 function currencyMovement(value: string, currency: string) {
-  if (!/^-?\d+$/.test(value) || !["RUB", "USD", "XTR"].includes(currency)) return value;
-  const minor = BigInt(value);
-  const formatter = new Intl.NumberFormat("ru-RU", { currency, style: "currency", currencyDisplay: "code",
-    ...(currency === "XTR" && { maximumFractionDigits: 0 }) });
-  if (currency === "XTR") return formatter.format(minor);
-  const whole = minor / 100n;
-  const fraction = (minor < 0n ? -minor : minor) % 100n;
-  return formatter.formatToParts(minor < 0n && whole === 0n ? -1n : whole).map(part =>
-    part.type === "fraction" ? String(fraction).padStart(2, "0") : part.type === "integer" && whole === 0n ? "0" : part.value).join("");
+  return formatMinorAmount(value, currency) ?? `${value} ${currency} (мин. ед.)`;
 }
 function FinanceSummary({ rows }: { rows: Record<string, unknown>[] }) {
   const kinds = ["captured", "refunded", "chargebackDebits", "chargebackReversals", "unallocated"];

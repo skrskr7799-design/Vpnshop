@@ -2,7 +2,7 @@ import { AuthPage } from "../../components/AuthPage/AuthPage";
 import { NameSelection } from "../auth/NameSelection";
 import { useProductConfig } from "../../config";
 import { ProductLinks } from "../../components/ProductLinks";
-import type { OwnerSubscription } from "@vpn/shared";
+import { formatMinorAmount, type OwnerSubscription } from "@vpn/shared";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { BrandMark, Button, Drawer, ErrorState, Icon, IconButton, LabyrinthBackground, MobileNavigation, PageHeaderAside, Skeleton, type IconName } from "@vpn/ui";
 import { useEffect, useRef, useState } from "react";
@@ -25,8 +25,7 @@ export const date = (value: string | null | undefined) => value
   ? new Date(value).toLocaleString("ru-RU", { dateStyle: "medium", timeStyle: "short" }) : "—";
 
 export function amount(minor: number | string, currency: string) {
-  return new Intl.NumberFormat("ru-RU", { currency, style: "currency" })
-    .format(Number(minor) / (currency === "XTR" ? 1 : 100));
+  return formatMinorAmount(minor, currency, "symbol") ?? `${minor} ${currency} (мин. ед.)`;
 }
 
 const errors: Record<string, string> = {

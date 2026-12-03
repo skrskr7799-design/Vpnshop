@@ -252,3 +252,7 @@
   .mzt-record-facts .mz-badge { width: auto; }
   .mzt-content .mzt-subscription-summary__detail { width: 100%; }
 }
+
+/* Financial text is never clipped; retain the full amount in every view. */
+.mzt-price, .mzt-order-price, .mzt-latest-orders__amount { font-variant-numeric: tabular-nums; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.mzt-record-facts dt, .mzt-detail dt { overflow-wrap: break-word; min-width: 0; }

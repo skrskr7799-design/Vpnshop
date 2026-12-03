@@ -357,3 +357,19 @@
   .admin-record-search > .mz-button { width: 100%; }
   .admin-record-search > .admin-search-reset { justify-self: stretch; }
 }
+
+/* Compact, readable scalar details; identifiers and nested records keep their full row. */
+.facts, .facts > div, .facts dt { min-width: 0; }
+.facts dt { overflow-wrap: break-word; }
+.facts dd { overflow-wrap: anywhere; }
+.admin-money { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.facts .admin-identifier { flex-wrap: wrap; }
+.facts .admin-identifier > span { white-space: normal; overflow: visible; text-overflow: clip; max-width: 100%; }
+.facts .admin-identifier .mz-code { overflow-wrap: anywhere; }
+@media (min-width: 361px) and (max-width: 480px) {
+  .facts > div:not([data-fact-wide]) { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: 6px; align-items: start; }
+  .command-comparison .facts > div:not([data-fact-wide]), .admin-finance .facts > div:not([data-fact-wide]) { grid-template-columns: minmax(0,1fr); }
+}
+@media (min-width: 1200px) {
+  .admin-main > .filters, .admin-main > .admin-users-filter, .admin-main > .panel > .facts { max-width: 70rem; }
+}

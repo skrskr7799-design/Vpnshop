@@ -301,7 +301,16 @@ try {
   await evaluate('document.querySelector("[role=tab][aria-selected=true]").focus()');
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "End", code: "End", windowsVirtualKeyCode: 35 });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "End", code: "End", windowsVirtualKeyCode: 35 });
-  await until("document.activeElement.textContent === 'Журнал' && document.querySelector('.admin-customer .mz-tabs').scrollLeft > 0");
+  await until(`(() => {
+    const selected = document.activeElement;
+    const tabs = document.querySelector(".admin-customer .mz-tabs");
+    if (!selected || !tabs || selected.textContent !== "Журнал" || selected.getAttribute("aria-selected") !== "true") return false;
+    const item = selected.getBoundingClientRect(), rail = tabs.getBoundingClientRect();
+    return item.left >= rail.left - 1 && item.right <= rail.right + 1
+      && item.top >= rail.top - 1 && item.bottom <= rail.bottom + 1
+      && tabs.scrollWidth <= tabs.clientWidth + 1
+      && Boolean(document.getElementById(selected.getAttribute("aria-controls")));
+  })()`);
   await click("К списку");
   await until("location.pathname === '/users' && location.search.includes('status=ACTIVE')");
   await click(customer.email);

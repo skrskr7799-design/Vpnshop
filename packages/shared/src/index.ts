@@ -10,3 +10,5 @@ export * from "./schemas/product";
 export * from "./admin-command-policy";
 
 export * from "./schemas/mzt-name";
+
+export * from "./money-display";
