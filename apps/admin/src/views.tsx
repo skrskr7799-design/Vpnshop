@@ -1,5 +1,5 @@
 import { Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, EmptyState, ErrorState, Icon, IconButton, InfoTip, MetricCard, PageHeader, Pagination,
-  Skeleton, StatusIndicator, Timeline, TimelineEntry, Conversation, ConversationMessage, ActionRail, type IconName } from "@vpn/ui";
+  Skeleton, StatusIndicator, Timeline, TimelineEntry, Conversation, ConversationMessage, ActionRail, DataListHeader, EventLog, EventLogEntry, type IconName } from "@vpn/ui";
 import { formatMinorAmount, supportCategory, supportPriority, supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -51,7 +51,7 @@ const labels: Record<string, string> = {
   open: "Открыто", panelReady: "Подтверждено панелью", total: "Всего", new: "Новые",
   code: "Код", name: "Название", deviceLimit: "Устройства", attempts: "Попытки", revision: "Ревизия",
   createdAt: "Создано", updatedAt: "Обновлено", providerTime: "Время провайдера", reasonCode: "Причина",
-  receivedAt: "Получено", action: "Действие", actorId: "Сотрудник", permission: "Разрешение",
+  receivedAt: "Получено", action: "Действие", actorId: "ID сотрудника", actorUsername: "Сотрудник", permission: "Разрешение",
   version: "Версия", category: "Категория", kind: "Тип", role: "Роль", enrollmentState: "Второй фактор",
   errors: "Ошибки", overdue: "Просрочено", stuck: "Требует сверки", awaiting: "Ожидает оплаты",
   durationMonths: "Месяцы", publishedAt: "Публикация", withdrawnAt: "Снятие", currentRevision: "Текущая ревизия",
@@ -161,17 +161,19 @@ function Identifier({ value }: { value: string }) {
   </span>;
 }
 
-export function Table({ rows, columns, destination, compactUsers, priority }: {
+export function Table({ rows, columns, destination, compactUsers, priority, emptyTitle, filtered = false }: {
   rows: Row[]; columns: string[]; destination?: (row: Row) => string; compactUsers?: boolean; priority?: string[];
+  emptyTitle?: string; filtered?: boolean;
 }) {
   const location = useLocation();
   const returnTo = location.pathname + location.search;
   const [expanded, setExpanded] = useState(false);
-  if (!rows.length) return <EmptyState title="Записей пока нет"><p className="admin-meta">Попробуйте изменить фильтры.</p></EmptyState>;
+  if (!rows.length) return <EmptyState title={filtered ? "Ничего не найдено" : emptyTitle ?? "Записей пока нет"}>
+    {filtered && <p className="admin-meta">Попробуйте изменить условия поиска или фильтры.</p>}</EmptyState>;
   return <div className={(compactUsers ? "table-scroll admin-compact-users" : "mz-cut table-scroll table-scroll--records")
     + (priority ? " admin-table-responsive" : "")} data-all-columns={expanded || undefined}>
-    {priority && <Button className="admin-table-expand" variant="quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-      {expanded ? "Основные поля" : "Все поля"}
+    {priority && columns.some((key, index) => index !== 0 && !priority.includes(key)) && <Button className="admin-table-expand" variant="quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      <Icon name="layers" size={16} />{expanded ? "Краткий вид" : "Все поля"}
     </Button>}
     <p className="table-hint"><Icon name="arrow" size={15} />Таблицу можно прокручивать по горизонтали.</p>
     <DataTable label="Таблица результатов" columns={columns.map(id => ({
@@ -194,6 +196,35 @@ export function Table({ rows, columns, destination, compactUsers, priority }: {
       </td>;
     })}</tr>)}
   </DataTable></div>;
+}
+const listEmptyTitles: Record<string, string> = {
+  "/users": "Клиентов пока нет", "/orders": "Заказов пока нет", "/subscriptions": "Подписок пока нет",
+  "/plans": "Тарифов пока нет", "/support/cases": "Обращений пока нет", "/staff": "Сотрудников пока нет",
+  "/audit": "Событий пока нет", "/payments/transactions": "Финансовых операций пока нет",
+  "/payments/attempts": "Попыток оплаты пока нет", "/payments/cases": "Операций для проверки пока нет",
+  "/jobs": "Задач выдачи пока нет", "/auth/sessions": "Сеансов пока нет",
+};
+// Only map known codes to descriptions supported by the event itself. Keep raw code in detail.
+const auditActionNames: Record<string, string> = {
+  "support.action": "Действие с обращением", "support.reply": "Ответ на обращение",
+  "admin.login": "Вход в админ-панель", "admin.login.password_ok": "Пароль проверен",
+  "plan.publish": "Публикация тарифа",
+};
+function AuditEvents({ rows }: { rows: Row[] }) {
+  const location = useLocation();
+  return <EventLog>{rows.map(row => {
+    const action = typeof row.action === "string" ? row.action : "";
+    const name = Object.hasOwn(auditActionNames, action) ? auditActionNames[action] : "Другое действие";
+    const actor = typeof row.actorUsername === "string" && row.actorUsername ? row.actorUsername :
+      typeof row.actorId === "string" ? row.actorId : "Сотрудник не указан";
+    return <EventLogEntry key={row.id}
+      title={<Link id={"row-" + row.id} state={{ returnTo: location.pathname + location.search, focusRow: row.id }}
+        to={"/audit/" + row.id}>{name}<Icon name="arrow" size={16} /></Link>}
+      actor={actor} dateTime={typeof row.createdAt === "string" ? row.createdAt : undefined} timeLabel={valueText(row.createdAt)}>
+      {typeof row.entity === "string" && <span className="admin-meta">{valueText(row.entity)}</span>}
+      {row.outcome != null && <span className="admin-meta">Результат: {valueText(row.outcome)}</span>}
+    </EventLogEntry>;
+  })}</EventLog>;
 }
 type FilterOption = string | { value: string; label: string };
 type Filter = [key: string, title: string, values?: readonly FilterOption[]];
@@ -277,9 +308,12 @@ export function List({ title, path, columns, filters = [], destination, children
     </Disclosure>}
     {!search && <RequestState state={query} />}
     {data && <>
-      <div className="admin-dataset-title">{(search || path !== "/users") && <h2>{search ? "Результаты поиска" : "Записи"}</h2>}
-        <p className="admin-meta">{data.items.length} на странице{!search && " · Сначала новые"}</p></div>
-      <Table rows={data.items} columns={columns} destination={destination} compactUsers={path === "/users"} priority={compactColumns[path.split("?")[0] ?? path]} />{actions?.(data.items)}
+      <DataListHeader title={search ? "Результаты поиска" : path === "/audit" ? "События" : "Список"} count={data.items.length} />
+      {path === "/audit" && data.items.length ? <AuditEvents rows={data.items} /> :
+        <Table rows={data.items} columns={columns} destination={destination} compactUsers={path === "/users"}
+          priority={compactColumns[path.split("?")[0] ?? path]} emptyTitle={listEmptyTitles[path]}
+          filtered={Boolean(search) || filters.some(([field]) => Boolean(params.get(field)))} />}
+      {actions?.(data.items)}
       {!search && <Pagination
         onFirst={params.has("cursor") ? () => { const next = new URLSearchParams(params); next.delete("cursor"); setParams(next); } : undefined}
         onNext={data.nextCursor ? () => { const next = new URLSearchParams(params); next.set("cursor", data.nextCursor!); setParams(next); } : undefined} />}

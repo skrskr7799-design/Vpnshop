@@ -41,7 +41,7 @@ const unsettledMovement = { ...movement, id: "movement-002", currency: "USD", al
 const paymentCase = { id: "case-payment-001", kind: "UNKNOWN", status: "OPEN", priority: 2, nextCheckAt: now, updatedAt: now, version: 1 };
 const staff = { username: "team-operator", id: "staff-001", email: "team@example.invalid", role: "ADMIN", version: 3, status: "ACTIVE", enrollmentState: "CONFIRMED" };
 const session = { id: "session-fixture-001", userAgent: "Chromium Smoke", current: true, lastSeenAt: now, expiresAt: now, revokedAt: null };
-const historical = { id: "audit-fixture-001", action: "plan.publish", actorId: staff.id, permission: "plans:write",
+const historical = { id: "audit-fixture-001", action: "plan.publish", actorId: staff.id, actorUsername: staff.username, permission: "plans:write",
   entityId: plan.id, commandId: "local-audit-command", reason: "Локальная проверка", createdAt: now };
 const listCustomer = Array.from({ length: 1010 }, (_, index) => index === 0 ? customer : {
   ...customer, id: "synthetic-operator-list-record-" + index, email: "synthetic-long-identifier-" + index + "•••@example.invalid",
@@ -363,8 +363,8 @@ try {
   await click("Опубликовать предложение");
   await fill("amountMinor", "10000");
   await fill("reason", "Проверка команды на стенде");
-  await evaluate('[...document.querySelectorAll("button")].find(button => button.checkVisibility() && button.textContent === "Проверить команду").focus()');
-  await click("Проверить команду");
+  await evaluate('[...document.querySelectorAll("button")].find(button => button.checkVisibility() && button.textContent === "Проверить изменения").focus()');
+  await click("Проверить изменения");
   await until(text("Свежий код TOTP"));
   assert.ok(await evaluate(`(() => {
     const dialog = document.querySelector("dialog[open]");
@@ -379,7 +379,7 @@ try {
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await until("!document.querySelector('dialog[open]') && document.activeElement.textContent === 'Проверить команду'");
-  await click("Проверить команду");
+  await click("Проверить изменения");
   await until(text("Свежий код TOTP"));
   await fill("password", fixtureSignInPassword);
   await fill("code", "123456");
@@ -391,7 +391,7 @@ try {
   assert.equal(commandBody.command.amountMinor, 10000);
   async function confirmIdentity(withReason = true) {
     if (withReason) await fill("reason", "Проверка команды на стенде");
-    await click("Проверить команду");
+    await click("Проверить изменения");
     await until(text("Свежий код TOTP"));
     assert.equal(await evaluate(text(fixtureTemporary)), false);
     await fill("password", fixtureSignInPassword);
@@ -491,7 +491,7 @@ try {
         await click("Опубликовать предложение");
         await fill("amountMinor", "10000");
         await fill("reason", "Локальная визуальная проверка");
-        await click("Проверить команду");
+        await click("Проверить изменения");
         await until(text("Свежий код TOTP"));
       },
       screens: [
@@ -521,7 +521,7 @@ try {
         { id: "staff-details", path: "/staff/staff-001", ready: staff.email },
         { id: "staff-sessions", path: "/staff/staff-001/sessions", ready: session.id },
         { id: "security", path: "/security", ready: session.id },
-        { id: "audit", path: "/audit", ready: historical.action },
+        { id: "audit", path: "/audit", ready: "Публикация тарифа" },
         { id: "audit-details", path: "/audit/audit-fixture-001", ready: historical.action },
         { id: "segments", path: "/segments", ready: "Сохранённые сегменты" },
         { id: "operations", path: "/operations", ready: "Источник недоступен" },
@@ -530,6 +530,12 @@ try {
         { id: "panel-access-review", path: "/operations/panel-access", ready: "panel-action-fixture" },
         { id: "not-found", path: "/page-not-found", ready: "Страница не найдена" },
       ] });
+    await send("Page.navigate", { url: origin + "/audit" });
+    await until('Boolean(document.querySelector(".mz-event-log .mz-event-title a"))');
+    assert.ok(await evaluate('document.querySelector(".mz-event-actor").textContent.includes("team-operator")'));
+    assert.equal(await evaluate('document.querySelector(".mz-event-log").innerText.includes("plan.publish")'), false);
+    await click("Публикация тарифа");
+    await until(text(historical.action));
     await send("Page.navigate", { url: origin + "/users?status=ACTIVE&cursor=1000" });
     await until(text("10 на странице"));
     assert.equal(await evaluate("document.querySelectorAll('.mz-table-scroll tbody tr').length"), 10);

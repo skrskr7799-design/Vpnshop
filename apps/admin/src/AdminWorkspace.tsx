@@ -18,7 +18,7 @@ const groups: { title: string; links: [path: string, title: string, permission: 
     ["/subscriptions", "Подписки", "users:read", "layers"], ["/plans", "Тарифы", "plans:read", "layers"]] },
   { title: "Коммуникации", links: [["/support", "Поддержка", "support:read", "support"], ["/segments", "Сегменты", "users:write", "users"]] },
   { title: "Система", links: [["/operations", "Сервисы", "ops:read", "pulse"], ["/jobs", "Выдача", "jobs:read", "connect"],
-    ["/audit", "Аудит", "audit:read", "receipt"], ["/staff", "Сотрудники", "staff:read", "users"], ["/security", "Сессии", "", "key"]] },
+    ["/audit", "Журнал действий", "audit:read", "receipt"], ["/staff", "Сотрудники", "staff:read", "users"], ["/security", "Сессии", "", "key"]] },
 ];
 
 function Guard() {
@@ -534,7 +534,7 @@ export default function AdminWorkspace() {
       <Route path="support" element={<SupportQueue />}>
         <Route path=":id" element={<SupportDetail command={ticket => <SupportActions ticket={ticket} />} />} />
       </Route>
-      <Route path="audit" element={<Permit permission="audit:read"><List title="Аудит" path="/audit"
+      <Route path="audit" element={<Permit permission="audit:read"><List title="Журнал действий" path="/audit"
         columns={["action", "actorId", "permission", "entityId", "reason", "commandId", "createdAt"]}
         filters={[["action", "Действие"], ["entity", "Объект"], ["actorId", "ID сотрудника"], ["entityId", "ID объекта"]]} destination={row => "/audit/" + row.id} /></Permit>} />
       <Route path="audit/:id" element={<Permit permission="audit:read"><Detail title="Запись аудита" path="/audit">

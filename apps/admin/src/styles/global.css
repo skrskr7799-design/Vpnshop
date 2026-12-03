@@ -77,7 +77,8 @@
 .command { min-width: 0; }
 .command[open] > :not(summary):not(dialog) { margin-inline: 12px; }
 .command form { max-width: 44rem; margin-block: .8rem; }
-.command [role="status"] { padding: .8rem; background: var(--mz-success-bg); border-inline-start: 2px solid var(--mz-success); }
+.admin-command-result { display: grid; gap: 8px; min-width: 0; }
+.admin-command-result > .mz-disclosure > .mz-disclosure-trigger { background: transparent; border-color: var(--mz-line); color: var(--mz-secondary); font-size: .8rem; }
 .command button { justify-self: start; }
 .command-confirm form { display: grid; gap: .85rem; }
 .command-confirm label:not(.mz-check) { display: grid; gap: .35rem; }
@@ -376,4 +377,17 @@
 }
 @media (min-width: 1200px) {
   .admin-main > .filters, .admin-main > .admin-users-filter, .admin-main > .panel > .facts { max-width: 70rem; }
+}
+
+/* Mobile collection rows must read as one entity, not alternating cell backgrounds. */
+@media (max-width: 819px) {
+  .admin-table-responsive:not([data-all-columns]) { padding: 0; background: transparent; }
+  .admin-table-responsive:not([data-all-columns]) .mz-table-scroll { border: 1px solid var(--mz-line); border-radius: 8px; }
+  .admin-table-responsive:not([data-all-columns]) tbody tr { padding: 8px 10px; gap: 4px 12px; background: var(--mz-surface); }
+  .admin-table-responsive:not([data-all-columns]) tbody tr td { padding: 2px 0; background: transparent; }
+  .admin-table-responsive:not([data-all-columns]) tbody tr:focus-within { background: var(--mz-hover); }
+  .admin-table-responsive:not([data-all-columns]) tbody tr:last-child { border-block-end: 0; }
+  .admin-table-responsive:not([data-all-columns]) td:first-child > a { font-weight: 650; text-decoration: none; }
+  .admin-table-responsive:not([data-all-columns]) td:first-child:has(> a)::before { display: none; }
+  .admin-table-responsive .admin-table-expand { margin: 0 0 6px auto; display: flex; color: var(--mz-secondary); }
 }

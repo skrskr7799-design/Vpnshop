@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, Conversation, ConversationMessage, Timeline, TimelineEntry, ActionRail } from "./index";
+import { BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, Conversation, ConversationMessage, Timeline, TimelineEntry, ActionRail, DataListHeader, EventLog, EventLogEntry, Feedback } from "./index";
 
 describe("MZT UI semantics", () => {
   it("adds preferred name breaks without changing the visible identifier", () => {
@@ -71,6 +71,18 @@ describe("MZT UI semantics", () => {
     expect(html).toContain('data-appearance="activity"');
     expect(html).toContain("Причина");
     expect(html).toContain('role="group" aria-label="Действия"');
+  });
+  it("keeps collection counts scoped and renders accessible compact event rows", () => {
+    const html = renderToStaticMarkup(<><DataListHeader title="События" count={2} />
+      <EventLog><EventLogEntry title="Вход" actor="operator" timeLabel="12:00" dateTime="2026-12-03T12:00:00Z" /></EventLog></>);
+    expect(html).toContain("2 на странице");
+    expect(html).toContain('aria-label="Журнал действий"');
+    expect(html).toContain("operator");
+    expect(html).toContain("2026-12-03T12:00:00Z");
+  });
+  it("uses a polite status for unconfirmed feedback and an alert for failure", () => {
+    expect(renderToStaticMarkup(<Feedback tone="warning">Ожидаем</Feedback>)).toContain('role="status"');
+    expect(renderToStaticMarkup(<Feedback tone="danger">Ошибка</Feedback>)).toContain('role="alert"');
   });
   it("keeps page headings separate from actions for responsive layout", () => {
     const html = renderToStaticMarkup(<PageHeader title="Поддержка" actions={<Button>Новое обращение</Button>} />);

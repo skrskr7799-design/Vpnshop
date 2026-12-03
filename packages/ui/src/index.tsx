@@ -266,6 +266,26 @@ export function ErrorState({ message, retry }: { message: string; retry?: () => 
   return <div className="mz-error-state mz-state"><span className="mz-state-icon"><Icon name="warning" size={22} /></span><div className="mz-state-copy"><p role="alert">{message}</p>
     {retry && <Button variant="secondary" onClick={() => void retry()}><Icon name="refresh" size={16} />Обновить</Button>}</div></div>;
 }
+/** Count describes only the loaded page, never a fabricated global total. */
+export function DataListHeader({ title, count, children }: { title: string; count: number; children?: ReactNode }) {
+  return <div className="mz-data-list-header"><h2>{title}</h2><span className="mz-data-list-count">{count.toLocaleString("ru-RU")} на странице</span>{children}</div>;
+}
+export function EventLog({ children }: { children: ReactNode }) {
+  return <ol className="mz-event-log" aria-label="Журнал действий">{children}</ol>;
+}
+export function EventLogEntry({ title, actor, timeLabel, dateTime, children }: {
+  title: ReactNode; actor: ReactNode; timeLabel: ReactNode; dateTime?: string; children?: ReactNode;
+}) {
+  return <li className="mz-event-row"><span className="mz-event-icon" aria-hidden="true"><Icon name="clock" size={18} /></span>
+    <div className="mz-event-main"><div className="mz-event-title">{title}</div><div className="mz-event-actor">{actor}</div>{children}</div>
+    <time className="mz-event-time" dateTime={dateTime}>{timeLabel}</time></li>;
+}
+/** Feedback states describe the known result, not an assumed successful external operation. */
+export function Feedback({ tone = "info", children }: { tone?: "info" | "success" | "warning" | "danger"; children: ReactNode }) {
+  return <div className="mz-feedback" data-tone={tone} role={tone === "danger" ? "alert" : "status"}>
+    <Icon name={tone === "success" ? "check" : tone === "danger" || tone === "warning" ? "warning" : "clock"} size={18} />
+    <span>{children}</span></div>;
+}
 export function DataTable({ label, columns, children }: { label: string; columns: { id: string; label: ReactNode }[]; children: ReactNode }) {
   return <div className="mz-table-scroll" role="region" aria-label={label} tabIndex={0}><table>
     <thead><tr>{columns.map(column => <th key={column.id} scope="col">{column.label}</th>)}</tr></thead><tbody>{children}</tbody>

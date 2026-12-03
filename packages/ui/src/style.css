@@ -500,3 +500,29 @@ html[data-mzt-reduce-motion] .mz-brand-opening { display: none; }
 @media (forced-colors: active) {
   .mz-conversation > .mz-message, .mz-activity-icon { border: 1px solid CanvasText; }
 }
+
+/* Compact collection headers, event stream and non-blocking command feedback. */
+.mz-data-list-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; margin-block: 12px 8px; min-width: 0; }
+.mz-data-list-header h2 { font-size: 1rem; margin: 0; }
+.mz-data-list-count { color: var(--mz-secondary); font-size: .75rem; font-variant-numeric: tabular-nums; }
+.mz-event-log { list-style: none; display: grid; gap: 0; padding: 4px 12px; margin: 0; background: var(--mz-surface); border: 1px solid var(--mz-line); border-radius: 10px; }
+.mz-event-row { display: grid; grid-template-columns: 34px minmax(0,1fr) minmax(0,auto); gap: 10px; padding: 10px 0; align-items: start; min-width: 0; }
+.mz-event-row + .mz-event-row { border-block-start: 1px solid var(--mz-line); }
+.mz-event-icon { display: grid; place-items: center; inline-size: 34px; block-size: 34px; border-radius: 8px; background: var(--mz-selected); color: var(--mz-violet); }
+.mz-event-main { display: grid; min-width: 0; gap: 4px; overflow-wrap: anywhere; }
+.mz-event-title { font-size: .9rem; font-weight: 650; min-width: 0; }
+.mz-event-title a { display: inline-flex; align-items: center; min-height: 44px; color: var(--mz-text); text-decoration: none; gap: 6px; }
+.mz-event-title a:hover { color: var(--mz-violet); text-decoration: underline; }
+.mz-event-actor, .mz-event-time { color: var(--mz-secondary); font-size: .75rem; overflow-wrap: anywhere; }
+.mz-event-time { text-align: end; }
+.mz-feedback { --mz-feedback-tone: var(--mz-info); display: flex; gap: 9px; align-items: start; color: var(--mz-feedback-tone); padding: 10px 12px; border-radius: 8px; background: var(--mz-surface); border: 1px solid var(--mz-line); min-width: 0; font-size: .875rem; }
+.mz-feedback > svg { flex: none; margin-block-start: 1px; }
+.mz-feedback > span { min-width: 0; overflow-wrap: anywhere; }
+.mz-feedback[data-tone="success"] { --mz-feedback-tone: var(--mz-success); }
+.mz-feedback[data-tone="warning"] { --mz-feedback-tone: var(--mz-warning); }
+.mz-feedback[data-tone="danger"] { --mz-feedback-tone: var(--mz-form-error); }
+@media (max-width: 600px) {
+  .mz-event-row { grid-template-columns: 34px minmax(0,1fr); gap: 4px 10px; }
+  .mz-event-icon { grid-row: 1 / span 2; }
+  .mz-event-time { grid-column: 2; text-align: start; }
+}
