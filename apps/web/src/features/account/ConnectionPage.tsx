@@ -5,7 +5,7 @@ import { Link } from "react-router";
 import { useProductConfig } from "../../config";
 import type { OwnerDevices, OwnerSubscription, PanelAccessManagement } from "@vpn/shared";
 import { request } from "../../api/client";
-import { date, displayDelivery, errorMessage, label, LoadState, useOwner } from "./account";
+import { date, displayDelivery, errorMessage, LoadState, useOwner } from "./account";
 
 export function makeQr(value: string) {
   const qr = qrcode(0, "M");
