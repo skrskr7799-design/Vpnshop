@@ -1,7 +1,7 @@
 import { useMe } from "../auth/queries";
 import { useProductConfig } from "../../config";
 import { ProductLinks } from "../../components/ProductLinks";
-import { Badge, Breadcrumbs, Button, Card, Dialog, EmptyState, Icon, InfoTip, PageHeader, Pagination, StatusIndicator,
+import { Disclosure, Badge, Breadcrumbs, Button, Card, Dialog, EmptyState, Icon, InfoTip, PageHeader, Pagination, StatusIndicator,
   SubscriptionChronograph, Timeline, buttonClass } from "@vpn/ui";
 import type { Offer, OwnerDevices, OwnerOrderDetail, OwnerOrderSummary, OwnerPayment, OwnerPeriod, OwnerSubscription, Page, PaymentChannel, RenewalPreview } from "@vpn/shared";
 import { useRef, useState, type ReactNode } from "react";
@@ -224,7 +224,7 @@ export function OrdersPage() {
   return <><PageHeader title="Заказы" description="История покупок, оплаты и выдачи доступа." /><PageList<OwnerOrderSummary> path="/orders" timeline empty="Заказов пока нет." render={order => <>
     <div className="mzt-feature-row"><h2><Link className="mzt-record-link" to={`/account/orders/${order.id}`}>{titleOf(order.snapshot)} <Icon name="arrow" size={16} /></Link></h2>
       <strong className="mzt-order-price">{amount(order.snapshot.price.amountMinor, order.snapshot.price.currency)}</strong></div><p className="mz-muted">{date(order.createdAt)} · {label(order.moneyStatus)}</p>
-    <details className="mzt-disclosure"><summary>Детали заказа</summary><OrderFacts order={order} /></details>
+    <Disclosure className="mzt-disclosure" icon="receipt" label="Детали заказа"><OrderFacts order={order} /></Disclosure>
   </>} /></>;
 }
 
@@ -287,10 +287,10 @@ export function SubscriptionPage() {
     {sub && delivery && !overview.isError && <Panel>
       <h2>Состояние подписки</h2>
       <p>Подключение · <StatusIndicator status={delivery}>{label(delivery)}</StatusIndicator></p>
-      <details className="mzt-disclosure"><summary>Подробности подключения</summary>
+      <Disclosure className="mzt-disclosure" icon="connect" label="Подробности подключения">
         <dl className="mzt-detail"><dt>Последняя проверка</dt><dd>{date(sub.delivery.observedAt)}</dd>
           <dt>Следующее изменение</dt><dd>{date(sub.nextBoundaryAt)}</dd></dl>
-      </details>
+      </Disclosure>
     </Panel>}
     <h2 className="mzt-section-title"><Icon name="clock" size={19} />Периоды подписки</h2>
     <PageList<OwnerPeriod> path="/me/subscription/periods" timeline empty="Периодов подписки пока нет." render={period => <>

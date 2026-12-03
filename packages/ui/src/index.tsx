@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ComponentPropsWithRef, type HTMLAttributes,
-  type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+  type DetailsHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { Icon, type IconName } from "./icons";
 import { LabyrinthBackground } from "./maze";
 export { Icon, type IconName } from "./icons";
@@ -20,6 +20,17 @@ export function Button({ variant = "primary", block, loading, disabled, type = "
 }
 export function IconButton({ icon, label, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string }) {
   return <Button variant="quiet" {...props} className={"mz-icon-button " + (props.className ?? "")} aria-label={label}><Icon name={icon} /></Button>;
+}
+/** Native disclosure preserves keyboard, toggle and expanded state semantics. */
+export function Disclosure({ label, icon, variant = "info", danger = false, className = "", children, ...props }:
+  DetailsHTMLAttributes<HTMLDetailsElement> & { label: string; icon?: IconName; variant?: "info" | "action" | "menu"; danger?: boolean }) {
+  return <details {...props} className={`mz-disclosure mz-disclosure--${variant} ${className}`} data-danger={danger || undefined}>
+    <summary className="mz-disclosure-trigger" aria-label={variant === "menu" ? label : undefined}>
+      {(icon || variant === "menu") && <span className="mz-disclosure-icon"><Icon name={icon ?? "more"} size={18} /></span>}
+      {variant !== "menu" && <span className="mz-disclosure-label">{label}</span>}
+      {variant !== "menu" && <span className="mz-disclosure-chevron"><Icon name="chevronDown" size={16} /></span>}
+    </summary>{children}
+  </details>;
 }
 export function Input({ className = "", ...props }: ComponentPropsWithRef<"input">) {
   return <input {...props} className={"mz-control " + className} />;

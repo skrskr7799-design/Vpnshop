@@ -357,9 +357,9 @@ function OwnSessions() {
   return <List title="Безопасность и сессии" path="/auth/sessions"
     columns={["id", "userAgent", "createdAt", "lastSeenAt", "expiresAt", "state", "current"]}
     actions={rows => <><div className="actions">{rows.filter(row => !row.revokedAt && row.state !== "EXPIRED").map(row =>
-      <Button variant="secondary" disabled={busy} key={row.id} onClick={() => void change("/auth/sessions/" + row.id, "DELETE")}>
+      <Button variant="danger" disabled={busy} key={row.id} onClick={() => void change("/auth/sessions/" + row.id, "DELETE")}>
         {row.current ? "Завершить текущую сессию" : "Отозвать " + row.id.slice(0, 8)}</Button>)}</div>
-      <Button variant="secondary" disabled={busy} onClick={() => void change("/auth/sessions/revoke-others", "POST")}>Завершить остальные сессии</Button>
+      <Button variant="danger" disabled={busy} onClick={() => void change("/auth/sessions/revoke-others", "POST")}>Завершить остальные сессии</Button>
       {issue && <p role="alert">{issue}</p>}</>}>
     {me.security && <section className="mz-card panel"><h2>Двухфакторная аутентификация</h2>
       <p>Политика: {policies[me.security.policy]}. Ключ {me.security.enrolled ? "подключён" : "не подключён"}.</p>

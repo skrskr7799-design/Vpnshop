@@ -55,7 +55,7 @@ export function SecurityPage() {
           <p className="mz-muted">Последняя активность <time dateTime={device.lastSeenAt}>{new Date(device.lastSeenAt).toLocaleString("ru-RU")}</time></p>
         </div>
         {device.current ? <Button variant="secondary" onClick={() => logout.mutate()}>Выйти с этого устройства</Button> :
-          <Button variant="secondary" onClick={() => { setError(""); setTarget(device); }}>Отозвать</Button>}
+          <Button variant="danger" onClick={() => { setError(""); setTarget(device); }}>Отозвать</Button>}
       </li>)}</ul>}
       {(devices.data?.sessions.length ?? 0) > 1 && <Button variant="danger" onClick={() => { setError(""); setTarget("others"); }}>Отозвать остальные</Button>}
     </div></div></section>

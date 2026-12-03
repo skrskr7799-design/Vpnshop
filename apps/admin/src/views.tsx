@@ -1,4 +1,4 @@
-import { Breadcrumbs, Button, Card, CodeDisplay, DataTable, EmptyState, ErrorState, Icon, IconButton, InfoTip, MetricCard, PageHeader, Pagination,
+import { Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, EmptyState, ErrorState, Icon, IconButton, InfoTip, MetricCard, PageHeader, Pagination,
   Skeleton, StatusIndicator, type IconName } from "@vpn/ui";
 import { supportCategory, supportPriority, supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -232,8 +232,7 @@ export function List({ title, path, columns, filters = [], destination, children
       {search && <Button variant="secondary" onClick={() => setSearch(undefined)}>Вернуться к списку</Button>}
       {searchError && <p role="alert">{searchError}</p>}
     </form>}
-    {filterForm && <details className="admin-users-filter" open={path !== "/users" && matchMedia("(min-width: 820px)").matches || undefined}>
-      <summary><Icon name="more" size={17} />Фильтры{filters.some(([field]) => params.has(field)) && " · применены"}</summary>
+    {filterForm && <Disclosure className="admin-users-filter" open={path !== "/users" && matchMedia("(min-width: 820px)").matches || undefined} icon="filter" label={filters.some(([field]) => params.has(field)) ? "Фильтры · применены" : "Фильтры"}>
       {filters.some(([field]) => params.has(field)) && <p className="admin-meta admin-filter-values">
         {filters.flatMap(([field, title]) => {
           const value = params.get(field);
@@ -241,7 +240,7 @@ export function List({ title, path, columns, filters = [], destination, children
         })}
       </p>}
       {filterForm}
-    </details>}
+    </Disclosure>}
     {!search && <RequestState state={query} />}
     {data && <>
       <div className="admin-dataset-title">{(search || path !== "/users") && <h2>{search ? "Результаты поиска" : "Записи"}</h2>}
@@ -483,12 +482,12 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
   const back = state?.returnTo?.startsWith("/support?") ? state.returnTo : "/support";
   return <><Breadcrumbs><Link to={back} state={{ focusRow: state?.focusRow }}><Icon name="back" size={16} />К обращениям</Link></Breadcrumbs>
     <PageHeader title={String(query.data?.case.subject ?? "Обращение")} /><RequestState state={query} />{query.data && !query.isError && <>
-    <details className="mz-card panel"><summary>Сведения об обращении</summary><Facts data={query.data.case} keys={["id", "subject", "userId", "status", "category", "priority", "assignee", "updatedAt"]} />
+    <Disclosure className="panel" icon="receipt" label="Сведения об обращении"><Facts data={query.data.case} keys={["id", "subject", "userId", "status", "category", "priority", "assignee", "updatedAt"]} />
       {Array.isArray(query.data.case.customerIdentities) && query.data.case.customerIdentities.length > 0 &&
         <ul aria-label="Способы входа клиента">{query.data.case.customerIdentities.map(item => <li key={String(item)}>{String(item)}</li>)}</ul>}
       {canReadUsers && typeof query.data.case.userId === "string" && <p><Link to={"/users/" + query.data.case.userId}>Карточка пользователя</Link></p>}
       {typeof query.data.case.orderId === "string" && <Link to={"/orders/" + query.data.case.orderId}>Связанный заказ</Link>}
-    </details>
+    </Disclosure>
     <section className="mz-card panel"><h2>Переписка</h2><ol className="messages admin-messenger">
       {[...query.data.messages.items].reverse().map(message => <li key={message.id} data-author={message.author}>
         <p>{message.author === "STAFF" ? "Поддержка" : "Клиент"} · {valueText(message.createdAt)}</p><p>{String(message.text)}</p>
@@ -499,8 +498,8 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
       </div>
       {command?.(query.data.case, query.refetch)}
     </section>
-    <details className="mz-card panel"><summary>История статусов</summary><Table rows={query.data.history.items} columns={["status", "author", "reason", "createdAt"]} />
+    <Disclosure className="panel" icon="clock" label="История статусов"><Table rows={query.data.history.items} columns={["status", "author", "reason", "createdAt"]} />
       {query.data.history.nextCursor && <Button variant="secondary" onClick={() => setPagination({ historyCursor: query.data!.history.nextCursor! })}>Ранние статусы</Button>}
-    </details>
+    </Disclosure>
   </>}</>;
 }

@@ -1,6 +1,6 @@
 import { useProductConfig } from "../../config";
 import { ProductLinks } from "../../components/ProductLinks";
-import { Badge, Breadcrumbs, Button, ConfirmDialog, Dialog, Icon, PageHeader, StatusIndicator, Timeline } from "@vpn/ui";
+import { Disclosure, Badge, Breadcrumbs, Button, ConfirmDialog, Dialog, Icon, PageHeader, StatusIndicator, Timeline } from "@vpn/ui";
 import type { CaseSummary, OwnerOrderSummary, Page, SupportDetail } from "@vpn/shared";
 import { supportCategory } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";
@@ -151,23 +151,23 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
       {error && !confirmClose && <p role="alert">{error}</p>}
       {ticket.status !== "CLOSED" && <div className="mzt-actions">
         {ticket.status === "RESOLVED" && <Button variant="secondary" loading={pending} onClick={() => void transition("reopen")}>Открыть снова</Button>}
-        <details className="mzt-disclosure"><summary>Действия с обращением</summary>
-          <Button variant="secondary" disabled={pending} onClick={() => setConfirmClose(true)}>Закрыть обращение</Button>
-        </details>
+        <Disclosure className="mzt-disclosure" variant="action" icon="support" label="Действия с обращением">
+          <Button variant="danger" disabled={pending} onClick={() => setConfirmClose(true)}>Закрыть обращение</Button>
+        </Disclosure>
       </div>}
       <ConfirmDialog open={confirmClose} title="Закрыть обращение" confirmLabel="Закрыть" busy={pending}
         onClose={() => setConfirmClose(false)} onConfirm={() => void transition("close")}>
         <p>Обращение № {ticket.id.slice(0, 8)} будет закрыто. Переписка останется в истории.</p>
         {error && <p role="alert">{error}</p>}
       </ConfirmDialog>
-      <details className="mzt-disclosure"><summary>История статусов</summary>
+      <Disclosure className="mzt-disclosure" icon="clock" label="История статусов">
         <ul>{query.data?.history.items.map(entry =>
           <li key={entry.id}>{label(entry.status)} · {date(entry.createdAt)}</li>)}</ul>
         <div className="mzt-actions">
           {historyCursor && <Button variant="secondary" onClick={() => setHistoryCursor(undefined)}>Последние изменения</Button>}
           {query.data?.history.nextCursor && <Button variant="secondary" onClick={() => setHistoryCursor(query.data!.history.nextCursor!)}>Ранние изменения</Button>}
         </div>
-      </details>
+      </Disclosure>
     </section>}
   </>;
 }

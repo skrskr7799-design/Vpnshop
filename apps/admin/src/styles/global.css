@@ -79,29 +79,9 @@
 .login .login__context { color: var(--muted); }
 .codes { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .4rem; padding-inline-start: 1.2rem; }
 .admin-main [role=alert], .login [role=alert] { color: var(--mz-danger); }
-.command.mz-card.panel { padding: 0; border: 0; background: none; min-width: 0; }
-.command.mz-card::before, .command.mz-card::after { display: none; }
-.command > summary {
-  display: flex; gap: 8px; align-items: center; cursor: pointer; font-weight: 620;
-  min-height: 44px; padding: 8px 12px; border: 1px solid var(--mz-control-border);
-  border-radius: var(--mz-radius); background: var(--mz-rail); list-style: none;
-  line-height: 1.35; overflow-wrap: anywhere;
-  transition: background-color var(--mz-fast), border-color var(--mz-fast);
-}
-.command > summary::-webkit-details-marker { display: none; }
-.command > summary::marker { content: ""; }
-.command > summary::after {
-  content: ""; width: 8px; height: 8px; flex: none; margin-inline-start: auto;
-  border-inline-end: 1.5px solid var(--mz-secondary); border-block-end: 1.5px solid var(--mz-secondary);
-  transform: rotate(45deg); transition: transform var(--mz-fast);
-}
-.command[open] > summary::after { transform: rotate(225deg); }
-.command > summary:hover { background: var(--mz-hover); border-color: var(--mz-violet); }
+.command { min-width: 0; }
 .command[open] > :not(summary):not(dialog) { margin-inline: 12px; }
 .command form { max-width: 44rem; margin-block: .8rem; }
-@media (prefers-reduced-motion: reduce) {
-  .command > summary, .command > summary::after { transition: none; }
-}
 .command [role="status"] { padding: .8rem; background: var(--mz-success-bg); border-inline-start: 2px solid var(--mz-success); }
 .command button { justify-self: start; }
 .command-confirm form { display: grid; gap: .85rem; }
@@ -252,12 +232,7 @@
 }
 
 .admin-users-filter { padding-inline: 10px; border-block-end: 1px solid var(--mz-line); }
-.admin-users-filter > summary {
-  display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; color: var(--mz-secondary);
-}
-.admin-users-filter > summary::marker { display: none; }
 .admin-users-filter[open] > .filters { margin-block-end: 8px; }
-.admin-users-filter > summary svg { color: var(--mz-violet-hover); }
 .admin-dashboard .admin-compact-users td { padding-block: 4px; }
 @media (max-width: 550px) {
   .admin-main .filters.admin-users-search { display: grid; grid-template-columns: minmax(78px,.8fr) minmax(0,1.2fr) auto; gap: 6px; padding: 8px; }
@@ -349,7 +324,6 @@
   border: 1px solid transparent; color: var(--mz-text); text-decoration: none; overflow-wrap: break-word;
 }
 .admin-support-list a:hover, .admin-support-list a[aria-current] { background: var(--mz-selected); border-color: var(--mz-line); }
-.admin-support-workspace summary { cursor: pointer; min-height: 44px; align-content: center; }
 .admin-messenger > li > p:first-child { font-size: .75rem; color: var(--mz-secondary); }
 @media (min-width: 1200px) {
   .admin-support-workspace { grid-template-columns: minmax(220px, .9fr) minmax(0, 2.1fr); }

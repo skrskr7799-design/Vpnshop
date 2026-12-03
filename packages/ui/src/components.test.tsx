@@ -1,8 +1,21 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { BrandMark, Button, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone } from "./index";
+import { BrandMark, Button, Disclosure, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone } from "./index";
 
 describe("MZT UI semantics", () => {
+  it("preserves native disclosure semantics, content and danger presentation", () => {
+    const html = renderToStaticMarkup(<Disclosure label="Остановить сверку" variant="action" icon="stop" danger open><p>Причина</p></Disclosure>);
+    expect(html).toMatch(/<details[^>]*open=""/);
+    expect(html).toContain('data-danger="true"');
+    expect(html).toContain("Остановить сверку");
+    expect(html).toContain("Причина");
+    expect(html).toContain("mz-disclosure-chevron");
+  });
+  it("keeps compact disclosure menus accessible without a duplicate chevron", () => {
+    const html = renderToStaticMarkup(<Disclosure variant="menu" icon="more" label="Действия с устройством">Действия</Disclosure>);
+    expect(html).toContain('aria-label="Действия с устройством"');
+    expect(html).not.toContain("mz-disclosure-chevron");
+  });
   it("renders a pending native button with its original accessible name", () => {
     const html = renderToStaticMarkup(<Button loading>Создать заказ</Button>);
     expect(html).toContain('disabled=""');

@@ -1,4 +1,4 @@
-import { Button, Card, CopyField, Dialog, Icon, InfoTip, PageHeader, type IconName, StatusIndicator, buttonClass } from "@vpn/ui";
+import { Disclosure, Button, Card, CopyField, Dialog, Icon, InfoTip, PageHeader, type IconName, StatusIndicator, buttonClass } from "@vpn/ui";
 import qrcode from "qrcode-generator";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
@@ -187,7 +187,7 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
           {Array.from({ length: devices.data.limit ?? 0 }, (_, index) => <span key={index} data-occupied={index < devices.data.total || undefined} />)}
         </div>}
         {devices.data.items.length === 0 && <p>Зарегистрированных устройств пока нет.</p>}
-        {access.data?.enabled && devices.data.total > 0 && <Button variant="secondary" disabled={Boolean(active)}
+        {access.data?.enabled && devices.data.total > 0 && <Button variant="danger" disabled={Boolean(active)}
           onClick={() => choose("UNLINK_ALL", "Отвязать все устройства")}>Отвязать все устройства</Button>}
         <ul className="mzt-device-list">{devices.data.items.map((item, index) => <li key={item.selector ?? item.registeredAt + index}>
           <Icon name={deviceIcon(item.platform)} size={20} />
@@ -196,11 +196,10 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
             {item.platform && item.model && <small>{item.platform}</small>}
             <small>Добавлено {date(item.registeredAt)} · Обновлено {date(item.updatedAt)}</small>
           </div>
-          {access.data?.enabled && item.selector && <details>
-            <summary aria-label="Действия с устройством"><Icon name="more" size={18} /></summary>
-            <Button variant="secondary" disabled={Boolean(active)} onClick={() =>
+          {access.data?.enabled && item.selector && <Disclosure variant="menu" icon="more" label="Действия с устройством">
+            <Button variant="danger" disabled={Boolean(active)} onClick={() =>
               choose("UNLINK_ONE", "Отвязать " + (item.model || item.platform || "устройство"), item.selector)}>Отвязать</Button>
-          </details>}
+          </Disclosure>}
         </li>)}</ul>
         {devices.data.items.length < devices.data.total && <p>Показаны доступные записи списка.</p>}
       </>}
@@ -237,9 +236,8 @@ export function ConnectionPage() {
       </Button>
       {otherDevice && <p className="mz-muted">Откройте ссылку и QR ниже и отсканируйте код с нужного устройства.</p>}
     </Card>
-    <details className="mzt-disclosure mzt-connect-details" open={otherDevice || undefined}>
-      <summary>Ссылка и QR-код</summary><ConnectionCard />
-    </details>
+    <Disclosure className="mzt-disclosure mzt-connect-details" open={otherDevice || undefined} icon="qr" label="Ссылка и QR-код"><ConnectionCard />
+    </Disclosure>
     <RegisteredDevices enabled={Boolean(subscription && displayDelivery(subscription) === "READY")} />
     {paymentsEnabled && subscription && ["ACTIVE", "EXPIRED"].includes(subscription.rightStatus) &&
       <Card className="mzt-panel"><h2 className="mzt-section-title"><Icon name="clock" size={20} />Продление</h2>

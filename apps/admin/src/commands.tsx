@@ -1,10 +1,11 @@
-import { Button, Checkbox, CodeDisplay, Dialog, Input, PasswordInput, Select, StatusIndicator, Textarea } from "@vpn/ui";
+import { Disclosure, Button, Checkbox, CodeDisplay, Dialog, Input, PasswordInput, Select, StatusIndicator, Textarea } from "@vpn/ui";
 import { adminCommandPolicy } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type FormEvent } from "react";
 import { api, ApiError, errorText } from "./api";
 import { useCan, useSession } from "./session";
 import { Facts, states } from "./views";
+import { commandPresentation } from "./command-presentation";
 
 export type Field = {
   name: string; label: string; type?: "number" | "email" | "textarea" | "checkbox" | "password" | "datetime-local";
@@ -22,6 +23,7 @@ export function Action({ title, operation, permission, target, version, fields =
 }) {
   const allowed = useCan(permission);
   const policy = adminCommandPolicy(operation, payload);
+  const presentation = commandPresentation(operation, payload);
   const needsCode = useSession()?.security?.requiresTotp ?? true;
   const cache = useQueryClient();
   const [preview, setPreview] = useState<Preview>();
@@ -105,8 +107,7 @@ export function Action({ title, operation, permission, target, version, fields =
   }
   const prior = preview ? baseline?.(preview.command) : undefined;
   const waiting = result?.result.status === "WAITING_EXTERNAL" || result?.result.state === "WAITING_EXTERNAL";
-  return <details className="mz-card panel command" onToggle={event => { if (!event.currentTarget.open) setResult(undefined); }}>
-    <summary>{operation === "inventory.cancel" && <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 16 16" fill="none" style={{ flexShrink: 0, color: "var(--mz-form-error)" }}><rect x="4" y="4" width="8" height="8" rx="1" stroke="currentColor" strokeWidth="1.5" /></svg>}{title}</summary>
+  return <Disclosure className="command" variant="action" label={title} {...presentation} onToggle={event => { if (!event.currentTarget.open) setResult(undefined); }}>
     {result && <div role="status"><p>{waiting ? "Команда ожидает внешнего подтверждения" : "Команда записана"} · <CodeDisplay>{result.commandId}</CodeDisplay></p>
       {waiting && <StatusIndicator status="WAITING_EXTERNAL">{states.WAITING_EXTERNAL}</StatusIndicator>}
       {result.invitationToken && <p>Одноразовый код для защищённой передачи <CodeDisplay>{result.invitationToken}</CodeDisplay></p>}
@@ -128,7 +129,7 @@ export function Action({ title, operation, permission, target, version, fields =
           : <Input name={field.name} type={field.type ?? "text"} defaultValue={field.value} required={field.required ?? true} />}
       </label>)}
       {policy.reason && <label>Причина<Textarea name="reason" minLength={5} maxLength={500} rows={2} required /></label>}
-      <Button type="submit" variant="secondary" loading={pending}>{policy.stepUp ? "Проверить команду" : title}</Button>
+      <Button type="submit" variant={presentation.danger && !policy.stepUp ? "danger" : "secondary"} loading={pending}>{policy.stepUp ? "Проверить команду" : title}</Button>
     </form>}
     <Dialog open={previewOpen} onClose={closePreview} title={title} busy={pending} className="command-confirm">
       {preview && <>
@@ -150,5 +151,5 @@ export function Action({ title, operation, permission, target, version, fields =
           </form>}
       </>}
     </Dialog>
-  </details>;
+  </Disclosure>;
 }

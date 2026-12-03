@@ -325,3 +325,34 @@ html[data-mzt-reduce-motion] .mz-brand-opening { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .mz-form-shake { animation-name: none !important; } }
 [data-mzt-reduce-motion] .mz-form-shake { animation-name: none !important; }
+
+/* Shared native disclosures, without card geometry on controls. */
+.mz-disclosure { min-width: 0; }
+.mz-disclosure > .mz-disclosure-trigger {
+  display: flex; align-items: center; gap: 8px; min-height: 44px;
+  padding: 8px 12px; border: 1px solid var(--mz-control-border);
+  border-radius: var(--mz-radius); background: var(--mz-rail);
+  color: var(--mz-text); cursor: pointer; list-style: none;
+  font-weight: 620; line-height: 1.35; box-sizing: border-box;
+  transition: background-color var(--mz-fast), border-color var(--mz-fast);
+}
+.mz-disclosure > .mz-disclosure-trigger::-webkit-details-marker { display: none; }
+.mz-disclosure > .mz-disclosure-trigger::marker { content: ""; }
+.mz-disclosure-icon, .mz-disclosure-chevron { display: inline-flex; flex: none; }
+.mz-disclosure-icon { color: var(--mz-violet); }
+.mz-disclosure-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mz-disclosure-chevron { margin-inline-start: auto; color: var(--mz-secondary); transition: transform var(--mz-fast); }
+.mz-disclosure[open] > .mz-disclosure-trigger .mz-disclosure-chevron { transform: rotate(180deg); }
+.mz-disclosure > .mz-disclosure-trigger:hover { background: var(--mz-hover); border-color: var(--mz-violet); }
+.mz-disclosure[open] > :not(summary):not(dialog) { margin-block-start: 8px; }
+.mz-disclosure[data-danger="true"] > .mz-disclosure-trigger { color: var(--mz-danger); background: var(--mz-danger-bg); }
+.mz-disclosure[data-danger="true"] > .mz-disclosure-trigger .mz-disclosure-icon { color: var(--mz-danger); }
+.mz-disclosure[data-danger="true"] > .mz-disclosure-trigger:hover { border-color: var(--mz-danger); }
+.mz-disclosure--menu > .mz-disclosure-trigger { width: 44px; justify-content: center; padding: 0; }
+.mz-button--danger:hover:not(:disabled) { color: var(--mz-danger); background: var(--mz-danger-bg); border-color: var(--mz-danger); }
+@media (prefers-reduced-motion: reduce) {
+  .mz-disclosure > .mz-disclosure-trigger, .mz-disclosure-chevron { transition: none; }
+}
+@media (forced-colors: active) {
+  .mz-disclosure > .mz-disclosure-trigger { border-color: ButtonText; color: ButtonText; }
+}

@@ -66,8 +66,7 @@
 .mzt-messages p { white-space: pre-wrap; }
 .mzt-messages li { padding-inline-start: .8rem; }
 .mzt-messages li[data-author="STAFF"] { background: var(--mz-rail); border-radius: 0 6px 6px 0; }
-.mzt-disclosure { border-block-start: 1px solid var(--mz-line); }
-.mzt-disclosure summary { min-height: 44px; align-content: center; cursor: pointer; color: var(--mz-secondary); }
+.mzt-disclosure { margin-block: 4px; }
 .login-methods__list { display: grid; gap: 0; list-style: none; padding: 0; margin: 0; }
 .login-methods__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; padding-block: .65rem; }
 .login-methods__row + .login-methods__row { border-block-start: 1px solid var(--mz-line); }
@@ -192,7 +191,6 @@
 .mzt-device-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; border-block-start: 1px solid var(--mz-line); padding: 8px 0; }
 .mzt-device-list li > svg { color: var(--mz-violet); }
 .mzt-device-list small { display: block; color: var(--mz-secondary); }
-.mzt-device-list details summary { display: grid; place-items: center; width: 44px; min-height: 44px; list-style: none; cursor: pointer; }
 .mzt-device-list details[open] { grid-column: span 2; justify-self: end; }
 .mzt-history-list { display: grid; gap: 0; }
 .mzt-history-list li + li { border-block-start: 1px solid var(--mz-line); }
@@ -242,4 +240,4 @@
 
 .mzt-platform .mz-button[aria-pressed="true"] { color: var(--mz-on-selected); background: var(--mz-selected); border-color: var(--mz-violet); }
 .mzt-connect-details { padding-block: 4px; }
-.mzt-connect-details > summary { padding-inline: 12px; }
+
