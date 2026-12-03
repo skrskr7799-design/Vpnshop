@@ -186,10 +186,11 @@ export function MobileNavigation({ label, expanded, onMore, children }: {
     {onMore && <button type="button" aria-expanded={expanded} onClick={onMore}><Icon name="more" size={19} />Ещё</button>}
   </nav>;
 }
-type DialogProps = { open: boolean; title: string; onClose: () => void; children: ReactNode; busy?: boolean; className?: string };
-export function Dialog({ open, title, onClose, children, busy, className = "" }: DialogProps) {
+type DialogProps = { open: boolean; title: string; onClose: () => void; children: ReactNode; busy?: boolean; className?: string; dismissOnBackdrop?: boolean };
+export function Dialog({ open, title, onClose, children, busy, className = "", dismissOnBackdrop = false }: DialogProps) {
   const id = useId();
   const ref = useRef<HTMLDialogElement>(null);
+  const outsideStart = useRef(false);
   useEffect(() => {
     const node = ref.current;
     if (!open || !node) return;
@@ -201,7 +202,20 @@ export function Dialog({ open, title, onClose, children, busy, className = "" }:
     };
   }, [open]);
   return <dialog ref={ref} className={"mz-dialog " + className} aria-labelledby={id} aria-busy={busy || undefined}
-    onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
+    onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}
+    onPointerDown={event => {
+      const bounds = event.currentTarget.getBoundingClientRect();
+      outsideStart.current = dismissOnBackdrop && event.target === event.currentTarget &&
+        (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom);
+    }}
+    onPointerCancel={() => { outsideStart.current = false; }}
+    onClick={event => {
+      const bounds = event.currentTarget.getBoundingClientRect();
+      const outsideEnd = event.target === event.currentTarget &&
+        (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom);
+      if (dismissOnBackdrop && outsideStart.current && outsideEnd && !busy) onClose();
+      outsideStart.current = false;
+    }}>
     {open && <div className="mz-dialog-body"><header className="mz-dialog-header"><h2 id={id}>{title}</h2>
       <IconButton icon="close" label="Закрыть" disabled={busy} onClick={onClose} /></header>{children}</div>}
   </dialog>;
@@ -217,6 +231,19 @@ export function ConfirmDialog({ confirmLabel, onConfirm, busy, ...props }: Dialo
 }
 export function Drawer(props: DialogProps) {
   return <Dialog {...props} className="mz-drawer" />;
+}
+/** Mobile-only navigation. Desktop rails remain independent and unchanged. */
+export function MobileSidebar({ open, onClose, ...props }: DialogProps) {
+  useEffect(() => {
+    if (!open) return;
+    const desktop = window.matchMedia("(min-width: 820px)");
+    const closeOnDesktop = () => { if (desktop.matches) onClose(); };
+    closeOnDesktop();
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, [open, onClose]);
+  return <Dialog {...props} open={open} onClose={onClose} dismissOnBackdrop
+    className="mz-drawer mz-mobile-sidebar mz-cut" />;
 }
 export function Tooltip({ text, children }: { text: string; children: (id: string) => ReactNode }) {
   const id = useId();

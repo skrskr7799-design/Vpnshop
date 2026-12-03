@@ -539,3 +539,39 @@ html[data-mzt-reduce-motion] .mz-brand-opening { display: none; }
 .mz-observation { display: flex; align-items: baseline; flex-wrap: wrap; min-width: 0; gap: 4px 10px; }
 .mz-observation-time { color: var(--mz-secondary); font-size: .75rem; overflow-wrap: anywhere; }
 .mz-observation-detail { flex-basis: 100%; color: var(--mz-secondary); font-size: .8rem; min-width: 0; overflow-wrap: anywhere; }
+
+/* Navigation uses the existing MZT cut paint layers, without clipping focus rings. */
+.mz-dialog.mz-mobile-sidebar {
+  --mz-cut-size: 13px; --mz-fill: var(--mz-rail); --mz-outline: var(--mz-line);
+  --mz-sidebar-top: max(12px, env(safe-area-inset-top, 0px));
+  --mz-sidebar-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  --mz-sidebar-left: max(12px, env(safe-area-inset-left, 0px));
+  --mz-sidebar-right: max(12px, env(safe-area-inset-right, 0px));
+  --mz-sidebar-max-height: calc(100dvh - var(--mz-sidebar-top) - var(--mz-sidebar-bottom));
+  position: fixed; inset: var(--mz-sidebar-top) auto auto var(--mz-sidebar-left); margin: 0;
+  width: min(288px, calc(100% - var(--mz-sidebar-left) - var(--mz-sidebar-right)));
+  max-width: none; height: fit-content; max-height: var(--mz-sidebar-max-height);
+  box-shadow: 0 12px 36px #0006;
+}
+.mz-mobile-sidebar[open] { animation: mz-sidebar-enter var(--mz-enter) var(--mz-ease); }
+@keyframes mz-sidebar-enter { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
+.mz-mobile-sidebar .mz-dialog-body {
+  max-height: calc(var(--mz-sidebar-max-height) - 2px); padding: 10px 12px 12px;
+  overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--mz-line) transparent;
+}
+.mz-mobile-sidebar .mz-dialog-header {
+  align-items: center; gap: 8px; margin-block-end: 6px; padding: 0 0 6px; border-block-end: 1px solid var(--mz-line);
+}
+.mz-mobile-sidebar .mz-dialog-header h2 { font-size: 1rem; line-height: 1.3; color: var(--mz-text); }
+.mz-mobile-sidebar .mz-dialog-header > .mz-icon-button {
+  width: 44px; min-height: 44px; padding: 0; border-color: transparent; background: transparent; flex: none;
+}
+.mz-mobile-sidebar .mz-dialog-header > .mz-icon-button:focus-visible { outline-offset: -2px; }
+.mz-mobile-sidebar .mz-dialog-body > * + * { margin-block-start: 8px; }
+html:has(.mz-mobile-sidebar[open]) { overflow: hidden; }
+@media (max-width: 819px) {
+  .mz-mobile-nav { inset-inline: max(8px, env(safe-area-inset-left, 0px)) max(8px, env(safe-area-inset-right, 0px)); }
+}
+@media (forced-colors: active) {
+  .mz-dialog.mz-mobile-sidebar { border-color: ButtonText; background: Canvas; }
+}

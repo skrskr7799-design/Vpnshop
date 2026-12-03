@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { launchChromium } from "../../../scripts/smoke-chromium.mjs";
 import { serveAsset, visualQa } from "../../../scripts/visual-qa.mjs";
+import { verifyMobileSidebar } from "../../../scripts/smoke-mobile-sidebar.mjs";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -223,6 +224,7 @@ try {
   await send("Page.navigate", { url: origin + "/account" });
   await until(text("Зарегистрировано устройств: 1 из 3"));
   await fit();
+  await verifyMobileSidebar({ send, evaluate, until, rail: ".mzt-rail", main: "#account-main" });
   await evaluate(`document.querySelector('button[aria-label="Как рассчитан срок"]').click()`);
   await until('Boolean(document.querySelector("[role=tooltip]:popover-open"))');
   await evaluate(`document.querySelector('button[aria-label="Как рассчитан срок"]').focus()`);

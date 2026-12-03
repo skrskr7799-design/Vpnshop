@@ -411,3 +411,14 @@
   .admin-attention__cards .mz-metric-body h2 { font-size: .83rem; line-height: 1.35; }
   .admin-attention__cards .mz-metric-value { font-size: 1.4rem; line-height: 1.15; }
 }
+
+/* Keep keyboard focus on actionable elements, not a viewport-sized outline on the landmark. */
+.admin-main[tabindex="-1"]:focus { outline: none; }
+.mz-mobile-sidebar .admin-nav { gap: 8px; }
+.mz-mobile-sidebar .admin-nav section { display: grid; gap: 2px; }
+.mz-mobile-sidebar .admin-nav section > p { margin: 4px 8px 2px; }
+.mz-mobile-sidebar .admin-nav a { min-height: 44px; padding: 5px 9px; }
+.mz-mobile-sidebar .admin-rail-profile { padding: 8px 4px 0; }
+@media (max-width: 819px) {
+  html[data-mzt-keyboard] .admin-main { padding-block-end: max(24px, env(safe-area-inset-bottom, 0px)); }
+}

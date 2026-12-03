@@ -1,5 +1,5 @@
 import { useProductBrand } from "./config";
-import { Badge, BrandMark, Button, CodeDisplay, Dialog, Drawer, EmptyState, Icon, IconButton, InfoTip, Input, LabyrinthBackground, MobileNavigation, PageHeader, SignatureScene, StatusIndicator, Tabs, Timeline, buttonClass, type IconName } from "@vpn/ui";
+import { Badge, BrandMark, Button, CodeDisplay, Dialog, MobileSidebar, EmptyState, Icon, IconButton, InfoTip, Input, LabyrinthBackground, MobileNavigation, PageHeader, SignatureScene, StatusIndicator, Tabs, Timeline, buttonClass, type IconName } from "@vpn/ui";
 import { supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -176,10 +176,10 @@ function Shell() {
       <span className="admin-topbar__context">{active}</span>
       <div className="admin-topbar__identity mz-mobile-tools">{session.permissions.includes("users:read") && <CustomerSearch />}</div>
     </header>
-      <Drawer open={menu} title="Администрирование" onClose={() => setMenu(false)}>{navigation(() => {
+      <MobileSidebar open={menu} title="Администрирование" onClose={() => setMenu(false)}>{navigation(() => {
         setMenu(false);
         requestAnimationFrame(() => main.current?.focus({ preventScroll: true }));
-      })}{profile}</Drawer>
+      })}{profile}</MobileSidebar>
       <main id="main" className="admin-main" ref={main} tabIndex={-1}><Outlet /></main></div>
     <MobileNavigation label="Быстрые разделы админки" expanded={menu} onMore={() => setMenu(true)}>
       {quickLinks.map(([path, title, , icon]) => <NavLink end={path === "/"} key={path} to={path} aria-label={title}>

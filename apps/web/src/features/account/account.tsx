@@ -4,7 +4,7 @@ import { useProductConfig } from "../../config";
 import { ProductLinks } from "../../components/ProductLinks";
 import { formatMinorAmount, type OwnerSubscription } from "@vpn/shared";
 import { skipToken, useQuery } from "@tanstack/react-query";
-import { BrandMark, Button, Drawer, ErrorState, Icon, IconButton, LabyrinthBackground, MobileNavigation, PageHeaderAside, Skeleton, type IconName } from "@vpn/ui";
+import { BrandMark, Button, MobileSidebar, ErrorState, Icon, IconButton, LabyrinthBackground, MobileNavigation, PageHeaderAside, Skeleton, type IconName } from "@vpn/ui";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { request } from "../../api/client";
@@ -122,10 +122,10 @@ export function AccountShell() {
           {notice}
         </div>
       </header>
-      <Drawer open={menu} title="Личный кабинет" onClose={() => setMenu(false)}>{links(() => {
+      <MobileSidebar open={menu} title="Личный кабинет" onClose={() => setMenu(false)}>{links(() => {
         setMenu(false);
         requestAnimationFrame(() => main.current?.focus({ preventScroll: true }));
-      })}<div className="mzt-rail-exit">{exit}</div></Drawer>
+      })}<div className="mzt-rail-exit">{exit}</div></MobileSidebar>
       <main id="account-main" className="mzt-content" ref={main} tabIndex={-1}>
         {product?.availability.maintenance && <p><Link to="/maintenance">Техническое обслуживание</Link></p>}
         <PageHeaderAside.Provider value={<span className="mzt-heading-notice">{notice}</span>}>

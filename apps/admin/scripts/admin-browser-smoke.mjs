@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { launchChromium } from "../../../scripts/smoke-chromium.mjs";
 import { serveAsset, visualQa } from "../../../scripts/visual-qa.mjs";
+import { verifyMobileSidebar } from "../../../scripts/smoke-mobile-sidebar.mjs";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -289,6 +290,7 @@ try {
   await until("!document.querySelector('[name=username]').classList.contains('mz-form-shake')");
   await login("admin@example.invalid");
   await fit();
+  await verifyMobileSidebar({ send, evaluate, until, rail: ".sidebar", main: "#main" });
   await until(text("Движения по валюте"));
   await until(text("Данные устарели"));
   await until(text("Источник недоступен"));
