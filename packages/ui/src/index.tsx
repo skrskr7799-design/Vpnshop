@@ -57,11 +57,18 @@ export function PasswordInput({ className = "", ...props }: Omit<InputHTMLAttrib
       onClick={() => setVisible(value => !value)}><Icon name={visible ? "eyeOff" : "eye"} size={18} /></button>
   </span>;
 }
-export function Checkbox({ children, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, "type">) {
-  return <label className="mz-check"><input {...props} type="checkbox" />{children}</label>;
+type CheckProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "role">;
+export function Checkbox({ children, className = "", ...props }: CheckProps) {
+  return <label className="mz-check"><input {...props} className={"mz-check-input " + className} type="checkbox" />
+    <span className="mz-check-label">{children}</span></label>;
 }
-export function Switch({ children, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "role">) {
-  return <label className="mz-check mz-switch"><input {...props} type="checkbox" role="switch" />{children}</label>;
+/** Native checkbox semantics and form submission, with a dedicated visual track. */
+export function Switch({ children, className = "", ...props }: CheckProps) {
+  return <label className="mz-check mz-switch">
+    <span className="mz-check-label">{children}</span>
+    <span className="mz-switch-control"><input {...props} className={"mz-check-input " + className} type="checkbox" role="switch" />
+      <span className="mz-switch-track" aria-hidden="true" /></span>
+  </label>;
 }
 export function Tabs({ label, items, value, onChange, children }: { label: string; items: { value: string; label: string }[];
   value: string; onChange: (value: string) => void; children: ReactNode }) {
@@ -98,11 +105,17 @@ export function statusTone(status: string): Tone {
   if (["OPEN", "WAITING", "PROCESSING", "PENDING", "AWAITING_CUSTOMER", "RUNNING", "SCHEDULED", "WAITING_EXTERNAL"].includes(status)) return "info";
   return "neutral";
 }
-export function Badge({ tone = "neutral", children }: { tone?: Tone; children: ReactNode }) {
-  return <span className="mz-badge" data-tone={tone}>{children}</span>;
+type StatusAppearance = "signal" | "capsule";
+export function Badge({ tone = "neutral", appearance = "capsule", children }: {
+  tone?: Tone; appearance?: StatusAppearance; children: ReactNode;
+}) {
+  return <span className="mz-badge" data-tone={tone} data-appearance={appearance}>{children}</span>;
 }
-export function StatusIndicator({ status, tone = statusTone(status), children }: { status: string; tone?: Tone; children: ReactNode }) {
-  return <Badge tone={tone}><span className="mz-status-dot" aria-hidden="true" /><span className="mz-status-label">{children}</span></Badge>;
+/** Signal for dense lists; opt into a soft capsule for prominent card states. */
+export function StatusIndicator({ status, tone = statusTone(status), appearance = "signal", children }: {
+  status: string; tone?: Tone; appearance?: StatusAppearance; children: ReactNode;
+}) {
+  return <Badge tone={tone} appearance={appearance}><span className="mz-status-dot" aria-hidden="true" /><span className="mz-status-label">{children}</span></Badge>;
 }
 export function Card({ className = "", ...props }: HTMLAttributes<HTMLElement>) {
   return <section {...props} className={"mz-card " + className} />;

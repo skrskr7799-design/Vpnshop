@@ -85,7 +85,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/auth/logout") { signedIn = false; return res.writeHead(204).end(); }
   const admin = role === "OWNER";
   const permissions = ["dashboard:read", "users:read", "orders:read", "plans:read", "support:read", "support:reply", "ops:read", "jobs:read",
-    ...(admin ? ["jobs:write", "bindings:write", "access:write", "plans:write", "finance:read", "audit:read", "staff:read", "staff:write", "users:create", "users:write", "security:self", "support:write"] : [])];
+    ...(admin ? ["jobs:write", "bindings:write", "access:write", "plans:write", "finance:read", "audit:read", "staff:read", "staff:write", "users:create", "users:write", "security:self", "support:write", "settings:write"] : [])];
   if (path === "/api/me") return json({ user: { id: role, username: role.toLowerCase(), email: role.toLowerCase() + "@example.invalid", role },
     security: { policy: "required", enrolled: true, requiresTotp: true, version: 3 }, permissions });
   if (path === "/api/dashboard") return json({ asOf: now, users: block({ total: 1010, new: 18 }), subscriptions: block({ active: 82 }), orders: block({ paid: 56 }),
@@ -123,6 +123,9 @@ const server = createServer(async (req, res) => {
     { key: "worker", state: "STALE", observedAt: now, data: null, reasonCode: "WORKER_STALE" },
     { key: "panel", state: "UNAVAILABLE", observedAt: null, data: null, reasonCode: "PANEL_UNAVAILABLE" },
   ], alerts: [{ id: "panel", kind: "panel", reasonCode: "PANEL_UNAVAILABLE" }] });
+  if (path === "/api/operations/settings" && admin) return json({ version: 1, registrationEnabled: true,
+    emailRegistrationEnabled: true, telegramRegistrationEnabled: false, googleRegistrationEnabled: false,
+    subscriptionLinkAllowed: true, fulfillmentLagWarnSeconds: 900, paymentLagWarnSeconds: 900 });
   if (path === "/api/operations/inventory") return json({ configured: true, pageSize: 50, cadenceSeconds: 10,
     ...pages([{ id: "inventory-fixture", status: "RUNNING", offset: 50, expectedTotal: 251, matched: 48, unbound: 1, conflicts: 1, createdAt: now },
       { id: "inventory-completed", status: "COMPLETED", offset: 251, expectedTotal: 251, matched: 249, unbound: 1, conflicts: 1,
@@ -282,6 +285,29 @@ try {
   await until("document.activeElement.className === 'skip'");
   await evaluate(`document.querySelector(".mz-mobile-nav a[href='/operations']").click()`);
   await until(text("Состояние фоновых процессов"));
+  await until(text("Изменить правила регистрации"));
+  await click("Изменить правила регистрации");
+  await until('Boolean(document.querySelector("input[name=registrationEnabled]")?.checkVisibility())');
+  for (const width of [320, 375, 768, 1280]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 820 });
+    await until(`(() => {
+      const controls = [...document.querySelectorAll(".admin-settings .mz-check > input")];
+      return controls.length === 4 && controls.every(input => {
+        const r = input.getBoundingClientRect(), label = input.closest("label"), text = label.querySelector(".mz-check-label").getBoundingClientRect();
+        return r.width === 20 && r.height === 20 && label.getBoundingClientRect().height >= 44
+          && r.right <= text.left && text.right <= innerWidth;
+      });
+    })()`);
+    await fit();
+  }
+  await evaluate('document.querySelector("input[name=registrationEnabled]").click()');
+  await until('!document.querySelector("input[name=registrationEnabled]").checked');
+  assert.equal(await evaluate('new FormData(document.querySelector("input[name=registrationEnabled]").form).has("registrationEnabled")'), false);
+  await evaluate('document.querySelector("input[name=registrationEnabled]").click()');
+  await until('document.querySelector("input[name=registrationEnabled]").checked');
+  assert.equal(await evaluate('new FormData(document.querySelector("input[name=registrationEnabled]").form).has("registrationEnabled")'), true);
+  await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
+  console.log("MZT checkbox: native form behavior, 20x20 geometry and 44px label at 320/375/768/1280 px passed");
   await evaluate(`document.querySelector(".mz-mobile-nav a[href='/users']").click()`);
   await until(text(customer.email));
   await fit();

@@ -67,7 +67,7 @@ function SubscriptionHero({ summary, orders = [], onSubscription = false }: {
       : { path: "/account/plans", label: "Выбрать тариф" };
   return <Card className="mzt-subscription-summary">
     <div className="mzt-subscription-summary__detail">
-      <StatusIndicator status={sub?.rightStatus ?? pendingOrder?.moneyStatus ?? "EMPTY"} tone={expiring || delivery === "REVIEW" ? "warning" : sub?.rightStatus === "ACTIVE" && !ready ? "neutral" : undefined}>
+      <StatusIndicator appearance="capsule" status={sub?.rightStatus ?? pendingOrder?.moneyStatus ?? "EMPTY"} tone={expiring || delivery === "REVIEW" ? "warning" : sub?.rightStatus === "ACTIVE" && !ready ? "neutral" : undefined}>
         {delivery && !ready ? label(delivery) : sub?.rightStatus === "ACTIVE" ? "Подписка активна" : sub ? label(sub.rightStatus) : pendingOrder ? label(pendingOrder.moneyStatus) : "Нет подписки"}
       </StatusIndicator>
       <h2>{headline}</h2>

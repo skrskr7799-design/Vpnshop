@@ -472,6 +472,30 @@ try {
   registeredDevices = 1;
   subscriptionState = "ACTIVE";
   assert.equal(accessRequests, 2);
+  // Exercise the real account switch under the actual application CSS, not a component sandbox.
+  await send("Page.navigate", { url: origin + "/account/security" });
+  await until('Boolean(document.querySelector(".mz-switch input[role=switch]"))');
+  const switchInitially = await evaluate('document.querySelector(".mz-switch input").checked');
+  for (const width of [320, 375, 768, 1280]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 820 });
+    await until(`(() => {
+      const input = document.querySelector(".mz-switch input");
+      const track = document.querySelector(".mz-switch-track");
+      const label = document.querySelector(".mz-switch .mz-check-label");
+      if (!input || !track || !label) return false;
+      const t = track.getBoundingClientRect(), r = input.getBoundingClientRect(), l = label.getBoundingClientRect();
+      return t.width === 48 && t.height === 28 && r.height >= 44 && r.width >= 44
+        && l.right <= t.left && t.right <= innerWidth;
+    })()`);
+    await fit();
+  }
+  await evaluate('document.querySelector(".mz-switch input").click()');
+  await until(`document.querySelector(".mz-switch input").checked === ${!switchInitially}`);
+  await until(`document.documentElement.hasAttribute("data-mzt-reduce-motion") === ${!switchInitially}`);
+  await evaluate('document.querySelector(".mz-switch input").click()');
+  await until(`document.documentElement.hasAttribute("data-mzt-reduce-motion") === ${switchInitially}`);
+  await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
+  console.log("MZT switch: native interaction, 48x28 visual track and 44px hit target at 320/375/768/1280 px passed");
   console.log("Chromium 360 px: checkout retry and UNKNOWN, support, local QR/copy/hide/logout, account states, auth validation/OAuth/registration/verify/reset passed");
   if (process.env.MZT_VISUAL_DIR) {
     history = [{ id: "staff-response", author: "STAFF", text: "Уточните, пожалуйста, время оплаты.", createdAt: now },

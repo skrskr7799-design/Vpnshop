@@ -80,26 +80,68 @@ textarea.mz-control { resize: vertical; }
 .mz-password input { padding-inline-end: 3.5rem; }
 .mz-password-toggle { position: absolute; inset-inline-end: .25rem; height: 100%; min-height: 44px; border: 0;
   background: transparent; color: var(--mz-secondary); display: grid; place-items: center; width: 44px; cursor: pointer; }
-.mz-check { display: inline-flex; align-items: center; gap: .6rem; min-height: 44px; cursor: pointer; }
-.mz-check input { inline-size: 1.2rem; block-size: 1.2rem; accent-color: var(--mz-violet); }
-.mz-switch input { appearance: none; width: 32px; height: 18px; border: 1px solid var(--mz-control-border); border-radius: 12px; background: var(--mz-raised); }
-.mz-switch input::before { content: ""; display: block; background: var(--mz-text); margin: 2px; width: 12px; height: 12px; border-radius: 50%; }
-.mz-switch input:checked { background: var(--mz-selected); border-color: var(--mz-violet); }
-.mz-switch input:checked::before { transform: translateX(14px); }
+.mz-check {
+  display: flex; align-items: center; gap: 12px; min-height: 44px; min-width: 0;
+  font-size: .875rem; color: var(--mz-text); line-height: 1.45; cursor: pointer;
+}
+.mz-check-label { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.mz-check > .mz-check-input {
+  appearance: auto; flex: 0 0 20px; inline-size: 20px; block-size: 20px;
+  min-inline-size: 20px; min-block-size: 20px; max-inline-size: 20px;
+  margin: 0; padding: 0; accent-color: var(--mz-violet); cursor: inherit;
+}
+.mz-check:has(.mz-check-input:disabled) { cursor: default; opacity: .65; }
+.mz-switch { justify-content: space-between; }
+.mz-switch-control {
+  position: relative; flex: 0 0 48px; inline-size: 48px; block-size: 44px;
+  display: grid; place-items: center;
+}
+.mz-switch-control > .mz-check-input {
+  position: absolute; inset: 0; inline-size: 100%; block-size: 100%;
+  margin: 0; padding: 0; opacity: 0; z-index: 1; cursor: inherit;
+}
+.mz-switch-track {
+  display: block; position: relative; inline-size: 48px; block-size: 28px;
+  border: 1px solid var(--mz-control-border); border-radius: 14px;
+  background: var(--mz-hover); pointer-events: none;
+  transition: background-color var(--mz-fast), border-color var(--mz-fast);
+}
+.mz-switch-track::before {
+  content: ""; position: absolute; inset-block-start: 3px; inset-inline-start: 3px;
+  inline-size: 20px; block-size: 20px; border-radius: 50%;
+  background: var(--mz-secondary); transition: inset-inline-start var(--mz-fast) var(--mz-ease), background-color var(--mz-fast);
+}
+.mz-switch-control > .mz-check-input:checked + .mz-switch-track {
+  background: var(--mz-violet); border-color: var(--mz-violet);
+}
+.mz-switch-control > .mz-check-input:checked + .mz-switch-track::before {
+  inset-inline-start: 23px; background: var(--mz-on-violet);
+}
+.mz-switch-control > .mz-check-input:focus-visible + .mz-switch-track {
+  outline: 2px solid var(--mz-focus); outline-offset: 3px;
+}
+@media (forced-colors: active) {
+  .mz-switch-track { forced-color-adjust: none; background: Canvas; border-color: ButtonText; }
+  .mz-switch-track::before { background: ButtonText; }
+  .mz-switch-control > .mz-check-input:checked + .mz-switch-track { background: Highlight; border-color: Highlight; }
+  .mz-switch-control > .mz-check-input:checked + .mz-switch-track::before { background: HighlightText; }
+  .mz-switch-control > .mz-check-input:focus-visible + .mz-switch-track { outline-color: Highlight; }
+}
 .mz-tabs { display: flex; flex-wrap: wrap; gap: var(--mz-space-2); margin-block-end: var(--mz-space-4); }
 .mz-tabs button { padding: .4rem .85rem; color: var(--mz-secondary); cursor: pointer; font-weight: 550;
   transition: background-color 180ms, color 180ms, border-color 180ms; }
 .mz-tabs button[aria-selected="true"] { background: var(--mz-selected); border-color: var(--mz-violet); color: var(--mz-on-selected); }
 .mz-badge { --mz-tone: var(--mz-muted); --mz-tone-bg: var(--mz-raised);
-  color: var(--mz-tone); background: var(--mz-tone-bg); padding: .22rem .56rem; border: 1px solid var(--mz-line); border-radius: 20px;
-  display: inline-flex; align-items: center; gap: .43rem; width: fit-content; min-width: 0; max-width: 100%; font-size: .79rem; font-weight: 580; line-height: 1.35; overflow-wrap: break-word; }
+  color: var(--mz-tone); background: var(--mz-tone-bg); padding: .25rem .5rem; border: 1px solid transparent; border-radius: 7px;
+  display: inline-flex; align-items: center; gap: .4rem; width: fit-content; min-width: 0; max-width: 100%; font-size: .79rem; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.mz-badge[data-appearance="signal"] { background: transparent; border-color: transparent; padding: .12rem 0; }
 .mz-badge[data-tone="success"] { --mz-tone: var(--mz-success); --mz-tone-bg: var(--mz-success-bg); }
 .mz-badge[data-tone="warning"] { --mz-tone: var(--mz-warning); --mz-tone-bg: var(--mz-warning-bg); }
 .mz-badge[data-tone="danger"] { --mz-tone: var(--mz-danger); --mz-tone-bg: var(--mz-danger-bg); }
 .mz-badge[data-tone="info"] { --mz-tone: var(--mz-info); --mz-tone-bg: var(--mz-info-bg); }
 .mz-badge[data-tone="accent"] { --mz-tone: var(--mz-on-selected); --mz-tone-bg: var(--mz-selected); }
 .mz-status-dot { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.mz-status-label { min-width: 0; overflow-wrap: break-word; word-break: normal; }
+.mz-status-label { min-width: 0; overflow-wrap: anywhere; word-break: normal; }
 .mz-card { background: var(--mz-surface); border: 1px solid var(--mz-line); border-radius: var(--mz-card-radius);
   padding: clamp(1rem, 2vw, 1.6rem); min-width: 0; }
 .mz-metric { display: flex; align-items: flex-start; gap: var(--mz-space-3); }

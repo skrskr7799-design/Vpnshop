@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone } from "./index";
+import { BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch } from "./index";
 
 describe("MZT UI semantics", () => {
   it("adds preferred name breaks without changing the visible identifier", () => {
@@ -29,6 +29,31 @@ describe("MZT UI semantics", () => {
     const html = renderToStaticMarkup(<StatusIndicator status="WAITING_EXTERNAL">Ожидает подтверждения</StatusIndicator>);
     expect(html).toContain('<span class="mz-status-label">Ожидает подтверждения</span>');
     expect(html).toContain('aria-hidden="true"');
+  });
+  it("supports signal and capsule without changing semantic tone or visible text", () => {
+    expect(renderToStaticMarkup(<StatusIndicator status="ACTIVE">Активна</StatusIndicator>)).toContain('data-appearance="signal"');
+    const capsule = renderToStaticMarkup(<StatusIndicator status="ACTIVE" appearance="capsule">Активна</StatusIndicator>);
+    expect(capsule).toContain('data-appearance="capsule"');
+    expect(capsule).toContain('data-tone="success"');
+    expect(renderToStaticMarkup(<Badge>Владелец</Badge>)).toContain('data-appearance="capsule"');
+  });
+  it("preserves native checkbox form names, default state and disabled semantics", () => {
+    const html = renderToStaticMarkup(<Checkbox name="registrationEnabled" defaultChecked disabled>Регистрация</Checkbox>);
+    expect(html).toContain('class="mz-check-input "');
+    expect(html).toContain('type="checkbox"');
+    expect(html).toContain('name="registrationEnabled"');
+    expect(html).toContain('checked=""');
+    expect(html).toContain('disabled=""');
+    expect(html).toContain('class="mz-check-label"');
+  });
+  it("uses an accessible native switch with a separate decorative track", () => {
+    const html = renderToStaticMarkup(<Switch name="reduceMotion" checked readOnly>Уменьшить анимацию</Switch>);
+    expect(html).toContain('role="switch"');
+    expect(html).toContain('type="checkbox"');
+    expect(html).toContain('checked=""');
+    expect(html).toContain('name="reduceMotion"');
+    expect(html).toContain('class="mz-switch-track" aria-hidden="true"');
+    expect(html).toContain("Уменьшить анимацию");
   });
   it("keeps page headings separate from actions for responsive layout", () => {
     const html = renderToStaticMarkup(<PageHeader title="Поддержка" actions={<Button>Новое обращение</Button>} />);

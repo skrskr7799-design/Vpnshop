@@ -25,13 +25,13 @@
 .admin-main h2, .panel h2 { font-size: 1.12rem; }
 .admin-main h3 { font-size: .98rem; }
 .admin-main p, .panel p { max-width: 76ch; }
-.admin-main label, .login label { display: grid; gap: .35rem; min-width: 0; font-size: .88rem; color: var(--mz-secondary); }
+.admin-main label:not(.mz-check), .login label:not(.mz-check) { display: grid; gap: .35rem; min-width: 0; font-size: .88rem; color: var(--mz-secondary); }
 .admin-main form, .login form { display: grid; gap: .9rem; min-width: 0; }
-.admin-main :is(input,select,textarea,button):not([class^="mz-"]), .login :is(input,button):not([class^="mz-"]) {
+.admin-main :is(input,select,textarea,button):not([class^="mz-"]):not([type="checkbox"]):not([type="radio"]), .login :is(input,button):not([class^="mz-"]):not([type="checkbox"]):not([type="radio"]) {
   min-height: 44px; max-width: 100%; border: 1px solid var(--mz-control-border); border-radius: var(--mz-radius);
   background: var(--mz-raised); padding: .52rem .72rem; min-width: 0;
 }
-.admin-main :is(input,select,textarea):not([class^="mz-"]), .login input:not([class^="mz-"]) { width: 100%; font-size: 1rem; }
+.admin-main :is(input,select,textarea):not([class^="mz-"]):not([type="checkbox"]):not([type="radio"]), .login input:not([class^="mz-"]):not([type="checkbox"]):not([type="radio"]) { width: 100%; font-size: 1rem; }
 .admin-main button:not([class^="mz-"]), .login button:not([class^="mz-"]) { cursor: pointer; background: var(--mz-selected); line-height: 1.25; }
 .admin-main button:not([class^="mz-"]):hover, .login button:not([class^="mz-"]):hover { background: var(--mz-hover); }
 .admin-main button:disabled, .login button:disabled { color: var(--muted); cursor: default; }
@@ -84,7 +84,7 @@
 .command [role="status"] { padding: .8rem; background: var(--mz-success-bg); border-inline-start: 2px solid var(--mz-success); }
 .command button { justify-self: start; }
 .command-confirm form { display: grid; gap: .85rem; }
-.command-confirm label { display: grid; gap: .35rem; }
+.command-confirm label:not(.mz-check) { display: grid; gap: .35rem; }
 .dashboard-lead { display: flex; justify-content: space-between; align-items: start; flex-wrap: wrap; gap: .75rem; padding: .9rem 1.15rem;
   background: var(--mz-rail); border: 1px solid var(--border); border-inline-start: 2px solid var(--mz-violet); border-radius: var(--mz-radius); }
 .dashboard-lead p, .admin-meta { color: var(--muted); font-size: .86rem; }
@@ -144,8 +144,8 @@
 .admin-signin { display: grid; gap: 17px; }
 .admin-signin .login__context { font-size: .91rem; color: var(--mz-secondary); }
 .admin-signin form { display: grid; text-align: start; gap: 12px; margin-block-start: 5px; }
-.admin-signin label { display: grid; gap: 4px; color: var(--mz-secondary); font-size: .82rem; }
-.admin-signin input {
+.admin-signin label:not(.mz-check) { display: grid; gap: 4px; color: var(--mz-secondary); font-size: .82rem; }
+.admin-signin input:not(.mz-check-input):not([type="checkbox"]):not([type="radio"]) {
   width: 100%; min-width: 0; min-height: 48px; border: 1px solid var(--mz-control-border); border-radius: 7px;
   background: #0d0c13; padding: 8px 12px; font-size: 1rem;
 }
