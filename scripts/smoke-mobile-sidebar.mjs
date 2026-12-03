@@ -47,7 +47,12 @@ export async function verifyMobileSidebar({ send, evaluate, until, rail, main })
     landmark.focus({preventScroll:true});
     return getComputedStyle(landmark).outlineStyle === "none";
   })()`), "No viewport-spanning landmark focus outline");
+  // Switch to actual keyboard modality before testing :focus-visible.
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
   await evaluate(`document.querySelector(${JSON.stringify(trigger)}).focus()`);
-  assert.ok(await evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(trigger)})).outlineStyle !== "none"`), "Interactive keyboard focus remains visible");
+  assert.ok(await evaluate(`(() => { const button = document.querySelector(${JSON.stringify(trigger)});
+    return button.matches(":focus-visible") && getComputedStyle(button).outlineStyle !== "none";
+  })()`), "Interactive keyboard focus remains visible");
   console.log("MZT mobile sidebar: left inset, bounded scroll, 44px controls, Escape/backdrop/focus and desktop resize passed");
 }
