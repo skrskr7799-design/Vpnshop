@@ -7,7 +7,7 @@ describe("MZT UI semantics", () => {
     const html = renderToStaticMarkup(<Conversation appearance="private"><ConversationDay dateTime="2026-12-03T18:32:00Z" label="3 декабря 2026 г." /></Conversation>);
     expect(html).toContain('data-appearance="private"');
     expect(html).toContain('class="mz-conversation-day"');
-    expect(html).toContain('datetime="2026-12-03T18:32:00Z"');
+    expect(html).toMatch(/<time datetime="2026-12-03T18:32:00Z">3 декабря 2026 г\.<\/time>/i);
   });
   it("adds preferred name breaks without changing the visible identifier", () => {
     const html = renderToStaticMarkup(<PageHeader title="Roman_With_24_Characters" breakTitleAtSeparators />);
