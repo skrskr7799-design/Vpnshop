@@ -488,7 +488,7 @@ try {
   await menu("Финансы");
   await until(text("Финансовые операции"));
   await until('document.querySelectorAll("td[data-column=amountMinor] .admin-money").length === 2');
-  assert.ok(await evaluate('document.querySelectorAll("td[data-column=amountMinor] .admin-money")[0].textContent.includes("₽")'));
+  assert.deepEqual(await evaluate('[...document.querySelectorAll("td[data-column=amountMinor] .admin-money")].map(node => node.textContent.replace(/\\s/g, " "))'), ["270,00 RUB", "270,00 USD"]);
   await click("Попытки оплаты");
   await until(text(paymentAttempt.id));
   assert.ok(await evaluate('Boolean(document.querySelector("td[data-column=amount] .admin-money"))'));
