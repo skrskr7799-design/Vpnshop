@@ -106,7 +106,7 @@ export function Action({ title, operation, permission, target, version, fields =
   const prior = preview ? baseline?.(preview.command) : undefined;
   const waiting = result?.result.status === "WAITING_EXTERNAL" || result?.result.state === "WAITING_EXTERNAL";
   return <details className="mz-card panel command" onToggle={event => { if (!event.currentTarget.open) setResult(undefined); }}>
-    <summary>{title}</summary>
+    <summary>{operation === "inventory.cancel" && <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 16 16" fill="none" style={{ flexShrink: 0, color: "var(--mz-form-error)" }}><rect x="4" y="4" width="8" height="8" rx="1" stroke="currentColor" strokeWidth="1.5" /></svg>}{title}</summary>
     {result && <div role="status"><p>{waiting ? "Команда ожидает внешнего подтверждения" : "Команда записана"} · <CodeDisplay>{result.commandId}</CodeDisplay></p>
       {waiting && <StatusIndicator status="WAITING_EXTERNAL">{states.WAITING_EXTERNAL}</StatusIndicator>}
       {result.invitationToken && <p>Одноразовый код для защищённой передачи <CodeDisplay>{result.invitationToken}</CodeDisplay></p>}
