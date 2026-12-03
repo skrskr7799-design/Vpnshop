@@ -1,8 +1,25 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { BrandMark, Button, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone } from "./index";
+import { BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone } from "./index";
 
 describe("MZT UI semantics", () => {
+  it("keeps confirmation actions accessible and disabled while busy", () => {
+    const html = renderToStaticMarkup(<ConfirmDialog open title="Подтверждение" confirmLabel="Выполнить" busy onClose={() => {}} onConfirm={() => {}}>Проверка</ConfirmDialog>);
+    expect(html).toContain("mz-dialog-header");
+    expect(html).toContain("mz-dialog-actions");
+    expect(html).toContain('aria-busy="true"');
+    expect(html.match(/disabled=""/g)).toHaveLength(3);
+    expect(html).toContain("Выполнить");
+  });
+  it("announces loading and errors without changing empty state semantics", () => {
+    expect(renderToStaticMarkup(<Skeleton />)).toContain('role="status"');
+    const error = renderToStaticMarkup(<ErrorState message="Не удалось загрузить" retry={() => {}} />);
+    expect(error).toContain('role="alert"');
+    expect(error).toContain("Обновить");
+    const empty = renderToStaticMarkup(<EmptyState title="Записей пока нет">Нет данных</EmptyState>);
+    expect(empty).toContain("<h2>Записей пока нет</h2>");
+    expect(empty).not.toContain('role="alert"');
+  });
   it("keeps a status label together in one wrapping flex child", () => {
     const html = renderToStaticMarkup(<StatusIndicator status="WAITING_EXTERNAL">Ожидает подтверждения</StatusIndicator>);
     expect(html).toContain('<span class="mz-status-label">Ожидает подтверждения</span>');

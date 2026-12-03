@@ -1,10 +1,10 @@
-import { Disclosure, Button, Checkbox, CodeDisplay, Dialog, Input, PasswordInput, Select, StatusIndicator, Textarea } from "@vpn/ui";
+import { Disclosure, Button, Checkbox, CodeDisplay, Dialog, DialogActions, Input, PasswordInput, Select, StatusIndicator, Textarea } from "@vpn/ui";
 import { adminCommandPolicy } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type FormEvent } from "react";
 import { api, ApiError, errorText } from "./api";
 import { useCan, useSession } from "./session";
-import { Facts, states } from "./views";
+import { FactComparison, Facts, states } from "./views";
 import { commandPresentation } from "./command-presentation";
 
 export type Field = {
@@ -106,6 +106,7 @@ export function Action({ title, operation, permission, target, version, fields =
     setError("");
   }
   const prior = preview ? baseline?.(preview.command) : undefined;
+  const visibleCommand = preview ? Object.fromEntries(Object.entries(preview.command).filter(([key]) => !fields.some(field => field.name === key && field.type === "password"))) : {};
   const waiting = result?.result.status === "WAITING_EXTERNAL" || result?.result.state === "WAITING_EXTERNAL";
   return <Disclosure className="command" variant="action" label={title} {...presentation} onToggle={event => { if (!event.currentTarget.open) setResult(undefined); }}>
     {result && <div role="status"><p>{waiting ? "Команда ожидает внешнего подтверждения" : "Команда записана"} · <CodeDisplay>{result.commandId}</CodeDisplay></p>
@@ -134,20 +135,19 @@ export function Action({ title, operation, permission, target, version, fields =
     <Dialog open={previewOpen} onClose={closePreview} title={title} busy={pending} className="command-confirm">
       {preview && <>
         <p>Объект <CodeDisplay>{context ?? preview.targetId}</CodeDisplay> · версия {preview.expectedVersion}</p>
-        <div className={prior ? "command-comparison" : ""}>
-          {prior && <section className="mz-card"><h3>Текущая версия</h3><Facts data={prior} /></section>}
-          <section className={prior ? "mz-card" : undefined}><h3>{prior ? "Новая версия" : "Изменения"}</h3><Facts data={{ ...Object.fromEntries(Object.entries(preview.command).filter(([key]) => !fields.some(field => field.name === key && field.type === "password"))), ...(preview.reason && { reason: preview.reason }) }} /></section>
-        </div>
+        {prior ? <><FactComparison prior={prior} next={visibleCommand} />
+          {preview.reason && <Facts data={{ reason: preview.reason }} />}</> :
+          <section><h3>Изменения</h3><Facts data={{ ...visibleCommand, ...(preview.reason && { reason: preview.reason }) }} /></section>}
         {error && <p role="alert">{error}</p>}
         {conflict ? <Button variant="secondary" onClick={() => { closePreview(); void cache.invalidateQueries({ queryKey: ["admin"] }); }}>Обновить объект</Button>
           : saved.current ? <Button loading={pending} onClick={() => void execute()}>Повторить тот же запрос</Button>
           : <form onSubmit={event => void execute(preview, event)}>
             <label>Служебный пароль<PasswordInput name="password" autoComplete="current-password" required /></label>
             {needsCode && <label>Свежий код TOTP<Input name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" required /></label>}
-            <div className="mz-actions">
+            <DialogActions>
               <Button variant="secondary" disabled={pending} onClick={closePreview}>Отмена</Button>
               <Button variant="danger" type="submit" loading={pending}>Подтвердить и выполнить</Button>
-            </div>
+            </DialogActions>
           </form>}
       </>}
     </Dialog>

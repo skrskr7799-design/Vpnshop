@@ -174,15 +174,18 @@ export function Dialog({ open, title, onClose, children, busy, className = "" }:
   }, [open]);
   return <dialog ref={ref} className={"mz-dialog " + className} aria-labelledby={id} aria-busy={busy || undefined}
     onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
-    {open && <div className="mz-dialog-body"><header><h2 id={id}>{title}</h2>
+    {open && <div className="mz-dialog-body"><header className="mz-dialog-header"><h2 id={id}>{title}</h2>
       <IconButton icon="close" label="Закрыть" disabled={busy} onClick={onClose} /></header>{children}</div>}
   </dialog>;
 }
+export function DialogActions({ children }: { children: ReactNode }) {
+  return <div className="mz-actions mz-dialog-actions">{children}</div>;
+}
 export function ConfirmDialog({ confirmLabel, onConfirm, busy, ...props }: DialogProps & { confirmLabel: string; onConfirm: () => void }) {
-  return <Dialog {...props} busy={busy}>{props.children}<div className="mz-actions">
+  return <Dialog {...props} busy={busy}>{props.children}<DialogActions>
     <Button variant="secondary" disabled={busy} onClick={props.onClose}>Отмена</Button>
     <Button variant="danger" loading={busy} onClick={onConfirm}>{confirmLabel}</Button>
-  </div></Dialog>;
+  </DialogActions></Dialog>;
 }
 export function Drawer(props: DialogProps) {
   return <Dialog {...props} className="mz-drawer" />;
@@ -240,14 +243,14 @@ export function LoadingIndicator({ children = "Загрузка…" }: { childre
   return <span role="status" className="mz-loading"><span className="mz-spinner" aria-hidden="true" />{children}</span>;
 }
 export function Skeleton() {
-  return <div className="mz-skeleton"><LoadingIndicator /></div>;
+  return <div className="mz-skeleton mz-state"><LoadingIndicator /></div>;
 }
 export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
-  return <Card className="mz-empty"><Icon name="layers" size={24} /><h2>{title}</h2>{children}</Card>;
+  return <Card className="mz-empty mz-state"><span className="mz-state-icon"><Icon name="layers" size={22} /></span><div className="mz-state-copy"><h2>{title}</h2>{children}</div></Card>;
 }
 export function ErrorState({ message, retry }: { message: string; retry?: () => unknown }) {
-  return <div className="mz-error-state"><Icon name="warning" /><p role="alert">{message}</p>
-    {retry && <Button variant="secondary" onClick={() => void retry()}>Обновить</Button>}</div>;
+  return <div className="mz-error-state mz-state"><span className="mz-state-icon"><Icon name="warning" size={22} /></span><div className="mz-state-copy"><p role="alert">{message}</p>
+    {retry && <Button variant="secondary" onClick={() => void retry()}><Icon name="refresh" size={16} />Обновить</Button>}</div></div>;
 }
 export function DataTable({ label, columns, children }: { label: string; columns: { id: string; label: ReactNode }[]; children: ReactNode }) {
   return <div className="mz-table-scroll" role="region" aria-label={label} tabIndex={0}><table>

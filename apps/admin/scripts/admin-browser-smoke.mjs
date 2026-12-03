@@ -327,6 +327,16 @@ try {
   await evaluate('[...document.querySelectorAll("button")].find(button => button.checkVisibility() && button.textContent === "Проверить команду").focus()');
   await click("Проверить команду");
   await until(text("Свежий код TOTP"));
+  assert.ok(await evaluate(`(() => {
+    const dialog = document.querySelector("dialog[open]");
+    const table = dialog?.querySelector(".command-comparison");
+    const row = table?.querySelector('[data-comparison-field="amountMinor"]');
+    const values = [...(row?.querySelectorAll("td") ?? [])].map(x => x.textContent.replace(/\\s/g, " "));
+    return values[0] === "110,00 RUB" && values[1] === "100,00 RUB"
+      && Boolean(dialog.querySelector('[name="password"]')?.required)
+      && Boolean(dialog.querySelector('[name="code"]')?.required)
+      && table.scrollWidth <= table.clientWidth + 1;
+  })()`), "Comparison preserves both prices, required step-up and narrow layout");
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await until("!document.querySelector('dialog[open]') && document.activeElement.textContent === 'Проверить команду'");

@@ -121,6 +121,19 @@ export function Facts({ data, keys = Object.keys(data) }: { data: Record<string,
     </div>;
   })}</dl>;
 }
+/** Compare corresponding fields without changing the command or the source snapshot. */
+export function FactComparison({ prior, next }: { prior: Record<string, unknown>; next: Record<string, unknown> }) {
+  const keys = [...new Set([...Object.keys(prior), ...Object.keys(next)])];
+  const display = (data: Record<string, unknown>, key: string) => fieldMoney(data, key) ?? valueText(data[key]);
+  return <table className="command-comparison" role="table" aria-label="Сравнение версий">
+    <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader" className="command-comparison-field">Параметр</th>
+      <th scope="col" role="columnheader">Текущая версия</th><th scope="col" role="columnheader">Новая версия</th></tr></thead>
+    <tbody role="rowgroup">{keys.map(key => <tr key={key} role="row" data-comparison-field={key}>
+      <th scope="row" role="rowheader">{fieldMoney(prior, key) !== null && fieldMoney(next, key) !== null ? "Сумма" : label(key)}</th>
+      <td role="cell">{display(prior, key)}</td><td role="cell">{display(next, key)}</td>
+    </tr>)}</tbody>
+  </table>;
+}
 const compactColumns: Record<string, string[]> = {
   "/users": ["email", "status", "activation"], "/orders": ["id", "orderPrice", "status"],
   "/payments/transactions": ["amountMinor", "kind", "allocation"], "/payments/attempts": ["id", "status", "orderId"],

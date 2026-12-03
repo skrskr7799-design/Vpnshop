@@ -387,3 +387,33 @@ html[data-mzt-reduce-motion] .mz-brand-opening { display: none; }
   .mz-mobile-topbar .mz-mobile-tools { justify-self: end; grid-column: 3; grid-row: 1; }
   html[data-mzt-keyboard]:has(.mz-mobile-nav) { scroll-padding-bottom: 16px; }
 }
+
+/* Shared dialog hierarchy and states; retain MZT geometry and native dialog behavior. */
+.mz-dialog-body { min-width: 0; overscroll-behavior: contain; overflow-wrap: break-word; }
+.mz-dialog-header h2 { min-width: 0; overflow-wrap: anywhere; }
+.mz-dialog-header > .mz-icon-button { border: 1px solid var(--mz-line); border-radius: var(--mz-radius); background: var(--mz-rail); }
+.mz-dialog-header > .mz-icon-button:hover:not(:disabled) { background: var(--mz-hover); border-color: var(--mz-violet); }
+.mz-dialog:not(.mz-drawer) .mz-dialog-header {
+  position: sticky; inset-block-start: 0; z-index: 2;
+  background: var(--mz-raised); padding-block: 3px 8px; border-block-end: 1px solid var(--mz-line);
+}
+.mz-dialog:not(.mz-drawer) .mz-dialog-body { scroll-padding-block-start: 88px; }
+.mz-dialog-actions { justify-content: flex-end; padding-block-start: 10px; border-block-start: 1px solid var(--mz-line); gap: 8px; }
+.mz-dialog-actions > .mz-button { min-width: 0; overflow-wrap: anywhere; }
+.mz-state { min-width: 0; }
+.mz-empty.mz-state, .mz-error-state.mz-state {
+  display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; align-items: start;
+}
+.mz-state-icon { display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--mz-line); border-radius: var(--mz-radius); background: var(--mz-rail); }
+.mz-state-copy { min-width: 0; overflow-wrap: anywhere; display: grid; gap: 8px; justify-items: start; }
+.mz-error-state.mz-state { border: 1px solid var(--mz-line); }
+.mz-error-state .mz-state-icon { color: var(--mz-danger); }
+.mz-skeleton.mz-state { display: grid; align-content: center; }
+@media (max-width: 479px) {
+  .mz-dialog-header { gap: 8px; }
+  .mz-dialog-header h2 { font-size: 1.12rem; }
+  .mz-dialog-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .mz-dialog-actions > .mz-button { width: 100%; }
+  .mz-empty.mz-state, .mz-error-state.mz-state { grid-template-columns: 32px minmax(0, 1fr); gap: 8px; }
+  .mz-state-icon { width: 32px; height: 32px; }
+}
