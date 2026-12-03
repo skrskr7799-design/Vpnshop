@@ -391,17 +391,30 @@ try {
     document.addEventListener("animationstart", event => {
       if (event.animationName === "mz-form-shake") window.__mztFeedbackEvents.push(event.target.getAttribute("name") || event.target.textContent);
     });`);
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  await until('matchMedia("(prefers-reduced-motion: reduce)").matches');
   await click("Создать аккаунт");
   await until(text("Пароли не совпадают"));
-  assert.ok(await evaluate(`(() => {
+  // Wait for the committed field state and two paints, including feedback RAF.
+  await until('document.querySelector("[name=confirmPassword]")?.getAttribute("aria-invalid") === "true"');
+  await delay(350);
+  const validationFeedback = await evaluate(`(() => {
     const field = document.querySelector('[name="confirmPassword"]');
     const alert = [...document.querySelectorAll('[role="alert"]')].find(node => node.textContent.includes("Пароли не совпадают"));
-    return field?.getAttribute("aria-invalid") === "true" && alert &&
-      getComputedStyle(alert).color === "rgb(206, 157, 169)" &&
-      getComputedStyle(field).borderTopColor === "rgb(206, 157, 169)" &&
-      window.__mztFeedbackEvents.length === 0 && !field.classList.contains("mz-form-shake");
-  })()`), "Muted validation and no shake in reduced-motion mode");
+    return { invalid: field?.getAttribute("aria-invalid"), alertColor: alert ? getComputedStyle(alert).color : null,
+      borderColor: getComputedStyle(field).borderTopColor, events: window.__mztFeedbackEvents.length,
+      shaking: field.classList.contains("mz-form-shake"), reduced: matchMedia("(prefers-reduced-motion: reduce)").matches,
+      localReduced: document.documentElement.hasAttribute("data-mzt-reduce-motion") };
+  })()`);
+  console.log("Registration feedback:", JSON.stringify(validationFeedback));
+  assert.equal(validationFeedback.invalid, "true", "Invalid field semantics");
+  assert.equal(validationFeedback.alertColor, "rgb(206, 157, 169)", "Muted message color");
+  assert.equal(validationFeedback.borderColor, "rgb(206, 157, 169)", "Muted field border");
+  assert.equal(validationFeedback.reduced, true, "System reduced motion");
+  assert.equal(validationFeedback.events, 0, "No shake events in reduced motion");
+  assert.equal(validationFeedback.shaking, false, "No pending shake class");
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+  await until('!matchMedia("(prefers-reduced-motion: reduce)").matches');
   await click("Создать аккаунт");
   await until("window.__mztFeedbackEvents.includes('confirmPassword')");
   await until("!document.querySelector('[name=confirmPassword]').classList.contains('mz-form-shake')");
