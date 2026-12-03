@@ -17,6 +17,7 @@ const now = new Date().toISOString();
 let signedIn = false;
 let role = "OWNER";
 let capturingScreens = false;
+let panelDisabled = false;
 let commandCalls = 0;
 let planCreateCalls = 0;
 let rejectedPlanKey;
@@ -128,10 +129,11 @@ const server = createServer(async (req, res) => {
     panelBinding: null, _count: { periods: 1 }, nextBoundaryAt: now }]));
   if (path === "/api/config") return json({ version: 1, product: { brandName: "Компания «Магазин связи»" } });
   if (path === "/api/operations/status") return json({ asOf: now, ...(admin && { panelAccessReview: 1 }),
-    product: { registration: true, payments: false, support: true, maintenance: false, remnawave: "DISABLED", smtp: "DISABLED", telegram: "CONFIGURED_UNVERIFIED", google: "DISABLED", platega: "CONTRACT_BLOCKED" }, services: [
+    product: { registration: true, payments: false, support: true, maintenance: false, remnawave: panelDisabled ? "DISABLED" : "CONFIGURED_UNVERIFIED", smtp: "DISABLED", telegram: "CONFIGURED_UNVERIFIED", google: "DISABLED", platega: "CONTRACT_BLOCKED" }, services: [
     { key: "worker", state: "STALE", observedAt: now, data: null, reasonCode: "WORKER_STALE" },
-    { key: "panel", state: "UNAVAILABLE", observedAt: null, data: null, reasonCode: "PANEL_DISABLED" },
-  ], alerts: [{ id: "worker", kind: "worker", reasonCode: "WORKER_STALE" }] });
+    { key: "panel", state: "UNAVAILABLE", observedAt: null, data: null, reasonCode: panelDisabled ? "PANEL_DISABLED" : "PANEL_UNAVAILABLE" },
+  ], alerts: [{ id: "worker", kind: "worker", reasonCode: "WORKER_STALE" },
+    ...(!panelDisabled ? [{ id: "panel", kind: "panel", reasonCode: "PANEL_UNAVAILABLE" }] : [])] });
   if (path === "/api/operations/settings" && admin) return json({ version: 1, registrationEnabled: true,
     emailRegistrationEnabled: true, telegramRegistrationEnabled: false, googleRegistrationEnabled: false,
     subscriptionLinkAllowed: true, fulfillmentLagWarnSeconds: 900, paymentLagWarnSeconds: 900 });
@@ -359,6 +361,7 @@ try {
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
   await until("document.activeElement.className === 'skip'");
+  panelDisabled = true;
   await evaluate(`document.querySelector(".mz-mobile-nav a[href='/operations']").click()`);
   await until(text("Состояние фоновых процессов"));
   await until(text("Интеграция отключена"));
@@ -629,7 +632,7 @@ try {
   if (process.env.MZT_VISUAL_DIR) {
     capturingScreens = true;
     await visualQa({ site: "admin", dist, send, evaluate, until, origin,
-      prepare: screen => { signedIn = !screen.guest; role = "OWNER"; },
+      prepare: screen => { signedIn = !screen.guest; role = "OWNER"; panelDisabled = screen.id !== "dashboard" && screen.id !== "operations-unavailable"; },
       afterLoad: async screen => {
         if (screen.id === "user-devices") {
           await click("Устройства");
@@ -678,6 +681,7 @@ try {
         { id: "audit-details", path: "/audit/audit-fixture-001", ready: historical.action },
         { id: "segments", path: "/segments", ready: "Сохранённые сегменты" },
         { id: "operations", path: "/operations", ready: "Интеграция отключена" },
+        { id: "operations-unavailable", path: "/operations", ready: "Источник недоступен" },
         { id: "panel-inventory", path: "/operations/inventory", ready: "Проверено 50" },
         { id: "panel-adoption", path: "/operations/inventory/inventory-completed", ready: "Принять профиль" },
         { id: "panel-access-review", path: "/operations/panel-access", ready: "panel-action-fixture" },
