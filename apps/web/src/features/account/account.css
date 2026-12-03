@@ -305,3 +305,5 @@
 .mzt-thread-form textarea { resize: vertical; }
 .mzt-support-send { display: flex; justify-content: end; }
 .mzt-support-thread > .mz-action-rail { border-block-start: 1px solid var(--mz-line); padding-block-start: 6px; }
+
+.mzt-support-unread-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

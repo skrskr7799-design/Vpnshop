@@ -312,7 +312,7 @@ try {
   await fit();
   await click("Все обращения");
   await until('Boolean(document.querySelector(".mzt-support-row"))');
-  assert.equal(await evaluate('document.querySelectorAll(".mzt-support-row .mz-badge").length'), 0);
+  assert.equal(await evaluate('document.querySelectorAll(".mzt-support-row .mzt-support-unread").length'), 0);
   await fit();
   await until('document.querySelector(".mzt-notice-link").getAttribute("aria-label").includes("непрочитано: 1")');
   await evaluate('document.querySelector(".mzt-notice-link").click()');

@@ -90,7 +90,7 @@ export function SupportPage() {
           <span className="mzt-support-meta"><StatusIndicator status={ticket.status}>{label(ticket.status)}</StatusIndicator><span>{categories[ticket.category]}</span></span>
           <span className="mz-muted">№ {ticket.id.slice(0, 8)} · {date(ticket.updatedAt)}</span>
         </span>
-        <span className="mzt-support-row-end">{!!ticket.unread && <Badge tone="accent" aria-label={`Новые события: ${ticket.unread}`}>{ticket.unread}</Badge>}<Icon name="arrow" size={16} /></span>
+        <span className="mzt-support-row-end">{!!ticket.unread && <span className="mzt-support-unread"><Badge tone="accent"><span className="mzt-support-unread-label">Новые события: </span>{ticket.unread}</Badge></span>}<Icon name="arrow" size={16} /></span>
       </Link>} /></section>
     <ProductLinks kind="support" />
   </>;
