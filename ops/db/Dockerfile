@@ -8,7 +8,8 @@ FROM node:24.22.3-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b
 COPY ops/build/bookworm.sources /etc/apt/sources.list.d/debian.sources
 COPY --chmod=0555 ops/build/apt-install.sh /usr/local/bin/mzt-apt-install
 RUN mzt-apt-install ca-certificates curl gcc meson ninja-build pkg-config \
-    libssl-dev libxml2-dev libpq-dev liblz4-dev libzstd-dev libbz2-dev libyaml-dev liblzma-dev zlib1g-dev
+    libssl-dev libxml2-dev libpq-dev liblz4-dev libzstd-dev libbz2-dev libyaml-dev liblzma-dev \
+    zlib1g=1:1.2.13.dfsg-1+deb12u1 zlib1g-dev=1:1.2.13.dfsg-1+deb12u1
 RUN --mount=type=secret,id=proxy_ca \
     if [ -r /run/secrets/proxy_ca ]; then export CURL_CA_BUNDLE=/run/secrets/proxy_ca; fi; \
     curl -fLsS --retry 2 https://codeload.github.com/pgbackrest/pgbackrest/tar.gz/refs/tags/release/2.57.0 -o /tmp/source.tar.gz && \
@@ -20,7 +21,8 @@ FROM postgres-base AS database
 ARG REVISION=unknown
 LABEL org.opencontainers.image.revision=${REVISION} org.opencontainers.image.source=https://github.com/skrskr7799-design/Vpnshop
 COPY --from=backrest-build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
-RUN mzt-apt-install libxml2 liblz4-1 libzstd1 libbz2-1.0 libyaml-0-2 liblzma5 && \
+RUN mzt-apt-install libxml2 liblz4-1 libzstd1 libbz2-1.0 libyaml-0-2 liblzma5 zlib1g=1:1.2.13.dfsg-1+deb12u1 && \
+    test "$(dpkg-query -W -f='${Version}' zlib1g)" = '1:1.2.13.dfsg-1+deb12u1' && \
     rm -f /usr/local/bin/gosu && \
     install -d -o 999 -g 999 /state/db /state/repo /state/proofs && \
     touch /state/db/.keep /state/repo/.keep /state/proofs/.keep && chown 999:999 /state/db/.keep /state/repo/.keep /state/proofs/.keep
@@ -33,7 +35,8 @@ FROM database AS backup
 ARG REVISION=unknown
 LABEL org.opencontainers.image.revision=${REVISION} org.opencontainers.image.source=https://github.com/skrskr7799-design/Vpnshop
 USER 0
-RUN mzt-apt-install awscli gnupg
+RUN mzt-apt-install awscli gnupg && \
+    test "$(dpkg-query -W -f='${Version}' zlib1g)" = '1:1.2.13.dfsg-1+deb12u1'
 COPY --chmod=0555 ops/db/with-postgres.py /usr/local/bin/mzt-with-postgres
 COPY --chmod=0555 ops/backup/logical.sh /usr/local/bin/mzt-logical
 USER 999:999
