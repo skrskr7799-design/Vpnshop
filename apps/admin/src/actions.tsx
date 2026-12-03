@@ -1,18 +1,55 @@
 import { MZT_RESERVED_NAMES } from "@vpn/shared";
 import { useState } from "react";
 import type { OwnerDevices, PanelAccessManagement } from "@vpn/shared";
-import { Button, Tabs } from "@vpn/ui";
+import { Button, CodeDisplay, FormField, Input, Tabs } from "@vpn/ui";
+import { createDraftPlanCode } from "./plan-code";
 import { Link } from "react-router";
 import { Action } from "./commands";
 import { useCan, useSession } from "./session";
 import { RequestState, Table, useAdmin, type Page, type Row } from "./views";
 
 export function PlanCreate() {
+  const allowed = useCan("plans:write");
+  const [automaticCode, setAutomaticCode] = useState(() => allowed ? createDraftPlanCode(crypto.randomUUID()) : "");
+  const [manual, setManual] = useState(false);
+  const [manualCode, setManualCode] = useState("");
+  const [name, setName] = useState("");
+  const [limit, setLimit] = useState("5");
+  if (!allowed) return null;
   return <Action title="Создать тариф" operation="plan.create" permission="plans:write" version={0}
     target={body => String(body.code)} fields={[
-      { name: "code", label: "Код" }, { name: "name", label: "Название" },
-      { name: "deviceLimit", label: "Лимит устройств", type: "number", value: 5 },
-    ]} />;
+      { name: "name", label: "Название" },
+      { name: "deviceLimit", label: "Лимит устройств", type: "number" },
+      { name: "code", label: "Код" },
+    ]} after={() => {
+      setAutomaticCode(createDraftPlanCode(crypto.randomUUID()));
+      setManual(false); setManualCode(""); setName(""); setLimit("5");
+    }} renderFields={pending => <div className="admin-plan-draft">
+      <FormField label="Название тарифа">{control =>
+        <Input {...control} name="name" value={name} onChange={event => setName(event.target.value)}
+          maxLength={80} required disabled={pending} placeholder="Например, MZT Standard" />}</FormField>
+      <FormField label="Лимит устройств" hint="От 1 до 100 устройств.">{control =>
+        <Input {...control} name="deviceLimit" type="number" min={1} max={100} step={1} value={limit}
+          onChange={event => setLimit(event.target.value)} required disabled={pending} />}</FormField>
+      <p className="admin-meta">После создания добавьте и опубликуйте предложение с ценой и сроком.</p>
+      <div className="admin-plan-code">
+        <p className="admin-meta">Код тарифа неизменяем после создания.</p>
+        {manual ? <>
+          <FormField label="Код тарифа" hint="2–31 символ: строчная латиница, цифры и дефисы; первый символ — буква или цифра.">{control =>
+            <Input {...control} name="code" value={manualCode} onChange={event => setManualCode(event.target.value)}
+              pattern={"[a-z0-9][a-z0-9\\-]{1,30}"} minLength={2} maxLength={31} autoCapitalize="none" spellCheck={false}
+              required disabled={pending} />}</FormField>
+          <Button variant="quiet" disabled={pending} onClick={() => setManual(false)}>Использовать автоматический код</Button>
+        </> : <>
+          <input type="hidden" name="code" value={automaticCode} />
+          <p className="admin-plan-code-value">Автоматический код <CodeDisplay>{automaticCode}</CodeDisplay></p>
+          <div className="mz-actions">
+            <Button variant="quiet" disabled={pending} onClick={() => { setManualCode(automaticCode); setManual(true); }}>Указать код вручную</Button>
+            <Button variant="quiet" disabled={pending} onClick={() => setAutomaticCode(createDraftPlanCode(crypto.randomUUID()))}>Сгенерировать новый код</Button>
+          </div>
+        </>}
+      </div>
+    </div>} />;
 }
 export function PlanActions({ plan, versions, publications }: { plan: Row; versions: Row[]; publications: Row[] }) {
   const version = String(plan.revision);

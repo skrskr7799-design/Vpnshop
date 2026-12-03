@@ -551,8 +551,8 @@ export default function AdminWorkspace() {
         {row.revision !== null && row.currentRevision === row.revision && <Action title="Запросить повторную проверку"
           operation="job.requeue" permission="jobs:write" target={row.id} version={String(row.revision)} />}
       </>}</Detail>} />
-      <Route path="plans" element={<List title="Тарифы" path="/plans" columns={["name", "code", "revision", "deviceLimit", "isActive"]}
-        filters={[["active", "Активен", ["true", "false"]]]} destination={row => "/plans/" + row.id}><PlanCreate /></List>} />
+      <Route path="plans" element={<List title="Тарифы" path="/plans" columns={["name", "deviceLimit", "isActive", "code", "revision"]}
+        filters={[["active", "В продаже", ["true", "false"]]]} destination={row => "/plans/" + row.id}><PlanCreate /></List>} />
       <Route path="plans/:id" element={<PlanDetail actions={(plan, versions, publications) => <PlanActions plan={plan} versions={versions} publications={publications} />} />} />
       <Route path="support" element={<SupportQueue />}>
         <Route path=":id" element={<SupportDetail command={ticket => <SupportActions key={ticket.id} ticket={ticket} />} />} />

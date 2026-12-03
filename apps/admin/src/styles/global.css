@@ -475,3 +475,10 @@
 .admin-order-identity > small { font-size: .75rem; font-weight: 450; }
 .table-scroll td[data-column="amountMinor"], .table-scroll td[data-column="amount"], .table-scroll td[data-column="orderPrice"] { font-variant-numeric: tabular-nums; }
 .table-scroll .admin-money { white-space: normal; overflow-wrap: anywhere; }
+
+/* P05-C: keep draft fields primary; immutable generated code is secondary. */
+.admin-plan-draft, .admin-plan-code { display: grid; gap: 10px; min-width: 0; }
+.admin-plan-code { border-block-start: 1px solid var(--mz-line); padding-block-start: 10px; }
+.admin-plan-code-value { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; font-size: .82rem; color: var(--mz-secondary); }
+.admin-plan-code-value .mz-code { overflow-wrap: anywhere; }
+.admin-plan-code .mz-actions { gap: 4px; }

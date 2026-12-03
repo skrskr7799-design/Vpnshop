@@ -18,6 +18,10 @@ let signedIn = false;
 let role = "OWNER";
 let capturingScreens = false;
 let commandCalls = 0;
+let planCreateCalls = 0;
+let rejectedPlanKey;
+let retryPlanKey;
+let retryPlanBody;
 let commandKey;
 let commandBody;
 const fixtureSignInPassword = ["local", "test", "password"].join("-");
@@ -171,6 +175,32 @@ const server = createServer(async (req, res) => {
   }
   if (path.startsWith("/api/commands/")) {
     const operation = path.split("/")[3];
+    if (operation === "plan.create") {
+      assert.equal(role, "OWNER");
+      assert.equal(input.expectedVersion, "0");
+      assert.equal(input.confirmationId, undefined);
+      assert.equal(input.reason, undefined);
+      assert.deepEqual(Object.keys(input.command).sort(), ["code", "deviceLimit", "name"]);
+      assert.equal(input.command.name, "Тариф 東京");
+      assert.equal(input.command.deviceLimit, 5);
+      assert.equal(decodeURIComponent(path.split("/")[4]), input.command.code);
+      assert.match(input.command.code, /^[a-z0-9][a-z0-9-]{1,30}$/);
+      planCreateCalls++;
+      if (planCreateCalls === 1) {
+        assert.equal(input.command.code, "standard");
+        rejectedPlanKey = req.headers["idempotency-key"];
+        return json({ error: { code: "CODE_TAKEN" } }, 409);
+      }
+      assert.notEqual(req.headers["idempotency-key"], rejectedPlanKey);
+      assert.notEqual(input.command.code, "standard");
+      if (planCreateCalls === 2) {
+        retryPlanKey = req.headers["idempotency-key"]; retryPlanBody = input;
+        return json({ error: { code: "UNAVAILABLE" } }, 503);
+      }
+      assert.equal(req.headers["idempotency-key"], retryPlanKey);
+      assert.deepEqual(input, retryPlanBody);
+      return json({ commandId: "plan.create-saved", result: { id: "new-plan", version: 1 } });
+    }
     if (operation === "support.reply" || operation === "support.action") {
       assert.equal(input.confirmationId, undefined);
       assert.equal(input.reason, undefined);
@@ -402,6 +432,32 @@ try {
   await until("document.activeElement.id === 'row-id-customer'");
   await menu("Тарифы");
   await until(text(plan.name));
+  await click("Создать тариф");
+  const automatic = await evaluate('document.querySelector(".admin-plan-draft input[name=code]").value');
+  assert.match(automatic, /^[a-z0-9][a-z0-9-]{1,30}$/);
+  const fillPlan = (name, value) => evaluate(`(() => {
+    const field = document.querySelector(".admin-plan-draft input[name=" + ${JSON.stringify(name)} + "]");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, ${JSON.stringify(value)});
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  await fillPlan("name", "Тариф 東京");
+  assert.equal(await evaluate('document.querySelector(".admin-plan-draft input[name=code]").value'), automatic);
+  await click("Указать код вручную");
+  await fillPlan("code", "standard");
+  const beforePlanCreate = stepUps;
+  await submitRoutine("Создать тариф");
+  await until(text("Этот код тарифа уже занят"));
+  assert.equal(await evaluate('document.querySelector(".admin-plan-draft input[name=name]").value'), "Тариф 東京");
+  await click("Использовать автоматический код");
+  assert.equal(await evaluate('document.querySelector(".admin-plan-draft input[name=code]").value'), automatic);
+  await submitRoutine("Создать тариф");
+  await until(text("Повторить тот же запрос"));
+  await click("Повторить тот же запрос");
+  await verifyCommandResult("plan.create-saved");
+  await until('document.querySelector(".admin-plan-draft input[name=name]")?.value === ""');
+  assert.equal(planCreateCalls, 3);
+  assert.equal(stepUps, beforePlanCreate);
+  await fit();
   await click(plan.name);
   await until(text("История предложений"));
   await click("Опубликовать предложение");

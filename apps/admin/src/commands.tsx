@@ -1,7 +1,7 @@
 import { Disclosure, Button, Checkbox, CodeDisplay, Dialog, DialogActions, Feedback, FormField, Input, PasswordInput, Select, Textarea } from "@vpn/ui";
 import { adminCommandPolicy } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { api, ApiError, errorText } from "./api";
 import { useCan, useSession } from "./session";
 import { FactComparison, Facts, states, valueText } from "./views";
@@ -17,9 +17,9 @@ type Envelope = {
 };
 type Preview = Omit<Envelope, "confirmationId"> & { targetId: string };
 export type Result = { commandId: string; result: Record<string, unknown>; invitationToken?: string; stageToken?: string };
-export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, after, context, inlineReply = false }: {
+export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, after, context, inlineReply = false, renderFields }: {
   title: string; operation: string; permission: string; target: string | ((body: Command) => string);
-  version: string | number; fields?: Field[]; payload?: Command; baseline?: (command: Command) => Record<string, unknown> | undefined; after?: (response: Result, command: Command) => unknown; context?: string; inlineReply?: boolean;
+  version: string | number; fields?: Field[]; payload?: Command; baseline?: (command: Command) => Record<string, unknown> | undefined; after?: (response: Result, command: Command) => unknown; context?: string; inlineReply?: boolean; renderFields?: (pending: boolean) => ReactNode;
 }) {
   const allowed = useCan(permission);
   const policy = adminCommandPolicy(operation, payload);
@@ -119,7 +119,7 @@ export function Action({ title, operation, permission, target, version, fields =
     {result && <section className="admin-command-result">
       <Feedback tone={waiting ? "warning" : "info"}>{waiting ? "Ожидаем подтверждения внешнего сервиса" :
         (operation === "support.reply" || operation === "support.action") && result.result.replied === true
-          ? "Ответ отправлен" : operation === "support.action" && typeof result.result.after === "string" ? "Обращение обновлено" : "Результат получен"}</Feedback>
+          ? "Ответ отправлен" : operation === "support.action" && typeof result.result.after === "string" ? "Обращение обновлено" : operation === "plan.create" && typeof result.result.id === "string" ? "Тариф создан" : "Результат получен"}</Feedback>
       {!waiting && (result.result.status != null || result.result.state != null) &&
         <p className="admin-meta">Состояние: {valueText(result.result.status ?? result.result.state)}</p>}
       {result.invitationToken && <p>Одноразовый код для защищённой передачи <CodeDisplay>{result.invitationToken}</CodeDisplay></p>}
@@ -134,7 +134,7 @@ export function Action({ title, operation, permission, target, version, fields =
       <Button variant="secondary" loading={pending} onClick={() => policy.stepUp ? setPreviewOpen(true) : void execute()}>
         {policy.stepUp ? "Вернуться к попытке" : "Повторить тот же запрос"}</Button>
     </div> : <form onSubmit={prepare}>
-      {fields.map(field => field.type === "checkbox" ? <Checkbox key={field.name} name={field.name}
+      {renderFields ? renderFields(pending) : fields.map(field => field.type === "checkbox" ? <Checkbox key={field.name} name={field.name}
         defaultChecked={field.value === "true"}>{field.label}</Checkbox> : <FormField key={field.name} label={field.label} hint={field.hint}>
         {control => field.options ? <Select {...control} name={field.name} defaultValue={field.value}>{field.required === false && <option value="">—</option>}
           {field.options.map(option => typeof option === "string" ? <option key={option} value={option}>{states[option] ?? option}</option> :

@@ -195,6 +195,7 @@ export function Table({ rows, columns, destination, compactUsers, priority, empt
           ? <Link id={"row-" + row.id} state={{ returnTo, focusRow: row.id }} to={destination(row)}>{compactUsers && <Icon name="users" size={19} />}
             {compactUsers && typeof row.mztName === "string" && <b>{valueText(row.mztName)}</b>}
             {support && key === "subject" ? <SupportTicketIdentity ticket={row} /> : orderList && key === "id" ? <span className="admin-order-identity"><strong>{orderSnapshot?.name || "Заказ"}</strong><small className="admin-meta" title={row.id}>№ {row.id.slice(0, 8)}</small></span> : key === "id" ? <span className="admin-key-link" title={row.id}><CodeDisplay>{row.id}</CodeDisplay></span> : valueText(value)}</Link>
+          : key === "isActive" && typeof value === "boolean" ? <StatusIndicator status={value ? "ACTIVE" : "DISABLED"} tone={value ? "success" : "neutral"}>{value ? "В продаже" : "Не в продаже"}</StatusIndicator>
           : support && key === "unread" ? (typeof value === "number" && value > 0 ? <span className="admin-ticket-unread" aria-label={`Новые события: ${value}`}>{value}</span> : null)
           : orderPrice ? <span className="admin-money">{currencyMovement(String(orderPrice.amountMinor), orderPrice.currency)}</span>
             : money !== null ? <span className="admin-money">{money}</span>
@@ -235,7 +236,7 @@ function AuditEvents({ rows }: { rows: Row[] }) {
 const listTitles: Record<string, string> = {
   "/audit": "События", "/support/cases": "Обращения", "/users": "Клиенты", "/users/registrations": "Заявки на регистрацию",
   "/orders": "Заказы", "/payments/transactions": "Операции", "/payments/attempts": "Попытки оплаты", "/payments/cases": "Проверка операций",
-  "/subscriptions": "Подписки",
+  "/subscriptions": "Подписки", "/plans": "Тарифы",
 };
 type FilterOption = string | { value: string; label: string };
 type Filter = [key: string, title: string, values?: readonly FilterOption[]];
