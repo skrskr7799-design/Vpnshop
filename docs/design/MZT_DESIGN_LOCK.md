@@ -1,0 +1,59 @@
+# MZT V5 design lock — VPNShop v2.0.3
+
+Status: **RESTORATION AUDIT / P06 PAUSED**. Owner approved preserving existing v2.0.3 and comparing prior accepted implementations before selective visual restoration. This lock is a guardrail, not a declaration of pixel-perfect acceptance. No rollback, main merge, deployment, release or new product work. Do not resume P06/P07/P08 implementation until the restoration findings have been reviewed.
+
+## 1. Immutable comparison checkpoints
+
+| Commit | Role | Evidence |
+|---|---|---|
+| 2168d13bd806760aeddd44802ce94074267892c1 | Actual P01-D shared forms, metrics and observation implementation | Follow-up c67fe97 passed |
+| c67fe97295c179512d78363e30366dfe92af3abe | P01-A–D shared unification, green | [CI 47120827414](https://github.com/skrskr7799-design/Vpnshop/actions/runs/47120827414), [full visual archive](https://github.com/skrskr7799-design/Vpnshop/actions/runs/47120827414/artifacts/15731628407) |
+| cdca87ce08d187ce9594ebf556498866eda36106 | P02 shell + P01, green; earliest complete mobile/desktop comparison baseline | [CI 47124525019](https://github.com/skrskr7799-design/Vpnshop/actions/runs/47124525019), [372 PNG screenshots](https://github.com/skrskr7799-design/Vpnshop/actions/runs/47124525019/artifacts/15732548167) |
+| 40a56e23c201d6315629aed34dce514b71806609 | P03 storefront profile, connection, notices and logout fixes | Preserve functional changes, compare presentation |
+| f342e47b3e0303207b1f2291a46fcd373c988c3d | P04 support, green | [CI 47144082444](https://github.com/skrskr7799-design/Vpnshop/actions/runs/47144082444) |
+| 692d9af8094cc26de93205b704ae448e74307458 | P05 staff/audit/security, green; last green pre-P06 checkpoint | [CI 47153874893](https://github.com/skrskr7799-design/Vpnshop/actions/runs/47153874893) |
+| f0e738942caacdbd289cf1736ce1d7984a25cbf7 | Frozen current source, P06-A | [CI 47157837940](https://github.com/skrskr7799-design/Vpnshop/actions/runs/47157837940) failed at Chromium DevTools startup, not a proven application regression |
+ 
+Frozen branch: `archive/v2.0.3-before-design-audit`. Working branch: `work/v2.0.3-quality-polish`. Isolated comparison branch: `work/v2.0.3-design-audit` (full screenshot mode only; no deployment). Full prior conversation including all owner screenshots and exact chat-cutoff SHA could not be recovered; the supplied screenshot is a chat concept and corroborates P01-D states, not a screenshot of the running application. The mounted earlier chat excerpt records v2.0.2 POLISH-01, not a complete v2.0.3 transcript. Do not claim every checkpoint is owner-approved pixel by pixel.
+
+## 2. Locked shared primitives and scope
+
+Use existing `packages/ui/src/index.tsx`, `packages/ui/src/style.css`, `packages/ui/src/icons.tsx`, original assets and current tokens. Original Master/Wordmark/Assembly, labyrinth, subdued violet/graphite, typography, clipped outer cards, chronograph, approved desktop/tablet navigation and left floating mobile sidebar stay. No alternate brand or wholesale redesign. Reference `docs/design/references/mzt-fluid-no-js.html` is selectively approved direction, not runtime UI; exclude Fluid Empty State artwork. Existing contextual empty-state component remains valid.
+
+| Primitive | Reference / lock |
+|---|---|
+| StatusIndicator / Badge | 21c55cd through c67fe97; Signal bare default, Soft capsule for selected contexts. No new decorative tones. |
+| Switch / Checkbox | 21c55cd through c67fe97; native controls, fixed horizontal track, 20px checkbox, 44px hit area, actual semantics. |
+| Conversation / ConversationMessage / Timeline / TimelineEntry / ActionRail | aa766ca; f342e47 adds approved private variation and date separator. Keep existing operator structure, accessible timestamps, no invented online/read state. |
+| DataListHeader / DataTable / EventLog / EventLogEntry / Feedback / Disclosure | e776cf4 and 4cb7ef6; compact rows, loaded-page count, details behind deliberate reveal, no raw success payloads. |
+| FormField / MetricCard / ObservationStatus | 2168d13 and c67fe97. Disabled neutral, FRESH green, STALE amber, UNAVAILABLE red, unknown neutral; time reflects server observation; exact reason accessible. |
+| MobileSidebar | cdca87c, preserve left floating inset, existing dock and desktop/tablet sidebar. |
+| EmptyState | Existing primitive, P03 contextual icon parameter; no new collection. |
+
+No replacing approved components simply to make everything look alike. Applying an existing primitive on another screen is not redesign. Any proposed visual deviation must name the actual defect, reference source and screenshot, compare current and reference on comparable data/viewports, and record owner decision.
+
+## 3. Source audit results (cdca87c -> f0e7389)
+
+Compared Git tree blobs and source, not just documentation: original asset files and reference HTML unchanged. Shared UI index diff limited to optional contextual EmptyState icon, optional private Conversation variant and ConversationDay; shared CSS adds five lines for conversation/day geometry, removes none. All four Remnawave status branches and Freshness are byte-identical from c67fe97 to current. Admin global CSS gained 92 lines, removed zero relative to cdca87c; account CSS gained 45, removed zero. App-specific layout additions can still override shared styles; unchanged shared files do not prove unchanged screenshots. The historical P02 artifact was downloaded and inspected: actual admin dashboard, audit, staff, security, orders, plans, support, fulfillment and operations screens exist. Screenshots use synthetic API data and 320/390/768/1024/1440/1920 widths.
+
+| Review area | Source finding | Restoration decision |
+|---|---|---|
+| Shared status, controls, form, action, list, feedback, shell | Shared foundations preserved | LOCKED; no rewrite |
+| Customer connection/profile/security/notifications | P03 app-local composition, functional logout fix | Compare with reference; preserve verified semantics and logout fix |
+| Support both apps | P04 local composer/list/grouping; shared day separator/private geometry | Compare on identical fixture state; retain permissions/reply safety |
+| Dashboard | P05-A local overrides on existing compact metrics | Review density and composition against P02; no automatic revert |
+| Customers/orders/finance/subscriptions/tariffs | P05 entity hierarchy + real data and workflow improvements | Preserve money precision, payment-attempt columns, stable codes, actual search/permissions; compare presentation only |
+| Staff/audit/sessions | P05-D layout changes + day grouping, safe device metadata | Review hierarchy and consistency; never restore raw UA or IP; old P02 screenshots show table/UUID session and incomplete audit grouping |
+| Services/config/inventory/settings | P06-A replaces service layout with new nested service rows inside outer card, changes settings composition; ObservationStatus/Freshness unchanged | Priority visual review: check redundant nesting and spacing against old card structure; keep neutral disabled semantics, configuration vs observation, exact seconds, access gates. No automatic revert before current images |
+| Audiences / language / final acceptance | Original open work | PAUSED |
+
+Current full PNG comparison is pending: work-push CI since P03 intentionally omits screenshot capture while retaining checks. Last successful P05 archive has QA metadata only. A separate comparison branch restores PNG capture only for this run, with existing smoke assertions and test gates; no runtime behavior change. Historical/current fixtures evolved; compare equivalent states and distinguish changed data from visual layout. Prior archive includes screenshots of incomplete workflows, not automatically superior designs.
+
+## 4. Restore gate
+
+1. Freeze source and retain original commits; collect comparable real images (mobile, tablet, desktop, state variants).
+2. Review each changed view and identify concrete visual regressions. Do not rewrite locked primitives or automatically prefer old source. Use current component with older visual layout only where supported and agreed. Keep new functional fixes, native validation, RBAC, step-up, reason, idempotency, audit, exact monetary amounts, consent, masked session metadata, Remnawave write boundaries and recovery/backup.
+3. Report before/after screen evidence with exact commit, viewport, data/state, diagnosis, proposed narrowly scoped diff; owner reviews material design changes. Test full CI plus real device/Safari later. No invented screenshot or acceptance.
+4. Update the implementation register with evidence and remaining tasks; only after design audit approval resume P06. No production deployment or main merge.
+
+Current state: source audit done, historical reference captured, current comparative screenshots and restoration decisions pending. No application files modified by this checkpoint.
