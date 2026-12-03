@@ -32,13 +32,14 @@ const ticket = { id: "case-1", customer: customer.email, userId: customer.id, cr
 const html = '<img src=x onerror="window.adminUnsafe=true">';
 const order = { id: "order-1", userId: customer.id, status: "PAID", delivery: "VERIFY_PENDING", version: 2,
   createdAt: now, revision: 3, allocated: true, entitlement: "ACTIVE",
-  snapshot: { durationMonths: 3, deviceLimit: 5, amount: 27000, currency: "RUB" },
+  snapshot: { name: "MZT Standard", durationMonths: 3, deviceLimit: 5, price: { amountMinor: 27000, currency: "RUB" } },
   attempts: [{ status: "SUCCEEDED", providerTime: now }], allocation: { amountMinor: 27000, currency: "RUB" },
   period: { startAt: now, deviceLimit: 5 }, job: { id: "job-pending", status: "VERIFY_PENDING" },
   observations: [{ status: "STALE", receivedAt: now }] };
 const job = { id: "job-pending", status: "VERIFY_PENDING", revision: 3, currentRevision: 3, attempts: 2, userId: customer.id, leaseUntil: null };
-const movement = { id: "capture-001", kind: "CAPTURE", currency: "RUB", amountMinor: 27000, providerTime: now, allocation: order.id };
+const movement = { id: "capture-001", kind: "CAPTURE", currency: "RUB", amountMinor: "27000", providerTime: now, allocation: { id: "allocation-001", orderId: order.id } };
 const unsettledMovement = { ...movement, id: "movement-002", currency: "USD", allocation: null };
+const paymentAttempt = { id: "attempt-001", orderId: order.id, status: "SUCCEEDED", amount: 27000, currency: "RUB", channel: "PLATEGA", provider: "PLATEGA", createdAt: now, updatedAt: now, nextCheckAt: null };
 const paymentCase = { id: "case-payment-001", kind: "UNKNOWN", status: "OPEN", priority: 2, nextCheckAt: now, updatedAt: now, version: 1 };
 const staff = { username: "team-operator", id: "staff-001", email: "team@example.invalid", role: "ADMIN", version: 3, status: "ACTIVE", enrollmentState: "CONFIRMED" };
 const session = { id: "session-fixture-001", userAgent: "Chromium Smoke", current: true, lastSeenAt: now, expiresAt: now, revokedAt: null };
@@ -105,7 +106,8 @@ const server = createServer(async (req, res) => {
   if (path === "/api/orders") return json(pages([order]));
   if (path === "/api/orders/order-1") return json(order);
   if (path === "/api/orders/order-1/refunds") return json(pages([]));
-  if (path === "/api/orders/order-1/finance") return json(pages([movement]));
+  if (path === "/api/orders/order-1/finance") return json(pages(searchParams.get("kind") === "attempts" ? [paymentAttempt] : [movement]));
+  if (path === "/api/payments/attempts") return json(pages([paymentAttempt]));
   if (path === "/api/payments/cases") return json(pages([paymentCase]));
   if (path === "/api/payments/cases/case-payment-001") return json(paymentCase);
   if (path === "/api/payments/transactions") return json(pages([movement, unsettledMovement]));
@@ -483,6 +485,19 @@ try {
   await click("Завершить остальные сессии");
   await until(text("Политика: Обязательна"));
   assert.deepEqual(visitedStaffOperations, ["staff.create", "staff.role", "user.create", "user.activate", "user.password.set", "revoke-others"]);
+  await menu("Финансы");
+  await until(text("Финансовые операции"));
+  await until('document.querySelectorAll("td[data-column=amountMinor] .admin-money").length === 2');
+  assert.ok(await evaluate('document.querySelectorAll("td[data-column=amountMinor] .admin-money")[0].textContent.includes("₽")'));
+  await click("Попытки оплаты");
+  await until(text(paymentAttempt.id));
+  assert.ok(await evaluate('Boolean(document.querySelector("td[data-column=amount] .admin-money"))'));
+  await fit();
+  await send("Page.navigate", { url: origin + "/orders/order-1/finance?kind=attempts" });
+  await until(text(paymentAttempt.id));
+  assert.ok(await evaluate('Boolean(document.querySelector("td[data-column=status]"))'));
+  assert.equal(await evaluate('Boolean(document.querySelector("td[data-column=amountMinor]"))'), false);
+  await fit();
   await menu("Поддержка");
   await until(text(ticket.subject));
   assert.ok(await evaluate('Boolean(document.querySelector(".admin-ticket-table td[data-column=subject] .admin-ticket-identity"))'));

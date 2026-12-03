@@ -135,12 +135,12 @@ export function FactComparison({ prior, next }: { prior: Record<string, unknown>
   </table>;
 }
 const compactColumns: Record<string, string[]> = {
-  "/users": ["email", "status", "activation"], "/orders": ["id", "orderPrice", "status"],
-  "/payments/transactions": ["amountMinor", "kind", "allocation"], "/payments/attempts": ["id", "status", "orderId"],
-  "/subscriptions": ["userId", "nextBoundaryAt"], "/support/cases": ["subject", "customer", "status", "updatedAt", "unread"],
+  "/users": ["email", "status", "activation"], "/orders": ["id", "orderPrice", "status", "delivery", "createdAt"],
+  "/payments/transactions": ["amountMinor", "kind", "allocation", "id", "providerTime"], "/payments/attempts": ["id", "status", "orderId", "amount", "updatedAt", "nextCheckAt"],
+  "/subscriptions": ["userId", "nextBoundaryAt", "panelBinding"], "/support/cases": ["subject", "customer", "status", "updatedAt", "unread"],
   "/audit": ["action", "actorId", "createdAt"],
   "/plans": ["name", "deviceLimit", "isActive"], "/staff": ["username", "role", "status"],
-  "/payments/cases": ["id", "status", "nextCheckAt"], "/jobs": ["id", "status", "nextAttemptAt"],
+  "/payments/cases": ["id", "kind", "status", "nextCheckAt"], "/jobs": ["id", "status", "nextAttemptAt"],
   "/operations/inventory": ["status", "offset", "expectedTotal", "createdAt"],
   "/auth/sessions": ["id", "state", "lastSeenAt", "current"],
 };
@@ -165,9 +165,9 @@ export function SupportTicketIdentity({ ticket }: { ticket: Row }) {
   return <span className="admin-ticket-identity"><strong>{typeof ticket.subject === "string" && ticket.subject.trim() ? ticket.subject : "Обращение"}</strong>
     <small className="admin-meta" title={ticket.id}>№ {ticket.id.slice(0, 8)}</small></span>;
 }
-export function Table({ rows, columns, destination, compactUsers, priority, emptyTitle, filtered = false, support = false }: {
+export function Table({ rows, columns, destination, compactUsers, priority, emptyTitle, filtered = false, support = false, orderList = false }: {
   rows: Row[]; columns: string[]; destination?: (row: Row) => string; compactUsers?: boolean; priority?: string[];
-  emptyTitle?: string; filtered?: boolean; support?: boolean;
+  emptyTitle?: string; filtered?: boolean; support?: boolean; orderList?: boolean;
 }) {
   const location = useLocation();
   const returnTo = location.pathname + location.search;
@@ -186,14 +186,15 @@ export function Table({ rows, columns, destination, compactUsers, priority, empt
     {rows.map(row => <tr key={row.id}>{columns.map((key, index) => {
       const value = row[key];
       const isKey = key === "id" || key.endsWith("Id");
-      const orderPrice = key === "orderPrice" ? (row.snapshot as { price?: { amountMinor: number; currency: string } } | undefined)?.price : undefined;
+      const orderSnapshot = row.snapshot as { name?: string | null; price?: { amountMinor: number; currency: string } } | undefined;
+      const orderPrice = key === "orderPrice" ? orderSnapshot?.price : undefined;
       const money = fieldMoney(row, key);
       return <td key={key} data-column={key} data-label={money !== null ? "Сумма" : label(key)}
         data-priority={index === 0 || priority?.includes(key) || undefined}>
         {index === 0 && destination
           ? <Link id={"row-" + row.id} state={{ returnTo, focusRow: row.id }} to={destination(row)}>{compactUsers && <Icon name="users" size={19} />}
             {compactUsers && typeof row.mztName === "string" && <b>{valueText(row.mztName)}</b>}
-            {support && key === "subject" ? <SupportTicketIdentity ticket={row} /> : key === "id" ? <span className="admin-key-link" title={row.id}><CodeDisplay>{row.id}</CodeDisplay></span> : valueText(value)}</Link>
+            {support && key === "subject" ? <SupportTicketIdentity ticket={row} /> : orderList && key === "id" ? <span className="admin-order-identity"><strong>{orderSnapshot?.name || "Заказ"}</strong><small className="admin-meta" title={row.id}>№ {row.id.slice(0, 8)}</small></span> : key === "id" ? <span className="admin-key-link" title={row.id}><CodeDisplay>{row.id}</CodeDisplay></span> : valueText(value)}</Link>
           : support && key === "unread" ? (typeof value === "number" && value > 0 ? <span className="admin-ticket-unread" aria-label={`Новые события: ${value}`}>{value}</span> : null)
           : orderPrice ? <span className="admin-money">{currencyMovement(String(orderPrice.amountMinor), orderPrice.currency)}</span>
             : money !== null ? <span className="admin-money">{money}</span>
@@ -231,11 +232,16 @@ function AuditEvents({ rows }: { rows: Row[] }) {
     </EventLogEntry>;
   })}</EventLog>;
 }
+const listTitles: Record<string, string> = {
+  "/audit": "События", "/support/cases": "Обращения", "/users": "Клиенты", "/users/registrations": "Заявки на регистрацию",
+  "/orders": "Заказы", "/payments/transactions": "Операции", "/payments/attempts": "Попытки оплаты", "/payments/cases": "Проверка операций",
+  "/subscriptions": "Подписки",
+};
 type FilterOption = string | { value: string; label: string };
 type Filter = [key: string, title: string, values?: readonly FilterOption[]];
-export function List({ title, path, columns, filters = [], destination, children, actions, nested = false, polling, footer }: {
+export function List({ title, path, columns, filters = [], destination, children, actions, nested = false, polling, footer, listTitle, emptyTitle, priority }: {
   title: string; path: string; columns: string[]; filters?: Filter[]; destination?: (row: Row) => string;
-  children?: ReactNode; actions?: (rows: Row[]) => ReactNode; nested?: boolean; polling?: number; footer?: ReactNode;
+  children?: ReactNode; actions?: (rows: Row[]) => ReactNode; nested?: boolean; polling?: number; footer?: ReactNode; listTitle?: string; emptyTitle?: string; priority?: string[];
 }) {
   const [params, setParams] = useSearchParams();
   const queryString = new URLSearchParams();
@@ -297,7 +303,7 @@ export function List({ title, path, columns, filters = [], destination, children
     {(path === "/users" || path === "/orders") && <form className="mz-cut filters admin-record-search" aria-label="Поиск записи" onSubmit={event => void find(event)}>
       <label>Искать по<select name="kind"><option value="ORDER">{path === "/users" ? "ID клиента" : "ID заказа"}</option>
         {path === "/users" && <option value="EMAIL">Подтверждённая почта</option>}
-        {path === "/orders" && finance && <><option value="MERCHANT_REFERENCE">Ссылка продавца</option><option value="TRANSACTION">Движение</option></>}
+        {path === "/orders" && finance && <><option value="MERCHANT_REFERENCE">Идентификатор платежа у продавца</option><option value="TRANSACTION">Ключ финансовой операции</option></>}
       </select></label><label>Точное совпадение<input name="term" placeholder={path === "/users" ? "Полный ID или адрес почты" : "Полный идентификатор"} required /></label><Button type="submit" loading={finding}>Найти</Button>
       {search && <Button className="admin-search-reset" variant="secondary" onClick={() => setSearch(undefined)}>Вернуться к списку</Button>}
       {searchError && <p role="alert">{searchError}</p>}
@@ -314,10 +320,10 @@ export function List({ title, path, columns, filters = [], destination, children
     </Disclosure>}
     {!search && <RequestState state={query} />}
     {data && <>
-      <DataListHeader title={search ? "Результаты поиска" : path === "/audit" ? "События" : path === "/support/cases" ? "Обращения" : path === "/users" ? "Клиенты" : path === "/users/registrations" ? "Заявки на регистрацию" : "Список"} count={data.items.length} />
+      <DataListHeader title={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"} count={data.items.length} />
       {path === "/audit" && data.items.length ? <AuditEvents rows={data.items} /> :
         <Table rows={data.items} columns={columns} destination={destination} compactUsers={path === "/users"}
-          priority={compactColumns[path.split("?")[0] ?? path]} emptyTitle={listEmptyTitles[path]} support={path === "/support/cases"}
+          priority={priority ?? compactColumns[path.split("?")[0] ?? path]} emptyTitle={emptyTitle ?? listEmptyTitles[path]} support={path === "/support/cases"} orderList={path === "/orders"}
           filtered={Boolean(search) || filters.some(([field]) => Boolean(params.get(field)))} />}
       {actions?.(data.items)}
       {!search && <Pagination
@@ -465,7 +471,7 @@ export function Dashboard() {
             <Link to="/jobs?overdue=true"><DashboardMetric title="Задержки выдачи" icon="clock" source={data.jobs} field="overdue" severity="warning" zeroLabel="Нет просроченных задач" /></Link>
             <Link to="/jobs?status=NEEDS_REVIEW"><DashboardMetric title="Ошибки и сверка выдачи" icon="connect" source={data.jobs} field="errors" severity="danger" zeroLabel="Нет ошибок выдачи" /></Link>
           </>}
-          {finance && <Link to="/payments/attempts?stuck=true"><DashboardMetric title="Платежи на сверке" icon="receipt" source={data.payments} field="stuck" severity="warning" zeroLabel="Нет платежей на сверке" /></Link>}
+          {finance && <Link to="/payments/attempts?stuck=true"><DashboardMetric title="Платежи, требующие проверки" icon="receipt" source={data.payments} field="stuck" severity="warning" zeroLabel="Нет платежей, требующих проверки" /></Link>}
           {canReadSupport && <Link to="/support"><DashboardMetric title="Открытые обращения" icon="support" source={data.support} field="open" zeroLabel="Нет открытых обращений" /></Link>}
         </div>
         {data.alerts.length ? <ul className="admin-alert-list">{data.alerts.map(({ kind, reasonCode }) =>

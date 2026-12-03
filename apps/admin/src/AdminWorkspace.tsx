@@ -3,7 +3,7 @@ import { Badge, BrandMark, Button, CodeDisplay, Dialog, MobileSidebar, EmptyStat
 import { supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from "react-router";
+import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { Audiences } from "./Audiences";
 import { Action } from "./commands";
 import { AccessActions, CustomerCredentials, Invite, OrderActions, PlanActions, PlanCreate, Settings, StaffActions, StaffCreate, UserCreate } from "./actions";
@@ -315,12 +315,12 @@ function CustomerDetails({ row }: { row: Row }) {
 function OrderDetails() {
   const finance = useCan("finance:read");
   return <Detail title="Детали заказа" path="/orders">{row => <>
-    <section className="mz-card panel"><h2>Снимок и текущее состояние</h2>
+    <section className="mz-card panel"><h2>Условия заказа и текущее состояние</h2>
       <Facts data={row} keys={["id", "status", "allocated", "delivery", "revision", "snapshot", "entitlement", "owner"]} /></section>
     <section className="mz-card panel"><h2>От оплаты до подключения</h2>
       <div className="admin-trace"><Timeline>
-        <li><h3>Платёжные попытки</h3><Facts data={row} keys={["attempts"]} />
-          {finance && <Link to={"/orders/" + row.id + "/finance"}>Подтверждённые движения</Link>}</li>
+        <li><h3>Попытки оплаты</h3><Facts data={row} keys={["attempts"]} />
+          {finance && <Link to={"/orders/" + row.id + "/finance"}>Финансовые операции заказа</Link>}</li>
         <li><h3>Распределение денег и период</h3><Facts data={row} keys={["allocation", "period"]} /></li>
         <li><h3>Задача выдачи</h3><Facts data={row} keys={["job"]} /></li>
         <li><h3>Наблюдения панели</h3><Facts data={row} keys={["observations"]} /></li>
@@ -330,6 +330,29 @@ function OrderDetails() {
   </>}</Detail>;
 }
 
+const movementColumns = ["amountMinor", "kind", "currency", "allocation", "providerTime", "id"];
+const attemptColumns = ["status", "amount", "currency", "channel", "provider", "createdAt", "updatedAt", "nextCheckAt", "reasonCode", "expiresAt", "id"];
+function FinanceNavigation() {
+  return <nav className="admin-customer-list-nav" aria-label="Разделы финансов">
+    <NavLink end to="/payments">Финансовые операции</NavLink>
+    <NavLink end to="/payments/attempts">Попытки оплаты</NavLink>
+    <NavLink to="/payments/cases">Проверка операций</NavLink>
+  </nav>;
+}
+function OrderFinance({ id }: { id: string }) {
+  const [params] = useSearchParams();
+  const attempts = params.get("kind") === "attempts";
+  return <List title="Финансы заказа" path={`/orders/${id}/finance`}
+    columns={attempts ? attemptColumns : movementColumns}
+    priority={attempts ? ["status", "amount", "updatedAt", "nextCheckAt", "id"] : ["amountMinor", "kind", "allocation", "providerTime", "id"]}
+    listTitle={attempts ? "Попытки оплаты" : "Финансовые операции"}
+    emptyTitle={attempts ? "Попыток оплаты пока нет" : "Финансовых операций пока нет"}
+    filters={[["kind", "Тип записи", [{ value: "transactions", label: "Все денежные операции" },
+      { value: "refunds", label: "Возвраты" }, { value: "disputes", label: "Споры по оплате" }, { value: "attempts", label: "Попытки оплаты" }]]]}>
+    <Link to={`/orders/${id}`}>К заказу</Link>
+    <p className="admin-meta">Попытки оплаты не являются подтверждёнными денежными операциями.</p>
+  </List>;
+}
 function ForId({ render }: { render: (id: string) => ReactNode }) {
   // Scoped path segments are encoded in the API paths and validated at the server.
   const { id } = useParams();
@@ -497,31 +520,29 @@ export default function AdminWorkspace() {
       <Route path="orders" element={<List title="Заказы" path="/orders" columns={orderColumns} filters={orderFilters}
         destination={row => "/orders/" + row.id} />} />
       <Route path="orders/:id" element={<OrderDetails />} />
-      <Route path="orders/:id/finance" element={<Permit permission="finance:read"><ForId render={id => <List title="Финансы заказа"
-        path={`/orders/${id}/finance`} columns={["id", "kind", "currency", "amountMinor", "providerTime", "allocation"]}
-        filters={[["kind", "Тип", ["transactions", "refunds", "disputes", "attempts"]]]} />} /></Permit>} />
-      <Route path="payments" element={<Permit permission="finance:read"><List title="Денежные движения" path="/payments/transactions"
-        columns={["id", "kind", "currency", "amountMinor", "providerTime", "allocation"]}
+      <Route path="orders/:id/finance" element={<Permit permission="finance:read"><ForId render={id => <OrderFinance id={id} />} /></Permit>} />
+      <Route path="payments" element={<Permit permission="finance:read"><List title="Финансовые операции" path="/payments/transactions"
+        columns={movementColumns}
         filters={[["currency", "Валюта", ["RUB", "USD", "XTR"]], ["unallocated", "Не распределено", ["true"]]]}>
-        <div className="mz-actions"><Link className={buttonClass("secondary")} to="/payments/cases">Дела сверки <Icon name="arrow" size={16} /></Link><Link className={buttonClass("secondary")} to="/payments/attempts?stuck=true">Платежи на сверке</Link></div></List></Permit>} />
+        <FinanceNavigation /><p className="admin-meta">Денежные операции по каждой валюте отдельно. Поступления, возвраты и споры не смешиваются с попытками оплаты.</p><Link className={buttonClass("quiet")} to="/payments/attempts?stuck=true">Платежи, требующие проверки <Icon name="arrow" size={16} /></Link></List></Permit>} />
       <Route path="payments/attempts" element={<Permit permission="finance:read">
-        <List title="Платёжные попытки" path="/payments/attempts"
-          columns={["id", "orderId", "status", "reasonCode", "channel", "updatedAt", "nextCheckAt"]}
+        <List title="Попытки оплаты" path="/payments/attempts"
+          columns={["id", "orderId", "status", "amount", "currency", "reasonCode", "channel", "updatedAt", "nextCheckAt"]}
           filters={[["stuck", "Требуют сверки", ["true"]]]} destination={row => "/orders/" + row.orderId}>
-          <Link className={buttonClass("secondary")} to="/payments/cases">Дела сверки</Link>
+          <FinanceNavigation /><p className="admin-meta">Записи платёжных попыток. Зачисление средств проверяется отдельно.</p>
         </List>
       </Permit>} />
-      <Route path="payments/cases" element={<Permit permission="finance:read"><List title="Дела сверки" path="/payments/cases"
+      <Route path="payments/cases" element={<Permit permission="finance:read"><List title="Проверка операций" path="/payments/cases"
         columns={["id", "kind", "status", "priority", "nextCheckAt", "updatedAt"]}
-        filters={[["status", "Статус", ["OPEN", "INVESTIGATING", "RESOLVED"]]]} destination={row => "/payments/cases/" + row.id} /></Permit>} />
+        filters={[["status", "Статус", ["OPEN", "INVESTIGATING", "RESOLVED"]]]} destination={row => "/payments/cases/" + row.id}><FinanceNavigation /></List></Permit>} />
       <Route path="payments/cases/:id" element={<Permit permission="finance:read">
-        <Detail title="Дело сверки" path="/payments/cases">{row => <><section className="mz-card panel"><Facts data={row} /></section>
+        <Detail title="Проверка операции" path="/payments/cases">{row => <><section className="mz-card panel"><Facts data={row} /></section>
           <Action title="Записать результат разбора" operation="payment.case_review" permission="finance:reconcile"
             target={row.id} version={String(row.version)} fields={[{ name: "disposition", label: "Исход", options: ["INVESTIGATING", "RESOLVED"] }]} />
         </>}</Detail>
       </Permit>} />
       <Route path="subscriptions" element={<List title="Подписки" path="/subscriptions"
-        columns={["userId", "revision", "panelBinding", "_count", "nextBoundaryAt"]} filters={[["userId", "ID пользователя"]]}
+        columns={["userId", "nextBoundaryAt", "panelBinding", "_count", "revision", "id", "legacyUnverified", "createdAt"]} filters={[["userId", "ID пользователя"]]}
         destination={row => "/users/" + row.userId} />} />
       <Route path="jobs" element={<List title="Очередь выдачи" path="/jobs" columns={jobColumns} filters={jobFilters}
         destination={row => "/jobs/" + row.id} />} />

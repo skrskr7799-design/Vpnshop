@@ -469,3 +469,9 @@
   .admin-customer-list-nav { width: 100%; }
   .admin-customer-list-nav a { flex: 1 1 auto; justify-content: center; text-align: center; }
 }
+
+/* P05-B — financial records use existing MZT table, never clip amounts. */
+.admin-order-identity { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.admin-order-identity > small { font-size: .75rem; font-weight: 450; }
+.table-scroll td[data-column="amountMinor"], .table-scroll td[data-column="amount"], .table-scroll td[data-column="orderPrice"] { font-variant-numeric: tabular-nums; }
+.table-scroll .admin-money { white-space: normal; overflow-wrap: anywhere; }
