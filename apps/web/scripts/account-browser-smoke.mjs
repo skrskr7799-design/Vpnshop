@@ -23,6 +23,7 @@ const user = { id: "synthetic-user", email: "test@example.invalid", role: "USER"
 const sessionId = "synthetic-browser-session";
 let signedIn = true;
 let noticeRead = false;
+let marketingConsent = false;
 let loginMethod = "email";
 let loginOutcome = "invalid";
 let loginRequests = 0;
@@ -107,7 +108,9 @@ const server = createServer(async (req, res) => {
   if (!signedIn || req.headers["x-mzt-session"] !== sessionId) return json({ error: { code: "UNAUTHENTICATED" } }, 401);
   if (path === "/api/auth/oauth/identities") return json({ providers: ["EMAIL"], identities: [{ provider: "EMAIL", verified: true, usable: true, canUnlink: false }] });
   if (path === "/api/auth/oauth/reauth") return json({ confirmations: [] });
-  if (path === "/api/auth/sessions") return json({ sessions: [{ id: sessionId, device: "Chromium Smoke", current: true, lastSeenAt: now }] });
+  if (path === "/api/auth/sessions") return json({ sessions: [{ id: sessionId, device: "RAW_USER_AGENT_FIXTURE", current: true,
+    createdAt: now, lastSeenAt: now, expiresAt: later, client: { deviceType: "mobile", browser: "Safari", os: "iOS" },
+    network: { prefix: "203.0.113.0/24", source: "session_issue_or_refresh", approximateCity: null } }] });
   if (path === "/api/plans") return json({ offers: process.env.MZT_VISUAL_DIR ? visualOffers : [offer], asOf: now });
   if (path === "/api/orders" && req.method === "POST") {
     checkoutKeys.push(req.headers["idempotency-key"]);
@@ -118,7 +121,16 @@ const server = createServer(async (req, res) => {
   if (path === "/api/orders/order-smoke") return json(order);
   if (path === "/api/orders/order-smoke/payments") return json(page([{ id: "attempt-local", status: "UNKNOWN",
     updatedAt: now, confirmedCaptures: [] }]));
-  if (path === "/api/me/notices/preferences") return json({ marketing: false });
+  if (path === "/api/me/notices/preferences") {
+    if (req.method === "POST") {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks));
+      assert.equal(typeof body.marketing, "boolean");
+      marketingConsent = body.marketing;
+    }
+    return json({ marketing: marketingConsent });
+  }
   if (path === "/api/me/notices/unread") return json({ unread: noticeRead ? 0 : 1 });
   if (path === "/api/me/notices") return json(page([{ id: "fixture-notice", title: "Сервисное обновление",
     body: "Проверка сообщения", createdAt: now, readAt: noticeRead ? now : null }]));
@@ -299,7 +311,18 @@ try {
   await until('!document.querySelector(".mzt-notice-link").getAttribute("aria-label").includes("непрочитано:")');
   await fit();
   await menu("Профиль");
-  await until(text("Chromium Smoke"));
+  await until(text("Safari · iOS"));
+  await until(text("203.0.113.0/24"));
+  assert.equal(await evaluate(text("RAW_USER_AGENT_FIXTURE")), false);
+  await until(text("Новости и предложения"));
+  const consentControl = 'document.querySelectorAll(".mz-switch input[role=switch]")[1]';
+  await until(`Boolean(${consentControl})`);
+  await evaluate(`(${consentControl}).click()`);
+  await until(`(${consentControl}).checked && !(${consentControl}).disabled`);
+  assert.equal(marketingConsent, true);
+  await evaluate(`(${consentControl}).click()`);
+  await until(`!(${consentControl}).checked && !(${consentControl}).disabled`);
+  assert.equal(marketingConsent, false);
   await menu("Подключение");
   await until(text("Выберите платформу"));
   await click("Подключить другое устройство");
@@ -560,7 +583,7 @@ try {
         { id: "notices", path: "/account/notices", ready: "Сервисное обновление" },
         { id: "support", path: "/account/support", ready: "Мои обращения" },
         { id: "support-thread", path: "/account/support/case-smoke", ready: "Можно уточнить?" },
-        { id: "security", path: "/account/security", ready: "Chromium Smoke" },
+        { id: "security", path: "/account/security", ready: "Safari · iOS" },
       ] });
   }
 } finally {

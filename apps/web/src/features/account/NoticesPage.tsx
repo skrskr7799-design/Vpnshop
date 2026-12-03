@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Button, Card, Icon, PageHeader } from "@vpn/ui";
+import { Button, Card, Icon, PageHeader, Switch } from "@vpn/ui";
 import { request } from "../../api/client";
-import { date, errorMessage, useOwner } from "./account";
+import { date, errorMessage, LoadState, useOwner } from "./account";
 import { PageList } from "./CommercePages";
 
 type Notice = { id: string; title: string; body: string; createdAt: string; readAt: string | null; marketing?: boolean };
@@ -38,12 +38,16 @@ export function NoticePreferences() {
     mutationFn: (marketing: boolean) => request<{ marketing: boolean }>("/me/notices/preferences", { method: "POST", body: { marketing } }),
     onSuccess: () => preferences.refetch(),
   });
-  return <>{preferences.data && !preferences.isError && <Card className="mzt-panel">
+  return <Card className="mzt-panel">
       <h2>Уведомления</h2>
-      <p className="mz-muted">{preferences.data.marketing ? "Вы согласились получать предложения в кабинете." : "Согласие на получение предложений выключено."}</p>
-      <Button variant="secondary" loading={consent.isPending} onClick={() => consent.mutate(!preferences.data!.marketing)}>
-        {preferences.data.marketing ? "Отозвать согласие" : "Разрешить предложения"}
-      </Button>
+      <LoadState pending={preferences.isPending} error={preferences.error} retry={preferences.refetch} />
+      {preferences.data && !preferences.isError && <Switch checked={preferences.data.marketing} disabled={consent.isPending}
+        onChange={event => consent.mutate(event.target.checked)}>
+        <span className="mzt-pref-copy"><strong>Новости и предложения</strong>
+          <span className="mz-muted">Разрешить получение новостей и предложений в кабинете</span></span>
+      </Switch>}
+      <p className="mz-muted">Важные уведомления о работе аккаунта и подписки приходят независимо от этой настройки.</p>
+      {consent.isPending && <p role="status" className="mz-muted">Сохраняем настройку…</p>}
       {consent.isError && <p role="alert">{errorMessage(consent.error)}</p>}
-    </Card>}</>;
+    </Card>;
 }
