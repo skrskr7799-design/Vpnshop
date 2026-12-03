@@ -277,8 +277,8 @@
 .mzt-profile-icon { display: grid; place-items: center; inline-size: 40px; block-size: 40px; border-radius: 9px; background: var(--mz-selected); color: var(--mz-violet); }
 .mzt-profile-identity > div, .mzt-device-heading > div { min-width: 0; display: grid; justify-items: start; gap: 4px; overflow-wrap: anywhere; }
 .mzt-profile-identity .mz-muted, .mzt-device-heading .mz-muted { font-size: .8rem; }
-.mzt-device-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,19rem),1fr)); list-style: none; margin: 0; padding: 0; gap: 10px; }
-.mzt-device-card { background: var(--mz-rail); border: 1px solid var(--mz-line); border-radius: 9px; padding: 12px; min-width: 0; display: grid; gap: 10px; align-content: start; }
+.mzt-session-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,19rem),1fr)); list-style: none; margin: 0; padding: 0; gap: 10px; }
+.mzt-device-card { background: var(--mz-rail); border: 1px solid var(--mz-line); border-radius: 9px; padding: 12px; min-width: 0; display: grid; grid-template-columns: minmax(0,1fr); gap: 10px; align-content: start; }
 .mzt-device-facts { display: grid; gap: 7px; font-size: .8rem; }
 .mzt-device-facts > div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 8px; min-width: 0; }
 .mzt-device-facts dt { color: var(--mz-secondary); }

@@ -324,6 +324,21 @@ try {
   await menu("Профиль");
   await until(text("Safari · iOS"));
   await until(text("203.0.113.0/24"));
+  for (const width of [320, 390, 768, 1280]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 820 });
+    await until(`(() => {
+      const card = document.querySelector(".mzt-session-list .mzt-device-card");
+      const facts = card?.querySelector(".mzt-device-facts");
+      const prefix = facts?.querySelector("dd");
+      if (!card || !facts || !prefix) return false;
+      const range = document.createRange(); range.selectNodeContents(prefix);
+      return getComputedStyle(card).gridTemplateColumns.trim().split(/\\s+/).length === 1 &&
+        facts.getBoundingClientRect().width >= card.getBoundingClientRect().width - 32 &&
+        range.getClientRects().length === 1;
+    })()`);
+  }
+  await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
+  await until(text("203.0.113.0/24"));
   assert.equal(await evaluate(text("RAW_USER_AGENT_FIXTURE")), false);
   await until(text("Новости и предложения"));
   const consentControl = 'document.querySelectorAll(".mz-switch input[role=switch]")[1]';

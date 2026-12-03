@@ -75,7 +75,7 @@ export function SecurityPage() {
       <p className="mz-muted">Устройства, на которых выполнен вход в кабинет. Не список VPN-подключений.</p>
       <LoadState pending={devices.isPending} error={devices.error} retry={devices.refetch} />
       {!devices.isError && devices.data?.sessions.length === 0 && <EmptyState title="Активных сеансов нет" icon="monitor" />}
-      {!devices.isError && !!devices.data?.sessions.length && <ul className="mzt-device-list">{devices.data.sessions.map(device => <li className="mzt-device-card" key={device.id}>
+      {!devices.isError && !!devices.data?.sessions.length && <ul className="mzt-session-list">{devices.data.sessions.map(device => <li className="mzt-device-card" key={device.id}>
         <div className="mzt-device-heading">
           <span className="mzt-profile-icon"><Icon name={device.client?.deviceType === "mobile" || device.client?.deviceType === "tablet" ? "phone" : "monitor"} size={22} /></span>
           <div><strong>{deviceTitle(device)}</strong>
