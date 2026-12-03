@@ -5,7 +5,7 @@ import { Navigate, Outlet, useLocation, useNavigate } from "react-router";
 import { PageStatus } from "../../components/PageStatus/PageStatus";
 import { useProductConfig } from "../../config";
 import { useOAuthProviders } from "./oauth";
-import { useMe } from "./queries";
+import { useMe, useLogoutState } from "./queries";
 import { loadDashboard, loginMutationKey, oauthMethodParam, playEntry, rememberEntryMethod } from "./entry";
 import { getRedirectTarget } from "./redirect";
 
@@ -13,7 +13,9 @@ import { getRedirectTarget } from "./redirect";
 export function RequireAuth() {
   const me = useMe();
   const location = useLocation();
+  const logoutState = useLogoutState();
 
+  if (logoutState !== "idle") return <Navigate to="/login" replace />;
   if (me.isPending) return <PageStatus kind="loading" />;
   if (me.isError) return <PageStatus kind="error" onRetry={() => void me.refetch()} />;
   if (!me.data) return <Navigate to="/login" replace state={{ from: location }} />;
@@ -58,10 +60,12 @@ export function GuestOnly() {
   const location = useLocation();
   // Start public capability/config requests in parallel with session verification.
   // They never gate the session decision or block email login on failure.
+  const logoutState = useLogoutState();
   const login = location.pathname === "/login";
   useProductConfig(login);
   useOAuthProviders(login);
 
+  if (logoutState !== "idle") return login ? <Outlet /> : <Navigate to="/login" replace />;
   if (me.isPending) return <PageStatus kind="loading" />;
   // API недоступен: форму всё равно показываем, ошибку пользователь увидит при отправке
   if (me.data && !signingIn) return <Navigate to={getRedirectTarget(location.state)} replace />;

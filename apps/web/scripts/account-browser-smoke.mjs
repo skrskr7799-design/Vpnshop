@@ -32,6 +32,8 @@ let checkoutKeys = [];
 let history = [];
 let ticket;
 let failLogout = true;
+let slowLogout = false;
+let logoutRequests = 0;
 let subscriptionState = "ACTIVE";
 let registeredDevices = 1;
 let accessRequests = 0;
@@ -101,6 +103,8 @@ const server = createServer(async (req, res) => {
     return res.writeHead(204).end();
   }
   if (path === "/api/auth/logout") {
+    logoutRequests++;
+    if (slowLogout) await delay(800);
     if (failLogout) { failLogout = false; return json({ error: { code: "INTERNAL" } }, 503); }
     signedIn = false;
     return res.writeHead(204).end();
@@ -348,11 +352,32 @@ try {
   assert.ok(requests.every(value => value.startsWith(origin) || value.startsWith("data:")));
   await evaluate('document.querySelector(`button[aria-label="Открыть меню"]`).click()');
   await click("Выйти");
-  await until(text("Серверный выход ещё не подтверждён"));
-  assert.ok(await evaluate("!document.querySelector('.mzt-account, .mzt-qr')"));
+  await until(text("Не удалось завершить сеанс"));
+  assert.ok(await evaluate("!document.querySelector('.mzt-account, .mzt-qr, .auth-form')"));
+  assert.equal(signedIn, true);
+  // An unconfirmed logout survives reload and blocks ordinary login.
+  await send("Page.navigate", { url: origin + "/login" });
+  await until(text("Не удалось завершить сеанс"));
+  slowLogout = true;
   await click("Повторить выход");
-  await until("document.body && !document.body.innerText.includes('Серверный выход ещё не подтверждён')");
+  await until(text("Завершаем сеанс…"));
+  assert.ok(await evaluate("!document.querySelector('.auth-form, .mzt-account, .mzt-qr')"));
+  await until('Boolean(document.querySelector(".auth-form"))');
   assert.equal(signedIn, false);
+  assert.equal(logoutRequests, 2);
+  assert.equal(await evaluate('sessionStorage.getItem("mzt.logout-unconfirmed")'), null);
+  // A normal successful exit also returns to clean login without a retry or reload.
+  signedIn = true;
+  await send("Page.navigate", { url: origin + "/account" });
+  await until('Boolean(document.querySelector(".mzt-account"))');
+  await evaluate('document.querySelector(`button[aria-label="Открыть меню"]`).click()');
+  await click("Выйти");
+  await until(text("Завершаем сеанс…"));
+  await until('Boolean(document.querySelector(".auth-form"))');
+  assert.equal(signedIn, false);
+  assert.equal(logoutRequests, 3);
+  assert.equal(await evaluate('sessionStorage.getItem("mzt.logout-unconfirmed")'), null);
+  slowLogout = false;
   await until('navigator.serviceWorker && Boolean(document.querySelector("link[rel=manifest]"))');
   const worker = await send("Runtime.evaluate", { expression: `Promise.all([
     Promise.race([navigator.serviceWorker.ready.then(registration => registration.active?.scriptURL),

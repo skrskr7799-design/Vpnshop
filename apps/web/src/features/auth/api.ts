@@ -7,30 +7,43 @@ import type {
   VerifyEmailInput,
 } from "@vpn/shared";
 import { ApiError } from "../../api/ApiError";
-import { bindPrivateSession, request } from "../../api/client";
+import { bindPrivateSession, endSession, request } from "../../api/client";
 
 export type SessionUser = PublicUser & { sessionId: string; loginMethod?: "email" | "google" | "telegram" | null };
 const logoutMarker = "mzt.logout-unconfirmed";
-let localLogout = false;
-export function logoutHidden() {
-  try { return localLogout || sessionStorage.getItem(logoutMarker) === "1"; } catch { return localLogout; }
+export type LogoutState = "idle" | "pending" | "failed";
+function initialLogoutState(): LogoutState {
+  try { return sessionStorage.getItem(logoutMarker) === "1" ? "failed" : "idle"; } catch { return "idle"; }
 }
-export function setLogoutHidden(hidden: boolean) {
-  localLogout = hidden;
+let logoutState: LogoutState = initialLogoutState();
+let pendingTimer: ReturnType<typeof setTimeout> | undefined;
+const logoutListeners = new Set<() => void>();
+export const getLogoutState = () => logoutState;
+export const logoutHidden = () => logoutState !== "idle";
+export function subscribeLogout(listener: () => void) {
+  logoutListeners.add(listener);
+  return () => { logoutListeners.delete(listener); };
+}
+export function setLogoutState(next: LogoutState) {
+  clearTimeout(pendingTimer);
+  logoutState = next;
   try {
-    if (hidden) sessionStorage.setItem(logoutMarker, "1");
+    if (next !== "idle") sessionStorage.setItem(logoutMarker, "1");
     else sessionStorage.removeItem(logoutMarker);
   } catch { /* in-memory fallback */ }
+  // If the initiating tab disappears, keep data hidden but make retry available.
+  if (next === "pending") pendingTimer = setTimeout(() => setLogoutState("failed"), 25_000);
+  for (const listener of logoutListeners) listener();
 }
 
-type SessionEvent = "logout-started" | "logout-confirmed" | "login";
+type SessionEvent = "logout-started" | "logout-confirmed" | "logout-failed" | "login";
 const channel = typeof window !== "undefined" && typeof BroadcastChannel !== "undefined"
   ? new BroadcastChannel("mzt-account-session") : null;
 
 export function publishSessionEvent(event: SessionEvent) { channel?.postMessage(event); }
 export function onSessionEvent(handler: (event: SessionEvent) => void) {
   channel?.addEventListener("message", event => {
-    if (["logout-started", "logout-confirmed", "login"].includes(event.data)) handler(event.data);
+    if (["logout-started", "logout-confirmed", "logout-failed", "login"].includes(event.data)) handler(event.data);
   });
 }
 
@@ -44,7 +57,7 @@ export const authApi = {
   resendVerification: (body: ForgotPasswordInput) => request<EmailReceipt>("/auth/resend-verification", { ...auth, body }),
   verifyEmail: (body: VerifyEmailInput) => request<void>("/auth/verify-email", { method: "POST", body }),
   login: (body: LoginInput) => request<{ user: PublicUser; sessionId: string }>("/auth/login", { ...auth, body }),
-  logout: () => request<void>("/auth/logout", auth),
+  logout: endSession,
   forgotPassword: (body: ForgotPasswordInput) => request<EmailReceipt>("/auth/forgot-password", { ...auth, body }),
   resetPassword: (body: ResetPasswordInput) => request<void>("/auth/reset-password", { ...auth, body }),
 };
@@ -55,6 +68,7 @@ export async function fetchMe(signal?: AbortSignal): Promise<SessionUser | null>
   if (logoutHidden()) return null;
   try {
     const { user, sessionId, loginMethod } = await request<{ user: PublicUser; sessionId: string; loginMethod?: SessionUser["loginMethod"] }>("/auth/me", { signal });
+    if (logoutHidden()) return null;
     if (sessionId) bindPrivateSession(sessionId);
     return { ...user, sessionId, loginMethod };
   } catch (err) {

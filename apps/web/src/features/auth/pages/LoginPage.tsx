@@ -11,9 +11,8 @@ import { OAuthButtons } from "../../../components/OAuthButtons/OAuthButtons";
 import { useConsumedSearchParam } from "../../../hooks/useConsumedSearchParam";
 import { PasswordField } from "../../../components/Field/PasswordField";
 import { getErrorMessage, getMessageByCode } from "../errors";
-import { authApi, logoutHidden, publishSessionEvent, setLogoutHidden } from "../api";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { useLogin } from "../queries";
+import { useLogin, useLogout, useLogoutState } from "../queries";
 import { getRedirectTarget } from "../redirect";
 import { Icon, BrandOpening } from "@vpn/ui";
 import { playEntry, readEntryMethod } from "../entry";
@@ -32,7 +31,9 @@ export function LoginPage() {
   });
   const [stage, setStage] = useState<"email" | "password" | "register">("email");
   const availability = useProductConfig().data?.availability;
-  const [logoutPending, setLogoutPending] = useState(logoutHidden);
+  const logoutState = useLogoutState();
+  const logoutPending = logoutState !== "idle";
+  const logout = useLogout();
   const location = useLocation();
   // Ошибка внешнего входа приходит в адресной строке: /login?error=OAUTH_DENIED
   const oauthError = useConsumedSearchParam("error");
@@ -51,6 +52,13 @@ export function LoginPage() {
     if (stage === "password") setFocus("password");
   }, [stage, setFocus]);
 
+  if (logoutPending) return <AuthPage title="Войти в кабинет">
+    {logoutState === "pending" ? <Alert variant="info">Завершаем сеанс…</Alert> :
+      <Alert variant="error">Не удалось завершить сеанс. Повторите попытку.
+        <Button type="button" variant="secondary" onClick={() => logout.mutate()}>Повторить выход</Button>
+      </Alert>}
+  </AuthPage>;
+
   if (stage === "register") return <Suspense fallback={<AuthPage title="Создать аккаунт"><p role="status">Загрузка…</p></AuthPage>}>
     <RegisterPage initialEmail={getValues("email")} onBack={() => setStage("password")} />
   </Suspense>;
@@ -62,12 +70,6 @@ export function LoginPage() {
     <>{opening && <BrandOpening />}<div className="mz-entry-content" inert={opening}>
     <AuthPage title="Войти в кабинет">
       {!emailFirst && providers}
-      {logoutPending && <Alert variant="error">
-        Данные скрыты. Серверный выход ещё не подтверждён.
-        <Button type="button" variant="secondary" onClick={() => void authApi.logout().then(() => {
-          setLogoutHidden(false); setLogoutPending(false); publishSessionEvent("logout-confirmed");
-        }).catch(() => {})}>Повторить выход</Button>
-      </Alert>}
       <form className="auth-form auth-form--signin" noValidate onSubmit={event => {
         event.preventDefault();
         if (login.isPending || logoutPending) return;

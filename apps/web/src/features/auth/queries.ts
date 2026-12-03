@@ -1,7 +1,8 @@
+import { useSyncExternalStore } from "react";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../api/ApiError";
 import { bindPrivateSession, resetPrivateRequests } from "../../api/client";
-import { authApi, fetchMe, publishSessionEvent, setLogoutHidden } from "./api";
+import { authApi, fetchMe, getLogoutState, logoutHidden, publishSessionEvent, setLogoutState, subscribeLogout } from "./api";
 import { loadDashboard, loginMutationKey, rememberEntryMethod } from "./entry";
 
 export const meQueryKey = ["auth", "me"] as const;
@@ -22,8 +23,9 @@ export function useLogin(onEntry: () => Promise<void>) {
   return useMutation({
     mutationKey: loginMutationKey,
     mutationFn: async (input: Parameters<typeof authApi.login>[0]) => {
+      if (logoutHidden()) throw new ApiError(409, "RETRY_REQUIRED");
       const { sessionId } = await authApi.login(input);
-      setLogoutHidden(false);
+      if (logoutHidden()) throw new ApiError(409, "RETRY_REQUIRED");
       const confirmed = await fetchMe();
       if (!confirmed || confirmed.sessionId !== sessionId) throw new ApiError(401, "LOGIN_SESSION_UNCONFIRMED");
       const ready = await loadDashboard().then(() => true, () => false);
@@ -35,6 +37,7 @@ export function useLogin(onEntry: () => Promise<void>) {
       return current;
     },
     onSuccess: user => {
+      if (logoutHidden()) return;
       resetPrivateRequests();
       queryClient.removeQueries({ predicate: query => query.queryKey[0] !== "auth" });
       bindPrivateSession(user.sessionId);
@@ -44,16 +47,29 @@ export function useLogin(onEntry: () => Promise<void>) {
   });
 }
 
+export function useLogoutState() {
+  return useSyncExternalStore(subscribeLogout, getLogoutState, getLogoutState);
+}
+
+let logoutFlight: Promise<void> | undefined;
 export function useLogout() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: authApi.logout,
-    onMutate: () => {
-      setLogoutHidden(true);
+    mutationFn: () => {
+      if (logoutFlight) return logoutFlight;
+      setLogoutState("pending");
       clearAccountCache(queryClient);
       publishSessionEvent("logout-started");
+      logoutFlight = authApi.logout().then(() => {
+        setLogoutState("idle");
+        publishSessionEvent("logout-confirmed");
+      }, error => {
+        setLogoutState("failed");
+        publishSessionEvent("logout-failed");
+        throw error;
+      }).finally(() => { logoutFlight = undefined; });
+      return logoutFlight;
     },
-    onSuccess: () => { setLogoutHidden(false); publishSessionEvent("logout-confirmed"); },
   });
 }
 

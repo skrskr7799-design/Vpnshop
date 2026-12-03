@@ -84,10 +84,10 @@ function writeLastRefresh(timestamp: number): void {
 
 // Одна блокировка на все вкладки: refresh-токены одноразовые, и две вкладки,
 // обновляющие сессию одновременно, ломали бы друг друга.
-function withCrossTabLock<T>(fn: () => Promise<T>): Promise<T> {
+function withCrossTabLock<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   const locks = globalThis.navigator?.locks;
   // lib.dom описывает результат request() как вложенный Promise; фактически это Promise<T>
-  return locks ? (locks.request(REFRESH_LOCK_NAME, fn) as unknown as Promise<T>) : fn();
+  return locks ? (locks.request(REFRESH_LOCK_NAME, { signal }, fn) as unknown as Promise<T>) : fn();
 }
 
 // true: куки обновлены, исходный запрос можно повторить
@@ -99,7 +99,7 @@ async function performRefresh(requestStartedAt: number): Promise<boolean> {
 
   for (let attempt = 1; attempt <= REFRESH_RACE_ATTEMPTS; attempt++) {
     try {
-      await rawRequest<void>("/auth/refresh", { method: "POST", skipRefresh: true });
+      await rawRequest<void>("/auth/refresh", { method: "POST", skipRefresh: true, signal: AbortSignal.timeout(10_000) });
       writeLastRefresh(Date.now());
       return true;
     } catch (err) {
@@ -119,11 +119,31 @@ async function performRefresh(requestStartedAt: number): Promise<boolean> {
 // Единственный refresh на вкладку, сколько бы запросов ни получили 401 одновременно.
 let inFlightRefresh: Promise<boolean> | null = null;
 
-function refreshSession(requestStartedAt: number): Promise<boolean> {
-  inFlightRefresh ??= withCrossTabLock(() => performRefresh(requestStartedAt)).finally(() => {
+function refreshSession(requestStartedAt: number, boundary: AbortSignal): Promise<boolean> {
+  inFlightRefresh ??= withCrossTabLock(() => {
+    boundary.throwIfAborted();
+    return performRefresh(requestStartedAt);
+  }).finally(() => {
     inFlightRefresh = null;
   });
   return inFlightRefresh;
+}
+
+// Logout is ordered after any cookie rotation, using the same cross-tab lock.
+export async function endSession(): Promise<void> {
+  const signal = AbortSignal.timeout(15_000);
+  // Without Web Locks, at least wait for this tab's already-started rotation.
+  if (!globalThis.navigator?.locks && inFlightRefresh) {
+    await Promise.race([
+      inFlightRefresh.catch(() => false),
+      new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true })),
+    ]);
+  }
+  signal.throwIfAborted();
+  await withCrossTabLock(async () => {
+    signal.throwIfAborted();
+    await rawRequest<void>("/auth/logout", { method: "POST", skipRefresh: true, signal });
+  }, signal);
 }
 
 // ───────────── Публичный API клиента ─────────────
@@ -133,17 +153,21 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
     const signal = opts.signal ? AbortSignal.any([opts.signal, sessionBoundary.signal]) : sessionBoundary.signal;
     opts = { ...opts, signal, sessionId: path === "/auth/me" ? undefined : expectedSession };
   }
+  const boundary = sessionBoundary.signal;
   const startedAt = Date.now();
   try {
     return await rawRequest<T>(path, opts);
   } catch (err) {
+    opts.signal?.throwIfAborted();
     if (err instanceof ApiError && ["SESSION_CHANGED", "ACCOUNT_BLOCKED"].includes(err.code) && !opts.skipRefresh) {
       onSessionExpired();
     }
     const accessExpired = err instanceof ApiError && err.code === "UNAUTHENTICATED" && !opts.skipRefresh;
     if (!accessExpired) throw err;
 
-    if (!(await refreshSession(startedAt))) {
+    const refreshed = await refreshSession(startedAt, boundary);
+    opts.signal?.throwIfAborted();
+    if (!refreshed) {
       onSessionExpired();
       throw err;
     }
@@ -155,6 +179,7 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
     try {
       return await rawRequest<T>(path, opts);
     } catch (retryError) {
+      opts.signal?.throwIfAborted();
       if (retryError instanceof ApiError && retryError.status === 401) onSessionExpired();
       throw retryError;
     }

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "./ApiError";
-import { request, setSessionExpiredHandler } from "./client";
+import { endSession, request, resetPrivateRequests, setSessionExpiredHandler } from "./client";
 
 const json = (status: number, body?: unknown) =>
   new Response(body === undefined ? null : JSON.stringify(body), { status });
@@ -89,6 +89,34 @@ describe("request: обновление сессии", () => {
 
     await expect(request("/x")).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not start a refresh from a request invalidated by logout", async () => {
+    let finish!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const pending = request("/private");
+    const rejected = expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    resetPrivateRequests();
+    finish(err(401, "UNAUTHENTICATED"));
+    await rejected;
+    expect(urls()).toEqual(["/api/private"]);
+  });
+
+  it("waits for an already-started local refresh before logout", async () => {
+    let rotate!: (response: Response) => void;
+    fetchMock.mockResolvedValueOnce(err(401, "UNAUTHENTICATED"))
+      .mockImplementationOnce(() => new Promise(resolve => { rotate = resolve; }))
+      .mockResolvedValueOnce(json(204));
+    const pending = request("/private");
+    const rejected = expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    await vi.waitFor(() => expect(urls()).toEqual(["/api/private", "/api/auth/refresh"]));
+    resetPrivateRequests();
+    const logout = endSession();
+    expect(urls()).toEqual(["/api/private", "/api/auth/refresh"]);
+    rotate(json(204));
+    await rejected;
+    await logout;
+    expect(urls()).toEqual(["/api/private", "/api/auth/refresh", "/api/auth/logout"]);
   });
 
   it("отправляет Content-Type только вместе с телом", async () => {
