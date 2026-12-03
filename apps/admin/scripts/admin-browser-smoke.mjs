@@ -459,9 +459,12 @@ try {
   await fit();
   await menu("Пользователи");
   const beforeRoutine = stepUps;
-  await click("Создать заявку клиента");
+  await until('Boolean(document.querySelector(".admin-manual-registration"))');
+  assert.ok(await evaluate('Boolean(document.querySelector(".admin-customer-list-nav a[aria-current=page][href=\\\"/users\\\"]"))'));
+  assert.ok(await evaluate('Boolean(document.querySelector(".admin-manual-registration").compareDocumentPosition(document.querySelector(".mz-data-list-header")) & Node.DOCUMENT_POSITION_PRECEDING)'));
+  await click("Создать заявку на регистрацию");
   await fill("email", "fixture-created@example.invalid");
-  await submitRoutine("Создать заявку клиента");
+  await submitRoutine("Создать заявку на регистрацию");
   await verifyCommandResult("user.create-saved");
   await click(customer.email);
   await click("Активировать аккаунт вручную");
@@ -501,7 +504,7 @@ try {
   assert.equal(await evaluate("Boolean(document.querySelector('nav a[href=\"/staff\"]'))"), false);
   await menu("Пользователи");
   await until(text(customer.email));
-  assert.equal(await evaluate(text("Создать заявку клиента")), false);
+  assert.equal(await evaluate(text("Создать заявку на регистрацию")), false);
   await send("Page.navigate", { url: origin + "/payments" });
   await until(text("Раздел закрыт"));
   await menu("Поддержка");

@@ -187,7 +187,7 @@ export function StaffCreate() {
     ]} />;
 }
 export function UserCreate() {
-  return <Action title="Создать заявку клиента" operation="user.create" permission="users:create" target="new" version={0}
+  return <Action title="Создать заявку на регистрацию" operation="user.create" permission="users:create" target="new" version={0}
     fields={[{ name: "email", label: "Электронная почта", type: "email" }]} />;
 }
 export function CustomerCredentials({ row }: { row: Row }) {

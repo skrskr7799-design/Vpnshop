@@ -205,7 +205,7 @@ export function Table({ rows, columns, destination, compactUsers, priority, empt
 const listEmptyTitles: Record<string, string> = {
   "/users": "Клиентов пока нет", "/orders": "Заказов пока нет", "/subscriptions": "Подписок пока нет",
   "/plans": "Тарифов пока нет", "/support/cases": "Обращений пока нет", "/staff": "Сотрудников пока нет",
-  "/audit": "Событий пока нет", "/payments/transactions": "Финансовых операций пока нет",
+  "/users/registrations": "Ожидающих регистраций нет", "/audit": "Событий пока нет", "/payments/transactions": "Финансовых операций пока нет",
   "/payments/attempts": "Попыток оплаты пока нет", "/payments/cases": "Операций для проверки пока нет",
   "/jobs": "Задач выдачи пока нет", "/auth/sessions": "Сеансов пока нет",
 };
@@ -233,9 +233,9 @@ function AuditEvents({ rows }: { rows: Row[] }) {
 }
 type FilterOption = string | { value: string; label: string };
 type Filter = [key: string, title: string, values?: readonly FilterOption[]];
-export function List({ title, path, columns, filters = [], destination, children, actions, nested = false, polling }: {
+export function List({ title, path, columns, filters = [], destination, children, actions, nested = false, polling, footer }: {
   title: string; path: string; columns: string[]; filters?: Filter[]; destination?: (row: Row) => string;
-  children?: ReactNode; actions?: (rows: Row[]) => ReactNode; nested?: boolean; polling?: number;
+  children?: ReactNode; actions?: (rows: Row[]) => ReactNode; nested?: boolean; polling?: number; footer?: ReactNode;
 }) {
   const [params, setParams] = useSearchParams();
   const queryString = new URLSearchParams();
@@ -295,12 +295,13 @@ export function List({ title, path, columns, filters = [], destination, children
     </form>;
   return <>{nested ? <h2>{title}</h2> : <PageHeader title={title} />}{children}
     {(path === "/users" || path === "/orders") && <form className="mz-cut filters admin-record-search" aria-label="Поиск записи" onSubmit={event => void find(event)}>
-      <label>Искать по<select name="kind"><option value="ORDER">ID</option>
-        {path === "/users" && <option value="EMAIL">Email</option>}
+      <label>Искать по<select name="kind"><option value="ORDER">{path === "/users" ? "ID клиента" : "ID заказа"}</option>
+        {path === "/users" && <option value="EMAIL">Подтверждённая почта</option>}
         {path === "/orders" && finance && <><option value="MERCHANT_REFERENCE">Ссылка продавца</option><option value="TRANSACTION">Движение</option></>}
-      </select></label><label>Точное значение<input name="term" required /></label><Button type="submit" loading={finding}>Найти</Button>
+      </select></label><label>Точное совпадение<input name="term" placeholder={path === "/users" ? "Полный ID или адрес почты" : "Полный идентификатор"} required /></label><Button type="submit" loading={finding}>Найти</Button>
       {search && <Button className="admin-search-reset" variant="secondary" onClick={() => setSearch(undefined)}>Вернуться к списку</Button>}
       {searchError && <p role="alert">{searchError}</p>}
+      <p className="admin-meta">{path === "/users" ? "Поиск по полному ID или подтверждённой почте. Частичное совпадение не используется." : "Введите точное значение выбранного идентификатора."}</p>
     </form>}
     {filterForm && <Disclosure className="admin-users-filter" open={path !== "/users" && matchMedia("(min-width: 820px)").matches || undefined} icon="filter" label={filters.some(([field]) => params.has(field)) ? "Фильтры · применены" : "Фильтры"}>
       {filters.some(([field]) => params.has(field)) && <p className="admin-meta admin-filter-values">
@@ -313,7 +314,7 @@ export function List({ title, path, columns, filters = [], destination, children
     </Disclosure>}
     {!search && <RequestState state={query} />}
     {data && <>
-      <DataListHeader title={search ? "Результаты поиска" : path === "/audit" ? "События" : path === "/support/cases" ? "Обращения на странице" : "Список"} count={data.items.length} />
+      <DataListHeader title={search ? "Результаты поиска" : path === "/audit" ? "События" : path === "/support/cases" ? "Обращения" : path === "/users" ? "Клиенты" : path === "/users/registrations" ? "Заявки на регистрацию" : "Список"} count={data.items.length} />
       {path === "/audit" && data.items.length ? <AuditEvents rows={data.items} /> :
         <Table rows={data.items} columns={columns} destination={destination} compactUsers={path === "/users"}
           priority={compactColumns[path.split("?")[0] ?? path]} emptyTitle={listEmptyTitles[path]} support={path === "/support/cases"}
@@ -323,6 +324,7 @@ export function List({ title, path, columns, filters = [], destination, children
         onFirst={params.has("cursor") ? () => { const next = new URLSearchParams(params); next.delete("cursor"); setParams(next); } : undefined}
         onNext={data.nextCursor ? () => { const next = new URLSearchParams(params); next.set("cursor", data.nextCursor!); setParams(next); } : undefined} />}
     </>}
+    {footer}
   </>;
 }
 export const orderColumns = ["id", "orderPrice", "status", "delivery", "userId", "createdAt"];
@@ -377,14 +379,14 @@ export function Freshness({ source }: { source: MetricSource }) {
   </ObservationStatus></div>;
 }
 
-function DashboardMetric({ title, icon, source, field, detailField, severity }: {
-  title: string; icon: IconName; source?: MetricSource<Record<string, unknown>>; field: string; detailField?: string; severity?: "warning" | "danger";
+function DashboardMetric({ title, icon, source, field, detailField, severity, zeroLabel }: {
+  title: string; icon: IconName; source?: MetricSource<Record<string, unknown>>; field: string; detailField?: string; severity?: "warning" | "danger"; zeroLabel?: string;
 }) {
   const value = source?.data?.[field];
-  return <MetricCard compact={Boolean(severity)} label={title} icon={icon} value={source?.state === "FRESH" ? valueText(value) : "—"}>
+  return <MetricCard compact={Boolean(severity || zeroLabel)} label={title} icon={icon} value={source?.state === "FRESH" ? valueText(value) : "—"}>
     {!source ? <p className="admin-meta">Нет данных</p> : source.state !== "FRESH" ? <Freshness source={source} />
       : severity && typeof value === "number" && value > 0 ? <StatusIndicator status="REVIEW" tone={severity}>{severity === "danger" ? "Нужно вмешательство" : "Требует внимания"}</StatusIndicator>
-      : severity && value === 0 ? <p className="admin-meta">Нет проблем</p> : value == null ? <p className="admin-meta">Нет данных</p> : null}
+      : value === 0 && zeroLabel ? <p className="admin-meta">{zeroLabel}</p> : value == null ? <p className="admin-meta">Нет данных</p> : null}
     {detailField && source?.state === "FRESH" && typeof source.data?.[detailField] === "number" &&
       <p className="admin-meta">{label(detailField)} {valueText(source.data[detailField])}</p>}
   </MetricCard>;
@@ -418,8 +420,8 @@ function DashboardServices({ dashboard }: { dashboard: DashboardData }) {
 function RecentUsers() {
   const users = useAdmin<Page>("/users?limit=3");
   return <Card>
-    <div className="admin-panel-title"><h2><Icon name="users" size={19} />Последние пользователи</h2>
-      <Link className="admin-inline-link" to="/users">Все пользователи <Icon name="arrow" size={15} /></Link></div>
+    <div className="admin-panel-title"><h2><Icon name="users" size={19} />Последние клиенты</h2>
+      <Link className="admin-inline-link" to="/users">Все клиенты <Icon name="arrow" size={15} /></Link></div>
     <RequestState state={users} />
     {users.data && !users.isError && <Table rows={users.data.items} columns={["email", "status", "createdAt"]}
       destination={row => `/users/${row.id}`} compactUsers />}
@@ -460,17 +462,17 @@ export function Dashboard() {
           <time className="admin-meta" dateTime={data.asOf}>Обновлено {valueText(data.asOf)}</time></div>
         <div className="admin-attention__cards">
           {jobs && <>
-            <Link to="/jobs?overdue=true"><DashboardMetric title="Задержки выдачи" icon="clock" source={data.jobs} field="overdue" severity="warning" /></Link>
-            <Link to="/jobs?status=NEEDS_REVIEW"><DashboardMetric title="Ошибки и сверка выдачи" icon="connect" source={data.jobs} field="errors" severity="danger" /></Link>
+            <Link to="/jobs?overdue=true"><DashboardMetric title="Задержки выдачи" icon="clock" source={data.jobs} field="overdue" severity="warning" zeroLabel="Нет просроченных задач" /></Link>
+            <Link to="/jobs?status=NEEDS_REVIEW"><DashboardMetric title="Ошибки и сверка выдачи" icon="connect" source={data.jobs} field="errors" severity="danger" zeroLabel="Нет ошибок выдачи" /></Link>
           </>}
-          {finance && <Link to="/payments/attempts?stuck=true"><DashboardMetric title="Платежи на сверке" icon="receipt" source={data.payments} field="stuck" severity="warning" /></Link>}
-          {canReadSupport && <Link to="/support"><DashboardMetric title="Открытые обращения" icon="support" source={data.support} field="open" /></Link>}
+          {finance && <Link to="/payments/attempts?stuck=true"><DashboardMetric title="Платежи на сверке" icon="receipt" source={data.payments} field="stuck" severity="warning" zeroLabel="Нет платежей на сверке" /></Link>}
+          {canReadSupport && <Link to="/support"><DashboardMetric title="Открытые обращения" icon="support" source={data.support} field="open" zeroLabel="Нет открытых обращений" /></Link>}
         </div>
         {data.alerts.length ? <ul className="admin-alert-list">{data.alerts.map(({ kind, reasonCode }) =>
           <li key={kind + reasonCode}><Icon name="pulse" size={16} />
             {kind === "panel" && services ? <Link to="/operations">{sourceReason[reasonCode] ?? reasonCode}</Link>
               : sourceReason[reasonCode] ?? reasonCode}</li>)}</ul>
-          : <p className="admin-meta">Открытых предупреждений нет.</p>}
+          : <p className="admin-meta">Нет активных предупреждений по доступным источникам.</p>}
       </section>
       <h2>Показатели магазина</h2>
       <div className="admin-balance-kpis">
@@ -485,11 +487,10 @@ export function Dashboard() {
       </div>
       <div className="admin-balance-grid admin-balance-grid--primary">
         <Card>
-          <div className="admin-panel-title"><h2><Icon name="pulse" size={19} />Рабочие показатели</h2>
-            <time className="admin-meta" dateTime={data.asOf}>Обновлено {valueText(data.asOf)}</time></div>
+          <div className="admin-panel-title"><h2><Icon name="pulse" size={19} />Рабочие показатели</h2></div>
           <div className="admin-workstream">
             <DashboardSource title="Платежи" source={data.payments} />
-            <DashboardSource title="Очередь выдачи" source={data.jobs} />
+            <DashboardSource title="Выдача подписок" source={data.jobs} />
           </div>
           {finance && <RegistrationConversion data={data} />}
           {movements?.data?.length && movements.state !== "UNAVAILABLE" ? <FinanceSummary rows={movements.data} /> : null}

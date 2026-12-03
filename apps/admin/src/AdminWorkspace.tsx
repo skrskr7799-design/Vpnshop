@@ -195,9 +195,16 @@ function Permit({ permission, children }: { permission: string; children: ReactN
       <Link to="/" className={buttonClass("secondary")}>Вернуться к обзору</Link>
     </EmptyState></>;
 }
+function CustomerListNavigation() {
+  return <nav className="admin-customer-list-nav" aria-label="Разделы клиентов">
+    <NavLink end to="/users">Клиенты</NavLink>
+    <NavLink to="/users/registrations">Ожидающие регистрации</NavLink>
+  </nav>;
+}
 function Users() {
   const canSeeFinance = useCan("finance:read");
   const canActivate = useCan("users:write");
+  const canCreate = useCan("users:create");
   const { pathname, search } = useLocation();
   const listOpen = pathname === "/users";
   const restore = useRef<{ y: number; focusId?: string }>(undefined);
@@ -217,9 +224,9 @@ function Users() {
     filters={[["status", "Статус", ["ACTIVE", "BLOCKED"]], ["registeredFrom", "Начало периода регистрации (UTC)"],
       ["registeredTo", "Конец периода регистрации (UTC)"], ...(canSeeFinance ?
         [["paidInWindow", "Оплатили в периоде", ["true"]] as [string, string, string[]]] : [])]}
-    destination={row => "/users/" + row.id + search}>
-    <UserCreate />
-    {canActivate && <Link className={buttonClass("secondary")} to="/users/registrations">Ожидающие регистрации</Link>}
+    destination={row => "/users/" + row.id + search}
+    footer={canCreate && <section className="admin-manual-registration"><h2>Ручная регистрация</h2><p className="admin-meta">Создаёт заявку, а не активный аккаунт. Клиент самостоятельно завершает регистрацию.</p><UserCreate /></section>}>
+    {canActivate && <CustomerListNavigation />}
   </List></div><Outlet /></>;
 }
 const customerTabs = [
@@ -470,6 +477,8 @@ export default function AdminWorkspace() {
             <Action title={`Отменить заявку ${row.email}`} operation="user.registration.cancel"
               permission="users:write" target={row.id} version={String(row.version)} />
           </section>)}>
+          <CustomerListNavigation />
+          <p className="admin-meta">Заявки ещё не являются активными аккаунтами.</p>
           <p>Сначала подтвердите личность клиента по доверенному каналу и сверьте номер из его формы регистрации. Пароль запрашивать не нужно.</p>
         </List>
       </Permit>} />
