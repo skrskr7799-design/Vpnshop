@@ -1,7 +1,11 @@
+import { MZT_RESERVED_NAMES } from "@vpn/shared";
+import { useState } from "react";
+import type { OwnerDevices, PanelAccessManagement } from "@vpn/shared";
+import { Button, Tabs } from "@vpn/ui";
 import { Link } from "react-router";
 import { Action } from "./commands";
 import { useCan, useSession } from "./session";
-import { Facts, RequestState, Table, useAdmin, type Page, type Row } from "./views";
+import { RequestState, Table, useAdmin, type Page, type Row } from "./views";
 
 export function PlanCreate() {
   return <Action title="Создать тариф" operation="plan.create" permission="plans:write" version={0}
@@ -10,8 +14,16 @@ export function PlanCreate() {
       { name: "deviceLimit", label: "Лимит устройств", type: "number", value: 5 },
     ]} />;
 }
-export function PlanActions({ plan, versions }: { plan: Row; versions: Row[] }) {
+export function PlanActions({ plan, versions, publications }: { plan: Row; versions: Row[]; publications: Row[] }) {
   const version = String(plan.revision);
+  const pending = publications.find(row => row.status === "SCHEDULED");
+  const fields = [
+    { name: "name", label: "Название", value: String(plan.name) },
+    { name: "durationMonths", label: "Месяцы", type: "number" as const, value: 1 },
+    { name: "currency", label: "Валюта", options: ["RUB", "USD", "XTR"] },
+    { name: "amountMinor", label: "Сумма в минимальных единицах", type: "number" as const },
+    { name: "deviceLimit", label: "Лимит устройств", type: "number" as const, value: Number(plan.deviceLimit) },
+  ];
   return <>
     <Action title="Обновить черновик тарифа" operation="plan.update" permission="plans:write" target={plan.id} version={version}
       fields={[{ name: "name", label: "Название", value: String(plan.name) },
@@ -21,27 +33,91 @@ export function PlanActions({ plan, versions }: { plan: Row; versions: Row[] }) 
         const offer = versions.find(row => !row.withdrawnAt && row.currency === body.currency && Number(row.durationMonths) === Number(body.durationMonths));
         return offer && { name: offer.name, durationMonths: offer.durationMonths, amountMinor: offer.amount, currency: offer.currency, deviceLimit: offer.deviceLimit };
       }}
-      fields={[{ name: "name", label: "Название", value: String(plan.name) },
-        { name: "durationMonths", label: "Месяцы", type: "number", value: 1 },
-        { name: "currency", label: "Валюта", options: ["RUB", "USD", "XTR"] },
-        { name: "amountMinor", label: "Сумма в минимальных единицах", type: "number" },
-        { name: "deviceLimit", label: "Лимит устройств", type: "number", value: Number(plan.deviceLimit) }]} />
+      fields={fields} />
       : <Action title="Активировать тариф для новых публикаций" operation="plan.update" permission="plans:write"
         target={plan.id} version={version} payload={{ isActive: true }} />}
+    <section className="mz-card panel">
+      <h2>Расписание публикаций</h2>
+      <p>Дата и время вводятся в часовом поясе устройства. Если тариф изменится, запланированная версия не заменит новые условия.</p>
+      {publications.length > 0 && <Table rows={publications} columns={["status", "dueAt", "name", "amountMinor", "currency", "durationMonths"]} />}
+      {Boolean(plan.isActive) && !pending && <Action title="Запланировать публикацию" operation="plan.schedule" permission="plans:write"
+        target={plan.id} version={version} fields={[...fields, { name: "dueAt", label: "Дата и время", type: "datetime-local" }]} />}
+      {pending && <Action title="Отменить запланированную публикацию" operation="plan.cancel_schedule" permission="plans:write"
+        target={plan.id} version={version} payload={{ publicationId: pending.id }} context={String(pending.name)} />}
+    </section>
     {versions.filter(row => !row.withdrawnAt).map(row => <Action key={row.id} title={`Снять предложение · ${row.currency} · ${row.durationMonths} мес.`}
       operation="plan.retire_offer" permission="plans:write" target={plan.id} version={version} payload={{ offerId: row.id }} />)}
     {Boolean(plan.isActive) && <Action title="Снять все предложения тарифа" operation="plan.retire" permission="plans:write" target={plan.id} version={version} />}
   </>;
 }
-export function AccessActions({ row }: { row: Row }) {
-  const subscription = row.subscription as { id: string; revision: number; binding: { blockedReason?: string } | null; holds: Row[] } | null;
-  const revision = subscription?.revision ?? 0;
+function PanelAccessActions({ row }: { row: Row }) {
+  const [showDevices, setShowDevices] = useState(false);
+  const { data } = useAdmin<PanelAccessManagement>(`/users/${row.id}/panel-access`, 5_000);
+  if (!data?.enabled) return null;
+  const current = data.actions.find(action => ["QUEUED", "DISPATCHED", "REVIEW"].includes(action.status));
+  const context = String(row.email ?? row.id);
+  return <section className="mz-card panel">
+    <h2>Ссылка и устройства</h2>
+    <p>У клиента осталось перевыпусков {data.remaining} из 2.</p>
+    {data.actions[0] && <p role="status">{({
+      QUEUED: "Операция в очереди", DISPATCHED: "Ожидается проверка панели", REVIEW: "Результат требует сверки",
+      CONFIRMED: "Последняя операция подтверждена", CANCELED: "Последняя операция отменена до отправки",
+    })[data.actions[0].status]}</p>}
+    {current?.status === "REVIEW" && <Action title="Повторить проверку результата" operation="user.panel_access.recheck"
+      permission="access:write" target={row.id} version={data.version} payload={{ actionId: current.id }} context={context} />}
+    {!current && <Action title="Принудительно перевыпустить ссылку" operation="user.panel_access.request" permission="access:write"
+      target={row.id} version={data.version} payload={{ kind: "ROTATE" }} context={context} />}
+    {data.remaining < 2 && <Action title="Восстановить лимит перевыпусков" operation="user.panel_access.reset_budget"
+      permission="access:write" target={row.id} version={data.version} context={context} />}
+    <Button variant="secondary" aria-expanded={showDevices} onClick={() => setShowDevices(!showDevices)}>
+      {showDevices ? "Скрыть устройства" : "Показать устройства"}
+    </Button>
+    {showDevices && <PanelDeviceActions row={row} version={data.version} blocked={Boolean(current)} />}
+  </section>;
+}
+
+function PanelDeviceActions({ row, version, blocked }: { row: Row; version: string; blocked: boolean }) {
+  const query = useAdmin<OwnerDevices>(`/users/${row.id}/panel-devices`, 10_000);
+  const context = String(row.email ?? row.id);
   return <>
+    <RequestState state={query} />
+    {query.data && <p>Зарегистрировано устройств: {query.data.total}</p>}
+    {!blocked && Boolean(query.data?.total) && <Action title="Отвязать все устройства" operation="user.panel_access.request"
+      permission="access:write" target={row.id} version={version} payload={{ kind: "UNLINK_ALL" }} context={context} />}
+    {query.data?.items.map((device, index) => <div key={device.selector ?? device.registeredAt + index}>
+      <p>{device.model || device.platform || "Устройство"} · {new Date(device.registeredAt).toLocaleDateString("ru-RU")}</p>
+      {!blocked && device.selector && <Action title="Отвязать устройство" operation="user.panel_access.request"
+        permission="access:write" target={row.id} version={version} payload={{ kind: "UNLINK_ONE", selector: device.selector }}
+        context={context + " · " + (device.model || device.platform || "Устройство")} />}
+    </div>)}
+  </>;
+}
+
+function subscriptionChangeContext(row: Row) {
+  const coverage = row.coverage as { endsAt?: string | null; deviceLimit?: number | null } | null;
+  const ends = coverage?.endsAt ? new Date(coverage.endsAt).toLocaleString("ru-RU") : "—";
+  return `Текущее окончание: ${ends}. Лимит устройств: ${coverage?.deviceLimit ?? "—"}.`;
+}
+
+export function AccessActions({ row, section }: { row: Row; section: "account" | "subscription" | "devices" }) {
+  const canManagePanel = useCan("access:write");
+  const subscription = row.subscription as { id: string; revision: number; canChange?: boolean; binding: { blockedReason?: string; remoteUserId?: string | null } | null; holds: Row[] } | null;
+  const revision = subscription?.revision ?? 0;
+  if (section === "devices") return canManagePanel && subscription?.binding ? <PanelAccessActions row={row} /> : <p className="admin-meta">Управление устройствами недоступно.</p>;
+  if (section === "account") return <>
     {row.activation === "PENDING" && row.status === "ACTIVE" && <Action title="Активировать аккаунт вручную"
       operation="user.activate" permission="users:write" target={row.id} version={String(row.version)}
       context={String(row.email ?? row.id)} />}
     <Action title={row.status === "BLOCKED" ? "Восстановить вход" : "Заблокировать вход"} operation="user.account_status"
       permission="users:write" target={row.id} version={String(row.version)} payload={{ status: row.status === "BLOCKED" ? "ACTIVE" : "BLOCKED" }} />
+  </>;
+  return <>
+    {typeof row.subscriptionLinkPolicy === "string" && <Action title="Изменить доступ к ссылке подписки"
+      operation="user.subscription_link_policy" permission="access:write" target={row.id} version={String(row.version)}
+      fields={[{ name: "policy", label: "Политика", options: [
+        { value: "INHERIT", label: "Наследовать настройку магазина" },
+        { value: "ALLOW", label: "Разрешить получение" }, { value: "DENY", label: "Запретить получение" },
+      ], value: row.subscriptionLinkPolicy }]} />}
     <Action title="Удержать VPN-доступ" operation="user.hold" permission="access:write" target={row.id} version={revision}
       fields={[{ name: "kind", label: "Основание", options: ["ADMIN", "FRAUD", "SERVICE_CONFLICT"] }]} />
     {subscription?.holds.filter(hold => !hold.releasedAt && String(hold.source ?? "").startsWith("staff:")).map(hold =>
@@ -49,9 +125,21 @@ export function AccessActions({ row }: { row: Row }) {
         permission="access:write" target={row.id} version={revision} payload={{ holdId: hold.id }} />)}
     {Boolean(revision) && <Action title="Сверить актуальное назначение" operation="user.reconcile_access" permission="jobs:write"
       target={row.id} version={revision} />}
+    {subscription?.binding?.blockedReason === "PANEL_IDENTITY_CONFLICT" && subscription.binding.remoteUserId === null &&
+      <Action title="Перепроверить коллизию имени на панели" operation="user.binding_review"
+        permission="bindings:write" target={row.id} version={revision} payload={{ decision: "RECHECK_UNCLAIMED_USERNAME" }}
+        fields={[{ name: "reviewId", label: "ID операторского дела" }]} />}
     {subscription?.binding?.blockedReason && <Action title="Подтвердить сохранение запрета" operation="user.binding_review"
       permission="bindings:write" target={row.id} version={revision} payload={{ decision: "KEEP_HOLD" }}
       fields={[{ name: "reviewId", label: "ID операторского дела" }]} />}
+    {subscription?.canChange && subscription.binding?.remoteUserId && <>
+      <Action title="Продлить подписку" operation="subscription.change" permission="subscription:adjust" target={row.id} version={revision}
+        context={subscriptionChangeContext(row)} payload={{ kind: "EXTEND" }} fields={[{ name: "expiresAt", label: "Новая дата окончания", type: "datetime-local" }]} />
+      <Action title="Сократить подписку" operation="subscription.change" permission="subscription:adjust" target={row.id} version={revision}
+        context={subscriptionChangeContext(row)} payload={{ kind: "SHORTEN" }} fields={[{ name: "expiresAt", label: "Новая дата окончания", type: "datetime-local" }]} />
+      <Action title="Изменить лимит устройств" operation="subscription.change" permission="subscription:adjust" target={row.id} version={revision}
+        context={subscriptionChangeContext(row)} payload={{ kind: "DEVICES" }} fields={[{ name: "deviceLimit", label: "Новый лимит", type: "number" }]} />
+    </>}
     {Boolean(revision) && <Action title="Компенсировать время инцидента" operation="subscription.compensate"
       permission="subscription:adjust" target={row.id} version={revision} fields={[
         { name: "incidentId", label: "ID инцидента" }, { name: "affectedPeriodId", label: "ID затронутого периода" },
@@ -104,7 +192,7 @@ export function UserCreate() {
 }
 export function CustomerCredentials({ row }: { row: Row }) {
   const allowed = useCan("users:write");
-  const access = row.access as { hasPassword: boolean; mailAvailable: boolean; emailResetEligible: boolean } | undefined;
+  const access = row.access as { hasPassword: boolean; passwordRecoveryRequired?: boolean; mailAvailable: boolean; emailResetEligible: boolean } | undefined;
   if (!allowed || !access) return null;
   const providers = (row.identities as { provider: string }[] | undefined) ?? [];
   const methods = [
@@ -116,7 +204,8 @@ export function CustomerCredentials({ row }: { row: Row }) {
   return <section className="mz-card panel">
     <h2>Управление доступом</h2>
     <p>Способы входа: {methods.join(", ") || "нет подключённых способов"}.</p>
-    {access.hasPassword ? <>
+    {access.passwordRecoveryRequired && <p>Требуется восстановление пароля клиента.</p>}
+    {access.hasPassword || access.passwordRecoveryRequired ? <>
       <p>Установка нового пароля завершит все сессии клиента и отменит прежние ссылки сброса.</p>
       <Action {...target} title="Установить новый пароль" operation="user.password.set"
         fields={[{ name: "password", label: "Новый постоянный пароль", type: "password" }]} />
@@ -166,11 +255,34 @@ export function Settings() {
 }
 function SettingsDetail() {
   const query = useAdmin<Row>("/operations/settings");
-  return <><h2>Пороги предупреждений</h2><RequestState state={query} />
-    {query.data && <><Facts data={query.data} />
-      <Action title="Изменить пороги" operation="settings.update" permission="settings:write" target="default" version={String(query.data.version)}
+  const [category, setCategory] = useState("access");
+  const categories = [{ value: "access", label: "Регистрация и авторизация" }, { value: "identity", label: "Идентификаторы" },
+    { value: "subscription", label: "Подписочный доступ" }, { value: "operations", label: "Операционные пороги" }];
+  return <section className="mz-card panel admin-settings"><h2>Настройки магазина</h2><RequestState state={query} />
+    {query.data && !query.isError && <Tabs label="Категории настроек" items={categories} value={category} onChange={setCategory}>
+      {category === "identity" &&
+      <section><h3>Идентификаторы пользователей</h3>
+        <p>Имя MZT содержит 3–24 латинские буквы, цифры или подчёркивания. Уникальность проверяется без учёта регистра. После закрепления имя изменить нельзя.</p>
+        <p>Префикс новых профилей: <code>MZT_</code>. Существующие профили сохраняют имя.</p>
+        <p>Зарезервированы: {MZT_RESERVED_NAMES.join(", ")} и префикс <code>MZT_</code>.</p>
+      </section>}
+      {category === "access" && <section><h3>Регистрация и авторизация</h3>
+        <p>Общий переключатель управляет созданием аккаунтов. Вход сохраняется. Заявки по email подтверждает оператор.</p>
+        <Action title="Изменить правила регистрации" operation="settings.registration" permission="settings:write"
+          target="default" version={String(query.data.version)} fields={[
+            { name: "registrationEnabled", label: "Разрешить новые регистрации", type: "checkbox", value: String(query.data.registrationEnabled !== false) },
+            { name: "emailRegistrationEnabled", label: "Регистрация по email", type: "checkbox", value: String(query.data.emailRegistrationEnabled !== false) },
+            { name: "telegramRegistrationEnabled", label: "Регистрация через Telegram", type: "checkbox", value: String(query.data.telegramRegistrationEnabled !== false) },
+            { name: "googleRegistrationEnabled", label: "Регистрация через Google", type: "checkbox", value: String(query.data.googleRegistrationEnabled !== false) },
+          ]} />
+      </section>}
+      {category === "subscription" && <Action title="Изменить политику доступа к ссылкам" operation="settings.subscription_link_policy"
+        permission="settings:write" target="default" version={String(query.data.version)}
+        fields={[{ name: "allowed", label: "Разрешить выдачу ссылок по умолчанию", type: "checkbox",
+          value: String(query.data.subscriptionLinkAllowed === true) }]} />}
+      {category === "operations" && <Action title="Изменить пороги" operation="settings.update" permission="settings:write" target="default" version={String(query.data.version)}
         fields={[{ name: "fulfillmentLagWarnSeconds", label: "Задержка выдачи (сек)", type: "number", value: Number(query.data.fulfillmentLagWarnSeconds) },
-          { name: "paymentLagWarnSeconds", label: "Задержка платежа (сек)", type: "number", value: Number(query.data.paymentLagWarnSeconds) }]} />
-    </>}
-  </>;
+          { name: "paymentLagWarnSeconds", label: "Задержка платежа (сек)", type: "number", value: Number(query.data.paymentLagWarnSeconds) }]} />}
+    </Tabs>}
+  </section>;
 }

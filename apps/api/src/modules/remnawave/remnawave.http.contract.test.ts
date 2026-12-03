@@ -19,6 +19,10 @@ it("uses the pinned routes and sanitized failures against an isolated HTTP serve
     if (behavior === "redirect") return res.writeHead(302, { location: "/unexpected" }).end();
     if (behavior === "oversize") return send(res, 200, { padding: "x".repeat(300_000) });
     if (req.headers.authorization !== "Bearer outbound-token") return send(res, 403, {});
+    const query = new URL(req.url ?? "/", "http://localhost");
+    if (req.method === "GET" && query.searchParams.has("filters")) {
+      return send(res, 200, { response: { users: [user], total: 1 } });
+    }
     let raw = "";
     for await (const chunk of req) raw += chunk;
     if (req.method === "POST" && req.url?.endsWith("/disable")) user.status = "DISABLED";
@@ -47,6 +51,13 @@ it("uses the pinned routes and sanitized failures against an isolated HTTP serve
       "POST /api/users/", `GET /api/users/by-username/${PANEL_USER.username}`, "PATCH /api/users/",
       "POST /api/users/7/actions/disable", "GET /api/users/7", "POST /api/users/7/actions/enable", "GET /api/users/7",
     ]);
+    const lookup = await client.findUsersByContact("email", "synthetic+fixture@example.invalid");
+    expect(lookup).toMatchObject({ total: 1 });
+    const request = new URL(calls.at(-1)!.slice(4), origin);
+    expect(request.pathname).toBe("/api/users/");
+    expect(request.searchParams.get("size")).toBe("10");
+    expect(JSON.parse(request.searchParams.get("filters")!)).toEqual([{ id: "email", value: "synthetic+fixture@example.invalid" }]);
+    expect(JSON.parse(request.searchParams.get("filterModes")!)).toEqual({ email: "contains" });
     behavior = "proxy404";
     await expect(panel.findUser(PANEL_USER.username)).rejects.toMatchObject({ message: "Remnawave returned 404" });
     behavior = "timeout";

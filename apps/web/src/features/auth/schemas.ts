@@ -1,4 +1,4 @@
-import { registerSchema, resetPasswordSchema } from "@vpn/shared";
+import { registerSchema, resetPasswordSchema } from "@vpn/shared/auth";
 import { z } from "zod";
 
 // Подтверждение пароля существует только на клиенте, на сервер не уходит.

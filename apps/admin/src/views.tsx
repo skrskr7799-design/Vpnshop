@@ -1,6 +1,6 @@
-import { Breadcrumbs, Button, Card, CodeDisplay, DataTable, EmptyState, ErrorState, Icon, MetricCard, PageHeader, Pagination,
+import { Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, EmptyState, ErrorState, Icon, IconButton, InfoTip, MetricCard, PageHeader, Pagination,
   Skeleton, StatusIndicator, type IconName } from "@vpn/ui";
-import { supportCategory, supportPriority, supportStatus } from "@vpn/shared";
+import { formatMinorAmount, supportCategory, supportPriority, supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
@@ -20,14 +20,30 @@ export function RequestState({ state }: { state: { isPending: boolean; error: un
   return state.error ? <ErrorState message={errorText(state.error)} retry={state.refetch} /> : null;
 }
 const labels: Record<string, string> = {
+  nextCheckAt: "Следующая проверка", nextBoundaryAt: "Следующее изменение периода",
+  entityId: "ID объекта", commandId: "ID команды", panelBinding: "Привязка к панели",
+  _count: "Количество связанных записей", channel: "Канал оплаты",
+  effectiveEndAt: "Доступ до",
+  panelExpiresAt: "Срок на панели", paidEndsAt: "Оплаченные права до", localEndAt: "Локальный срок до",
+  resultEndsAt: "Срок после принятия",
+  adoptionState: "Принятие профиля", adoptionCode: "Результат принятия",
+  offset: "Проверено", expectedTotal: "Всего на панели", matched: "Совпало", unbound: "Без привязки",
+  conflicts: "Расхождения привязок", remoteUserId: "ID панели", errorCode: "Код ошибки",
+  purchasePauseUntil: "Ограничение покупок до", dueAt: "Запланировано на", publicationId: "Публикация",
   registration: "Новые регистрации", payments: "Новые платежи", support: "Новые обращения", maintenance: "Обслуживание",
   runtimeConfigVersion: "Версия публичной конфигурации", remnawave: "Remnawave", smtp: "SMTP", google: "Google",
   telegram: "Telegram", platega: "Platega",
-  subject: "Тема", priority: "Приоритет", assignee: "Ответственный", unread: "Новые события",
-  username: "Имя пользователя", displayName: "Отображаемое имя", contactEmail: "Контакт",
+  lastSessionAt: "Последняя выданная сессия", loginMethod: "Способ входа", coverage: "Оплаченный период",
+  periodName: "Название тарифа", endsAt: "Окончание периода",
+  subscriptionLinkAllowed: "Выдача ссылок по умолчанию", subscriptionLinkPolicy: "Политика ссылки",
+  identities: "Способы входа", provider: "Провайдер", verifiedAt: "Подтверждён",
+  title: "Тема", body: "Сообщение", readAt: "Прочитано",
+  subject: "Тема", customer: "Клиент", priority: "Приоритет", assignee: "Ответственный", unread: "Новые события",
+  mztName: "Имя MZT", username: "Имя пользователя", displayName: "Отображаемое имя", contactEmail: "Контакт",
   activation: "Активация", emailVerified: "Почта подтверждена", lastLoginAt: "Последний вход",
-  activeSessions: "Активные сессии", temporaryUntil: "Временный пароль до",
+  activeSessions: "Активные сессии", temporaryUntil: "Первичная смена пароля сотрудника до",
   state: "Состояние", isActive: "В продаже", subscription: "Подписка", ready: "Готов к обработке", author: "Автор",
+  adjustment: "Корректировка", serial: "Порядковый номер", orderPrice: "Стоимость заказа",
   id: "ID", status: "Статус", email: "Контакт", userId: "Пользователь", orderId: "Заказ", amountMinor: "Сумма (мин. ед.)",
   amount: "Сумма (мин. ед.)", currency: "Валюта", captured: "Поступления", allocated: "Зачтено",
   unallocated: "Не распределено", refunded: "Возвраты", chargebackDebits: "Списания по спорам",
@@ -47,6 +63,7 @@ const labels: Record<string, string> = {
   comparison: "Сверка", lastSeenAt: "Активность", userAgent: "Устройство", revokedAt: "Отозвана", current: "Текущая",
 };
 export const states: Record<string, string> = {
+  PANEL: "Период из Remnawave", QUEUED: "В очереди", ADOPTED: "Принят",
   DEACTIVATED: "Деактивирован", MANUAL: "Ручная", REVOKED: "Отозвана", ENROLLED: "Подключён",
   FRESH: "Актуально", STALE: "Данные устарели", UNAVAILABLE: "Источник недоступен", CONFIRMED: "Подтверждено",
   VERIFY_PENDING: "Требуется сверка", NEEDS_REVIEW: "Требует решения", SUPERSEDED: "Заменено ревизией",
@@ -60,6 +77,10 @@ export const states: Record<string, string> = {
   WAITING_CUSTOMER: "Ждём клиента", OPEN: "Ждём поддержки", RESOLVED: "Решено", CLOSED: "Закрыто", IN_PROGRESS: "В работе", NOT_REQUESTED: "Без заявки на выдачу",
 };
 const domainLabels: Record<string, string> = {
+  COMPLETED: "Завершено", ROTATE: "Перевыпуск ссылки", UNLINK_ONE: "Отвязка устройства", UNLINK_ALL: "Отвязка всех устройств",
+  PANEL_CONTACT_CANDIDATE: "Возможное совпадение контактов", PANEL_CONTACT_AMBIGUOUS: "Неоднозначное совпадение контактов",
+  PANEL_CONTACT_LOCAL_SUBSCRIPTION: "Есть локальная подписка", UNBOUND_PANEL_USER: "Профиль без привязки",
+  PANEL_IDENTITY_CONFLICT: "Идентификаторы расходятся", ADOPTED: "Профиль принят", EMPTY: "Нет подписки",
   DISABLED: "Отключено", CONFIGURED_UNVERIFIED: "Настроено · проверка на стенде",
   CONTRACT_BLOCKED: "Контракт не подтверждён", OBLIGATIONS_WITHOUT_PROVIDER: "Есть незавершённые операции · требуется проверка",
   PAYMENT: "Оплата", DELIVERY: "Выдача доступа", ACCESS: "Подключение", OTHER: "Другой вопрос",
@@ -68,53 +89,129 @@ const domainLabels: Record<string, string> = {
   CAPTURE: "Поступление", REFUND: "Возврат", CHARGEBACK_DEBIT: "Списание по спору", CHARGEBACK_REVERSAL: "Возврат списания",
   OWNER: "Владелец", ADMIN: "Администратор", SUPPORT: "Поддержка", CUSTOMER: "Клиент", STAFF: "Сотрудник",
 };
-const label = (key: string) => labels[key] ?? key;
+const label = (key: string) => Object.prototype.hasOwnProperty.call(labels, key) ? labels[key]! : key;
 const isDate = (value: string) => /^\d{4}-\d\d-\d\dT/.test(value);
 export function valueText(value: unknown): ReactNode {
   if (value === null || value === undefined) return "—";
   if (typeof value === "boolean") return value ? "Да" : "Нет";
   if (typeof value === "string") {
     if (isDate(value)) return new Date(value).toLocaleString("ru-RU");
-    return states[value] ? <StatusIndicator status={value}>{states[value]}</StatusIndicator> : domainLabels[value] ?? value;
+    return states[value] ? <StatusIndicator status={value}>{states[value]}</StatusIndicator> : domainLabels[value] ? <span title={value}>{domainLabels[value]}</span> : value;
   }
   if (typeof value === "number") return value.toLocaleString("ru-RU");
   if (Array.isArray(value)) return value.length ? <ul>{value.map((item, index) => <li key={index}>{valueText(item)}</li>)}</ul> : "—";
   return <Facts data={value as Record<string, unknown>} />;
 }
-export function Facts({ data, keys = Object.keys(data) }: { data: Record<string, unknown>; keys?: string[] }) {
-  return <dl className="facts">{keys.map(key => <div key={key}><dt>{label(key)}</dt><dd>{valueText(data[key])}</dd></div>)}</dl>;
+function fieldMoney(data: Record<string, unknown>, key: string): string | null {
+  const value = data[key];
+  if (key !== "amount" && key !== "amountMinor") return null;
+  if (typeof data.currency !== "string" || (typeof value !== "number" && typeof value !== "string")) return null;
+  return formatMinorAmount(value, data.currency);
 }
-export function Table({ rows, columns, destination, compactUsers }: {
-  rows: Row[]; columns: string[]; destination?: (row: Row) => string; compactUsers?: boolean;
+export function Facts({ data, keys = Object.keys(data) }: { data: Record<string, unknown>; keys?: string[] }) {
+  return <dl className="facts">{keys.map(key => {
+    const value = data[key];
+    const money = fieldMoney(data, key);
+    const identifier = (key === "id" || key.endsWith("Id")) && typeof value === "string";
+    const complex = value !== null && typeof value === "object";
+    return <div key={key} data-fact-wide={complex || identifier || undefined}>
+      <dt>{money !== null ? "Сумма" : label(key)}</dt>
+      <dd>{money !== null ? <span className="admin-money">{money}</span> :
+        identifier ? <Identifier value={value} /> : valueText(value)}</dd>
+    </div>;
+  })}</dl>;
+}
+/** Compare corresponding fields without changing the command or the source snapshot. */
+export function FactComparison({ prior, next }: { prior: Record<string, unknown>; next: Record<string, unknown> }) {
+  const keys = [...new Set([...Object.keys(prior), ...Object.keys(next)])];
+  const display = (data: Record<string, unknown>, key: string) => fieldMoney(data, key) ?? valueText(data[key]);
+  return <table className="command-comparison" role="table" aria-label="Сравнение версий">
+    <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader" className="command-comparison-field">Параметр</th>
+      <th scope="col" role="columnheader">Текущая версия</th><th scope="col" role="columnheader">Новая версия</th></tr></thead>
+    <tbody role="rowgroup">{keys.map(key => <tr key={key} role="row" data-comparison-field={key}>
+      <th scope="row" role="rowheader">{fieldMoney(prior, key) !== null && fieldMoney(next, key) !== null ? "Сумма" : label(key)}</th>
+      <td role="cell">{display(prior, key)}</td><td role="cell">{display(next, key)}</td>
+    </tr>)}</tbody>
+  </table>;
+}
+const compactColumns: Record<string, string[]> = {
+  "/users": ["email", "status", "activation"], "/orders": ["id", "orderPrice", "status"],
+  "/payments/transactions": ["amountMinor", "kind", "allocation"], "/payments/attempts": ["id", "status", "orderId"],
+  "/subscriptions": ["userId", "nextBoundaryAt"], "/support/cases": ["id", "subject", "status", "updatedAt", "unread"],
+  "/audit": ["action", "actorId", "createdAt"],
+  "/plans": ["name", "deviceLimit", "isActive"], "/staff": ["username", "role", "status"],
+  "/payments/cases": ["id", "status", "nextCheckAt"], "/jobs": ["id", "status", "nextAttemptAt"],
+  "/operations/inventory": ["status", "offset", "expectedTotal", "createdAt"],
+  "/auth/sessions": ["id", "state", "lastSeenAt", "current"],
+};
+
+function Identifier({ value }: { value: string }) {
+  const [feedback, setFeedback] = useState("");
+  if (value.length <= 15) return <CodeDisplay>{value}</CodeDisplay>;
+  return <span className="admin-identifier">
+    <span title={value}><CodeDisplay>{value}</CodeDisplay></span>
+    <IconButton icon="copy" label="Копировать идентификатор" onClick={() => {
+      void (async () => {
+        try {
+          await navigator.clipboard.writeText(value);
+          setFeedback("Скопировано");
+        } catch { setFeedback(value); }
+      })();
+    }} />{feedback && <small role="status">{feedback}</small>}
+  </span>;
+}
+
+export function Table({ rows, columns, destination, compactUsers, priority }: {
+  rows: Row[]; columns: string[]; destination?: (row: Row) => string; compactUsers?: boolean; priority?: string[];
 }) {
   const location = useLocation();
   const returnTo = location.pathname + location.search;
+  const [expanded, setExpanded] = useState(false);
   if (!rows.length) return <EmptyState title="Записей пока нет"><p className="admin-meta">Попробуйте изменить фильтры.</p></EmptyState>;
-  return <div className={compactUsers ? "table-scroll admin-compact-users" : "mz-cut table-scroll table-scroll--records"}>
+  return <div className={(compactUsers ? "table-scroll admin-compact-users" : "mz-cut table-scroll table-scroll--records")
+    + (priority ? " admin-table-responsive" : "")} data-all-columns={expanded || undefined}>
+    {priority && <Button className="admin-table-expand" variant="quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      {expanded ? "Основные поля" : "Все поля"}
+    </Button>}
     <p className="table-hint"><Icon name="arrow" size={15} />Таблицу можно прокручивать по горизонтали.</p>
-    <DataTable label="Таблица результатов" columns={columns.map(id => ({ id, label: label(id) }))}>
-    {rows.map(row => <tr key={row.id}>{columns.map((key, index) => <td key={key} data-column={key}>{index === 0 && destination
-      ? <Link id={"row-" + row.id} state={{ returnTo, focusRow: row.id }} to={destination(row)}>{compactUsers && <Icon name="users" size={19} />}
-        {key === "id" ? <CodeDisplay>{row.id}</CodeDisplay> : valueText(row[key])}</Link>
-      : key === "id" || key.endsWith("Id") ? <CodeDisplay>{valueText(row[key])}</CodeDisplay> : valueText(row[key])}</td>)}</tr>)}
+    <DataTable label="Таблица результатов" columns={columns.map(id => ({
+      id, label: rows.every(row => fieldMoney(row, id) !== null) ? "Сумма" : label(id),
+    }))}>
+    {rows.map(row => <tr key={row.id}>{columns.map((key, index) => {
+      const value = row[key];
+      const isKey = key === "id" || key.endsWith("Id");
+      const orderPrice = key === "orderPrice" ? (row.snapshot as { price?: { amountMinor: number; currency: string } } | undefined)?.price : undefined;
+      const money = fieldMoney(row, key);
+      return <td key={key} data-column={key} data-label={money !== null ? "Сумма" : label(key)}
+        data-priority={index === 0 || priority?.includes(key) || undefined}>
+        {index === 0 && destination
+          ? <Link id={"row-" + row.id} state={{ returnTo, focusRow: row.id }} to={destination(row)}>{compactUsers && <Icon name="users" size={19} />}
+            {compactUsers && typeof row.mztName === "string" && <b>{valueText(row.mztName)}</b>}
+            {key === "id" ? <span className="admin-key-link" title={row.id}><CodeDisplay>{row.id}</CodeDisplay></span> : valueText(value)}</Link>
+          : orderPrice ? <span className="admin-money">{currencyMovement(String(orderPrice.amountMinor), orderPrice.currency)}</span>
+            : money !== null ? <span className="admin-money">{money}</span>
+            : isKey && typeof value === "string" ? <Identifier value={value} /> : valueText(value)}
+      </td>;
+    })}</tr>)}
   </DataTable></div>;
 }
 type FilterOption = string | { value: string; label: string };
 type Filter = [key: string, title: string, values?: readonly FilterOption[]];
-export function List({ title, path, columns, filters = [], destination, children, actions, nested = false }: {
+export function List({ title, path, columns, filters = [], destination, children, actions, nested = false, polling }: {
   title: string; path: string; columns: string[]; filters?: Filter[]; destination?: (row: Row) => string;
-  children?: ReactNode; actions?: (rows: Row[]) => ReactNode; nested?: boolean;
+  children?: ReactNode; actions?: (rows: Row[]) => ReactNode; nested?: boolean; polling?: number;
 }) {
   const [params, setParams] = useSearchParams();
   const queryString = new URLSearchParams();
   for (const [key] of filters) if (params.get(key)) queryString.set(key, params.get(key)!);
   if (params.get("cursor")) queryString.set("cursor", params.get("cursor")!);
   const key = queryString.toString();
-  const query = useAdmin<Page>(path + (key ? (path.includes("?") ? "&" : "?") + key : ""), path === "/support/cases" ? 30_000 : undefined);
+  const query = useAdmin<Page>(path + (key ? (path.includes("?") ? "&" : "?") + key : ""), polling ?? (path === "/support/cases" ? 30_000 : undefined));
   const [search, setSearch] = useState<Page>();
   const [finding, setFinding] = useState(false);
   const lookup = useRef<AbortController>(null);
-  const state = useLocation().state as { focusRow?: string } | null;
+  const location = useLocation();
+  const state = location.state as { focusRow?: string } | null;
   useEffect(() => () => lookup.current?.abort(), [path]);
   const [searchError, setSearchError] = useState("");
   async function find(event: FormEvent<HTMLFormElement>) {
@@ -137,10 +234,10 @@ export function List({ title, path, columns, filters = [], destination, children
   const finance = useCan("finance:read");
   const data = search ?? query.data;
   useEffect(() => {
-    if (!state?.focusRow || !data) return;
-    const frame = requestAnimationFrame(() => document.getElementById("row-" + state.focusRow)?.focus());
+    if (!state?.focusRow || !data || (path === "/users" && location.pathname !== "/users")) return;
+    const frame = requestAnimationFrame(() => document.getElementById("row-" + state.focusRow)?.focus({ preventScroll: path === "/users" }));
     return () => cancelAnimationFrame(frame);
-  }, [state?.focusRow, data]);
+  }, [state?.focusRow, data, location.key, location.pathname, path]);
   const filterForm = filters.length > 0 && <form key={filters.map(([key]) => params.get(key)).join("|")} className="mz-cut filters" aria-label="Фильтры списка"
       onSubmit={event => {
         event.preventDefault();
@@ -161,32 +258,37 @@ export function List({ title, path, columns, filters = [], destination, children
       <Button type="submit" variant="secondary">Применить фильтры</Button>
     </form>;
   return <>{nested ? <h2>{title}</h2> : <PageHeader title={title} />}{children}
-    {(path === "/users" || path === "/orders") && <form className={path === "/users" ? "mz-cut filters admin-users-search" : "mz-cut filters"} aria-label="Поиск записи" onSubmit={event => void find(event)}>
+    {(path === "/users" || path === "/orders") && <form className="mz-cut filters admin-record-search" aria-label="Поиск записи" onSubmit={event => void find(event)}>
       <label>Искать по<select name="kind"><option value="ORDER">ID</option>
         {path === "/users" && <option value="EMAIL">Email</option>}
         {path === "/orders" && finance && <><option value="MERCHANT_REFERENCE">Ссылка продавца</option><option value="TRANSACTION">Движение</option></>}
       </select></label><label>Точное значение<input name="term" required /></label><Button type="submit" loading={finding}>Найти</Button>
-      {search && <Button variant="secondary" onClick={() => setSearch(undefined)}>Вернуться к списку</Button>}
+      {search && <Button className="admin-search-reset" variant="secondary" onClick={() => setSearch(undefined)}>Вернуться к списку</Button>}
       {searchError && <p role="alert">{searchError}</p>}
     </form>}
-    {path === "/users" && filterForm ? <details className="admin-users-filter">
-      <summary><Icon name="more" size={17} />Фильтры{params.has("status") ? " · выбран статус" : ""}</summary>
+    {filterForm && <Disclosure className="admin-users-filter" open={path !== "/users" && matchMedia("(min-width: 820px)").matches || undefined} icon="filter" label={filters.some(([field]) => params.has(field)) ? "Фильтры · применены" : "Фильтры"}>
+      {filters.some(([field]) => params.has(field)) && <p className="admin-meta admin-filter-values">
+        {filters.flatMap(([field, title]) => {
+          const value = params.get(field);
+          return value ? [<span key={field}>{title} · {valueText(value)}</span>] : [];
+        })}
+      </p>}
       {filterForm}
-    </details> : filterForm}
+    </Disclosure>}
     {!search && <RequestState state={query} />}
     {data && <>
       <div className="admin-dataset-title">{(search || path !== "/users") && <h2>{search ? "Результаты поиска" : "Записи"}</h2>}
         <p className="admin-meta">{data.items.length} на странице{!search && " · Сначала новые"}</p></div>
-      <Table rows={data.items} columns={columns} destination={destination} compactUsers={path === "/users"} />{actions?.(data.items)}
+      <Table rows={data.items} columns={columns} destination={destination} compactUsers={path === "/users"} priority={compactColumns[path.split("?")[0] ?? path]} />{actions?.(data.items)}
       {!search && <Pagination
         onFirst={params.has("cursor") ? () => { const next = new URLSearchParams(params); next.delete("cursor"); setParams(next); } : undefined}
         onNext={data.nextCursor ? () => { const next = new URLSearchParams(params); next.set("cursor", data.nextCursor!); setParams(next); } : undefined} />}
     </>}
   </>;
 }
-export const orderColumns = ["id", "status", "delivery", "userId", "createdAt"];
+export const orderColumns = ["id", "orderPrice", "status", "delivery", "userId", "createdAt"];
 export const jobColumns = ["id", "status", "revision", "attempts", "reasonCode", "leaseUntil", "nextAttemptAt"];
-export const ticketColumns = ["id", "subject", "category", "status", "priority", "assignee", "unread", "orderId", "updatedAt"];
+export const ticketColumns = ["id", "subject", "customer", "category", "status", "priority", "assignee", "unread", "orderId", "updatedAt"];
 export const jobFilters: Filter[] = [["status", "Статус", ["PENDING", "VERIFY_PENDING", "NEEDS_REVIEW", "RUNNING", "CONFIRMED", "RETRY_WAIT", "SUPERSEDED", "FAILED"]],
   ["userId", "ID пользователя"], ["overdue", "Просрочено", ["true"]]];
 export const orderFilters: Filter[] = [["userId", "ID пользователя"], ["status", "Статус", ["PENDING", "PAID", "FULFILLED", "REFUNDED", "EXPIRED", "CANCELED"]]];
@@ -195,15 +297,7 @@ export const ticketFilters: Filter[] = [["search", "Тема или ID"], ["stat
   ["orderId", "ID заказа"], ["forUserId", "ID владельца"]];
 
 function currencyMovement(value: string, currency: string) {
-  if (!/^-?\d+$/.test(value) || !["RUB", "USD", "XTR"].includes(currency)) return value;
-  const minor = BigInt(value);
-  const formatter = new Intl.NumberFormat("ru-RU", { currency, style: "currency", currencyDisplay: "code",
-    ...(currency === "XTR" && { maximumFractionDigits: 0 }) });
-  if (currency === "XTR") return formatter.format(minor);
-  const whole = minor / 100n;
-  const fraction = (minor < 0n ? -minor : minor) % 100n;
-  return formatter.formatToParts(minor < 0n && whole === 0n ? -1n : whole).map(part =>
-    part.type === "fraction" ? String(fraction).padStart(2, "0") : part.type === "integer" && whole === 0n ? "0" : part.value).join("");
+  return formatMinorAmount(value, currency) ?? `${value} ${currency} (мин. ед.)`;
 }
 function FinanceSummary({ rows }: { rows: Record<string, unknown>[] }) {
   const kinds = ["captured", "refunded", "chargebackDebits", "chargebackReversals", "unallocated"];
@@ -216,12 +310,13 @@ function FinanceSummary({ rows }: { rows: Record<string, unknown>[] }) {
 type MetricSource<T = unknown> = { state: string; observedAt: string | null; data: T | null; reasonCode?: string | null };
 type DashboardData = {
   asOf: string;
+  range?: { from: string; to: string };
   users?: MetricSource<Record<string, unknown>>;
   subscriptions?: MetricSource<Record<string, unknown>>;
   orders?: MetricSource<Record<string, unknown>>;
   finance?: MetricSource<Record<string, unknown>[]>;
-  payments?: MetricSource;
-  jobs?: MetricSource;
+  payments?: MetricSource<Record<string, unknown>>;
+  jobs?: MetricSource<Record<string, unknown>>;
   support?: MetricSource<Record<string, unknown>>;
   panel?: MetricSource;
   worker?: MetricSource;
@@ -242,11 +337,12 @@ function Freshness({ source }: { source: MetricSource }) {
   </div>;
 }
 
-function DashboardMetric({ title, icon, source, field, detailField }: {
-  title: string; icon: IconName; source?: MetricSource<Record<string, unknown>>; field: string; detailField?: string;
+function DashboardMetric({ title, icon, source, field, detailField, severity }: {
+  title: string; icon: IconName; source?: MetricSource<Record<string, unknown>>; field: string; detailField?: string; severity?: "warning" | "danger";
 }) {
   return <MetricCard label={title} icon={icon} value={source?.state === "FRESH" ? valueText(source.data?.[field]) : "—"}>
-    {source ? <Freshness source={source} /> : <p className="admin-meta">Нет данных</p>}
+    {!source ? <p className="admin-meta">Нет данных</p> : source.state !== "FRESH" ? <Freshness source={source} />
+      : severity && Number(source.data?.[field]) > 0 ? <StatusIndicator status="REVIEW" tone={severity}>{severity === "danger" ? "Нужно вмешательство" : "Требует внимания"}</StatusIndicator> : null}
     {detailField && source?.state === "FRESH" && typeof source.data?.[detailField] === "number" &&
       <p className="admin-meta">{label(detailField)} {valueText(source.data[detailField])}</p>}
   </MetricCard>;
@@ -288,10 +384,29 @@ function RecentUsers() {
   </Card>;
 }
 
+function RegistrationConversion({ data }: { data: DashboardData }) {
+  const range = data.range;
+  const counts = data.users?.state === "FRESH" ? data.users.data : null;
+  if (!range || !counts || typeof counts.new !== "number" || typeof counts.paidInWindow !== "number") return null;
+  const filters = new URLSearchParams({ registeredFrom: range.from, registeredTo: range.to });
+  const converted = new URLSearchParams(filters);
+  converted.set("paidInWindow", "true");
+  return <section>
+    <h3>Регистрация → Оплата <InfoTip label="Как считается конверсия" text="Учитываются клиенты с зачтённой оплатой в том же периоде, по одному разу на клиента." /></h3>
+    <p className="admin-meta">Клиенты, зарегистрированные и оплатившие в одном периоде. Зачтённые оплаты учитываются один раз на клиента.</p>
+    <div className="mz-actions">
+      <Link to={"/users?" + filters}>Зарегистрировались · {counts.new}</Link>
+      <Link to={"/users?" + converted}>Оплатили · {counts.paidInWindow}</Link>
+    </div>
+  </section>;
+}
+
 export function Dashboard() {
   const query = useAdmin<DashboardData>("/dashboard", 30_000);
   const finance = useCan("finance:read");
   const services = useCan("ops:read");
+  const jobs = useCan("jobs:read");
+  const canReadSupport = useCan("support:read");
   const canReadUsers = useCan("users:read");
   const data = query.data;
   const movements = finance ? data?.finance : undefined;
@@ -299,15 +414,33 @@ export function Dashboard() {
     <PageHeader title="Админ-панель MZT" description="Управление сервисом, пользователями и подписками." />
     <RequestState state={query} />
     {data && !query.isError && <>
+      <section className="admin-attention" aria-labelledby="admin-attention-title">
+        <div className="admin-panel-title"><h2 id="admin-attention-title"><Icon name="warning" size={19} />Требуют внимания</h2>
+          <time className="admin-meta" dateTime={data.asOf}>Снимок {valueText(data.asOf)}</time></div>
+        <div className="admin-attention__cards">
+          {jobs && <>
+            <Link to="/jobs?overdue=true"><DashboardMetric title="Задержки выдачи" icon="clock" source={data.jobs} field="overdue" severity="warning" /></Link>
+            <Link to="/jobs?status=NEEDS_REVIEW"><DashboardMetric title="Ошибки и сверка выдачи" icon="connect" source={data.jobs} field="errors" severity="danger" /></Link>
+          </>}
+          {finance && <Link to="/payments/attempts?stuck=true"><DashboardMetric title="Платежи на сверке" icon="receipt" source={data.payments} field="stuck" severity="warning" /></Link>}
+          {canReadSupport && <Link to="/support"><DashboardMetric title="Открытые обращения" icon="support" source={data.support} field="open" /></Link>}
+        </div>
+        {data.alerts.length ? <ul className="admin-alert-list">{data.alerts.map(({ kind, reasonCode }) =>
+          <li key={kind + reasonCode}><Icon name="pulse" size={16} />
+            {kind === "panel" && services ? <Link to="/operations">{sourceReason[reasonCode] ?? reasonCode}</Link>
+              : sourceReason[reasonCode] ?? reasonCode}</li>)}</ul>
+          : <p className="admin-meta">Открытых предупреждений нет.</p>}
+      </section>
+      <h2>Показатели магазина</h2>
       <div className="admin-balance-kpis">
-        <DashboardMetric title="Пользователи" icon="users" source={data.users} field="total" detailField="new" />
+        <DashboardMetric title="Новые клиенты" icon="users" source={data.users} field="new" detailField="total" />
         <DashboardMetric title="Активные подписки" icon="layers" source={data.subscriptions} field="active" detailField="panelReady" />
         <DashboardMetric title="Зачтённые заказы" icon="receipt" source={data.orders} field="paid" />
         {finance ? <MetricCard label="Движения по валюте" icon="money" value={movements?.state === "FRESH" && movements.data?.length
           ? <div className="admin-currency-values">{movements.data.map(row => <p key={String(row.currency)}>
             {typeof row.captured === "string" ? currencyMovement(row.captured, String(row.currency)) : "—"}</p>)}</div> : "—"}>
-          {movements ? <><p className="admin-meta">Поступления за период</p><Freshness source={movements} /></> : <p className="admin-meta">Нет данных</p>}
-        </MetricCard> : <DashboardMetric title="Открытые обращения" icon="support" source={data.support} field="open" />}
+          {movements ? <><p className="admin-meta">Поступления за период</p>{movements.state !== "FRESH" && <Freshness source={movements} />}</> : <p className="admin-meta">Нет данных</p>}
+        </MetricCard> : null}
       </div>
       <div className="admin-balance-grid admin-balance-grid--primary">
         <Card>
@@ -317,46 +450,42 @@ export function Dashboard() {
             <DashboardSource title="Платежи" source={data.payments} />
             <DashboardSource title="Очередь выдачи" source={data.jobs} />
           </div>
+          {finance && <RegistrationConversion data={data} />}
           {movements?.data?.length && movements.state !== "UNAVAILABLE" ? <FinanceSummary rows={movements.data} /> : null}
         </Card>
         {services && <DashboardServices dashboard={data} />}
       </div>
-      <div className="admin-balance-grid admin-balance-grid--secondary">
+      <div className="admin-balance-grid admin-balance-grid--recent">
         {canReadUsers && <RecentUsers />}
-        <Card>
-          <div className="admin-panel-title"><h2><Icon name="warning" size={19} />Требуют внимания</h2></div>
-          {data.alerts.length ? <ul className="admin-alert-list">{data.alerts.map(({ kind, reasonCode }) =>
-            <li key={kind + reasonCode}><Icon name="pulse" size={16} />{sourceReason[reasonCode] ?? reasonCode}</li>)}</ul>
-            : <p className="admin-meta">Открытых предупреждений нет.</p>}
-          <DashboardSource title="Поддержка" source={data.support} />
-        </Card>
       </div>
     </>}
   </div>;
 }
 
-export function Detail({ title, path, children }: { title: string; path: string; children: (row: Row, refresh: () => unknown) => ReactNode }) {
+export function Detail({ title, path, children, hideTitle = false }: {
+  title: string; path: string; children: (row: Row, refresh: () => unknown) => ReactNode; hideTitle?: boolean;
+}) {
   const { id } = useParams();
   const state = useLocation().state as { returnTo?: string; focusRow?: string } | null;
   const fallback = path === "/support/cases" ? "/support" : path;
   const back = state?.returnTo && (state.returnTo === fallback || state.returnTo.startsWith(fallback + "?")) ? state.returnTo : fallback;
   const query = useAdmin<Row>(path + "/" + encodeURIComponent(id ?? ""));
   return <><Breadcrumbs><Link to={back} state={{ focusRow: state?.focusRow }}><Icon name="back" size={16} />К списку</Link></Breadcrumbs>
-    <PageHeader title={title} /><RequestState state={query} />{query.data && children(query.data, query.refetch)}</>;
+    {!hideTitle && <PageHeader title={title} />}<RequestState state={query} />{query.data && !query.isError && children(query.data, query.refetch)}</>;
 }
-export function PlanDetail({ actions }: { actions?: (plan: Row, rows: Row[]) => ReactNode }) {
+export function PlanDetail({ actions }: { actions?: (plan: Row, rows: Row[], publications: Row[]) => ReactNode }) {
   const { id } = useParams();
   const [params, setParams] = useSearchParams();
   const cursor = params.get("cursor");
   const path = "/plans/" + encodeURIComponent(id ?? "") + "/versions";
-  const query = useAdmin<Page & { plan: Row }>(path + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));
+  const query = useAdmin<Page & { plan: Row; publications?: Row[] }>(path + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));
   return <><Breadcrumbs><Link to="/plans"><Icon name="back" size={16} />К тарифам</Link></Breadcrumbs>
     <PageHeader title="История предложений" description="Действующие предложения и неизменяемые версии условий." /><RequestState state={query} />{query.data && <>
     <section className="mz-card panel"><Facts data={query.data.plan} keys={["name", "code", "revision", "deviceLimit", "isActive"]} /></section>
     <Table rows={query.data.items} columns={["id", "version", "name", "amount", "currency", "deviceLimit", "durationMonths", "publishedAt", "withdrawnAt"]} />
     <Pagination onFirst={cursor ? () => setParams({}) : undefined}
       onNext={query.data.nextCursor ? () => setParams({ cursor: query.data!.nextCursor! }) : undefined} />
-    {actions?.(query.data.plan, query.data.items)}
+    {actions?.(query.data.plan, query.data.items, query.data.publications ?? [])}
   </>}</>;
 }
 
@@ -378,12 +507,14 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
   const state = useLocation().state as { returnTo?: string; focusRow?: string } | null;
   const back = state?.returnTo?.startsWith("/support?") ? state.returnTo : "/support";
   return <><Breadcrumbs><Link to={back} state={{ focusRow: state?.focusRow }}><Icon name="back" size={16} />К обращениям</Link></Breadcrumbs>
-    <PageHeader title="Обращение" /><RequestState state={query} />{query.data && <>
-    <div className="admin-thread"><section className="mz-card panel"><h2>Карточка обращения</h2><Facts data={query.data.case} keys={["id", "subject", "userId", "status", "category", "priority", "assignee", "updatedAt"]} />
+    <PageHeader title={String(query.data?.case.subject ?? "Обращение")} /><RequestState state={query} />{query.data && !query.isError && <>
+    <Disclosure className="panel" icon="receipt" label="Сведения об обращении"><Facts data={query.data.case} keys={["id", "subject", "userId", "status", "category", "priority", "assignee", "updatedAt"]} />
+      {Array.isArray(query.data.case.customerIdentities) && query.data.case.customerIdentities.length > 0 &&
+        <ul aria-label="Способы входа клиента">{query.data.case.customerIdentities.map(item => <li key={String(item)}>{String(item)}</li>)}</ul>}
       {canReadUsers && typeof query.data.case.userId === "string" && <p><Link to={"/users/" + query.data.case.userId}>Карточка пользователя</Link></p>}
       {typeof query.data.case.orderId === "string" && <Link to={"/orders/" + query.data.case.orderId}>Связанный заказ</Link>}
-    </section>
-    <section className="mz-card panel"><h2>Переписка</h2><ol className="messages">
+    </Disclosure>
+    <section className="mz-card panel"><h2>Переписка</h2><ol className="messages admin-messenger">
       {[...query.data.messages.items].reverse().map(message => <li key={message.id} data-author={message.author}>
         <p>{message.author === "STAFF" ? "Поддержка" : "Клиент"} · {valueText(message.createdAt)}</p><p>{String(message.text)}</p>
       </li>)}</ol>
@@ -391,10 +522,10 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
         {query.data.messages.nextCursor && <Button variant="secondary" onClick={() => setPagination({ cursor: query.data!.messages.nextCursor! })}>Ранее</Button>}
         {pagination.has("cursor") && <Button variant="secondary" onClick={() => setPagination({})}>К новым сообщениям</Button>}
       </div>
-    </section></div>
-    <section className="mz-card panel"><h2>История статусов</h2><Table rows={query.data.history.items} columns={["status", "author", "reason", "createdAt"]} />
-      {query.data.history.nextCursor && <Button variant="secondary" onClick={() => setPagination({ historyCursor: query.data!.history.nextCursor! })}>Ранние статусы</Button>}
+      {command?.(query.data.case, query.refetch)}
     </section>
-    {command?.(query.data.case, query.refetch)}
+    <Disclosure className="panel" icon="clock" label="История статусов"><Table rows={query.data.history.items} columns={["status", "author", "reason", "createdAt"]} />
+      {query.data.history.nextCursor && <Button variant="secondary" onClick={() => setPagination({ historyCursor: query.data!.history.nextCursor! })}>Ранние статусы</Button>}
+    </Disclosure>
   </>}</>;
 }

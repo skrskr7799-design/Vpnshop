@@ -1,5 +1,4 @@
-import { env } from "../../config/env";
-import { requireAdmission } from "../../config/product";
+import { requireRegistration } from "../auth/registration-policy";
 import type { AuthProvider, Prisma, User } from "@prisma/client";
 import { isUniqueViolation } from "../../lib/db-errors";
 import { AppError } from "../../lib/errors";
@@ -25,12 +24,18 @@ export async function loginWithProfile(provider: AuthProvider, profile: Provider
 
   try {
     const user = await prisma.$transaction(async (tx) => {
+      if (provider !== "GOOGLE" && provider !== "TELEGRAM") throw new AppError(400, "INVALID_PROVIDER");
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${"oauth-subject:" + provider + ":" + profile.providerId}, 0))`;
+      const current = await tx.authIdentity.findUnique({ where: { provider_providerId: { provider, providerId: profile.providerId } },
+        include: { user: true } });
+      if (current) return current.user;
+      await requireRegistration(tx, provider === "GOOGLE" ? "google" : "telegram");
       const byEmail = email ? await tx.user.findUnique({ where: { email } }) : null;
       if (byEmail) throw new AppError(409, "EXPLICIT_LINK_REQUIRED");
-      requireAdmission(env, "registration");
       return tx.user.create({
         data: {
           email,
+          mztNameRequired: true,
           emailVerifiedAt: email ? now : null,
           identities: { create: { provider, providerId: profile.providerId, verifiedAt: now } },
         },

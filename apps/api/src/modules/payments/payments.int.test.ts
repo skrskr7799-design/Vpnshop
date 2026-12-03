@@ -23,8 +23,10 @@ let fixture: ReturnType<typeof mockProvider>;
 let buyer: Awaited<ReturnType<typeof customer>>;
 let account: Awaited<ReturnType<typeof merchantAccount>>;
 
-async function customer() {
+async function customer(named = true) {
   const user = await createUser();
+  const name = "Fixture_" + user.id.slice(0, 12).replace(/-/g, "");
+  if (named) await prisma.mztName.create({ data: { userId: user.id, name, key: name.toLowerCase() } });
   const { accessToken } = await createSession(user, {});
   return { userId: user.id, cookies: { [ACCESS_COOKIE]: accessToken } };
 }
@@ -80,6 +82,14 @@ function capture(payment: Awaited<ReturnType<typeof newAttempt>>, movement: Part
 const caseExists = async (kind: string) => expect(await prisma.paymentCase.count({ where: { kind } })).toBeGreaterThan(0);
 const fetchPayment = (id: string) => prisma.payment.findUniqueOrThrow({ where: { id } });
 const due = (id: string) => prisma.payment.update({ where: { id }, data: { nextCheckAt: new Date(0) } });
+
+it("rejects a new payment for a pre-existing unpaid order until an unbound customer chooses a name", async () => {
+  const unnamed = await customer(false);
+  const existing = await order();
+  const unpaid = await checkout(unnamed.userId, randomUUID(), existing.offerVersionId!);
+  expect((await create(unpaid.id, randomUUID(), "SBP", unnamed)).json()).toMatchObject({ error: { code: "MZT_PURCHASE_NAME_REQUIRED" } });
+  expect(await prisma.payment.count({ where: { orderId: unpaid.id } })).toBe(0);
+});
 
 it("creates one invoice despite parallel identical requests and protects both owner endpoints", async () => {
   const local = await order();
@@ -337,4 +347,27 @@ it("rejects checkout and payment admission when the configured product cannot be
   } finally {
     env.PAYMENTS_ENABLED = previous;
   }
+});
+
+it("pauses new admission during an explicit panel scan while replay and settlement continue", async () => {
+  const first = await order();
+  const second = await order();
+  const key = randomUUID();
+  const created = await create(first.id, key);
+  const attemptId = paymentResponseSchema.parse(created.json()).attempt.id;
+  const scan = await prisma.panelInventory.create({ data: {
+    panelInstance: "staging-fixture", panelOrigin: "https://panel.example.invalid", status: "RUNNING",
+    purchasePauseUntil: new Date(Date.now() + 60_000),
+  } });
+  await expect(checkout(buyer.userId, randomUUID(), first.offerVersionId!))
+    .rejects.toMatchObject({ statusCode: 503, code: "PANEL_RECONCILIATION_ACTIVE" });
+  expect((await create(second.id)).json().error.code).toBe("PANEL_RECONCILIATION_ACTIVE");
+  expect(paymentResponseSchema.parse((await create(first.id, key)).json()).attempt.id).toBe(attemptId);
+  const attempt = await fetchPayment(attemptId);
+  expect((await post(randomUUID(), capture(attempt))).statusCode).toBe(200);
+  await processInbox(account);
+  expect(await prisma.paymentTransaction.count()).toBe(1);
+  expect(fixture.sent).toHaveLength(1);
+  await prisma.panelInventory.update({ where: { id: scan.id }, data: { purchasePauseUntil: new Date(0) } });
+  expect((await create(second.id)).statusCode).toBe(201);
 });

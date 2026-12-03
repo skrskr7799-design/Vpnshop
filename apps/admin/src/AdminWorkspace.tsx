@@ -1,23 +1,24 @@
 import { useProductBrand } from "./config";
-import { Badge, BrandMark, Button, CodeDisplay, Drawer, EmptyState, Icon, IconButton, Input, LabyrinthBackground, MobileNavigation, PageHeader, SignatureScene, StatusIndicator, Timeline, buttonClass, type IconName } from "@vpn/ui";
+import { Badge, BrandMark, Button, CodeDisplay, Dialog, Drawer, EmptyState, Icon, IconButton, InfoTip, Input, LabyrinthBackground, MobileNavigation, PageHeader, SignatureScene, StatusIndicator, Tabs, Timeline, buttonClass, type IconName } from "@vpn/ui";
 import { supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from "react-router";
+import { Audiences } from "./Audiences";
 import { Action } from "./commands";
 import { AccessActions, CustomerCredentials, Invite, OrderActions, PlanActions, PlanCreate, Settings, StaffActions, StaffCreate, UserCreate } from "./actions";
 import { api, ApiError, errorText } from "./api";
 import { Session, useCan, useSession, type Principal } from "./session";
 import { Dashboard, Detail, Facts, jobColumns, jobFilters, List, orderColumns, orderFilters, PlanDetail,
-  RequestState, SupportDetail, ticketColumns, ticketFilters, states, useAdmin, valueText } from "./views";
+  RequestState, SupportDetail, type Row, ticketColumns, ticketFilters, states, useAdmin, valueText } from "./views";
 
 const groups: { title: string; links: [path: string, title: string, permission: string, icon: IconName][] }[] = [
-  { title: "Рабочая область", links: [["/", "Обзор", "dashboard:read", "grid"], ["/users", "Пользователи", "users:read", "users"],
+  { title: "Управление магазином", links: [["/", "Обзор", "dashboard:read", "grid"], ["/users", "Пользователи", "users:read", "users"],
     ["/orders", "Заказы", "orders:read", "receipt"], ["/payments", "Финансы", "finance:read", "money"],
-    ["/subscriptions", "Подписки", "users:read", "layers"], ["/jobs", "Выдача", "jobs:read", "connect"],
-    ["/plans", "Тарифы", "plans:read", "layers"], ["/support", "Поддержка", "support:read", "support"]] },
-  { title: "Управление", links: [["/audit", "Аудит", "audit:read", "receipt"], ["/staff", "Сотрудники", "staff:read", "users"],
-    ["/operations", "Сервисы", "ops:read", "pulse"], ["/security", "Сессии", "", "key"]] },
+    ["/subscriptions", "Подписки", "users:read", "layers"], ["/plans", "Тарифы", "plans:read", "layers"]] },
+  { title: "Коммуникации", links: [["/support", "Поддержка", "support:read", "support"], ["/segments", "Сегменты", "users:write", "users"]] },
+  { title: "Система", links: [["/operations", "Сервисы", "ops:read", "pulse"], ["/jobs", "Выдача", "jobs:read", "connect"],
+    ["/audit", "Аудит", "audit:read", "receipt"], ["/staff", "Сотрудники", "staff:read", "users"], ["/security", "Сессии", "", "key"]] },
 ];
 
 function Guard() {
@@ -31,6 +32,97 @@ function Guard() {
     <div className="admin-signin"><h1>Администрирование</h1><RequestState state={me} /></div>
   </SignatureScene>;
   return me.data ? <Session.Provider value={me.data}><Shell key={me.data.user.id} /></Session.Provider> : <Navigate to="/login" replace />;
+}
+
+type CustomerSearchResult = { items: { id: string; email: string | null; displayName: string | null }[]; truncated: boolean };
+
+function CustomerSearch() {
+  const [open, setOpen] = useState(false);
+  const [term, setTerm] = useState("");
+  const [pending, setPending] = useState(false);
+  const [result, setResult] = useState<CustomerSearchResult>();
+  const [error, setError] = useState("");
+  const request = useRef<AbortController>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const location = useLocation();
+  const returnTo = location.pathname === "/users" ? "/users" + location.search : "/users";
+
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k" || event.repeat) return;
+      if (document.querySelector("dialog[open]:not(.admin-command-palette)")) return;
+      event.preventDefault();
+      setOpen(true);
+      input.current?.focus();
+    };
+    document.addEventListener("keydown", shortcut);
+    return () => document.removeEventListener("keydown", shortcut);
+  }, []);
+  useEffect(() => {
+    if (open) input.current?.focus();
+  }, [open]);
+
+  useEffect(() => () => request.current?.abort(), []);
+
+  function close() {
+    request.current?.abort();
+    request.current = null;
+    setOpen(false); setTerm(""); setPending(false); setResult(undefined); setError("");
+  }
+
+  async function search(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const query = term.trim();
+    if (query.length < 2 || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setPending(true); setResult(undefined); setError("");
+    try {
+      const response = await api<CustomerSearchResult>("/users/search", {
+        method: "POST", body: { query }, signal: controller.signal,
+      });
+      if (!controller.signal.aborted) setResult(response);
+    } catch (err) {
+      if (!controller.signal.aborted) setError(errorText(err));
+    } finally {
+      if (request.current === controller) { request.current = null; setPending(false); }
+    }
+  }
+
+  return <>
+    <Button className="admin-search-trigger mz-shell-control" variant="secondary" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label="Поиск клиентов">
+      <Icon name="search" size={18} /><span className="admin-search-label">Поиск клиентов</span><kbd aria-hidden="true">Ctrl / ⌘ K</kbd>
+    </Button>
+    <Dialog open={open} title="Поиск клиентов" onClose={close} className="admin-command-palette">
+      <div onKeyDown={event => {
+        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+        const links = Array.from(event.currentTarget.querySelectorAll<HTMLAnchorElement>(".admin-search-results a"));
+        if (!links.length) return;
+        event.preventDefault();
+        const at = links.indexOf(document.activeElement as HTMLAnchorElement);
+        const next = event.key === "ArrowDown" ? links[at + 1] : links[at < 0 ? links.length - 1 : at - 1];
+        (next ?? input.current)?.focus();
+      }}>
+      <form className="admin-search-form" onSubmit={event => void search(event)}>
+        <label htmlFor="admin-search-query">Почта, имя, Telegram ID, заказ, платёж или UUID подписки</label>
+        <Input ref={input} id="admin-search-query" value={term} onChange={event => setTerm(event.target.value)}
+          autoComplete="off" maxLength={160} minLength={2} required />
+        <Button type="submit" disabled={term.trim().length < 2} loading={pending}><Icon name="search" size={18} />Найти</Button>
+      </form>
+      {error && <p role="alert">{error}</p>}
+      {result && <div aria-live="polite">
+        {!result.items.length && <p>Клиенты не найдены.</p>}
+        {result.truncated && <p>Показаны первые результаты. Уточните запрос по идентификатору.</p>}
+        {result.items.length > 0 && <><h3>Клиенты</h3><ul className="admin-search-results">
+          {result.items.map(item => <li key={item.id}><Link to={"/users/" + item.id + (location.pathname === "/users" ? location.search : "")} state={{ returnTo }} onClick={close}>
+            {item.displayName || item.email || item.id}
+            {item.displayName && item.email && <small>{item.email}</small>}
+          </Link></li>)}
+        </ul></>}
+      </div>}
+      </div>
+    </Dialog>
+  </>;
 }
 
 function Shell() {
@@ -65,31 +157,34 @@ function Shell() {
     {visibleGroups.filter(group => group.links.length).map(group => <section key={group.title}>
       <p>{group.title}</p>
       {group.links.map(([path, title, , icon]) => <NavLink end={path === "/"} key={path} to={path} className="mz-nav-link" onClick={close}>
-        <Icon name={icon} size={17} />{title}</NavLink>)}
+        <Icon name={icon} size={18} />{title}</NavLink>)}
     </section>)}
   </nav>;
+  const profile = <div className="admin-rail-profile"><span className="admin-rail-name" title={session.user.username ?? session.user.email ?? undefined}>{session.user.username ?? session.user.email}</span>
+    <Badge tone="accent">{session.user.role}</Badge>
+    <Button variant="quiet" onClick={() => void logout()}><Icon name="out" size={16} />Выйти</Button></div>;
   return hidden ? <SignatureScene brand={<BrandMark />}>
     <div className="admin-signin"><h1>Выход из панели</h1><p role="status">{error || "Выходим…"}</p>
       {error && <Button variant="secondary" onClick={() => void logout()}>Повторить выход</Button>}</div>
-  </SignatureScene> : <div className={`shell${location.pathname === "/" ? " shell--overview" : ""}`}>
-    <LabyrinthBackground />
+  </SignatureScene> : <div className="shell">
+    <LabyrinthBackground scene="admin" />
     <a className="skip" href="#main">Перейти к содержимому</a>
-    <aside className="sidebar"><div className="admin-brand"><Link to="/" className="mz-brand-home"><BrandMark /></Link><span className="admin-product-brand">{brand === "MZT" ? "Администрирование" : brand}</span></div>{navigation()}</aside>
-    <div className="body"><header className="admin-topbar">
-      <div className="admin-topbar__mobile"><IconButton icon="menu" label="Открыть меню" aria-expanded={menu} onClick={() => setMenu(true)} />
+    <aside className="sidebar mz-cut mz-floating-rail"><div className="admin-brand"><Link to="/" className="mz-brand-home"><BrandMark variant="wordmark" /></Link><span className="admin-product-brand">Управление</span></div>{navigation()}{profile}</aside>
+    <div className="body"><header className="admin-topbar mz-mobile-topbar">
+      <div className="admin-topbar__mobile"><IconButton className="mz-shell-control mz-mobile-menu" icon="menu" label="Открыть меню" aria-expanded={menu} onClick={() => setMenu(true)} />
         <Link to="/" className="mz-brand-home"><BrandMark /></Link></div>
       <span className="admin-topbar__context">{active}</span>
-      <div className="admin-topbar__identity"><span className="admin-topbar__email">{session.user.username ?? session.user.email}</span>
-        <Badge tone="accent">{session.user.role}</Badge>
-        <Button variant="quiet" onClick={() => void logout()}><Icon name="out" size={16} />Выйти</Button></div>
+      <div className="admin-topbar__identity mz-mobile-tools">{session.permissions.includes("users:read") && <CustomerSearch />}</div>
     </header>
       <Drawer open={menu} title="Администрирование" onClose={() => setMenu(false)}>{navigation(() => {
         setMenu(false);
         requestAnimationFrame(() => main.current?.focus({ preventScroll: true }));
-      })}</Drawer>
+      })}{profile}</Drawer>
       <main id="main" className="admin-main" ref={main} tabIndex={-1}><Outlet /></main></div>
     <MobileNavigation label="Быстрые разделы админки" expanded={menu} onMore={() => setMenu(true)}>
-      {quickLinks.map(([path, title, , icon]) => <NavLink end={path === "/"} key={path} to={path}><Icon name={icon} size={19} />{title}</NavLink>)}
+      {quickLinks.map(([path, title, , icon]) => <NavLink end={path === "/"} key={path} to={path} aria-label={title}>
+        <Icon name={icon} size={19} />{path === "/users" ? "Клиенты" : title}
+      </NavLink>)}
     </MobileNavigation>
   </div>;
 }
@@ -101,26 +196,114 @@ function Permit({ permission, children }: { permission: string; children: ReactN
     </EmptyState></>;
 }
 function Users() {
+  const canSeeFinance = useCan("finance:read");
   const canActivate = useCan("users:write");
-  return <List title="Пользователи" path="/users" columns={["email", "id", "status", "activation", "emailVerified", "createdAt"]}
-    filters={[["status", "Статус", ["ACTIVE", "BLOCKED"]]]} destination={row => "/users/" + row.id}>
+  const { pathname, search } = useLocation();
+  const listOpen = pathname === "/users";
+  const restore = useRef<{ y: number; focusId?: string }>(undefined);
+  useEffect(() => {
+    if (!listOpen || !restore.current) return;
+    const { y, focusId } = restore.current;
+    const frame = requestAnimationFrame(() => {
+      window.scrollTo(0, y);
+      if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [listOpen]);
+  return <><div hidden={!listOpen} onClickCapture={event => {
+    const link = (event.target as HTMLElement).closest<HTMLAnchorElement>("a[id^='row-']");
+    if (link) restore.current = { y: window.scrollY, focusId: link.id };
+  }}><List title="Пользователи" path="/users" columns={["email", "id", "status", "activation", "emailVerified", "createdAt"]}
+    filters={[["status", "Статус", ["ACTIVE", "BLOCKED"]], ["registeredFrom", "Начало периода регистрации (UTC)"],
+      ["registeredTo", "Конец периода регистрации (UTC)"], ...(canSeeFinance ?
+        [["paidInWindow", "Оплатили в периоде", ["true"]] as [string, string, string[]]] : [])]}
+    destination={row => "/users/" + row.id + search}>
     <UserCreate />
     {canActivate && <Link className={buttonClass("secondary")} to="/users/registrations">Ожидающие регистрации</Link>}
-  </List>;
+  </List></div><Outlet /></>;
 }
+const customerTabs = [
+  { value: "overview", label: "Обзор" }, { value: "subscription", label: "Подписка" },
+  { value: "devices", label: "Устройства" }, { value: "finance", label: "Финансы" },
+  { value: "security", label: "Безопасность" }, { value: "contact", label: "Связь" },
+  { value: "journal", label: "Журнал" },
+];
+
 function UserDetails() {
-  return <Detail title="Пользователь" path="/users">{row => <>
-    <section className="mz-card panel"><Facts data={row} keys={Object.keys(row).filter(key => key !== "access")} />
-      <nav className="mz-actions" aria-label="Связанные записи пользователя">
-        <Link className={buttonClass("secondary")} to={"/orders?userId=" + row.id}>Заказы</Link>
-        <Link className={buttonClass("secondary")} to={"/jobs?userId=" + row.id}>Выдача</Link>
-        <Link className={buttonClass("secondary")} to={"/support?forUserId=" + row.id}>Обращения</Link>
-        <Link className={buttonClass("secondary")} to={"/users/" + row.id + "/periods"}>Периоды</Link>
-      </nav>
+  const { id } = useParams();
+  useEffect(() => { window.scrollTo(0, 0); }, [id]);
+  return <Detail title="Карточка пользователя" path="/users" hideTitle>
+    {row => <CustomerDetails key={row.id} row={row} />}
+  </Detail>;
+}
+
+function CustomerDetails({ row }: { row: Row }) {
+  const { hash } = useLocation();
+  const [tab, setTab] = useState(() => hash === "#devices" ? "devices" : "overview");
+  const canSeeSessions = useCan("users:write");
+  const canSeeAudit = useCan("audit:read");
+  const canSeeOrders = useCan("orders:read");
+  const canSeeFinance = useCan("finance:read");
+  const canSeeJobs = useCan("jobs:read");
+  const canSeeSupport = useCan("support:read");
+  const coverage = row.coverage as { endsAt?: string | null; deviceLimit?: number | null } | null;
+  const ends = coverage?.endsAt ? Date.parse(coverage.endsAt) : null;
+  const days = ends === null ? null : Math.max(0, Math.ceil((ends - Date.now()) / 86_400_000));
+  const counts = row.counts as { orders?: number } | undefined;
+  const name = String(row.mztName ?? row.displayName ?? row.email ?? "Клиент");
+  const tabs = customerTabs.filter(item => item.value !== "finance" || canSeeOrders || canSeeFinance);
+  return <article className="admin-customer">
+    <section className="mz-card customer-summary" aria-label="Карточка пользователя">
+      <PageHeader title={name} description={row.mztName && row.email ? String(row.email) : undefined} />
+      <div className="mz-actions">
+        {typeof row.status === "string" && <StatusIndicator status={row.status}>Аккаунт · {states[row.status] ?? row.status}</StatusIndicator>}
+        {typeof row.activation === "string" && <StatusIndicator status={row.activation}>Активация · {states[row.activation] ?? row.activation}</StatusIndicator>}
+        {typeof row.right === "string" && <StatusIndicator status={row.right}>Подписка · {states[row.right] ?? row.right}</StatusIndicator>}
+      </div>
+      {coverage && <div className="customer-summary__coverage">
+        {days !== null && <span><strong>{days}</strong> дн. · до {valueText(coverage.endsAt)}</span>}
+        {coverage.deviceLimit != null && <span><Icon name="monitor" size={18} />Лимит устройств: {coverage.deviceLimit}</span>}
+      </div>}
     </section>
-    <CustomerCredentials row={row} />
-    <AccessActions row={row} />
-  </>}</Detail>;
+    <Tabs label="Разделы карточки пользователя" items={tabs} value={tab} onChange={setTab}>
+      {tab === "overview" && <section className="mz-card panel"><h2>Профиль</h2><Facts data={row}
+        keys={["mztName", "email", "emailVerified", "createdAt", "lastSessionAt", "id"].filter(key => Object.hasOwn(row, key))} />
+        <AccessActions row={row} section="account" />
+      </section>}
+      {tab === "subscription" && <>
+        <section className="mz-card panel"><h2>Подписка</h2><Facts data={row}
+          keys={["right", "coverage", "subscription", "subscriptionLinkPolicy"].filter(key => Object.hasOwn(row, key))} />
+          <Link className={buttonClass("secondary")} to={`/users/${row.id}/periods`}>Периоды доступа</Link>
+        </section>
+        <AccessActions row={row} section="subscription" />
+      </>}
+      {tab === "devices" && <AccessActions row={row} section="devices" />}
+      {tab === "finance" && <section className="mz-card panel"><h2>Финансы и заказы</h2>
+        {canSeeOrders && typeof counts?.orders === "number" &&
+          <p>Всего заказов: {valueText(counts.orders)}</p>}
+        {canSeeOrders && <Link className={buttonClass("secondary")} to={`/orders?userId=${row.id}`}>Заказы клиента</Link>}
+      </section>}
+      {tab === "security" && <section className="mz-card panel"><h2>Способы входа и сессии</h2>
+        <CustomerCredentials row={row} />
+        {canSeeSessions && <><Link className={buttonClass("secondary")} to={`/users/${row.id}/sessions`}>Сессии клиента</Link>
+          <Action title="Завершить все сессии клиента" operation="user.sessions.revoke" permission="users:write"
+            target={row.id} version={String(row.version)} context={String(row.email ?? row.id)} /></>}
+      </section>}
+      {tab === "contact" && <section className="mz-card panel"><h2>Обращения и сообщения</h2>
+        <div className="mz-actions">
+          {canSeeSupport && <Link className={buttonClass("secondary")} to={`/support?forUserId=${row.id}`}>Обращения</Link>}
+          {canSeeSessions && <Link className={buttonClass("secondary")} to={`/users/${row.id}/notices`}>Сообщения</Link>}
+        </div>
+        <Action title="Отправить сервисное сообщение" operation="user.notice.send" permission="users:write"
+          target={row.id} version={String(row.version)} context={String(row.email ?? row.id)}
+          fields={[{ name: "title", label: "Тема" }, { name: "body", label: "Текст", type: "textarea" }]} />
+      </section>}
+      {tab === "journal" && (canSeeJobs || canSeeAudit ? <section className="mz-card panel"><h2>История операций</h2><div className="mz-actions">
+        {canSeeJobs && <Link className={buttonClass("secondary")} to={`/jobs?userId=${row.id}`}>Выдача</Link>}
+        {canSeeAudit && <Link className={buttonClass("secondary")} to={`/audit?entityId=${row.id}`}>Аудит</Link>}
+      </div></section> : <EmptyState title="Журнал недоступен для вашей роли" />)}
+    </Tabs>
+  </article>;
 }
 function OrderDetails() {
   const finance = useCan("finance:read");
@@ -174,9 +357,9 @@ function OwnSessions() {
   return <List title="Безопасность и сессии" path="/auth/sessions"
     columns={["id", "userAgent", "createdAt", "lastSeenAt", "expiresAt", "state", "current"]}
     actions={rows => <><div className="actions">{rows.filter(row => !row.revokedAt && row.state !== "EXPIRED").map(row =>
-      <Button variant="secondary" disabled={busy} key={row.id} onClick={() => void change("/auth/sessions/" + row.id, "DELETE")}>
+      <Button variant="danger" disabled={busy} key={row.id} onClick={() => void change("/auth/sessions/" + row.id, "DELETE")}>
         {row.current ? "Завершить текущую сессию" : "Отозвать " + row.id.slice(0, 8)}</Button>)}</div>
-      <Button variant="secondary" disabled={busy} onClick={() => void change("/auth/sessions/revoke-others", "POST")}>Завершить остальные сессии</Button>
+      <Button variant="danger" disabled={busy} onClick={() => void change("/auth/sessions/revoke-others", "POST")}>Завершить остальные сессии</Button>
       {issue && <p role="alert">{issue}</p>}</>}>
     {me.security && <section className="mz-card panel"><h2>Двухфакторная аутентификация</h2>
       <p>Политика: {policies[me.security.policy]}. Ключ {me.security.enrolled ? "подключён" : "не подключён"}.</p>
@@ -214,7 +397,8 @@ const serviceReason: Record<string, string> = {
 };
 
 function Operations() {
-  const service = useAdmin<{ asOf: string; services: ServiceStatus[]; product?: Record<string, unknown> }>("/operations/status", 30_000);
+  const canInvestigate = useCan("jobs:write");
+  const service = useAdmin<{ asOf: string; services: ServiceStatus[]; product?: Record<string, unknown>; panelAccessReview?: number }>("/operations/status", 30_000);
   return <><PageHeader title="Сервисы" description="Состояние фоновых процессов и внешних зависимостей." />
     <RequestState state={service} />
     {service.data && <><p className="admin-meta">Снимок {valueText(service.data.asOf)}</p>
@@ -223,6 +407,11 @@ function Operations() {
         <p>Настройки применяются через конфигурацию установки. Доступность внешних сервисов проверяется отдельно.</p>
         <Facts data={service.data.product} />
       </section>}
+      {typeof service.data.panelAccessReview === "number" && <section className="mz-card panel">
+        <h2>Перевыпуск и отвязка устройств</h2>
+        <p>Требуют сверки: {service.data.panelAccessReview}</p>
+        <Link className={buttonClass("secondary")} to="/operations/panel-access">Открыть очередь сверки</Link>
+      </section>}
       <div className="grid">{service.data.services.map(source => <section className="mz-card panel" key={source.key}>
         <div className="dashboard-source-heading"><h2>{serviceTitle[source.key] ?? source.key}</h2>
           <StatusIndicator status={source.state}>{states[source.state]}</StatusIndicator></div>
@@ -230,7 +419,45 @@ function Operations() {
         {source.reasonCode && <p>{serviceReason[source.reasonCode] ?? source.reasonCode}</p>}
         {source.data && <Facts data={source.data} />}
       </section>)}</div></>}
+    {canInvestigate && <Link className={buttonClass("secondary")} to="/operations/inventory">Полная предварительная сверка панели</Link>}
     <Settings />
+  </>;
+}
+
+function Inventory() {
+  const state = useAdmin<{ items: import("./views").Row[]; configured: boolean; pageSize: number; cadenceSeconds: number }>("/operations/inventory", 5_000);
+  const current = state.data?.items.find(row => ["QUEUED", "RUNNING"].includes(String(row.status)));
+  const checked = Number(current?.offset ?? 0);
+  const total = current?.expectedTotal == null ? null : Number(current.expectedTotal);
+  const measured = total !== null && Number.isInteger(total) && total > 0 && checked >= 0 && checked <= total;
+  return <><PageHeader title="Предварительная сверка панели" description="Чтение инвентаря Remnawave и поиск расхождений в привязках." />
+    <RequestState state={state} />
+    {state.data && <section className="mz-card panel">
+      <div className="admin-panel-title"><h2>Текущий процесс</h2>
+        <InfoTip label="Как считаются расхождения" text="Сверка сравнивает полученную страницу профилей с локальными привязками. Подтверждение контактов и конфликтов выполняется отдельно." />
+      </div>
+      <p className="admin-meta">До {state.data.pageSize} записей на запрос с паузой от {state.data.cadenceSeconds} с.</p>
+      {current && <div className="admin-inventory-progress">
+        <p role="status">Проверено {checked}{measured ? ` из ${total}` : ""} · {valueText(current.status)}</p>
+        <progress aria-label="Прогресс сверки" max={measured ? total : undefined} value={measured ? checked : undefined} />
+        <Facts data={current} keys={["matched", "unbound", "conflicts"]} />
+        <Link to={`/operations/inventory/${current.id}`}>Посмотреть расхождения</Link>
+      </div>}
+      {!state.data.configured && <p>Доступна после подключения изолированного стенда.</p>}
+      {state.data.configured && !current && <Action title="Начать предварительную сверку" operation="inventory.start" target="panel" version={0} permission="jobs:write"
+        fields={[{ name: "pauseNewPurchases", label: "Приостановить новые покупки и изменения подключения до 15 минут", type: "checkbox" }]} />}
+      {current && <Action title="Остановить сверку" operation="inventory.cancel" target={current.id} version={0} permission="jobs:write" />}
+    </section>}
+    <List title="История сверок" path="/operations/inventory" nested polling={5_000} columns={["status", "offset", "expectedTotal", "matched", "unbound", "conflicts", "purchasePauseUntil", "errorCode", "createdAt"]}
+      destination={row => `/operations/inventory/${row.id}`}
+      actions={rows => rows.map(row => <section key={row.id}>
+        {row.adoptionAvailable === true && <Action title={"Применить подтверждаемые совпадения · " + row.id.slice(0, 8)}
+          operation="inventory.apply_candidates" permission="bindings:write" target={row.id} version={0}
+          context="Каждый профиль проверяется отдельно. Записи с конфликтом остаются на ручной сверке." />}
+        {Number(row.adoptionQueued) > 0 && <Action title={"Остановить применение · " + row.id.slice(0, 8)}
+          operation="inventory.cancel_adoption" permission="bindings:write" target={row.id} version={0}
+          context={`В очереди ${String(row.adoptionQueued)}. Уже принятые профили сохранятся.`} />}
+      </section>)} />
   </>;
 }
 
@@ -238,7 +465,9 @@ export default function AdminWorkspace() {
   return <Routes>
     <Route element={<Guard />}>
       <Route index element={<Dashboard />} />
-      <Route path="users" element={<Users />} />
+      <Route path="users" element={<Users />}>
+        <Route path=":id" element={<UserDetails />} />
+      </Route>
       <Route path="users/registrations" element={<Permit permission="users:write">
         <List title="Ожидающие регистрации" path="/users/registrations" columns={["email", "state", "createdAt", "expiresAt"]}
           actions={rows => rows.map(row => <section key={row.id}>
@@ -251,9 +480,18 @@ export default function AdminWorkspace() {
           <p>Сначала подтвердите личность клиента по доверенному каналу и сверьте номер из его формы регистрации. Пароль запрашивать не нужно.</p>
         </List>
       </Permit>} />
-      <Route path="users/:id" element={<UserDetails />} />
       <Route path="users/:id/periods" element={<ForId render={id => <List title="Периоды доступа" path={`/users/${id}/periods`}
-        columns={["orderId", "serial", "startAt", "endAt", "deviceLimit", "adjustment"]} />} />} />
+        columns={["orderId", "serial", "startAt", "endAt", "effectiveEndAt", "deviceLimit", "adjustment"]} />} />} />
+      <Route path="users/:id/notices" element={<Permit permission="users:write"><ForId render={id =>
+        <List title="Сервисные сообщения клиента" path={`/users/${id}/notices`}
+          columns={["title", "body", "createdAt", "readAt"]}>
+          <Link to={`/users/${id}`}>К карточке клиента</Link>
+        </List>} /></Permit>} />
+      <Route path="users/:id/sessions" element={<Permit permission="users:write"><ForId render={id =>
+        <List title="Сессии клиента" path={`/users/${id}/sessions`}
+          columns={["state", "loginMethod", "userAgent", "createdAt", "lastSeenAt", "expiresAt", "revokedAt"]}>
+          <Link to={`/users/${id}`}>К карточке клиента</Link>
+        </List>} /></Permit>} />
       <Route path="orders" element={<List title="Заказы" path="/orders" columns={orderColumns} filters={orderFilters}
         destination={row => "/orders/" + row.id} />} />
       <Route path="orders/:id" element={<OrderDetails />} />
@@ -263,7 +501,14 @@ export default function AdminWorkspace() {
       <Route path="payments" element={<Permit permission="finance:read"><List title="Денежные движения" path="/payments/transactions"
         columns={["id", "kind", "currency", "amountMinor", "providerTime", "allocation"]}
         filters={[["currency", "Валюта", ["RUB", "USD", "XTR"]], ["unallocated", "Не распределено", ["true"]]]}>
-        <div className="mz-actions"><Link className={buttonClass("secondary")} to="/payments/cases">Дела сверки <Icon name="arrow" size={16} /></Link></div></List></Permit>} />
+        <div className="mz-actions"><Link className={buttonClass("secondary")} to="/payments/cases">Дела сверки <Icon name="arrow" size={16} /></Link><Link className={buttonClass("secondary")} to="/payments/attempts?stuck=true">Платежи на сверке</Link></div></List></Permit>} />
+      <Route path="payments/attempts" element={<Permit permission="finance:read">
+        <List title="Платёжные попытки" path="/payments/attempts"
+          columns={["id", "orderId", "status", "reasonCode", "channel", "updatedAt", "nextCheckAt"]}
+          filters={[["stuck", "Требуют сверки", ["true"]]]} destination={row => "/orders/" + row.orderId}>
+          <Link className={buttonClass("secondary")} to="/payments/cases">Дела сверки</Link>
+        </List>
+      </Permit>} />
       <Route path="payments/cases" element={<Permit permission="finance:read"><List title="Дела сверки" path="/payments/cases"
         columns={["id", "kind", "status", "priority", "nextCheckAt", "updatedAt"]}
         filters={[["status", "Статус", ["OPEN", "INVESTIGATING", "RESOLVED"]]]} destination={row => "/payments/cases/" + row.id} /></Permit>} />
@@ -285,9 +530,10 @@ export default function AdminWorkspace() {
       </>}</Detail>} />
       <Route path="plans" element={<List title="Тарифы" path="/plans" columns={["name", "code", "revision", "deviceLimit", "isActive"]}
         filters={[["active", "Активен", ["true", "false"]]]} destination={row => "/plans/" + row.id}><PlanCreate /></List>} />
-      <Route path="plans/:id" element={<PlanDetail actions={(plan, versions) => <PlanActions plan={plan} versions={versions} />} />} />
-      <Route path="support" element={<SupportQueue />} />
-      <Route path="support/:id" element={<SupportDetail command={ticket => <SupportActions ticket={ticket} />} />} />
+      <Route path="plans/:id" element={<PlanDetail actions={(plan, versions, publications) => <PlanActions plan={plan} versions={versions} publications={publications} />} />} />
+      <Route path="support" element={<SupportQueue />}>
+        <Route path=":id" element={<SupportDetail command={ticket => <SupportActions ticket={ticket} />} />} />
+      </Route>
       <Route path="audit" element={<Permit permission="audit:read"><List title="Аудит" path="/audit"
         columns={["action", "actorId", "permission", "entityId", "reason", "commandId", "createdAt"]}
         filters={[["action", "Действие"], ["entity", "Объект"], ["actorId", "ID сотрудника"], ["entityId", "ID объекта"]]} destination={row => "/audit/" + row.id} /></Permit>} />
@@ -308,7 +554,37 @@ export default function AdminWorkspace() {
               permission="staff:write" version={String(staff.version)} target={staff.id} payload={{ sessionId: row.id }} />)} />}
         </Detail></Permit>} />
       <Route path="security" element={<OwnSessions />} />
+      <Route path="segments" element={<Permit permission="users:write"><Audiences /></Permit>} />
       <Route path="operations" element={<Operations />} />
+      <Route path="operations/inventory" element={<Permit permission="jobs:write"><Inventory /></Permit>} />
+      <Route path="operations/inventory/:id" element={<Permit permission="jobs:write"><ForId render={id =>
+        <List title="Расхождения панели" path={`/operations/inventory/${id}/findings`} polling={5_000} columns={["code", "remoteUserId", "userId", "adoptionState", "adoptionCode", "createdAt"]}
+          actions={rows => rows.filter(row => row.adoptionAvailable === true).map(row => {
+            const preview = row.adoptionPreview as { approval: string; resolvable: boolean; panelExpiresAt: string;
+              paidEndsAt: string | null; localEndAt: string | null; resultEndsAt: string; deviceLimit: number } | null;
+            return <section key={row.id}>
+              {preview && <Facts data={{ panelExpiresAt: preview.panelExpiresAt, paidEndsAt: preview.paidEndsAt,
+                localEndAt: preview.localEndAt, resultEndsAt: preview.resultEndsAt, deviceLimit: preview.deviceLimit }} />}
+              <Action title={(row.code === "PANEL_CONTACT_LOCAL_SUBSCRIPTION" || preview ? "Перепроверить конфликт" : "Принять профиль") + " · " + row.id.slice(0, 8)}
+                operation="inventory.adopt_candidate" permission="bindings:write" target={row.id} version={0}
+                context="Worker заново сверит подтверждённые контакты и уникальность." />
+              {preview?.resolvable && <Action title="Подтвердить принятие с сохранением прав" operation="inventory.adopt_candidate"
+                permission="bindings:write" target={row.id} version={0} payload={{ approval: preview.approval }}
+                context="Локальные оплаченные периоды сохранятся. При необходимости срок профиля будет увеличен." />}
+            </section>;
+          })}>
+          <Link to="/operations/inventory">Все запуски</Link>
+        </List>} /></Permit>} />
+      <Route path="operations/panel-access" element={<Permit permission="access:write">
+        <List title="Операции подписочного доступа" path="/operations/panel-access"
+          columns={["id", "kind", "status", "userId", "updatedAt"]}
+          filters={[["status", "Состояние", [{ value: "REVIEW", label: "Требует сверки" },
+            { value: "QUEUED", label: "В очереди" }, { value: "DISPATCHED", label: "Проверяется" },
+            { value: "CONFIRMED", label: "Подтверждено" }, { value: "CANCELED", label: "Отменено" }]]]}
+          destination={row => `/users/${row.userId}#devices`}>
+          <p>По умолчанию показаны операции с неопределённым результатом. Откройте карточку клиента для повторного чтения панели.</p>
+        </List>
+      </Permit>} />
       <Route path="*" element={<><PageHeader title="Страница не найдена" /><EmptyState title="Проверьте адрес">
         <Link to="/" className={buttonClass("secondary")}>Вернуться к обзору</Link>
       </EmptyState></>} />
@@ -322,6 +598,13 @@ function useAssignees() {
 }
 
 function SupportQueue() {
+  const { pathname } = useLocation();
+  return pathname === "/support" ? <SupportCaseList /> : <div className="admin-support-workspace">
+    <aside aria-label="Список обращений"><SupportRail /></aside><section><Outlet /></section>
+  </div>;
+}
+
+function SupportCaseList() {
   const staff = useAssignees();
   const options = [{ value: "unassigned", label: "Без назначения" },
     ...(staff.data?.items ?? []).map(row => ({ value: row.id, label: row.username }))];
@@ -329,6 +612,28 @@ function SupportQueue() {
     filters={[...ticketFilters, ["assigneeId", "Ответственный", options]]} destination={row => "/support/" + row.id}>
     {staff.isError && <RequestState state={staff} />}
   </List>;
+}
+
+function SupportRail() {
+  const { pathname, state } = useLocation();
+  const returnTo = typeof state?.returnTo === "string" && state.returnTo.startsWith("/support?") ? state.returnTo : "/support";
+  const filters = new URLSearchParams(returnTo.split("?")[1] ?? "");
+  const query = useAdmin<{ items: Row[] }>("/support/cases" + (filters.size ? "?" + filters : ""), 30_000);
+  return <section className="mz-card panel">
+    <h2>Обращения</h2>
+    <RequestState state={query} />
+    {query.data && !query.isError && (query.data.items.length ? <ul className="admin-support-list">
+      {query.data.items.map(ticket => {
+        const to = "/support/" + ticket.id;
+        return <li key={ticket.id}><Link to={to} state={{ returnTo, focusRow: ticket.id }}
+          aria-current={pathname === to ? "page" : undefined}>
+          <strong>{String(ticket.subject || ticket.id)}</strong>
+          <span>{valueText(ticket.status)}</span>
+          <small className="admin-meta">{valueText(ticket.updatedAt)}{Number(ticket.unread) > 0 ? ` · Новых: ${ticket.unread}` : ""}</small>
+        </Link></li>;
+      })}
+    </ul> : <p className="admin-meta">Обращений нет.</p>)}
+  </section>;
 }
 
 function SupportActions({ ticket }: { ticket: { id: string; [key: string]: unknown } }) {

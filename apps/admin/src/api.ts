@@ -18,6 +18,17 @@ export async function api<T>(path: string, options: {
 }
 
 const messages: Record<string, string> = {
+  INVALID_SUBSCRIPTION_TERM: "Новая дата должна менять срок в выбранном направлении.",
+  SUBSCRIPTION_NOT_EDITABLE: "Для изменения нужна подтверждённая привязка подписки.",
+  PANEL_ADOPTION_PREVIEW_CHANGED: "Условия изменились. Перепроверьте конфликт и подтвердите новый результат.",
+  CAMPAIGN_TOO_LARGE: "Для рассылки выберите сегмент из не более 5 000 клиентов.",
+  AUDIENCE_TOO_LARGE: "Выберите сегмент из не более 200 клиентов.",
+  AUDIENCE_PREVIEW_CHANGED: "Сформируйте новый предпросмотр перед подтверждением.",
+  OFFER_ALREADY_SCHEDULED: "Для тарифа уже есть ожидающая публикация.",
+  PANEL_ADOPTION_DISABLED: "Принятие профилей отключено в конфигурации стенда.",
+  PANEL_CANDIDATE_STALE: "Нужен актуальный завершённый отчёт панели с однозначным совпадением.",
+  PANEL_ADOPTION_ALREADY_REQUESTED: "По этому профилю уже есть запрос.",
+  PANEL_INVENTORY_RUNNING: "Сверка уже выполняется. Откройте список запусков.",
   VERSION_CONFLICT: "Объект изменился. Обновите данные и проверьте действие.",
   STEP_UP_REQUIRED: "Подтверждение истекло или не соответствует команде. Подтвердите заново.",
   IDEMPOTENCY_CONFLICT: "Этот ключ уже связан с другой операцией.",

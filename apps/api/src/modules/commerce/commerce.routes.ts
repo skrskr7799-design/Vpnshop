@@ -1,17 +1,20 @@
+import { periodTail } from "../subscriptions/store";
 import { catalogQuerySchema, checkoutBodySchema, checkoutKeySchema, orderParamsSchema } from "@vpn/shared";
 import type { FastifyPluginAsync } from "fastify";
 import { AppError } from "../../lib/errors";
 import { keysetQuery } from "../../lib/keyset";
 import { listOrders, listPayments, listPeriods, orderProjection, subscriptionOverview } from "../account/projections";
-import { requireLiveFamily } from "../auth/session.service";
+import { lockIdentityOwner, requireLiveFamily } from "../auth/session.service";
 import { prisma } from "../../lib/prisma";
 import { authenticate } from "../auth/authenticate";
 import { paymentOwnerRoutes } from "../payments/payments.routes";
 import type { PaymentProviderAdapter } from "../payments/provider";
 import { getCurrentUser } from "../auth/auth.service";
-import { subscriptionLink } from "../fulfillment/subscription-access";
+import { enqueuePanelAccess, panelAccessInput, panelAccessStatus } from "../fulfillment/panel-access-actions";
+import { subscriptionDevices, subscriptionLink } from "../fulfillment/subscription-access";
 import type { AssignmentPanel } from "../remnawave/remnawave.assignment";
-import { dbNow, toOffer } from "./offers";
+import { computeTargetExpireAt } from "../remnawave/remnawave.dates";
+import { dbNow, requireCurrentOffer, toOffer } from "./offers";
 import { checkout, ownerOrder, snapshot } from "./orders";
 
 export const commerceRoutes: FastifyPluginAsync<{ payments?: PaymentProviderAdapter; panel?: AssignmentPanel; restriction: () => string | undefined }> = async (app, { payments, panel, restriction }) => {
@@ -53,11 +56,50 @@ export const commerceRoutes: FastifyPluginAsync<{ payments?: PaymentProviderAdap
     orders.post("/orders", async (req, reply) => {
       const { offerVersionId } = checkoutBodySchema.parse(req.body);
       const key = checkoutKeySchema.parse(req.headers["idempotency-key"]);
-      const order = await checkout(req.auth!.userId, key, offerVersionId, restriction);
+      const order = await checkout(req.auth!.userId, key, offerVersionId, restriction, true);
       return reply.code(201).send({ orderId: order.id, snapshot: snapshot(order), expiresAt: order.expiresAt.toISOString() });
     });
 
     orders.get("/me/subscription", req => subscriptionOverview(req.auth!.userId, panel));
+    orders.get("/me/subscription/devices", {
+      config: { rateLimit: { max: 12, timeWindow: "1 minute" } },
+    }, async req => {
+      const devices = await subscriptionDevices(req.auth!.userId, panel);
+      await requireLiveFamily(req.auth!);
+      return devices;
+    });
+    orders.get("/me/subscription/management", async req => {
+      const status = await panelAccessStatus(prisma, req.auth!.userId, panel);
+      await requireLiveFamily(req.auth!);
+      return status;
+    });
+    orders.post("/me/subscription/management", {
+      bodyLimit: 1024, config: { rateLimit: { max: 10, timeWindow: "1 minute" } },
+    }, async (req, reply) => {
+      const blocked = restriction();
+      if (blocked === "MAINTENANCE_MODE") throw new AppError(503, blocked);
+      const key = checkoutKeySchema.parse(req.headers["idempotency-key"]);
+      const input = panelAccessInput.parse(req.body);
+      const auth = req.auth!;
+      const action = await prisma.$transaction(async db => {
+        await lockIdentityOwner(db, auth.userId);
+        await requireLiveFamily(auth, db);
+        return enqueuePanelAccess(db, auth.userId, key, input, true, panel);
+      });
+      return reply.code(202).send(action);
+    });
+    orders.get("/me/subscription/renewal", async req => {
+      const { offerVersionId } = checkoutBodySchema.parse(req.query);
+      const userId = req.auth!.userId;
+      return prisma.$transaction(async db => {
+        const version = await requireCurrentOffer(db, offerVersionId);
+        const subscription = await db.subscription.findUnique({ where: { userId }, select: { id: true, legacyUnverified: true } });
+        if (subscription?.legacyUnverified) throw new AppError(409, "LEGACY_ACCESS_UNVERIFIED");
+        const tail = subscription && await periodTail(db, subscription.id);
+        const now = await dbNow(db);
+        return { estimatedEndAt: computeTargetExpireAt(tail?.endAt ?? null, version.durationMonths, now).toISOString() };
+      }, { isolationLevel: "RepeatableRead" });
+    });
     orders.get("/me/subscription/periods", req => {
       const { limit, cursor } = keysetQuery.parse(req.query);
       return listPeriods(req.auth!.userId, limit, cursor);

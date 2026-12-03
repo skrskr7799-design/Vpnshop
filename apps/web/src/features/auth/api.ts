@@ -9,7 +9,7 @@ import type {
 import { ApiError } from "../../api/ApiError";
 import { bindPrivateSession, request } from "../../api/client";
 
-export type SessionUser = PublicUser & { sessionId: string };
+export type SessionUser = PublicUser & { sessionId: string; loginMethod?: "email" | "google" | "telegram" | null };
 const logoutMarker = "mzt.logout-unconfirmed";
 let localLogout = false;
 export function logoutHidden() {
@@ -44,8 +44,6 @@ export const authApi = {
   resendVerification: (body: ForgotPasswordInput) => request<EmailReceipt>("/auth/resend-verification", { ...auth, body }),
   verifyEmail: (body: VerifyEmailInput) => request<void>("/auth/verify-email", { method: "POST", body }),
   login: (body: LoginInput) => request<{ user: PublicUser; sessionId: string }>("/auth/login", { ...auth, body }),
-  changeTemporaryPassword: (body: { email: string; temporaryPassword: string; password: string }) =>
-    request<void>("/auth/password/change-temporary", { ...auth, body }),
   logout: () => request<void>("/auth/logout", auth),
   forgotPassword: (body: ForgotPasswordInput) => request<EmailReceipt>("/auth/forgot-password", { ...auth, body }),
   resetPassword: (body: ResetPasswordInput) => request<void>("/auth/reset-password", { ...auth, body }),
@@ -56,9 +54,9 @@ export const authApi = {
 export async function fetchMe(signal?: AbortSignal): Promise<SessionUser | null> {
   if (logoutHidden()) return null;
   try {
-    const { user, sessionId } = await request<{ user: PublicUser; sessionId: string }>("/auth/me", { signal });
+    const { user, sessionId, loginMethod } = await request<{ user: PublicUser; sessionId: string; loginMethod?: SessionUser["loginMethod"] }>("/auth/me", { signal });
     if (sessionId) bindPrivateSession(sessionId);
-    return { ...user, sessionId };
+    return { ...user, sessionId, loginMethod };
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) return null;
     throw err;

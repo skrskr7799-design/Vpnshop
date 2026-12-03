@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { publicProductConfig } from "@vpn/shared";
+import { publicProductConfig } from "@vpn/shared/product";
 
-export function useProductConfig() {
+export function useProductConfig(enabled = true) {
   return useQuery({
     queryKey: ["product-config"],
     queryFn: async ({ signal }) => {
@@ -10,6 +10,6 @@ export function useProductConfig() {
       if (!response.ok) throw new Error("Product configuration is unavailable");
       return publicProductConfig.parse(await response.json());
     },
-    retry: false, staleTime: 15_000, refetchInterval: 30_000,
+    retry: false, staleTime: 15_000, refetchInterval: 30_000, enabled,
   });
 }

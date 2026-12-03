@@ -1,8 +1,8 @@
 import type { MerchantAccount, Payment, PaymentTransaction } from "@prisma/client";
 import { dbNow } from "../commerce/offers";
 import { lockOrder, lockEntitlementAccount, noteCase } from "../payments/store";
-import { addMonths } from "../remnawave/remnawave.dates";
-import { auditDecision, createSubscription, projectAssignment, subscriptionTransaction, type Db } from "./store";
+import { computeTargetExpireAt } from "../remnawave/remnawave.dates";
+import { auditDecision, createSubscription, projectAssignment, periodTail, subscriptionTransaction, type Db } from "./store";
 
 export const CALENDAR_VERSION = 1;
 
@@ -84,16 +84,14 @@ export async function allocateCapture(captureId: string) {
 
     const subscription = await createSubscription(db, order.userId);
     if (subscription.legacyUnverified) return review("LEGACY_ACCESS_UNVERIFIED");
-    const tail = await db.periodGrant.findFirst({
-      where: { subscriptionId: subscription.id }, orderBy: { serial: "desc" },
-    });
+    const tail = await periodTail(db, subscription.id);
     // Clock is read after acquiring the subscription lock, including after lock contention.
     const grantedAt = await dbNow(db);
-    const startAt = tail && tail.endAt > grantedAt ? tail.endAt : grantedAt;
+    const startAt = tail.endAt && tail.endAt > grantedAt ? tail.endAt : grantedAt;
     const allocation = await db.orderAllocation.create({ data: { orderId: order.id, captureId, createdAt: grantedAt } });
     const grant = await db.periodGrant.create({ data: {
       orderId: order.id, allocationId: allocation.id, subscriptionId: subscription.id,
-      serial: (tail?.serial ?? 0) + 1, startAt, endAt: addMonths(startAt, order.durationMonths),
+      serial: (tail?.serial ?? 0) + 1, startAt, endAt: computeTargetExpireAt(tail?.endAt ?? null, order.durationMonths, grantedAt),
       calendarVersion: CALENDAR_VERSION, deviceLimit: order.deviceLimit, createdAt: grantedAt,
     } });
     await projectAssignment(db, subscription, grantedAt, "CAPTURE_ALLOCATED", true);

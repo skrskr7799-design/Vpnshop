@@ -1,3 +1,5 @@
+import { registrationStatus } from "./modules/auth/registration-policy";
+import { prisma } from "./lib/prisma";
 import { addHttpTelemetry, serviceLogger, telemetryRequestId, startMetrics } from "./lib/telemetry";
 import { ownerSupportRoutes } from "./modules/support/support.routes";
 import cookie from "@fastify/cookie";
@@ -12,6 +14,7 @@ import { registerErrorHandler } from "./lib/error-handler";
 import { authRoutes } from "./modules/auth/auth.routes";
 import { commerceRoutes } from "./modules/commerce/commerce.routes";
 import { healthRoutes, setDrain } from "./modules/health/health.routes";
+import { ownerNoticeRoutes } from "./modules/notifications/customer-notices";
 import { oauthRoutes } from "./modules/oauth/oauth.routes";
 import { loadProviders } from "./modules/oauth/providers";
 import { paymentFixture, paymentWebhookRoutes } from "./modules/payments/payments.routes";
@@ -26,12 +29,17 @@ export async function buildApp(options: { payments?: PaymentProviderAdapter; pan
   const providers = loadProviders();
   const panel = env.REMNAWAVE_ENABLED === false ? undefined : options.panel;
   const restriction = () => paymentRestriction(env, { provider: !!payments, panel: !!panel });
-  const configuration = () => publicConfig(env, {
-    registration: env.REGISTRATION_ENABLED && !env.MAINTENANCE_MODE,
+  const configuration = async () => {
+    const allowed = await registrationStatus(prisma);
+    const registrationMethods = { email: allowed.email, google: allowed.google && providers.has("google"),
+      telegram: allowed.telegram && providers.has("telegram") };
+    return publicConfig(env, {
+    registration: Object.values(registrationMethods).some(Boolean), registrationMethods,
     support: env.SUPPORT_ENABLED && !env.MAINTENANCE_MODE,
     payments: !restriction() && !!payments, maintenance: env.MAINTENANCE_MODE,
     google: providers.has("google"), telegram: providers.has("telegram"),
   });
+  };
   const app = Fastify({
     // за reverse proxy: корректный IP клиента для rate limit и аудита
     trustProxy: env.WEB_TRUSTED_PROXIES.length ? env.WEB_TRUSTED_PROXIES : false,
@@ -63,11 +71,12 @@ export async function buildApp(options: { payments?: PaymentProviderAdapter; pan
         if (req.headers.origin !== env.WEB_ORIGIN) throw new AppError(403, "BAD_ORIGIN");
       });
 
-      api.get("/config", (_req, reply) => reply.header("Cache-Control", "no-store").send(configuration()));
+      api.get("/config", async (_req, reply) => reply.header("Cache-Control", "no-store").send(await configuration()));
       await api.register(healthRoutes);
       await api.register(ownerSupportRoutes);
+      await api.register(ownerNoticeRoutes);
       await api.register(commerceRoutes, { payments, panel, restriction });
-      await api.register(authRoutes, { prefix: "/auth" });
+      await api.register(authRoutes, { prefix: "/auth", panel });
       await api.register(oauthRoutes, { prefix: "/auth/oauth", providers });
     },
     { prefix: "/api" },

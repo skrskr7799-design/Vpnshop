@@ -1,3 +1,5 @@
+import { inventoryCommands, inventoryRoutes } from "./panel-inventory.routes";
+import { audienceCommands, audienceRoutes } from "./audience";
 import { addHttpTelemetry, serviceLogger, telemetryRequestId, startMetrics } from "../../lib/telemetry";
 import { healthRoutes, setDrain } from "../health/health.routes";
 import { staffSupportRoutes } from "../support/support.routes";
@@ -20,13 +22,15 @@ import { adminAuthRoutes } from "./routes/auth.routes";
 import { adminDashboardRoutes, type DashboardDeps } from "./routes/dashboard.routes";
 import { adminReadRoutes, adminJobsReadRoutes } from "./routes/read.routes";
 import { registerStoreRoutes } from "./routes/store.routes";
-import { storeCommands } from "./store-commands";
+import type { AssignmentPanel } from "../remnawave/remnawave.assignment";
+import { panelAccessCommands, storeCommands } from "./store-commands";
 import { supportCommands } from "../support/support.service";
 import { adminPlansRoutes } from "./routes/plans.routes";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 export type AdminAppOptions = DashboardDeps & {
+  assignmentPanel?: AssignmentPanel;
   /** Для тестов: переопределяет ADMIN_ALLOWED_CIDRS */
   allowedCidrs?: string[];
   /** Для тестов: выключить логирование */
@@ -88,14 +92,16 @@ export async function buildAdminApp(options: AdminAppOptions) {
   await app.register(
     async (api) => {
       api.get("/config", (_req, reply) => reply.header("Cache-Control", "no-store").send(runtimeMetadata(env)));
-      const execute = registerCommandProtocol(api, { ...staffCommands, ...storeCommands, ...supportCommands });
+      const execute = registerCommandProtocol(api, { ...staffCommands, ...storeCommands, ...audienceCommands, ...inventoryCommands(options.assignmentPanel), ...panelAccessCommands(options.assignmentPanel), ...supportCommands });
       registerStoreRoutes(api, execute);
       await api.register(staffRoutes);
       await api.register(healthRoutes);
       await api.register(adminAuthRoutes);
       await api.register(adminDashboardRoutes, { panel: options.panel });
       await api.register(adminPlansRoutes);
-      await api.register(adminReadRoutes);
+      await api.register(audienceRoutes);
+      await api.register(inventoryRoutes, { panel: options.assignmentPanel });
+      await api.register(adminReadRoutes, { panel: options.assignmentPanel });
       await api.register(adminJobsReadRoutes);
       await api.register(adminAuditRoutes);
       await api.register(staffSupportRoutes);

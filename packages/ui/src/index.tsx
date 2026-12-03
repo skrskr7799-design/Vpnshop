@@ -1,13 +1,12 @@
-import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ComponentPropsWithRef, type HTMLAttributes,
-  type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
-import { Icon, LabyrinthBackground, type IconName } from "./icons";
-export { Icon, Labyrinth, LabyrinthBackground, type IconName } from "./icons";
+import { Fragment, createContext, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ComponentPropsWithRef, type HTMLAttributes,
+  type DetailsHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { Icon, type IconName } from "./icons";
+import { LabyrinthBackground } from "./maze";
+export { Icon, type IconName } from "./icons";
+export { FormFeedback } from "./form-feedback";
+export { LabyrinthBackground, SubscriptionChronograph } from "./maze";
 
-const brandMarkUrl = new URL("./assets/mzt-logo.svg", import.meta.url).href;
-
-export function BrandMark() {
-  return <img className="mz-brand-mark" src={brandMarkUrl} width={804} height={804} alt="MZT" />;
-}
+export { BrandMark, BrandOpening, playEntry } from "./brand";
 
 type Tone = "neutral" | "success" | "warning" | "danger" | "info" | "accent";
 export function buttonClass(kind = "primary", block = false) {
@@ -21,9 +20,20 @@ export function Button({ variant = "primary", block, loading, disabled, type = "
   </button>;
 }
 export function IconButton({ icon, label, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string }) {
-  return <Button variant="quiet" {...props} className="mz-icon-button" aria-label={label}><Icon name={icon} /></Button>;
+  return <Button variant="quiet" {...props} className={"mz-icon-button " + (props.className ?? "")} aria-label={label}><Icon name={icon} /></Button>;
 }
-export function Input({ className = "", ...props }: InputHTMLAttributes<HTMLInputElement>) {
+/** Native disclosure preserves keyboard, toggle and expanded state semantics. */
+export function Disclosure({ label, icon, variant = "info", danger = false, className = "", children, ...props }:
+  DetailsHTMLAttributes<HTMLDetailsElement> & { label: string; icon?: IconName; variant?: "info" | "action" | "menu"; danger?: boolean }) {
+  return <details {...props} className={`mz-disclosure mz-disclosure--${variant} ${className}`} data-danger={danger || undefined}>
+    <summary className="mz-disclosure-trigger" aria-label={variant === "menu" ? label : undefined}>
+      {(icon || variant === "menu") && <span className="mz-disclosure-icon"><Icon name={icon ?? "more"} size={18} /></span>}
+      {variant !== "menu" && <span className="mz-disclosure-label">{label}</span>}
+      {variant !== "menu" && <span className="mz-disclosure-chevron"><Icon name="chevronDown" size={16} /></span>}
+    </summary>{children}
+  </details>;
+}
+export function Input({ className = "", ...props }: ComponentPropsWithRef<"input">) {
   return <input {...props} className={"mz-control " + className} />;
 }
 export function Textarea({ className = "", ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
@@ -56,7 +66,17 @@ export function Switch({ children, ...props }: Omit<InputHTMLAttributes<HTMLInpu
 export function Tabs({ label, items, value, onChange, children }: { label: string; items: { value: string; label: string }[];
   value: string; onChange: (value: string) => void; children: ReactNode }) {
   const id = useId();
+  const list = useRef<HTMLDivElement>(null);
   const selected = items.findIndex(item => item.value === value);
+  useEffect(() => {
+    const rail = list.current;
+    const tab = rail?.children[selected];
+    if (!rail || !tab || rail.scrollWidth <= rail.clientWidth) return;
+    const viewport = rail.getBoundingClientRect();
+    const rect = tab.getBoundingClientRect();
+    if (rect.left < viewport.left) rail.scrollLeft -= viewport.left - rect.left + 6;
+    else if (rect.right > viewport.right) rail.scrollLeft += rect.right - viewport.right + 6;
+  }, [selected]);
   function handleKey(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 :
       event.key === "ArrowRight" ? (index + 1) % items.length : event.key === "ArrowLeft" ? (index + items.length - 1) % items.length : null;
@@ -65,8 +85,8 @@ export function Tabs({ label, items, value, onChange, children }: { label: strin
     onChange(items[next]!.value);
     document.getElementById(id + "-" + next)?.focus();
   }
-  return <><div role="tablist" aria-label={label} className="mz-tabs">{items.map((item, index) =>
-    <button key={item.value} role="tab" type="button" aria-selected={index === selected} tabIndex={index === selected ? 0 : -1}
+  return <><div role="tablist" aria-label={label} className="mz-tabs" ref={list}>{items.map((item, index) =>
+    <button className="mz-tab" key={item.value} role="tab" type="button" aria-selected={index === selected} tabIndex={index === selected ? 0 : -1}
       id={id + "-" + index} aria-controls={id + "-panel"} onClick={() => onChange(item.value)}
       onKeyDown={event => handleKey(event, index)}>{item.label}</button>)}</div>
     <div role="tabpanel" id={id + "-panel"} aria-labelledby={id + "-" + selected} tabIndex={0}>{children}</div></>;
@@ -81,8 +101,8 @@ export function statusTone(status: string): Tone {
 export function Badge({ tone = "neutral", children }: { tone?: Tone; children: ReactNode }) {
   return <span className="mz-badge" data-tone={tone}>{children}</span>;
 }
-export function StatusIndicator({ status, children }: { status: string; children: ReactNode }) {
-  return <Badge tone={statusTone(status)}><span className="mz-status-dot" aria-hidden="true" />{children}</Badge>;
+export function StatusIndicator({ status, tone = statusTone(status), children }: { status: string; tone?: Tone; children: ReactNode }) {
+  return <Badge tone={tone}><span className="mz-status-dot" aria-hidden="true" /><span className="mz-status-label">{children}</span></Badge>;
 }
 export function Card({ className = "", ...props }: HTMLAttributes<HTMLElement>) {
   return <section {...props} className={"mz-card " + className} />;
@@ -97,16 +117,46 @@ export function SignatureScene({ brand, children, mainId }: { brand: ReactNode; 
     {mainId && <a className="mz-skip" href={`#${mainId}`}>Перейти к форме</a>}
     <div className="mz-signature-brand">{brand}</div>
     <main id={mainId} className="mz-signature-panel mz-cut mz-cut--auth" tabIndex={mainId ? -1 : undefined}>
-      <p className="mz-signature-kicker">Private Digital Connectivity</p>
       {children}
     </main>
   </div>;
 }
+/** Hide fixed navigation when a focused editor is covered by a software keyboard. */
+function useMobileKeyboard() {
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    let frame = 0;
+    const update = () => {
+      const active = document.activeElement;
+      const editing = active instanceof HTMLElement && active.matches(
+        "textarea, input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=hidden]):not([type=range]):not([type=file]), [contenteditable=true]"
+      );
+      document.documentElement.toggleAttribute("data-mzt-keyboard",
+        editing && Math.abs(viewport.scale - 1) < .02 && window.innerHeight - viewport.height > 130);
+    };
+    const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(update); };
+    viewport.addEventListener("resize", schedule);
+    window.addEventListener("resize", schedule);
+    document.addEventListener("focusin", schedule);
+    document.addEventListener("focusout", schedule);
+    schedule();
+    return () => {
+      cancelAnimationFrame(frame);
+      viewport.removeEventListener("resize", schedule);
+      window.removeEventListener("resize", schedule);
+      document.removeEventListener("focusin", schedule);
+      document.removeEventListener("focusout", schedule);
+      document.documentElement.removeAttribute("data-mzt-keyboard");
+    };
+  }, []);
+}
 export function MobileNavigation({ label, expanded, onMore, children }: {
-  label: string; expanded: boolean; onMore: () => void; children: ReactNode;
+  label: string; expanded?: boolean; onMore?: () => void; children: ReactNode;
 }) {
+  useMobileKeyboard();
   return <nav className="mz-mobile-nav" aria-label={label}>{children}
-    <button type="button" aria-expanded={expanded} onClick={onMore}><Icon name="more" size={19} />Ещё</button>
+    {onMore && <button type="button" aria-expanded={expanded} onClick={onMore}><Icon name="more" size={19} />Ещё</button>}
   </nav>;
 }
 type DialogProps = { open: boolean; title: string; onClose: () => void; children: ReactNode; busy?: boolean; className?: string };
@@ -125,22 +175,67 @@ export function Dialog({ open, title, onClose, children, busy, className = "" }:
   }, [open]);
   return <dialog ref={ref} className={"mz-dialog " + className} aria-labelledby={id} aria-busy={busy || undefined}
     onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
-    {open && <div className="mz-dialog-body"><header><h2 id={id}>{title}</h2>
+    {open && <div className="mz-dialog-body"><header className="mz-dialog-header"><h2 id={id}>{title}</h2>
       <IconButton icon="close" label="Закрыть" disabled={busy} onClick={onClose} /></header>{children}</div>}
   </dialog>;
 }
+export function DialogActions({ children }: { children: ReactNode }) {
+  return <div className="mz-actions mz-dialog-actions">{children}</div>;
+}
 export function ConfirmDialog({ confirmLabel, onConfirm, busy, ...props }: DialogProps & { confirmLabel: string; onConfirm: () => void }) {
-  return <Dialog {...props} busy={busy}>{props.children}<div className="mz-actions">
+  return <Dialog {...props} busy={busy}>{props.children}<DialogActions>
     <Button variant="secondary" disabled={busy} onClick={props.onClose}>Отмена</Button>
     <Button variant="danger" loading={busy} onClick={onConfirm}>{confirmLabel}</Button>
-  </div></Dialog>;
+  </DialogActions></Dialog>;
 }
 export function Drawer(props: DialogProps) {
   return <Dialog {...props} className="mz-drawer" />;
 }
 export function Tooltip({ text, children }: { text: string; children: (id: string) => ReactNode }) {
   const id = useId();
-  return <span className="mz-tooltip">{children(id)}<span role="tooltip" id={id}>{text}</span></span>;
+  const anchor = useRef<HTMLSpanElement>(null);
+  const tip = useRef<HTMLSpanElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  function hide() {
+    clearTimeout(timer.current);
+    if (tip.current?.matches(":popover-open")) tip.current.hidePopover();
+  }
+  function show() {
+    clearTimeout(timer.current);
+    const rect = anchor.current?.getBoundingClientRect();
+    const popup = tip.current;
+    if (!rect || !popup?.showPopover || popup.matches(":popover-open")) return;
+    popup.showPopover();
+    const width = popup.offsetWidth;
+    const left = Math.max(8, Math.min(innerWidth - width - 8, rect.left + (rect.width - width) / 2));
+    const below = rect.bottom + 6 + popup.offsetHeight <= innerHeight;
+    popup.style.left = left + "px";
+    popup.style.top = Math.max(8, below ? rect.bottom + 6 : rect.top - popup.offsetHeight - 6) + "px";
+  }
+  useEffect(() => {
+    window.addEventListener("scroll", hide, true);
+    window.addEventListener("resize", hide);
+    return () => {
+      hide();
+      window.removeEventListener("scroll", hide, true);
+      window.removeEventListener("resize", hide);
+    };
+  }, []);
+  return <span className="mz-tooltip" ref={anchor} onPointerEnter={event => {
+    if (event.pointerType === "mouse") timer.current = setTimeout(show, 400);
+  }} onPointerLeave={event => { if (event.pointerType === "mouse" && !anchor.current?.contains(document.activeElement)) hide(); }}
+    onFocus={event => { if (event.target.matches(":focus-visible")) show(); }} onBlur={hide}
+    onClick={show} onKeyDown={event => {
+      if (event.key === "Escape" && tip.current?.matches(":popover-open")) {
+        event.preventDefault();
+        event.stopPropagation();
+        hide();
+      }
+    }}>{children(id)}<span ref={tip} popover="auto" role="tooltip" id={id}>{text}</span></span>;
+}
+
+export function InfoTip({ label, text }: { label: string; text: string }) {
+  return <Tooltip text={text}>{id => <IconButton icon="help" label={label} aria-describedby={id} />}</Tooltip>;
 }
 export function Toast({ children }: { children: ReactNode }) {
   return <div className="mz-toast" role="status">{children}</div>;
@@ -149,14 +244,14 @@ export function LoadingIndicator({ children = "Загрузка…" }: { childre
   return <span role="status" className="mz-loading"><span className="mz-spinner" aria-hidden="true" />{children}</span>;
 }
 export function Skeleton() {
-  return <div className="mz-skeleton"><LoadingIndicator /></div>;
+  return <div className="mz-skeleton mz-state"><LoadingIndicator /></div>;
 }
 export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
-  return <Card className="mz-empty"><Icon name="layers" size={24} /><h2>{title}</h2>{children}</Card>;
+  return <Card className="mz-empty mz-state"><span className="mz-state-icon"><Icon name="layers" size={22} /></span><div className="mz-state-copy"><h2>{title}</h2>{children}</div></Card>;
 }
 export function ErrorState({ message, retry }: { message: string; retry?: () => unknown }) {
-  return <div className="mz-error-state"><Icon name="warning" /><p role="alert">{message}</p>
-    {retry && <Button variant="secondary" onClick={() => void retry()}>Обновить</Button>}</div>;
+  return <div className="mz-error-state mz-state"><span className="mz-state-icon"><Icon name="warning" size={22} /></span><div className="mz-state-copy"><p role="alert">{message}</p>
+    {retry && <Button variant="secondary" onClick={() => void retry()}><Icon name="refresh" size={16} />Обновить</Button>}</div></div>;
 }
 export function DataTable({ label, columns, children }: { label: string; columns: { id: string; label: ReactNode }[]; children: ReactNode }) {
   return <div className="mz-table-scroll" role="region" aria-label={label} tabIndex={0}><table>
@@ -173,9 +268,12 @@ export function Pagination({ onFirst, onNext }: { onFirst?: () => void; onNext?:
 export function Breadcrumbs({ children }: { children: ReactNode }) {
   return <nav aria-label="Навигационная цепочка" className="mz-breadcrumbs">{children}</nav>;
 }
-export function PageHeader({ title, description, actions }: { title: string; description?: ReactNode; actions?: ReactNode }) {
-  return <header className="mz-page-header"><div><h1 tabIndex={-1}>{title}</h1>{description && <p>{description}</p>}</div>
-    {actions && <div className="mz-actions">{actions}</div>}</header>;
+export const PageHeaderAside = createContext<ReactNode>(null);
+export function PageHeader({ title, eyebrow, description, actions, breakTitleAtSeparators = false }: { title: string; eyebrow?: ReactNode; description?: ReactNode; actions?: ReactNode; breakTitleAtSeparators?: boolean }) {
+  const aside = useContext(PageHeaderAside);
+  return <header className="mz-page-header"><div className="mz-page-heading">{eyebrow && <p className="mz-page-eyebrow">{eyebrow}</p>}
+    <h1 tabIndex={-1}>{breakTitleAtSeparators ? title.split(/([_-])/).map((part, index) => <Fragment key={index}>{part}{(part === "_" || part === "-") && <wbr />}</Fragment>) : title}</h1>{description && <p>{description}</p>}</div>
+    {actions && <div className="mz-actions">{actions}</div>}{aside}</header>;
 }
 export function DetailList({ items, className = "" }: { items: { label: string; value: ReactNode }[]; className?: string }) {
   return <dl className={"mz-detail-list " + className}>{items.map(item =>

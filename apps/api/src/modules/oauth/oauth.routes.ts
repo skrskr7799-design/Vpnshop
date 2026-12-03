@@ -73,8 +73,8 @@ function authorize(provider: OAuthProvider, flow: OAuthFlow) {
   return { authorizeUrl: url.href, expiresAt: flow.expiresAt };
 }
 
-const validIdentity = (identity: { provider: AuthProvider; verifiedAt: Date | null; passwordHash: string | null; temporaryPasswordExpiresAt: Date | null }, providers: ProviderMap) =>
-  identity.provider === "EMAIL" ? !!identity.passwordHash && !identity.temporaryPasswordExpiresAt :
+const validIdentity = (identity: { provider: AuthProvider; verifiedAt: Date | null; passwordHash: string | null }, providers: ProviderMap) =>
+  identity.provider === "EMAIL" ? !!identity.passwordHash :
     !!identity.verifiedAt && providers.has(identity.provider.toLowerCase() as OAuthProviderId);
 
 export const oauthRoutes: FastifyPluginAsync<{ providers: ProviderMap }> = async (app, { providers }) => {
@@ -130,12 +130,12 @@ export const oauthRoutes: FastifyPluginAsync<{ providers: ProviderMap }> = async
     if (input.method === "EMAIL") {
       const matches = before?.passwordHash ? await verifyPassword(before.passwordHash, input.password!) :
         (await verifyAgainstDummy(input.password!), false);
-      if (!matches || !before || before.temporaryPasswordExpiresAt) throw new AppError(403, "REAUTH_FAILED");
+      if (!matches || !before) throw new AppError(403, "REAUTH_FAILED");
       return prisma.$transaction(async db => {
         await lockIdentityOwner(db, claims.userId);
         await requireLiveFamily(claims, db);
         const identity = await db.authIdentity.findUnique({ where: { id: before.id } });
-        if (!identity || identity.temporaryPasswordExpiresAt || identity.passwordHash !== before.passwordHash) throw new AppError(403, "REAUTH_FAILED");
+        if (!identity || identity.passwordHash !== before.passwordHash) throw new AppError(403, "REAUTH_FAILED");
         const proof = await db.identityProof.create({
           data: { familyId: claims.sid, target: input.target, purpose: input.purpose, expiresAt: proofExpiry() },
         });
@@ -261,10 +261,10 @@ export const oauthRoutes: FastifyPluginAsync<{ providers: ProviderMap }> = async
           provider: provider.authProvider, providerId: profile.providerId,
         } } });
         if (identity?.userId !== user.id) throw new AppError(403, "OAUTH_STATE");
-        return createSession(user, { ip: req.ip, userAgent: req.headers["user-agent"] }, db);
+        return createSession(user, { ip: req.ip, userAgent: req.headers["user-agent"], loginMethod: provider.authProvider }, db);
       });
       setAuthCookies(reply, tokens);
-      return toWeb(reply, flow.returnTo ?? "/account");
+      return toWeb(reply, flow.returnTo ?? "/account", { "signed-in-with": provider.id });
     } catch (err) {
       if (err instanceof AppError) return toWeb(reply, failurePath, { error: err.code });
       if (err instanceof z.ZodError) return toWeb(reply, failurePath, { error: "OAUTH_STATE" });

@@ -32,8 +32,8 @@ PRODUCT_LINKS = {"SUPPORT_URL", "LEGAL_TERMS_URL", "LEGAL_PRIVACY_URL", "LEGAL_R
 PRODUCT_FLAGS = {"REGISTRATION_ENABLED", "SUPPORT_ENABLED", "MAINTENANCE_MODE", "PAYMENTS_ENABLED", "REMNAWAVE_ENABLED"}
 PRODUCT = PRODUCT_FLAGS | PRODUCT_LINKS | {"BRAND_NAME", "SUPPORT_EMAIL", "LOG_LEVEL"}
 APPS = {"PUBLIC_ORIGIN", "ADMIN_HOSTNAME", "ADMIN_ORIGIN", "ADMIN_BIND_IP", "ADMIN_CLIENT_CIDRS", "ADMIN_TLS_PORT",
-        "ADMIN_ACCESS_MODE", "ADMIN_2FA_POLICY", "ADMIN_SESSION_HOURS", "ADMIN_IDLE_MINUTES", "CHECKOUT_TTL_MINUTES", "MAIL_FROM",
-        "GOOGLE_AUTH_ENABLED", "TELEGRAM_AUTH_ENABLED", "GOOGLE_CLIENT_ID", "TELEGRAM_CLIENT_ID", "TELEGRAM_OIDC_VERIFIED", "REMNAWAVE_REVISION_MODE",
+        "ADMIN_ACCESS_MODE", "ADMIN_2FA_POLICY", "ADMIN_COMPENSATION_POLICY", "ADMIN_SESSION_HOURS", "ADMIN_IDLE_MINUTES", "CHECKOUT_TTL_MINUTES", "MAIL_FROM",
+        "GOOGLE_AUTH_ENABLED", "TELEGRAM_AUTH_ENABLED", "GOOGLE_CLIENT_ID", "TELEGRAM_CLIENT_ID", "TELEGRAM_OIDC_VERIFIED", "REMNAWAVE_REVISION_MODE", "REMNAWAVE_ACCESS_WRITES_ENABLED", "REMNAWAVE_CONTACT_WRITES_ENABLED", "REMNAWAVE_EXTENSION_IMPORT_ENABLED", "REMNAWAVE_PROFILE_ADOPTION_ENABLED", "REMNAWAVE_SYNC_INTERVAL_SECONDS", "REMNAWAVE_INVENTORY_INTERVAL_SECONDS", "REMNAWAVE_TRUSTED_DISCOVERY_TAG",
         "BACKUP_MONITOR", "PANEL_MONITOR", "ALERTMANAGER_CONFIG"} | PANEL | OFFSITE | FLAGS | PRODUCT
 DEFAULT = {"MZT_DEPLOY_ENV": "production", "ADMIN_ACCESS_MODE": "private", "ADMIN_2FA_POLICY": "required", "LINK_MODE": "private",
            "PUBLIC_TLS_PORT": "443", "ADMIN_TLS_PORT": "443", "PUBLIC_BIND_IP": "127.0.0.1",
@@ -177,6 +177,7 @@ def design(role, raw, secrets):
         bind = address(v.get("ADMIN_BIND_IP", ""), "ADMIN_BIND_IP")
         mode = v["ADMIN_ACCESS_MODE"]
         require(v["ADMIN_2FA_POLICY"] in {"required", "optional", "disabled"}, "Invalid ADMIN_2FA_POLICY")
+        require(v.get("ADMIN_COMPENSATION_POLICY", "off") in {"off", "incident-append-v1"}, "Invalid ADMIN_COMPENSATION_POLICY")
         if mode == "public" and v["ADMIN_2FA_POLICY"] == "disabled":
             print("WARNING: public administrative access with 2FA disabled", file=sys.stderr)
         require(mode in {"private", "public", "local"}, "Invalid ADMIN_ACCESS_MODE")
@@ -289,6 +290,20 @@ def design(role, raw, secrets):
         v["REMNAWAVE_REVISION_MODE"] = "off"
         v["PANEL_MONITOR"] = "false"
     require(v.get("REMNAWAVE_REVISION_MODE", "off") == ("staging" if panel else "off"), "Panel egress requires explicit staging revision mode")
+    require(not enabled(v, "REMNAWAVE_ACCESS_WRITES_ENABLED", "true", "false") or panel,
+            "Panel access writes require isolated staging egress")
+    require(not enabled(v, "REMNAWAVE_CONTACT_WRITES_ENABLED", "true", "false") or panel,
+            "Panel contact writes require isolated staging egress")
+    require(not enabled(v, "REMNAWAVE_EXTENSION_IMPORT_ENABLED", "true", "false") or panel,
+            "Panel extension import requires isolated staging egress")
+    tag = v.get("REMNAWAVE_TRUSTED_DISCOVERY_TAG")
+    require(not enabled(v, "REMNAWAVE_PROFILE_ADOPTION_ENABLED", "true", "false") or (panel and bool(tag)),
+            "Panel profile adoption requires isolated staging egress and a trusted discovery tag")
+    require(not tag or (panel and re.fullmatch(r"[A-Z0-9_]{1,16}", tag)), "Trusted discovery tag requires isolated staging egress and a valid tag")
+    sync_cadence = v.get("REMNAWAVE_SYNC_INTERVAL_SECONDS", "60")
+    require(re.fullmatch(r"[0-9]{1,4}", sync_cadence) and 60 <= int(sync_cadence) <= 3600, "Invalid panel sync interval")
+    cadence = v.get("REMNAWAVE_INVENTORY_INTERVAL_SECONDS", "10")
+    require(re.fullmatch(r"[0-9]{1,3}", cadence) and 5 <= int(cadence) <= 300, "Invalid panel inventory interval")
     if panel:
         require(v["MZT_DEPLOY_ENV"] == "staging", "Panel egress supports isolated staging only")
         for key in ("REMNAWAVE_STAGING_ORIGIN", "REMNAWAVE_STAGING_LINK_ORIGIN"):
@@ -522,6 +537,9 @@ def validate_topology(conf, role, v, flags, files):
                 admin["ADMIN_TRUSTED_PROXIES"] == "172.30.73.2" and admin["ADMIN_ACCESS_MODE"] == v["ADMIN_ACCESS_MODE"]
                 and admin["ADMIN_2FA_POLICY"] == v["ADMIN_2FA_POLICY"],
                 "Administrative API access policy is incorrect")
+        require(admin.get("ADMIN_COMPENSATION_POLICY") == v.get("ADMIN_COMPENSATION_POLICY", "off") and
+                "ADMIN_COMPENSATION_POLICY" not in web and "ADMIN_COMPENSATION_POLICY" not in local_admin["environment"],
+                "Incident compensation policy must reach only the Admin API")
         require(services["admin-edge"]["networks"]["admin-api-edge"]["ipv4_address"] == admin["ADMIN_TRUSTED_PROXIES"] and
                 services["admin-edge"]["environment"]["EDGE_APP"] == "admin-api:3001" and
                 services["admin-edge"]["environment"]["EDGE_ADMIN_CIDRS"] == v["ADMIN_CLIENT_CIDRS"] and

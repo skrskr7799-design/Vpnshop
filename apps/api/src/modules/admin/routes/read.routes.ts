@@ -1,3 +1,4 @@
+import { periodEnd } from "../../subscriptions/store";
 import { Prisma, type JobStatus } from "@prisma/client";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
@@ -6,8 +7,14 @@ import { AppError } from "../../../lib/errors";
 import { keysetPage, keysetQuery, keysetWhere, newestFirst } from "../../../lib/keyset";
 import { prisma } from "../../../lib/prisma";
 import { subscriptionOverview } from "../../account/projections";
+import { dbNow } from "../../commerce/offers";
 import { snapshot } from "../../commerce/orders";
+import { panelAccessStatus } from "../../fulfillment/panel-access-actions";
+import { subscriptionDevices } from "../../fulfillment/subscription-access";
+import type { AssignmentPanel } from "../../remnawave/remnawave.assignment";
+import { listCustomerNotices } from "../../notifications/customer-notices";
 import { adminOf, requireAdmin } from "../admin.middleware";
+import { overdueJobs, registrationCohort, stuckPayments } from "../operational-filters";
 import { can } from "../admin.permissions";
 
 const id = z.uuid();
@@ -18,12 +25,65 @@ const jobStatus = z.enum(["PENDING", "RUNNING", "DONE", "FAILED", "CONFIRMED", "
 const pageScope = (name: string, filter: object) => JSON.stringify([name, filter]);
 const missing = () => new AppError(404, "NOT_FOUND");
 const mask = (email: string | null) => email ? email.slice(0, 1) + "•••@" + email.split("@").at(-1) : null;
-const userSelect = { id: true, email: true, displayName: true, status: true, emailVerifiedAt: true,
+const userSelect = { mztName: { select: { name: true } }, id: true, email: true, displayName: true, status: true, emailVerifiedAt: true,
   activationRequired: true, manualActivatedAt: true, createdAt: true, updatedAt: true } as const;
 const publicUser = (row: Prisma.UserGetPayload<{ select: typeof userSelect }>, contact: boolean) => ({
-  id: row.id, email: contact ? row.email : mask(row.email), status: row.status, displayName: row.displayName, emailVerified: !!row.emailVerifiedAt,
+  id: row.id, mztName: row.mztName?.name ?? null, email: contact ? row.email : mask(row.email), status: row.status, displayName: row.displayName, emailVerified: !!row.emailVerifiedAt,
   activation: row.activationRequired ? "PENDING" : row.manualActivatedAt ? "MANUAL" : "ACTIVE", createdAt: row.createdAt, version: row.updatedAt,
 });
+const globalLookup = z.strictObject({ query: z.string().trim().min(2).max(160).refine(value => !/[\p{Cc}\p{Cf}]/u.test(value)) });
+const userLookup = z.union([globalLookup, z.strictObject({
+  userId: id.optional(), verifiedEmail: z.email().transform(value => value.toLowerCase()).optional(),
+}).refine(input => Boolean(input.userId) !== Boolean(input.verifiedEmail))]);
+
+async function findCustomers(query: string, canReadOrders: boolean, canReadFinance: boolean) {
+  const uuid = id.safeParse(query.toLowerCase());
+  const email = z.email().safeParse(query.toLowerCase());
+  const telegramId = /^\d{2,20}$/.test(query) ? query : undefined;
+  const bound = 12;
+
+  const paymentMatches = canReadFinance ? prisma.$queryRaw<{ userId: string }[]>`
+    WITH matches AS (
+      SELECT id, "orderId" FROM "Payment" WHERE id = ${uuid.success ? uuid.data : null}
+      UNION
+      SELECT id, "orderId" FROM "Payment" WHERE "externalId" = ${query}
+      UNION
+      SELECT id, "orderId" FROM "Payment" WHERE "merchantReference" = ${query}
+    )
+    SELECT o."userId" FROM matches m
+    JOIN "Order" o ON o.id = m."orderId" JOIN "User" u ON u.id = o."userId"
+    WHERE u.role = 'USER' ORDER BY m.id LIMIT ${bound + 1}` : [];
+  const [orders, payments, subscriptions, telegram, bindings, displayNames, emailOwner, mzt] = await Promise.all([
+    canReadOrders && uuid.success ? prisma.order.findMany({
+      where: { id: uuid.data }, select: { userId: true }, take: 1,
+    }) : [],
+    paymentMatches,
+    uuid.success ? prisma.subscription.findMany({ where: { id: uuid.data }, select: { userId: true }, take: 1 }) : [],
+    telegramId ? prisma.authIdentity.findMany({
+      where: { provider: "TELEGRAM", providerId: telegramId }, select: { userId: true }, take: 1,
+    }) : [],
+    canReadFinance ? prisma.panelBinding.findMany({ where: { username: query },
+      select: { subscription: { select: { userId: true } } }, orderBy: { subscriptionId: "asc" }, take: bound + 1,
+    }) : [],
+    prisma.user.findMany({ where: { role: "USER", displayName: query },
+      select: { id: true }, orderBy: newestFirst, take: bound + 1 }),
+    email.success ? prisma.user.findUnique({ where: { email: email.data, role: "USER", emailVerifiedAt: { not: null } },
+      select: { id: true } }) : null,
+    /^[A-Za-z0-9_]{3,24}$/.test(query)
+      ? prisma.mztName.findUnique({ where: { key: query.toLowerCase() }, select: { userId: true } }) : null,
+  ]);
+  const users = new Set([
+    ...orders.map(row => row.userId), ...payments.map(row => row.userId),
+    ...subscriptions.map(row => row.userId), ...telegram.map(row => row.userId),
+    ...bindings.map(row => row.subscription.userId), ...displayNames.map(row => row.id),
+    ...(emailOwner ? [emailOwner.id] : []), ...(mzt?.userId ? [mzt.userId] : []), ...(uuid.success ? [uuid.data] : []),
+  ]);
+  const rows = users.size ? await prisma.user.findMany({
+    where: { role: "USER", id: { in: [...users] } }, select: userSelect, orderBy: newestFirst, take: bound + 1,
+  }) : [];
+  return { items: rows.slice(0, bound).map(row => publicUser(row, false)), nextCursor: null,
+    truncated: rows.length > bound || payments.length > bound || bindings.length > bound };
+}
 const jobSelect = {
   id: true, orderId: true, status: true, attempts: true, verificationEpoch: true, writes: true,
   nextAttemptAt: true, createdAt: true, completedAt: true, lastError: true,
@@ -58,6 +118,7 @@ function movementDto(row: Prisma.PaymentTransactionGetPayload<{ select: typeof m
   return { ...row, amountMinor: row.amountMinor.toString() };
 }
 const periodSelect = {
+  adminEndAt: true,
   id: true, orderId: true, serial: true, createdAt: true, startAt: true, endAt: true, deviceLimit: true,
   adjustment: { select: { id: true, effectiveAt: true, reason: true } },
 } as const;
@@ -68,6 +129,7 @@ const observationSelect = {
 type Observation = Prisma.PanelObservationGetPayload<{ select: typeof observationSelect }>;
 const observationDto = (row: Observation) => ({ ...row, remoteUserId: row.remoteUserId?.toString() ?? null });
 const bindingSelect = {
+  username: true,
   panelInstance: true, remoteUserId: true, confirmedAt: true, confirmedRevision: true, blockedReason: true, disabledByShop: true,
 } as const;
 const orderInclude = {
@@ -81,15 +143,27 @@ type Order = Prisma.OrderGetPayload<{ include: typeof orderInclude }>;
 const orderDto = (row: Order) => ({
   id: row.id, userId: row.userId, status: row.status, createdAt: row.createdAt, expiresAt: row.expiresAt, version: row.updatedAt,
   snapshot: snapshot(row), allocated: !!row.allocation, periodId: row.period?.id ?? null,
-  entitlement: row.period && { startAt: row.period.startAt, endsAt: row.period.adjustment?.effectiveAt ?? row.period.endAt },
+  entitlement: row.period && { startAt: row.period.startAt, endsAt: periodEnd(row.period) },
   revision: row.period?.subscription.revision ?? null, delivery: row.period?.assignments[0]?.job?.status ?? "NOT_REQUESTED",
 });
 
-export const adminReadRoutes: FastifyPluginAsync = async app => {
+export const adminReadRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = async (app, { panel }) => {
   app.get("/users", { preHandler: requireAdmin("users:read") }, async req => {
-    const { cursor, limit, status } = keysetQuery.extend({ status: userStatus.optional() }).parse(req.query);
-    const scope = pageScope("admin-users", { status });
-    const rows = await prisma.user.findMany({ where: { role: "USER", status, ...keysetWhere(scope, cursor) },
+    const { cursor, limit, status, registeredFrom, registeredTo, paidInWindow } = keysetQuery.extend({
+      status: userStatus.optional(), registeredFrom: z.iso.datetime().optional(), registeredTo: z.iso.datetime().optional(),
+      paidInWindow: z.literal("true").optional(),
+    }).parse(req.query);
+    if (paidInWindow && !can(adminOf(req).role, "finance:read")) throw new AppError(403, "FORBIDDEN");
+    const scope = pageScope("admin-users", { status, registeredFrom, registeredTo, paidInWindow });
+    if (Boolean(registeredFrom) !== Boolean(registeredTo) || paidInWindow && !registeredFrom) throw new AppError(400, "INVALID_RANGE");
+    let cohort: Prisma.UserWhereInput = { role: "USER" };
+    if (registeredFrom && registeredTo) {
+      const from = new Date(registeredFrom);
+      const to = new Date(registeredTo);
+      if (+from >= +to || +to - +from > 366 * 86_400_000 || to > await dbNow(prisma)) throw new AppError(400, "INVALID_RANGE");
+      cohort = registrationCohort(from, to, paidInWindow === "true");
+    }
+    const rows = await prisma.user.findMany({ where: { ...cohort, status, ...keysetWhere(scope, cursor) },
       select: userSelect, orderBy: newestFirst, take: limit + 1 });
     return keysetPage(scope, rows, limit, row => publicUser(row, false));
   });
@@ -103,10 +177,13 @@ export const adminReadRoutes: FastifyPluginAsync = async app => {
       state: !row.passwordHash ? "AWAITING_PASSWORD" : row.approvalHash ? "AWAITING_REVIEW" : "EMAIL_CONFIRMATION",
     }));
   });
-  app.post("/users/search", { preHandler: requireAdmin("users:read") }, async req => {
-    const { userId, verifiedEmail } = z.strictObject({ userId: id.optional(),
-      verifiedEmail: z.email().transform(value => value.toLowerCase()).optional(),
-    }).refine(input => Boolean(input.userId) !== Boolean(input.verifiedEmail)).parse(req.body);
+  app.post("/users/search", { bodyLimit: 4096, preHandler: requireAdmin("users:read") }, async req => {
+    const input = userLookup.parse(req.body);
+    if ("query" in input) {
+      const { role } = adminOf(req);
+      return findCustomers(input.query, can(role, "orders:read"), can(role, "finance:read"));
+    }
+    const { userId, verifiedEmail } = input;
     const rows = await prisma.user.findMany({
       where: { role: "USER", id: userId, ...(verifiedEmail && { email: verifiedEmail, emailVerifiedAt: { not: null } }) },
       select: userSelect, take: 1,
@@ -116,7 +193,7 @@ export const adminReadRoutes: FastifyPluginAsync = async app => {
   app.get("/users/:id", { preHandler: requireAdmin("users:read") }, async req => {
     const userId = params.parse(req.params).id;
     const row = await prisma.user.findFirst({ where: { id: userId, role: "USER" },
-      select: { ...userSelect, emailLoginDisabled: true, identities: { select: { provider: true, providerId: true, verifiedAt: true, passwordHash: true } },
+      select: { ...userSelect, subscriptionLinkPolicy: true, emailLoginDisabled: true, identities: { select: { provider: true, providerId: true, verifiedAt: true, passwordHash: true, passwordRecoveryRequired: true } },
         subscription: { select: { id: true, revision: true, legacyUnverified: true, nextBoundaryAt: true,
           panelBinding: { select: bindingSelect },
           holds: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 50, select: {
@@ -129,19 +206,66 @@ export const adminReadRoutes: FastifyPluginAsync = async app => {
     if (!row) throw missing();
     const staff = can(adminOf(req).role, "users:write");
     const { subscription } = row;
-    const password = row.identities.find(identity => identity.provider === "EMAIL" && !!identity.passwordHash);
+    const overview = (await subscriptionOverview(userId)).subscription;
+    const currentPeriod = overview?.currentPeriod;
+    const seen = staff ? await prisma.sessionFamily.findFirst({ where: { userId },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { createdAt: true } }) : null;
+    const password = row.identities.find(identity => identity.provider === "EMAIL" && (!!identity.passwordHash || identity.passwordRecoveryRequired));
     return { ...publicUser(row, staff),
       identities: row.identities.map(({ provider, verifiedAt }) => ({ provider, verifiedAt })), counts: row._count,
-      ...(staff && { access: { hasPassword: !!password, mailAvailable: emailAvailable && !!env.MAIL_QUEUE_KEY,
+      ...(can(adminOf(req).role, "access:write") && { subscriptionLinkPolicy: row.subscriptionLinkPolicy }),
+      ...(staff && { access: { hasPassword: !!password?.passwordHash, passwordRecoveryRequired: !!password?.passwordRecoveryRequired, mailAvailable: emailAvailable && !!env.MAIL_QUEUE_KEY,
         emailResetEligible: row.status === "ACTIVE" && !!row.emailVerifiedAt && !row.emailLoginDisabled && password?.providerId === row.email } }),
-      right: (await subscriptionOverview(userId)).subscription?.rightStatus ?? "EMPTY",
-      subscription: subscription && { id: subscription.id, revision: subscription.revision, legacy: subscription.legacyUnverified,
+      right: overview?.rightStatus ?? "EMPTY",
+      ...(staff && { lastSessionAt: seen?.createdAt ?? null }),
+      coverage: overview && { endsAt: overview.coverageEndsAt, delivery: overview.delivery.status,
+        periodName: currentPeriod?.snapshot?.name ?? null, deviceLimit: currentPeriod?.deviceLimit ?? null },
+      subscription: subscription && { id: subscription.id, revision: subscription.revision, canChange: !!panel?.accessWrites, legacy: subscription.legacyUnverified,
         nextBoundaryAt: subscription.nextBoundaryAt,
         binding: subscription.panelBinding && { ...subscription.panelBinding,
+          username: staff ? subscription.panelBinding.username : undefined,
           remoteUserId: subscription.panelBinding.remoteUserId?.toString() ?? null },
         holds: subscription.holds.map(({ reason, source, ...hold }) => staff ? { ...hold, reason, source } : hold),
       },
     };
+  });
+  app.get("/operations/panel-access", { preHandler: requireAdmin("access:write") }, async req => {
+    const { cursor, limit, status } = keysetQuery.extend({
+      status: z.enum(["QUEUED", "DISPATCHED", "REVIEW", "CONFIRMED", "CANCELED"]).default("REVIEW"),
+    }).parse(req.query);
+    const scope = pageScope("panel-access", { status });
+    const rows = await prisma.panelAccessAction.findMany({ where: { status, ...keysetWhere(scope, cursor) },
+      orderBy: newestFirst, take: limit + 1, select: { id: true, userId: true, status: true, kind: true, createdAt: true, updatedAt: true } });
+    return keysetPage(scope, rows, limit, row => row);
+  });
+  app.get("/users/:id/panel-access", { preHandler: requireAdmin("access:write") }, async req => {
+    const { id } = params.parse(req.params);
+    if (!await prisma.user.findFirst({ where: { id, role: "USER" }, select: { id: true } })) throw missing();
+    return panelAccessStatus(prisma, id, panel);
+  });
+  app.get("/users/:id/panel-devices", {
+    preHandler: requireAdmin("access:write"), config: { rateLimit: { max: 12, timeWindow: "1 minute" } },
+  }, async req => {
+    const { id } = params.parse(req.params);
+    if (!await prisma.user.findFirst({ where: { id, role: "USER" }, select: { id: true } })) throw missing();
+    return subscriptionDevices(id, panel);
+  });
+  app.get("/users/:id/notices", { preHandler: requireAdmin("users:write") }, async req => {
+    const userId = params.parse(req.params).id;
+    if (!await prisma.user.findFirst({ where: { id: userId, role: "USER" }, select: { id: true } })) throw missing();
+    return listCustomerNotices(userId, keysetQuery.parse(req.query), "staff");
+  });
+  app.get("/users/:id/sessions", { preHandler: requireAdmin("users:write") }, async req => {
+    const userId = params.parse(req.params).id;
+    const { limit, cursor } = keysetQuery.parse(req.query);
+    if (!await prisma.user.findFirst({ where: { id: userId, role: "USER" }, select: { id: true } })) throw missing();
+    const scope = "admin-customer-sessions:" + userId;
+    const rows = await prisma.sessionFamily.findMany({ where: { userId, ...keysetWhere(scope, cursor) },
+      select: { id: true, createdAt: true, lastSeenAt: true, expiresAt: true, revokedAt: true, userAgent: true, loginMethod: true },
+      orderBy: newestFirst, take: limit + 1 });
+    const now = new Date();
+    return keysetPage(scope, rows, limit, ({ expiresAt, revokedAt, ...row }) =>
+      ({ ...row, expiresAt, revokedAt, state: revokedAt ? "REVOKED" : expiresAt <= now ? "EXPIRED" : "ACTIVE" }));
   });
   app.get("/users/:id/periods", { preHandler: requireAdmin("users:read") }, async req => {
     const userId = params.parse(req.params).id;
@@ -150,7 +274,7 @@ export const adminReadRoutes: FastifyPluginAsync = async app => {
     const scope = "admin-periods:" + userId;
     const rows = await prisma.periodGrant.findMany({ where: { subscription: { userId }, ...keysetWhere(scope, cursor) },
       select: periodSelect, orderBy: newestFirst, take: limit + 1 });
-    return keysetPage(scope, rows, limit, row => row);
+    return keysetPage(scope, rows, limit, row => ({ ...row, effectiveEndAt: periodEnd(row) }));
   });
   app.get("/subscriptions", { preHandler: requireAdmin("users:read") }, async req => {
     const { cursor, limit, userId } = keysetQuery.extend({ userId: id.optional() }).parse(req.query);
@@ -230,6 +354,17 @@ export const adminReadRoutes: FastifyPluginAsync = async app => {
     });
     return keysetPage(scope, rows.map(row => ({ ...row, createdAt: row.receivedAt })), limit, movementDto);
   });
+  app.get("/payments/attempts", { preHandler: requireAdmin("finance:read") }, async req => {
+    const { cursor, limit, stuck } = keysetQuery.extend({ stuck: z.literal("true").optional() }).parse(req.query);
+    const scope = pageScope("admin-payment-attempts", { stuck });
+    const rows = await prisma.$transaction(async db => {
+      const settings = stuck && await db.adminOperationalSettings.findUnique({ where: { id: "default" } });
+      const filter = stuck ? stuckPayments(await dbNow(db), settings ? settings.paymentLagWarnSeconds : undefined) : {};
+      return db.payment.findMany({ where: { ...filter, ...keysetWhere(scope, cursor) },
+        select: { ...attemptSelect, orderId: true }, orderBy: newestFirst, take: limit + 1 });
+    }, { isolationLevel: "RepeatableRead" });
+    return keysetPage(scope, rows, limit, row => ({ ...row, reasonCode: knownCode(row.reasonCode) }));
+  });
   app.get("/payments/transactions", { preHandler: requireAdmin("finance:read") }, async req => {
     const { cursor, limit, currency, unallocated } = keysetQuery.extend({
       currency: z.enum(["RUB", "USD", "XTR"]).optional(), unallocated: z.enum(["true", "false"]).optional(),
@@ -287,9 +422,14 @@ export const adminJobsReadRoutes: FastifyPluginAsync = async app => {
     if (userId) filters.push({ OR: [{ order: { userId } }, { assignment: { subscription: { userId } } }] });
     if (orderId) filters.push({ OR: [{ orderId }, { assignment: { grant: { orderId } } }] });
     if (revision !== undefined) filters.push({ assignment: { revision } });
-    const rows = await prisma.fulfillmentJob.findMany({ where: { status: status as JobStatus | undefined, AND: filters,
-      ...(overdue === "true" && { nextAttemptAt: { lt: new Date() }, status: status ?? { in: ["PENDING", "VERIFY_PENDING", "RETRY_WAIT"] } }),
-    }, select: jobSelect, orderBy: newestFirst, take: limit + 1 });
+    const rows = await prisma.$transaction(async db => {
+      if (overdue === "true") {
+        const settings = await db.adminOperationalSettings.findUnique({ where: { id: "default" } });
+        filters.push(overdueJobs(await dbNow(db), settings?.fulfillmentLagWarnSeconds));
+      }
+      return db.fulfillmentJob.findMany({ where: { status: status as JobStatus | undefined, AND: filters },
+        select: jobSelect, orderBy: newestFirst, take: limit + 1 });
+    }, { isolationLevel: "RepeatableRead" });
     return keysetPage(scope, rows, limit, jobDto);
   });
 };

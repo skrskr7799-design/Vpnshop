@@ -118,14 +118,14 @@ it("reserves email without a credential and approves only the independently veri
   expect(reservations.map(reply => reply.statusCode)).toEqual([200, 200]);
   expect(reservations[0]!.json().result).toEqual(reservations[1]!.json().result);
   expect(await prisma.pendingRegistration.count({ where: { email: input.email, passwordHash: null } })).toBe(1);
-  const attacker = await publicPost("register", { email: input.email, password: temp });
-  const claimant = await publicPost("register", { email: input.email, password: permanent });
+  const attacker = await publicPost("register", { email: input.email, name: "AttackerFixture", password: temp });
+  const claimant = await publicPost("register", { email: input.email, name: "ClaimantFixture", password: permanent });
   const reference = claimant.json().registrationReference as string;
   const request = await prisma.pendingRegistration.findFirstOrThrow({ where: { approvalHash: sha256(reference) } });
   expect(request.tokenHash).toBeNull();
   expect(await prisma.notificationOutbox.count()).toBe(0);
   expect(await prisma.user.findUnique({ where: { email: input.email } })).toBeNull();
-  const login = await publicPost("login", { email: input.email, password: permanent });
+  const login = await publicPost("login", { email: input.email, name: "ClaimantFixture", password: permanent });
   expect(login.statusCode).toBe(401);
   expect(login.cookies).toHaveLength(0);
   const activate = (registrationReference: string) => direct(admin.sessionToken, "user.registration.activate",
@@ -136,9 +136,9 @@ it("reserves email without a credential and approves only the independently veri
   expect(await prisma.pendingRegistration.count({ where: { email: input.email } })).toBe(0);
   const user = await prisma.user.findUniqueOrThrow({ where: { email: input.email }, include: { identities: true } });
   expect(user).toMatchObject({ emailVerifiedAt: null, activationRequired: false, manualActivatedAt: expect.any(Date) });
-  expect(user.identities[0]).toMatchObject({ passwordHash: request.passwordHash, temporaryPasswordExpiresAt: null });
-  expect((await publicPost("login", { email: input.email, password: temp })).statusCode).toBe(401);
-  expect((await publicPost("login", { email: input.email, password: permanent })).statusCode).toBe(200);
+  expect(user.identities[0]).toMatchObject({ passwordHash: request.passwordHash, passwordRecoveryRequired: false });
+  expect((await publicPost("login", { email: input.email, name: "AttackerFixture", password: temp })).statusCode).toBe(401);
+  expect((await publicPost("login", { email: input.email, name: "ClaimantFixture", password: permanent })).statusCode).toBe(200);
   expect(await prisma.order.count()).toBe(0);
   expect(await prisma.paymentTransaction.count()).toBe(0);
   expect(await prisma.subscription.count()).toBe(0);
@@ -149,7 +149,7 @@ it("reserves email without a credential and approves only the independently veri
 it("cancels a mismatched request and preserves the original self-registration password", async () => {
   const admin = await createEnrolledAdmin("operator@example.invalid");
   const email = "pending-registration@example.invalid";
-  const register = () => publicPost("register", { email, password: permanent });
+  const register = () => publicPost("register", { email, name: "Fixture_" + randomBytes(4).toString("hex"), password: permanent });
   const wrong = (await register()).json().registrationReference;
   const right = (await register()).json().registrationReference;
   const rows = (await as(adminApp, admin.sessionToken).get("/api/users/registrations")).json();
@@ -164,7 +164,7 @@ it("cancels a mismatched request and preserves the original self-registration pa
   expect((await publicPost("login", { email, password: permanent })).statusCode).toBe(200);
   const user = await prisma.user.findUniqueOrThrow({ where: { email }, include: { identities: true } });
   expect(user.emailVerifiedAt).toBeNull();
-  expect(user.identities[0]).toMatchObject({ passwordHash: current.passwordHash, temporaryPasswordExpiresAt: null });
+  expect(user.identities[0]).toMatchObject({ passwordHash: current.passwordHash, passwordRecoveryRequired: false });
   const blocked = await prisma.user.update({ where: { id: user.id }, data: { status: "BLOCKED", activationRequired: true } });
   expect((await direct(admin.sessionToken, "user.activate", blocked.id, blocked.updatedAt.toISOString(), {})).json().error.code)
     .toBe("ACCOUNT_BLOCKED");

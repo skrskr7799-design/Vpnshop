@@ -1,4 +1,6 @@
+import { registrationStatus } from "../../auth/registration-policy";
 import type { FastifyPluginAsync } from "fastify";
+import { overdueJobs, registrationCohort, stuckPayments } from "../operational-filters";
 import { emailAvailable, env } from "../../../config/env";
 import { z } from "zod";
 import { AppError } from "../../../lib/errors";
@@ -52,15 +54,18 @@ export const adminDashboardRoutes: FastifyPluginAsync<DashboardDeps> = async (ap
     return { panel: panelStatus, worker };
   }
   app.get("/operations/status", { preHandler: requireAdmin("ops:read") }, async req => {
-    const [sources, unresolved] = await Promise.all([
+    const [sources, unresolved, accessReview] = await Promise.all([
       health(), can(adminOf(req).role, "finance:read") ? prisma.payment.count({ where: {
         provider: "PLATEGA",
         OR: [{ account: { is: { environment: { not: "MOCK" } } } }, { accountId: null, externalId: { not: null } }],
         status: { in: ["PENDING", "CREATED", "SUBMITTING", "AWAITING_CUSTOMER", "PROCESSING", "UNKNOWN"] },
       } }) : 0,
+      can(adminOf(req).role, "access:write") ? prisma.panelAccessAction.count({ where: { status: "REVIEW" } }) : undefined,
     ]);
+    const registration = await registrationStatus(prisma);
     const product = {
-      registration: env.REGISTRATION_ENABLED, payments: false, support: env.SUPPORT_ENABLED,
+      registration: registration.email || (registration.google && process.env.V2_GOOGLE_CONFIGURED === "true") ||
+        (registration.telegram && process.env.V2_TELEGRAM_CONFIGURED === "true"), payments: false, support: env.SUPPORT_ENABLED,
       maintenance: env.MAINTENANCE_MODE,
       remnawave: env.REMNAWAVE_ENABLED === false ? "DISABLED" :
         process.env.REMNAWAVE_REVISION_MODE === "staging" ? "CONFIGURED_UNVERIFIED" : "DISABLED",
@@ -70,7 +75,7 @@ export const adminDashboardRoutes: FastifyPluginAsync<DashboardDeps> = async (ap
       platega: unresolved ? "OBLIGATIONS_WITHOUT_PROVIDER" : "CONTRACT_BLOCKED",
       runtimeConfigVersion: 1,
     };
-    return { product, asOf: new Date(), services: Object.entries(sources).map(([key, value]) => ({ key, ...value })),
+    return { product, panelAccessReview: accessReview, asOf: new Date(), services: Object.entries(sources).map(([key, value]) => ({ key, ...value })),
       alerts: Object.entries(sources).flatMap(([kind, value]) => value.state === "FRESH" || value.reasonCode === "PANEL_DISABLED" ? [] :
         [{ id: kind, kind, severity: "WARNING", since: value.observedAt, reasonCode: value.reasonCode }]) };
   });
@@ -85,7 +90,8 @@ export const adminDashboardRoutes: FastifyPluginAsync<DashboardDeps> = async (ap
       if (+from >= +to || +to - +from > 366 * DAY || to > asOf) throw new AppError(400, "INVALID_RANGE");
       const range = { gte: from, lt: to };
       const users = { total: await db.user.count({ where: { role: "USER", createdAt: { lte: asOf } } }),
-        new: await db.user.count({ where: { role: "USER", createdAt: range } }) };
+        new: await db.user.count({ where: registrationCohort(from, to) }),
+        ...(financeAllowed && { paidInWindow: await db.user.count({ where: registrationCohort(from, to, true) }) }) };
       const [subscriptions] = await db.$queryRaw<{ active: number; panelReady: number }[]>`
         SELECT COUNT(*)::int AS active,
           COUNT(*) FILTER (WHERE b."confirmedRevision" = s.revision AND j.status = 'CONFIRMED'
@@ -98,14 +104,12 @@ export const adminDashboardRoutes: FastifyPluginAsync<DashboardDeps> = async (ap
         WHERE g."startAt" <= ${asOf} AND COALESCE(a."effectiveAt",g."endAt") > ${asOf} AND NOT s."legacyUnverified"
           AND NOT EXISTS (SELECT 1 FROM "ServiceHold" h WHERE h."subscriptionId" = s.id AND h."releasedAt" IS NULL)`;
       const settings = await db.adminOperationalSettings.findUnique({ where: { id: "default" } });
-      const overdue = new Date(+asOf - (settings?.paymentLagWarnSeconds ?? 900) * 1000);
-      const jobCutoff = new Date(+asOf - (settings?.fulfillmentLagWarnSeconds ?? 900) * 1000);
-      const [paid, stuckPayments, awaiting, errors, overdueJobs, cases] = await Promise.all([
+      const [paid, stuckCount, awaiting, errors, overdueCount, cases] = await Promise.all([
         db.orderAllocation.count({ where: { createdAt: range } }),
-        db.payment.count({ where: { OR: [{ status: "UNKNOWN" }, { status: { in: ["SUBMITTING", "PROCESSING"] }, updatedAt: { lt: overdue } }] } }),
+        db.payment.count({ where: stuckPayments(asOf, settings?.paymentLagWarnSeconds) }),
         db.payment.count({ where: { status: "AWAITING_CUSTOMER", expiresAt: { gt: asOf } } }),
         db.fulfillmentJob.count({ where: { status: { in: ["FAILED", "NEEDS_REVIEW"] } } }),
-        db.fulfillmentJob.count({ where: { status: { in: ["VERIFY_PENDING", "RETRY_WAIT", "PENDING"] }, nextAttemptAt: { lt: jobCutoff } } }),
+        db.fulfillmentJob.count({ where: overdueJobs(asOf, settings?.fulfillmentLagWarnSeconds) }),
         db.supportCase.count({ where: { status: { notIn: ["RESOLVED", "CLOSED"] } } }),
       ]);
       const finance = financeAllowed ? await db.$queryRaw<{
@@ -125,8 +129,8 @@ export const adminDashboardRoutes: FastifyPluginAsync<DashboardDeps> = async (ap
         WHERE t."providerTime" >= ${from} AND t."providerTime" < ${to} AND t."receivedAt" <= ${asOf}
         GROUP BY t.currency ORDER BY t.currency` : undefined;
       const result = { asOf, range: { from, to }, users: block(users, asOf), subscriptions: block(subscriptions ?? null, asOf),
-        orders: block({ paid }, asOf), payments: block({ stuck: stuckPayments, awaiting }, asOf),
-        jobs: block({ errors, overdue: overdueJobs }, asOf), support: block({ open: cases }, asOf) };
+        orders: block({ paid }, asOf), payments: block({ stuck: stuckCount, awaiting }, asOf),
+        jobs: block({ errors, overdue: overdueCount }, asOf), support: block({ open: cases }, asOf) };
       return { ...result, ...(finance && { finance: block(finance, asOf) }) };
     }, { isolationLevel: "RepeatableRead" });
     const sources = await health();

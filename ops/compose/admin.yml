@@ -7,7 +7,9 @@ x-admin-settings: &admin-settings
 services:
   admin-api:
     extends: {file: "${V2_LEGACY_COMPOSE:-compose.yml}", service: admin-api}
-    environment: *admin-settings
+    environment:
+      <<: *admin-settings
+      ADMIN_COMPENSATION_POLICY: "${ADMIN_COMPENSATION_POLICY:-off}"
   admin-local:
     extends: {file: "${V2_LEGACY_COMPOSE:-compose.yml}", service: admin-api}
     profiles: [admin-cli]

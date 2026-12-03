@@ -12,7 +12,9 @@ export async function checkTestDatabase(db: Prisma.TransactionClient = prisma): 
   if (!row?.safe) throw new Error("Wrong database, role or disposable instance");
 }
 
-export async function resetDatabase(): Promise<void> {
+export async function resetDatabase(timeout?: number): Promise<void> {
+  // Some suites pass this helper directly to a Vitest lifecycle hook.
+  const options = typeof timeout === "number" ? { timeout } : undefined;
   await prisma.$transaction(async (tx) => {
     await checkTestDatabase(tx);
     // Explicit application tables, in foreign-key order. The role has DML grants only.
@@ -26,6 +28,7 @@ export async function resetDatabase(): Promise<void> {
     await tx.paymentCase.deleteMany();
     await tx.payment.deleteMany();
     await tx.order.deleteMany();
+    await tx.offerPublication.deleteMany();
     await tx.offerVersion.deleteMany();
     await tx.planPrice.deleteMany();
     await tx.plan.deleteMany();
@@ -44,6 +47,12 @@ export async function resetDatabase(): Promise<void> {
     await tx.oAuthFlow.deleteMany();
     await tx.authMailWindow.deleteMany();
     // AuthIdentity, Session, VerificationToken and staff credentials cascade from User.
+    await tx.customerNotice.deleteMany();
+    await tx.audienceCampaign.deleteMany();
+    await tx.adminAudiencePreview.deleteMany();
+    await tx.customerSegment.deleteMany();
+    await tx.panelAccessAction.deleteMany();
+    await tx.panelInventory.deleteMany();
     await tx.user.deleteMany();
-  });
+  }, options);
 }

@@ -1,7 +1,9 @@
-import { Button, Card, CopyField, Icon, PageHeader, StatusIndicator } from "@vpn/ui";
+import { Disclosure, Button, Card, CopyField, Dialog, Icon, InfoTip, PageHeader, type IconName, StatusIndicator, buttonClass } from "@vpn/ui";
 import qrcode from "qrcode-generator";
 import { useEffect, useRef, useState } from "react";
-import type { OwnerSubscription } from "@vpn/shared";
+import { Link } from "react-router";
+import { useProductConfig } from "../../config";
+import type { OwnerDevices, OwnerSubscription, PanelAccessManagement } from "@vpn/shared";
 import { request } from "../../api/client";
 import { date, displayDelivery, errorMessage, label, LoadState, useOwner } from "./account";
 
@@ -20,13 +22,16 @@ export function makeQr(value: string) {
 export function ConnectionCard({ compact = false }: { compact?: boolean }) {
   const query = useOwner<OwnerSubscription>("/me/subscription", 10_000);
   const sub = query.data?.subscription;
+  const access = useOwner<PanelAccessManagement>(sub?.rightStatus === "ACTIVE" ? "/me/subscription/management" : null, 10_000);
+  const rotationPending = access.data?.actions.some(action => action.kind === "ROTATE" && ["QUEUED", "DISPATCHED", "REVIEW"].includes(action.status));
   const [revealed, setRevealed] = useState<{ id: string; url: string; qr: ReturnType<typeof makeQr> } | null>(null);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const requestRef = useRef<AbortController>(null);
   const revealButton = useRef<HTMLButtonElement>(null);
   const delivery = sub ? displayDelivery(sub) : null;
-  const ready = !query.isError && delivery === "READY" && sub?.rightStatus === "ACTIVE";
+  const allowed = sub?.linkAllowed !== false;
+  const ready = allowed && !rotationPending && !query.isError && delivery === "READY" && sub?.rightStatus === "ACTIVE";
   const periodId = sub?.currentPeriod?.id;
   const visible = ready && revealed?.id === periodId ? revealed : null;
   useEffect(() => {
@@ -67,13 +72,13 @@ export function ConnectionCard({ compact = false }: { compact?: boolean }) {
         <div>
           <p className="mzt-connection__name">Ссылка подписки</p>
           {ready ? <p className="mz-muted">Для импорта в VPN-клиент</p>
-            : <p className="mz-muted">{sub?.rightStatus === "HELD" ? "Доступ приостановлен. Обратитесь в поддержку." :
+            : <p className="mz-muted">{rotationPending ? "Новая ссылка появится после сверки операции." : !allowed ? "Получение ссылки отключено. По вопросам доступа обратитесь в поддержку." : sub?.rightStatus === "HELD" ? "Доступ приостановлен. Обратитесь в поддержку." :
               sub?.rightStatus === "EXPIRED" ? "Продлите подписку, чтобы получить данные подключения." :
               "Данные появятся после начала периода и подтверждения профиля панелью."}</p>}
           {!compact && sub?.delivery.observedAt && <p className="mz-muted">Последнее подтверждение {date(sub.delivery.observedAt)}</p>}
         </div>
         {ready && !visible && <Button ref={revealButton} variant="secondary" loading={pending} onClick={() => void reveal()}>
-          <Icon name="lock" size={17} />Показать ссылку и QR
+          <Icon name="qr" size={17} />Показать ссылку и QR
         </Button>}
       </div>
       {message && <p role="status">{message}</p>}
@@ -95,13 +100,149 @@ export function ConnectionCard({ compact = false }: { compact?: boolean }) {
   </>;
 }
 
+const platforms = {
+  ios: { label: "iPhone и iPad", icon: "phone", source: "App Store" },
+  android: { label: "Android", icon: "phone", source: "Google Play" },
+  androidTv: { label: "Android TV", icon: "tv", source: "Google Play на телевизоре" },
+  appleTv: { label: "Apple TV", icon: "tv", source: "App Store на Apple TV" },
+  windows: { label: "Windows", icon: "laptop", source: "сайта разработчика" },
+  mac: { label: "macOS", icon: "laptop", source: "App Store или сайта разработчика" },
+  other: { label: "Другое устройство", icon: "monitor", source: null },
+} satisfies Record<string, { label: string; icon: IconName; source: string | null }>;
+type Platform = keyof typeof platforms;
+
+function detectedPlatform(): Platform {
+  const ua = navigator.userAgent;
+  if (/AppleTV|tvOS/i.test(ua)) return "appleTv";
+  if (/Android.*(?:TV|AFT)|GoogleTV/i.test(ua)) return "androidTv";
+  if (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) return "ios";
+  if (/Android/i.test(ua)) return "android";
+  if (/Windows/i.test(ua)) return "windows";
+  if (/Macintosh/i.test(ua)) return "mac";
+  return "other";
+}
+
+function deviceIcon(platform: string | null): IconName {
+  if (/tv/i.test(platform ?? "")) return "tv";
+  if (/ios|android/i.test(platform ?? "")) return "phone";
+  if (/mac|windows/i.test(platform ?? "")) return "laptop";
+  return "monitor";
+}
+
+function RegisteredDevices({ enabled }: { enabled: boolean }) {
+  const [open, setOpen] = useState(false);
+  const devices = useOwner<OwnerDevices>(enabled && open ? "/me/subscription/devices" : null, 10_000);
+  const access = useOwner<PanelAccessManagement>(enabled ? "/me/subscription/management" : null, 5_000);
+  const [target, setTarget] = useState<{ kind: "ROTATE" | "UNLINK_ONE" | "UNLINK_ALL"; label: string; selector?: string; key: string }>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const sending = useRef(false);
+  const active = access.data?.actions.find(action => ["QUEUED", "DISPATCHED", "REVIEW"].includes(action.status));
+  const latest = access.data?.actions[0];
+  function choose(kind: NonNullable<typeof target>["kind"], label: string, selector?: string) {
+    setError("");
+    setTarget({ kind, label, selector, key: crypto.randomUUID() });
+  }
+  async function submit() {
+    if (!target || sending.current) return;
+    sending.current = true; setPending(true); setError("");
+    try {
+      await request("/me/subscription/management", { method: "POST", idempotencyKey: target.key,
+        body: { kind: target.kind, ...(target.selector && { selector: target.selector }) } });
+      await access.refetch();
+      setTarget(undefined);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally { sending.current = false; setPending(false); }
+  }
+  if (!enabled) return null;
+  return <Card className="mzt-panel">
+    <h2 className="mzt-section-title"><Icon name="monitor" size={20} />Зарегистрированные устройства</h2>
+    <p className="mz-muted">Панель учитывает регистрации устройств. Список не показывает текущие VPN-подключения.</p>
+    {access.data?.enabled && <div className="mzt-actions">
+      <Button variant="secondary" disabled={Boolean(active) || !access.data.linkAllowed || access.data.remaining === 0}
+        onClick={() => choose("ROTATE", "Перевыпустить ссылку подписки")}>Перевыпустить ссылку</Button>
+      <p>Доступно перевыпусков: {access.data.remaining} из 2.</p>
+      <InfoTip label="Что происходит при перевыпуске" text="Старая ссылка перестанет работать. Новую нужно импортировать на своих устройствах." />
+      {latest && <p role="status">{({
+        QUEUED: "Операция поставлена в очередь.", DISPATCHED: "Проверяем результат в панели.",
+        REVIEW: "Результат требует сверки. Обратитесь в поддержку.",
+        CONFIRMED: "Последняя операция подтверждена.", CANCELED: "Операция отменена до отправки в панель.",
+      })[latest.status]}</p>}
+    </div>}
+    {target && <Dialog open busy={pending} title={target.label} onClose={() => { if (!pending) setTarget(undefined); }}>
+      <p>{target.kind === "ROTATE" ? "Старая ссылка и выданные через неё данные перестанут работать. Импортируйте новую подписку на своих устройствах." :
+        "Устройство сможет зарегистрироваться снова при следующем импорте действующей подписки."}</p>
+      {error && <p role="alert">{error}</p>}
+      <Button variant="danger" loading={pending} onClick={() => void submit()}>Подтвердить</Button>
+    </Dialog>}
+    <Button variant="secondary" aria-expanded={open} onClick={() => setOpen(!open)}>
+      {open ? "Скрыть устройства" : "Показать устройства"}
+    </Button>
+    {open && <>
+      <LoadState pending={devices.isPending} error={devices.error} retry={devices.refetch} />
+      {devices.data && <>
+        <p>{devices.data.total} {devices.data.limit === null ? "зарегистрировано" : `из ${devices.data.limit}`}</p>
+        {Boolean(devices.data.limit && devices.data.limit <= 12) && <div className="mzt-device-limit" aria-hidden="true">
+          {Array.from({ length: devices.data.limit ?? 0 }, (_, index) => <span key={index} data-occupied={index < devices.data.total || undefined} />)}
+        </div>}
+        {devices.data.items.length === 0 && <p>Зарегистрированных устройств пока нет.</p>}
+        {access.data?.enabled && devices.data.total > 0 && <Button variant="danger" disabled={Boolean(active)}
+          onClick={() => choose("UNLINK_ALL", "Отвязать все устройства")}>Отвязать все устройства</Button>}
+        <ul className="mzt-device-list">{devices.data.items.map((item, index) => <li key={item.selector ?? item.registeredAt + index}>
+          <Icon name={deviceIcon(item.platform)} size={20} />
+          <div>
+            <strong>{item.model || item.platform || "Модель не указана"}</strong>
+            {item.platform && item.model && <small>{item.platform}</small>}
+            <small>Добавлено {date(item.registeredAt)} · Обновлено {date(item.updatedAt)}</small>
+          </div>
+          {access.data?.enabled && item.selector && <Disclosure variant="menu" icon="more" label="Действия с устройством">
+            <Button variant="danger" disabled={Boolean(active)} onClick={() =>
+              choose("UNLINK_ONE", "Отвязать " + (item.model || item.platform || "устройство"), item.selector)}>Отвязать</Button>
+          </Disclosure>}
+        </li>)}</ul>
+        {devices.data.items.length < devices.data.total && <p>Показаны доступные записи списка.</p>}
+      </>}
+    </>}
+  </Card>;
+}
+
 export function ConnectionPage() {
+  const [platform, setPlatform] = useState(detectedPlatform);
+  const [otherDevice, setOtherDevice] = useState(false);
+  const selection = platforms[platform];
+  const paymentsEnabled = useProductConfig().data?.availability.payments === true;
+  const overview = useOwner<OwnerSubscription>("/me/subscription");
+  const subscription = !overview.isError && overview.data?.subscription;
+  const period = subscription && subscription.currentPeriod;
   return <><PageHeader title="Подключение" description="Добавьте подписку MZT в VPN-клиент." />
-    <ConnectionCard />
-    <Card className="mzt-panel"><h2 className="mzt-section-title"><Icon name="connect" size={20} />Как подключиться</h2><ol className="mzt-steps">
-      <li>Откройте совместимый VPN-клиент, который поддерживает импорт подписки.</li>
-      <li>Добавьте подписку по ссылке или отсканируйте QR-код с другого устройства.</li>
-      <li>Обновите список подключений в клиенте и выберите доступный профиль.</li>
-    </ol></Card>
+    <Card className="mzt-panel" id="connect-guide">
+      <h2>Выберите платформу</h2>
+      <div className="mzt-platform" role="group" aria-label="Платформа">
+        {(["ios", "android", "windows", "mac", "androidTv", "appleTv"] as const).map(key =>
+          <Button key={key} variant="secondary" aria-pressed={platform === key} onClick={() => { setPlatform(key); setOtherDevice(false); }}>
+            <Icon name={platforms[key].icon} size={18} />{key === "ios" ? "iOS" : platforms[key].label}
+          </Button>)}
+      </div>
+      <h3>Как подключиться{platform !== "other" ? " · " + selection.label : ""}</h3>
+      <ol className="mzt-steps">
+        <li>{selection.source ? <>Установите из {selection.source} VPN-клиент с импортом подписок по ссылке.</>
+          : "На нужном устройстве откройте VPN-клиент, который поддерживает импорт подписок."}</li>
+        <li>Импортируйте ссылку подписки или отсканируйте QR-код в приложении, если оно поддерживает QR.</li>
+        <li>Обновите список в приложении и выберите доступный профиль.</li>
+      </ol>
+      <Button variant="secondary" aria-expanded={otherDevice} onClick={() => setOtherDevice(!otherDevice)}>
+        <Icon name="qr" size={18} />Подключить другое устройство
+      </Button>
+      {otherDevice && <p className="mz-muted">Откройте ссылку и QR ниже и отсканируйте код с нужного устройства.</p>}
+    </Card>
+    <Disclosure className="mzt-disclosure mzt-connect-details" open={otherDevice || undefined} icon="qr" label="Ссылка и QR-код"><ConnectionCard />
+    </Disclosure>
+    <RegisteredDevices enabled={Boolean(subscription && displayDelivery(subscription) === "READY")} />
+    {paymentsEnabled && subscription && ["ACTIVE", "EXPIRED"].includes(subscription.rightStatus) &&
+      <Card className="mzt-panel"><h2 className="mzt-section-title"><Icon name="clock" size={20} />Продление</h2>
+        {subscription.coverageEndsAt && <p>Доступ до {date(subscription.coverageEndsAt)}{period && ` · До ${period.deviceLimit} устройств`}</p>}
+        <Link className={buttonClass("secondary")} to="/account/plans?renewal=1">Продлить подписку</Link>
+      </Card>}
   </>;
 }

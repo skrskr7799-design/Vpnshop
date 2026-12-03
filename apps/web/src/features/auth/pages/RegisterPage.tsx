@@ -6,24 +6,30 @@ import { ProductLinks } from "../../../components/ProductLinks";
 import { Alert } from "../../../components/Alert/Alert";
 import { AuthPage } from "../../../components/AuthPage/AuthPage";
 import { Button } from "../../../components/Button/Button";
-import { ButtonLink } from "../../../components/Button/ButtonLink";
+import { Icon } from "@vpn/ui";
 import { Field } from "../../../components/Field/Field";
 import { PasswordField } from "../../../components/Field/PasswordField";
 import { OAuthButtons } from "../../../components/OAuthButtons/OAuthButtons";
+import { NameField } from "../NameSelection";
 import { getErrorMessage } from "../errors";
 import { useRegister } from "../queries";
 import { registerFormSchema, type RegisterForm } from "../schemas";
 
-export function RegisterPage() {
+export function RegisterPage({ initialEmail = "", onBack }: { initialEmail?: string; onBack?: () => void }) {
+  const back = onBack
+    ? <button type="button" className="auth-back" onClick={onBack}><Icon name="back" size={16} />Вернуться ко входу</button>
+    : <Link className="auth-back" to="/login"><Icon name="back" size={16} />Вернуться ко входу</Link>;
   const registration = useRegister();
   const availability = useProductConfig().data?.availability;
   const {
     register,
+    watch,
+    setValue,
     handleSubmit,
     formState: { errors },
   } = useForm<RegisterForm>({
     resolver: zodResolver(registerFormSchema),
-    defaultValues: { email: "", password: "", confirmPassword: "" },
+    defaultValues: { email: initialEmail, name: "", password: "", confirmPassword: "" },
   });
 
   if (registration.isSuccess) {
@@ -32,30 +38,28 @@ export function RegisterPage() {
         title="Заявка на регистрацию"
         lead={registration.data.emailAvailable === false
           ? "Автоматические письма недоступны. Обратитесь к оператору магазина для ручной активации."
-          : "При регистрации по почте проверьте входящие. Для ручного подтверждения обратитесь к оператору."}
+          : "Подтвердите владение почтой по ссылке из письма и обратитесь к оператору для активации."}
       >
         {registration.data.registrationReference && <p>При ручной проверке сообщите оператору номер заявки:
           {" "}<code>{registration.data.registrationReference}</code>.</p>}
         {registration.data.emailAvailable !== false &&
           <><p>Проверьте папку «Спам». Для созданного аккаунта <Link to="/activation">запросите подтверждение</Link>.</p><Button type="button" variant="secondary" onClick={() => registration.reset()}>Повторить регистрацию</Button></>}
-        <ButtonLink to="/login" variant="secondary">
-          Вернуться ко входу
-        </ButtonLink>
+        {back}
       </AuthPage>
     );
   }
 
   if (availability?.registration === false) return <AuthPage title="Регистрация закрыта"
     lead="Если у вас уже есть аккаунт, воспользуйтесь входом.">
-    <ButtonLink to="/login">Войти</ButtonLink><ProductLinks kind="support" />
+    {back}<ProductLinks kind="support" />
   </AuthPage>;
 
   return (
     <AuthPage title="Создать аккаунт">
-      <form
+      {availability?.registrationMethods?.email !== false && <form
         className="auth-form"
         noValidate
-        onSubmit={handleSubmit(({ email, password }) => registration.mutate({ email, password }))}
+        onSubmit={handleSubmit(({ email, password, name }) => registration.mutate({ email, password, name }))}
       >
         {registration.isError && <Alert variant="error">{getErrorMessage(registration.error)}</Alert>}
         <Field
@@ -68,6 +72,7 @@ export function RegisterPage() {
           error={errors.email?.message}
           {...register("email")}
         />
+        <NameField value={watch("name")} onChange={name => setValue("name", name, { shouldValidate: true })} error={errors.name?.message} />
         <PasswordField
           label="Пароль"
           autoComplete="new-password"
@@ -84,12 +89,10 @@ export function RegisterPage() {
         <Button type="submit" loading={registration.isPending}>
           Создать аккаунт
         </Button>
-      </form>
-      <OAuthButtons />
+      </form>}
+      <OAuthButtons registration />
       <ProductLinks kind="legal" />
-      <p>
-        Уже есть аккаунт? <Link to="/login">Войти</Link>
-      </p>
+      {back}
     </AuthPage>
   );
 }

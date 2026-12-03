@@ -1,5 +1,6 @@
+import { lockRegistrationPolicyChange, registrationSettings } from "../auth/registration-policy";
 import type { Prisma } from "@prisma/client";
-import { createPlanSchema, emailField, updatePlanSchema } from "@vpn/shared";
+import { createPlanSchema, emailField, supportText, updatePlanSchema } from "@vpn/shared";
 import { z } from "zod";
 import { emailAvailable, env } from "../../config/env";
 import { isUniqueViolation } from "../../lib/db-errors";
@@ -9,11 +10,14 @@ import { hashPassword } from "../auth/password";
 import { sha256 } from "../../lib/crypto";
 import { VERIFY_TTL_MS } from "../auth/auth.constants";
 import { lockIdentityOwner, revokeAllUserSessions } from "../auth/session.service";
-import { dbNow, lockPlanForEdit, publishOffer, withdrawOffer } from "../commerce/offers";
+import { dbNow, lockPlanForEdit, offerTerms, publishPlanTerms, withdrawOffer } from "../commerce/offers";
+import type { AssignmentPanel } from "../remnawave/remnawave.assignment";
+import { enqueuePanelAccess, panelAccessInput, recheckPanelAccess } from "../fulfillment/panel-access-actions";
 import { scheduleRevisionVerification } from "../fulfillment/revision.queue";
+import { appendCompensation } from "../subscriptions/compensation";
 import { hasPendingEvidence } from "../subscriptions/allocation";
 import { releaseStoredHold, storeHold } from "../subscriptions/holds";
-import { createSubscription, lockSubscription, projectAssignment } from "../subscriptions/store";
+import { createSubscription, lockSubscription, periodTail, projectAssignment } from "../subscriptions/store";
 import { lockEntitlementAccount, lockOrder, noteCase } from "../payments/store";
 import { command, expectVersion, type CommandContext } from "./commands";
 
@@ -70,9 +74,9 @@ async function customerPassword(ctx: CommandContext) {
   expectVersion(ctx.expectedVersion, owner.updatedAt);
   const credential = await ctx.db.authIdentity.findUnique({
     where: { userId_provider: { userId: owner.id, provider: "EMAIL" } },
-    select: { id: true, providerId: true, passwordHash: true },
+    select: { id: true, providerId: true, passwordHash: true, passwordRecoveryRequired: true },
   });
-  if (!credential?.passwordHash) throw new AppError(409, "PASSWORD_NOT_CONFIGURED");
+  if (!credential || (!credential.passwordHash && !credential.passwordRecoveryRequired)) throw new AppError(409, "PASSWORD_NOT_CONFIGURED");
   return { owner, credential };
 }
 
@@ -85,18 +89,29 @@ export const storeCommands = {
       return { id: plan.id, version: plan.revision };
     } catch (error) { if (isUniqueViolation(error)) throw new AppError(409, "CODE_TAKEN"); throw error; }
   }),
-  "plan.publish": command("plans:write", z.strictObject({ name: z.string().trim().min(1).max(80), deviceLimit: z.number().int().min(1).max(100),
-    durationMonths: z.union([z.literal(1), z.literal(3), z.literal(6)]), currency, amountMinor: z.number().int().min(1).max(100_000_000),
-  }), async (ctx, input) => {
+  "plan.publish": command("plans:write", offerTerms, async (ctx, input) =>
+    publishPlanTerms(ctx.db, await editable(ctx), input, await dbNow(ctx.db))),
+  "plan.schedule": command("plans:write", offerTerms.extend({ dueAt: z.iso.datetime() }), async (ctx, input) => {
     const plan = await editable(ctx);
     if (!plan.isActive) throw new AppError(409, "PLAN_INACTIVE");
-    const key = { planId: plan.id, currency: input.currency, durationMonths: input.durationMonths };
-    const price = await ctx.db.planPrice.upsert({ where: { planId_durationMonths_currency: key },
-      create: { ...key, amount: input.amountMinor }, update: { amount: input.amountMinor, isActive: true } });
-    const offer = await publishOffer(ctx.db, { ...plan, name: input.name, deviceLimit: input.deviceLimit }, price, await dbNow(ctx.db));
-    const after = await bump(ctx);
-    return { id: offer.id, priceId: price.id, offerVersion: offer.version, version: after.revision, amountMinor: offer.amount,
-      currency: offer.currency, durationMonths: offer.durationMonths, deviceLimit: offer.deviceLimit };
+    const { dueAt, ...terms } = input;
+    const time = new Date(dueAt);
+    if (+time <= +ctx.now || +time - +ctx.now > 366 * 86_400_000) throw new AppError(400, "INVALID_SCHEDULE_TIME");
+    const pending = await ctx.db.offerPublication.findFirst({ where: { planId: plan.id, status: "SCHEDULED" } });
+    if (pending) throw new AppError(409, "OFFER_ALREADY_SCHEDULED");
+    const row = await ctx.db.offerPublication.create({ data: {
+      ...terms, dueAt: time, planId: plan.id, planRevision: plan.revision, actorId: ctx.actor.userId,
+    } });
+    return { id: row.id, planRevision: row.planRevision, status: row.status, dueAt };
+  }),
+  "plan.cancel_schedule": command("plans:write", z.strictObject({ publicationId: id }), async (ctx, input) => {
+    const plan = await editable(ctx);
+    const changed = await ctx.db.offerPublication.updateMany({
+      where: { id: input.publicationId, planId: plan.id, status: "SCHEDULED" },
+      data: { status: "CANCELED", finishedAt: await dbNow(ctx.db) },
+    });
+    if (!changed.count) throw new AppError(409, "OFFER_SCHEDULE_CHANGED");
+    return { id: input.publicationId, status: "CANCELED" };
   }),
   "plan.update": command("plans:write", updatePlanSchema, async (ctx, input) => {
     const plan = await editable(ctx);
@@ -150,10 +165,19 @@ export const storeCommands = {
       throw new AppError(409, "REGISTRATION_REFERENCE_MISMATCH");
     await lockRegistration(ctx.db, pending.email);
     if (await emailInUse(ctx.db, pending.email)) throw new AppError(409, "USER_EMAIL_IN_USE");
-    const consumed = await ctx.db.pendingRegistration.deleteMany({ where: { id: pending.id, expiresAt: { gt: await dbNow(ctx.db) } } });
-    if (consumed.count !== 1) throw new AppError(409, "VERSION_CONFLICT");
+    const latest = await ctx.db.pendingRegistration.findFirst({ where: { id: pending.id, expiresAt: { gt: await dbNow(ctx.db) } },
+      include: { mztName: true } });
+    if (!latest) throw new AppError(409, "VERSION_CONFLICT");
     try {
-      const user = await createEmailAccount(ctx.db, { email: pending.email, passwordHash: pending.passwordHash, manualActivatedAt: ctx.now });
+      const user = await createEmailAccount(ctx.db, { email: pending.email, passwordHash: pending.passwordHash,
+        emailVerifiedAt: latest.emailVerifiedAt ?? undefined, manualActivatedAt: ctx.now });
+      if (latest.mztName) {
+        const transferred = await ctx.db.mztName.updateMany({
+          where: { pendingId: pending.id, expiresAt: { gt: await dbNow(ctx.db) } },
+          data: { userId: user.id, pendingId: null, expiresAt: null },
+        });
+        if (transferred.count !== 1) throw new AppError(409, "MZT_NAME_TAKEN");
+      }
       await ctx.db.pendingRegistration.deleteMany({ where: { email: pending.email } });
       return { id: user.id, active: true, method: "MANUAL", activatedAt: ctx.now.toISOString() };
     } catch (error) {
@@ -173,7 +197,7 @@ export const storeCommands = {
   "user.password.set": command("users:write", z.strictObject({ password: z.string().min(10).max(128) }), async (ctx, input) => {
     const { owner, credential } = await customerPassword(ctx);
     await ctx.db.authIdentity.update({ where: { id: credential.id },
-      data: { passwordHash: await hashPassword(input.password), temporaryPasswordExpiresAt: null }, select: { id: true } });
+      data: { passwordHash: await hashPassword(input.password), passwordRecoveryRequired: false }, select: { id: true } });
     await invalidatePasswordResets(ctx.db, owner.id, ctx.now);
     await ctx.db.identityProof.deleteMany({ where: { family: { userId: owner.id } } });
     await revokeAllUserSessions(owner.id, ctx.db);
@@ -232,13 +256,22 @@ export const storeCommands = {
   "user.reconcile_access": command("jobs:write", empty, async ctx =>
     scheduleRevisionVerification(ctx.db, versionTarget(ctx), Number(ctx.expectedVersion))),
   "user.binding_review": command("bindings:write", z.strictObject({
-    decision: z.enum(["KEEP_HOLD", "APPROVE_VERIFIED_BINDING"]), reviewId: z.string().regex(/^[A-Za-z0-9._-]{3,100}$/),
+    decision: z.enum(["KEEP_HOLD", "APPROVE_VERIFIED_BINDING", "RECHECK_UNCLAIMED_USERNAME"]), reviewId: z.string().regex(/^[A-Za-z0-9._-]{3,100}$/),
   }), async (ctx, input) => {
     const subscription = await lockSubscription(ctx.db, versionTarget(ctx));
     if (!subscription) throw new AppError(404, "NOT_FOUND");
     expectVersion(ctx.expectedVersion, subscription.revision);
     const binding = await ctx.db.panelBinding.findUnique({ where: { subscriptionId: subscription.id } });
-    if (!binding?.blockedReason || input.decision !== "KEEP_HOLD") throw new AppError(409, "BINDING_UNVERIFIED");
+    if (!binding?.blockedReason) throw new AppError(409, "BINDING_UNVERIFIED");
+    if (input.decision === "RECHECK_UNCLAIMED_USERNAME") {
+      if (binding.blockedReason !== "PANEL_IDENTITY_CONFLICT" || binding.remoteUserId !== null || binding.createDispatched) {
+        throw new AppError(409, "BINDING_UNVERIFIED");
+      }
+      await ctx.db.panelBinding.update({ where: { subscriptionId: subscription.id }, data: { blockedReason: null }, select: { subscriptionId: true } });
+      const queued = await scheduleRevisionVerification(ctx.db, subscription.userId, subscription.revision);
+      return { reviewId: input.reviewId, subscriptionId: subscription.id, decision: input.decision, ...queued };
+    }
+    if (input.decision !== "KEEP_HOLD") throw new AppError(409, "BINDING_UNVERIFIED");
     return { reviewId: input.reviewId, subscriptionId: subscription.id, decision: input.decision };
   }),
   "order.reconcile": command("finance:reconcile", z.strictObject({ attemptId: id.optional() }), async (ctx, input) => {
@@ -293,26 +326,61 @@ export const storeCommands = {
     incidentId: z.string().regex(/^[A-Za-z0-9._-]{3,100}$/), affectedPeriodId: id,
     durationSeconds: z.number().int().min(60).max(86_400 * 30),
   }), async (ctx, input) => {
-    // B2 must be approved before a production time credit can affect entitlement.
-    if (process.env.ADMIN_COMPENSATION_POLICY !== "incident-append-v1") throw new AppError(409, "COMPENSATION_POLICY_PENDING");
-    const subscription = await lockSubscription(ctx.db, versionTarget(ctx));
-    if (!subscription || subscription.legacyUnverified) throw new AppError(409, "INELIGIBLE_PERIOD");
-    expectVersion(ctx.expectedVersion, subscription.revision);
-    const basis = await ctx.db.periodGrant.findFirst({ where: {
-      id: input.affectedPeriodId, subscriptionId: subscription.id, orderId: { not: null }, adjustment: { is: null },
-    } });
-    if (!basis) throw new AppError(409, "INELIGIBLE_PERIOD");
-    if (await ctx.db.periodGrant.findUnique({ where: { subscriptionId_incidentId: { subscriptionId: subscription.id, incidentId: input.incidentId } } })) {
-      throw new AppError(409, "INCIDENT_ALREADY_COMPENSATED");
-    }
-    const tail = await ctx.db.periodGrant.findFirst({ where: { subscriptionId: subscription.id }, orderBy: { serial: "desc" } });
-    const now = await dbNow(ctx.db);
-    const startAt = new Date(Math.max(+now, +(tail?.endAt ?? now)));
-    const credit = await ctx.db.periodGrant.create({ data: { subscriptionId: subscription.id, serial: (tail?.serial ?? 0) + 1,
-      incidentId: input.incidentId, basisGrantId: basis.id, compensationReason: ctx.reason, calendarVersion: 1,
-      startAt, endAt: new Date(+startAt + input.durationSeconds * 1000), deviceLimit: basis.deviceLimit, createdAt: now } });
-    const desired = await projectAssignment(ctx.db, subscription, now, "SERVICE_COMPENSATION", true);
-    return { id: credit.id, startAt: startAt.toISOString(), endAt: credit.endAt.toISOString(), revision: desired.revision };
+    return appendCompensation(ctx.db, versionTarget(ctx), ctx.expectedVersion, ctx.reason, input);
+  }),
+  "user.notice.send": command("users:write", z.strictObject({ title: supportText.max(120), body: supportText }), async (ctx, input) => {
+    const user = await lockIdentityOwner(ctx.db, versionTarget(ctx));
+    if (!user || user.role !== "USER") throw new AppError(404, "NOT_FOUND");
+    expectVersion(ctx.expectedVersion, user.updatedAt);
+    const notice = await ctx.db.customerNotice.create({ data: { userId: user.id, ...input }, select: { id: true } });
+    return { id: notice.id, userId: user.id, kind: "SERVICE" };
+  }),
+  "user.sessions.revoke": command("users:write", empty, async ctx => {
+    const user = await lockIdentityOwner(ctx.db, versionTarget(ctx));
+    if (!user || user.role !== "USER") throw new AppError(404, "NOT_FOUND");
+    expectVersion(ctx.expectedVersion, user.updatedAt);
+    await revokeAllUserSessions(user.id, ctx.db);
+    const { updatedAt } = await ctx.db.user.update({
+      where: { id: user.id }, data: { updatedAt: new Date(Math.max(+ctx.now, +user.updatedAt + 1)) },
+    });
+    return { id: user.id, version: updatedAt.toISOString(), sessionsRevoked: true };
+  }),
+  "user.subscription_link_policy": command("access:write", z.strictObject({
+    policy: z.enum(["INHERIT", "ALLOW", "DENY"]),
+  }), async (ctx, input) => {
+    const user = await lockIdentityOwner(ctx.db, versionTarget(ctx));
+    if (!user || user.role !== "USER") throw new AppError(404, "NOT_FOUND");
+    expectVersion(ctx.expectedVersion, user.updatedAt);
+    const updated = await ctx.db.user.update({
+      where: { id: user.id }, data: { subscriptionLinkPolicy: input.policy,
+        updatedAt: new Date(Math.max(+ctx.now, +user.updatedAt + 1)) },
+    });
+    return { id: user.id, previous: user.subscriptionLinkPolicy, policy: updated.subscriptionLinkPolicy,
+      version: updated.updatedAt.toISOString() };
+  }),
+  "settings.subscription_link_policy": command("settings:write", z.strictObject({ allowed: z.boolean() }), async (ctx, input) => {
+    if (ctx.targetId !== "default") throw new AppError(400, "INVALID_TARGET");
+    const id = "default";
+    const old = await ctx.db.adminOperationalSettings.findUnique({ where: { id } });
+    expectVersion(ctx.expectedVersion, old?.version ?? 0);
+    const current = await ctx.db.adminOperationalSettings.upsert({ where: { id },
+      create: { id, version: 1, subscriptionLinkAllowed: input.allowed },
+      update: { version: { increment: 1 }, subscriptionLinkAllowed: input.allowed },
+    });
+    return { previous: old?.subscriptionLinkAllowed ?? true, allowed: current.subscriptionLinkAllowed, version: current.version };
+  }),
+  "settings.registration": command("settings:write", z.strictObject({
+    registrationEnabled: z.boolean(), emailRegistrationEnabled: z.boolean(),
+    googleRegistrationEnabled: z.boolean(), telegramRegistrationEnabled: z.boolean(),
+  }), async (ctx, input) => {
+    if (ctx.targetId !== "default") throw new AppError(400, "INVALID_TARGET");
+    await lockRegistrationPolicyChange(ctx.db);
+    const id = "default";
+    const previous = await ctx.db.adminOperationalSettings.findUnique({ where: { id } });
+    expectVersion(ctx.expectedVersion, previous?.version ?? 0);
+    const current = await ctx.db.adminOperationalSettings.upsert({ where: { id },
+      create: { id, version: 1, ...input }, update: { version: { increment: 1 }, ...input } });
+    return { previous: registrationSettings(previous), ...registrationSettings(current), version: current.version };
   }),
   "settings.update": command("settings:write", z.strictObject({
     fulfillmentLagWarnSeconds: z.number().int().min(30).max(86_400),
@@ -325,3 +393,77 @@ export const storeCommands = {
       create: { id: "default", version: 1, ...input }, update: { version: { increment: 1 }, ...input } }) as Promise<Prisma.InputJsonObject>;
   }),
 };
+
+
+export function panelAccessCommands(panel?: AssignmentPanel) {
+  async function customer(ctx: CommandContext) {
+    const user = await lockIdentityOwner(ctx.db, versionTarget(ctx));
+    if (!user || user.role !== "USER") throw new AppError(404, "NOT_FOUND");
+    expectVersion(ctx.expectedVersion, user.updatedAt);
+    return user;
+  }
+  return {
+    "subscription.change": command("subscription:adjust", z.discriminatedUnion("kind", [
+      z.strictObject({ kind: z.literal("EXTEND"), expiresAt: z.iso.datetime() }),
+      z.strictObject({ kind: z.literal("SHORTEN"), expiresAt: z.iso.datetime() }),
+      z.strictObject({ kind: z.literal("DEVICES"), deviceLimit: z.number().int().positive().max(2147483647) }),
+    ]), async (ctx, input) => {
+      if (!panel?.accessWrites) throw new AppError(503, "PANEL_ACCESS_WRITES_DISABLED");
+      const subscription = await lockSubscription(ctx.db, versionTarget(ctx));
+      if (!subscription || subscription.legacyUnverified) throw new AppError(409, "SUBSCRIPTION_NOT_EDITABLE");
+      expectVersion(ctx.expectedVersion, subscription.revision);
+      const now = await dbNow(ctx.db);
+      const tail = await periodTail(ctx.db, subscription.id);
+      const binding = await ctx.db.panelBinding.findUnique({ where: { subscriptionId: subscription.id }, select: { remoteUserId: true, panelInstance: true, origin: true } });
+      if (!binding?.remoteUserId || binding.panelInstance !== panel.instance || binding.origin !== panel.origin) throw new AppError(409, "SUBSCRIPTION_NOT_EDITABLE");
+      let appliedExpiry: Date | undefined;
+      if (input.kind === "DEVICES") {
+        await ctx.db.subscription.update({ where: { id: subscription.id }, data: { adminDeviceLimit: input.deviceLimit } });
+        subscription.adminDeviceLimit = input.deviceLimit;
+      } else {
+        const expiresAt = new Date(Math.max(+now, +new Date(input.expiresAt)));
+        appliedExpiry = expiresAt;
+        const startAt = new Date(Math.max(+now, +(tail.endAt ?? now)));
+        if (input.kind === "SHORTEN") {
+          if (!tail.endAt || expiresAt >= tail.endAt) throw new AppError(409, "INVALID_SUBSCRIPTION_TERM");
+          subscription.adminShortenRevision = subscription.revision + 1;
+          subscription.adminShortenAt = expiresAt;
+          await ctx.db.subscription.update({ where: { id: subscription.id }, data: { adminShortenRevision: subscription.adminShortenRevision, adminShortenAt: expiresAt } });
+          await ctx.db.periodGrant.updateMany({
+            where: { subscriptionId: subscription.id, endAt: { gt: expiresAt }, OR: [{ adminEndAt: null }, { adminEndAt: { gt: expiresAt } }] },
+            data: { adminEndAt: expiresAt },
+          });
+        } else {
+          if (expiresAt <= startAt) throw new AppError(409, "INVALID_SUBSCRIPTION_TERM");
+          const basis = await ctx.db.periodGrant.findFirst({ where: { subscriptionId: subscription.id }, orderBy: { serial: "desc" } });
+          if (!basis) throw new AppError(409, "SUBSCRIPTION_NOT_EDITABLE");
+          await ctx.db.periodGrant.create({ data: {
+            subscriptionId: subscription.id, serial: tail.serial + 1, startAt, endAt: expiresAt,
+            deviceLimit: subscription.adminDeviceLimit ?? basis.deviceLimit, calendarVersion: 1, createdAt: now, adminCommandId: ctx.commandId,
+          } });
+        }
+      }
+      const assignment = await projectAssignment(ctx.db, subscription, now, "ADMIN_" + input.kind, true);
+      return { revision: assignment.revision, kind: input.kind, previousEndAt: tail.endAt?.toISOString() ?? null,
+        ...(input.kind === "DEVICES" ? { deviceLimit: input.deviceLimit } : { expiresAt: appliedExpiry!.toISOString() }) };
+    }),
+    "user.panel_access.request": command("access:write", panelAccessInput, async (ctx, input) => {
+      const user = await customer(ctx);
+      const action = await enqueuePanelAccess(ctx.db, user.id, ctx.commandId, input, false, panel);
+      return { actionId: action.id, kind: action.kind, status: action.status };
+    }),
+    "user.panel_access.recheck": command("access:write", z.strictObject({ actionId: id }), async (ctx, input) => {
+      if (!panel?.accessWrites) throw new AppError(503, "PANEL_ACCESS_WRITES_DISABLED");
+      const user = await customer(ctx);
+      await recheckPanelAccess(ctx.db, user.id, input.actionId, ctx.now);
+      return { actionId: input.actionId, status: "DISPATCHED" };
+    }),
+    "user.panel_access.reset_budget": command("access:write", empty, async ctx => {
+      const user = await customer(ctx);
+      const { updatedAt } = await ctx.db.user.update({ where: { id: user.id }, data: {
+        panelRotationUses: 0, updatedAt: new Date(Math.max(+ctx.now, +user.updatedAt + 1)),
+      } });
+      return { previous: user.panelRotationUses, remaining: 2, version: updatedAt.toISOString() };
+    }),
+  };
+}

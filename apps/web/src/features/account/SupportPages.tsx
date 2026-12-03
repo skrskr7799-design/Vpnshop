@@ -1,6 +1,6 @@
 import { useProductConfig } from "../../config";
 import { ProductLinks } from "../../components/ProductLinks";
-import { Badge, Breadcrumbs, Button, ConfirmDialog, Icon, PageHeader, StatusIndicator, Timeline } from "@vpn/ui";
+import { Disclosure, Badge, Breadcrumbs, Button, ConfirmDialog, Dialog, Icon, PageHeader, StatusIndicator, Timeline } from "@vpn/ui";
 import type { CaseSummary, OwnerOrderSummary, Page, SupportDetail } from "@vpn/shared";
 import { supportCategory } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";
@@ -47,7 +47,8 @@ export function SupportPage() {
   const closed = useProductConfig().data?.availability.support === false;
   const [params] = useSearchParams();
   const orderId = params.get("orderId");
-  const orders = useOwner<Page<OwnerOrderSummary>>("/orders?limit=25");
+  const [open, setOpen] = useState(Boolean(orderId));
+  const orders = useOwner<Page<OwnerOrderSummary>>(open && !closed ? "/orders?limit=25" : null);
   const { send, pending, error } = useSend();
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -58,10 +59,11 @@ export function SupportPage() {
     });
     if (result) navigate(`/account/support/${result.case.id}`);
   }
-  return <><PageHeader title="Поддержка" description="Вопросы об оплате, доступе и подключении." />
-    <div className="mzt-help-grid"><section className="mz-card mzt-panel"><h2 className="mzt-section-title"><Icon name="support" size={20} />Новое обращение</h2>
-      <p>Если оплата подтверждена, а доступ ещё готовится, приложите номер заказа. Пароли, платёжные данные и ссылки для подключения оставьте при себе.</p>
-      {closed ? <p>Приём новых обращений временно прекращён. Текущие обращения доступны.</p> : <form className="mzt-form" onSubmit={event => void submit(event)}>
+  return <><PageHeader title="Поддержка" actions={!closed && <Button onClick={() => setOpen(true)}>Новое обращение</Button>} />
+    {closed && <p className="mz-muted">Приём новых обращений временно прекращён. Текущие обращения доступны.</p>}
+    <Dialog open={open && !closed} title="Новое обращение" busy={pending} onClose={() => setOpen(false)}>
+      <p className="mz-muted">Укажите заказ, если вопрос касается оплаты или доступа. Не отправляйте пароли, платёжные данные и ссылки для подключения.</p>
+      <form className="mzt-form" onSubmit={event => void submit(event)}>
         <label>Тема<input name="subject" maxLength={120} required /></label>
         <label>Категория<select name="category">{Object.entries(categories).map(([key, value]) => <option key={key} value={key}>{value}</option>)}</select></label>
         <label>Заказ<select name="orderId" defaultValue={orderId ?? ""}>
@@ -74,15 +76,15 @@ export function SupportPage() {
         <label>Сообщение<textarea name="message" rows={4} maxLength={2000} required /></label>
         <div className="mzt-actions"><Button type="submit" loading={pending}>Создать обращение</Button></div>
         {error && <p role="alert">{error}</p>}
-      </form>}
-      <ProductLinks kind="support" />
-    </section>
+      </form>
+    </Dialog>
     <section className="mzt-help-list"><h2 className="mzt-section-title"><Icon name="receipt" size={19} />Мои обращения</h2>
     <PageList<CaseSummary> path={path} refetchInterval={30_000} empty="Обращений пока нет." render={ticket => <>
       <h3><Link className="mzt-record-link" to={`/account/support/${ticket.id}`}>{ticket.subject || categories[ticket.category]} <Icon name="arrow" size={16} /></Link></h3>
       <p><StatusIndicator status={ticket.status}>{label(ticket.status)}</StatusIndicator> · {categories[ticket.category]} · {date(ticket.updatedAt)}</p>
       <p>№ {ticket.id.slice(0, 8)} {!!ticket.unread && <Badge tone="accent">Новые события · {ticket.unread}</Badge>}</p>
-    </>} /></section></div>
+    </>} /></section>
+    <ProductLinks kind="support" />
   </>;
 }
 
@@ -129,7 +131,7 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
   }
   return <><Breadcrumbs><Link to="/account/support"><Icon name="back" size={16} />Все обращения</Link></Breadcrumbs><PageHeader title="Обращение" />
     <LoadState pending={query.isPending} error={query.error} retry={query.refetch} />
-    {ticket && <section className="mz-card mzt-panel"><h2 className="mzt-message">{ticket.subject || categories[ticket.category]}</h2>
+    {ticket && !query.isError && <section className="mz-card mzt-panel"><h2 className="mzt-message">{ticket.subject || categories[ticket.category]}</h2>
       <p><StatusIndicator status={ticket.status}>{label(ticket.status)}</StatusIndicator> · {categories[ticket.category]} · № {ticket.id.slice(0, 8)} · {date(ticket.updatedAt)}</p>
       {ticket.orderId && <Link className="mzt-record-link" to={`/account/orders/${ticket.orderId}`}>Связанный заказ <Icon name="arrow" size={16} /></Link>}
       <div className="mzt-messages" aria-label="Переписка"><Timeline>
@@ -142,28 +144,30 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
         {cursor && <Button variant="secondary" onClick={() => setCursor(undefined)}>Новые сообщения</Button>}
         {query.data?.messages.nextCursor && <Button variant="secondary" onClick={() => setCursor(query.data!.messages.nextCursor!)}>Ранние сообщения</Button>}
       </div>
-      {ticket.status === "CLOSED" ? <p>Обращение закрыто.</p> : ticket.status === "RESOLVED" ? <p>Поддержка отметила обращение решённым. Его можно открыть снова.</p> : <form className="mzt-form" onSubmit={event => void submit(event)}>
+      {ticket.status === "CLOSED" ? <p>Обращение закрыто.</p> : ticket.status === "RESOLVED" ? <p>Поддержка отметила обращение решённым. Его можно открыть снова.</p> : <form className="mzt-form mzt-thread-form" onSubmit={event => void submit(event)}>
         <label>Ответ<textarea value={draft} onChange={event => setDraft(event.target.value)} rows={3} maxLength={2000} required /></label>
         <div className="mzt-actions"><Button type="submit" loading={pending}>Отправить</Button></div>
       </form>}
       {error && !confirmClose && <p role="alert">{error}</p>}
       {ticket.status !== "CLOSED" && <div className="mzt-actions">
         {ticket.status === "RESOLVED" && <Button variant="secondary" loading={pending} onClick={() => void transition("reopen")}>Открыть снова</Button>}
-        <Button variant="secondary" disabled={pending} onClick={() => setConfirmClose(true)}>Закрыть обращение</Button>
+        <Disclosure className="mzt-disclosure" variant="action" icon="support" label="Действия с обращением">
+          <Button variant="danger" disabled={pending} onClick={() => setConfirmClose(true)}>Закрыть обращение</Button>
+        </Disclosure>
       </div>}
       <ConfirmDialog open={confirmClose} title="Закрыть обращение" confirmLabel="Закрыть" busy={pending}
         onClose={() => setConfirmClose(false)} onConfirm={() => void transition("close")}>
         <p>Обращение № {ticket.id.slice(0, 8)} будет закрыто. Переписка останется в истории.</p>
         {error && <p role="alert">{error}</p>}
       </ConfirmDialog>
-      <details className="mzt-disclosure"><summary>История статусов</summary>
+      <Disclosure className="mzt-disclosure" icon="clock" label="История статусов">
         <ul>{query.data?.history.items.map(entry =>
           <li key={entry.id}>{label(entry.status)} · {date(entry.createdAt)}</li>)}</ul>
         <div className="mzt-actions">
           {historyCursor && <Button variant="secondary" onClick={() => setHistoryCursor(undefined)}>Последние изменения</Button>}
           {query.data?.history.nextCursor && <Button variant="secondary" onClick={() => setHistoryCursor(query.data!.history.nextCursor!)}>Ранние изменения</Button>}
         </div>
-      </details>
+      </Disclosure>
     </section>}
   </>;
 }

@@ -20,7 +20,7 @@ it("accepts a pending signup without SMTP, keeps the reset response neutral and 
     const email = "pending-mail@example.com";
     const password = "synthetic-password-for-activation";
     const send = (url: string, payload: object) => api.inject({ method: "POST", url, payload, headers: { origin: env.WEB_ORIGIN } });
-    const queued = await send("/api/auth/register", { email, password });
+    const queued = await send("/api/auth/register", { email, password, name: "NoMailFixture" });
     expect(queued.statusCode).toBe(202);
     expect(queued.json()).toEqual({ ok: true, emailAvailable: false, registrationReference: expect.any(String) });
     expect(await prisma.pendingRegistration.count({ where: { email, tokenHash: null } })).toBe(1);

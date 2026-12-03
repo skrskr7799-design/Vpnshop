@@ -9,9 +9,9 @@ const ingress = readFileSync(new URL("../ops/nginx/edge.conf", import.meta.url),
 const csp = ingress.match(/add_header Content-Security-Policy "([^"]+)" always;/)?.[1];
 assert.ok(csp, "The TLS edge must define the document CSP");
 
-export function serveAsset(req, res, mime, filename, body) {
+export function serveAsset(req, res, mime, filename, body, { pwa = false } = {}) {
   res.setHeader("Content-Type", mime);
-  if (filename.endsWith(".html")) res.setHeader("Content-Security-Policy", csp);
+  if (filename.endsWith(".html")) res.setHeader("Content-Security-Policy", csp.replaceAll("${EDGE_BROWSER_PWA}", pwa ? "'self'" : "'none'"));
   if (/\.(css|js|html)$/.test(filename) && /\bgzip\b/.test(req.headers["accept-encoding"] ?? "")) {
     res.setHeader("Content-Encoding", "gzip");
     res.setHeader("Vary", "Accept-Encoding");
@@ -19,15 +19,38 @@ export function serveAsset(req, res, mime, filename, body) {
   } else res.end(body);
 }
 
+const snapshotWidths = [320, 390, 768, 1024, 1440, 1920];
 const viewports = [320, 360, 375, 390, 428, 430, 768, 1024, 1440, 1920];
 const textExists = value => "Boolean(document.querySelector('main')?.innerText.includes(" + JSON.stringify(value) + "))";
 const monitor = `
-  window.__mztMetrics = { lcp: null, cls: 0 };
+  window.__mztMetrics = { lcp: null, cls: 0, cumulativeLayoutShift: 0, layoutShifts: [] };
+  let windowStart = -1, previousShift = -1, windowValue = 0;
+  const rect = r => ({ x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) });
   new PerformanceObserver(list => {
     for (const entry of list.getEntries()) window.__mztMetrics.lcp = entry.startTime;
   }).observe({ type: "largest-contentful-paint", buffered: true });
   new PerformanceObserver(list => {
-    for (const entry of list.getEntries()) if (!entry.hadRecentInput) window.__mztMetrics.cls += entry.value;
+    for (const entry of list.getEntries()) {
+      if (entry.hadRecentInput) continue;
+      const time = entry.startTime;
+      if (windowStart < 0 || time - previousShift >= 1000 || time - windowStart >= 5000) {
+        windowStart = time;
+        windowValue = 0;
+      }
+      previousShift = time;
+      windowValue += entry.value;
+      const metrics = window.__mztMetrics;
+      metrics.cls = Math.max(metrics.cls, windowValue);
+      metrics.cumulativeLayoutShift += entry.value;
+      if (metrics.layoutShifts.length < 30) metrics.layoutShifts.push({
+        atMs: Math.round(time), value: entry.value,
+        sources: (entry.sources ?? []).slice(0, 5).map(source => ({
+          tag: source.node?.nodeName ?? null,
+          classes: typeof source.node?.className === "string" ? source.node.className.slice(0, 120) : "",
+          previous: rect(source.previousRect), current: rect(source.currentRect),
+        })),
+      });
+    }
   }).observe({ type: "layout-shift", buffered: true });
 `;
 
@@ -60,41 +83,114 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
       const mark = [...document.querySelectorAll(".mz-brand-mark")].find(mark => mark.checkVisibility());
       const { width, height } = mark.getBoundingClientRect();
       const home = mark.closest("a")?.getBoundingClientRect();
-      return mark.alt === "MZT" && new URL(mark.currentSrc).origin === location.origin
-        && mark.naturalWidth === mark.naturalHeight && width === height
+      const wordmark = mark.classList.contains("mz-brand-mark--wordmark");
+      const resource = new URL(mark.currentSrc);
+      const aspect = wordmark ? 747 / 250 : 1;
+      return mark.alt === "MZT" && resource.origin === location.origin
+        && resource.pathname.includes(wordmark ? "mzt-wordmark-dark-" : "mzt-master-")
+        && Math.abs(mark.naturalWidth / mark.naturalHeight - aspect) < .02
+        && Math.abs(width / height - aspect) < .02
         && (!home || (home.width >= 44 && home.height >= 44));
-    })()`), `${site} ${screen.id} local square logo and usable home target`);
+    })()`), `${site} ${screen.id} local logo and correct aspect ratio and usable home target`);
   }
 
+  const screenIndex = ["# Chromium · " + site, "", "Сборка приложения с синтетическими API-данными.", "",
+    "| Экран | Маршрут | " + snapshotWidths.join(" px | ") + " px |", "| --- | --- |" + " --- |".repeat(snapshotWidths.length)];
   for (const screen of screens) {
     for (const width of viewports) {
       await viewport(width, width < 768 ? 844 : screen.id === "login" ? 810 : 920);
       await visit(screen);
+      await evaluate("window.scrollTo(0,0)");
       const geometry = await evaluate(`({
         viewport: innerWidth, root: document.documentElement.scrollWidth,
-        headings: document.querySelectorAll('main h1').length,
+        overflow: [...document.querySelectorAll("main, main *, header, header *")].filter(x => x.checkVisibility() && x.getBoundingClientRect().right > document.documentElement.clientWidth + 1 && !x.closest(".mz-table-scroll")).slice(0, 10).map(x => ({ tag: x.tagName, class: String(x.className).slice(0, 100), right: Math.round(x.getBoundingClientRect().right) })),
+        headings: [...document.querySelectorAll('main h1')].filter(x => x.checkVisibility()).length,
+        workspace: (() => {
+          const rail = document.querySelector(".mz-floating-rail");
+          if (!rail?.checkVisibility()) return null;
+          const main = document.querySelector("main").getBoundingClientRect();
+          const bounds = rail.getBoundingClientRect();
+          return { width: bounds.width, margin: bounds.left, top: bounds.top, bottom: innerHeight - bounds.bottom, separation: main.left - bounds.right, work: main.width };
+        })(),
         modal: (() => {
-          const rect = document.querySelector("dialog[open]:not(.mz-drawer)")?.getBoundingClientRect();
+          const dialog = document.querySelector("dialog[open]:not(.mz-drawer)");
+          const rect = dialog?.getBoundingClientRect();
+          if (dialog?.classList.contains("mzt-checkout-dialog") && innerWidth <= 600) return Math.abs(rect.bottom - innerHeight) <= 8;
           return !rect || Math.abs(rect.top + rect.bottom - innerHeight) <= 8;
         })(),
         unlabeled: [...document.querySelectorAll('input,select,textarea')].filter(x => x.checkVisibility() &&
           !x.labels?.length && !x.getAttribute('aria-label') && !x.hasAttribute('aria-labelledby')).map(x => x.name),
-        narrow: [...document.querySelectorAll('.mz-button, .mz-mobile-nav > a, .mz-mobile-nav > button')].filter(x => x.checkVisibility() &&
+        narrow: [...document.querySelectorAll('.mz-button, .mz-disclosure-trigger, .mz-mobile-nav > a, .mz-mobile-nav > button')].filter(x => x.checkVisibility() &&
           (x.offsetHeight < 44 || x.offsetWidth < 44)).map(x => x.textContent.trim())
       })`);
       assert.ok(geometry.root <= width && geometry.viewport === width, `${site} ${screen.id} overflow at ${width}: ${JSON.stringify(geometry)}`);
       assert.equal(geometry.headings, 1, `${site} ${screen.id} page heading`);
-      assert.ok(geometry.modal, `${site} ${screen.id} centered dialog at ${width}px`);
+      if (site === "web" && screen.id === "support" && width === 320) {
+        const title = await evaluate(`(() => {
+          const h = document.querySelector("main h1");
+          const range = document.createRange();
+          range.selectNodeContents(h);
+          return range.getClientRects().length;
+        })()`);
+        assert.equal(title, 1, "Support heading fits on one line at 320px");
+      }
+      if (geometry.workspace) {
+        assert.equal(geometry.workspace.width, 220, `${site} ${screen.id} rail width`);
+        assert.equal(geometry.workspace.margin, 12, `${site} ${screen.id} rail margin`);
+        assert.equal(geometry.workspace.top, 12, `${site} ${screen.id} rail top inset`);
+        assert.equal(geometry.workspace.bottom, 12, `${site} ${screen.id} rail bottom inset`);
+        assert.ok(geometry.workspace.separation >= 24, `${site} ${screen.id} rail separation`);
+        if (site === "web") assert.ok(geometry.workspace.work <= 960, `${site} ${screen.id} work area width`);
+      }
+      assert.ok(geometry.modal, `${site} ${screen.id} dialog placement at ${width}px`);
       assert.deepEqual(geometry.unlabeled, [], `${site} ${screen.id} field labels`);
       assert.deepEqual(geometry.narrow, [], `${site} ${screen.id} control targets`);
+      if (site === "web" && screen.id === "order" && width === 320) {
+        assert.ok(await evaluate(`(() => {
+          const label = [...document.querySelectorAll(".mzt-record-facts .mz-status-label")].find(x => x.textContent.includes("подтверждения"));
+          if (!label) return false;
+          const node = label.firstChild;
+          const word = "подтверждения";
+          const start = node.textContent.indexOf(word);
+          if (start < 0) return false;
+          const range = document.createRange();
+          range.setStart(node, start); range.setEnd(node, start + word.length);
+          return range.getClientRects().length === 1;
+        })()`), "Payment status keeps the word confirmation intact at 320px");
+      }
+      if (site === "web" && screen.id === "dashboard" && width === 320) {
+        assert.ok(await evaluate(`(() => {
+          const heading = document.querySelector(".mz-page-heading h1");
+          return heading?.textContent === "Roman_With_24_Characters" && heading.querySelectorAll("wbr").length === 3;
+        })()`), "Full customer name with preferred separator breaks");
+      }
+      if ([320,390].includes(width) && (site === "web" && ["plans","support-thread"].includes(screen.id) ||
+          site === "admin" && screen.id === "user-details")) {
+        const clearance = await evaluate(`(() => {
+          const nav = document.querySelector(".mz-mobile-nav");
+          const controls = [...document.querySelectorAll("main a, main button, main input, main textarea, main summary")]
+            .filter(x => x.checkVisibility() && !x.closest("dialog"));
+          const last = controls.at(-1);
+          if (!nav || !last || !nav.checkVisibility()) return null;
+          last.scrollIntoView({block: "end", inline: "nearest", behavior: "instant"});
+          const target = last.getBoundingClientRect();
+          return { bottom: target.bottom, top: target.top, navTop: nav.getBoundingClientRect().top };
+        })()`);
+        assert.ok(clearance && clearance.top >= -1 && clearance.bottom <= clearance.navTop + 1,
+          `${site} ${screen.id} bottom navigation clearance at ${width}: ${JSON.stringify(clearance)}`);
+        await evaluate("window.scrollTo(0,0)");
+      }
       metrics.responsive.push({ screen: screen.id, width });
-      if (width === 390 || width === 1440) {
+      if (snapshotWidths.includes(width)) {
         await evaluate("window.scrollTo(0,0)");
         await delay(200);
         const screenshot = await send("Page.captureScreenshot", { format: "png" });
         await writeFile(join(output, `${screen.id}-${width}.png`), Buffer.from(screenshot.data, "base64"));
       }
     }
+    const links = snapshotWidths.map(width => `[${width} px](${screen.id}-${width}.png)`);
+    screenIndex.push(`| ${screen.id} | \`${new URL(screen.path, origin).pathname}\` | ${links.join(" | ")} |`);
+    await writeFile(join(output, "INDEX.md"), screenIndex.join("\n") + "\n");
   }
 
   await viewport(390, 844);
@@ -149,7 +245,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
   }
   const index = Object.entries(metrics.assets).find(([name]) => /^index-.*\.js$/.test(name));
   const css = Object.entries(metrics.assets).find(([name]) => /^index-.*\.css$/.test(name));
-  assert.ok(index && index[1].gzip <= 150 * 1024, "First route JS gzip budget");
+  assert.ok(index && index[1].gzip <= 150 * 1024, `${site} first route JS gzip budget: ${index?.[1].gzip ?? "missing"} bytes / ${150 * 1024}`);
   assert.ok(css && css[1].gzip <= 25 * 1024, "First route CSS gzip budget");
   const fonts = Object.entries(metrics.assets).filter(([name]) => name.endsWith(".woff2"));
   assert.ok(fonts.reduce((sum, [, asset]) => sum + asset.bytes, 0) <= 90 * 1024, "Font budget");
@@ -166,15 +262,23 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
       await delay(500);
       samples.push(await evaluate(`({
         ...window.__mztMetrics,
+        scriptEncodedBytes: performance.getEntriesByType("resource").filter(entry => new URL(entry.name).pathname.endsWith(".js")).reduce((size, entry) => size + entry.encodedBodySize, 0),
         transferBytes: performance.getEntriesByType("resource").reduce((size, entry) => size + entry.transferSize, 0)
           + performance.getEntriesByType("navigation")[0].transferSize
       })`));
     }
     samples.sort((a, b) => (a.lcp ?? Infinity) - (b.lcp ?? Infinity));
-    metrics.performance.push({ screen: screen.id, median: samples[1], samples });
+    const median = { ...samples[1], cls: samples.map(sample => sample.cls).sort((a, b) => a - b)[1],
+      cumulativeLayoutShift: samples.map(sample => sample.cumulativeLayoutShift).sort((a, b) => a - b)[1] };
+    metrics.performance.push({ screen: screen.id, median, samples });
+    console.log(`${site} ${screen.id}: median LCP ${median.lcp}ms, CLS ${median.cls.toFixed(4)}, cumulative shifts ${median.cumulativeLayoutShift.toFixed(4)}`);
   }
   await send("Emulation.setCPUThrottlingRate", { rate: 1 });
   await send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
   await writeFile(join(output, "qa.json"), JSON.stringify(metrics, null, 2) + "\n");
+  if (site === "web") {
+    const login = metrics.performance.find(result => result.screen === "login");
+    assert.ok(login && login.median.cls <= 0.1, `Client login CLS budget exceeded: ${JSON.stringify(login)}`);
+  }
   console.log(`${site}: ${metrics.responsive.length} viewport checks; screenshot and performance evidence in ${output}`);
 }

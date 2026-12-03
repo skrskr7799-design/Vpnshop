@@ -8,6 +8,11 @@
   padding: 0;
   margin-block: .75rem;
 }
-.mzt-product-links li { min-width: 0; overflow-wrap: anywhere; }
-.mzt-product-links a { display: inline-flex; align-items: center; min-height: 44px; color: var(--mz-accent); }
+.mzt-product-links li { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.mzt-product-links a { display: inline-flex; align-items: center; min-height: 44px; max-width: 100%; color: var(--mz-accent); overflow-wrap: anywhere; }
 .mzt-product-brand { overflow-wrap: anywhere; }
+
+@media (max-width: 430px) {
+  .mzt-product-links { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .mzt-product-links a { width: fit-content; }
+}

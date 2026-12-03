@@ -1,5 +1,7 @@
+import { claimName, nameAvailability } from "./mzt-names";
+import type { AssignmentPanel } from "../remnawave/remnawave.assignment";
 import { randomUUID } from "node:crypto";
-import { requireAdmission } from "../../config/product";
+import { registrationStatus, requireRegistration } from "./registration-policy";
 import { emailAvailable, env } from "../../config/env";
 import { enqueueMail } from "../mail/outbox";
 import type { FastifyBaseLogger } from "fastify";
@@ -52,16 +54,19 @@ export const toPublicUser = (user: Pick<User, "id" | "email" | "role" | "emailVe
 // ───────────── Регистрация ─────────────
 // Всегда отвечает одинаково (наружу ничего не утекает): есть такой аккаунт или нет,
 // узнать можно только из письма на этот адрес.
-export async function register({ email, password }: RegisterInput, ctx: AuthContext): Promise<string> {
-  requireAdmission(env, "registration");
+export async function register({ email, password, name }: RegisterInput, ctx: AuthContext,
+  panel?: AssignmentPanel): Promise<string> {
+  if (env.MAINTENANCE_MODE) throw new AppError(503, "MAINTENANCE_MODE");
+  if (!(await registrationStatus(prisma)).email) throw new AppError(403, "REGISTRATION_CLOSED");
   const reference = randomUUID();
   if (!await consumeMailBudget(email, "register")) return reference;
+  if (!(await nameAvailability(prisma, name, panel)).available) throw new AppError(409, "MZT_NAME_TAKEN");
   const passwordHash = await hashPassword(password);
   const now = new Date();
   await prisma.pendingRegistration.deleteMany({ where: { expiresAt: { lt: now } } });
 
   const mail = await prisma.$transaction(async db => {
-    requireAdmission(env, "registration");
+    await requireRegistration(db, "email");
     await lockRegistration(db, email);
     if (await emailInUse(db, email)) {
       if (!emailAvailable) return undefined;
@@ -75,9 +80,10 @@ export async function register({ email, password }: RegisterInput, ctx: AuthCont
     });
     const token = emailAvailable && !reservation ? generateToken() : undefined;
     const expiresAt = new Date(+now + VERIFY_TTL_MS);
-    await db.pendingRegistration.create({ data: {
+    const request = await db.pendingRegistration.create({ data: {
       email, passwordHash, approvalHash: sha256(reference), expiresAt, ...(token && { tokenHash: sha256(token) }),
     } });
+    await claimName(db, name, { pendingId: request.id, expiresAt });
     if (!token) return undefined;
     const mail = verifyEmailMail(email, token);
     if (env.MAIL_QUEUE_KEY) await enqueueMail(db, mail, expiresAt);
@@ -111,10 +117,14 @@ export async function verifyEmail(token: string, claims?: AuthClaims): Promise<v
         if (await db.pendingRegistration.findFirst({
           where: { email: pending.email, passwordHash: null, expiresAt: { gt: now } }, select: { id: true },
         })) throw new AppError(400, "INVALID_TOKEN");
-        const taken = await db.pendingRegistration.deleteMany({ where: { id: pending.id, expiresAt: { gt: now } } });
-        if (taken.count !== 1) throw new AppError(400, "INVALID_TOKEN");
-        await createEmailAccount(db, { email: pending.email, passwordHash: pending.passwordHash, emailVerifiedAt: now });
-        await db.pendingRegistration.deleteMany({ where: { email: pending.email } });
+        const recorded = await db.pendingRegistration.updateMany({ where: {
+          id: pending.id, tokenHash, expiresAt: { gt: now },
+        }, data: { tokenHash: null, emailVerifiedAt: now } });
+        if (recorded.count !== 1) throw new AppError(400, "INVALID_TOKEN");
+        // Keep the claimant's application and password for the independent approval.
+        await db.pendingRegistration.updateMany({
+          where: { email: pending.email, id: { not: pending.id }, tokenHash: { not: null } }, data: { tokenHash: null },
+        });
         return;
       }
       const record = await db.verificationToken.findUnique({ where: { tokenHash } });
@@ -133,7 +143,7 @@ export async function verifyEmail(token: string, claims?: AuthClaims): Promise<v
       });
       if (used.count !== 1) throw new AppError(400, "INVALID_TOKEN");
       await db.user.update({ where: { id: owner.id }, data: {
-        email: record.email, emailVerifiedAt: now, activationRequired: false,
+        email: record.email, emailVerifiedAt: now,
       } });
       await db.authIdentity.updateMany({
         where: { userId: owner.id, provider: "EMAIL", providerId: record.email }, data: { verifiedAt: now },
@@ -192,7 +202,7 @@ export async function setEmailPassword(claims: AuthClaims, confirmationId: strin
     await db.authIdentity.upsert({
       where: { userId_provider: { userId: owner.id, provider: "EMAIL" } },
       create: { userId: owner.id, provider: "EMAIL", providerId: owner.email, passwordHash, verifiedAt: owner.emailVerifiedAt },
-      update: { passwordHash, temporaryPasswordExpiresAt: null },
+      update: { passwordHash, passwordRecoveryRequired: false },
     });
     await db.user.update({ where: { id: owner.id }, data: { emailLoginDisabled: false } });
     await db.verificationToken.updateMany({ where: { userId: owner.id, type: "PASSWORD_RESET", usedAt: null }, data: { usedAt: new Date() } });
@@ -202,33 +212,12 @@ export async function setEmailPassword(claims: AuthClaims, confirmationId: strin
 
 export function createEmailAccount(db: Prisma.TransactionClient, input: {
   email: string; passwordHash: string; emailVerifiedAt?: Date; displayName?: string;
-  activationRequired?: boolean; manualActivatedAt?: Date; temporaryPasswordExpiresAt?: Date;
+  activationRequired?: boolean; manualActivatedAt?: Date;
 }) {
-  const { passwordHash, temporaryPasswordExpiresAt, ...user } = input;
+  const { passwordHash, ...user } = input;
   return db.user.create({ data: { ...user, identities: { create: {
-    provider: "EMAIL", providerId: user.email, passwordHash, verifiedAt: user.emailVerifiedAt, temporaryPasswordExpiresAt,
+    provider: "EMAIL", providerId: user.email, passwordHash, verifiedAt: user.emailVerifiedAt,
   } } }, select: { id: true } });
-}
-
-export async function changeTemporaryUserPassword(email: string, temporaryPassword: string, password: string) {
-  const identity = await prisma.authIdentity.findUnique({ where: { provider_providerId: { provider: "EMAIL", providerId: email } } });
-  const valid = identity?.passwordHash ? await verifyPassword(identity.passwordHash, temporaryPassword)
-    : (await verifyAgainstDummy(temporaryPassword), false);
-  if (!identity || !valid || !identity.temporaryPasswordExpiresAt || identity.temporaryPasswordExpiresAt <= new Date())
-    throw new AppError(401, "INVALID_CREDENTIALS");
-  if (temporaryPassword === password) throw new AppError(400, "PASSWORD_MUST_CHANGE");
-  const passwordHash = await hashPassword(password);
-  await prisma.$transaction(async db => {
-    const owner = await lockIdentityOwner(db, identity.userId);
-    if (!owner || owner.role !== "USER" || owner.status !== "ACTIVE" || owner.emailLoginDisabled)
-      throw new AppError(403, "ACCOUNT_BLOCKED");
-    const consumed = await db.authIdentity.updateMany({
-      where: { id: identity.id, passwordHash: identity.passwordHash, temporaryPasswordExpiresAt: { gt: new Date() } },
-      data: { passwordHash, temporaryPasswordExpiresAt: null },
-    });
-    if (consumed.count !== 1) throw new AppError(401, "INVALID_CREDENTIALS");
-    await revokeAllUserSessions(identity.userId, db);
-  });
 }
 
 // ───────────── Вход ─────────────
@@ -255,12 +244,8 @@ export async function login(
     if (owner?.status !== "ACTIVE" || owner.role !== "USER" || owner.emailLoginDisabled) throw new AppError(403, "ACCOUNT_BLOCKED");
     const current = await db.authIdentity.findUnique({ where: { id: identity.id } });
     if (!current || current.passwordHash !== identity.passwordHash) throw new AppError(401, "INVALID_CREDENTIALS");
-    if (current.temporaryPasswordExpiresAt) {
-      if (current.temporaryPasswordExpiresAt <= new Date()) throw new AppError(401, "INVALID_CREDENTIALS");
-      throw new AppError(403, "TEMPORARY_PASSWORD");
-    }
     if (owner.activationRequired) throw new AppError(403, "ACTIVATION_PENDING");
-    const tokens = await createSession(owner, { ip: ctx.ip, userAgent: ctx.userAgent }, db);
+    const tokens = await createSession(owner, { ip: ctx.ip, userAgent: ctx.userAgent, loginMethod: "EMAIL" }, db);
     return { user: toPublicUser(owner), ...tokens };
   });
 }
@@ -318,7 +303,7 @@ export async function resetPassword({ token, password }: ResetPasswordInput): Pr
     await tx.authIdentity.upsert({
       where: { userId_provider: { userId: user.id, provider: "EMAIL" } },
       create: { userId: user.id, provider: "EMAIL", providerId: user.email, passwordHash, verifiedAt: now },
-      update: { passwordHash, temporaryPasswordExpiresAt: null },
+      update: { passwordHash, passwordRecoveryRequired: false },
     });
     // после смены пароля все устройства должны войти заново
     await revokeAllUserSessions(user.id, tx);
@@ -327,8 +312,8 @@ export async function resetPassword({ token, password }: ResetPasswordInput): Pr
 
 // ───────────── Текущий пользователь ─────────────
 export async function getCurrentUser(userId: string): Promise<PublicUser> {
-  const user = await prisma.user.findUnique({ where: { id: userId } });
+  const user = await prisma.user.findUnique({ where: { id: userId }, include: { mztName: { select: { name: true } } } });
   if (!user) throw new AppError(401, "UNAUTHENTICATED");
   if (user.status !== "ACTIVE") throw new AppError(403, "ACCOUNT_BLOCKED");
-  return toPublicUser(user);
+  return { ...toPublicUser(user), mztName: user.mztName?.name ?? null, mztNameRequired: user.mztNameRequired && !user.mztName };
 }

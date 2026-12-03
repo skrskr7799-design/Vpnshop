@@ -14,7 +14,7 @@ export function useAuthCapabilities() {
   return useQuery({ queryKey: ["auth", "oauth-providers"], queryFn, staleTime: 30_000, retry: false });
 }
 
-export function useOAuthProviders() {
+export function useOAuthProviders(enabled = true) {
   return useQuery({ queryKey: ["auth", "oauth-providers"], queryFn, staleTime: 30_000,
-    select: (result: Capabilities) => result.providers, retry: false });
+    select: (result: Capabilities) => result.providers, retry: false, enabled });
 }

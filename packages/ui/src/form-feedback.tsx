@@ -1,0 +1,112 @@
+import { useEffect } from "react";
+
+const errorSelector = '[role="alert"], [aria-invalid="true"]';
+const shakeClass = "mz-form-shake";
+
+/**
+ * One feedback boundary for each application. React validation, server error
+ * messages and native browser validation share the same restrained motion.
+ * Does not intercept submissions, change errors, move focus or validate fields.
+ */
+export function FormFeedback() {
+  useEffect(() => {
+    const root = document.getElementById("root");
+    if (!root) return;
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const pending = new Set<HTMLElement>();
+    const animated = new Set<HTMLElement>();
+    let frame = 0;
+
+    function stop() {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      pending.clear();
+      for (const element of animated) element.classList.remove(shakeClass);
+      animated.clear();
+    }
+
+    function flush() {
+      frame = 0;
+      if (motion.matches || document.documentElement.hasAttribute("data-mzt-reduce-motion")) {
+        stop();
+        return;
+      }
+      // Batch layout reads and class writes. Ignore messages in closed disclosures/dialogs.
+      const targets = [...pending].filter(element => element.isConnected &&
+        element.getClientRects().length > 0 && getComputedStyle(element).visibility === "visible");
+      pending.clear();
+      for (const element of targets) element.classList.remove(shakeClass);
+      if (targets.length) void root!.offsetWidth;
+      for (const element of targets) {
+        animated.add(element);
+        element.classList.add(shakeClass);
+      }
+    }
+
+    function queue(element: Element | null) {
+      if (!(element instanceof HTMLElement) || !root!.contains(element)) return;
+      pending.add(element);
+      if (!frame) frame = requestAnimationFrame(flush);
+    }
+
+    function collect(node: Node) {
+      if (!(node instanceof Element)) return;
+      if (node.matches(errorSelector)) queue(node);
+      node.querySelectorAll(errorSelector).forEach(queue);
+    }
+
+    const observer = new MutationObserver(records => {
+      for (const record of records) {
+        if (record.type === "attributes") {
+          if (record.target instanceof Element && record.target.matches(errorSelector)) queue(record.target);
+        } else {
+          const parent = record.target instanceof Element ? record.target : record.target.parentElement;
+          queue(parent?.closest('[role="alert"]') ?? null);
+          record.addedNodes.forEach(collect);
+          // React may remove an error node before animationend fires.
+          record.removedNodes.forEach(node => {
+            if (node instanceof Element) {
+              if (node instanceof HTMLElement) animated.delete(node);
+              node.querySelectorAll<HTMLElement>("." + shakeClass).forEach(element => animated.delete(element));
+            }
+          });
+        }
+      }
+    });
+    observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true,
+      attributeFilter: ["aria-invalid", "role"] });
+    root.querySelectorAll(errorSelector).forEach(queue);
+
+    function invalid(event: Event) {
+      // Native validation: leave the browser's validation message and focus intact.
+      if (event.target instanceof HTMLElement) queue(event.target);
+    }
+    function submit(event: Event) {
+      // Repeated client validation may leave identical React error markup in place.
+      if (event.target instanceof HTMLFormElement) {
+        event.target.querySelectorAll('[aria-invalid="true"]').forEach(queue);
+      }
+    }
+    function finish(event: AnimationEvent) {
+      if (event.animationName !== shakeClass || !(event.target instanceof HTMLElement)) return;
+      event.target.classList.remove(shakeClass);
+      animated.delete(event.target);
+    }
+    root.addEventListener("invalid", invalid, true);
+    root.addEventListener("submit", submit, true);
+    root.addEventListener("animationend", finish);
+    motion.addEventListener("change", stop);
+    const preferenceObserver = new MutationObserver(stop);
+    preferenceObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-mzt-reduce-motion"] });
+    return () => {
+      observer.disconnect();
+      preferenceObserver.disconnect();
+      root.removeEventListener("invalid", invalid, true);
+      root.removeEventListener("submit", submit, true);
+      root.removeEventListener("animationend", finish);
+      motion.removeEventListener("change", stop);
+      stop();
+    };
+  }, []);
+  return null;
+}

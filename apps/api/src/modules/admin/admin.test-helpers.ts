@@ -1,10 +1,11 @@
+import { audienceCommands } from "./audience";
 import { randomUUID } from "node:crypto";
 import { prisma } from "../../lib/prisma";
 import { sha256 } from "../../lib/crypto";
 import { supportCommands } from "../support/support.service";
 import { commandFingerprint, type Commands } from "./commands";
 import { staffCommands } from "./staff";
-import { storeCommands } from "./store-commands";
+import { panelAccessCommands, storeCommands } from "./store-commands";
 import type { FastifyInstance } from "fastify";
 import { env } from "../../config/env";
 import { adminLogin, confirmEnrollment, createStaffAccount, startEnrollment } from "./auth/admin-auth.service";
@@ -64,7 +65,7 @@ export async function prepareCommand(sessionToken: string, operation: string, ta
   expectedVersion: string | number, data: object, options: { expired?: boolean; reason?: string } = {}) {
   const session = await prisma.adminSession.findUniqueOrThrow({ where: { tokenHash: sha256(sessionToken) },
     select: { id: true, user: { select: { staffCredential: true } } } });
-  const entries: Commands = { ...staffCommands, ...storeCommands, ...supportCommands };
+  const entries: Commands = { ...staffCommands, ...storeCommands, ...audienceCommands, ...panelAccessCommands(), ...supportCommands };
   const entry = entries[operation]!;
   const reason = options.reason ?? "Integration test command";
   const body = { expectedVersion: String(expectedVersion), reason, command: entry.parse(data) };

@@ -2,16 +2,21 @@ import {
   CreateUserCommand,
   GetInternalSquadsCommand,
   GetMetadataCommand,
+  GetUsersCommand,
   GetUserByIdCommand,
+  GetUserHwidDevicesCommand,
+  DeleteUserHwidDeviceCommand,
+  DeleteAllUserHwidDevicesCommand,
   DisableUserCommand,
   EnableUserCommand,
+  RevokeUserSubscriptionCommand,
   GetUserByUsernameCommand,
   UpdateUserCommand,
 } from "@remnawave/backend-contract";
 import { describe, expect, it } from "vitest";
 import { REMNAWAVE_ROUTES, toCreateBody, toUpdateBody } from "./remnawave.client";
 import { PANEL_USER } from "./remnawave.fixtures";
-import { remnawaveUserSchema } from "./remnawave.schemas";
+import { hwidDevicesResponseSchema, remnawaveUserSchema } from "./remnawave.schemas";
 import { remnawaveUsernameFor } from "./remnawave.username";
 
 // Сверка с ОФИЦИАЛЬНЫМ контрактом панели. Пакет @remnawave/backend-contract стоит как devDependency
@@ -19,6 +24,9 @@ import { remnawaveUsernameFor } from "./remnawave.username";
 // клиент использует собственные схемы, а контракт нужен тут, чтобы заметить расхождение при обновлении.
 describe("контракт Remnawave 3.4.17", () => {
   it("маршруты и методы совпадают с официальными", () => {
+    expect(REMNAWAVE_ROUTES.users).toBe(GetUsersCommand.url);
+    expect(GetUsersCommand.RequestQuerySchema.parse({ start: "50", size: "50" }))
+      .toMatchObject({ start: 50, size: 50 });
     expect(REMNAWAVE_ROUTES.users).toBe(CreateUserCommand.url);
     expect(REMNAWAVE_ROUTES.users).toBe(UpdateUserCommand.url);
     expect(REMNAWAVE_ROUTES.userByUsername("vs_abc")).toBe(GetUserByUsernameCommand.url("vs_abc"));
@@ -33,6 +41,46 @@ describe("контракт Remnawave 3.4.17", () => {
     expect(CreateUserCommand.endpointDetails.REQUEST_METHOD.toLowerCase()).toBe("post");
     expect(UpdateUserCommand.endpointDetails.REQUEST_METHOD.toLowerCase()).toBe("patch");
     expect(GetUserByUsernameCommand.endpointDetails.REQUEST_METHOD.toLowerCase()).toBe("get");
+  });
+
+  it("matches the official full rotation route and accepts a staged replacement ID", () => {
+    expect(REMNAWAVE_ROUTES.revokeSubscription(7)).toBe(RevokeUserSubscriptionCommand.url("7"));
+    expect(RevokeUserSubscriptionCommand.endpointDetails.REQUEST_METHOD.toLowerCase()).toBe("post");
+    expect(RevokeUserSubscriptionCommand.RequestBodySchema.safeParse({
+      shortUuid: "synthetic-replacement-id", revokeOnlyPasswords: false,
+    }).success).toBe(true);
+  });
+
+  it("matches HWID read and mutation commands and strips network metadata", () => {
+    expect(REMNAWAVE_ROUTES.userDevices(7)).toBe(GetUserHwidDevicesCommand.url("7"));
+    expect(GetUserHwidDevicesCommand.endpointDetails.REQUEST_METHOD.toLowerCase()).toBe("get");
+    expect(REMNAWAVE_ROUTES.deleteDevice).toBe(DeleteUserHwidDeviceCommand.url);
+    expect(REMNAWAVE_ROUTES.deleteAllDevices).toBe(DeleteAllUserHwidDevicesCommand.url);
+    expect(DeleteUserHwidDeviceCommand.endpointDetails.REQUEST_METHOD.toLowerCase()).toBe("post");
+    expect(DeleteAllUserHwidDevicesCommand.endpointDetails.REQUEST_METHOD.toLowerCase()).toBe("post");
+    expect(DeleteUserHwidDeviceCommand.RequestBodySchema.parse({ userId: 7, hwid: "synthetic-device" }))
+      .toEqual({ userId: 7, hwid: "synthetic-device" });
+    expect(DeleteAllUserHwidDevicesCommand.RequestBodySchema.parse({ userId: 7 })).toEqual({ userId: 7 });
+    const timestamp = "2026-11-01T10:00:00.000Z";
+    const source = { response: { total: 1, devices: [{
+      hwid: "synthetic-device", userId: 7, platform: "Android", osVersion: null, deviceModel: "Fixture",
+      userAgent: null, requestIp: null, createdAt: timestamp, updatedAt: timestamp,
+    }] } };
+    expect(GetUserHwidDevicesCommand.ResponseSchema.safeParse(source).success).toBe(true);
+    expect(hwidDevicesResponseSchema.parse(source).response.devices).toEqual([{
+      userId: 7, hwid: "synthetic-device", platform: "Android", deviceModel: "Fixture", createdAt: new Date(timestamp), updatedAt: new Date(timestamp),
+    }]);
+  });
+
+  it("uses first-class contact fields for create and contact-only PATCH", () => {
+    const contacts = { email: "verified@example.invalid", telegramId: 1246789 };
+    const created = toCreateBody({ ...contacts, username: "fixture_contact", expireAt: new Date(Date.now() + 3600_000),
+      hwidDeviceLimit: 3, activeInternalSquads: [] });
+    expect(CreateUserCommand.RequestBodySchema.parse(created)).toMatchObject(contacts);
+    const updated = toUpdateBody({ id: 5, ...contacts });
+    expect(UpdateUserCommand.RequestBodySchema.parse(updated)).toMatchObject(contacts);
+    expect(updated).toEqual({ id: 5, ...contacts });
+    expect(toUpdateBody({ id: 5 })).toEqual({ id: 5 });
   });
 
   it("тело создания пользователя проходит официальную валидацию", () => {

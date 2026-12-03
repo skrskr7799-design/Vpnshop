@@ -3,6 +3,9 @@ BEGIN;
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO mzt_public,mzt_admin,mzt_worker,mzt_billing,mzt_notifications,mzt_backup,mzt_monitor;
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM mzt_public,mzt_admin,mzt_worker,mzt_billing,mzt_notifications,mzt_backup,mzt_monitor;
+-- Logical restores omit ACLs. Reapply the PUBLIC denial before granting the intended callers.
+REVOKE EXECUTE ON FUNCTION mzt_lock_offer_plan(text), mzt_lock_order(text),
+  mzt_lock_notice_recipient(text), mzt_lock_panel_profile_owner(text) FROM PUBLIC;
 GRANT SELECT (migration_name,finished_at,rolled_back_at) ON "_prisma_migrations"
   TO mzt_public,mzt_admin,mzt_worker,mzt_billing,mzt_notifications,mzt_monitor;
 
@@ -10,6 +13,18 @@ GRANT SELECT ON "User","Plan","PlanPrice","OfferVersion","Order","Payment","Orde
    "Subscription","PeriodGrant","Adjustment","ServiceHold","DesiredAssignment","FulfillmentJob","PanelBinding"
   TO mzt_public;
 GRANT INSERT ON "User","Order" TO mzt_public;
+GRANT SELECT (id,"subscriptionLinkAllowed","registrationEnabled","emailRegistrationEnabled",
+  "googleRegistrationEnabled","telegramRegistrationEnabled") ON "AdminOperationalSettings" TO mzt_public;
+GRANT SELECT (status,"purchasePauseUntil") ON "PanelInventory" TO mzt_public;
+GRANT SELECT,UPDATE ("readAt") ON "CustomerNotice" TO mzt_public;
+GRANT SELECT,INSERT ON "CustomerNotice" TO mzt_admin;
+GRANT SELECT,INSERT,UPDATE ON "CustomerSegment","AdminAudiencePreview" TO mzt_admin;
+GRANT SELECT,INSERT ON "AudienceCampaign","AudienceCampaignRecipient" TO mzt_admin;
+GRANT SELECT,UPDATE ("completedAt",title,body) ON "AudienceCampaign" TO mzt_worker;
+GRANT SELECT,UPDATE (status) ON "AudienceCampaignRecipient" TO mzt_worker;
+GRANT SELECT ON "CustomerSegment" TO mzt_worker;
+GRANT INSERT, SELECT (id) ON "CustomerNotice" TO mzt_worker;
+GRANT EXECUTE ON FUNCTION mzt_lock_notice_recipient(text) TO mzt_worker;
 GRANT EXECUTE ON FUNCTION mzt_lock_offer_plan(text) TO mzt_public;
 GRANT EXECUTE ON FUNCTION mzt_lock_order(text) TO mzt_admin,mzt_billing;
 ALTER TABLE "Order" ENABLE ROW LEVEL SECURITY;
@@ -19,7 +34,11 @@ DROP POLICY IF EXISTS mzt_order_checkout ON "Order";
 CREATE POLICY mzt_order_checkout ON "Order" FOR INSERT TO mzt_public WITH CHECK (
   status = 'PENDING' AND "paidAt" IS NULL AND "fulfilledAt" IS NULL AND "offerVersionId" IS NOT NULL
 );
-GRANT UPDATE ("email","emailVerifiedAt","emailLoginDisabled","activationRequired","updatedAt") ON "User" TO mzt_public;
+GRANT SELECT,INSERT ON "PanelAccessAction" TO mzt_public;
+GRANT SELECT,INSERT,DELETE ON "MztName" TO mzt_public;
+GRANT SELECT,UPDATE ("userId","pendingId","expiresAt") ON "MztName" TO mzt_admin;
+GRANT SELECT ("userId",name) ON "MztName" TO mzt_worker;
+GRANT UPDATE ("email","emailVerifiedAt","emailLoginDisabled","activationRequired","panelRotationUses","marketingNoticesOptIn","mztNameRequired","updatedAt") ON "User" TO mzt_public;
 ALTER TABLE "User" ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS mzt_public_user_read ON "User";
 CREATE POLICY mzt_public_user_read ON "User" FOR SELECT TO mzt_public USING (true);
@@ -44,7 +63,7 @@ GRANT INSERT ON "NotificationOutbox" TO mzt_public;
 GRANT SELECT (id) ON "NotificationOutbox" TO mzt_public;
 
 GRANT SELECT, INSERT, DELETE ON "PendingRegistration" TO mzt_admin;
-GRANT UPDATE ("passwordHash","temporaryPasswordExpiresAt") ON "AuthIdentity" TO mzt_admin;
+GRANT UPDATE ("passwordHash","passwordRecoveryRequired") ON "AuthIdentity" TO mzt_admin;
 GRANT SELECT (id,"userId",type,"usedAt"), INSERT ON "VerificationToken" TO mzt_admin;
 GRANT UPDATE ("usedAt") ON "VerificationToken" TO mzt_admin;
 GRANT SELECT, INSERT, UPDATE ON "AuthMailWindow" TO mzt_admin;
@@ -58,16 +77,39 @@ GRANT SELECT,INSERT,DELETE ON "AdminRecoveryCode","AdminTotp" TO mzt_admin;
 GRANT UPDATE ON "AdminTotp","AdminRecoveryCode" TO mzt_admin;
 GRANT SELECT,INSERT ON "AuditLog","AdminCommand","SupportMessage","SupportEvent","PeriodGrant" TO mzt_admin;
 GRANT SELECT ON "Adjustment" TO mzt_admin;
+GRANT UPDATE ("adminEndAt") ON "PeriodGrant" TO mzt_admin;
+GRANT SELECT,INSERT,UPDATE ("status","checkAt","updatedAt") ON "PanelAccessAction" TO mzt_admin;
 GRANT SELECT,INSERT,UPDATE ON "FulfillmentJob","DesiredAssignment" TO mzt_admin;
 GRANT SELECT, UPDATE ("nextCheckAt","updatedAt") ON "Payment" TO mzt_admin;
 GRANT SELECT,UPDATE ON "SessionFamily","Session" TO mzt_admin;
 GRANT SELECT,DELETE ON "IdentityProof","OAuthFlow" TO mzt_admin;
 
+GRANT SELECT,INSERT,UPDATE ("status","finishedAt","leaseId","leaseUntil") ON "PanelInventory" TO mzt_admin;
+GRANT SELECT,UPDATE ("adoptionState","adoptionActorId","adoptionCode","adoptionLeaseId","adoptionLeaseUntil","adoptionPreview","adoptionApproval")
+  ON "PanelInventoryFinding" TO mzt_admin;
+GRANT EXECUTE ON FUNCTION mzt_lock_panel_profile_owner(text) TO mzt_worker;
+GRANT UPDATE ("blockedReason") ON "PanelBinding" TO mzt_admin;
+GRANT SELECT,INSERT,UPDATE ON "PanelInventory" TO mzt_worker;
+GRANT SELECT,INSERT,UPDATE (code,"adoptionState","adoptionCode","adoptionLeaseId","adoptionLeaseUntil","adoptionPreview","adoptionApproval") ON "PanelInventoryFinding" TO mzt_worker;
+GRANT SELECT ("userId","createdAt") ON "SessionFamily" TO mzt_worker;
+GRANT SELECT,INSERT,UPDATE ("status","finishedAt") ON "OfferPublication" TO mzt_admin;
+GRANT SELECT,UPDATE ("status","finishedAt","offerVersionId") ON "OfferPublication" TO mzt_worker;
+GRANT SELECT,UPDATE (revision) ON "Plan" TO mzt_worker;
+GRANT SELECT,INSERT,UPDATE (amount,"isActive") ON "PlanPrice" TO mzt_worker;
+GRANT SELECT,INSERT,UPDATE ("withdrawnAt") ON "OfferVersion" TO mzt_worker;
+GRANT SELECT ("userId","deactivatedAt") ON "StaffCredential" TO mzt_worker;
+GRANT SELECT ("userId",provider,"providerId","verifiedAt") ON "AuthIdentity" TO mzt_worker;
+GRANT SELECT (id,"subscriptionLinkAllowed") ON "AdminOperationalSettings" TO mzt_worker;
+GRANT SELECT,UPDATE ("status","checkAt","updatedAt","replacementHash") ON "PanelAccessAction" TO mzt_worker;
 GRANT SELECT ON "User","Order","MerchantAccount","PaymentTransaction","OrderAllocation","PeriodGrant","ServiceHold","Adjustment" TO mzt_worker;
-GRANT SELECT,UPDATE ON "Subscription" TO mzt_worker;
+GRANT SELECT,UPDATE,INSERT (id,"userId","legacyUnverified") ON "Subscription" TO mzt_worker;
+GRANT INSERT (id,"subscriptionId",serial,"startAt","endAt","createdAt","calendarVersion","deviceLimit","panelObservationId")
+  ON "PeriodGrant" TO mzt_worker;
 GRANT SELECT,INSERT ON "DesiredAssignment","PanelObservation","AuditLog" TO mzt_worker;
 GRANT SELECT,INSERT,UPDATE ON "FulfillmentJob","FulfillmentLease","PanelBinding" TO mzt_worker;
 GRANT SELECT,INSERT,UPDATE,DELETE ON "WorkerHeartbeat" TO mzt_worker;
+
+GRANT SELECT (id,squads) ON "PanelObservation" TO mzt_billing;
 
 -- Finance is closed. The local process can inspect queue state but cannot create money facts.
 GRANT SELECT (status,"nextCheckAt","accountId") ON "Payment" TO mzt_billing;

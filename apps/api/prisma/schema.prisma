@@ -112,7 +112,19 @@ enum JobStatus {
 
 // ─────────────────────── Пользователи и вход ───────────────────────
 
+enum SubscriptionLinkPolicy {
+  INHERIT
+  ALLOW
+  DENY
+}
+
 model User {
+  mztName MztName?
+  mztNameRequired Boolean @default(false)
+  marketingNoticesOptIn Boolean @default(false)
+  panelRotationUses Int @default(0)
+  panelAccessActions PanelAccessAction[]
+  subscriptionLinkPolicy SubscriptionLinkPolicy @default(INHERIT)
   id              String     @id @default(uuid())
   email           String?    @unique // lowercase, владение определяется emailVerifiedAt
   emailVerifiedAt DateTime?
@@ -146,7 +158,10 @@ model User {
   supportCases SupportCase[]
   assignedCases SupportCase[] @relation("SupportAssignee")
   supportReads SupportReadCursor[]
+  customerNotices CustomerNotice[]
   @@index([role, createdAt, id])
+  @@index([role, displayName, createdAt, id])
+  @@index([emailVerifiedAt])
 }
 
 // Один способ входа = одна запись. Почта, Google и Telegram
@@ -157,12 +172,13 @@ model AuthIdentity {
   provider     AuthProvider
   providerId   String // email (lowercase) / Google sub / Telegram user id
   passwordHash String? // только для EMAIL, argon2id
-  temporaryPasswordExpiresAt DateTime?
+  passwordRecoveryRequired Boolean @default(false)
   verifiedAt   DateTime?
   createdAt    DateTime     @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@index([verifiedAt])
   @@unique([provider, providerId])
   @@unique([userId, provider])
 }
@@ -195,6 +211,8 @@ model Session {
 
 // Separate claims may exist for the same email. No claim can sign in.
 model PendingRegistration {
+  mztName MztName?
+  emailVerifiedAt DateTime?
   id           String   @id @default(uuid())
   email        String
   passwordHash String?  // Empty for an operator-created reservation
@@ -291,10 +309,39 @@ model Plan {
   revision    Int @default(0)
   createdAt   DateTime @default(now())
 
+  publications OfferPublication[]
   prices PlanPrice[]
   orders Order[]
 
   @@index([createdAt, id])
+}
+
+enum OfferPublicationStatus {
+  SCHEDULED
+  PUBLISHED
+  CANCELED
+  SUPERSEDED
+}
+
+model OfferPublication {
+  id             String @id @default(uuid())
+  planId         String
+  planRevision   Int
+  actorId        String
+  name           String
+  deviceLimit    Int
+  durationMonths Int
+  currency       Currency
+  amountMinor    Int
+  dueAt          DateTime
+  status         OfferPublicationStatus @default(SCHEDULED)
+  offerVersionId String?
+  finishedAt     DateTime?
+  createdAt      DateTime @default(now())
+  plan           Plan @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  @@index([status, dueAt])
+  @@index([planId, createdAt])
 }
 
 model PlanPrice {
@@ -416,6 +463,8 @@ model Payment {
   @@unique([accountId, externalId])
   @@unique([accountId, merchantReference])
   @@unique([orderId, requestKeyHash])
+  @@index([externalId])
+  @@index([merchantReference])
   @@index([orderId])
   @@index([accountId, nextCheckAt])
 }
@@ -573,6 +622,10 @@ model OrderAllocation {
 }
 
 model Subscription {
+  adminDeviceLimit Int?
+  adminShortenRevision Int?
+  adminShortenAt DateTime?
+  adoptedSquads String[] @default([])
   id               String @id @default(uuid())
   userId           String @unique
   legacyUnverified Boolean @default(false)
@@ -591,6 +644,8 @@ model Subscription {
 }
 
 model PeriodGrant {
+  adminEndAt DateTime?
+  adminCommandId String? @unique
   id              String @id @default(uuid())
   subscriptionId  String
   orderId         String? @unique
@@ -608,6 +663,8 @@ model PeriodGrant {
   adjustment Adjustment?
   assignments DesiredAssignment[]
 
+  panelObservationId String? @unique
+  panelObservation PanelObservation? @relation(fields: [panelObservationId], references: [id], onDelete: Restrict)
   incidentId String?
   basisGrantId String?
   compensationReason String?
@@ -686,6 +743,7 @@ model PanelBinding {
   confirmedAt DateTime?
   subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
 
+  @@index([username])
   @@unique([panelInstance, username])
   @@unique([panelInstance, remoteUserId])
 }
@@ -707,11 +765,13 @@ model PanelObservation {
   comparison String
 
   assignment DesiredAssignment @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  importedPeriod PeriodGrant?
 
   @@index([assignmentId, receivedAt])
 }
 
 model SessionFamily {
+  loginMethod AuthProvider?
   id         String @id
   userId     String
   userAgent  String?
@@ -725,6 +785,7 @@ model SessionFamily {
   proofs IdentityProof[]
 
   @@index([userId, revokedAt, expiresAt])
+  @@index([createdAt])
 }
 
 model OAuthFlow {
@@ -975,11 +1036,30 @@ model RefundIntent {
 }
 
 model AdminOperationalSettings {
+  registrationEnabled Boolean?
+  emailRegistrationEnabled Boolean @default(true)
+  googleRegistrationEnabled Boolean @default(true)
+  telegramRegistrationEnabled Boolean @default(true)
+  subscriptionLinkAllowed Boolean @default(true)
   twoFactorPolicy String?
   id                       String @id
   version                  Int @default(0)
   fulfillmentLagWarnSeconds Int @default(900)
   paymentLagWarnSeconds     Int @default(900)
+}
+
+model CustomerNotice {
+  marketing Boolean @default(false)
+  id String @id @default(uuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title String
+  body String
+  createdAt DateTime @default(now())
+  readAt DateTime?
+
+  @@index([userId, createdAt, id])
+  @@index([userId, readAt])
 }
 
 model NotificationOutbox {
@@ -992,4 +1072,173 @@ model NotificationOutbox {
   attempts    Int      @default(0)
 
   @@index([dueAt])
+}
+
+enum PanelAccessKind {
+  ROTATE
+  UNLINK_ONE
+  UNLINK_ALL
+}
+
+enum PanelAccessStatus {
+  QUEUED
+  DISPATCHED
+  REVIEW
+  CONFIRMED
+  CANCELED
+}
+
+model PanelAccessAction {
+  id                String            @id @default(uuid())
+  userId            String
+  requestKey        String
+  kind              PanelAccessKind
+  status            PanelAccessStatus @default(QUEUED)
+  customerRequested Boolean
+  selector          String?
+  subscriptionId    String
+  revision          Int
+  targetHash        String
+  replacementHash   String?
+  checkAt           DateTime          @default(now())
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  user              User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, requestKey])
+  @@index([status, checkAt])
+  @@index([userId, createdAt])
+}
+
+enum CustomerSegmentKind {
+  ALL
+  RECENT
+  DORMANT
+  EXPIRING
+}
+
+model CustomerSegment {
+  id        String @id @default(uuid())
+  name      String @unique
+  kind      CustomerSegmentKind
+  archived  Boolean @default(false)
+  revision  Int @default(1)
+  createdAt DateTime @default(now())
+
+  @@index([createdAt, id])
+}
+
+model AdminAudiencePreview {
+  id              String @id @default(uuid())
+  actorId         String @unique
+  segmentId       String
+  segmentRevision Int
+  effectHash      String
+  recipients      Json
+  expiresAt        DateTime
+  consumedAt       DateTime?
+  createdAt        DateTime @default(now())
+}
+
+enum AudienceDelivery {
+  PENDING
+  SENT
+  CHANGED
+  NO_CONSENT
+  AUTHORIZATION_REVOKED
+}
+
+model AudienceCampaign {
+  id        String @id
+  actorId   String
+  segmentId String
+  segmentRevision Int
+  total     Int
+  marketing Boolean
+  title     String?
+  body      String?
+  queuedAt  DateTime @default(now())
+  completedAt DateTime?
+  recipients AudienceCampaignRecipient[]
+
+  @@index([completedAt, queuedAt, id])
+}
+
+model AudienceCampaignRecipient {
+  campaignId String
+  userId     String
+  version    DateTime
+  status     AudienceDelivery @default(PENDING)
+  campaign AudienceCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@id([campaignId, userId])
+  @@index([campaignId, status, userId])
+}
+
+enum PanelInventoryStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  CANCELED
+  FAILED
+}
+
+model PanelInventory {
+  id            String @id @default(uuid())
+  panelInstance String
+  panelOrigin   String
+  discoveryTag  String?
+  purchasePauseUntil DateTime?
+  status        PanelInventoryStatus @default(QUEUED)
+  offset        Int @default(0)
+  expectedTotal Int?
+  lastRemoteId  BigInt?
+  matched       Int @default(0)
+  unbound       Int @default(0)
+  conflicts     Int @default(0)
+  dueAt         DateTime @default(now())
+  leaseId       String?
+  leaseUntil    DateTime?
+  failures      Int @default(0)
+  errorCode     String?
+  createdAt     DateTime @default(now())
+  finishedAt    DateTime?
+  findings      PanelInventoryFinding[]
+
+  @@index([createdAt, id])
+  @@index([purchasePauseUntil])
+}
+
+model PanelInventoryFinding {
+  id           String @id @default(uuid())
+  inventoryId  String
+  remoteUserId BigInt
+  userId       String?
+  adoptionState String?
+  adoptionActorId String?
+  adoptionLeaseId String?
+  adoptionLeaseUntil DateTime?
+  adoptionCode String?
+  adoptionPreview Json?
+  adoptionApproval String?
+  code         String
+  createdAt    DateTime @default(now())
+  inventory    PanelInventory @relation(fields: [inventoryId], references: [id], onDelete: Cascade)
+
+  @@unique([inventoryId, remoteUserId])
+  @@index([inventoryId, createdAt])
+  @@index([inventoryId, userId])
+  @@index([adoptionState, adoptionLeaseUntil])
+}
+
+model MztName {
+  key       String @id
+  name      String
+  userId    String? @unique
+  pendingId String? @unique
+  expiresAt DateTime?
+  user      User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pending   PendingRegistration? @relation(fields: [pendingId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
 }

@@ -14,3 +14,11 @@
   font-size: 1rem;
   text-align: center;
 }
+
+/* GuestOnly is already inside the signature scene. Do not create a second
+   viewport-height box inside the centered authentication panel. The initial
+   email form uses ~156px of content (title, gap, field and submit). */
+.mz-signature-panel > .page-status {
+  min-block-size: 156px;
+  padding: 0;
+}

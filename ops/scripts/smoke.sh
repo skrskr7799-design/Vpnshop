@@ -165,9 +165,15 @@ docker run --rm --network "${COMPOSE_PROJECT_NAME}_admin-ingress" --read-only --
       headers: { Host: "admin.mzt.test", "X-Forwarded-For": "127.0.0.1" } },
       r => { r.resume(); if (r.statusCode !== 403) { console.error("Expected isolated ACL rejection, received", r.statusCode); process.exit(1); } })
       .on("error", e => { console.error("Isolated ACL TLS request failed", e.code); process.exit(1); });'
-jq -nc --arg password "smoke-$(openssl rand -hex 18)" '{email:"synthetic@example.invalid",password:$password}' > "$tmp/customer.credentials"
+jq -nc --arg password "smoke-$(openssl rand -hex 18)" '{email:"synthetic@example.invalid",password:$password,name:"Smoke_Registration"}' > "$tmp/customer.credentials"
 request public 18443 -fsS -X POST -H 'Origin: https://public.mzt.test:18443' -H 'Content-Type: application/json' \
-  --data-binary @"$tmp/customer.credentials" https://public.mzt.test:18443/api/auth/register | jq -e '.ok'
+  --data-binary @"$tmp/customer.credentials" https://public.mzt.test:18443/api/auth/register | jq -e '.ok and (.registrationReference | type == "string")'
+dc exec -T db psql -U postgres -d vpnshop -At <<'SQL' | grep -qx t
+SELECT EXISTS (
+  SELECT FROM "PendingRegistration" r JOIN "MztName" n ON n."pendingId" = r.id
+  WHERE r.email = 'synthetic@example.invalid' AND n."key" = 'smoke_registration'
+) AND NOT EXISTS (SELECT FROM "User" WHERE email = 'synthetic@example.invalid');
+SQL
 request public 18443 -fsS https://public.mzt.test:18443/api/plans | jq -e '.offers | length == 0'
 dc exec -T db psql -U postgres -d vpnshop -Atc '
 SELECT count(*)=1 FROM "NotificationOutbox" WHERE payload NOT LIKE '"'"'%synthetic@example.invalid%'"'"'
@@ -188,6 +194,24 @@ AND NOT has_table_privilege('"'"'mzt_admin'"'"','"'"'"AuditLog"'"'"','"'"'UPDATE
 AND NOT has_table_privilege('"'"'mzt_worker'"'"','"'"'"User"'"'"','"'"'UPDATE'"'"')
 AND NOT has_table_privilege('"'"'mzt_billing'"'"','"'"'"PaymentTransaction"'"'"','"'"'INSERT'"'"')
 ' | grep -qx t
+dc exec -T db psql -U postgres -d vpnshop -At -v ON_ERROR_STOP=1 <<'SQL' | grep -qx t
+SELECT has_column_privilege('mzt_public','"AdminOperationalSettings"','subscriptionLinkAllowed','SELECT')
+AND NOT has_column_privilege('mzt_public','"AdminOperationalSettings"','twoFactorPolicy','SELECT')
+AND has_table_privilege('mzt_public','"CustomerNotice"','SELECT')
+AND has_column_privilege('mzt_public','"CustomerNotice"','readAt','UPDATE')
+AND NOT has_column_privilege('mzt_public','"CustomerNotice"','body','UPDATE')
+AND NOT has_table_privilege('mzt_public','"CustomerNotice"','INSERT')
+AND has_table_privilege('mzt_admin','"CustomerNotice"','INSERT')
+AND NOT has_column_privilege('mzt_admin','"CustomerNotice"','readAt','UPDATE')
+AND has_column_privilege('mzt_worker','"AuthIdentity"','providerId','SELECT')
+AND NOT has_column_privilege('mzt_worker','"AuthIdentity"','passwordHash','SELECT')
+AND has_column_privilege('mzt_worker','"Subscription"','userId','INSERT')
+AND NOT has_column_privilege('mzt_worker','"PeriodGrant"','allocationId','INSERT')
+AND has_function_privilege('mzt_worker','mzt_lock_panel_profile_owner(text)','EXECUTE')
+AND NOT has_function_privilege('mzt_public','mzt_lock_panel_profile_owner(text)','EXECUTE')
+AND NOT has_function_privilege('mzt_public','mzt_lock_notice_recipient(text)','EXECUTE')
+AND NOT has_function_privilege('mzt_public','mzt_lock_order(text)','EXECUTE');
+SQL
 for service in db public-api admin-api worker billing notifications web admin public-edge admin-edge exporter prometheus alertmanager alert-sink; do
   [[ "$(dc exec -T "$service" id -u)" != 0 ]]
   if [[ "$service" != *-edge ]]; then [[ -z "$(docker port "$(dc ps -q "$service")")" ]]; fi

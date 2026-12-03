@@ -85,12 +85,16 @@ const server = createServer(async (req, res) => {
   if (path === "/api/auth/logout") { signedIn = false; return res.writeHead(204).end(); }
   const admin = role === "OWNER";
   const permissions = ["dashboard:read", "users:read", "orders:read", "plans:read", "support:read", "support:reply", "ops:read", "jobs:read",
-    ...(admin ? ["plans:write", "finance:read", "audit:read", "staff:read", "staff:write", "users:create", "users:write", "security:self", "support:write"] : [])];
+    ...(admin ? ["jobs:write", "bindings:write", "access:write", "plans:write", "finance:read", "audit:read", "staff:read", "staff:write", "users:create", "users:write", "security:self", "support:write"] : [])];
   if (path === "/api/me") return json({ user: { id: role, username: role.toLowerCase(), email: role.toLowerCase() + "@example.invalid", role },
     security: { policy: "required", enrolled: true, requiresTotp: true, version: 3 }, permissions });
   if (path === "/api/dashboard") return json({ asOf: now, users: block({ total: 1010, new: 18 }), subscriptions: block({ active: 82 }), orders: block({ paid: 56 }),
     jobs: block({ overdue: 3, errors: 1 }), payments: block({ stuck: 1, awaiting: 2 }), support: block({ open: 2 }), panel: block(null, "UNAVAILABLE"),
     worker: block(null, "STALE"), alerts: [{ kind: "jobs", reasonCode: "JOBS_OVERDUE" }], ...(admin ? { finance: block([{ currency: "RUB", captured: "100" }]) } : {}) });
+  if (path === "/api/users/search" && req.method === "POST") {
+    assert.equal(new URL(req.url, "http://127.0.0.1").search, "");
+    return json({ ...pages(input.query === "synthetic@example.invalid" || input.userId === customer.id ? [customer] : []), truncated: false });
+  }
   if (path === "/api/users") {
     if (!process.env.MZT_VISUAL_DIR) return json(pages([customer]));
     const start = Number(searchParams.get("cursor") ?? 0);
@@ -114,16 +118,33 @@ const server = createServer(async (req, res) => {
   if (path === "/api/subscriptions") return json(pages([{ id: "subscription-fixture-001", userId: customer.id, revision: 3,
     panelBinding: null, _count: { periods: 1 }, nextBoundaryAt: now }]));
   if (path === "/api/config") return json({ version: 1, product: { brandName: "Компания «Магазин связи»" } });
-  if (path === "/api/operations/status") return json({ asOf: now,
+  if (path === "/api/operations/status") return json({ asOf: now, ...(admin && { panelAccessReview: 1 }),
     product: { registration: true, payments: false, maintenance: false, remnawave: "DISABLED", platega: "CONTRACT_BLOCKED" }, services: [
     { key: "worker", state: "STALE", observedAt: now, data: null, reasonCode: "WORKER_STALE" },
     { key: "panel", state: "UNAVAILABLE", observedAt: null, data: null, reasonCode: "PANEL_UNAVAILABLE" },
   ], alerts: [{ id: "panel", kind: "panel", reasonCode: "PANEL_UNAVAILABLE" }] });
-  if (path === "/api/users/id-customer") return json({ ...customer, right: "ACTIVE", subscription: null, version: now,
+  if (path === "/api/operations/inventory") return json({ configured: true, pageSize: 50, cadenceSeconds: 10,
+    ...pages([{ id: "inventory-fixture", status: "RUNNING", offset: 50, expectedTotal: 251, matched: 48, unbound: 1, conflicts: 1, createdAt: now },
+      { id: "inventory-completed", status: "COMPLETED", offset: 251, expectedTotal: 251, matched: 249, unbound: 1, conflicts: 1,
+        createdAt: now, adoptionAvailable: true, adoptionQueued: 1 }]) });
+  if (path === "/api/operations/inventory/inventory-completed/findings") return json(pages([
+    { id: "profile-finding", userId: customer.id, remoteUserId: "771", code: "PANEL_CONTACT_CANDIDATE", adoptionState: null, adoptionAvailable: true, createdAt: now },
+    { id: "profile-adopted", userId: "customer-fixture-2", remoteUserId: "772", code: "PANEL_CONTACT_CANDIDATE", adoptionState: "ADOPTED",
+      adoptionCode: "PANEL_PROFILE_ADOPTED", adoptionAvailable: false, createdAt: now },
+  ]));
+  if (path === "/api/operations/panel-access") return json(pages([
+    { id: "panel-action-fixture", kind: "ROTATE", status: "REVIEW", userId: customer.id, updatedAt: now },
+  ]));
+  if (path === "/api/users/id-customer/panel-access") return json({ enabled: true, linkAllowed: true, remaining: 1, version: now,
+    actions: [{ id: "panel-action-fixture", kind: "ROTATE", status: "REVIEW", createdAt: now, updatedAt: now }] });
+  if (path === "/api/users/id-customer") return json({ ...customer, right: "ACTIVE",
+    coverage: { endsAt: new Date(Date.parse(now) + 20 * 86_400_000).toISOString(), deviceLimit: 5, delivery: "READY" },
+    subscription: capturingScreens ? { id: "fixture-subscription", revision: 2, binding: { status: "CONFIRMED" }, holds: [] } : null, version: now,
     identities: [{ provider: "EMAIL" }, { provider: "TELEGRAM" }],
     ...(admin && { access: { hasPassword: true, mailAvailable: false, emailResetEligible: false } }) });
   if (path === "/api/users/id-customer/periods") return json(pages([{ id: "period-fixture-001", orderId: order.id, serial: 1,
     startAt: now, endAt: now, deviceLimit: 5 }]));
+  if (path === "/api/segments") return json(pages([{ id: "segment-demo", name: "Недавние регистрации", revision: 1, kind: "RECENT" }]));
   if (path === "/api/plans") return json(pages([plan]));
   if (path === "/api/plans/fixture-plan/versions") return json({ plan, ...pages(process.env.MZT_VISUAL_DIR ? [
     { id: "offer-001", version: 1, name: plan.name, amount: 9000, currency: "RUB", deviceLimit: 3, durationMonths: 1, withdrawnAt: now },
@@ -202,7 +223,7 @@ try {
   async function click(value) {
     const target = `[...document.querySelectorAll("a,button,summary")].find(node =>
       node.textContent.trim() === ${JSON.stringify(value)} && node.checkVisibility() && !node.disabled &&
-      (!document.querySelector("dialog[open]") || node.closest("dialog[open]")))`;
+      (!document.querySelector("dialog[open]") || node.closest("dialog[open]") === [...document.querySelectorAll("dialog[open]")].at(-1)))`;
     await until(`(() => { const control = ${target}; if (!control) return false; control.click(); return true; })()`);
   }
   const submitRoutine = value => until(`(() => {
@@ -213,7 +234,7 @@ try {
     button.click();
     return true;
   })()`);
-  const fill = (name, value) => evaluate(`[...document.querySelectorAll('[name=' + ${JSON.stringify(name)} + ']')].find(node => node.checkVisibility() && (!document.querySelector('dialog[open]') || node.closest('dialog[open]'))).value = ${JSON.stringify(value)}`);
+  const fill = (name, value) => evaluate(`[...document.querySelectorAll('[name=' + ${JSON.stringify(name)} + ']')].find(node => node.checkVisibility() && (!document.querySelector('dialog[open]') || node.closest('dialog[open]') === [...document.querySelectorAll('dialog[open]')].at(-1))).value = ${JSON.stringify(value)}`);
   const menu = async value => {
     await evaluate('document.querySelector(`button[aria-label="Открыть меню"]`).click()');
     await until('Boolean(document.querySelector("dialog[open]"))');
@@ -221,7 +242,7 @@ try {
   };
   const fit = () => until("Boolean(document.documentElement && document.documentElement.scrollWidth <= innerWidth)");
   async function login(username) {
-    await until(text("Вход для сотрудников"));
+    await until(text("Вход"));
     await fill("username", username.split("@")[0]);
     await fill("password", fixtureSignInPassword);
     await click("Продолжить");
@@ -229,6 +250,9 @@ try {
     await fill("code", "000000");
     await click("Подтвердить");
     await until(text("Код неверен или уже использован"));
+    assert.ok(await evaluate(`[...document.querySelectorAll('[role="alert"]')].some(node =>
+      node.textContent.includes("Код неверен или уже использован") && getComputedStyle(node).color === "rgb(206, 157, 169)")`),
+      "Staff sign-in error uses the shared muted palette");
     assert.equal(await evaluate(text("Админ-панель MZT")), false);
     await fill("code", "123456");
     await click("Подтвердить");
@@ -237,6 +261,16 @@ try {
   await send("Network.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   await send("Page.navigate", { url: origin });
+  await until(text("Вход"));
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+  await evaluate(`window.__mztFeedbackEvents = [];
+    document.addEventListener("animationstart", event => {
+      if (event.animationName === "mz-form-shake") window.__mztFeedbackEvents.push(event.target.getAttribute("name") || event.target.textContent);
+    });`);
+  await click("Продолжить");
+  await until("window.__mztFeedbackEvents.includes('username')");
+  assert.ok(await evaluate("document.querySelector('[name=username]').validity.valueMissing"), "Native validation still blocks an empty login");
+  await until("!document.querySelector('[name=username]').classList.contains('mz-form-shake')");
   await login("admin@example.invalid");
   await fit();
   await until(text("Движения по валюте"));
@@ -256,6 +290,46 @@ try {
   await fill("status", "ACTIVE");
   await click("Применить фильтры");
   await until("new URLSearchParams(location.search).get('status') === 'ACTIVE'");
+  assert.equal(await evaluate("Boolean(document.querySelector('.mz-drawer[open]'))"), false);
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "k", code: "KeyK", modifiers: 2, windowsVirtualKeyCode: 75 });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: "k", code: "KeyK", modifiers: 2, windowsVirtualKeyCode: 75 });
+  await until(text("Поиск клиентов"));
+  await evaluate(`(() => {
+    const field = document.querySelector("#admin-search-query");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, "synthetic@example.invalid");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  await until("document.activeElement.id === 'admin-search-query'");
+  await click("Найти");
+  await until("Boolean(document.querySelector('.admin-search-results a'))");
+  await evaluate('document.querySelector("#admin-search-query").focus()');
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 });
+  await until("Boolean(document.activeElement.closest('.admin-search-results'))");
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+  await until("Boolean(document.querySelector('.admin-customer'))");
+  assert.ok(await evaluate("!document.querySelector('.admin-compact-users').checkVisibility() && !location.href.includes('synthetic@example.invalid')"));
+  assert.equal(await evaluate("document.querySelectorAll('[role=tablist] [role=tab]').length"), 7);
+  await evaluate('document.querySelector("[role=tab][aria-selected=true]").focus()');
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "End", code: "End", windowsVirtualKeyCode: 35 });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: "End", code: "End", windowsVirtualKeyCode: 35 });
+  await until(`(() => {
+    const selected = document.activeElement;
+    const tabs = document.querySelector(".admin-customer .mz-tabs");
+    if (!selected || !tabs || selected.textContent !== "Журнал" || selected.getAttribute("aria-selected") !== "true") return false;
+    const item = selected.getBoundingClientRect(), rail = tabs.getBoundingClientRect();
+    return item.left >= rail.left - 1 && item.right <= rail.right + 1
+      && item.top >= rail.top - 1 && item.bottom <= rail.bottom + 1
+      && tabs.scrollWidth <= tabs.clientWidth + 1
+      && Boolean(document.getElementById(selected.getAttribute("aria-controls")));
+  })()`);
+  await click("К списку");
+  await until("location.pathname === '/users' && location.search.includes('status=ACTIVE')");
+  await click(customer.email);
+  await until("Boolean(document.querySelector('.admin-customer'))");
+  await click("К списку");
+  await until("document.activeElement.id === 'row-id-customer'");
   await menu("Тарифы");
   await until(text(plan.name));
   await click(plan.name);
@@ -266,6 +340,16 @@ try {
   await evaluate('[...document.querySelectorAll("button")].find(button => button.checkVisibility() && button.textContent === "Проверить команду").focus()');
   await click("Проверить команду");
   await until(text("Свежий код TOTP"));
+  assert.ok(await evaluate(`(() => {
+    const dialog = document.querySelector("dialog[open]");
+    const table = dialog?.querySelector(".command-comparison");
+    const row = table?.querySelector('[data-comparison-field="amountMinor"]');
+    const values = [...(row?.querySelectorAll("td") ?? [])].map(x => x.textContent.replace(/\\s/g, " "));
+    return values[0] === "110,00 RUB" && values[1] === "100,00 RUB"
+      && Boolean(dialog.querySelector('[name="password"]')?.required)
+      && Boolean(dialog.querySelector('[name="code"]')?.required)
+      && table.scrollWidth <= table.clientWidth + 1;
+  })()`), "Comparison preserves both prices, required step-up and narrow layout");
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await until("!document.querySelector('dialog[open]') && document.activeElement.textContent === 'Проверить команду'");
@@ -307,22 +391,24 @@ try {
   await submitRoutine("Создать заявку клиента");
   await until(text("user.create-saved"));
   await click(customer.email);
-  await until(text("Email и пароль, Telegram"));
-  assert.ok(await evaluate(text("почтовая отправка отключена")));
   await click("Активировать аккаунт вручную");
   await submitRoutine("Активировать аккаунт вручную");
   await until(text("user.activate-saved"));
   assert.equal(stepUps, beforeRoutine);
+  await click("Безопасность");
+  await until(text("Email и пароль, Telegram"));
+  assert.ok(await evaluate(text("почтовая отправка отключена")));
   await click("Установить новый пароль");
   await fill("password", fixtureReplacement);
   await confirmIdentity(false);
   await until(text("user.password.set-saved"));
+  await click("К списку");
   await menu("Сессии");
   await click("Завершить остальные сессии");
   await until(text("Политика: Обязательна"));
   assert.deepEqual(visitedStaffOperations, ["staff.create", "staff.role", "user.create", "user.activate", "user.password.set", "revoke-others"]);
   await fit();
-  await click("Выйти");
+  await menu("Выйти");
   await login("support@example.invalid");
   await until(text("Открытые обращения"));
   assert.equal(await evaluate(text("Движения по валюте")), false);
@@ -348,8 +434,8 @@ try {
   assert.equal(stepUps, beforeReply);
   await fit();
   assert.ok(requests.every(value => value.startsWith(origin) || value.startsWith("data:")));
-  await click("Выйти");
-  await until(text("Вход для сотрудников"));
+  await menu("Выйти");
+  await until(text("Вход"));
   await fill("username", "initial-owner");
   await fill("password", fixtureSignInPassword);
   await click("Продолжить");
@@ -364,7 +450,17 @@ try {
     capturingScreens = true;
     await visualQa({ site: "admin", dist, send, evaluate, until, origin,
       prepare: screen => { signedIn = !screen.guest; role = "OWNER"; },
-      afterLoad: async () => {
+      afterLoad: async screen => {
+        if (screen.id === "user-devices") {
+          await click("Устройства");
+          await until(text("Результат требует сверки"));
+          return;
+        }
+        if (screen.id === "offer-schedule") {
+          await click("Запланировать публикацию");
+          await until("Boolean(document.querySelector('input[type=datetime-local]'))");
+          return;
+        }
         await click("Опубликовать предложение");
         await fill("amountMinor", "10000");
         await fill("reason", "Локальная визуальная проверка");
@@ -372,11 +468,12 @@ try {
         await until(text("Свежий код TOTP"));
       },
       screens: [
-        { id: "login", path: "/login", ready: "Вход для сотрудников", guest: true, measure: true },
+        { id: "login", path: "/login", ready: "Вход", guest: true, measure: true },
         { id: "invitation", path: "/invitation", ready: "Код приглашения", guest: true },
         { id: "dashboard", path: "/", ready: "Движения по валюте", measure: true },
         { id: "users", path: "/users", ready: customer.email },
-        { id: "user-details", path: "/users/id-customer", ready: customer.email },
+        { id: "user-details", path: "/users/id-customer", ready: "Профиль" },
+        { id: "user-devices", path: "/users/id-customer", ready: "Профиль", afterLoad: true },
         { id: "user-periods", path: "/users/id-customer/periods", ready: order.id },
         { id: "subscriptions", path: "/subscriptions", ready: customer.id },
         { id: "orders", path: "/orders", ready: order.id },
@@ -389,6 +486,7 @@ try {
         { id: "fulfillment-details", path: "/jobs/job-pending", ready: job.id },
         { id: "plans", path: "/plans", ready: plan.name },
         { id: "offer-versions", path: "/plans/fixture-plan", ready: "offer-002" },
+        { id: "offer-schedule", path: "/plans/fixture-plan", ready: "Расписание публикаций", afterLoad: true },
         { id: "offer-confirmation", path: "/plans/fixture-plan", ready: "offer-002", afterLoad: true },
         { id: "support", path: "/support", ready: ticket.id },
         { id: "support-thread", path: "/support/case-1", ready: "Переписка" },
@@ -398,7 +496,11 @@ try {
         { id: "security", path: "/security", ready: session.id },
         { id: "audit", path: "/audit", ready: historical.action },
         { id: "audit-details", path: "/audit/audit-fixture-001", ready: historical.action },
+        { id: "segments", path: "/segments", ready: "Сохранённые сегменты" },
         { id: "operations", path: "/operations", ready: "Источник недоступен" },
+        { id: "panel-inventory", path: "/operations/inventory", ready: "Проверено 50" },
+        { id: "panel-adoption", path: "/operations/inventory/inventory-completed", ready: "Принять профиль" },
+        { id: "panel-access-review", path: "/operations/panel-access", ready: "panel-action-fixture" },
         { id: "not-found", path: "/page-not-found", ready: "Страница не найдена" },
       ] });
     await send("Page.navigate", { url: origin + "/users?status=ACTIVE&cursor=1000" });

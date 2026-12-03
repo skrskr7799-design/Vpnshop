@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { RemnawaveError } from "./remnawave.errors";
 import {
+  hwidDevicesResponseSchema,
   internalSquadsResponseSchema,
   metadataResponseSchema,
   userResponseSchema,
+  usersPageSchema,
   type RemnawaveUser,
   type RemnawaveUserStatus,
 } from "./remnawave.schemas";
@@ -17,6 +19,10 @@ export const REMNAWAVE_ROUTES = {
   userByUsername: (username: string) => `/api/users/by-username/${encodeURIComponent(username)}`,
   internalSquads: "/api/internal-squads/",
   metadata: "/api/system/metadata",
+  revokeSubscription: (id: number) => `/api/users/${id}/actions/revoke`,
+  deleteDevice: "/api/hwid/devices/delete",
+  deleteAllDevices: "/api/hwid/devices/delete-all",
+  userDevices: (id: number) => `/api/hwid/devices/${id}`,
 } as const;
 
 export type RemnawaveClientConfig = {
@@ -34,7 +40,9 @@ export type RemnawaveClientConfig = {
   fetchImpl?: typeof fetch;
 };
 
-export type CreateUserInput = {
+export type PanelContacts = { email?: string; telegramId?: number };
+
+export type CreateUserInput = PanelContacts & {
   description?: string;
   username: string; // 3-36 символов: буквы, цифры, _ и -
   expireAt: Date;
@@ -45,7 +53,7 @@ export type CreateUserInput = {
   trafficLimitBytes?: number;
 };
 
-export type UpdateUserInput = {
+export type UpdateUserInput = PanelContacts & {
   id: number;
   expireAt?: Date;
   /** Вручную можно выставить только ACTIVE или DISABLED */
@@ -98,6 +106,20 @@ export class RemnawaveClient {
     }
   }
 
+  async getUsersPage(start: number, size: number) {
+    // 3.4.9's repository fixes descending order by users.id and ignores client sorting.
+    const query = new URLSearchParams({ start: String(start), size: String(size) });
+    const { response } = await this.request({ method: "GET", path: REMNAWAVE_ROUTES.users + "?" + query, schema: usersPageSchema });
+    return response;
+  }
+
+  async findUsersByContact(field: "email" | "telegramId", value: string) {
+    const query = new URLSearchParams({ start: "0", size: "10",
+      filters: JSON.stringify([{ id: field, value }]), filterModes: JSON.stringify({ [field]: "contains" }) });
+    const { response } = await this.request({ method: "GET", path: REMNAWAVE_ROUTES.users + "?" + query, schema: usersPageSchema });
+    return response;
+  }
+
   async getUserById(id: number): Promise<RemnawaveUser | null> {
     try {
       const { response } = await this.request({
@@ -108,6 +130,27 @@ export class RemnawaveClient {
       if (err instanceof RemnawaveError && err.kind === "not_found" && err.errorCode === "A063") return null;
       throw err;
     }
+  }
+
+  async revokeSubscriptionForStaging(id: number, replacement: string): Promise<void> {
+    const shortUuid = z.string().regex(/^[A-Za-z0-9_-]{16,64}$/).parse(replacement);
+    await this.request({ method: "POST", path: REMNAWAVE_ROUTES.revokeSubscription(id),
+      schema: userResponseSchema, body: { shortUuid, revokeOnlyPasswords: false } });
+  }
+
+  async deleteDevicesForStaging(id: number, hwid?: string): Promise<void> {
+    await this.request({ method: "POST",
+      path: hwid === undefined ? REMNAWAVE_ROUTES.deleteAllDevices : REMNAWAVE_ROUTES.deleteDevice,
+      schema: hwidDevicesResponseSchema, body: hwid === undefined ? { userId: id } : { userId: id, hwid } });
+  }
+
+  async getUserDevices(id: number) {
+    const { response } = await this.request({ method: "GET", path: REMNAWAVE_ROUTES.userDevices(id),
+      schema: hwidDevicesResponseSchema });
+    if (response.devices.some(device => device.userId !== id) || response.total < response.devices.length) {
+      throw new RemnawaveError("invalid_response", null, "Unexpected HWID device ownership or count");
+    }
+    return response;
   }
 
   async setEnabled(id: number, enabled: boolean): Promise<void> {
@@ -256,6 +299,8 @@ async function toHttpError(res: Response, method: string, path: string, strict: 
 export function toCreateBody(input: CreateUserInput) {
   return {
     username: input.username,
+    ...(input.email && { email: input.email }),
+    ...(input.telegramId && { telegramId: input.telegramId }),
     ...(input.description && { description: input.description }),
     status: input.status ?? "ACTIVE",
     expireAt: input.expireAt.toISOString(),
@@ -269,6 +314,8 @@ export function toCreateBody(input: CreateUserInput) {
 export function toUpdateBody(input: UpdateUserInput) {
   return {
     id: input.id,
+    ...(input.email && { email: input.email }),
+    ...(input.telegramId && { telegramId: input.telegramId }),
     ...(input.expireAt && { expireAt: input.expireAt.toISOString() }),
     ...(input.status && { status: input.status satisfies RemnawaveUserStatus }),
     ...(input.activeInternalSquads && { activeInternalSquads: input.activeInternalSquads }),

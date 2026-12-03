@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { forgotPasswordSchema, type ForgotPasswordInput } from "@vpn/shared";
+import { forgotPasswordSchema, type ForgotPasswordInput } from "@vpn/shared/auth";
 import { useForm } from "react-hook-form";
 import { Link } from "react-router";
 import { Alert } from "../../../components/Alert/Alert";

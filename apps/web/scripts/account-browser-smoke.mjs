@@ -13,18 +13,25 @@ import { setTimeout as delay } from "node:timers/promises";
 const dist = resolve(import.meta.dirname, "../dist");
 const profile = await mkdtemp(join(tmpdir(), "mzt-browser-smoke-"));
 const now = new Date().toISOString();
-const later = new Date(Date.now() + 86_400_000).toISOString();
+const later = new Date(Date.now() + 30 * 86_400_000).toISOString();
+const soon = new Date(Date.parse(now) + 2 * 86_400_000).toISOString();
 const url = "https://links.example.invalid/s/synthetic-secret";
 const payload = "<img src=x onerror=window.__supportUnsafe=true>";
 const emailToken = "synthetic-email-token";
-const user = { id: "synthetic-user", email: "test@example.invalid", role: "USER" };
+const user = { id: "synthetic-user", email: "test@example.invalid", role: "USER", mztName: "Roman_With_24_Characters" };
 const sessionId = "synthetic-browser-session";
 let signedIn = true;
+let noticeRead = false;
+let loginMethod = "email";
+let loginOutcome = "invalid";
+let loginRequests = 0;
+let nameChecks = 0;
 let checkoutKeys = [];
 let history = [];
 let ticket;
 let failLogout = true;
 let subscriptionState = "ACTIVE";
+let registeredDevices = 1;
 let accessRequests = 0;
 let slowOverview = false;
 let oauthEnabled = false;
@@ -40,15 +47,16 @@ const visualOffers = [offer, { ...offer, name: "MZT · 3 месяца", id: "off
 const snapshot = { ...offer, snapshottedAt: now, expiresAt: later };
 const order = { id: "order-smoke", orderState: "OPEN", moneyStatus: "WAITING", deliveryStatus: "NOT_REQUESTED",
   createdAt: now, expiresAt: later, snapshot, allowedChannels: [], canStartPayment: false, refunds: [] };
-const period = { id: "period-smoke", deviceLimit: 3, startAt: now, endAt: later, effectiveEndAt: later, snapshot, adjustments: [] };
+const period = { id: "period-smoke", kind: "PURCHASE", deviceLimit: 3, startAt: now, endAt: later, effectiveEndAt: later, snapshot, adjustments: [] };
 const page = items => ({ items, nextCursor: null });
-const mime = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
+const mime = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json", ".png": "image/png" };
 const server = createServer(async (req, res) => {
   const path = new URL(req.url, "http://127.0.0.1").pathname;
   if (!path.startsWith("/api/")) {
-    const filename = path.startsWith("/assets/") ? join(dist, path) : join(dist, "index.html");
+    const storefrontFiles = ["/manifest.webmanifest", "/mzt-sw.js", "/mzt-icon-192.png", "/mzt-icon-512.png"];
+    const filename = path.startsWith("/assets/") || storefrontFiles.includes(path) ? join(dist, path) : join(dist, "index.html");
     try {
-      serveAsset(req, res, mime[extname(filename)] ?? "application/octet-stream", filename, await readFile(filename));
+      serveAsset(req, res, mime[extname(filename)] ?? "application/octet-stream", filename, await readFile(filename), { pwa: true });
     } catch { res.writeHead(404).end(); }
     return;
   }
@@ -63,13 +71,22 @@ const server = createServer(async (req, res) => {
     availability: { registration: false, payments: false, support: false, maintenance: productState === "maintenance",
       google: false, telegram: false } });
   }
-  if (path === "/api/auth/me") return signedIn ? json({ user, sessionId }) : json({ error: { code: "UNAUTHENTICATED" } }, 401);
+  if (path === "/api/auth/name/availability") {
+    nameChecks++;
+    for await (const _ of req) { /* Drain the synthetic request. */ }
+    return json({ available: true, panel: "CHECKED" });
+  }
+  if (path === "/api/auth/me") return signedIn ? json({ user, sessionId, loginMethod }) : json({ error: { code: "UNAUTHENTICATED" } }, 401);
   if (path === "/api/auth/login") {
     req.resume();
-    return json({ error: { code: "INVALID_CREDENTIALS" } }, 401);
+    loginRequests++;
+    if (loginOutcome === "invalid") return json({ error: { code: "INVALID_CREDENTIALS" } }, 401);
+    signedIn = loginOutcome === "confirmed";
+    return json({ user, sessionId });
   }
   if (path === "/api/auth/refresh") return json({ error: { code: "INVALID_SESSION" } }, 401);
   if (path === "/api/auth/oauth/providers") return json({ providers: { google: oauthEnabled, telegram: oauthEnabled }, emailAvailable: mailEnabled });
+  if (path === "/api/auth/name/availability") return json({ available: true, panel: "NOT_CONFIGURED" });
   if (path === "/api/auth/register") {
     req.resume();
     return json({ ok: true, emailAvailable: mailEnabled, registrationReference: "b1d28ae0-4b81-483d-809f-a38d76b7e125" });
@@ -100,13 +117,26 @@ const server = createServer(async (req, res) => {
   if (path === "/api/orders/order-smoke") return json(order);
   if (path === "/api/orders/order-smoke/payments") return json(page([{ id: "attempt-local", status: "UNKNOWN",
     updatedAt: now, confirmedCaptures: [] }]));
+  if (path === "/api/me/notices/preferences") return json({ marketing: false });
+  if (path === "/api/me/notices/unread") return json({ unread: noticeRead ? 0 : 1 });
+  if (path === "/api/me/notices") return json(page([{ id: "fixture-notice", title: "Сервисное обновление",
+    body: "Проверка сообщения", createdAt: now, readAt: noticeRead ? now : null }]));
+  if (path === "/api/me/notices/fixture-notice/read" && req.method === "POST") {
+    noticeRead = true;
+    return res.writeHead(204).end();
+  }
+  if (path === "/api/me/subscription/management") return json({ enabled: true, linkAllowed: true, remaining: 2, version: now, actions: [] });
+  if (path === "/api/me/subscription/devices") return json({ total: registeredDevices, limit: 3, items: registeredDevices ? [{ selector: "a".repeat(64), platform: "Android", model: "Synthetic device", registeredAt: now, updatedAt: now }] : [] });
+  if (path === "/api/me/subscription/renewal") return json({ estimatedEndAt: later });
   if (path === "/api/me/subscription") {
     if (slowOverview) await delay(850);
     if (subscriptionState === "ERROR") return json({ error: { code: "INTERNAL" } }, 503);
-    const active = subscriptionState === "ACTIVE";
+    const active = ["ACTIVE", "EXPIRING", "WAITING"].includes(subscriptionState);
+    const end = subscriptionState === "EXPIRING" ? soon : later;
     return json({ serverTime: now, subscription: subscriptionState === "EMPTY" ? null : {
-      rightStatus: subscriptionState, currentPeriod: active ? period : null, coverageEndsAt: active ? later : null, paidThroughAt: later,
-      delivery: { status: active ? "READY" : "EXPIRED", observedAt: now, observationFresh: active },
+      rightStatus: active ? "ACTIVE" : subscriptionState, currentPeriod: active ? { ...period, endAt: end, effectiveEndAt: end } : null,
+      coverageEndsAt: active ? end : null, paidThroughAt: later,
+      delivery: { status: subscriptionState === "WAITING" ? "WAITING" : active ? "READY" : "EXPIRED", observedAt: now, observationFresh: active },
     } });
   }
   if (path === "/api/me/subscription/periods") return json(page([period]));
@@ -167,7 +197,7 @@ try {
       if (await evaluate(expression)) return;
       await delay(50);
     }
-    throw new Error("Missing expected UI state: " + expression);
+    throw new Error("Missing expected UI state at " + await evaluate("location.pathname") + ": " + expression);
   }
   const text = value => "Boolean(document.body?.innerText.includes(" + JSON.stringify(value) + "))";
   const click = value => evaluate(`[...document.querySelectorAll("a,button")].find(e => e.getClientRects().length && (!document.querySelector("dialog[open]") || e.closest("dialog[open]")) && e.textContent.trim() === ${JSON.stringify(value)}).click()`);
@@ -185,15 +215,21 @@ try {
   await send("Network.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   await send("Page.navigate", { url: origin + "/account" });
-  await until(text("Доступ подтверждён"));
+  await until(text("Зарегистрировано устройств: 1 из 3"));
   await fit();
+  await evaluate(`document.querySelector('button[aria-label="Как рассчитан срок"]').click()`);
+  await until('Boolean(document.querySelector("[role=tooltip]:popover-open"))');
+  await evaluate(`document.querySelector('button[aria-label="Как рассчитан срок"]').focus()`);
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await until('!document.querySelector("[role=tooltip]:popover-open")');
   assert.equal(accessRequests, 0);
   assert.equal(await evaluate(text(url)), false);
   await evaluate(`document.querySelector(".mz-mobile-nav a[href='/account/subscription']").click()`);
   await until(text("Состояние подписки"));
   await evaluate(`document.querySelector(".mz-mobile-nav a[href='/account']").click()`);
-  await until(text("Мой кабинет"));
-  await evaluate('[...document.querySelectorAll(".mz-mobile-nav button")].find(x => x.textContent.trim() === "Ещё").click()');
+  await until(text("Roman_With_24_Characters"));
+  await evaluate('document.querySelector(`button[aria-label="Открыть меню"]`).click()');
   await until('Boolean(document.querySelector("dialog[open]"))');
   await click("Тарифы");
   await until(text("Выбрать"));
@@ -218,7 +254,7 @@ try {
   await until(text("Действие не завершилось"));
   await click("Создать заказ");
   await until(text("Оплата сейчас недоступна"));
-  await until(text("Исход операции уточняется"));
+  await until(text("Проверяем результат оплаты"));
   assert.ok(checkoutKeys[0] && checkoutKeys[0] === checkoutKeys[1]);
   await click("Помощь с заказом");
   await until(text("Новое обращение"));
@@ -239,14 +275,27 @@ try {
   `);
   await click("Отправить");
   await until(text("Можно уточнить?"));
+  await evaluate('document.querySelector(".mzt-disclosure summary").click()');
   await click("Закрыть обращение");
   await click("Закрыть");
   await until(text("Обращение закрыто."));
   await fit();
-  await menu("Безопасность");
+  await until('document.querySelector(".mzt-notice-link").getAttribute("aria-label").includes("непрочитано: 1")');
+  await evaluate('document.querySelector(".mzt-notice-link").click()');
+  await until(text("Проверка сообщения"));
+  await click("Отметить прочитанным");
+  await until('!document.querySelector(".mzt-notice-link").getAttribute("aria-label").includes("непрочитано:")');
+  await fit();
+  await menu("Профиль");
   await until(text("Chromium Smoke"));
   await menu("Подключение");
+  await until(text("Выберите платформу"));
+  await click("Подключить другое устройство");
   await until(text("Показать ссылку и QR"));
+  await click("Показать устройства");
+  await until(text("Synthetic device"));
+  await fit();
+  await click("Скрыть устройства");
   await click("Показать ссылку и QR");
   await until('Boolean(document.querySelector("svg.mzt-qr path"))');
   await fit();
@@ -262,22 +311,30 @@ try {
   await until('Boolean(document.querySelector("svg.mzt-qr path"))');
   assert.ok(await evaluate(`[sessionStorage, localStorage].every(storage => !JSON.stringify(storage).includes(${JSON.stringify(url)}))`));
   assert.ok(requests.every(value => value.startsWith(origin) || value.startsWith("data:")));
+  await evaluate('document.querySelector(`button[aria-label="Открыть меню"]`).click()');
   await click("Выйти");
   await until(text("Серверный выход ещё не подтверждён"));
   assert.ok(await evaluate("!document.querySelector('.mzt-account, .mzt-qr')"));
   await click("Повторить выход");
   await until("document.body && !document.body.innerText.includes('Серверный выход ещё не подтверждён')");
   assert.equal(signedIn, false);
+  await until('navigator.serviceWorker && Boolean(document.querySelector("link[rel=manifest]"))');
+  const worker = await send("Runtime.evaluate", { expression: `Promise.all([
+    Promise.race([navigator.serviceWorker.ready.then(registration => registration.active?.scriptURL),
+      new Promise(resolve => setTimeout(() => resolve(null), 3500))]),
+    caches.keys()
+  ])`, awaitPromise: true, returnByValue: true });
+  assert.deepEqual(worker.result.value, [origin + "/mzt-sw.js", []]);
 
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 440, deviceScaleFactor: 1, mobile: true });
   await send("Page.navigate", { url: origin + "/login" });
-  await until(text("Добро пожаловать"));
-  await evaluate(`for (const [name,value] of [["email","synthetic@example.invalid"],["password","not-a-real-password"]]) {
-    const input = document.querySelector("[name=" + name + "]");
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, value);
-    input.dispatchEvent(new Event("input", {bubbles:true}));
-    input.focus();
-  }`);
+  await until(text("Войти в кабинет"));
+  assert.equal(await evaluate('Boolean(document.querySelector("[name=password]"))'), false);
+  await fillAuth({ email: "synthetic@example.invalid" });
+  await click("Продолжить");
+  await until('document.activeElement.name === "password"');
+  assert.equal(loginRequests, 0);
+  await fillAuth({ password: "not-a-real-password" });
   assert.ok(await evaluate(`(() => {
     const button = document.querySelector(".auth-form button[type='submit']");
     button.scrollIntoView({block:"center"});
@@ -285,20 +342,83 @@ try {
     return rect.top >= 0 && rect.bottom <= innerHeight;
   })()`));
   await click("Войти");
-  await until(text("Неверный email или пароль"));
+  await until(text("Неверная почта или пароль"));
+  assert.equal(await evaluate('Boolean(document.querySelector(".mz-brand-opening"))'), false);
+  loginOutcome = "unconfirmed";
+  await click("Войти");
+  await until(text("Не удалось подтвердить вход"));
+  assert.equal(await evaluate('Boolean(document.querySelector(".mz-brand-opening"))'), false);
+  loginOutcome = "confirmed";
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+  await click("Войти");
+  await until('Boolean(document.querySelector(".mz-brand-opening img")?.naturalWidth)');
+  assert.ok(await evaluate('document.querySelector(".mz-brand-opening img").src.includes("mzt-assembly-")'));
+  signedIn = false;
+  await until(text("Не удалось подтвердить вход"));
+  assert.equal(await evaluate('Boolean(document.querySelector(".mzt-account"))'), false);
+  await fillAuth({ password: "not-a-real-password" });
+  await click("Войти");
+  await until('Boolean(document.querySelector(".mz-brand-opening"))');
+  await until("location.pathname.startsWith('/account')");
+  assert.equal(await evaluate("localStorage.getItem('mzt.last-sign-in-method')"), "email");
+  assert.equal(await evaluate('Boolean(document.querySelector(".mz-brand-opening"))'), false);
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  await send("Page.navigate", { url: origin + "/account?signed-in-with=google" });
+  await until("location.search === '' && Boolean(document.querySelector('.mzt-account'))");
+  assert.equal(await evaluate("localStorage.getItem('mzt.last-sign-in-method')"), "email");
+  loginMethod = "google";
+  await send("Page.navigate", { url: origin + "/account?signed-in-with=google" });
+  await until("location.search === '' && Boolean(document.querySelector('.mzt-account'))");
+  assert.equal(await evaluate("localStorage.getItem('mzt.last-sign-in-method')"), "google");
+  assert.equal(await evaluate('Boolean(document.querySelector(".mz-brand-opening"))'), false);
+  signedIn = false;
   await fit();
   const password = "local-test-password";
   oauthEnabled = true;
   await send("Page.navigate", { url: origin + "/login?error=OAUTH_DENIED" });
-  await until(text("Продолжить через Google"));
+  await until("Boolean(document.querySelector('.oauth__buttons a'))");
   assert.ok(await evaluate("location.search === '' && Boolean(document.querySelector('[role=alert]'))"));
   assert.ok(await evaluate("[...document.querySelectorAll('.oauth__buttons a')].every(a => a.origin === location.origin && a.pathname.endsWith('/start'))"));
   oauthEnabled = false;
   await send("Page.navigate", { url: origin + "/register" });
   await until(text("Создать аккаунт"));
+  await fillAuth({ mztName: "Rom" });
+  await fillAuth({ mztName: "Roman_With_24_Characters" });
+  await until(text("Имя доступно"));
+  assert.equal(nameChecks, 1);
   await fillAuth({ email: "synthetic@example.invalid", password, confirmPassword: "different-password" });
+  await evaluate(`window.__mztFeedbackEvents = [];
+    document.addEventListener("animationstart", event => {
+      if (event.animationName === "mz-form-shake") window.__mztFeedbackEvents.push(event.target.getAttribute("name") || event.target.textContent);
+    });`);
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  await until('matchMedia("(prefers-reduced-motion: reduce)").matches');
   await click("Создать аккаунт");
   await until(text("Пароли не совпадают"));
+  // Wait for the committed field state and two paints, including feedback RAF.
+  await until('document.querySelector("[name=confirmPassword]")?.getAttribute("aria-invalid") === "true"');
+  await delay(350);
+  const validationFeedback = await evaluate(`(() => {
+    const field = document.querySelector('[name="confirmPassword"]');
+    const alert = [...document.querySelectorAll('[role="alert"]')].find(node => node.textContent.includes("Пароли не совпадают"));
+    return { invalid: field?.getAttribute("aria-invalid"), alertColor: alert ? getComputedStyle(alert).color : null,
+      borderColor: getComputedStyle(field).borderTopColor, events: window.__mztFeedbackEvents.length,
+      shaking: field.classList.contains("mz-form-shake"), reduced: matchMedia("(prefers-reduced-motion: reduce)").matches,
+      localReduced: document.documentElement.hasAttribute("data-mzt-reduce-motion") };
+  })()`);
+  console.log("Registration feedback:", JSON.stringify(validationFeedback));
+  assert.equal(validationFeedback.invalid, "true", "Invalid field semantics");
+  assert.equal(validationFeedback.alertColor, "rgb(206, 157, 169)", "Muted message color");
+  assert.equal(validationFeedback.borderColor, "rgb(206, 157, 169)", "Muted field border");
+  assert.equal(validationFeedback.reduced, true, "System reduced motion");
+  assert.equal(validationFeedback.events, 0, "No shake events in reduced motion");
+  assert.equal(validationFeedback.shaking, false, "No pending shake class");
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+  await until('!matchMedia("(prefers-reduced-motion: reduce)").matches');
+  await click("Создать аккаунт");
+  await until("window.__mztFeedbackEvents.includes('confirmPassword')");
+  await until("!document.querySelector('[name=confirmPassword]').classList.contains('mz-form-shake')");
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   await fillAuth({ confirmPassword: password });
   await click("Создать аккаунт");
   await until(text("Заявка на регистрацию"));
@@ -325,6 +445,12 @@ try {
   mailEnabled = true;
   signedIn = true;
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
+  await send("Page.navigate", { url: origin + "/account/plans?renewal=1" });
+  await until(text("Продление подписки"));
+  await until(text(offer.name));
+  await click("Выбрать");
+  await until(text("Предварительная дата окончания"));
+  await click("Отмена");
   slowOverview = true;
   await send("Page.navigate", { url: origin + "/account" });
   await until('Boolean(document.querySelector("main .mz-skeleton"))');
@@ -332,13 +458,18 @@ try {
   await until(text("Активная подписка"));
   await until(text("Последние заказы"));
   slowOverview = false;
-  for (const [state, expected] of [["EMPTY", "Нет подписки"], ["EXPIRED", "Подписка истекла"], ["ERROR", "Действие не завершилось"]]) {
+  for (const [state, expected] of [["EMPTY", "Нет подписки"], ["EXPIRED", "Подписка истекла"], ["WAITING", "Готовим подключение"], ["EXPIRING", "Подписка скоро истечёт"], ["ERROR", "Действие не завершилось"]]) {
     subscriptionState = state;
     await send("Page.navigate", { url: origin + "/account" });
     await until(text(expected));
-    assert.equal(await evaluate(text("Показать ссылку и QR")), false);
+    assert.equal(await evaluate(text("Показать ссылку и QR")), state === "EXPIRING");
     await fit();
   }
+  subscriptionState = "ACTIVE";
+  registeredDevices = 0;
+  await send("Page.navigate", { url: origin + "/account" });
+  await until(text("Подключить устройство"));
+  registeredDevices = 1;
   subscriptionState = "ACTIVE";
   assert.equal(accessRequests, 2);
   console.log("Chromium 360 px: checkout retry and UNKNOWN, support, local QR/copy/hide/logout, account states, auth validation/OAuth/registration/verify/reset passed");
@@ -352,20 +483,21 @@ try {
         oauthEnabled = Boolean(screen.oauth);
         mailEnabled = !screen.noMail;
         productState = screen.product;
+        subscriptionState = screen.subscription ?? "ACTIVE";
+        registeredDevices = screen.devices ?? 1;
         if (screen.id === "support") ticket.unread = 1;
       },
       afterLoad: async screen => {
-        if (screen.id === "initial-password") {
-          await click("У меня временный пароль");
-          await until(text("Сменить пароль"));
+        if (screen.id === "connection") {
+          await click("Показать устройства");
+          await until(text("Synthetic device"));
         } else {
           await click("Выбрать");
           await until(text("Проверьте условия"));
         }
       },
       screens: [
-        { id: "login", path: "/login", ready: "Войти", guest: true, measure: true },
-        { id: "initial-password", path: "/login", ready: "Войти", guest: true, afterLoad: true },
+        { id: "login", path: "/login", ready: "Войти в кабинет", guest: true, measure: true },
         { id: "maintenance", path: "/maintenance", ready: "Техническое обслуживание", guest: true, product: "maintenance" },
         { id: "registration-closed", path: "/register", ready: "Регистрация закрыта", guest: true, product: "closed" },
         { id: "payments-closed", path: "/account/plans", ready: "Покупка временно недоступна", product: "closed" },
@@ -375,15 +507,21 @@ try {
         { id: "activation-pending", path: "/activation", ready: "ручной активации", guest: true, noMail: true },
         { id: "verify-email", path: "/verify-email#token=" + emailToken, ready: "Почта подтверждена", guest: true },
         { id: "reset-password", path: "/reset-password#token=" + emailToken, ready: "Сохранить пароль", guest: true },
-        { id: "oauth-login", path: "/login?error=OAUTH_DENIED", ready: "Продолжить через Google", guest: true, oauth: true },
+        { id: "oauth-login", path: "/login?error=OAUTH_DENIED", ready: "Google", guest: true, oauth: true, measure: true },
         { id: "not-found", path: "/page-not-found", ready: "Страница не найдена", guest: true },
         { id: "dashboard", path: "/account", ready: "Показать ссылку и QR", measure: true },
+        { id: "subscription-empty", path: "/account", ready: "Нет подписки", subscription: "EMPTY" },
+        { id: "subscription-first-device", path: "/account", ready: "Подключить устройство", devices: 0 },
+        { id: "subscription-expiring", path: "/account", ready: "Подписка скоро истечёт", subscription: "EXPIRING" },
+        { id: "subscription-expired", path: "/account", ready: "Подписка истекла", subscription: "EXPIRED" },
+        { id: "subscription-delivery", path: "/account", ready: "Готовим подключение", subscription: "WAITING" },
         { id: "plans", path: "/account/plans", ready: offer.name },
         { id: "checkout", path: "/account/plans", ready: offer.name, afterLoad: true },
         { id: "order", path: "/account/orders/order-smoke", ready: "Попытки оплаты" },
         { id: "orders", path: "/account/orders", ready: offer.name },
         { id: "subscription", path: "/account/subscription", ready: "Состояние подписки" },
-        { id: "connection", path: "/account/connect", ready: "Показать ссылку и QR" },
+        { id: "connection", path: "/account/connect", ready: "Выберите платформу", afterLoad: true },
+        { id: "notices", path: "/account/notices", ready: "Сервисное обновление" },
         { id: "support", path: "/account/support", ready: "Мои обращения" },
         { id: "support-thread", path: "/account/support/case-smoke", ready: "Можно уточнить?" },
         { id: "security", path: "/account/security", ready: "Chromium Smoke" },

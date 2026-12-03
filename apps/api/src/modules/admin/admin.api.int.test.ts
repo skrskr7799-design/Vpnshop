@@ -1,8 +1,12 @@
+import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { env } from "../../config/env";
 import { prisma } from "../../lib/prisma";
 import { resetDatabase } from "../../test/db";
-import { createOrder, createUser } from "../../test/factories";
+import { createJob, createOrder, createUser } from "../../test/factories";
+import { createSession } from "../auth/session.service";
+import { deliverCampaignBatch } from "./audience-campaigns";
 import { buildAdminApp } from "./admin-app";
 import { paidOrder, financeFact } from "./admin.fixtures";
 import { as, buildTestAdminApp, createEnrolledAdmin, type EnrolledAdmin } from "./admin.test-helpers";
@@ -91,6 +95,160 @@ it("isolates SUPPORT, masks contacts and excludes finance-only blocks and intern
   expect((await api.get("/api/audit")).statusCode).toBe(403);
 });
 
+it("finds customers by exact credential and business references without extending SUPPORT finance access", async () => {
+  const buyer = await createUser();
+  await prisma.user.update({ where: { id: buyer.id }, data: {
+    email: "mzt-customer@example.invalid", emailVerifiedAt: new Date(), displayName: "MZT Customer",
+    identities: { create: { provider: "TELEGRAM", providerId: "153908452" } },
+  } });
+  const { order, capture } = await paidOrder(buyer.id);
+  const payment = await prisma.payment.findUniqueOrThrow({ where: { id: capture.paymentId! } });
+  const subscription = await prisma.subscription.findUniqueOrThrow({ where: { userId: buyer.id } });
+  const find = (query: string, actor = supportApi) => actor.post("/api/users/search", { query });
+
+  for (const term of ["MZT-CUSTOMER@example.invalid", "MZT Customer", "153908452", order.id, subscription.id]) {
+    const response = await find(term);
+    expect(response.statusCode).toBe(200);
+    expect(response.json().items).toMatchObject([{ id: buyer.id, email: "m•••@example.invalid" }]);
+    expect(response.body).not.toContain("mzt-customer@example.invalid");
+    expect(response.headers["cache-control"]).toBe("no-store");
+  }
+
+  expect((await find(payment.id)).json().items).toEqual([]);
+  expect((await find(payment.id, api)).json().items).toMatchObject([{ id: buyer.id }]);
+  expect((await find(admin.userId, api)).json().items).toEqual([]);
+  expect((await find("MZT%Customer")).json().items).toEqual([]);
+  await prisma.user.update({ where: { id: buyer.id }, data: { emailVerifiedAt: null } });
+  expect((await find("mzt-customer@example.invalid")).json().items).toEqual([]);
+  expect((await supportApi.post("/api/users/search", { query: "MZT Customer", role: "OWNER" })).statusCode).toBe(400);
+  expect((await app.inject({ method: "POST", url: "/api/users/search", payload: { query: payment.id },
+    headers: { origin: env.ADMIN_ORIGIN } })).statusCode).toBe(401);
+});
+
+it("version-checks and audits global and individual subscription link preferences behind access permissions", async () => {
+  const customer = await createUser();
+  const global = await api.command("settings.subscription_link_policy", "default", 0, { allowed: false });
+  expect(global.statusCode).toBe(200);
+  expect((await api.get("/api/operations/settings")).json()).toMatchObject({ version: 1, subscriptionLinkAllowed: false });
+  expect((await api.command("settings.subscription_link_policy", "default", 0, { allowed: true })).json().error.code).toBe("VERSION_CONFLICT");
+
+  const operation = "user.subscription_link_policy";
+  const input = { expectedVersion: customer.updatedAt.toISOString(), command: { policy: "ALLOW" }, reason: "Fixture access review" };
+  expect((await supportApi.command(operation, customer.id, input.expectedVersion, input.command)).statusCode).toBe(403);
+  const withoutProof = await app.inject({ method: "POST", url: "/api/commands/" + operation + "/" + customer.id,
+    cookies: { vpn_admin: admin.sessionToken }, headers: { origin: env.ADMIN_ORIGIN, "Idempotency-Key": randomUUID() }, payload: input });
+  expect(withoutProof.json().error.code).toBe("STEP_UP_REQUIRED");
+  const { statusCode } = await api.command(operation, customer.id, input.expectedVersion, input.command);
+  expect(statusCode).toBe(200);
+  expect((await api.get("/api/users/" + customer.id)).json().subscriptionLinkPolicy).toBe("ALLOW");
+  expect((await supportApi.get("/api/users/" + customer.id)).json()).not.toHaveProperty("subscriptionLinkPolicy");
+  expect(await prisma.auditLog.count({ where: { action: operation, entityId: customer.id } })).toBe(1);
+});
+
+it("lists only the targeted customer's session history and revokes it idempotently through the command protocol", async () => {
+  const target = await createUser();
+  const other = await createUser();
+  const targetSession = await createSession(target, { loginMethod: "EMAIL", userAgent: "Fixture target" });
+  await createSession(other, { loginMethod: "GOOGLE", userAgent: "Fixture other" });
+  const url = "/api/users/" + target.id + "/sessions";
+  const first = await api.get(url);
+  expect(first.json().items).toMatchObject([{ userAgent: "Fixture target", loginMethod: "EMAIL", state: "ACTIVE" }]);
+  expect(first.body).not.toMatch(/Fixture other|tokenHash/);
+  expect(first.body).not.toContain(targetSession.refreshToken);
+  expect((await supportApi.get(url)).statusCode).toBe(403);
+  expect((await api.get("/api/users/" + admin.userId + "/sessions")).statusCode).toBe(404);
+  const key = randomUUID();
+  const run = () => api.command("user.sessions.revoke", target.id, target.updatedAt.toISOString(), {}, { key });
+  const changed = await run();
+  expect(changed.statusCode).toBe(200);
+  expect((await run()).json().commandId).toBe(changed.json().commandId);
+  expect((await api.get(url)).json().items[0].state).toBe("REVOKED");
+  expect(await prisma.sessionFamily.count({ where: { userId: other.id, revokedAt: null } })).toBe(1);
+});
+
+it("uses the same configured cutoffs in dashboard alerts and investigation lists", async () => {
+  const customer = await createUser();
+  const first = await createOrder(customer.id, { status: "PENDING" });
+  const second = await createOrder(customer.id, { status: "PENDING" });
+  const old = new Date(Date.now() - 95_000);
+  await prisma.adminOperationalSettings.upsert({ where: { id: "default" },
+    create: { id: "default", paymentLagWarnSeconds: 60, fulfillmentLagWarnSeconds: 60 },
+    update: { paymentLagWarnSeconds: 60, fulfillmentLagWarnSeconds: 60 } });
+  const payment = await prisma.payment.create({ data: { orderId: first.id, provider: "PLATEGA",
+    status: "PROCESSING", amount: 100, currency: "RUB", updatedAt: old } });
+  await prisma.payment.create({ data: { orderId: second.id, provider: "PLATEGA",
+    status: "PROCESSING", amount: 100, currency: "RUB" } });
+  const job = await createJob(first.id);
+  await prisma.fulfillmentJob.update({ where: { id: job.id }, data: { nextAttemptAt: old } });
+  await createJob(second.id);
+  const dashboard = (await api.get("/api/dashboard")).json();
+  expect(dashboard.payments.data.stuck).toBe(1);
+  expect(dashboard.jobs.data.overdue).toBe(1);
+  expect((await api.get("/api/jobs?overdue=true")).json().items).toMatchObject([{ id: job.id }]);
+  const attempts = await api.get("/api/payments/attempts?stuck=true");
+  expect(attempts.json().items).toMatchObject([{ id: payment.id, orderId: first.id }]);
+  expect(attempts.body).not.toMatch(/providerData|redirectUrl|externalId/);
+  expect((await supportApi.get("/api/payments/attempts?stuck=true")).statusCode).toBe(403);
+});
+
+it("sends service notices once, keeps content out of the audit, and isolates reading and acknowledgement", async () => {
+  const target = await createUser();
+  const other = await createUser();
+  const targetSession = await createSession(target, {});
+  const otherSession = await createSession(other, {});
+  const text = "Проверка сервисного уведомления";
+  const key = randomUUID();
+  const body = { title: "Обновление", body: text };
+  const send = () => api.command("user.notice.send", target.id, target.updatedAt.toISOString(), body, { key });
+  expect((await supportApi.command("user.notice.send", target.id, target.updatedAt.toISOString(), body)).statusCode).toBe(403);
+  const sent = await send();
+  expect(sent.statusCode).toBe(200);
+  expect((await send()).json()).toEqual(sent.json());
+  const id = sent.json().result.id;
+  const log = await prisma.auditLog.findFirstOrThrow({ where: { action: "user.notice.send", entityId: target.id } });
+  expect(JSON.stringify(log)).not.toContain(text);
+  expect(await prisma.customerNotice.count()).toBe(1);
+  const { buildApp } = await import("../../app");
+  const storefront = await buildApp();
+  const owned = { vpn_at: targetSession.accessToken };
+  const foreign = { vpn_at: otherSession.accessToken };
+  const origin = { origin: env.WEB_ORIGIN };
+  const read = (cookies: typeof owned) => storefront.inject({ method: "POST", headers: origin, cookies,
+    url: "/api/me/notices/" + id + "/read" });
+  try {
+    expect((await storefront.inject({ url: "/api/me/notices", cookies: foreign })).json().items).toEqual([]);
+    const inbox = await storefront.inject({ url: "/api/me/notices", cookies: owned });
+    expect(inbox.headers["cache-control"]).toBe("private, no-store");
+    expect(inbox.json().items).toMatchObject([{ id, ...body, readAt: null }]);
+    expect((await read(foreign)).statusCode).toBe(404);
+    expect((await storefront.inject({ url: "/api/me/notices/unread", cookies: owned })).json()).toEqual({ unread: 1 });
+    expect((await read(owned)).statusCode).toBe(204);
+    expect((await read(owned)).statusCode).toBe(204);
+    expect((await storefront.inject({ url: "/api/me/notices/unread", cookies: owned })).json()).toEqual({ unread: 0 });
+    expect((await api.get("/api/users/" + target.id + "/notices")).json().items[0].readAt).toBeTruthy();
+  } finally { await storefront.close(); }
+});
+
+it("counts distinct paid customers registered in the same dashboard period and links to the same cohort", async () => {
+  const newBuyer = await createUser();
+  const newCustomer = await createUser();
+  const olderBuyer = await createUser();
+  await prisma.user.update({ where: { id: olderBuyer.id }, data: { createdAt: new Date(Date.now() - 60 * 86_400_000) } });
+  await paidOrder(newBuyer.id);
+  await paidOrder(newBuyer.id);
+  await paidOrder(olderBuyer.id);
+
+  const dashboard = (await api.get("/api/dashboard")).json();
+  expect(dashboard.users.data).toMatchObject({ new: 2, paidInWindow: 1 });
+  const query = new URLSearchParams({ registeredFrom: dashboard.range.from, registeredTo: dashboard.range.to });
+  const registered = (await api.get("/api/users?" + query)).json().items;
+  expect(registered.map((row: { id: string }) => row.id).sort()).toEqual([newBuyer.id, newCustomer.id].sort());
+  query.set("paidInWindow", "true");
+  expect((await api.get("/api/users?" + query)).json().items).toMatchObject([{ id: newBuyer.id }]);
+  expect((await supportApi.get("/api/users?" + query)).statusCode).toBe(403);
+  expect((await supportApi.get("/api/dashboard")).json().users.data).not.toHaveProperty("paidInWindow");
+});
+
 it("paginates 1001 users with timestamp ties, stable cursors and filter isolation", async () => {
   const createdAt = new Date("2026-01-01T00:00:00Z");
   await prisma.user.createMany({ data: Array.from({ length: 1001 }, (_, i) => ({
@@ -142,4 +300,178 @@ it("sums verified CAPTURE, refunds and chargebacks by currency and marks stale/u
     expect(detail).toMatchObject({ allocated: true, allocation: { captureId: capture.id }, period: { id: expect.any(String) }, job: { revision: 1 }, observations: [{ revision: 1, remoteUserId: "321", comparison: "MATCH" }] });
     expect(JSON.stringify(detail)).not.toMatch(/private-payload|subscriptionUrl|secretEnc/);
   } finally { await fixture.close(); }
+});
+
+it("keeps subscription write evidence in a scoped operator queue and protects budget resets by step-up", async () => {
+  const user = await prisma.user.create({ data: { role: "USER", panelRotationUses: 2 } });
+  const review = await prisma.panelAccessAction.create({ data: {
+    userId: user.id, requestKey: randomUUID(), kind: "ROTATE", status: "REVIEW",
+    subscriptionId: randomUUID(), revision: 1, customerRequested: true,
+    replacementHash: "private-replacement-digest", targetHash: "private-binding-digest",
+  } });
+  const path = "/api/operations/panel-access";
+  expect((await supportApi.get(path)).statusCode).toBe(403);
+  expect((await supportApi.get("/api/operations/status")).json()).not.toHaveProperty("panelAccessReview");
+  expect((await api.get("/api/operations/status")).json().panelAccessReview).toBe(1);
+  const evidence = await api.get(path);
+  expect(evidence.statusCode).toBe(200);
+  expect(evidence.json().items).toMatchObject([{ id: review.id, userId: user.id, status: "REVIEW" }]);
+  expect(evidence.body).not.toContain("private-");
+  expect((await api.get(path + "?status=CONFIRMED")).json().items).toEqual([]);
+
+  const pathToReset = "/api/commands/user.panel_access.reset_budget/" + user.id;
+  const withoutProof = await app.inject({ method: "POST", url: pathToReset, cookies: { vpn_admin: admin.sessionToken },
+    headers: { origin: env.ADMIN_ORIGIN, "idempotency-key": randomUUID() },
+    payload: { expectedVersion: user.updatedAt.toISOString(), reason: "Verified owner request", command: {} } });
+  expect(withoutProof.statusCode).toBe(403);
+  expect(withoutProof.json().error.code).toBe("STEP_UP_REQUIRED");
+  const request = () => api.command("user.panel_access.reset_budget", user.id, user.updatedAt.toISOString(), {});
+  expect((await request()).statusCode).toBe(200);
+  expect(await prisma.user.findUnique({ where: { id: user.id } })).toMatchObject({ panelRotationUses: 0 });
+  expect(await prisma.panelAccessAction.findUnique({ where: { id: review.id } })).toMatchObject({ status: "REVIEW" });
+  expect(await prisma.auditLog.count({ where: { action: "user.panel_access.reset_budget", entityId: user.id } })).toBe(1);
+});
+
+it("previews a fixed audience, rechecks marketing consent, and records one result per recipient", async () => {
+  const optedIn = await createUser();
+  const unsubscribed = await createUser();
+  const excluded = await createUser();
+  for (const user of [optedIn, unsubscribed]) {
+    await prisma.user.update({ where: { id: user.id }, data: { marketingNoticesOptIn: true } });
+  }
+  const segment = await api.command("segment.create", "new", 0, { name: "Recent fixture", kind: "RECENT" });
+  expect(segment.statusCode).toBe(200);
+  const { id, revision } = segment.json().result;
+  expect((await supportApi.get("/api/segments")).statusCode).toBe(403);
+  const effect = { kind: "MARKETING", title: "Fixture campaign", body: "Internal campaign message" };
+  const preview = await api.command("audience.preview", id, revision, effect);
+  expect(preview.statusCode).toBe(200);
+  expect(preview.json().result.count).toBe(2);
+  const previewId = preview.json().result.id;
+  const list = await api.get("/api/segments/preview/" + previewId);
+  expect(list.json().recipients.map((row: { id: string }) => row.id).sort()).toEqual([optedIn.id, unsubscribed.id].sort());
+  expect(list.body).not.toContain(excluded.email!);
+
+  const publicApp = await (await import("../../app")).buildApp();
+  try {
+    const { accessToken } = await createSession(unsubscribed, {});
+    const update = await publicApp.inject({ url: "/api/me/notices/preferences", method: "POST",
+      cookies: { vpn_at: accessToken }, headers: { origin: env.WEB_ORIGIN }, payload: { marketing: false } });
+    expect(update.statusCode).toBe(200);
+  } finally { await publicApp.close(); }
+
+  expect((await api.command("audience.apply", previewId, revision, { ...effect, title: "Changed campaign" })).json().error.code)
+    .toBe("AUDIENCE_PREVIEW_CHANGED");
+  const key = randomUUID();
+  const applied = await api.command("audience.apply", previewId, revision, effect, { key });
+  expect(applied.statusCode).toBe(200);
+  expect(applied.json().result.outcomes).toEqual(expect.arrayContaining([
+    { id: optedIn.id, status: "SENT" }, { id: unsubscribed.id, status: "NO_CONSENT" },
+  ]));
+  expect((await api.command("audience.apply", previewId, revision, effect, { key })).json()).toEqual(applied.json());
+  expect(await prisma.customerNotice.findMany()).toMatchObject([{ userId: optedIn.id, marketing: true }]);
+  expect(JSON.stringify(await prisma.auditLog.findMany({ where: { action: "audience.apply" } }))).not.toContain(effect.body);
+});
+
+it("revokes only the sessions captured at preview and skips changed recipients", async () => {
+  const target = await createUser();
+  const changed = await createUser();
+  const effect = { kind: "REVOKE_SESSIONS" };
+  const targetSession = await createSession(target, {});
+  const preview = await api.command("audience.preview", "all", 0, effect);
+  expect(preview.json().result.count).toBe(2);
+  const createdAfter = await createUser();
+  await createSession(createdAfter, {});
+  await prisma.user.update({ where: { id: changed.id }, data: { displayName: "Changed since preview" } });
+  const applied = await api.command("audience.apply", preview.json().result.id, 0, effect);
+  expect(applied.statusCode).toBe(200);
+  expect(applied.json().result.outcomes).toEqual(expect.arrayContaining([
+    { id: target.id, status: "REVOKED" }, { id: changed.id, status: "CHANGED" },
+  ]));
+  const publicApp = await (await import("../../app")).buildApp();
+  try {
+    const response = await publicApp.inject({ url: "/api/me/notices/preferences", cookies: { vpn_at: targetSession.accessToken } });
+    expect(response.statusCode).toBe(401);
+  } finally { await publicApp.close(); }
+  expect(await prisma.sessionFamily.count({ where: { userId: createdAfter.id, revokedAt: null } })).toBe(1);
+});
+
+it("exports only snapshot IDs and applies one incident credit per eligible customer without financial movements", async () => {
+  const first = await createUser({ email: "private-compensation@example.invalid" });
+  const second = await createUser();
+  const ineligible = await createUser();
+  const firstOrder = await paidOrder(first.id);
+  await paidOrder(second.id);
+  const effect = { kind: "COMPENSATE", incidentId: "panel-outage-fixture", days: 2 };
+  const financeBefore = await prisma.paymentTransaction.count();
+  vi.stubEnv("ADMIN_COMPENSATION_POLICY", "incident-append-v1");
+  try {
+    expect((await supportApi.command("audience.preview", "all", 0, effect)).statusCode).toBe(403);
+    const preview = await api.command("audience.preview", "all", 0, effect);
+    expect(preview.statusCode, preview.body).toBe(200);
+    const { id } = preview.json().result;
+    const url = `/api/segments/preview/${id}/export`;
+    const other = await createEnrolledAdmin("other@example.invalid", "ADMIN");
+    expect((await as(app, other.sessionToken).get(url)).statusCode).toBe(404);
+    expect((await supportApi.get(url)).statusCode).toBe(403);
+    const exported = await api.get(url);
+    expect(exported.headers["content-disposition"]).toContain("attachment");
+    expect(exported.headers["cache-control"]).toContain("no-store");
+    expect(exported.body.split("\r\n")).toEqual(["customer_id", ...[first.id, second.id, ineligible.id].sort(), ""]);
+    expect(exported.body).not.toContain(first.email);
+    expect(await prisma.auditLog.count({ where: { action: "audience.export", entityId: id } })).toBe(1);
+
+    const key = randomUUID();
+    const applied = await api.command("audience.apply", id, 0, effect, { key });
+    expect(applied.statusCode, applied.body).toBe(200);
+    expect(applied.json().result.outcomes).toEqual(expect.arrayContaining([
+      { id: first.id, status: "COMPENSATED" }, { id: second.id, status: "COMPENSATED" },
+      { id: ineligible.id, status: "INELIGIBLE" },
+    ]));
+    expect((await api.command("audience.apply", id, 0, effect, { key })).json()).toEqual(applied.json());
+    const freshPreview = await api.command("audience.preview", "all", 0, effect);
+    const repeated = await api.command("audience.apply", freshPreview.json().result.id, 0, effect);
+    expect(repeated.statusCode, repeated.body).toBe(200);
+    expect(repeated.json().result.outcomes).toContainEqual({ id: first.id, status: "ALREADY_COMPENSATED" });
+    const grants = await prisma.periodGrant.findMany({ where: { incidentId: effect.incidentId } });
+    expect(grants).toHaveLength(2);
+    expect(grants.find(grant => grant.basisGrantId === firstOrder.grant.id)?.startAt).toEqual(firstOrder.grant.endAt);
+    expect(await prisma.paymentTransaction.count()).toBe(financeBefore);
+    expect((await api.get(url)).statusCode).toBe(404);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it("delivers a large snapshot in atomic batches and rechecks each recipient's consent", async () => {
+  const recipients = Array.from({ length: 205 }, () => ({ id: randomUUID(), marketingNoticesOptIn: true }));
+  await prisma.user.createMany({ data: recipients });
+  const effect = { kind: "MARKETING", title: "Large campaign", body: "Large campaign content" };
+  const preview = await api.command("audience.preview", "all", 0, effect);
+  expect(preview.statusCode, preview.body).toBe(200);
+  expect(preview.json().result.count).toBe(205);
+  const { id } = preview.json().result;
+  const key = randomUUID();
+  const applied = await api.command("audience.apply", id, 0, effect, { key });
+  expect(applied.statusCode, applied.body).toBe(200);
+  expect(applied.json().result).toEqual({ id, campaign: true, count: 205 });
+  expect((await api.command("audience.apply", id, 0, effect, { key })).json()).toEqual(applied.json());
+  expect(await prisma.customerNotice.count()).toBe(0);
+  const [late] = recipients.sort((a,b) => b.id.localeCompare(a.id));
+  const batches = await Promise.all([deliverCampaignBatch(), deliverCampaignBatch()]);
+  expect(batches.reduce((sum, count) => sum + count, 0)).toBe(50);
+  await prisma.user.update({ where: { id: late!.id }, data: { marketingNoticesOptIn: false } });
+  const newCustomer = await createUser();
+  for (let i = 0; i < 10; i++) await deliverCampaignBatch();
+  expect(await deliverCampaignBatch()).toBe(0);
+  expect(await prisma.customerNotice.count()).toBe(204);
+  expect(await prisma.customerNotice.count({ where: { userId: { in: [late!.id, newCustomer.id] } } })).toBe(0);
+  expect(await prisma.audienceCampaign.findUnique({ where: { id } })).toMatchObject({ title: null, body: null, completedAt: expect.any(Date) });
+  expect(await prisma.audienceCampaignRecipient.count({ where: { campaignId: id, status: "NO_CONSENT" } })).toBe(1);
+  const status = await api.get(`/api/segments/campaign/${id}`);
+  expect(status.statusCode).toBe(200);
+  expect(status.json()).toMatchObject({ total: 205, processed: 205, next: expect.any(String) });
+  expect(status.json().items).toHaveLength(50);
+  expect((await supportApi.get(`/api/segments/campaign/${id}`)).statusCode).toBe(403);
+  expect(JSON.stringify(await prisma.auditLog.findMany({ where: { action: "audience.apply" } }))).not.toContain(effect.body);
 });

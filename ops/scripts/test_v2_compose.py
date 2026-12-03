@@ -314,6 +314,12 @@ class Deployment(unittest.TestCase):
             path.chmod(0o400)
         conf = self.render("single", base | all_vars)
         self.assertTrue(all_services <= conf["services"].keys() and all_secrets <= conf["secrets"].keys())
+        for name in ("worker", "public-api", "admin-api"):
+            self.assertEqual(conf["services"][name]["environment"]["REMNAWAVE_ACCESS_WRITES_ENABLED"], "false")
+        writes = self.render("single", base | all_vars | {"REMNAWAVE_ACCESS_WRITES_ENABLED": "true"})
+        for name in ("worker", "public-api", "admin-api"):
+            self.assertEqual(writes["services"][name]["environment"]["REMNAWAVE_ACCESS_WRITES_ENABLED"], "true")
+
 
     def test_addr_and_role_errors(self):
         for role, link, overrides, error in (
@@ -388,6 +394,42 @@ class Deployment(unittest.TestCase):
         shutil.copyfile(self.secrets / "core_gw_key", wrong)
         wrong.chmod(0o400)
         self.rejects("edge", CONFIG["edge", "private"], "Certificate and key differ")
+
+    def test_rejects_access_writes_outside_isolated_panel(self):
+        self.rejects("single", CONFIG["single", "private"] | {"REMNAWAVE_ACCESS_WRITES_ENABLED": "true"},
+                     "require isolated staging egress")
+        self.rejects("edge", CONFIG["edge", "private"] | {"REMNAWAVE_ACCESS_WRITES_ENABLED": "true"},
+                     "unsupported or derived variables")
+
+    def test_incident_compensation_policy_is_admin_only(self):
+        for role in ("single", "core"):
+            with self.subTest(role=role):
+                base = CONFIG[role, "private"]
+                values = self.render(role, base | {"ADMIN_COMPENSATION_POLICY": "incident-append-v1"})["services"]
+                self.assertEqual(values["admin-api"]["environment"]["ADMIN_COMPENSATION_POLICY"], "incident-append-v1")
+                self.assertNotIn("ADMIN_COMPENSATION_POLICY", values["public-api"]["environment"])
+        self.rejects("single", CONFIG["single", "private"] | {"ADMIN_COMPENSATION_POLICY": "anything"},
+                     "Invalid ADMIN_COMPENSATION_POLICY")
+        self.rejects("edge", CONFIG["edge", "private"] | {"ADMIN_COMPENSATION_POLICY": "incident-append-v1"},
+                     "unsupported or derived variables")
+
+    def test_panel_sync_interval_has_safe_bounds(self):
+        for interval in ("59", "3601", "disabled"):
+            with self.subTest(interval=interval):
+                self.rejects("single", CONFIG["single", "private"] | {"REMNAWAVE_SYNC_INTERVAL_SECONDS": interval},
+                             "Invalid panel sync interval")
+
+    def test_profile_adoption_requires_isolated_panel_and_trusted_tag(self):
+        self.rejects("single", CONFIG["single", "private"] | {"REMNAWAVE_PROFILE_ADOPTION_ENABLED": "true"},
+                     "requires isolated staging egress and a trusted discovery tag")
+        self.rejects("edge", CONFIG["edge", "private"] | {"REMNAWAVE_PROFILE_ADOPTION_ENABLED": "true"},
+                     "unsupported or derived variables")
+
+    def test_rejects_extension_import_outside_isolated_panel(self):
+        self.rejects("single", CONFIG["single", "private"] | {"REMNAWAVE_EXTENSION_IMPORT_ENABLED": "true"},
+                     "requires isolated staging egress")
+        self.rejects("edge", CONFIG["edge", "private"] | {"REMNAWAVE_EXTENSION_IMPORT_ENABLED": "true"},
+                     "unsupported or derived variables")
 
     def test_rejects_production_panel_and_plain_text_secrets(self):
         self.rejects("single", CONFIG["single", "private"] | {"MZT_ENABLE_PANEL_EGRESS": "1", "REMNAWAVE_REVISION_MODE": "staging"},

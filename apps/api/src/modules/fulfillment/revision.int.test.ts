@@ -13,9 +13,15 @@ import { createFakePanel } from "../remnawave/remnawave.testing";
 import { RemnawaveError } from "../remnawave/remnawave.errors";
 import { allocateCapture } from "../subscriptions/allocation";
 import { placeStaffHold, releaseStaffHold } from "../subscriptions/holds";
-import { lockSubscription, projectAssignment, refreshDueAssignments, subscriptionTransaction } from "../subscriptions/store";
+import { createSubscription, lockSubscription, projectAssignment, refreshDueAssignments, subscriptionTransaction } from "../subscriptions/store";
 import { createFulfillmentWorker } from "./fulfillment.worker";
+import { buildAdminApp } from "../admin/admin-app";
+import { as, createEnrolledAdmin } from "../admin/admin.test-helpers";
+import { advancePanelAdoption, cancelInventoryAdoption, queueInventoryAdoption, queuePanelAdoption } from "./panel-adoption";
+import { scheduleIdentityDiscovery } from "./panel-discovery";
+import { advancePanelInventory } from "./panel-inventory";
 import { processRevision } from "./revision.processor";
+import { processPanelAccess, recheckPanelAccess } from "./panel-access-actions";
 import { claimRevision, requestRevisionCheck } from "./revision.queue";
 
 const squad = "11111111-1111-4111-8111-111111111111";
@@ -191,19 +197,189 @@ it("rejects a stale late writer and rechecks the latest confirmed disable", asyn
   expect(fixture.current?.status).toBe("DISABLED");
 });
 
-it("repairs drift of expiry, limit and squads after CONFIRMED and keeps a manual disable", async () => {
+it("records external profile drift and does not issue a corrective write during a periodic read", async () => {
   const grant = await (await booking()).capture();
   await tick();
-  fixture.change({ ...fixture.current!, deviceLimit: 11, expiresAt: new Date(0), squads: [secondSquad] });
+  const observed = { ...fixture.current!, deviceLimit: 11, expiresAt: new Date(+grant.endAt + 86_400_000), squads: [secondSquad] };
+  fixture.change(observed);
   await due();
   await tick();
-  expect(fixture.current).toMatchObject({ expiresAt: grant.endAt, deviceLimit: 5, squads: [squad] });
+  expect(fixture.current).toEqual(observed);
+  expect(fixture.panel.updateAbsoluteProfile).not.toHaveBeenCalled();
+  expect((await jobFor()).lastError).toBe("PANEL_PROFILE_DRIFT");
+  expect(await prisma.panelObservation.findFirst({ where: { comparison: "PANEL_PROFILE_DRIFT" } }))
+    .toMatchObject({ expiresAt: observed.expiresAt, deviceLimit: 11 });
+});
+
+it("does not enable a manual disable", async () => {
+  await (await booking()).capture();
+  await tick();
   fixture.current!.status = "DISABLED";
   await due();
   await tick();
   expect((await jobFor()).lastError).toBe("MANUAL_DISABLE_REVIEW");
   expect((await binding()).blockedReason).toBe("MANUAL_DISABLE_REVIEW");
   expect(fixture.panel.enableUser).not.toHaveBeenCalled();
+});
+
+it("keeps a paid order while a known existing profile is awaiting ownership review", async () => {
+  const panel = { ...fixture.panel, discoveryTag: "VERIFIED_SHOP" };
+  const scan = await prisma.panelInventory.create({ data: { panelInstance: panel.instance, panelOrigin: panel.origin,
+    discoveryTag: panel.discoveryTag, status: "COMPLETED", expectedTotal: 1, offset: 1, finishedAt: await dbNow(prisma),
+  } });
+  await prisma.panelInventoryFinding.create({ data: { inventoryId: scan.id, remoteUserId: 77n, userId: user.id,
+    code: "PANEL_CONTACT_CANDIDATE" } });
+  await (await booking()).capture();
+  const job = await claimRevision("review", 5000);
+  await processRevision(job!, panel);
+  expect((await jobFor()).lastError).toBe("PANEL_EXISTING_PROFILE_REVIEW");
+  expect((await binding()).remoteUserId).toBeNull();
+  expect(fixture.panel.createUser).not.toHaveBeenCalled();
+  expect(await prisma.periodGrant.count()).toBe(1);
+  expect(await prisma.paymentTransaction.count()).toBe(1);
+});
+
+it.each(["unique", "ambiguous", "unavailable", "paid-overlap", "paid-longer", "stale-paid-preview"] as const)("adopts an operator-reviewed existing profile only with %s fresh contact evidence", async mode => {
+  const email = "profile-match@example.invalid";
+  await prisma.user.update({ where: { id: user.id }, data: { email, emailVerifiedAt: await dbNow(prisma) } });
+  const operator = await createEnrolledAdmin("adoption-admin@example.invalid", "ADMIN");
+  const paid = mode.startsWith("paid") || mode === "stale-paid-preview" ? await (await booking()).capture() : null;
+  const expiry = paid && mode !== "paid-overlap" ? new Date(+paid.endAt - 86400000) :
+    new Date(+(paid?.endAt ?? await dbNow(prisma)) + 7 * 86400000);
+  const profile = { id: 771, username: "ArtEm_Legacy", marker: "verified-import", status: "ACTIVE" as const,
+    tag: "VERIFIED_SHOP", expiresAt: expiry, deviceLimit: 5, squads: [squad], email, telegramId: null };
+  fixture.change(profile);
+  const lookup = vi.fn(async () => {
+    if (mode === "unavailable") throw new Error("synthetic network outage");
+    return mode === "ambiguous" ? { total: 2, users: [profile, { ...profile, id: 772 }] } : { total: 1, users: [profile] };
+  });
+  const panel = { ...fixture.panel, discoveryTag: profile.tag, allowedSquads: [squad], findUsersByContact: lookup,
+    ...(paid && { accessWrites: { assertSupported: vi.fn(), rotate: vi.fn(), unlink: vi.fn(), readRotation: vi.fn() } }) };
+  const scan = await prisma.panelInventory.create({ data: { panelInstance: panel.instance, panelOrigin: panel.origin,
+    discoveryTag: panel.discoveryTag, status: "COMPLETED", expectedTotal: 1, offset: 1, finishedAt: await dbNow(prisma),
+  } });
+  const finding = await prisma.panelInventoryFinding.create({ data: { inventoryId: scan.id, remoteUserId: BigInt(profile.id),
+    userId: user.id, code: "PANEL_CONTACT_CANDIDATE" } });
+  await prisma.$transaction(db => queuePanelAdoption(db, panel, finding.id, operator.userId));
+  const results = await Promise.all([advancePanelAdoption(panel), advancePanelAdoption(panel)]);
+  expect(results.reduce((a,b) => a+b, 0)).toBe(1);
+  expect(await advancePanelAdoption(panel)).toBe(0);
+  if (paid) {
+    const review = await prisma.panelInventoryFinding.findUniqueOrThrow({ where: { id: finding.id } });
+    const end = new Date(Math.max(+expiry, +paid.endAt));
+    expect(review.adoptionCode).toBe("PANEL_ADOPTION_CONFIRM_REQUIRED");
+    expect(review.adoptionPreview).toMatchObject({ panelExpiresAt: expiry.toISOString(), paidEndsAt: paid.endAt.toISOString(), resultEndsAt: end.toISOString() });
+    expect(await prisma.panelBinding.count()).toBe(0);
+    const { approval } = review.adoptionPreview as { approval: string };
+    if (mode === "stale-paid-preview") {
+      await (await booking()).capture();
+      await prisma.$transaction(db => queuePanelAdoption(db, panel, finding.id, operator.userId, approval));
+      await advancePanelAdoption(panel);
+      expect(await prisma.panelBinding.count()).toBe(0);
+      expect((await prisma.panelInventoryFinding.findUniqueOrThrow({ where: { id: finding.id } })).adoptionPreview).not.toMatchObject({ approval });
+      return;
+    }
+    await prisma.$transaction(db => queuePanelAdoption(db, panel, finding.id, operator.userId, approval));
+    await advancePanelAdoption(panel);
+    const job = (await claimRevision("accepted", 5000))!;
+    await processRevision(job, panel);
+    expect((await jobFor()).status).toBe("CONFIRMED");
+    expect(await binding()).toMatchObject({ username: profile.username, remoteUserId: BigInt(profile.id) });
+    expect(fixture.current).toMatchObject({ expiresAt: end, deviceLimit: profile.deviceLimit, squads: profile.squads });
+    expect(await prisma.paymentTransaction.count()).toBe(1);
+    expect((await prisma.periodGrant.findUnique({ where: { id: paid.id } }))?.endAt).toEqual(paid.endAt);
+    expect(await prisma.periodGrant.count()).toBe(mode === "paid-overlap" ? 2 : 1);
+    expect((await (await booking()).capture()).startAt).toEqual(end);
+    expect(fixture.panel.createUser).not.toHaveBeenCalled();
+    return;
+  }
+  expect(lookup).toHaveBeenCalledExactlyOnceWith("email", email);
+  expect(await prisma.paymentTransaction.count()).toBe(0);
+  expect(fixture.panel.createUser).not.toHaveBeenCalled();
+  expect(fixture.panel.updateAbsoluteProfile).not.toHaveBeenCalled();
+  expect(fixture.panel.disableUser).not.toHaveBeenCalled();
+  if (mode !== "unique") {
+    const code = mode === "ambiguous" ? "PANEL_CONTACT_AMBIGUOUS" : "PANEL_READ_FAILED";
+    expect(await prisma.panelInventoryFinding.findUnique({ where: { id: finding.id } })).toMatchObject({ adoptionState: "REVIEW", adoptionCode: code });
+    expect(await prisma.subscription.count()).toBe(0);
+    return;
+  }
+  const adopted = await binding();
+  expect(adopted).toMatchObject({ username: profile.username, remoteUserId: BigInt(profile.id), marker: profile.marker });
+  expect(await prisma.periodGrant.findFirstOrThrow()).toMatchObject({ endAt: expiry, orderId: null, allocationId: null, deviceLimit: 5 });
+  await tick();
+  expect((await jobFor()).status).toBe("CONFIRMED");
+  expect(fixture.current).toEqual(profile);
+  expect(fixture.panel.updateAbsoluteProfile).not.toHaveBeenCalled();
+  expect((await (await booking()).capture()).startAt).toEqual(expiry);
+});
+
+it("applies only eligible findings from a complete preview and cancels uncommitted adoption", async () => {
+  const panel = { ...fixture.panel, discoveryTag: "VERIFIED_SHOP", findUsersByContact: vi.fn() };
+  const operator = await createEnrolledAdmin("bulk-adoption-admin@example.invalid", "ADMIN");
+  const scan = await prisma.panelInventory.create({ data: { panelInstance: panel.instance, panelOrigin: panel.origin,
+    discoveryTag: panel.discoveryTag, status: "COMPLETED", expectedTotal: 2, offset: 2, finishedAt: await dbNow(prisma),
+  } });
+  await prisma.panelInventoryFinding.createMany({ data: [
+    { inventoryId: scan.id, remoteUserId: 601n, userId: user.id, code: "PANEL_CONTACT_CANDIDATE" },
+    { inventoryId: scan.id, remoteUserId: 602n, userId: user.id, code: "PANEL_CONTACT_AMBIGUOUS" },
+  ] });
+  const apply = () => prisma.$transaction(db => queueInventoryAdoption(db, panel, scan.id, operator.userId));
+  expect(await apply()).toMatchObject({ queued: 1 });
+  expect(await apply()).toMatchObject({ queued: 0 });
+  expect(await prisma.$transaction(db => cancelInventoryAdoption(db, scan.id))).toMatchObject({ canceled: 1 });
+  expect(await advancePanelAdoption(panel)).toBe(0);
+  expect(await prisma.subscription.count()).toBe(0);
+  expect(panel.findUsersByContact).not.toHaveBeenCalled();
+});
+
+it("uses the configured cadence after a successful panel check without delaying initial allocation", async () => {
+  await (await booking()).capture();
+  const job = await claimRevision("cadence", 5000);
+  expect(job).not.toBeNull();
+  const before = +await dbNow(prisma);
+  await processRevision(job!, { ...fixture.panel, syncIntervalMs: 600_000 });
+  const confirmed = await jobFor();
+  expect(confirmed.status).toBe("CONFIRMED");
+  expect(+confirmed.nextAttemptAt).toBeGreaterThanOrEqual(before + 600_000);
+  expect(await claimRevision("early", 5000)).toBeNull();
+});
+
+it("imports a verified bound manual extension once, and purchases renew from its end", async () => {
+  const paid = await (await booking()).capture();
+  await tick();
+  const original = fixture.current!;
+  const externalExpiry = new Date(+paid.endAt + 7 * 86_400_000);
+  fixture.change({ ...original, expiresAt: externalExpiry });
+  await due();
+  await tick();
+  expect(await prisma.periodGrant.count()).toBe(1); // Explicit opt-in is required.
+  fixture.panel.importExtensions = true;
+  await due();
+  await tick();
+  const extension = await prisma.periodGrant.findFirstOrThrow({ where: { panelObservationId: { not: null } } });
+  expect(extension).toMatchObject({ startAt: paid.endAt, endAt: externalExpiry, orderId: null, allocationId: null });
+  await due();
+  await tick();
+  expect(await prisma.periodGrant.count()).toBe(2);
+  expect(await prisma.paymentTransaction.count()).toBe(1);
+  expect(await prisma.auditLog.count({ where: { action: "subscription.panel_extension_imported" } })).toBe(1);
+  expect(fixture.panel.updateAbsoluteProfile).not.toHaveBeenCalled();
+  expect(fixture.current).toMatchObject({ id: original.id, username: original.username, expiresAt: externalExpiry });
+  expect((await (await booking()).capture()).startAt).toEqual(externalExpiry);
+  expect(await prisma.paymentTransaction.count()).toBe(2);
+});
+
+it("records a conflicting remote limit without importing or writing a paid period", async () => {
+  const paid = await (await booking()).capture();
+  await tick();
+  fixture.panel.importExtensions = true;
+  fixture.change({ ...fixture.current!, deviceLimit: 8, expiresAt: new Date(+paid.endAt + 86_400_000) });
+  await due();
+  await tick();
+  expect((await jobFor()).lastError).toBe("PANEL_PROFILE_DRIFT");
+  expect(await prisma.periodGrant.count()).toBe(1);
+  expect(fixture.panel.updateAbsoluteProfile).not.toHaveBeenCalled();
 });
 
 it.each(["username", "remote-id", "missing"] as const)("isolates %s conflicts and keeps operator evidence", async scenario => {
@@ -261,6 +437,64 @@ it("checks ownership and revokes local links across multiple holds, enabling onl
     expect(revoked.body).not.toContain(secret);
     const history = await prisma.panelObservation.findMany({ select: { comparison: true, status: true, squads: true } });
     expect(JSON.stringify(history)).not.toContain(secret);
+  } finally { await app.close(); }
+});
+
+it("enforces global and overriding link policies and rechecks the policy after panel I/O", async () => {
+  await (await booking()).capture();
+  await tick();
+  const app = await buildApp({ panel: fixture.panel });
+  const { accessToken } = await createSession(user, {});
+  const link = () => app.inject({ method: "POST", url: "/api/me/subscription/access", headers: { origin: env.WEB_ORIGIN },
+    cookies: { vpn_at: accessToken }, payload: {} });
+  const setPolicy = (subscriptionLinkPolicy: "ALLOW" | "DENY" | "INHERIT") =>
+    prisma.user.update({ where: { id: user.id }, data: { subscriptionLinkPolicy } });
+  try {
+    await prisma.adminOperationalSettings.create({ data: { id: "default", subscriptionLinkAllowed: false } });
+    expect((await link()).json().error.code).toBe("SUBSCRIPTION_LINK_DISABLED");
+    expect(fixture.panel.getSubscriptionLink).not.toHaveBeenCalled();
+
+    await setPolicy("ALLOW");
+    expect((await link()).json()).toEqual({ subscriptionUrl: secret });
+    await prisma.adminOperationalSettings.update({ where: { id: "default" }, data: { subscriptionLinkAllowed: true } });
+    fixture.panel.getSubscriptionLink.mockImplementationOnce(async () => {
+      await setPolicy("DENY");
+      return { user: fixture.current!, url: secret };
+    });
+    const denied = await link();
+    expect(denied.statusCode).toBe(403);
+    expect(denied.headers["cache-control"]).toBe("private, no-store");
+    expect(denied.body).not.toContain(secret);
+    expect((await link()).statusCode).toBe(403);
+    expect(fixture.panel.getSubscriptionLink).toHaveBeenCalledTimes(2);
+    await setPolicy("INHERIT");
+    expect((await link()).statusCode).toBe(200);
+  } finally { await app.close(); }
+});
+
+it("lists only devices for the confirmed subscription owner without exposing HWIDs or VPN URLs", async () => {
+  await (await booking()).capture();
+  await tick();
+  const dates = { createdAt: new Date(), updatedAt: new Date() };
+  const getUserDevices = vi.fn(async () => ({ total: 1, devices: [
+    { userId: fixture.current!.id, deviceModel: "Synthetic", platform: "Android", hwid: "private-hwid", ...dates },
+  ] }));
+  const app = await buildApp({ panel: { ...fixture.panel, getUserDevices } });
+  const token = (await createSession(user, {})).accessToken;
+  const other = (await createSession(await createUser(), {})).accessToken;
+  const devices = (session: string) => app.inject({ url: "/api/me/subscription/devices", cookies: { vpn_at: session } });
+  try {
+    expect((await devices(other)).statusCode).toBe(409);
+    expect(getUserDevices).not.toHaveBeenCalled();
+    const result = await devices(token);
+    expect(result.json()).toMatchObject({ total: 1, limit: 5, items: [{ model: "Synthetic", platform: "Android" }] });
+    expect(result.body).not.toContain("private-hwid");
+    expect(result.body).not.toContain(secret);
+    expect(result.headers["cache-control"]).toBe("private, no-store");
+    expect(getUserDevices).toHaveBeenCalledExactlyOnceWith(fixture.current!.id);
+    fixture.change({ ...fixture.current!, marker: "foreign" });
+    expect((await devices(token)).statusCode).toBe(409);
+    expect(getUserDevices).toHaveBeenCalledTimes(1);
   } finally { await app.close(); }
 });
 
@@ -334,6 +568,26 @@ it("keeps a verification request delivered during a newer worker's lease and dra
   }
 });
 
+it("continues local maintenance and keeps external leases untouched while the contract is unavailable", async () => {
+  const grant = await (await booking()).capture();
+  const local = vi.fn(async () => 2);
+  const panelReady = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+  const worker = createFulfillmentWorker({
+    panel: fixture.panel, internalSquadUuids: [squad], maintenance: local, panelReady,
+    leaseMs: 5000, log: { info() {}, warn() {}, error() {} },
+  });
+  expect(await worker.tick()).toBe(2);
+  expect(local).toHaveBeenCalledTimes(1);
+  expect(worker.status().ready).toBe(true);
+  expect(await jobFor()).toMatchObject({ attempts: 0 });
+  expect(fixture.panel.createUser).not.toHaveBeenCalled();
+  expect(await worker.tick()).toBeGreaterThan(2);
+  expect(local).toHaveBeenCalledTimes(2);
+  expect(await jobFor()).toMatchObject({ status: "CONFIRMED" });
+  expect(fixture.current?.expiresAt).toEqual(grant.endAt);
+  expect(await prisma.paymentTransaction.count()).toBe(1);
+});
+
 it("retains a paid obligation while the panel is paused and recovers its squad profile on resume", async () => {
   vi.stubEnv("REMNAWAVE_ENABLED", "false");
   vi.stubEnv("REMNAWAVE_STAGING_TOKEN", "");
@@ -354,4 +608,326 @@ it("retains a paid obligation while the panel is paused and recovers its squad p
   expect(fixture.current).toMatchObject({ expiresAt: grant.endAt, squads: [squad] });
   expect(await prisma.paymentTransaction.count()).toBe(1);
   expect(await prisma.periodGrant.count()).toBe(1);
+});
+
+it("atomically reserves two customer rotations and reconciles a lost response without writing twice", async () => {
+  await (await booking()).capture();
+  await tick();
+  let shortUuid = "before";
+  const rotate = vi.fn(async (_id: number, replacement: string) => {
+    shortUuid = replacement;
+    throw new Error("Lost response after applying write");
+  });
+  const panel = { ...fixture.panel, getUserDevices: async () => ({ total: 0, devices: [] }), accessWrites: {
+    assertSupported: async () => {},
+    rotate, unlink: vi.fn(),
+    readRotation: async () => ({ user: fixture.current!, shortUuid }),
+  } };
+  const app = await buildApp({ panel });
+  const { accessToken } = await createSession(user, {});
+  const base = { cookies: { vpn_at: accessToken }, headers: { origin: env.WEB_ORIGIN } };
+  const management = "/api/me/subscription/management";
+  const enqueue = (key: string) => app.inject({ ...base, method: "POST", url: management,
+    headers: { ...base.headers, "idempotency-key": key }, payload: { kind: "ROTATE" } });
+  const dueAccess = () => prisma.panelAccessAction.updateMany({ where: { status: "DISPATCHED" }, data: { checkAt: new Date(0) } });
+  try {
+    const key = randomUUID();
+    const [a, b] = await Promise.all([enqueue(key), enqueue(key)]);
+    expect([a.statusCode, b.statusCode]).toEqual([202, 202]);
+    expect(a.json().id).toBe(b.json().id);
+    expect((await enqueue(randomUUID())).json().error.code).toBe("PANEL_ACCESS_PENDING");
+    expect((await app.inject({ ...base, method: "POST", url: "/api/me/subscription/access", payload: {} })).json().error.code)
+      .toBe("PANEL_ROTATION_PENDING");
+    await Promise.all([processPanelAccess(panel), processPanelAccess(panel)]);
+    expect(rotate).toHaveBeenCalledTimes(1);
+    expect((await app.inject({ ...base, url: management })).body).not.toContain(shortUuid);
+    await dueAccess();
+    await processPanelAccess(panel);
+    expect(rotate).toHaveBeenCalledTimes(1);
+    expect(await prisma.panelAccessAction.findUnique({ where: { id: a.json().id } })).toMatchObject({ status: "CONFIRMED" });
+
+    rotate.mockImplementationOnce(async () => { throw new Error("Disconnected before remote application"); });
+    const second = await enqueue(randomUUID());
+    expect(second.statusCode).toBe(202);
+    await processPanelAccess(panel);
+    await dueAccess();
+    await processPanelAccess(panel);
+    expect(await prisma.panelAccessAction.findUnique({ where: { id: second.json().id } })).toMatchObject({ status: "REVIEW" });
+    await recheckPanelAccess(prisma, user.id, second.json().id, new Date(0));
+    await processPanelAccess(panel);
+    expect(rotate).toHaveBeenCalledTimes(2);
+    // Complete delayed matching evidence, with no additional HTTP mutation.
+    shortUuid = rotate.mock.calls[1]![1];
+    await recheckPanelAccess(prisma, user.id, second.json().id, new Date(0));
+    await processPanelAccess(panel);
+
+    expect((await enqueue(randomUUID())).json().error.code).toBe("PANEL_ROTATION_LIMIT");
+    expect((await app.inject({ ...base, url: management })).json().remaining).toBe(0);
+  } finally { await app.close(); }
+});
+
+it("unlinks only the observed registration and keeps device actions outside the rotation budget", async () => {
+  await (await booking()).capture();
+  await tick();
+  const createdAt = new Date();
+  let devices = ["private-hwid-one", "private-hwid-two"].map(hwid => ({
+    hwid, userId: fixture.current!.id, deviceModel: "Synthetic", platform: "Android", createdAt, updatedAt: createdAt,
+  }));
+  const unlink = vi.fn(async (_id: number, hwid?: string) => {
+    devices = hwid ? devices.filter(device => device.hwid !== hwid) : [];
+  });
+  const panel = { ...fixture.panel, getUserDevices: async () => ({ total: devices.length, devices }), accessWrites: {
+    assertSupported: async () => {}, rotate: vi.fn(), unlink, readRotation: vi.fn(),
+  } };
+  const app = await buildApp({ panel });
+  const token = (await createSession(user, {})).accessToken;
+  const management = "/api/me/subscription/management";
+  const cookies = { vpn_at: token };
+  const enqueue = (payload: object) => app.inject({ method: "POST", url: management, cookies,
+    headers: { origin: env.WEB_ORIGIN, "idempotency-key": randomUUID() }, payload });
+  async function work() {
+    await processPanelAccess(panel);
+    await prisma.panelAccessAction.updateMany({ where: { status: "DISPATCHED" }, data: { checkAt: new Date(0) } });
+    await processPanelAccess(panel);
+  }
+  try {
+    const list = await app.inject({ url: "/api/me/subscription/devices", cookies });
+    expect(list.body).not.toContain("private-hwid");
+    expect((await enqueue({ kind: "UNLINK_ONE", selector: "a".repeat(64) })).statusCode).toBe(202);
+    await work();
+    expect(unlink).not.toHaveBeenCalled();
+    expect((await enqueue({ kind: "UNLINK_ONE", selector: list.json().items[0].selector })).statusCode).toBe(202);
+    await work();
+    expect(unlink).toHaveBeenCalledExactlyOnceWith(922, "private-hwid-one");
+    expect(devices).toHaveLength(1);
+    expect((await enqueue({ kind: "UNLINK_ALL" })).statusCode).toBe(202);
+    await work();
+    expect(unlink).toHaveBeenLastCalledWith(922, undefined);
+    expect(devices).toHaveLength(0);
+    expect((await app.inject({ url: management, cookies })).json().remaining).toBe(2);
+  } finally { await app.close(); }
+});
+
+it("discards a previous link if a rotation completes during the panel read", async () => {
+  await (await booking()).capture();
+  await tick();
+  const target = await binding();
+  fixture.panel.getSubscriptionLink.mockImplementationOnce(async () => {
+    await prisma.panelAccessAction.create({ data: {
+      userId: user.id, requestKey: randomUUID(), kind: "ROTATE", status: "CONFIRMED", customerRequested: false,
+      subscriptionId: target.subscriptionId, revision: target.confirmedRevision!, targetHash: "fixture",
+    } });
+    return { user: fixture.current!, url: secret };
+  });
+  const app = await buildApp({ panel: fixture.panel });
+  try {
+    const { accessToken } = await createSession(user, {});
+    const reply = await app.inject({ method: "POST", url: "/api/me/subscription/access",
+      headers: { origin: env.WEB_ORIGIN }, cookies: { vpn_at: accessToken }, payload: {} });
+    expect(reply.statusCode).toBe(409);
+    expect(reply.body).not.toContain(secret);
+  } finally { await app.close(); }
+});
+
+
+it("only sends verified contact fields and fills a missing contact through revision read-back", async () => {
+  const telegramId = 536728913;
+  await prisma.authIdentity.create({ data: { userId: user.id, provider: "TELEGRAM",
+    providerId: String(telegramId), verifiedAt: new Date() } });
+  const updateContacts = vi.fn(async (_id: number, patch: { email?: string; telegramId?: number }) => {
+    fixture.change({ ...fixture.current!, ...patch });
+  });
+  const panel = { ...fixture.panel, updateContacts };
+  await (await booking()).capture();
+  await processRevision((await claimRevision("initial-contacts", 5000))!, panel);
+  expect(fixture.current).toMatchObject({ telegramId, email: null });
+  expect(updateContacts).not.toHaveBeenCalled();
+  await prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } });
+  await due();
+  await processRevision((await claimRevision("bound-contacts", 5000))!, panel);
+  expect(updateContacts).toHaveBeenCalledExactlyOnceWith(922, { email: user.email });
+  expect(fixture.current?.email).toBe(user.email);
+  fixture.change({ ...fixture.current!, email: "conflicting@example.invalid" });
+  await due();
+  await processRevision((await claimRevision("contact-conflict", 5000))!, panel);
+  expect(updateContacts).toHaveBeenCalledTimes(1);
+  expect(fixture.current?.email).toBe("conflicting@example.invalid");
+  expect(await prisma.panelObservation.count({ where: { comparison: "PANEL_CONTACT_CONFLICT" } })).toBe(1);
+  expect(JSON.stringify(await prisma.panelObservation.findMany({ select: { comparison: true, status: true } }))).not.toContain("conflicting@example.invalid");
+});
+
+
+it("observes a manual extension without issuing a credit or disabling it at a natural period boundary", async () => {
+  const start = new Date(Date.now() - 10_000);
+  const end = new Date(Date.now() + 60_000);
+  await subscriptionTransaction(db => createSubscription(db, user.id));
+  const purchase = await booking();
+  await purchase.capture({ startAt: start, endAt: end, serial: 1 });
+  await tick();
+  const externalExpiry = new Date(+end + 86_400_000);
+  fixture.change({ ...fixture.current!, expiresAt: externalExpiry });
+  await due();
+  await tick();
+  expect((await jobFor()).status).toBe("CONFIRMED");
+  expect(await prisma.panelObservation.count({ where: { comparison: "PANEL_EXTENSION_OBSERVED" } })).toBe(1);
+  expect(fixture.panel.updateAbsoluteProfile).not.toHaveBeenCalled();
+  const originalMoneyFacts = await prisma.paymentTransaction.count();
+  await subscriptionTransaction(async db =>
+    projectAssignment(db, (await lockSubscription(db, user.id))!, new Date(+end + 1), "PERIOD_BOUNDARY", true));
+  await due();
+  await tick();
+  expect((await jobFor()).lastError).toBe("PANEL_EXTENSION_RETAINED");
+  expect(fixture.panel.disableUser).not.toHaveBeenCalled();
+  expect(fixture.current?.expiresAt).toEqual(externalExpiry);
+  expect(await prisma.periodGrant.count()).toBe(1);
+  expect(await prisma.paymentTransaction.count()).toBe(originalMoneyFacts);
+});
+
+it("resumes a read-only panel inventory after lease loss and persists sanitized findings", async () => {
+  await (await booking()).capture();
+  await tick();
+  const bound = fixture.current!;
+  const external = (id: number) => ({ ...bound, id, email: "not-in-report@example.invalid" });
+  const scan = await prisma.panelInventory.create({ data: { panelInstance: fixture.panel.instance, panelOrigin: fixture.panel.origin } });
+  const readUsersPage = vi.fn(async (offset: number, limit: number) => ({
+    total: 51, users: offset === 0 ? Array.from({ length: limit }, (_, index) => external(2000 - index)) : [bound],
+  }));
+  const panel = { ...fixture.panel, readUsersPage };
+  expect((await Promise.all([advancePanelInventory(panel), advancePanelInventory(panel)])).reduce((a, b) => a + b)).toBe(1);
+  expect(readUsersPage).toHaveBeenCalledExactlyOnceWith(0, 50);
+  expect(await prisma.panelInventory.findUnique({ where: { id: scan.id } })).toMatchObject({ status: "RUNNING", offset: 50 });
+  await prisma.panelInventory.update({ where: { id: scan.id }, data: {
+    leaseId: "terminated-worker", leaseUntil: new Date(0), dueAt: new Date(0),
+  } });
+  await advancePanelInventory(panel);
+  expect(readUsersPage).toHaveBeenLastCalledWith(50, 50);
+  expect(await prisma.panelInventory.findUnique({ where: { id: scan.id } }))
+    .toMatchObject({ status: "COMPLETED", offset: 51, matched: 1, unbound: 50 });
+  expect(await prisma.panelInventoryFinding.count({ where: { inventoryId: scan.id, code: "UNBOUND_PANEL_USER" } })).toBe(50);
+  expect(fixture.panel.updateAbsoluteProfile).not.toHaveBeenCalled();
+  expect(fixture.panel.disableUser).not.toHaveBeenCalled();
+});
+
+it("discards a page received after cancellation and stops an unstable remote inventory without a destructive action", async () => {
+  const create = () => prisma.panelInventory.create({ data: { panelInstance: fixture.panel.instance, panelOrigin: fixture.panel.origin } });
+  const canceled = await create();
+  const readUsersPage = vi.fn(async () => {
+    await prisma.panelInventory.update({ where: { id: canceled.id }, data: { status: "CANCELED", leaseId: null } });
+    return { users: [], total: 0 };
+  });
+  await advancePanelInventory({ ...fixture.panel, readUsersPage });
+  expect(await prisma.panelInventory.findUnique({ where: { id: canceled.id } })).toMatchObject({ status: "CANCELED", offset: 0 });
+  const unstable = await create();
+  readUsersPage.mockResolvedValue({ users: [], total: 50 });
+  await advancePanelInventory({ ...fixture.panel, readUsersPage });
+  expect(await prisma.panelInventory.findUnique({ where: { id: unstable.id } }))
+    .toMatchObject({ status: "FAILED", errorCode: "PANEL_INVENTORY_CHANGED", offset: 0 });
+  expect(await prisma.panelInventoryFinding.count()).toBe(0);
+});
+
+it("discovers trusted contact candidates once per cadence and classifies duplicates without importing access", async () => {
+  const trusted = await prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } });
+  const telegramOnly = await createUser({ email: null });
+  await prisma.authIdentity.create({ data: { userId: telegramOnly.id, provider: "TELEGRAM",
+    providerId: "312345678", verifiedAt: new Date() } });
+  const unverified = await createUser();
+  const remote = (id: number, email?: string | null, telegramId?: number) => ({
+    id, username: "discovery-" + id, marker: "source-profile-" + id,
+    status: "ACTIVE" as const, expiresAt: new Date(Date.now() + 3600_000), squads: [squad], deviceLimit: 1,
+    tag: "VERIFIED_SHOP", email, telegramId,
+  });
+  const items = [
+    remote(6, trusted.email), remote(5, trusted.email),
+    remote(4, null, 312345678), remote(3, unverified.email),
+    remote(2, trusted.email, 312345678), { ...remote(1, null, 312345678), tag: "UNTRUSTED" },
+  ];
+  const readUsersPage = vi.fn(async () => ({ users: items, total: items.length }));
+  const panel = { ...fixture.panel, readUsersPage, discoveryTag: "VERIFIED_SHOP" };
+  await Promise.all([scheduleIdentityDiscovery(panel, new Date()), scheduleIdentityDiscovery(panel, new Date())]);
+  expect(await prisma.panelInventory.count()).toBe(1);
+  await advancePanelInventory(panel);
+  await scheduleIdentityDiscovery(panel, new Date());
+  expect(await prisma.panelInventory.count()).toBe(1);
+  expect(await prisma.panelInventoryFinding.count({ where: { userId: trusted.id, code: "PANEL_CONTACT_AMBIGUOUS" } })).toBe(2);
+  expect(await prisma.panelInventoryFinding.count({ where: { userId: telegramOnly.id, code: "PANEL_CONTACT_AMBIGUOUS" } })).toBe(2);
+  expect(await prisma.panelInventoryFinding.findFirst({ where: { remoteUserId: 3n } }))
+    .toMatchObject({ code: "UNBOUND_PANEL_USER", userId: null });
+  expect(await prisma.panelInventoryFinding.findFirst({ where: { remoteUserId: 2n } }))
+    .toMatchObject({ code: "PANEL_CONTACT_AMBIGUOUS", userId: null });
+  expect(await prisma.panelBinding.count()).toBe(0);
+  expect(await prisma.periodGrant.count()).toBe(0);
+  expect(await prisma.paymentTransaction.count()).toBe(0);
+});
+
+it("persists the selected MZT username and refuses to adopt a foreign profile with the same name", async () => {
+  await prisma.mztName.create({ data: { userId: user.id, key: "roman", name: "Roman" } });
+  await (await booking()).capture();
+  fixture.change({ id: 78, username: "MZT_Roman", marker: "foreign", status: "ACTIVE", expiresAt: new Date(),
+    deviceLimit: 5, squads: [squad] });
+  await tick();
+  expect(await binding()).toMatchObject({ username: "MZT_Roman", remoteUserId: null, createDispatched: false,
+    blockedReason: "PANEL_IDENTITY_CONFLICT" });
+  expect(fixture.panel.createUser).not.toHaveBeenCalled();
+  expect(fixture.panel.updateAbsoluteProfile).not.toHaveBeenCalled();
+});
+
+it.each([false, true])("rechecks renewed expired bindings without bypassing profile conflicts (%s)", async conflict => {
+  await prisma.subscription.create({ data: { userId: user.id } });
+  const start = await dbNow(prisma);
+  const end = new Date(+start + 2000);
+  await (await booking()).capture({ startAt: start, endAt: end, serial: 1 });
+  await tick();
+  await vi.waitFor(async () => expect(+await dbNow(prisma)).toBeGreaterThan(+end), { timeout: 4500 });
+  await refreshDueAssignments();
+  await tick();
+  expect(fixture.current?.status).toBe("DISABLED");
+  const expiry = new Date(+end + 86400000);
+  fixture.change({ ...fixture.current!, status: "ACTIVE", expiresAt: expiry, ...(conflict && { deviceLimit: 9 }) });
+  fixture.panel.importExtensions = true;
+  await due();
+  await tick();
+  expect(await prisma.paymentTransaction.count()).toBe(1);
+  if (conflict) {
+    expect(await prisma.periodGrant.count()).toBe(1);
+    expect((await jobFor()).lastError).toBe("PANEL_EXTENSION_RETAINED");
+    return;
+  }
+  await tick();
+  expect(await prisma.periodGrant.count()).toBe(2);
+  expect(await prisma.panelObservation.count({ where: { comparison: "PANEL_EXPIRED_EXTENSION_OBSERVED" } })).toBe(1);
+  expect((await (await booking()).capture()).startAt).toEqual(expiry);
+  expect(fixture.panel.enableUser).not.toHaveBeenCalled();
+});
+
+it("applies confirmed staff extension, shortening and device limit without rewriting purchase history", async () => {
+  const paid = await (await booking()).capture();
+  await tick();
+  const operator = await createEnrolledAdmin("subscription-admin@example.invalid", "ADMIN");
+  const panel = { ...fixture.panel, accessWrites: { assertSupported: vi.fn(), rotate: vi.fn(), unlink: vi.fn(), readRotation: vi.fn() } };
+  const app = await buildAdminApp({ panel: { getMetadata: async () => ({ version: "3.4.9" }) }, assignmentPanel: panel, allowedCidrs: [], logger: false });
+  const client = as(app, operator.sessionToken);
+  const end = new Date(+paid.endAt + 60 * 86400000);
+  const run = async () => processRevision((await claimRevision("staff-operation", 5000))!, panel);
+  try {
+    const extension = await client.command("subscription.change", user.id, 1, { kind: "EXTEND", expiresAt: end.toISOString() });
+    expect(extension.statusCode, extension.body).toBe(200);
+    await run();
+    expect(fixture.current?.expiresAt).toEqual(end);
+    const shortened = new Date(+paid.endAt - 86400000);
+    expect((await client.command("subscription.change", user.id, 2, { kind: "SHORTEN", expiresAt: shortened.toISOString() })).statusCode).toBe(200);
+    expect((await client.command("subscription.change", user.id, 3, { kind: "DEVICES", deviceLimit: 8 })).statusCode).toBe(200);
+    await run();
+    expect((await jobFor()).status).toBe("CONFIRMED");
+    expect(fixture.current).toMatchObject({ expiresAt: shortened, deviceLimit: 8 });
+    expect(await prisma.periodGrant.findUnique({ where: { id: paid.id } })).toMatchObject({ endAt: paid.endAt, adminEndAt: shortened, orderId: paid.orderId });
+    expect(await prisma.paymentTransaction.count()).toBe(1);
+    expect(await prisma.auditLog.count({ where: { action: "subscription.change" } })).toBe(3);
+    expect((await (await booking()).capture()).startAt).toEqual(shortened);
+    const current = await prisma.subscription.findUniqueOrThrow({ where: { userId: user.id } });
+    const stop = await client.command("subscription.change", user.id, current.revision, { kind: "SHORTEN", expiresAt: new Date().toISOString() });
+    expect(stop.statusCode, stop.body).toBe(200);
+    await run();
+    expect((await jobFor()).status).toBe("CONFIRMED");
+    expect(fixture.current).toMatchObject({ status: "DISABLED", expiresAt: new Date(stop.json().result.expiresAt) });
+  } finally { await app.close(); }
 });

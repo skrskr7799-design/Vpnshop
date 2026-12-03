@@ -1,5 +1,6 @@
 import { vi } from "vitest";
 import type { AbsoluteProfile, AssignmentPanel, PanelUser } from "../modules/remnawave/remnawave.assignment";
+import type { PanelContacts } from "../modules/remnawave/remnawave.client";
 import { RemnawaveError } from "../modules/remnawave/remnawave.errors";
 
 export const secret = "https://links.example.invalid/sub/private-credential";
@@ -11,12 +12,12 @@ export function mockPanel() {
     remote = { ...remote, ...profile, status: remote.status === "DISABLED" ? "DISABLED" : "ACTIVE" };
   };
   const panel = {
-    instance: "staging-test", origin: "https://panel.example.invalid", timeoutMs: 20,
+    instance: "staging-test", origin: "https://panel.example.invalid", timeoutMs: 20, importExtensions: false as boolean,
     findUser: vi.fn(async (_username: string) => remote && structuredClone(remote)),
     readBack: vi.fn(async (_id: number) => remote && structuredClone(remote)),
-    createUser: vi.fn(async (username: string, marker: string, profile: AbsoluteProfile) => {
+    createUser: vi.fn(async (username: string, marker: string, profile: AbsoluteProfile, contacts?: PanelContacts) => {
       if (remote) throw new RemnawaveError("rejected", 400, "Duplicate", "A019");
-      remote = { id: 922, username, marker, status: "ACTIVE", ...profile };
+      remote = { id: 922, username, marker, status: "ACTIVE", ...profile, ...(contacts && { email: contacts.email ?? null, telegramId: contacts.telegramId ?? null }) };
     }),
     updateAbsoluteProfile: vi.fn(async (_id: number, profile: AbsoluteProfile) => setProfile(profile)),
     disableUser: vi.fn(async (_id: number) => { remote!.status = "DISABLED"; }),

@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { prisma } from "../../lib/prisma";
 
-export const schemaFloor = "20261126000200_customer_auth_support";
+export const schemaFloor = "20261202000400_mzt_identity";
 
 export async function databaseReady() {
   try {
