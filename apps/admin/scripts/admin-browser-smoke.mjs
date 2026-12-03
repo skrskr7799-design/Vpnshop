@@ -380,8 +380,8 @@ try {
   await click("Опубликовать предложение");
   await fill("amountMinor", "10000");
   await fill("reason", "Проверка команды на стенде");
-  assert.ok(await evaluate(`(() => { const control = document.querySelector('input[name="amountMinor"]');
-    const reason = document.querySelector('textarea[name="reason"]');
+  assert.ok(await evaluate(`(() => { const control = [...document.querySelectorAll('input[name="amountMinor"]')].find(node => node.checkVisibility());
+    const reason = control?.form?.querySelector('textarea[name="reason"]');
     return control?.labels?.length === 1 && reason?.labels?.length === 1 && reason.required
       && Boolean(document.getElementById(reason.getAttribute("aria-describedby")));
   })()`), "Shared field labels, reason hint and native validation are preserved");
