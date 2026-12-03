@@ -200,7 +200,13 @@ try {
     throw new Error("Missing expected UI state at " + await evaluate("location.pathname") + ": " + expression);
   }
   const text = value => "Boolean(document.body?.innerText.includes(" + JSON.stringify(value) + "))";
-  const click = value => evaluate(`[...document.querySelectorAll("a,button")].find(e => e.getClientRects().length && (!document.querySelector("dialog[open]") || e.closest("dialog[open]")) && e.textContent.trim() === ${JSON.stringify(value)}).click()`);
+  async function click(value) {
+    const target = `[...document.querySelectorAll("a,button")].find(e => e.checkVisibility() && !e.disabled &&
+      (!document.querySelector("dialog[open]") || e.closest("dialog[open]") === [...document.querySelectorAll("dialog[open]")].at(-1))
+      && e.textContent.trim() === ${JSON.stringify(value)})`;
+    // The route heading may be ready before an API-backed action is rendered.
+    await until(`(() => { const control = ${target}; if (!control) return false; control.click(); return true; })()`);
+  }
   const menu = async value => {
     await evaluate('document.querySelector(`button[aria-label="Открыть меню"]`).click()');
     await until('Boolean(document.querySelector("dialog[open]"))');
