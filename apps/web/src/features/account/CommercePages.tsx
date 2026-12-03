@@ -2,7 +2,7 @@ import { useMe } from "../auth/queries";
 import { useProductConfig } from "../../config";
 import { ProductLinks } from "../../components/ProductLinks";
 import { Disclosure, Badge, Breadcrumbs, Button, Card, Dialog, EmptyState, Icon, InfoTip, PageHeader, Pagination, StatusIndicator,
-  SubscriptionChronograph, Timeline, buttonClass } from "@vpn/ui";
+  SubscriptionChronograph, Timeline, buttonClass, type IconName } from "@vpn/ui";
 import type { Offer, OwnerDevices, OwnerOrderDetail, OwnerOrderSummary, OwnerPayment, OwnerPeriod, OwnerSubscription, Page, PaymentChannel, RenewalPreview } from "@vpn/shared";
 import { useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
@@ -53,7 +53,8 @@ function SubscriptionHero({ summary, orders = [], onSubscription = false }: {
     : sub?.rightStatus === "SCHEDULED" ? "Начало следующего периода указано в подписке."
     : sub?.rightStatus === "EXPIRED" ? "Выберите предложение, чтобы возобновить доступ."
     : ready && sub.coverageEndsAt ? `Действует до ${date(sub.coverageEndsAt)}`
-    : sub?.rightStatus === "ACTIVE" ? "Период учтён. Доступ появится после подтверждения профиля."
+    : delivery === "REVIEW" ? "Подключение требует проверки. Обратитесь в поддержку."
+    : sub?.rightStatus === "ACTIVE" ? "Подписка действует. Данные для подключения пока не готовы."
     : pendingOrder ? "Состояние операции и доступные действия указаны в заказе."
     : "Выберите срок подписки и лимит устройств.";
   const primary = sub?.rightStatus === "HELD" || delivery === "REVIEW" ? { path: "/account/support", label: "Написать в поддержку" }
@@ -193,15 +194,15 @@ export function PlansPage() {
   </>;
 }
 
-export function PageList<T extends { id: string }>({ path, empty, render, refetchInterval, timeline = false }: {
-  path: string; empty: string; refetchInterval?: number; timeline?: boolean; render: (item: T) => ReactNode;
+export function PageList<T extends { id: string }>({ path, empty, emptyIcon, emptyDescription, render, refetchInterval, timeline = false }: {
+  path: string; empty: string; emptyIcon?: IconName; emptyDescription?: string; refetchInterval?: number; timeline?: boolean; render: (item: T) => ReactNode;
 }) {
   const [cursor, setCursor] = useState<string>();
   const suffix = cursor ? `?${new URLSearchParams({ cursor })}` : "";
   const query = useOwner<Page<T>>(path + suffix, refetchInterval);
   return <>
     <LoadState pending={query.isPending} error={query.error} retry={query.refetch} />
-    {!query.isError && query.data?.items.length === 0 && <EmptyState title={empty} />}
+    {!query.isError && query.data?.items.length === 0 && <EmptyState title={empty} icon={emptyIcon}>{emptyDescription && <p className="mz-muted">{emptyDescription}</p>}</EmptyState>}
     {!query.isError && (timeline ? <div className="mzt-history-list"><Timeline>
       {query.data?.items.map(item => <li key={item.id}>{render(item)}</li>)}
     </Timeline></div> : <div className="mzt-stack">{query.data?.items.map(item => <Panel key={item.id}>{render(item)}</Panel>)}</div>)}
@@ -281,23 +282,23 @@ export function SubscriptionPage() {
   const overview = useSubscription();
   const sub = overview.data?.subscription;
   const delivery = sub ? displayDelivery(sub) : null;
-  return <><PageHeader title="Подписка" description="Текущее право, состояние подключения и история периодов." />
+  return <><PageHeader title="Подписка" description="Управляйте подпиской и следите за сроком её действия." />
     <LoadState pending={overview.isPending} error={overview.error} retry={overview.refetch} />
     {overview.data && !overview.isError && <SubscriptionHero summary={overview.data} onSubscription />}
     {sub && delivery && !overview.isError && <Panel>
       <h2>Состояние подписки</h2>
-      <p>Подключение · <StatusIndicator status={delivery}>{label(delivery)}</StatusIndicator></p>
+      <div className="mzt-subscription-connection"><span className="mz-muted">Подключение</span><StatusIndicator status={delivery}>{label(delivery)}</StatusIndicator></div>
       <Disclosure className="mzt-disclosure" icon="connect" label="Подробности подключения">
         <dl className="mzt-detail"><dt>Последняя проверка</dt><dd>{date(sub.delivery.observedAt)}</dd>
           <dt>Следующее изменение</dt><dd>{date(sub.nextBoundaryAt)}</dd></dl>
       </Disclosure>
     </Panel>}
-    <h2 className="mzt-section-title"><Icon name="clock" size={19} />Периоды подписки</h2>
-    <PageList<OwnerPeriod> path="/me/subscription/periods" timeline empty="Периодов подписки пока нет." render={period => <>
-      <h3>{period.snapshot ? titleOf(period.snapshot) : ({ PURCHASE: "Покупка", COMPENSATION: "Компенсация", PANEL: "Период из панели", ADMIN: "Изменение администратором" })[period.kind]} · {period.deviceLimit} устройств</h3>
+    <h2 className="mzt-section-title"><Icon name="clock" size={19} />История подписки</h2>
+    <PageList<OwnerPeriod> path="/me/subscription/periods" timeline empty="История пока пуста" emptyIcon="clock" emptyDescription="Здесь будут отображаться активации и продления подписки." render={period => <>
+      <h3>{period.snapshot ? titleOf(period.snapshot) : ({ PURCHASE: "Покупка", COMPENSATION: "Компенсация", PANEL: "Синхронизированная подписка", ADMIN: "Изменение администратором" })[period.kind]} · {period.deviceLimit} устройств</h3>
       <p>{sub?.currentPeriod?.id === period.id && <Badge tone="accent">Текущий период</Badge>} {date(period.startAt)} — {date(period.effectiveEndAt)}</p>
-      {period.adjustments.map(item => <p key={item.id}>Корректировка права с {date(item.effectiveAt)}</p>)}
-      {period.orderId && <Link className="mzt-record-link" to={`/account/orders/${period.orderId}`}>Заказ периода <Icon name="arrow" size={16} /></Link>}
+      {period.adjustments.map(item => <p key={item.id}>Изменение срока с {date(item.effectiveAt)}</p>)}
+      {period.orderId && <Link className="mzt-record-link" to={`/account/orders/${period.orderId}`}>Посмотреть заказ <Icon name="arrow" size={16} /></Link>}
     </>} />
   </>;
 }

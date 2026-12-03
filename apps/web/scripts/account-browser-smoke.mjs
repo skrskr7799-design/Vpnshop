@@ -235,6 +235,8 @@ try {
   assert.equal(await evaluate(text(url)), false);
   await evaluate(`document.querySelector(".mz-mobile-nav a[href='/account/subscription']").click()`);
   await until(text("Состояние подписки"));
+  await until(text("История подписки"));
+  assert.equal(await evaluate(text("Периоды подписки")), false);
   await evaluate(`document.querySelector(".mz-mobile-nav a[href='/account']").click()`);
   await until(text("Roman_With_24_Characters"));
   await evaluate('document.querySelector(`button[aria-label="Открыть меню"]`).click()');
@@ -292,6 +294,7 @@ try {
   await until('document.querySelector(".mzt-notice-link").getAttribute("aria-label").includes("непрочитано: 1")');
   await evaluate('document.querySelector(".mzt-notice-link").click()');
   await until(text("Проверка сообщения"));
+  assert.equal(await evaluate('document.querySelector("main h1").textContent.trim()'), "Уведомления");
   await click("Отметить прочитанным");
   await until('!document.querySelector(".mzt-notice-link").getAttribute("aria-label").includes("непрочитано:")');
   await fit();

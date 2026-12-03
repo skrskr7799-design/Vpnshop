@@ -32,6 +32,11 @@ export function ConnectionCard({ compact = false }: { compact?: boolean }) {
   const delivery = sub ? displayDelivery(sub) : null;
   const allowed = sub?.linkAllowed !== false;
   const ready = allowed && !rotationPending && !query.isError && delivery === "READY" && sub?.rightStatus === "ACTIVE";
+  const connectionLabel = !sub ? "Нет подписки" : sub.rightStatus === "HELD" ? "Доступ приостановлен"
+    : sub.rightStatus === "EXPIRED" ? "Срок истёк" : sub.rightStatus === "SCHEDULED" ? "Запланировано"
+    : rotationPending ? "Обновление ссылки" : !allowed ? "Выдача ссылки отключена"
+    : ready ? "Готово к подключению" : delivery === "REVIEW" ? "Требуется проверка" : "Подключение пока не готово";
+  const connectionStatus = sub?.rightStatus === "ACTIVE" ? delivery ?? "EMPTY" : sub?.rightStatus ?? "EMPTY";
   const periodId = sub?.currentPeriod?.id;
   const visible = ready && revealed?.id === periodId ? revealed : null;
   useEffect(() => {
@@ -65,16 +70,18 @@ export function ConnectionCard({ compact = false }: { compact?: boolean }) {
   return <>
     {!compact && <LoadState pending={query.isPending} error={query.error} retry={query.refetch} />}
     {query.data && !query.isError && <Card className="mzt-connection">
-      <div className="mzt-panel-heading"><h2><Icon name="key" size={20} />Данные для подключения</h2>
-        <StatusIndicator status={delivery ?? "EMPTY"}>{delivery ? label(delivery) : "Подписка отсутствует"}</StatusIndicator></div>
+      <div className="mzt-connection-heading"><h2><Icon name="key" size={20} />Данные для подключения</h2>
+        <StatusIndicator status={connectionStatus} tone={rotationPending ? "warning" : !allowed || (delivery === "READY" && !ready && sub?.rightStatus === "ACTIVE") ? "neutral" : undefined}>{connectionLabel}</StatusIndicator></div>
       <div className="mzt-connection__row">
         <span className="mzt-connection__icon"><Icon name="connect" size={20} /></span>
         <div>
           <p className="mzt-connection__name">Ссылка подписки</p>
           {ready ? <p className="mz-muted">Для импорта в VPN-клиент</p>
-            : <p className="mz-muted">{rotationPending ? "Новая ссылка появится после сверки операции." : !allowed ? "Получение ссылки отключено. По вопросам доступа обратитесь в поддержку." : sub?.rightStatus === "HELD" ? "Доступ приостановлен. Обратитесь в поддержку." :
-              sub?.rightStatus === "EXPIRED" ? "Продлите подписку, чтобы получить данные подключения." :
-              "Данные появятся после начала периода и подтверждения профиля панелью."}</p>}
+            : <p className="mz-muted">{!sub ? "Выберите тариф, чтобы получить доступ к VPN." : sub.rightStatus === "HELD" ? "Доступ приостановлен. Обратитесь в поддержку." :
+              sub.rightStatus === "EXPIRED" ? "Продлите подписку, чтобы получить данные подключения." :
+              sub.rightStatus === "SCHEDULED" ? "Данные станут доступны после начала подписки и подготовки подключения." :
+              rotationPending ? "Новая ссылка пока не готова." : !allowed ? "Получение ссылки отключено. По вопросам доступа обратитесь в поддержку." :
+              delivery === "REVIEW" ? "Подключение требует проверки. Обратитесь в поддержку." : "Мы пока не можем показать ссылку. Проверьте состояние подключения позже."}</p>}
           {!compact && sub?.delivery.observedAt && <p className="mz-muted">Последнее подтверждение {date(sub.delivery.observedAt)}</p>}
         </div>
         {ready && !visible && <Button ref={revealButton} variant="secondary" loading={pending} onClick={() => void reveal()}>

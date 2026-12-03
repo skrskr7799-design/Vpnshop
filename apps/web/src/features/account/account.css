@@ -262,3 +262,12 @@
 @media (max-width: 819px) {
   html[data-mzt-keyboard] .mzt-content { padding-block-end: max(24px, env(safe-area-inset-bottom, 0px)); }
 }
+
+/* Customer connection details: no nested outline; status reads as its own metadata row. */
+.mzt-connection-heading { display: grid; gap: 7px; justify-items: start; min-width: 0; }
+.mzt-content .mzt-connection-heading h2 { display: flex; align-items: center; gap: 8px; font-size: 1rem; }
+.mzt-connection-heading h2 svg { flex: none; color: var(--mz-violet-hover); }
+.mzt-connection__row { border: 0; border-radius: 0; padding: 10px 0 0; border-block-start: 1px solid var(--mz-line); align-items: start; }
+.mzt-connection__row > div { min-width: 0; overflow-wrap: anywhere; }
+.mzt-connection__row > .mz-button { align-self: center; }
+.mzt-subscription-connection { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; min-width: 0; padding-block: 4px; }

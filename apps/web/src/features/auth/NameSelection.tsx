@@ -32,7 +32,7 @@ export function NameField({ value, onChange, error, signedIn = false }: { value:
     <Field label="Имя" name="mztName" value={value} onChange={event => { setResult(undefined); onChange(event.target.value); }}
       placeholder="Укажите имя" autoCapitalize="none" autoCorrect="off" spellCheck={false}
       maxLength={24} error={error} hint="От 3 до 24 символов: латинские буквы, цифры и подчёркивания" />
-    <p className="auth-name-lock"><Icon name="lock" size={14} />После регистрации имя изменить нельзя</p>
+    <p className="auth-name-lock"><Icon name="lock" size={14} />После сохранения имя изменить нельзя</p>
     <p className="auth-name-status mz-muted" role="status">{result?.name === value ? result.status : ""}</p>
   </>;
 }
@@ -46,7 +46,7 @@ export function NameSelection({ children }: { children?: ReactNode }) {
   return <form className="auth-form" onSubmit={event => { event.preventDefault(); if (!save.isPending) save.mutate(); }}>
     <NameField value={name} onChange={setName} signedIn />
     {save.isError && <p role="alert">{getErrorMessage(save.error)}</p>}
-    <Button type="submit" loading={save.isPending} disabled={!mztNameSchema.safeParse(name).success}>Продолжить</Button>
+    <Button type="submit" loading={save.isPending} disabled={!mztNameSchema.safeParse(name).success}>Сохранить имя</Button>
     {children}
   </form>;
 }

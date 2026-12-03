@@ -18,11 +18,11 @@ export function NoticesPage() {
     } }),
   });
   return <>
-    <PageHeader title="Сервисные сообщения" />
+    <PageHeader title="Уведомления" />
     {read.isError && <p role="alert">{errorMessage(read.error)}</p>}
-    <PageList<Notice> path="/me/notices" empty="Сообщений пока нет" render={notice => <>
+    <PageList<Notice> path="/me/notices" empty="Пока ничего нового" emptyIcon="bell" emptyDescription="Здесь будут появляться важные уведомления о подписке и новости MZT." render={notice => <>
       <div className="mzt-panel-heading"><h2>{notice.title}</h2><time dateTime={notice.createdAt}>{date(notice.createdAt)}</time></div>
-      {notice.marketing && <p className="mz-muted">Маркетинговое сообщение</p>}
+      {notice.marketing && <p className="mz-muted">Новости и предложения</p>}
       <p className="mzt-notice-text">{notice.body}</p>
       {!notice.readAt && <Button variant="secondary" disabled={read.isPending}
         loading={read.isPending && read.variables === notice.id} onClick={() => read.mutate(notice.id)}>

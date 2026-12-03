@@ -300,8 +300,8 @@ export function LoadingIndicator({ children = "Загрузка…" }: { childre
 export function Skeleton() {
   return <div className="mz-skeleton mz-state"><LoadingIndicator /></div>;
 }
-export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
-  return <Card className="mz-empty mz-state"><span className="mz-state-icon"><Icon name="layers" size={22} /></span><div className="mz-state-copy"><h2>{title}</h2>{children}</div></Card>;
+export function EmptyState({ title, children, icon = "layers" }: { title: string; children?: ReactNode; icon?: IconName }) {
+  return <Card className="mz-empty mz-state"><span className="mz-state-icon"><Icon name={icon} size={22} /></span><div className="mz-state-copy"><h2>{title}</h2>{children}</div></Card>;
 }
 export function ErrorState({ message, retry }: { message: string; retry?: () => unknown }) {
   return <div className="mz-error-state mz-state"><span className="mz-state-icon"><Icon name="warning" size={22} /></span><div className="mz-state-copy"><p role="alert">{message}</p>

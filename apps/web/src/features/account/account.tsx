@@ -99,13 +99,13 @@ export function AccountShell() {
   const active = navigation.find(item => item.path !== "/account" && pathname.startsWith(item.path)) ?? navigation[0]!;
   useEffect(() => {
     main.current?.focus({ preventScroll: true });
-    document.title = (pathname === "/account/notices" ? "Сервисные сообщения" : active.title) + " — " + brand;
+    document.title = (pathname === "/account/notices" ? "Уведомления" : active.title) + " — " + brand;
   }, [pathname, active.title, brand]);
   const links = (close?: () => void) => <nav className="mzt-nav" aria-label="Разделы кабинета">{navigation.map(({ path, title, icon }) =>
     <NavLink end={path === "/account"} key={path} to={path} className="mz-nav-link" onClick={close}><Icon name={icon} size={18} />{title}</NavLink>)}</nav>;
   const exit = <Button variant="quiet" onClick={() => logout.mutate()}><Icon name="out" size={17} />Выйти</Button>;
   const notice = <Link to="/account/notices" className="mzt-notice-link mz-shell-control"
-            aria-label={unread ? "Сервисные сообщения, непрочитано: " + unread : "Сервисные сообщения"}>
+            aria-label={unread ? "Уведомления, непрочитано: " + unread : "Уведомления"}>
             <Icon name="bell" size={20} />
             {unread > 0 && <span aria-hidden="true">{Math.min(99, unread)}{unread > 99 ? "+" : ""}</span>}
           </Link>;
