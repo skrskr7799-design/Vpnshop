@@ -128,10 +128,10 @@ const server = createServer(async (req, res) => {
     panelBinding: null, _count: { periods: 1 }, nextBoundaryAt: now }]));
   if (path === "/api/config") return json({ version: 1, product: { brandName: "Компания «Магазин связи»" } });
   if (path === "/api/operations/status") return json({ asOf: now, ...(admin && { panelAccessReview: 1 }),
-    product: { registration: true, payments: false, maintenance: false, remnawave: "DISABLED", platega: "CONTRACT_BLOCKED" }, services: [
+    product: { registration: true, payments: false, support: true, maintenance: false, remnawave: "DISABLED", smtp: "DISABLED", telegram: "CONFIGURED_UNVERIFIED", google: "DISABLED", platega: "CONTRACT_BLOCKED" }, services: [
     { key: "worker", state: "STALE", observedAt: now, data: null, reasonCode: "WORKER_STALE" },
-    { key: "panel", state: "UNAVAILABLE", observedAt: null, data: null, reasonCode: "PANEL_UNAVAILABLE" },
-  ], alerts: [{ id: "panel", kind: "panel", reasonCode: "PANEL_UNAVAILABLE" }] });
+    { key: "panel", state: "UNAVAILABLE", observedAt: null, data: null, reasonCode: "PANEL_DISABLED" },
+  ], alerts: [{ id: "worker", kind: "worker", reasonCode: "WORKER_STALE" }] });
   if (path === "/api/operations/settings" && admin) return json({ version: 1, registrationEnabled: true,
     emailRegistrationEnabled: true, telegramRegistrationEnabled: false, googleRegistrationEnabled: false,
     subscriptionLinkAllowed: true, fulfillmentLagWarnSeconds: 900, paymentLagWarnSeconds: 900 });
@@ -361,6 +361,10 @@ try {
   await until("document.activeElement.className === 'skip'");
   await evaluate(`document.querySelector(".mz-mobile-nav a[href='/operations']").click()`);
   await until(text("Состояние фоновых процессов"));
+  await until(text("Интеграция отключена"));
+  assert.ok(await evaluate('Boolean(document.querySelector(".admin-service-grid [data-observation=disabled] [data-tone=neutral]"))'));
+  assert.ok(await evaluate(text("Конфигурация интеграций")));
+  assert.ok(await evaluate(text("Доступность магазина")));
   await until(text("Изменить правила регистрации"));
   await click("Изменить правила регистрации");
   await until('Boolean(document.querySelector("input[name=registrationEnabled]")?.checkVisibility())');
@@ -384,6 +388,11 @@ try {
   assert.equal(await evaluate('new FormData(document.querySelector("input[name=registrationEnabled]").form).has("registrationEnabled")'), true);
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   console.log("MZT checkbox: native form behavior, 20x20 geometry and 44px label at 320/375/768/1280 px passed");
+  await evaluate(`[...document.querySelectorAll(".admin-settings [role=tab]")].find(node => node.textContent === "Пороги предупреждений").click()`);
+  await until(text("15 мин · 900 сек"));
+  await click("Изменить пороги");
+  assert.ok(await evaluate('document.querySelector("input[name=fulfillmentLagWarnSeconds]").min === "30" && document.querySelector("input[name=paymentLagWarnSeconds]").max === "86400"'));
+  await fit();
   await evaluate(`document.querySelector(".mz-mobile-nav a[href='/users']").click()`);
   await until(text(customer.email));
   await fit();
@@ -668,7 +677,7 @@ try {
         { id: "audit", path: "/audit", ready: "Публикация тарифа" },
         { id: "audit-details", path: "/audit/audit-fixture-001", ready: historical.action },
         { id: "segments", path: "/segments", ready: "Сохранённые сегменты" },
-        { id: "operations", path: "/operations", ready: "Источник недоступен" },
+        { id: "operations", path: "/operations", ready: "Интеграция отключена" },
         { id: "panel-inventory", path: "/operations/inventory", ready: "Проверено 50" },
         { id: "panel-adoption", path: "/operations/inventory/inventory-completed", ready: "Принять профиль" },
         { id: "panel-access-review", path: "/operations/panel-access", ready: "panel-action-fixture" },

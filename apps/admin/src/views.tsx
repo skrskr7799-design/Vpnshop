@@ -140,7 +140,7 @@ const compactColumns: Record<string, string[]> = {
   "/subscriptions": ["userId", "nextBoundaryAt", "panelBinding"], "/support/cases": ["subject", "customer", "status", "updatedAt", "unread"],
   "/audit": ["action", "actorId", "createdAt"],
   "/plans": ["name", "deviceLimit", "isActive"], "/staff": ["username", "role", "status", "activeSessions"],
-  "/payments/cases": ["id", "kind", "status", "nextCheckAt"], "/jobs": ["id", "status", "nextAttemptAt"],
+  "/payments/cases": ["id", "kind", "status", "nextCheckAt"], "/jobs": ["status", "nextAttemptAt", "reasonCode", "id"],
   "/operations/inventory": ["status", "offset", "expectedTotal", "createdAt"],
   "/auth/sessions": ["id", "state", "lastSeenAt", "current"],
 };
@@ -257,7 +257,7 @@ function AuditEvents({ rows }: { rows: Row[] }) {
 const listTitles: Record<string, string> = {
   "/audit": "События", "/support/cases": "Обращения", "/users": "Клиенты", "/users/registrations": "Заявки на регистрацию",
   "/orders": "Заказы", "/payments/transactions": "Операции", "/payments/attempts": "Попытки оплаты", "/payments/cases": "Проверка операций",
-  "/subscriptions": "Подписки", "/plans": "Тарифы", "/staff": "Сотрудники", "/auth/sessions": "Сеансы администратора",
+  "/subscriptions": "Подписки", "/plans": "Тарифы", "/jobs": "Задачи выдачи", "/staff": "Сотрудники", "/auth/sessions": "Сеансы администратора",
 };
 type FilterOption = string | { value: string; label: string };
 type Filter = [key: string, title: string, values?: readonly FilterOption[]];
@@ -383,7 +383,7 @@ export function SessionCards({ rows, action }: { rows: Row[]; action?: (row: Row
   })}</ul>;
 }
 export const orderColumns = ["id", "orderPrice", "status", "delivery", "userId", "createdAt"];
-export const jobColumns = ["id", "status", "revision", "attempts", "reasonCode", "leaseUntil", "nextAttemptAt"];
+export const jobColumns = ["status", "nextAttemptAt", "reasonCode", "attempts", "id", "revision", "leaseUntil"];
 export const ticketColumns = ["subject", "status", "customer", "category", "priority", "assignee", "unread", "updatedAt", "orderId"];
 export const jobFilters: Filter[] = [["status", "Статус", ["PENDING", "VERIFY_PENDING", "NEEDS_REVIEW", "RUNNING", "CONFIRMED", "RETRY_WAIT", "SUPERSEDED", "FAILED"]],
   ["userId", "ID пользователя"], ["overdue", "Просрочено", ["true"]]];

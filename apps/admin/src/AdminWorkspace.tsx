@@ -429,39 +429,73 @@ type ServiceStatus = {
 };
 const serviceTitle: Record<string, string> = { panel: "Remnawave", worker: "Обработка подписок" };
 
+type OperationsStatus = { asOf: string; services: ServiceStatus[]; product?: Record<string, unknown>; panelAccessReview?: number };
+const availabilityFields = [
+  ["registration", "Регистрация"], ["payments", "Приём платежей"], ["support", "Поддержка"], ["maintenance", "Режим обслуживания"],
+] as const;
+const integrationFields = [
+  ["remnawave", "Remnawave"], ["smtp", "Почтовая отправка"], ["telegram", "Telegram"], ["google", "Google"], ["platega", "Platega"],
+] as const;
+function ConfigurationStatus({ value, activeLabel = "Включено", inactiveLabel = "Отключено" }: { value: unknown; activeLabel?: string; inactiveLabel?: string }) {
+  const enabled = value === true, disabled = value === false || value === "DISABLED";
+  const text = enabled ? activeLabel : disabled ? inactiveLabel : value === "CONFIGURED_UNVERIFIED" ? "Настроено · не проверено" :
+    value === "CONTRACT_BLOCKED" ? "Контракт не подтверждён" : value === "OBLIGATIONS_WITHOUT_PROVIDER" ? "Есть незавершённые операции" : "Нет данных";
+  return <StatusIndicator status={enabled ? "ACTIVE" : disabled ? "DISABLED" : "UNKNOWN"}
+    tone={enabled ? "success" : value === "OBLIGATIONS_WITHOUT_PROVIDER" ? "warning" : "neutral"}>{text}</StatusIndicator>;
+}
 function Operations() {
   const canInvestigate = useCan("jobs:write");
-  const service = useAdmin<{ asOf: string; services: ServiceStatus[]; product?: Record<string, unknown>; panelAccessReview?: number }>("/operations/status", 30_000);
+  const canManageAccess = useCan("access:write");
+  const service = useAdmin<OperationsStatus>("/operations/status", 30_000);
+  const product = service.data?.product;
+  const configuration = service.isError ? undefined : product;
   return <><PageHeader title="Сервисы" description="Состояние фоновых процессов и внешних зависимостей." />
     <RequestState state={service} />
-    {service.data && <><p className="admin-meta"><time dateTime={service.data.asOf}>Обновлено {valueText(service.data.asOf)}</time></p>
-      {!service.data.services.length && <EmptyState title="Наблюдений пока нет" />}
-      {service.data.product && <section className="mz-card panel"><h2>Конфигурация продукта</h2>
-        <p>Настройки применяются через конфигурацию установки. Доступность внешних сервисов проверяется отдельно.</p>
-        <Facts data={service.data.product} />
+    {service.data && <><p className="admin-meta"><time dateTime={service.data.asOf}>Обновлено {valueText(service.data.asOf)}</time>{service.isError && " · Последние известные данные"}</p>
+      <section className="mz-card panel admin-service-section"><h2>Состояние сервисов</h2>
+        <p className="admin-meta">Результаты проверок, а не настройки установки.</p>
+        {!service.data.services.length && <EmptyState title="Наблюдений пока нет" />}
+        <div className="admin-service-grid">{service.data.services.map(source => <section className="admin-service-item" key={source.key}>
+          <div className="dashboard-source-heading"><h3>{serviceTitle[source.key] ?? "Другой сервис"}</h3></div>
+          <Freshness source={service.isError && source.state === "FRESH" ? { ...source, state: "STALE" } : source} />
+          {source.data && <details className="admin-source-diagnostic"><summary>Данные проверки</summary><Facts data={source.data} /></details>}
+        </section>)}</div>
+        {canInvestigate && <Link className={buttonClass("secondary")} to="/operations/inventory">Сверка с Remnawave</Link>}
+      </section>
+      {product && <section className="mz-card panel admin-service-section"><h2>Доступность магазина</h2>
+        <p className="admin-meta">Фактические разрешения продукта по данным сервера. Это не результаты проверок провайдеров.</p>
+        <dl className="admin-service-facts">{availabilityFields.map(([key, label]) => <div key={key}>
+          <dt>{label}</dt><dd><ConfigurationStatus value={configuration?.[key]} /></dd>
+        </div>)}</dl>
       </section>}
-      {typeof service.data.panelAccessReview === "number" && <section className="mz-card panel">
-        <h2>Перевыпуск и отвязка устройств</h2>
-        <p>Требуют сверки: {service.data.panelAccessReview}</p>
-        <Link className={buttonClass("secondary")} to="/operations/panel-access">Открыть очередь сверки</Link>
+      {product && <section className="mz-card panel admin-service-section"><h2>Конфигурация интеграций</h2>
+        <p className="admin-meta">Интеграции настраиваются на VPS. Наличие конфигурации не гарантирует доступность сервиса.</p>
+        <dl className="admin-service-facts">{integrationFields.map(([key, label]) => <div key={key}>
+          <dt>{label}</dt><dd><ConfigurationStatus value={configuration?.[key]} /></dd>
+        </div>)}</dl>
+        <details className="admin-source-diagnostic"><summary>Технические сведения</summary><Facts data={product} /></details>
       </section>}
-      <div className="grid">{service.data.services.map(source => <section className="mz-card panel" key={source.key}>
-        <div className="dashboard-source-heading"><h2>{serviceTitle[source.key] ?? source.key}</h2></div>
-        <Freshness source={service.isError && source.state === "FRESH" ? { ...source, state: "STALE" } : source} />
-        {source.data && <Facts data={source.data} />}
-      </section>)}</div></>}
-    {canInvestigate && <Link className={buttonClass("secondary")} to="/operations/inventory">Полная предварительная сверка панели</Link>}
-    <Settings />
+      {canManageAccess && typeof service.data.panelAccessReview === "number" && <section className="mz-card panel admin-service-section">
+        <h2>Управление подключениями</h2>
+        <p className="admin-meta">Перевыпуск меняет ссылку доступа, отвязка освобождает зарегистрированные устройства.</p>
+        <div className="admin-service-review"><span>Операции, требующие проверки</span><strong>{service.isError ? "—" : service.data.panelAccessReview}</strong></div>
+        <Link className={buttonClass("secondary")} to="/operations/panel-access">История операций подключения</Link>
+      </section>}
+    </>}
+    <Settings integrations={configuration} />
   </>;
 }
 
 function Inventory() {
   const state = useAdmin<{ items: import("./views").Row[]; configured: boolean; pageSize: number; cadenceSeconds: number }>("/operations/inventory", 5_000);
+  const health = useAdmin<OperationsStatus>("/operations/status", 30_000);
+  const panelHealth = health.data?.services.find(source => source.key === "panel");
+  const canStart = Boolean(state.data?.configured && !state.isError && !health.isError && panelHealth?.state === "FRESH" && panelHealth.reasonCode !== "PANEL_DISABLED");
   const current = state.data?.items.find(row => ["QUEUED", "RUNNING"].includes(String(row.status)));
-  const checked = Number(current?.offset ?? 0);
+  const checked = typeof current?.offset === "number" && Number.isInteger(current.offset) && current.offset >= 0 ? current.offset : null;
   const total = current?.expectedTotal == null ? null : Number(current.expectedTotal);
-  const measured = total !== null && Number.isInteger(total) && total > 0 && checked >= 0 && checked <= total;
-  return <><PageHeader title="Предварительная сверка панели" description="Чтение инвентаря Remnawave и поиск расхождений в привязках." />
+  const measured = total !== null && Number.isInteger(total) && total > 0 && checked !== null && checked <= total;
+  return <><PageHeader title="Сверка с Remnawave" description="Чтение профилей и поиск расхождений в привязках. Применение изменений выполняется отдельно." />
     <RequestState state={state} />
     {state.data && <section className="mz-card panel">
       <div className="admin-panel-title"><h2>Текущий процесс</h2>
@@ -469,17 +503,18 @@ function Inventory() {
       </div>
       <p className="admin-meta">До {state.data.pageSize} записей на запрос с паузой от {state.data.cadenceSeconds} с.</p>
       {current && <div className="admin-inventory-progress">
-        <p role="status">Проверено {checked}{measured ? ` из ${total}` : ""} · {valueText(current.status)}</p>
-        <progress aria-label="Прогресс сверки" max={measured ? total : undefined} value={measured ? checked : undefined} />
-        <Facts data={current} keys={["matched", "unbound", "conflicts"]} />
+        <p role="status">Проверено {checked ?? "—"}{measured ? ` из ${total}` : ""} · {valueText(current.status)}</p>
+        <progress aria-label="Прогресс сверки" max={measured ? total : undefined} value={measured ? checked ?? undefined : undefined} />
+        <Facts data={current} keys={["matched", "unbound", "conflicts", "purchasePauseUntil"]} />
         <Link to={`/operations/inventory/${current.id}`}>Посмотреть расхождения</Link>
       </div>}
-      {!state.data.configured && <p>Доступна после подключения изолированного стенда.</p>}
-      {state.data.configured && !current && <Action title="Начать предварительную сверку" operation="inventory.start" target="panel" version={0} permission="jobs:write"
+      {!state.data.configured ? <p className="admin-meta">Сверка не настроена. Подключите чтение профилей в конфигурации VPS. История остаётся доступна.</p> :
+        !canStart && <p className="admin-meta">Новый запуск недоступен до успешной проверки Remnawave. История остаётся доступна.</p>}
+      {canStart && !current && <Action title="Начать предварительную сверку" operation="inventory.start" target="panel" version={0} permission="jobs:write"
         fields={[{ name: "pauseNewPurchases", label: "Приостановить новые покупки и изменения подключения до 15 минут", type: "checkbox" }]} />}
       {current && <Action title="Остановить сверку" operation="inventory.cancel" target={current.id} version={0} permission="jobs:write" />}
     </section>}
-    <List title="История сверок" path="/operations/inventory" nested polling={5_000} columns={["status", "offset", "expectedTotal", "matched", "unbound", "conflicts", "purchasePauseUntil", "errorCode", "createdAt"]}
+    <List title="История сверок" path="/operations/inventory" nested polling={5_000} listTitle="Запуски сверки" emptyTitle="Сверок пока нет" columns={["status", "offset", "expectedTotal", "matched", "unbound", "conflicts", "purchasePauseUntil", "errorCode", "createdAt"]}
       destination={row => `/operations/inventory/${row.id}`}
       actions={rows => rows.map(row => <section key={row.id}>
         {row.adoptionAvailable === true && <Action title={"Применить подтверждаемые совпадения · " + row.id.slice(0, 8)}
@@ -552,7 +587,7 @@ export default function AdminWorkspace() {
       <Route path="subscriptions" element={<List title="Подписки" path="/subscriptions"
         columns={["userId", "nextBoundaryAt", "panelBinding", "_count", "revision", "id", "legacyUnverified", "createdAt"]} filters={[["userId", "ID пользователя"]]}
         destination={row => "/users/" + row.userId} />} />
-      <Route path="jobs" element={<List title="Очередь выдачи" path="/jobs" columns={jobColumns} filters={jobFilters}
+      <Route path="jobs" element={<List title="Выдача подписок" path="/jobs" columns={jobColumns} filters={jobFilters}
         destination={row => "/jobs/" + row.id} />} />
       <Route path="jobs/:id" element={<Detail title="Задача выдачи" path="/jobs">{row => <>
         <section className="mz-card panel"><Facts data={row} /></section>
@@ -608,13 +643,13 @@ export default function AdminWorkspace() {
           <Link to="/operations/inventory">Все запуски</Link>
         </List>} /></Permit>} />
       <Route path="operations/panel-access" element={<Permit permission="access:write">
-        <List title="Операции подписочного доступа" path="/operations/panel-access"
-          columns={["id", "kind", "status", "userId", "updatedAt"]}
+        <List title="История операций подключения" path="/operations/panel-access" listTitle="Операции подключения" emptyTitle="Операций подключения пока нет"
+          columns={["kind", "status", "userId", "updatedAt", "id"]} priority={["kind", "status", "updatedAt"]}
           filters={[["status", "Состояние", [{ value: "REVIEW", label: "Требует сверки" },
             { value: "QUEUED", label: "В очереди" }, { value: "DISPATCHED", label: "Проверяется" },
             { value: "CONFIRMED", label: "Подтверждено" }, { value: "CANCELED", label: "Отменено" }]]]}
           destination={row => `/users/${row.userId}#devices`}>
-          <p>По умолчанию показаны операции с неопределённым результатом. Откройте карточку клиента для повторного чтения панели.</p>
+          <p>По умолчанию показаны операции с неопределённым результатом. Откройте карточку клиента для повторной проверки данных Remnawave.</p>
         </List>
       </Permit>} />
       <Route path="*" element={<><PageHeader title="Страница не найдена" /><EmptyState title="Проверьте адрес">

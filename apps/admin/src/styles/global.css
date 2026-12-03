@@ -497,3 +497,20 @@
 .admin-session-card > .mz-button { justify-self: start; }
 .admin-security-state, .admin-staff-onboarding { display: flex; flex-wrap: wrap; gap: 10px; align-items: start; }
 .admin-staff-onboarding > * { flex: 1 1 15rem; min-width: 0; }
+
+/* P06-A: configuration, observations and warning thresholds remain distinct. */
+.admin-service-section { display: grid; gap: 12px; min-width: 0; }
+.admin-service-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap: 10px; }
+.admin-service-item { padding: 12px; border: 1px solid var(--mz-line); border-radius: 8px; min-width: 0; display: grid; gap: 8px; align-content: start; }
+.admin-service-item h3 { margin: 0; font-size: .95rem; }
+.admin-service-facts, .admin-settings-facts { display: grid; gap: 0; margin: 0; }
+.admin-service-facts > div, .admin-settings-facts > div { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.4fr); align-items: start; gap: 10px; padding: 10px 0; border-block-start: 1px solid var(--mz-line); }
+.admin-service-facts dt, .admin-settings-facts dt { color: var(--mz-secondary); font-size: .83rem; }
+.admin-service-facts dd, .admin-settings-facts dd { margin: 0; min-width: 0; font-size: .83rem; overflow-wrap: anywhere; display: grid; gap: 4px; justify-items: start; }
+.admin-service-section > a { justify-self: start; max-width: 100%; white-space: normal; }
+.admin-service-review { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.admin-service-review strong { font-size: 1.4rem; }
+@media (max-width: 819px) {
+  .admin-settings .mz-tabs { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); overflow: visible; }
+  .admin-settings .mz-tab { min-width: 0; min-height: 44px; white-space: normal; text-align: center; }
+}

@@ -1,8 +1,9 @@
 import { MZT_RESERVED_NAMES } from "@vpn/shared";
 import { useState } from "react";
 import type { OwnerDevices, PanelAccessManagement } from "@vpn/shared";
-import { Button, CodeDisplay, FormField, Input, Tabs } from "@vpn/ui";
+import { Button, CodeDisplay, FormField, Input, StatusIndicator, Tabs } from "@vpn/ui";
 import { createDraftPlanCode } from "./plan-code";
+import { describeWarningSeconds } from "./operations-presentation";
 import { Link } from "react-router";
 import { Action } from "./commands";
 import { useCan, useSession } from "./session";
@@ -286,25 +287,38 @@ export function StaffActions({ row }: { row: Row }) {
         payload={{ requestId: reset.id }} />)}
   </>;
 }
-export function Settings() {
+export function Settings({ integrations }: { integrations?: Record<string, unknown> }) {
   const allowed = useCan("settings:write");
-  return allowed ? <SettingsDetail /> : null;
+  return allowed ? <SettingsDetail integrations={integrations} /> : null;
 }
-function SettingsDetail() {
+function SettingsDetail({ integrations }: { integrations?: Record<string, unknown> }) {
   const query = useAdmin<Row>("/operations/settings");
   const [category, setCategory] = useState("access");
-  const categories = [{ value: "access", label: "Регистрация и авторизация" }, { value: "identity", label: "Идентификаторы" },
-    { value: "subscription", label: "Подписочный доступ" }, { value: "operations", label: "Операционные пороги" }];
+  const categories = [{ value: "access", label: "Регистрация" }, { value: "identity", label: "Имена MZT" },
+    { value: "subscription", label: "Доступ" }, { value: "operations", label: "Пороги предупреждений" }];
   return <section className="mz-card panel admin-settings"><h2>Настройки магазина</h2><RequestState state={query} />
     {query.data && !query.isError && <Tabs label="Категории настроек" items={categories} value={category} onChange={setCategory}>
       {category === "identity" &&
       <section><h3>Идентификаторы пользователей</h3>
-        <p>Имя MZT содержит 3–24 латинские буквы, цифры или подчёркивания. Уникальность проверяется без учёта регистра. После закрепления имя изменить нельзя.</p>
-        <p>Префикс новых профилей: <code>MZT_</code>. Существующие профили сохраняют имя.</p>
-        <p>Зарезервированы: {MZT_RESERVED_NAMES.join(", ")} и префикс <code>MZT_</code>.</p>
+        <dl className="admin-settings-facts">
+          <div><dt>Формат</dt><dd>3–24 латинские буквы, цифры или подчёркивания</dd></div>
+          <div><dt>Уникальность</dt><dd>Без учёта регистра</dd></div>
+          <div><dt>Изменение</dt><dd>После закрепления имя изменить нельзя</dd></div>
+          <div><dt>Префикс новых профилей</dt><dd><code>MZT_</code> · существующие профили сохраняют имя</dd></div>
+        </dl>
+        <details className="admin-source-diagnostic"><summary>Зарезервированные имена</summary><p>{MZT_RESERVED_NAMES.join(", ")} и префикс <code>MZT_</code>.</p></details>
       </section>}
       {category === "access" && <section><h3>Регистрация и авторизация</h3>
-        <p>Общий переключатель управляет созданием аккаунтов. Вход сохраняется. Заявки по email подтверждает оператор.</p>
+        <p>Правила относятся к созданию аккаунтов. Вход существующих клиентов сохраняется. Заявки по email подтверждает оператор.</p>
+        <p className="admin-meta">Разрешение регистрации не включает провайдера, отключённого на VPS.</p>
+        <dl className="admin-settings-facts">{([
+          ["registrationEnabled", "Новые аккаунты", null], ["emailRegistrationEnabled", "Email", "smtp"],
+          ["telegramRegistrationEnabled", "Telegram", "telegram"], ["googleRegistrationEnabled", "Google", "google"],
+        ] as const).map(([key, label, provider]) => <div key={key}><dt>{label}</dt><dd>
+          <StatusIndicator status={query.data?.[key] === true ? "ACTIVE" : "DISABLED"} tone={query.data?.[key] === true ? "success" : "neutral"}>
+            {query.data?.[key] === true ? "Разрешено" : query.data?.[key] === false ? "Запрещено" : "Нет данных"}</StatusIndicator>
+          {provider && <small className="admin-meta">{provider === "smtp" ? "Почта: " : "Конфигурация: "}{integrations?.[provider] === "DISABLED" ? "отключена" : integrations?.[provider] === "CONFIGURED_UNVERIFIED" ? "настроена, не проверена" : "нет данных"}</small>}
+        </dd></div>)}</dl>
         <Action title="Изменить правила регистрации" operation="settings.registration" permission="settings:write"
           target="default" version={String(query.data.version)} fields={[
             { name: "registrationEnabled", label: "Разрешить новые регистрации", type: "checkbox", value: String(query.data.registrationEnabled !== false) },
@@ -313,13 +327,21 @@ function SettingsDetail() {
             { name: "googleRegistrationEnabled", label: "Регистрация через Google", type: "checkbox", value: String(query.data.googleRegistrationEnabled !== false) },
           ]} />
       </section>}
-      {category === "subscription" && <Action title="Изменить политику доступа к ссылкам" operation="settings.subscription_link_policy"
+      {category === "subscription" && <section><h3>Выдача ссылок по умолчанию</h3>
+        <StatusIndicator status={query.data.subscriptionLinkAllowed === true ? "ACTIVE" : "DISABLED"} tone={query.data.subscriptionLinkAllowed === true ? "success" : "neutral"}>{query.data.subscriptionLinkAllowed === true ? "Разрешена" : query.data.subscriptionLinkAllowed === false ? "Запрещена" : "Нет данных"}</StatusIndicator>
+        <Action title="Изменить политику доступа к ссылкам" operation="settings.subscription_link_policy"
         permission="settings:write" target="default" version={String(query.data.version)}
         fields={[{ name: "allowed", label: "Разрешить выдачу ссылок по умолчанию", type: "checkbox",
-          value: String(query.data.subscriptionLinkAllowed === true) }]} />}
-      {category === "operations" && <Action title="Изменить пороги" operation="settings.update" permission="settings:write" target="default" version={String(query.data.version)}
-        fields={[{ name: "fulfillmentLagWarnSeconds", label: "Задержка выдачи (сек)", type: "number", value: Number(query.data.fulfillmentLagWarnSeconds) },
-          { name: "paymentLagWarnSeconds", label: "Задержка платежа (сек)", type: "number", value: Number(query.data.paymentLagWarnSeconds) }]} />}
+          value: String(query.data.subscriptionLinkAllowed === true) }]} /></section>}
+      {category === "operations" && <section><h3>Пороги предупреждений</h3>
+        <p>Определяют, когда задержка выдачи или платежа требует внимания. Не меняют интервалы повторов и срок подписки.</p>
+        <dl className="admin-settings-facts">
+          <div><dt>Выдача подписки</dt><dd>{describeWarningSeconds(query.data.fulfillmentLagWarnSeconds)}</dd></div>
+          <div><dt>Проверка платежа</dt><dd>{describeWarningSeconds(query.data.paymentLagWarnSeconds)}</dd></div>
+        </dl>
+        <Action title="Изменить пороги" operation="settings.update" permission="settings:write" target="default" version={String(query.data.version)}
+          fields={[{ name: "fulfillmentLagWarnSeconds", label: "Задержка выдачи (сек)", type: "number", value: Number(query.data.fulfillmentLagWarnSeconds), min: 30, max: 86400, hint: "30–86 400 секунд. 900 секунд = 15 минут." },
+            { name: "paymentLagWarnSeconds", label: "Задержка платежа (сек)", type: "number", value: Number(query.data.paymentLagWarnSeconds), min: 30, max: 86400, hint: "30–86 400 секунд. Точные секунды сохраняются." }]} /></section>}
     </Tabs>}
   </section>;
 }

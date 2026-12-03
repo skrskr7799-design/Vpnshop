@@ -9,7 +9,7 @@ import { commandPresentation } from "./command-presentation";
 
 export type Field = {
   name: string; label: string; type?: "number" | "email" | "textarea" | "checkbox" | "password" | "datetime-local";
-  options?: readonly (string | { value: string; label: string })[]; value?: string | number; required?: boolean; clearable?: boolean; hint?: string;
+  options?: readonly (string | { value: string; label: string })[]; value?: string | number; required?: boolean; clearable?: boolean; hint?: string; min?: number; max?: number;
 };
 type Command = Record<string, string | number | boolean | null>;
 type Envelope = {
@@ -141,7 +141,7 @@ export function Action({ title, operation, permission, target, version, fields =
             <option key={option.value} value={option.value}>{option.label}</option>)}</Select>
           : field.type === "textarea" ? <Textarea {...control} name={field.name} rows={inlineReply ? 2 : 3} maxLength={2000} placeholder={inlineReply ? "Напишите ответ клиенту…" : undefined} disabled={inlineReply && pending} {...(inlineReply ? { value: replyDraft, onChange: (event: ChangeEvent<HTMLTextAreaElement>) => setReplyDraft(event.target.value) } : {})} required={field.required ?? true} />
           : field.type === "password" ? <PasswordInput {...control} name={field.name} minLength={12} maxLength={128} autoComplete="new-password" required={field.required ?? true} />
-          : <Input {...control} name={field.name} type={field.type ?? "text"} defaultValue={field.value} required={field.required ?? true} />}
+          : <Input {...control} name={field.name} type={field.type ?? "text"} defaultValue={field.value} min={field.min} max={field.max} required={field.required ?? true} />}
       </FormField>)}
       {policy.reason && <FormField label="Причина изменения" hint="Укажите причину для журнала действий.">{control =>
         <Textarea {...control} name="reason" minLength={5} maxLength={500} rows={2} required />}</FormField>}
