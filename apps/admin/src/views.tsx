@@ -214,7 +214,7 @@ function AuditEvents({ rows }: { rows: Row[] }) {
   const location = useLocation();
   return <EventLog>{rows.map(row => {
     const action = typeof row.action === "string" ? row.action : "";
-    const name = Object.hasOwn(auditActionNames, action) ? auditActionNames[action] : "Другое действие";
+    const name = Object.prototype.hasOwnProperty.call(auditActionNames, action) ? auditActionNames[action] : "Другое действие";
     const actor = typeof row.actorUsername === "string" && row.actorUsername ? row.actorUsername :
       typeof row.actorId === "string" ? row.actorId : "Сотрудник не указан";
     return <EventLogEntry key={row.id}

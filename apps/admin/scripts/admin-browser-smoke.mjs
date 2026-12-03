@@ -229,6 +229,19 @@ try {
       (!document.querySelector("dialog[open]") || node.closest("dialog[open]") === [...document.querySelectorAll("dialog[open]")].at(-1)))`;
     await until(`(() => { const control = ${target}; if (!control) return false; control.click(); return true; })()`);
   }
+  // Acknowledgement is concise, but the exact command ID remains accessible in details.
+  async function verifyCommandResult(commandId) {
+    const result = `[...document.querySelectorAll(".admin-command-result")].find(node =>
+      node.checkVisibility() && [...node.querySelectorAll("code")].some(code => code.textContent === ${JSON.stringify(commandId)}))`;
+    await until(`Boolean((${result})?.querySelector(".mz-feedback[role=status]")?.checkVisibility())`);
+    assert.ok(await evaluate(`(() => {
+      const node = ${result};
+      const details = node.querySelector("details");
+      return details && !details.open && !node.innerText.includes(${JSON.stringify(commandId)});
+    })()`), "Command identifier is hidden until diagnostics are requested");
+    await evaluate(`(${result}).querySelector("details > summary").click()`);
+    await until(`(${result})?.innerText.includes(${JSON.stringify(commandId)})`);
+  }
   const submitRoutine = value => until(`(() => {
     const section = [...document.querySelectorAll("details[open]")].find(node =>
       node.querySelector("summary").textContent.trim() === ${JSON.stringify(value)});
@@ -378,7 +391,7 @@ try {
   })()`), "Comparison preserves both prices, required step-up and narrow layout");
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-  await until("!document.querySelector('dialog[open]') && document.activeElement.textContent === 'Проверить команду'");
+  await until("!document.querySelector('dialog[open]') && document.activeElement.textContent === 'Проверить изменения'");
   await click("Проверить изменения");
   await until(text("Свежий код TOTP"));
   await fill("password", fixtureSignInPassword);
@@ -386,7 +399,7 @@ try {
   await click("Подтвердить и выполнить");
   await until(text("Повторить тот же запрос"));
   await click("Повторить тот же запрос");
-  await until(text("persisted-command"));
+  await verifyCommandResult("persisted-command");
   assert.equal(commandCalls, 2);
   assert.equal(commandBody.command.amountMinor, 10000);
   async function confirmIdentity(withReason = true) {
@@ -403,23 +416,23 @@ try {
   await fill("username", "new-employee");
   await fill("temporaryPassword", fixtureTemporary);
   await confirmIdentity(false);
-  await until(text("staff.create-saved"));
+  await verifyCommandResult("staff.create-saved");
   await click(staff.username);
   await click("Изменить роль и завершить сессии");
   await fill("role", "SUPPORT");
   await confirmIdentity();
-  await until(text("staff.role-saved"));
+  await verifyCommandResult("staff.role-saved");
   await fit();
   await menu("Пользователи");
   const beforeRoutine = stepUps;
   await click("Создать заявку клиента");
   await fill("email", "fixture-created@example.invalid");
   await submitRoutine("Создать заявку клиента");
-  await until(text("user.create-saved"));
+  await verifyCommandResult("user.create-saved");
   await click(customer.email);
   await click("Активировать аккаунт вручную");
   await submitRoutine("Активировать аккаунт вручную");
-  await until(text("user.activate-saved"));
+  await verifyCommandResult("user.activate-saved");
   assert.equal(stepUps, beforeRoutine);
   await click("Безопасность");
   await until(text("Email и пароль, Telegram"));
@@ -427,7 +440,7 @@ try {
   await click("Установить новый пароль");
   await fill("password", fixtureReplacement);
   await confirmIdentity(false);
-  await until(text("user.password.set-saved"));
+  await verifyCommandResult("user.password.set-saved");
   await click("К списку");
   await menu("Сессии");
   await click("Завершить остальные сессии");
@@ -457,7 +470,7 @@ try {
   await click("Ответить");
   await fill("publicReply", "Проверка ответа через рабочую форму");
   await submitRoutine("Ответить");
-  await until(text("support.reply-saved"));
+  await verifyCommandResult("support.reply-saved");
   assert.equal(stepUps, beforeReply);
   await fit();
   assert.ok(requests.every(value => value.startsWith(origin) || value.startsWith("data:")));
