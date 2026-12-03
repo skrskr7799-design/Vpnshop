@@ -82,7 +82,7 @@ export function LoginPage() {
           },
         }))(event);
       }}>
-        {login.isError && <p className="auth-signin-error mz-form-shake" key={attempt} role="alert">{getErrorMessage(login.error)}</p>}
+        {login.isError && <p className="auth-signin-error" key={attempt} role="alert">{getErrorMessage(login.error)}</p>}
         {!login.isError && oauthError && <Alert variant="error">{getMessageByCode(oauthError)}</Alert>}
         <Field
           label="Электронная почта"

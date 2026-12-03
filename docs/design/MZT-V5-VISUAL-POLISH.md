@@ -66,3 +66,5 @@
 
 ## FORM-FEEDBACK — pre-merge extension approved by owner
 - Apply muted form error text and borders (#CE9DA9) across web and admin, remove local red overrides, keep distinct danger statuses/actions and security confirmations. Common FormFeedback observes new/changed accessible alerts and invalid fields, native validation and repeated invalid form submits; 280ms damped local shake, no focus/submit/API changes, honors both reduced-motion preferences. Existing login-specific shake classes remain compatible. No tooltip/brand asset redesign. New CI required; previously accepted 952019d remains the baseline, no merge until explicit approval.
+
+- FORM-FEEDBACK follow-up: remove redundant login-local animation classes, preserve attempt keys; centralized feedback restarts on repeated validation, uses independent CSS translate, and respects both motion preferences. Added browser assertions for native required staff login field, rejected TOTP palette, registration password mismatch and repeat animation / reduced motion. CI pending; native validation bubbles remain browser-owned. No changes to server logic or tooltip locations.

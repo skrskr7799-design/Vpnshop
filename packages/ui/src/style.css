@@ -421,3 +421,4 @@ html[data-mzt-reduce-motion] .mz-brand-opening { display: none; }
 /* Native invalid controls retain browser semantics and gain the same MZT border.
    Only after validation feedback; never color untouched required fields. */
 .mz-form-shake:is(input,select,textarea):invalid { border-color: var(--mz-form-error); }
+.mz-control:user-invalid { border-color: var(--mz-form-error); }

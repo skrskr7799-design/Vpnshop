@@ -250,6 +250,9 @@ try {
     await fill("code", "000000");
     await click("Подтвердить");
     await until(text("Код неверен или уже использован"));
+    assert.ok(await evaluate(`[...document.querySelectorAll('[role="alert"]')].some(node =>
+      node.textContent.includes("Код неверен или уже использован") && getComputedStyle(node).color === "rgb(206, 157, 169)")`),
+      "Staff sign-in error uses the shared muted palette");
     assert.equal(await evaluate(text("Админ-панель MZT")), false);
     await fill("code", "123456");
     await click("Подтвердить");
@@ -258,6 +261,16 @@ try {
   await send("Network.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   await send("Page.navigate", { url: origin });
+  await until(text("Вход"));
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+  await evaluate(`window.__mztFeedbackEvents = [];
+    document.addEventListener("animationstart", event => {
+      if (event.animationName === "mz-form-shake") window.__mztFeedbackEvents.push(event.target.getAttribute("name") || event.target.textContent);
+    });`);
+  await click("Продолжить");
+  await until("window.__mztFeedbackEvents.includes('username')");
+  assert.ok(await evaluate("document.querySelector('[name=username]').validity.valueMissing"), "Native validation still blocks an empty login");
+  await until("!document.querySelector('[name=username]').classList.contains('mz-form-shake')");
   await login("admin@example.invalid");
   await fit();
   await until(text("Движения по валюте"));

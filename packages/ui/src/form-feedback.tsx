@@ -75,6 +75,7 @@ export function FormFeedback() {
     });
     observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true,
       attributeFilter: ["aria-invalid", "role"] });
+    root.querySelectorAll(errorSelector).forEach(queue);
 
     function invalid(event: Event) {
       // Native validation: leave the browser's validation message and focus intact.
@@ -94,7 +95,6 @@ export function FormFeedback() {
     root.addEventListener("invalid", invalid, true);
     root.addEventListener("submit", submit, true);
     root.addEventListener("animationend", finish);
-    root.addEventListener("animationcancel", finish);
     motion.addEventListener("change", stop);
     const preferenceObserver = new MutationObserver(stop);
     preferenceObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-mzt-reduce-motion"] });
@@ -104,7 +104,6 @@ export function FormFeedback() {
       root.removeEventListener("invalid", invalid, true);
       root.removeEventListener("submit", submit, true);
       root.removeEventListener("animationend", finish);
-      root.removeEventListener("animationcancel", finish);
       motion.removeEventListener("change", stop);
       stop();
     };

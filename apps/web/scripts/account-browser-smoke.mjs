@@ -387,8 +387,25 @@ try {
   await until(text("Имя доступно"));
   assert.equal(nameChecks, 1);
   await fillAuth({ email: "synthetic@example.invalid", password, confirmPassword: "different-password" });
+  await evaluate(`window.__mztFeedbackEvents = [];
+    document.addEventListener("animationstart", event => {
+      if (event.animationName === "mz-form-shake") window.__mztFeedbackEvents.push(event.target.getAttribute("name") || event.target.textContent);
+    });`);
   await click("Создать аккаунт");
   await until(text("Пароли не совпадают"));
+  assert.ok(await evaluate(`(() => {
+    const field = document.querySelector('[name="confirmPassword"]');
+    const alert = [...document.querySelectorAll('[role="alert"]')].find(node => node.textContent.includes("Пароли не совпадают"));
+    return field?.getAttribute("aria-invalid") === "true" && alert &&
+      getComputedStyle(alert).color === "rgb(206, 157, 169)" &&
+      getComputedStyle(field).borderTopColor === "rgb(206, 157, 169)" &&
+      window.__mztFeedbackEvents.length === 0 && !field.classList.contains("mz-form-shake");
+  })()`), "Muted validation and no shake in reduced-motion mode");
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+  await click("Создать аккаунт");
+  await until("window.__mztFeedbackEvents.includes('confirmPassword')");
+  await until("!document.querySelector('[name=confirmPassword]').classList.contains('mz-form-shake')");
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   await fillAuth({ confirmPassword: password });
   await click("Создать аккаунт");
   await until(text("Заявка на регистрацию"));

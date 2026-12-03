@@ -83,7 +83,7 @@ export function Login({ invitation = false }: { invitation?: boolean }) {
     <h1>{invitation ? "Приглашение" : changing ? "Задайте новый пароль" : stage ? "Подтвердите вход" : "Вход"}</h1>
     {!stage && !recoveryCodes.length && <p className="login__context">{invitation ?
       "Используйте код, полученный от администратора." : "Используйте имя пользователя своей служебной учётной записи."}</p>}
-    {issue && <p className="mz-error mz-form-shake" key={attempt} role="alert">{issue}</p>}
+    {issue && <p className="mz-error" key={attempt} role="alert">{issue}</p>}
     {recoveryCodes.length > 0 ? <><h2>Резервные коды</h2>
       <p>Сохраните коды отдельно от пароля. Они показаны один раз.</p>
       <ul className="codes">{recoveryCodes.map(code => <li key={code}><CodeDisplay>{code}</CodeDisplay></li>)}</ul>
