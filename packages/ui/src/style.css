@@ -526,3 +526,16 @@ html[data-mzt-reduce-motion] .mz-brand-opening { display: none; }
   .mz-event-icon { grid-row: 1 / span 2; }
   .mz-event-time { grid-column: 2; text-align: start; }
 }
+
+/* Shared forms and compact metric hierarchy; do not change native constraints. */
+.mz-field > label { font-weight: 550; color: var(--mz-secondary); line-height: 1.4; }
+.mz-field > p { font-size: .76rem; line-height: 1.45; }
+.mz-field > .mz-control, .mz-field > .mz-password { min-width: 0; max-width: 100%; }
+.mz-metric--compact { align-items: center; gap: 10px; }
+.mz-metric--compact .mz-metric-icon { width: 32px; height: 32px; }
+.mz-metric--compact .mz-metric-body { flex: 1; gap: 4px; }
+.mz-metric--compact h2 { font-size: .82rem; line-height: 1.35; }
+.mz-metric--compact .mz-metric-value { font-size: clamp(1.25rem, 2vw, 1.75rem); line-height: 1.2; }
+.mz-observation { display: flex; align-items: baseline; flex-wrap: wrap; min-width: 0; gap: 4px 10px; }
+.mz-observation-time { color: var(--mz-secondary); font-size: .75rem; overflow-wrap: anywhere; }
+.mz-observation-detail { flex-basis: 100%; color: var(--mz-secondary); font-size: .8rem; min-width: 0; overflow-wrap: anywhere; }

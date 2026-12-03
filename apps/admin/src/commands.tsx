@@ -1,4 +1,4 @@
-import { Disclosure, Button, Checkbox, CodeDisplay, Dialog, DialogActions, Feedback, Input, PasswordInput, Select, Textarea } from "@vpn/ui";
+import { Disclosure, Button, Checkbox, CodeDisplay, Dialog, DialogActions, Feedback, FormField, Input, PasswordInput, Select, Textarea } from "@vpn/ui";
 import { adminCommandPolicy } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type FormEvent } from "react";
@@ -9,7 +9,7 @@ import { commandPresentation } from "./command-presentation";
 
 export type Field = {
   name: string; label: string; type?: "number" | "email" | "textarea" | "checkbox" | "password" | "datetime-local";
-  options?: readonly (string | { value: string; label: string })[]; value?: string | number; required?: boolean; clearable?: boolean;
+  options?: readonly (string | { value: string; label: string })[]; value?: string | number; required?: boolean; clearable?: boolean; hint?: string;
 };
 type Command = Record<string, string | number | boolean | null>;
 type Envelope = {
@@ -128,15 +128,16 @@ export function Action({ title, operation, permission, target, version, fields =
         {policy.stepUp ? "Вернуться к попытке" : "Повторить тот же запрос"}</Button>
     </div> : <form onSubmit={prepare}>
       {fields.map(field => field.type === "checkbox" ? <Checkbox key={field.name} name={field.name}
-        defaultChecked={field.value === "true"}>{field.label}</Checkbox> : <label key={field.name}>{field.label}
-        {field.options ? <Select name={field.name} defaultValue={field.value}>{field.required === false && <option value="">—</option>}
+        defaultChecked={field.value === "true"}>{field.label}</Checkbox> : <FormField key={field.name} label={field.label} hint={field.hint}>
+        {control => field.options ? <Select {...control} name={field.name} defaultValue={field.value}>{field.required === false && <option value="">—</option>}
           {field.options.map(option => typeof option === "string" ? <option key={option} value={option}>{states[option] ?? option}</option> :
             <option key={option.value} value={option.value}>{option.label}</option>)}</Select>
-          : field.type === "textarea" ? <Textarea name={field.name} rows={3} maxLength={2000} required={field.required ?? true} />
-          : field.type === "password" ? <PasswordInput name={field.name} minLength={12} maxLength={128} autoComplete="new-password" required={field.required ?? true} />
-          : <Input name={field.name} type={field.type ?? "text"} defaultValue={field.value} required={field.required ?? true} />}
-      </label>)}
-      {policy.reason && <label>Причина<Textarea name="reason" minLength={5} maxLength={500} rows={2} required /></label>}
+          : field.type === "textarea" ? <Textarea {...control} name={field.name} rows={3} maxLength={2000} required={field.required ?? true} />
+          : field.type === "password" ? <PasswordInput {...control} name={field.name} minLength={12} maxLength={128} autoComplete="new-password" required={field.required ?? true} />
+          : <Input {...control} name={field.name} type={field.type ?? "text"} defaultValue={field.value} required={field.required ?? true} />}
+      </FormField>)}
+      {policy.reason && <FormField label="Причина изменения" hint="Укажите причину для журнала действий.">{control =>
+        <Textarea {...control} name="reason" minLength={5} maxLength={500} rows={2} required />}</FormField>}
       <Button type="submit" variant={presentation.danger && !policy.stepUp ? "danger" : "secondary"} loading={pending}>{policy.stepUp ? "Проверить изменения" : title}</Button>
     </form>}
     <Dialog open={previewOpen} onClose={closePreview} title={title} busy={pending} className="command-confirm">

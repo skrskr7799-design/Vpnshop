@@ -391,3 +391,23 @@
   .admin-table-responsive:not([data-all-columns]) td:first-child:has(> a)::before { display: none; }
   .admin-table-responsive .admin-table-expand { margin: 0 0 6px auto; display: flex; color: var(--mz-secondary); }
 }
+
+/* Form/metric presentation keeps the native controls and source semantics. */
+.admin-source-freshness .mz-observation { width: 100%; }
+.admin-source-diagnostic summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--mz-secondary); font-size: .75rem; }
+.admin-source-diagnostic summary::before { content: "›"; margin-inline-end: 6px; }
+.admin-source-diagnostic[open] summary::before { content: "⌄"; }
+.admin-workstream .admin-dashboard-source { border-block: 0; border-block-start: 1px solid var(--mz-line); }
+.admin-conversion { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin-block: 8px; }
+.admin-conversion > a { display: grid; gap: 5px; min-width: 0; min-height: 44px; padding: 10px; border: 1px solid var(--mz-line); border-radius: 8px; background: var(--mz-rail); text-decoration: none; }
+.admin-conversion > a span { color: var(--mz-secondary); font-size: .78rem; overflow-wrap: anywhere; }
+.admin-conversion > a strong { color: var(--mz-text); font-size: 1.4rem; }
+.admin-conversion > a:hover { border-color: var(--mz-violet); }
+.admin-main .command .mz-field > label { font-size: .875rem; }
+.admin-main .command .mz-field > p { font-size: .76rem; }
+@media (max-width: 550px) {
+  .admin-attention__cards .mz-metric { padding: 10px 12px; }
+  .admin-attention__cards .mz-metric-body { flex: 1; gap: 3px; }
+  .admin-attention__cards .mz-metric-body h2 { font-size: .83rem; line-height: 1.35; }
+  .admin-attention__cards .mz-metric-value { font-size: 1.4rem; line-height: 1.15; }
+}

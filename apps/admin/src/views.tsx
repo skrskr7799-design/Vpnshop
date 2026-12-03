@@ -1,5 +1,5 @@
 import { Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, EmptyState, ErrorState, Icon, IconButton, InfoTip, MetricCard, PageHeader, Pagination,
-  Skeleton, StatusIndicator, Timeline, TimelineEntry, Conversation, ConversationMessage, ActionRail, DataListHeader, EventLog, EventLogEntry, type IconName } from "@vpn/ui";
+  Skeleton, StatusIndicator, Timeline, TimelineEntry, Conversation, ConversationMessage, ActionRail, DataListHeader, EventLog, EventLogEntry, ObservationStatus, type IconName } from "@vpn/ui";
 import { formatMinorAmount, supportCategory, supportPriority, supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -356,27 +356,30 @@ type DashboardData = {
   worker?: MetricSource;
   alerts: { kind: string; reasonCode: string }[];
 };
-const sourceTitle: Record<string, string> = { panel: "Remnawave", worker: "Воркер", jobs: "Выдача", payments: "Платежи" };
+const sourceTitle: Record<string, string> = { panel: "Remnawave", worker: "Обработка подписок", jobs: "Выдача", payments: "Платежи" };
 const sourceReason: Record<string, string> = {
-  PANEL_UNAVAILABLE: "Панель недоступна", PANEL_PROBE_FAILED: "Не удалось проверить панель",
+  PANEL_DISABLED: "Выдача через Remnawave отключена оператором.", PANEL_UNAVAILABLE: "Панель недоступна", PANEL_PROBE_FAILED: "Не удалось проверить панель",
   NO_HEARTBEAT: "Воркер ещё не отчитался", WORKER_STALE: "Нет свежего отчёта воркера", WORKER_NOT_READY: "Воркер не готов",
   JOBS_OVERDUE: "Есть просроченные задачи выдачи", PAYMENTS_STUCK: "Есть платежи на сверке",
 };
 
-function Freshness({ source }: { source: MetricSource }) {
-  return <div className="admin-source-freshness">
-    <StatusIndicator status={source.state}>{states[source.state] ?? source.state}</StatusIndicator>
-    {source.observedAt && <time dateTime={source.observedAt} className="admin-meta">{valueText(source.observedAt)}</time>}
-    {source.reasonCode && <p className="admin-meta">{sourceReason[source.reasonCode] ?? source.reasonCode}</p>}
-  </div>;
+export function Freshness({ source }: { source: MetricSource }) {
+  return <div className="admin-source-freshness"><ObservationStatus state={source.state}
+    disabled={source.reasonCode === "PANEL_DISABLED"} observedAt={source.observedAt}
+    timeLabel={source.observedAt ? valueText(source.observedAt) : undefined}>
+    {source.reasonCode && <><p>{sourceReason[source.reasonCode] ?? "Причина указана в подробностях"}</p>
+      <details className="admin-source-diagnostic"><summary>Подробности</summary><CodeDisplay>{source.reasonCode}</CodeDisplay></details></>}
+  </ObservationStatus></div>;
 }
 
 function DashboardMetric({ title, icon, source, field, detailField, severity }: {
   title: string; icon: IconName; source?: MetricSource<Record<string, unknown>>; field: string; detailField?: string; severity?: "warning" | "danger";
 }) {
-  return <MetricCard label={title} icon={icon} value={source?.state === "FRESH" ? valueText(source.data?.[field]) : "—"}>
+  const value = source?.data?.[field];
+  return <MetricCard compact={Boolean(severity)} label={title} icon={icon} value={source?.state === "FRESH" ? valueText(value) : "—"}>
     {!source ? <p className="admin-meta">Нет данных</p> : source.state !== "FRESH" ? <Freshness source={source} />
-      : severity && Number(source.data?.[field]) > 0 ? <StatusIndicator status="REVIEW" tone={severity}>{severity === "danger" ? "Нужно вмешательство" : "Требует внимания"}</StatusIndicator> : null}
+      : severity && typeof value === "number" && value > 0 ? <StatusIndicator status="REVIEW" tone={severity}>{severity === "danger" ? "Нужно вмешательство" : "Требует внимания"}</StatusIndicator>
+      : severity && value === 0 ? <p className="admin-meta">Нет проблем</p> : value == null ? <p className="admin-meta">Нет данных</p> : null}
     {detailField && source?.state === "FRESH" && typeof source.data?.[detailField] === "number" &&
       <p className="admin-meta">{label(detailField)} {valueText(source.data[detailField])}</p>}
   </MetricCard>;
@@ -426,11 +429,10 @@ function RegistrationConversion({ data }: { data: DashboardData }) {
   const converted = new URLSearchParams(filters);
   converted.set("paidInWindow", "true");
   return <section>
-    <h3>Регистрация → Оплата <InfoTip label="Как считается конверсия" text="Учитываются клиенты с зачтённой оплатой в том же периоде, по одному разу на клиента." /></h3>
-    <p className="admin-meta">Клиенты, зарегистрированные и оплатившие в одном периоде. Зачтённые оплаты учитываются один раз на клиента.</p>
-    <div className="mz-actions">
-      <Link to={"/users?" + filters}>Зарегистрировались · {counts.new}</Link>
-      <Link to={"/users?" + converted}>Оплатили · {counts.paidInWindow}</Link>
+    <h3>Регистрация → Оплата <InfoTip label="Как считается конверсия" text="Учитываются клиенты, зарегистрированные и оплатившие в одном периоде. Зачтённая оплата учитывается один раз на клиента." /></h3>
+    <div className="admin-conversion">
+      <Link to={"/users?" + filters}><span>Зарегистрировались</span><strong>{counts.new}</strong></Link>
+      <Link to={"/users?" + converted}><span>Оплатили</span><strong>{counts.paidInWindow}</strong></Link>
     </div>
   </section>;
 }
@@ -450,7 +452,7 @@ export function Dashboard() {
     {data && !query.isError && <>
       <section className="admin-attention" aria-labelledby="admin-attention-title">
         <div className="admin-panel-title"><h2 id="admin-attention-title"><Icon name="warning" size={19} />Требуют внимания</h2>
-          <time className="admin-meta" dateTime={data.asOf}>Снимок {valueText(data.asOf)}</time></div>
+          <time className="admin-meta" dateTime={data.asOf}>Обновлено {valueText(data.asOf)}</time></div>
         <div className="admin-attention__cards">
           {jobs && <>
             <Link to="/jobs?overdue=true"><DashboardMetric title="Задержки выдачи" icon="clock" source={data.jobs} field="overdue" severity="warning" /></Link>
@@ -479,7 +481,7 @@ export function Dashboard() {
       <div className="admin-balance-grid admin-balance-grid--primary">
         <Card>
           <div className="admin-panel-title"><h2><Icon name="pulse" size={19} />Рабочие показатели</h2>
-            <time className="admin-meta" dateTime={data.asOf}>Снимок {valueText(data.asOf)}</time></div>
+            <time className="admin-meta" dateTime={data.asOf}>Обновлено {valueText(data.asOf)}</time></div>
           <div className="admin-workstream">
             <DashboardSource title="Платежи" source={data.payments} />
             <DashboardSource title="Очередь выдачи" source={data.jobs} />

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, Conversation, ConversationMessage, Timeline, TimelineEntry, ActionRail, DataListHeader, EventLog, EventLogEntry, Feedback } from "./index";
+import { BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, Conversation, ConversationMessage, Timeline, TimelineEntry, ActionRail, DataListHeader, EventLog, EventLogEntry, Feedback, ObservationStatus, MetricCard } from "./index";
 
 describe("MZT UI semantics", () => {
   it("adds preferred name breaks without changing the visible identifier", () => {
@@ -83,6 +83,20 @@ describe("MZT UI semantics", () => {
   it("uses a polite status for unconfirmed feedback and an alert for failure", () => {
     expect(renderToStaticMarkup(<Feedback tone="warning">Ожидаем</Feedback>)).toContain('role="status"');
     expect(renderToStaticMarkup(<Feedback tone="danger">Ошибка</Feedback>)).toContain('role="alert"');
+  });
+  it("distinguishes disabled integrations from unavailable and stale observations", () => {
+    const disabled = renderToStaticMarkup(<ObservationStatus state="UNAVAILABLE" disabled />);
+    expect(disabled).toContain("Интеграция отключена");
+    expect(disabled).toContain('data-tone="neutral"');
+    expect(disabled).not.toContain("Источник недоступен");
+    const failed = renderToStaticMarkup(<ObservationStatus state="UNAVAILABLE" />);
+    expect(failed).toContain('data-tone="danger"');
+    expect(failed).toContain("Источник недоступен");
+    const stale = renderToStaticMarkup(<ObservationStatus state="STALE" observedAt="2026-12-03T12:00:00Z" timeLabel="12:00" />);
+    expect(stale).toContain('data-tone="warning"');
+    expect(stale).toContain("Проверено");
+    expect(stale).not.toContain("Актуально");
+    expect(renderToStaticMarkup(<MetricCard compact label="Ошибки" value={0} />)).toContain('mz-metric--compact');
   });
   it("keeps page headings separate from actions for responsive layout", () => {
     const html = renderToStaticMarkup(<PageHeader title="Поддержка" actions={<Button>Новое обращение</Button>} />);

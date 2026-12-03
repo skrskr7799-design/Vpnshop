@@ -120,9 +120,23 @@ export function StatusIndicator({ status, tone = statusTone(status), appearance 
 export function Card({ className = "", ...props }: HTMLAttributes<HTMLElement>) {
   return <section {...props} className={"mz-card " + className} />;
 }
-export function MetricCard({ label, value, icon, children }: { label: string; value: ReactNode; icon?: IconName; children?: ReactNode }) {
-  return <Card className="mz-metric">{icon && <span className="mz-metric-icon"><Icon name={icon} /></span>}
+export function MetricCard({ label, value, icon, children, compact = false }: { label: string; value: ReactNode; icon?: IconName; children?: ReactNode; compact?: boolean }) {
+  return <Card className={"mz-metric" + (compact ? " mz-metric--compact" : "")}>{icon && <span className="mz-metric-icon"><Icon name={icon} /></span>}
     <div className="mz-metric-body"><h2>{label}</h2><div className="mz-metric-value">{value}</div>{children}</div></Card>;
+}
+/** Observation freshness is distinct from whether an integration is configured. */
+export function ObservationStatus({ state, disabled = false, observedAt, timeLabel, children }: {
+  state: string; disabled?: boolean; observedAt?: string | null; timeLabel?: ReactNode; children?: ReactNode;
+}) {
+  const label = disabled ? "Интеграция отключена" : state === "FRESH" ? "Актуально" : state === "STALE" ? "Данные устарели" :
+    state === "UNAVAILABLE" ? "Источник недоступен" : "Состояние неизвестно";
+  const tone: Tone = disabled ? "neutral" : state === "FRESH" ? "success" : state === "STALE" ? "warning" :
+    state === "UNAVAILABLE" ? "danger" : "neutral";
+  return <div className="mz-observation" data-observation={disabled ? "disabled" : state}>
+    <StatusIndicator status={state} tone={tone}>{label}</StatusIndicator>
+    {observedAt && <time dateTime={observedAt} className="mz-observation-time">Проверено {timeLabel ?? observedAt}</time>}
+    {children && <div className="mz-observation-detail">{children}</div>}
+  </div>;
 }
 export function SignatureScene({ brand, children, mainId }: { brand: ReactNode; children: ReactNode; mainId?: string }) {
   return <div className="mz-signature-scene">

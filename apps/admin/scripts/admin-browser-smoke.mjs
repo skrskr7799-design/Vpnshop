@@ -292,6 +292,10 @@ try {
   await until(text("Движения по валюте"));
   await until(text("Данные устарели"));
   await until(text("Источник недоступен"));
+  await until('Boolean(document.querySelector(".mz-observation[data-observation=STALE] [data-tone=warning]"))');
+  assert.ok(await evaluate('Boolean(document.querySelector(".mz-observation[data-observation=UNAVAILABLE] [data-tone=danger]"))'));
+  assert.ok(await evaluate('document.querySelector(".admin-attention").innerText.includes("Обновлено")'));
+  assert.ok(await evaluate('!document.querySelector(".admin-attention").innerText.includes("Снимок")'));
   await evaluate("document.body.tabIndex = -1; document.body.focus()");
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
@@ -376,6 +380,11 @@ try {
   await click("Опубликовать предложение");
   await fill("amountMinor", "10000");
   await fill("reason", "Проверка команды на стенде");
+  assert.ok(await evaluate(`(() => { const control = document.querySelector('input[name="amountMinor"]');
+    const reason = document.querySelector('textarea[name="reason"]');
+    return control?.labels?.length === 1 && reason?.labels?.length === 1 && reason.required
+      && Boolean(document.getElementById(reason.getAttribute("aria-describedby")));
+  })()`), "Shared field labels, reason hint and native validation are preserved");
   await evaluate('[...document.querySelectorAll("button")].find(button => button.checkVisibility() && button.textContent === "Проверить изменения").focus()');
   await click("Проверить изменения");
   await until(text("Свежий код TOTP"));

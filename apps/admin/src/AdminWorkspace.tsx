@@ -10,7 +10,7 @@ import { AccessActions, CustomerCredentials, Invite, OrderActions, PlanActions, 
 import { api, ApiError, errorText } from "./api";
 import { Session, useCan, useSession, type Principal } from "./session";
 import { Dashboard, Detail, Facts, jobColumns, jobFilters, List, orderColumns, orderFilters, PlanDetail,
-  RequestState, SupportDetail, type Row, ticketColumns, ticketFilters, states, useAdmin, valueText } from "./views";
+  RequestState, SupportDetail, Freshness, type Row, ticketColumns, ticketFilters, states, useAdmin, valueText } from "./views";
 
 const groups: { title: string; links: [path: string, title: string, permission: string, icon: IconName][] }[] = [
   { title: "Управление магазином", links: [["/", "Обзор", "dashboard:read", "grid"], ["/users", "Пользователи", "users:read", "users"],
@@ -389,19 +389,14 @@ type ServiceStatus = {
   key: string; state: "FRESH" | "STALE" | "UNAVAILABLE"; observedAt: string | null; reasonCode: string | null;
   data: Record<string, unknown> | null;
 };
-const serviceTitle: Record<string, string> = { panel: "Remnawave", worker: "Воркер выдачи" };
-const serviceReason: Record<string, string> = {
-  PANEL_DISABLED: "Выдача через Remnawave приостановлена оператором.",
-  PANEL_PROBE_FAILED: "Панель не ответила на последнюю проверку.", PANEL_UNAVAILABLE: "Наблюдений панели пока нет.",
-  NO_HEARTBEAT: "Сигнал воркера ещё не получен.", WORKER_STALE: "Сигнал воркера устарел.", WORKER_NOT_READY: "Воркер не готов к обработке.",
-};
+const serviceTitle: Record<string, string> = { panel: "Remnawave", worker: "Обработка подписок" };
 
 function Operations() {
   const canInvestigate = useCan("jobs:write");
   const service = useAdmin<{ asOf: string; services: ServiceStatus[]; product?: Record<string, unknown>; panelAccessReview?: number }>("/operations/status", 30_000);
   return <><PageHeader title="Сервисы" description="Состояние фоновых процессов и внешних зависимостей." />
     <RequestState state={service} />
-    {service.data && <><p className="admin-meta">Снимок {valueText(service.data.asOf)}</p>
+    {service.data && <><p className="admin-meta"><time dateTime={service.data.asOf}>Обновлено {valueText(service.data.asOf)}</time></p>
       {!service.data.services.length && <EmptyState title="Наблюдений пока нет" />}
       {service.data.product && <section className="mz-card panel"><h2>Конфигурация продукта</h2>
         <p>Настройки применяются через конфигурацию установки. Доступность внешних сервисов проверяется отдельно.</p>
@@ -413,10 +408,8 @@ function Operations() {
         <Link className={buttonClass("secondary")} to="/operations/panel-access">Открыть очередь сверки</Link>
       </section>}
       <div className="grid">{service.data.services.map(source => <section className="mz-card panel" key={source.key}>
-        <div className="dashboard-source-heading"><h2>{serviceTitle[source.key] ?? source.key}</h2>
-          <StatusIndicator status={source.state}>{states[source.state]}</StatusIndicator></div>
-        {source.observedAt && <p className="admin-meta">Проверено {valueText(source.observedAt)}</p>}
-        {source.reasonCode && <p>{serviceReason[source.reasonCode] ?? source.reasonCode}</p>}
+        <div className="dashboard-source-heading"><h2>{serviceTitle[source.key] ?? source.key}</h2></div>
+        <Freshness source={service.isError && source.state === "FRESH" ? { ...source, state: "STALE" } : source} />
         {source.data && <Facts data={source.data} />}
       </section>)}</div></>}
     {canInvestigate && <Link className={buttonClass("secondary")} to="/operations/inventory">Полная предварительная сверка панели</Link>}
