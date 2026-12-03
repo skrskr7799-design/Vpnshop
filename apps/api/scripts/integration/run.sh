@@ -9,7 +9,16 @@ cd "$(dirname "$0")/../.."
 unset DATABASE_URL TEST_DATABASE_URL PGHOST PGPORT PGUSER PGDATABASE PGPASSWORD
 tmp=$(mktemp -d)
 owned_container=
+monitor_pid=
+stop_monitor() {
+  if [[ -n "$monitor_pid" ]]; then
+    kill "$monitor_pid" 2>/dev/null || true
+    wait "$monitor_pid" 2>/dev/null || true
+    monitor_pid=
+  fi
+}
 cleanup() {
+  stop_monitor
   if [[ -n "$owned_container" ]]; then docker rm -f "$owned_container" >/dev/null; fi
   rm -rf -- "$tmp"
 }
@@ -280,7 +289,32 @@ SQL
 export TEST_DATABASE_URL="postgresql://vpnshop_suite:$VPNSHOP_TEST_MARKER@127.0.0.1:$port/vpnshop_suite"
 export DATABASE_URL="$TEST_DATABASE_URL"
 phase=suite-tests
+# Observe slow queries on the verified disposable CI service only. Never log
+# SQL text, row data, credentials or connection strings. No server tuning.
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+  (
+    trap 'exit 0' TERM INT
+    while sleep 10; do
+      sample=$(timeout 5s docker exec -i "$container" psql -X -A -t -q -v ON_ERROR_STOP=1 \
+        -U postgres -d vpnshop_suite <<'SQL' 2>/dev/null || true
+SELECT concat('elapsed_s=', round(extract(epoch from clock_timestamp()-query_start)::numeric,1),
+              ' state=', state, ' wait=', coalesce(wait_event_type || '/' || wait_event,'CPU/runnable'),
+              ' blockers=', cardinality(pg_blocking_pids(pid)))
+FROM pg_stat_activity
+WHERE datname = 'vpnshop_suite' AND usename = 'vpnshop_suite'
+  AND state = 'active' AND clock_timestamp()-query_start > interval '5 seconds';
+SQL
+)
+      if [[ -n "$sample" ]]; then
+        printf 'PostgreSQL slow query sample (%s UTC):\n%s\n' "$(date -u +%FT%T)" "$sample"
+        if command -v vmstat >/dev/null; then vmstat 1 2 || true; fi
+      fi
+    done
+  ) &
+  monitor_pid=$!
+fi
 vitest_status=0
 pnpm exec vitest run --config vitest.integration.config.ts --reporter=default --reporter=json --outputFile.json="$tmp/tests.json" || vitest_status=$?
+stop_monitor
 node scripts/integration/check-results.mjs "$tmp/tests.json" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
 exit "$vitest_status"
