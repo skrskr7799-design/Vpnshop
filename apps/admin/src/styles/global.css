@@ -500,8 +500,9 @@
 
 /* P06-A: configuration, observations and warning thresholds remain distinct. */
 .admin-service-section { display: grid; gap: 12px; min-width: 0; }
-.admin-service-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap: 10px; }
-.admin-service-item { padding: 12px; border: 1px solid var(--mz-line); border-radius: 8px; min-width: 0; display: grid; gap: 8px; align-content: start; }
+.admin-service-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap: 0 20px; }
+.admin-service-item { padding: 10px 0; border-block-start: 1px solid var(--mz-line); min-width: 0; display: grid; gap: 6px; align-content: start; }
+.admin-service-section > * + * { margin-block-start: 0; }
 .admin-service-item h3 { margin: 0; font-size: .95rem; }
 .admin-service-facts, .admin-settings-facts { display: grid; gap: 0; margin: 0; }
 .admin-service-facts > div, .admin-settings-facts > div { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.4fr); align-items: start; gap: 10px; padding: 10px 0; border-block-start: 1px solid var(--mz-line); }
@@ -513,4 +514,19 @@
 @media (max-width: 819px) {
   .admin-settings .mz-tabs { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); overflow: visible; }
   .admin-settings .mz-tab { min-width: 0; min-height: 44px; white-space: normal; text-align: center; }
+}
+
+/* Approved restoration: compact ticket summary and opt-in allocation details. Existing card shapes stay unchanged. */
+.admin-support-summary > * + * { margin-block-start: .5rem; }
+.admin-support-primary { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px 12px; }
+.admin-support-primary .admin-support-client { grid-column: 1 / -1; }
+.admin-support-client dd { display: flex; align-items: center; flex-wrap: wrap; gap: 0 10px; }
+.admin-support-client dd > span { min-width: 0; overflow-wrap: anywhere; }
+.admin-support-details > a { display: inline-flex; align-items: center; min-height: 44px; }
+.admin-allocation-details { min-width: 0; max-width: 100%; }
+.admin-allocation-details > summary { width: fit-content; max-width: 100%; white-space: normal; }
+.admin-allocation-details > .facts { margin-block: 6px 0; }
+@media (min-width: 820px) {
+  .admin-support-primary { grid-template-columns: minmax(0,2fr) repeat(2,minmax(0,1fr)); align-items: start; }
+  .admin-support-primary .admin-support-client { grid-column: auto; }
 }

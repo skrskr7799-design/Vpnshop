@@ -165,6 +165,16 @@ export function SupportTicketIdentity({ ticket }: { ticket: Row }) {
   return <span className="admin-ticket-identity"><strong>{typeof ticket.subject === "string" && ticket.subject.trim() ? ticket.subject : "Обращение"}</strong>
     <small className="admin-meta" title={ticket.id}>№ {ticket.id.slice(0, 8)}</small></span>;
 }
+/** Show actual allocation data on demand without expanding every financial row. */
+function AllocationCell({ value }: { value: unknown }) {
+  if (value === null) return <span className="admin-meta">Нет распределения</span>;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return valueText(value);
+  const data = value as Record<string, unknown>;
+  return <details className="admin-source-diagnostic admin-allocation-details">
+    <summary>{typeof data.orderId === "string" && data.orderId ? "К заказу" : "Сведения"}</summary>
+    <Facts data={data} />
+  </details>;
+}
 export function Table({ rows, columns, destination, compactUsers, priority, emptyTitle, filtered = false, support = false, orderList = false }: {
   rows: Row[]; columns: string[]; destination?: (row: Row) => string; compactUsers?: boolean; priority?: string[];
   emptyTitle?: string; filtered?: boolean; support?: boolean; orderList?: boolean;
@@ -197,6 +207,7 @@ export function Table({ rows, columns, destination, compactUsers, priority, empt
             {support && key === "subject" ? <SupportTicketIdentity ticket={row} /> : orderList && key === "id" ? <span className="admin-order-identity"><strong>{orderSnapshot?.name || "Заказ"}</strong><small className="admin-meta" title={row.id}>№ {row.id.slice(0, 8)}</small></span> : key === "id" ? <span className="admin-key-link" title={row.id}><CodeDisplay>{row.id}</CodeDisplay></span> : valueText(value)}</Link>
           : key === "isActive" && typeof value === "boolean" ? <StatusIndicator status={value ? "ACTIVE" : "DISABLED"} tone={value ? "success" : "neutral"}>{value ? "В продаже" : "Не в продаже"}</StatusIndicator>
           : support && key === "unread" ? (typeof value === "number" && value > 0 ? <span className="admin-ticket-unread" aria-label={`Новые события: ${value}`}>{value}</span> : null)
+          : key === "allocation" ? <AllocationCell value={value} />
           : orderPrice ? <span className="admin-money">{currencyMovement(String(orderPrice.amountMinor), orderPrice.currency)}</span>
             : money !== null ? <span className="admin-money">{money}</span>
             : isKey && typeof value === "string" ? <Identifier value={value} /> : valueText(value)}
@@ -623,16 +634,19 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
           }} />{copied === ticket.id && <span className="admin-meta" role="status">Скопировано</span>}</div>
         {typeof ticket.status === "string" && <StatusIndicator status={ticket.status} appearance="capsule">{states[ticket.status] ?? ticket.status}</StatusIndicator>}
       </div>
-      <dl className="admin-support-facts">
-        <div><dt>Клиент</dt><dd>{typeof ticket.customer === "string" && ticket.customer ? ticket.customer : "Не указан"}
+      <dl className="admin-support-facts admin-support-primary">
+        <div className="admin-support-client"><dt>Клиент</dt><dd><span>{typeof ticket.customer === "string" && ticket.customer ? ticket.customer : "Не указан"}</span>
           {canReadUsers && typeof ticket.userId === "string" && <Link to={"/users/" + ticket.userId}>Карточка пользователя</Link>}</dd></div>
         <div><dt>Категория</dt><dd>{valueText(ticket.category)}</dd></div>
         <div><dt>Приоритет</dt><dd>{valueText(ticket.priority)}</dd></div>
+      </dl>
+    <Disclosure icon="receipt" label="Сведения об обращении" className="admin-support-details">
+      <dl className="admin-support-facts">
         <div><dt>Ответственный</dt><dd>{ticket.assignee ? valueText(ticket.assignee) : "Не назначен"}</dd></div>
         <div><dt>Обновлено</dt><dd>{valueText(ticket.updatedAt)}</dd></div>
       </dl>
       {typeof ticket.orderId === "string" && <Link to={"/orders/" + ticket.orderId}>Связанный заказ</Link>}
-    <Disclosure icon="receipt" label="Сведения об обращении"><Facts data={ticket} keys={["id", "userId", "createdAt"]} />
+      <Facts data={ticket} keys={["id", "userId", "createdAt"]} />
       {Array.isArray(query.data.case.customerIdentities) && query.data.case.customerIdentities.length > 0 &&
         <ul aria-label="Способы входа клиента">{query.data.case.customerIdentities.map(item => <li key={String(item)}>{String(item)}</li>)}</ul>}
     </Disclosure></section>}

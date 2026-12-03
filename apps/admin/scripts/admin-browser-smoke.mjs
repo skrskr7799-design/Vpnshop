@@ -366,6 +366,7 @@ try {
   await until(text("Состояние фоновых процессов"));
   await until(text("Интеграция отключена"));
   assert.ok(await evaluate('Boolean(document.querySelector(".admin-service-grid [data-observation=disabled] [data-tone=neutral]"))'));
+  assert.ok(await evaluate('[...document.querySelectorAll(".admin-service-item")].every(node => getComputedStyle(node).borderLeftWidth === "0px" && getComputedStyle(node).borderRightWidth === "0px")'), "Service observations have no nested card outline");
   assert.ok(await evaluate(text("Конфигурация интеграций")));
   assert.ok(await evaluate(text("Доступность магазина")));
   await until(text("Изменить правила регистрации"));
@@ -565,6 +566,14 @@ try {
   await until(text("Финансовые операции"));
   await until('document.querySelectorAll("td[data-column=amountMinor] .admin-money").length === 2');
   assert.deepEqual(await evaluate('[...document.querySelectorAll("td[data-column=amountMinor] .admin-money")].map(node => node.textContent.replace(/\\s/g, " "))'), ["270,00 RUB", "270,00 USD"]);
+  await until('Boolean(document.querySelector("td[data-column=allocation] details.admin-allocation-details"))');
+  assert.ok(await evaluate(text("Нет распределения")));
+  assert.equal(await evaluate('document.querySelector(".admin-allocation-details").open'), false);
+  await click("К заказу");
+  await until('document.querySelector(".admin-allocation-details").open');
+  assert.ok(await evaluate('document.querySelector(".admin-allocation-details").innerText.includes("allocation-001") && document.querySelector(".admin-allocation-details").innerText.includes("order-1")'));
+  await fit();
+  await click("К заказу");
   await click("Попытки оплаты");
   await until(text(paymentAttempt.id));
   assert.ok(await evaluate('Boolean(document.querySelector("td[data-column=amount] .admin-money"))'));
@@ -581,6 +590,12 @@ try {
   assert.ok(await evaluate('document.querySelector(".admin-ticket-unread").getBoundingClientRect().width <= 36'), "Unread count stays compact instead of stretching to the entire mobile grid cell");
   await clickTicket();
   await until('Boolean(document.querySelector(".admin-support-composer textarea[name=publicReply]")?.checkVisibility())');
+  assert.ok(await evaluate('document.querySelector(".admin-support-primary").innerText.includes("Клиент") && document.querySelector(".admin-support-primary").innerText.includes("Приоритет")'));
+  assert.equal(await evaluate('document.querySelector(".admin-support-details").open'), false);
+  await click("Сведения об обращении");
+  await until('document.querySelector(".admin-support-details").open');
+  assert.ok(await evaluate('document.querySelector(".admin-support-details").innerText.includes("Ответственный") && document.querySelector(".admin-support-details").innerText.includes("team-operator") && Boolean(document.querySelector(".admin-support-details a[href=\\"/orders/order-1\\"]"))'));
+  await click("Сведения об обращении");
   await click("Изменить статус");
   await fill("status", "IN_PROGRESS");
   await submitRoutine("Изменить статус");
