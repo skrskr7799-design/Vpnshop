@@ -634,6 +634,10 @@ try {
     await visualQa({ site: "admin", dist, send, evaluate, until, origin,
       prepare: screen => { signedIn = !screen.guest; role = "OWNER"; panelDisabled = screen.id !== "dashboard" && screen.id !== "operations-unavailable"; },
       afterLoad: async screen => {
+        if (screen.id === "panel-access-review") {
+          await until('Boolean(document.getElementById("row-panel-action-fixture"))');
+          return;
+        }
         if (screen.id === "user-devices") {
           await click("Устройства");
           await until(text("Результат требует сверки"));
@@ -684,7 +688,7 @@ try {
         { id: "operations-unavailable", path: "/operations", ready: "Источник недоступен" },
         { id: "panel-inventory", path: "/operations/inventory", ready: "Проверено 50" },
         { id: "panel-adoption", path: "/operations/inventory/inventory-completed", ready: "Принять профиль" },
-        { id: "panel-access-review", path: "/operations/panel-access", ready: "panel-action-fixture" },
+        { id: "panel-access-review", path: "/operations/panel-access", ready: "Перевыпуск ссылки", afterLoad: true },
         { id: "not-found", path: "/page-not-found", ready: "Страница не найдена" },
       ] });
     await send("Page.navigate", { url: origin + "/audit" });
