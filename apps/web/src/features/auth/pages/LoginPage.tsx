@@ -15,10 +15,15 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useConfirmedLogin, useLogin, useLogout, useLogoutState } from "../queries";
 import { getRedirectTarget } from "../redirect";
 import { loginWithPasskey, usePasskeyCapability } from "../passkeys";
-import { Icon, BrandOpening, passkeysSupported, passkeyError } from "@vpn/ui";
+import { Icon, BrandOpening, passkeysSupported } from "@vpn/ui";
 import { playEntry, readEntryMethod } from "../entry";
 
 const RegisterPage = lazy(() => import("./RegisterPage").then(m => ({ default: m.RegisterPage })));
+
+const PasskeyIssue = lazy(() => import("@vpn/ui/passkey-error").then(
+  ({ passkeyError }) => ({ default: ({ error }: { error: unknown }) => passkeyError(error, getErrorMessage) }),
+  () => ({ default: ({ error }: { error: unknown }) => getErrorMessage(error) }),
+));
 
 export function LoginPage() {
   const [opening, setOpening] = useState(false);
@@ -128,7 +133,9 @@ export function LoginPage() {
         <Icon name="key" size={17} />Войти с ключом доступа
       </Button>}
       {passkeysEnabled && !passkeysSupported() && <p className="mz-muted">Браузер не поддерживает вход с ключом доступа.</p>}
-      {passkey.isError && <Alert variant="error">{passkeyError(passkey.error, getErrorMessage)}</Alert>}
+      {passkey.isError && <Alert variant="error">
+        <Suspense fallback={getErrorMessage(passkey.error)}><PasskeyIssue error={passkey.error} /></Suspense>
+      </Alert>}
       {emailFirst && providers}
       {availability?.maintenance && <p><Link to="/maintenance">Техническое обслуживание</Link></p>}
       {availability?.registration === false ? <p>Регистрация временно закрыта.</p> :

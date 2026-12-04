@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Card, Dialog, Icon, Input, PasskeyList, PasswordInput, Select, passkeyError,
+import { Button, Card, Dialog, Icon, Input, PasskeyList, PasswordInput, Select,
   passkeysSupported, type PasskeySummary } from "@vpn/ui";
+import { passkeyError } from "@vpn/ui/passkey-error";
 import { useState, type FormEvent } from "react";
 import { request } from "../../../api/client";
 import { publishSessionEvent } from "../api";

@@ -1,6 +1,7 @@
 import type { PublicKeyCredentialCreationOptionsJSON } from "@simplewebauthn/browser";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Dialog, Icon, Input, PasskeyList, PasswordInput, passkeyError, passkeysSupported, type PasskeySummary } from "@vpn/ui";
+import { Button, Dialog, Icon, Input, PasskeyList, PasswordInput, passkeysSupported, type PasskeySummary } from "@vpn/ui";
+import { passkeyError } from "@vpn/ui/passkey-error";
 import { useState, type FormEvent } from "react";
 import { api, errorText } from "./api";
 import { useSession } from "./session";

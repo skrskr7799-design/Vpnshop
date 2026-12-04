@@ -1,4 +1,5 @@
-import { BrandMark, Button, CodeDisplay, Icon, Input, PasswordInput, passkeyError, passkeysSupported, BrandOpening, playEntry, SignatureScene } from "@vpn/ui";
+import { BrandMark, Button, CodeDisplay, Icon, Input, PasswordInput, passkeysSupported, BrandOpening, playEntry, SignatureScene } from "@vpn/ui";
+import { passkeyError } from "@vpn/ui/passkey-error";
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router";

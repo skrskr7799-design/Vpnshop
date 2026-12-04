@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { passkeyError } from "./index";
+import { passkeyError } from "./passkey-error";
 
 const fallback = () => "fallback";
 const namedError = (name: string) => Object.assign(new Error(), { name });
