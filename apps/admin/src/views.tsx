@@ -184,6 +184,11 @@ function Identifier({ value }: { value: string }) {
   </span>;
 }
 
+function supportActor(row: Row) {
+  const name = typeof row.actorName === "string" ? row.actorName.trim() : "";
+  return name || (row.author === "STAFF" ? "Сотрудник (не указан)" : "Клиент");
+}
+
 export function SupportTicketIdentity({ ticket }: { ticket: Row }) {
   return <span className="admin-ticket-identity"><strong>{typeof ticket.subject === "string" && ticket.subject.trim() ? ticket.subject : "Обращение"}</strong>
     <small className="admin-meta" title={ticket.id}>№ {ticket.id.slice(0, 8)}</small></span>;
@@ -681,7 +686,7 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
         {typeof message.createdAt === "string" && day(message.createdAt) && (index === 0 || day(messages[index - 1]?.createdAt) !== day(message.createdAt)) &&
           <ConversationDay dateTime={message.createdAt} label={day(message.createdAt)} />}
         <ConversationMessage author={String(message.author)}
-          sender={message.author === "STAFF" ? "Поддержка" : "Клиент"} outgoing={message.author === "STAFF"}
+          sender={supportActor(message)} outgoing={message.author === "STAFF"}
           dateTime={typeof message.createdAt === "string" ? message.createdAt : undefined}
           timeLabel={typeof message.createdAt === "string" && isDate(message.createdAt) ? new Date(message.createdAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) : "—"} text={String(message.text)} />
       </Fragment>)}
@@ -695,8 +700,8 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
     <Disclosure className="panel" icon="clock" label="История обращения">{query.data.history.items.length ? <Timeline appearance="activity">{query.data.history.items.map(entry =>
         <TimelineEntry key={entry.id} title={valueText(entry.status)} dateTime={typeof entry.createdAt === "string" ? entry.createdAt : undefined}
           timeLabel={valueText(entry.createdAt)}>
-          <p className="admin-meta">Автор: {valueText(entry.author)}</p>
-          {entry.reason != null && <p className="admin-meta">Причина: {valueText(entry.reason)}</p>}
+          <p className="admin-meta">Автор: {supportActor(entry)}</p>
+          {typeof entry.reason === "string" && entry.reason.trim() && <p className="admin-meta">Причина: {entry.reason}</p>}
         </TimelineEntry>)}</Timeline> : <p className="admin-meta">Изменений статуса пока нет.</p>}
       <ActionRail label="Навигация по истории">
         {pagination.has("historyCursor") && <Button variant="quiet" onClick={() => changePage("historyCursor")}>Последние изменения</Button>}

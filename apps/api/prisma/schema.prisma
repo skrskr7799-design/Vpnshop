@@ -914,6 +914,7 @@ enum SupportEventKind {
 
 model SupportEvent {
   kind           SupportEventKind?
+  actorId        String?
   id             String        @id @default(uuid())
   caseId         String
   author         SupportAuthor

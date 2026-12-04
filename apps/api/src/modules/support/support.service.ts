@@ -27,7 +27,7 @@ const eligibleStaff = {
 const assigneeSelect = { id: true, role: true, status: true, staffCredential: { select: { username: true, deactivatedAt: true } } } as const;
 const staffCaseInclude = {
   assignee: { select: assigneeSelect },
-  user: { select: { email: true, emailVerifiedAt: true, identities: {
+  user: { select: { mztName: { select: { name: true } }, email: true, emailVerifiedAt: true, identities: {
     where: { provider: { in: ["TELEGRAM", "GOOGLE"] } }, select: { provider: true, providerId: true },
   } } },
 } satisfies Prisma.SupportCaseInclude;
@@ -59,7 +59,7 @@ function staffSummary(row: StaffCase, reader: Reader) {
   const active = assignee && assignee.role !== "USER" && assignee.status === "ACTIVE" &&
     assignee.staffCredential && !assignee.staffCredential.deactivatedAt;
   return {
-    ...summary(row), userId: row.userId, priority: row.priority, customer: customer[0] ?? null, customerIdentities: customer,
+    ...summary(row), userId: row.userId, priority: row.priority, customer: row.user.mztName?.name || customer[0] || `Клиент № ${row.userId.slice(0, 8)}`, customerIdentities: customer,
     assigneeId: active ? assignee.id : null, assignee: active ? assignee.staffCredential!.username : null,
   };
 }
@@ -138,14 +138,47 @@ export async function readCase(id: string, reader: Reader, input: PageInput & { 
       where: { caseId: id, customerVisible: reader.isStaff ? undefined : true, ...keysetWhere(historyScope, input.historyCursor) },
       orderBy: newestFirst, take: input.limit + 1,
     });
+    const staffTicket = hasAssignee(row) ? staffSummary(row, reader) : undefined;
+    // Legacy staff replies share the exact case timestamp with their event. Never infer
+    // authorship of status-only events from the current assignee or nearby timestamps.
+    const legacyTimes = reader.isStaff ? history.filter(e => e.author === "STAFF" && !e.actorId).map(e => e.createdAt) : [];
+    const legacyReplies = legacyTimes.length ? await db.supportMessage.findMany({
+      where: { caseId: id, author: "STAFF", actorId: { not: null }, createdAt: { in: legacyTimes } },
+      select: { actorId: true, createdAt: true },
+    }) : [];
+    const legacyActors = new Map<number, Set<string>>();
+    for (const reply of legacyReplies) {
+      if (!reply.actorId) continue;
+      const time = +reply.createdAt;
+      const actors = legacyActors.get(time) ?? new Set<string>();
+      actors.add(reply.actorId);
+      legacyActors.set(time, actors);
+    }
+    const eventActor = (e: (typeof history)[number]) => {
+      if (e.author === "CUSTOMER") return row.userId;
+      if (e.actorId) return e.actorId;
+      const actors = legacyActors.get(+e.createdAt);
+      return actors?.size === 1 ? [...actors][0] : undefined;
+    };
+    const staffIds = reader.isStaff ? [...new Set([
+      ...messages.filter(m => m.author === "STAFF").map(m => m.actorId),
+      ...history.filter(e => e.author === "STAFF").map(eventActor),
+    ].filter((actor): actor is string => typeof actor === "string"))] : [];
+    const staffNames = new Map((staffIds.length ? await db.staffCredential.findMany({
+      where: { userId: { in: staffIds } }, select: { userId: true, username: true },
+    }) : []).map(credential => [credential.userId, credential.username] as const));
+    const actorName = (author: string, actorId: string | null | undefined) =>
+      author === "CUSTOMER" ? staffTicket?.customer ?? null : actorId ? staffNames.get(actorId) ?? null : null;
     const unread = await unreadCounts(db, [id], reader);
     return {
-      case: { ...(hasAssignee(row) ? staffSummary(row, reader) : summary(row)), unread: unread.get(id) ?? 0 },
+      case: { ...(staffTicket ?? summary(row)), unread: unread.get(id) ?? 0 },
       ...(!input.cursor && !input.historyCursor && { readThrough: row.updatedAt.toISOString() }),
-      messages: keysetPage(scope, messages, input.limit, message => messageDto(message, reader.isStaff)),
+      messages: keysetPage(scope, messages, input.limit, message => ({ ...messageDto(message, reader.isStaff),
+        ...(reader.isStaff && { actorName: actorName(message.author, message.actorId) }),
+      })),
       history: keysetPage(historyScope, history, input.limit, e => ({
         id: e.id, status: e.toStatus, createdAt: e.createdAt.toISOString(),
-        ...(reader.isStaff && { reason: e.reason, author: e.author }),
+        ...(reader.isStaff && { reason: e.reason, author: e.author, actorName: actorName(e.author, eventActor(e)) }),
       })),
     };
   }, { isolationLevel: "RepeatableRead" });
@@ -171,7 +204,7 @@ export async function openCase(userId: string, key: string, input: Create) {
       data: {
         userId, orderId: input.orderId, requestKeyHash, fingerprint, category: input.category, subject: input.subject, createdAt: now, updatedAt: now,
         messages: { create: { text: input.message, author: "CUSTOMER", actorId: userId, createdAt: now } },
-        events: { create: { fromStatus: "OPEN", toStatus: "OPEN", author: "CUSTOMER", kind: "CREATED", createdAt: now } },
+        events: { create: { fromStatus: "OPEN", toStatus: "OPEN", author: "CUSTOMER", actorId: userId, kind: "CREATED", createdAt: now } },
       },
     });
     return { case: summary(row) };
@@ -215,7 +248,7 @@ export async function replyToCase(userId: string, id: string, key: string, text:
     if (finished(row.status)) throw new AppError(409, "CASE_RESOLVED");
     const now = await nextTime(db, row);
     const reply = await db.supportMessage.create({ data: { caseId: id, author: "CUSTOMER", actorId: userId, text, requestKeyHash, createdAt: now } });
-    await db.supportEvent.create({ data: { caseId: id, author: "CUSTOMER", kind: "CUSTOMER_REPLY", fromStatus: row.status, toStatus: "OPEN", createdAt: now } });
+    await db.supportEvent.create({ data: { caseId: id, author: "CUSTOMER", actorId: userId, kind: "CUSTOMER_REPLY", fromStatus: row.status, toStatus: "OPEN", createdAt: now } });
     const updated = await db.supportCase.update({ where: { id }, data: { status: "OPEN", updatedAt: now } });
     return { case: summary(updated), message: messageDto(reply) };
   });
@@ -248,7 +281,7 @@ export async function changeCustomerCase(userId: string, id: string, key: string
     if (row.status === status) return { case: summary(row) };
     const now = await nextTime(db, row);
     await db.supportEvent.create({ data: {
-      caseId: id, author: "CUSTOMER", kind: action === "close" ? "CLOSED" : "REOPENED", fromStatus: row.status, toStatus: status, requestKeyHash, fingerprint: action, createdAt: now,
+      caseId: id, author: "CUSTOMER", actorId: userId, kind: action === "close" ? "CLOSED" : "REOPENED", fromStatus: row.status, toStatus: status, requestKeyHash, fingerprint: action, createdAt: now,
     } });
     return { case: summary(await db.supportCase.update({ where: { id }, data: { status, updatedAt: now } })) };
   });
@@ -271,7 +304,7 @@ async function applyStaffChange(ctx: CommandContext, input: CaseChange) {
   } });
   const customerVisible = !!input.publicReply || row.status !== status;
   await ctx.db.supportEvent.create({ data: {
-    caseId: id, author: "STAFF", fromStatus: row.status, toStatus: status, reason: ctx.reason, customerVisible, createdAt: now,
+    caseId: id, author: "STAFF", actorId: ctx.actor.userId, fromStatus: row.status, toStatus: status, reason: ctx.reason, customerVisible, createdAt: now,
   } });
   if (customerVisible && emailAvailable) {
     const owner = await ctx.db.user.findFirst({ where: { id: row.userId, status: "ACTIVE", role: "USER", emailVerifiedAt: { not: null } },

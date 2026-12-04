@@ -82,6 +82,15 @@ it("shows a verified customer contact according to role, without leaking it to t
 
   await prisma.user.update({ where: { id: member.user.id }, data: { emailVerifiedAt: new Date() } });
   expect((await helper.get(staffCases + "/" + id)).json().case.customer).toBe("Email · s•••@example.invalid");
+  await prisma.mztName.create({ data: { key: "support-fixture", name: "Support-Fixture", userId: member.user.id } });
+  const named = (await helper.get(staffCases + "/" + id)).json();
+  expect(named.case.customer).toBe("Support-Fixture");
+  expect(named.case.customerIdentities).toContain("Email · s•••@example.invalid");
+  expect(named.messages.items[0].actorName).toBe("Support-Fixture");
+  expect(named.history.items[0].actorName).toBe("Support-Fixture");
+  expect((await helper.get(staffCases)).json().items[0].customer).toBe("Support-Fixture");
+  expect(JSON.stringify(named)).not.toContain("support-identity@example.invalid");
+  expect((await member.get(cases + "/" + id)).json().history.items[0]).not.toHaveProperty("actorName");
 });
 
 it("serializes duplicate messages, rejects oversize text and returns plain text with safe fields", async () => {
@@ -119,6 +128,15 @@ it("limits the staff contract, atomically audits actions and preserves status tr
   expect((await action("WAITING_CUSTOMER", updatedAt, key, undefined, support.sessionToken)).statusCode).toBe(403);
   const wait = await action("WAITING_CUSTOMER", updatedAt, key, "Уточните время");
   expect(wait.statusCode).toBe(200);
+  const staffDetail = async () => (await as(admin, support.sessionToken).get(url)).json();
+  const named = await staffDetail();
+  expect(named.case.customer).toBeTruthy();
+  expect(named.history.items[0].actorName).toBe(operator.username);
+  expect(named.messages.items[0].actorName).toBe(operator.username);
+  expect(await prisma.supportEvent.findUnique({ where: { id: named.history.items[0].id } })).toMatchObject({ actorId: operator.userId });
+  // Simulate a pre-migration reply and confirm exact message/event attribution.
+  await prisma.supportEvent.update({ where: { id: named.history.items[0].id }, data: { actorId: null } });
+  expect((await staffDetail()).history.items[0].actorName).toBe(operator.username);
   expect((await action("WAITING_CUSTOMER", updatedAt, key, "Уточните время")).json().commandId).toBe(wait.json().commandId);
   expect(await prisma.auditLog.count({ where: { actorId: operator.userId, action: "support.action" } })).toBe(1);
   expect((await action("RESOLVED", updatedAt, randomUUID())).statusCode).toBe(409);
@@ -130,7 +148,13 @@ it("limits the staff contract, atomically audits actions and preserves status tr
   expect((await action("RESOLVED", reply.json().case.updatedAt, randomUUID())).statusCode).toBe(200);
   expect((await member.post(publicUrl + "/messages", { message: "Сегодня" }, msgKey)).statusCode).toBe(201);
   expect((await member.post(publicUrl + "/messages", { message: "Позже" })).json().error.code).toBe("CASE_RESOLVED");
+  const resolved = await staffDetail();
+  expect(resolved.history.items[0].actorName).toBe(operator.username);
+  await prisma.supportEvent.update({ where: { id: resolved.history.items[0].id }, data: { actorId: null } });
+  expect((await staffDetail()).history.items[0].actorName).toBeNull();
   const details = (await member.get(publicUrl)).json();
+  expect(details.history.items[0]).not.toHaveProperty("actorName");
+  expect(details.messages.items[0]).not.toHaveProperty("actorName");
   expect(details.history.items.map((e: { status: string }) => e.status))
     .toEqual(["RESOLVED", "OPEN", "WAITING_CUSTOMER", "OPEN"]);
   expect(details.messages.items).toHaveLength(3);
