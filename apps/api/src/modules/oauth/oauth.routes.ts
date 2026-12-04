@@ -125,7 +125,7 @@ export const oauthRoutes: FastifyPluginAsync<{ providers: ProviderMap }> = async
     if (["VERIFY_EMAIL", "SET_PASSWORD"].includes(input.purpose) && input.target !== "EMAIL") throw new AppError(403, "REAUTH_REQUIRED");
     if (input.purpose === "PASSKEY_ENROLL" || input.purpose === "PASSKEY_REMOVE") {
       realmConfig("CUSTOMER");
-      if (input.target !== "EMAIL" || input.method === "TELEGRAM") throw new AppError(403, "REAUTH_REQUIRED");
+      if (input.target !== "EMAIL") throw new AppError(403, "REAUTH_REQUIRED");
     }
     const purpose = input.purpose === "PASSKEY_REMOVE" ? `PASSKEY_REMOVE:${input.keyId}` : input.purpose;
     if (input.purpose === "UNLINK" && input.target === input.method) throw new AppError(403, "REAUTH_REQUIRED");
@@ -245,6 +245,11 @@ export const oauthRoutes: FastifyPluginAsync<{ providers: ProviderMap }> = async
       }
       if (flow.mode === "reauth" && flow.target && flow.purpose) {
         const authTime = typeof claims.auth_time === "number" ? claims.auth_time * 1000 : 0;
+        if (provider.authProvider === "TELEGRAM" && flow.purpose.startsWith("PASSKEY_")) {
+          const startedAt = Math.ceil((+flow.expiresAt - FLOW_TTL_MS) / 1000);
+          if (typeof claims.auth_time !== "number" || !Number.isSafeInteger(claims.auth_time) ||
+              claims.auth_time < startedAt || authTime > +now) throw new AppError(403, "TELEGRAM_FRESH_PROOF_UNAVAILABLE");
+        }
         if (!Number.isSafeInteger(authTime) || authTime < +flow.expiresAt - FLOW_TTL_MS - 30_000 ||
             authTime > Date.now() + 30_000) throw new AppError(403, "REAUTH_FAILED");
         const session = req.auth!;

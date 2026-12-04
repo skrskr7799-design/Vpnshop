@@ -10,7 +10,8 @@ import { clearAccountCache, useMe } from "../queries";
 
 type Operation = { kind: "add" } | { kind: "rename" | "remove"; key: PasskeySummary };
 type Confirmation = { id: string; target: string; purpose: string };
-type Method = "EMAIL" | "GOOGLE";
+const methodLabels = { EMAIL: "Текущий пароль", GOOGLE: "Google", TELEGRAM: "Telegram" };
+type Method = keyof typeof methodLabels;
 
 export function Passkeys() {
   const { data: user } = useMe();
@@ -29,7 +30,7 @@ export function Passkeys() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   if (!available) return null;
-  const methods = (["EMAIL", "GOOGLE"] as const).filter(provider => identities.data?.identities.some(entry => entry.provider === provider && entry.usable));
+  const methods = (["EMAIL", "GOOGLE", "TELEGRAM"] as const).filter(provider => identities.data?.identities.some(entry => entry.provider === provider && entry.usable));
   const supported = passkeysSupported();
   const purpose = operation?.kind === "add" ? "PASSKEY_ENROLL" : operation?.kind === "remove" ? "PASSKEY_REMOVE" : null;
   const expected = operation?.kind === "remove" ? purpose + ":" + operation.key.id : purpose;
@@ -84,7 +85,7 @@ export function Passkeys() {
       onRemove={key => open({ kind: "remove", key })} />}
     <Button variant="secondary" disabled={!supported || !methods.length} onClick={() => open({ kind: "add" })}>Добавить ключ</Button>
     {!supported && <p className="mz-muted">Для добавления нужен браузер с поддержкой ключей доступа.</p>}
-    {!methods.length && identities.isSuccess && <p className="mz-muted">Подтверждение требует действующего пароля или подключённого Google.</p>}
+    {!methods.length && identities.isSuccess && <p className="mz-muted">Для подтверждения нужен доступный способ входа.</p>}
     {proofs.data?.confirmations.some(item => item.purpose === "PASSKEY_ENROLL") &&
       <p role="status">Подтверждение получено. Выберите «Добавить ключ», чтобы продолжить.</p>}
     <Dialog open={!!operation} title={operation?.kind === "add" ? "Добавить ключ" : operation?.kind === "rename" ? "Переименовать ключ" : "Отозвать ключ"}
@@ -95,10 +96,10 @@ export function Passkeys() {
         {operation.kind === "remove" && <p>Ключ «{operation.key.label}» перестанет работать. Все сеансы аккаунта завершатся.</p>}
         {purpose && !proof && <>
           <label>Подтвердите вход<Select value={method} onChange={event => setMethod(event.target.value as Method)}>
-            {methods.map(provider => <option key={provider} value={provider}>{provider === "EMAIL" ? "Текущий пароль" : "Google"}</option>)}
+            {methods.map(provider => <option key={provider} value={provider}>{methodLabels[provider]}</option>)}
           </Select></label>
           {method === "EMAIL" && methods.includes("EMAIL") && <label>Пароль<PasswordInput name="password" required maxLength={128} autoComplete="current-password" /></label>}
-          {!methods.length && <p>Для подтверждения нужен действующий пароль или подключённый Google.</p>}
+          {!methods.length && <p>Доступных способов подтверждения нет.</p>}
         </>}
         {error && <p role="alert">{error}</p>}
         <Button type="submit" loading={busy} disabled={!!purpose && !proof && !methods.length}

@@ -9,7 +9,7 @@ import { consumeMailBudget, createEmailAccount, emailInUse, invalidatePasswordRe
 import { hashPassword } from "../auth/password";
 import { sha256 } from "../../lib/crypto";
 import { VERIFY_TTL_MS } from "../auth/auth.constants";
-import { lockIdentityOwner, revokeAllUserSessions } from "../auth/session.service";
+import { lockIdentityOwner, revokeAllUserSessions, revokeCustomerRecoveryAccess } from "../auth/session.service";
 import { dbNow, lockPlanForEdit, offerTerms, publishPlanTerms, withdrawOffer } from "../commerce/offers";
 import type { AssignmentPanel } from "../remnawave/remnawave.assignment";
 import { enqueuePanelAccess, panelAccessInput, recheckPanelAccess } from "../fulfillment/panel-access-actions";
@@ -200,7 +200,7 @@ export const storeCommands = {
       data: { passwordHash: await hashPassword(input.password), passwordRecoveryRequired: false }, select: { id: true } });
     await invalidatePasswordResets(ctx.db, owner.id, ctx.now);
     await ctx.db.identityProof.deleteMany({ where: { family: { userId: owner.id } } });
-    await revokeAllUserSessions(owner.id, ctx.db);
+    await revokeCustomerRecoveryAccess(owner.id, ctx.db);
     const updated = await ctx.db.user.update({ where: { id: owner.id },
       data: { updatedAt: new Date(Math.max(+ctx.now, +owner.updatedAt + 1)) }, select: { updatedAt: true } });
     return { id: owner.id, passwordChanged: true, sessionsRevoked: true, version: updated.updatedAt.toISOString() };

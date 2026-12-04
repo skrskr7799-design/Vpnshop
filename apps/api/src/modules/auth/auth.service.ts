@@ -21,7 +21,7 @@ import { sendMail } from "../mail/mail.service";
 import { accountExistsMail, resetPasswordMail, verifyEmailMail } from "../mail/mail.templates";
 import { MAX_MAILS_PER_EMAIL_PER_HOUR, RESET_TTL_MS, VERIFY_TTL_MS } from "./auth.constants";
 import { hashPassword, verifyAgainstDummy, verifyPassword } from "./password";
-import { createSession, lockIdentityOwner, requireLiveFamily, revokeAllUserSessions, type IssuedTokens } from "./session.service";
+import { createSession, lockIdentityOwner, requireLiveFamily, revokeAllUserSessions, revokeCustomerRecoveryAccess, type IssuedTokens } from "./session.service";
 
 import { consumeProof } from "../oauth/oauth.service";
 import type { AuthClaims } from "./jwt";
@@ -305,8 +305,7 @@ export async function resetPassword({ token, password }: ResetPasswordInput): Pr
       create: { userId: user.id, provider: "EMAIL", providerId: user.email, passwordHash, verifiedAt: now },
       update: { passwordHash, passwordRecoveryRequired: false },
     });
-    // после смены пароля все устройства должны войти заново
-    await revokeAllUserSessions(user.id, tx);
+    await revokeCustomerRecoveryAccess(user.id, tx);
   });
 }
 

@@ -113,6 +113,12 @@ export async function revokeAllUserSessions(userId: string, db: Db = prisma): Pr
   await db.session.updateMany({ where: { userId, liveFamilyId: null, revokedAt: null }, data: { revokedAt: new Date() } });
 }
 
+// Recovery callers hold the customer row lock for the entire credential reset.
+export async function revokeCustomerRecoveryAccess(userId: string, db: Db): Promise<void> {
+  await db.$executeRaw`SELECT public.mzt_revoke_customer_passkeys(${userId})`;
+  await revokeAllUserSessions(userId, db);
+}
+
 // The indexed familyId lookup selects at most one live token per visible family.
 export async function sessionIps(userId: string, familyIds: string[], now: Date) {
   if (!familyIds.length) return new Map<string, string | null>();

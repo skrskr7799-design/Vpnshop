@@ -4,7 +4,7 @@ import type { AuthProvider } from "@vpn/shared";
 import { useState, type FormEvent } from "react";
 import { request } from "../../../api/client";
 import { useConsumedSearchParam } from "../../../hooks/useConsumedSearchParam";
-import { getErrorMessage } from "../errors";
+import { getErrorMessage, getMessageByCode } from "../errors";
 import { publishSessionEvent } from "../api";
 import { useAuthCapabilities } from "../oauth";
 import { clearAccountCache, useMe } from "../queries";
@@ -110,7 +110,7 @@ export function LoginMethods() {
     <p>{user?.emailVerified ? "Почта подтверждена." : user?.email ? "Почта ожидает подтверждения." : "Адрес электронной почты не добавлен."}</p>
     {!user?.emailVerified && enabled.data?.emailAvailable === false && <p className="mz-muted">Подтверждение по почте сейчас недоступно.</p>}
     {linked && <Toast>Способ входа подключён.</Toast>}
-    {(outcome || (error && !action && !emailProof)) && <p role="alert">{error || "Подтверждение способа входа не завершилось."}</p>}
+    {(outcome || (error && !action && !emailProof)) && <p role="alert">{error || (outcome === "TELEGRAM_FRESH_PROOF_UNAVAILABLE" ? getMessageByCode(outcome) : "Подтверждение способа входа не завершилось.")}</p>}
     {methods.isPending && <p>Загружаем способы входа…</p>}
     {methods.isError && <p role="alert">Не удалось прочитать способы входа.</p>}
     <ul className="login-methods__list">

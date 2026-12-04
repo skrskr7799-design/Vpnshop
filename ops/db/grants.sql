@@ -5,7 +5,7 @@ GRANT USAGE ON SCHEMA public TO mzt_public,mzt_admin,mzt_worker,mzt_billing,mzt_
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM mzt_public,mzt_admin,mzt_worker,mzt_billing,mzt_notifications,mzt_backup,mzt_monitor;
 -- Logical restores omit ACLs. Reapply the PUBLIC denial before granting the intended callers.
 REVOKE EXECUTE ON FUNCTION mzt_lock_offer_plan(text), mzt_lock_order(text),
-  mzt_lock_notice_recipient(text), mzt_lock_panel_profile_owner(text) FROM PUBLIC;
+  mzt_lock_notice_recipient(text), mzt_lock_panel_profile_owner(text), mzt_revoke_customer_passkeys(text) FROM PUBLIC;
 GRANT SELECT (migration_name,finished_at,rolled_back_at) ON "_prisma_migrations"
   TO mzt_public,mzt_admin,mzt_worker,mzt_billing,mzt_notifications,mzt_monitor;
 
@@ -147,6 +147,7 @@ GRANT SELECT ON mzt_operational_metrics TO mzt_monitor;
 
 
 -- Browser ceremonies and keys remain isolated across the public/admin DB roles.
+GRANT EXECUTE ON FUNCTION mzt_revoke_customer_passkeys(text) TO mzt_public, mzt_admin;
 GRANT SELECT, INSERT, UPDATE ON "PasskeyCredential" TO mzt_public, mzt_admin;
 GRANT SELECT, INSERT, DELETE ON "PasskeyChallenge" TO mzt_public, mzt_admin;
 ALTER TABLE "PasskeyCredential" ENABLE ROW LEVEL SECURITY;
