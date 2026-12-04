@@ -683,9 +683,13 @@ html[data-mzt-reduce-motion] .mz-brand-opening { display: none; }
 .mz-mobile-sidebar .mz-dialog-header > .mz-icon-button {
   width: 44px; min-height: 44px; padding: 0; border-color: transparent; background: transparent; flex: none;
 }
-.mz-mobile-sidebar .mz-dialog-header > .mz-icon-button:focus-visible { background: var(--mz-hover); }
+.mz-mobile-sidebar .mz-dialog-header > .mz-icon-button:focus-visible,
+button.mz-shell-control:focus-visible, button[aria-label="Открыть меню"]:focus-visible {
+  outline: 1px solid var(--mz-focus); outline-offset: -3px; box-shadow: none; background: var(--mz-hover);
+}
 @media (forced-colors: active) {
-  .mz-mobile-sidebar .mz-dialog-header > .mz-icon-button:focus-visible { outline: 2px solid Highlight; }
+  .mz-mobile-sidebar .mz-dialog-header > .mz-icon-button:focus-visible,
+  button.mz-shell-control:focus-visible, button[aria-label="Открыть меню"]:focus-visible { outline: 2px solid Highlight; }
 }
 .mz-mobile-sidebar .mz-dialog-body > * + * { margin-block-start: 8px; }
 html:has(.mz-mobile-sidebar[open]) { overflow: hidden; }
