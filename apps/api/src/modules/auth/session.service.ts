@@ -137,11 +137,12 @@ export async function listDevices(claims: AuthClaims) {
   const rows = await prisma.sessionFamily.findMany({
     where: { userId: claims.userId, expiresAt: { gt: now }, revokedAt: null },
     orderBy: [{ lastSeenAt: "desc" }, { id: "asc" }],
-    select: { id: true, createdAt: true, lastSeenAt: true, expiresAt: true, userAgent: true },
+    select: { id: true, createdAt: true, lastSeenAt: true, expiresAt: true, userAgent: true, loginMethod: true, passkeyLogin: true },
   });
   const ips = await sessionIps(claims.userId, rows.map(row => row.id), now);
-  return rows.map(({ id, createdAt, lastSeenAt, expiresAt, userAgent }) => ({
+  return rows.map(({ id, createdAt, lastSeenAt, expiresAt, userAgent, loginMethod, passkeyLogin }) => ({
     id, createdAt, lastSeenAt, expiresAt, device: userAgent ?? "Неизвестное устройство", current: id === claims.sid,
+    loginMethod: passkeyLogin ? "PASSKEY" : loginMethod,
     client: sessionClient(userAgent), network: sessionNetwork(ips.get(id), "session_issue_or_refresh"),
   }));
 }

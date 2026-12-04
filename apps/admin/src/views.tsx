@@ -83,7 +83,7 @@ export const states: Record<string, string> = {
   WAITING_CUSTOMER: "Ждём клиента", OPEN: "Ждём поддержки", RESOLVED: "Решено", CLOSED: "Закрыто", IN_PROGRESS: "В работе", NOT_REQUESTED: "Без заявки на выдачу",
 };
 const domainLabels: Record<string, string> = {
-  EMAIL: "Email", GOOGLE: "Google", TELEGRAM: "Telegram", PLATEGA: "Platega", CRYPTO: "Криптовалюта", TELEGRAM_STARS: "Telegram Stars",
+  PASSKEY: "Ключ доступа", EMAIL: "Email", GOOGLE: "Google", TELEGRAM: "Telegram", PLATEGA: "Platega", CRYPTO: "Криптовалюта", TELEGRAM_STARS: "Telegram Stars",
   INHERIT: "По умолчанию", ALLOW: "Разрешено", DENY: "Запрещено", WEBHOOK: "Уведомление провайдера", LOOKUP: "Запрос к провайдеру",
   SERVICE: "Сервисное уведомление", MARKETING: "Маркетинговое уведомление", COMPENSATE: "Начисление дней", REVOKE_SESSIONS: "Завершение сеансов",
   COMPLETED: "Завершено", ROTATE: "Перевыпуск ссылки", UNLINK_ONE: "Отвязка устройства", UNLINK_ALL: "Отвязка всех устройств",

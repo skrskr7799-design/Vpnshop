@@ -62,7 +62,7 @@ export const staffPasskeyRoutes: FastifyPluginAsync = async app => {
         if (!user || !isAdminRole(user.role) || user.status !== "ACTIVE" || !credential || credential.deactivatedAt ||
             credential.temporaryUntil || (credential.passkeyInvalidatedAt && credential.passkeyInvalidatedAt >= flow.createdAt)) throw invalidPasskey();
         await verifyAssertion(db, config, userId, flow.challenge, response);
-        await writeAudit(db, { actorId: userId, action: "admin.passkey.password_ok", entity: "admin", correlationId: req.id });
+        await writeAudit(db, { actorId: userId, action: "admin.passkey.verified", entity: "admin", correlationId: req.id });
         return nextLoginStep(db, user, credential, { ip: req.ip, userAgent: req.headers["user-agent"] }, await dbNow(db));
       });
       if (result.step !== "authenticated") return result;

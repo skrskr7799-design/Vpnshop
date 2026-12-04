@@ -110,6 +110,8 @@ it("uses customer identity proof and burns a browser-bound signed challenge once
     const token = issued.cookies.find(value => value.name === "vpn_at")!.value;
     const me = () => app.inject({ url: "/api/auth/me", cookies: { vpn_at: token } });
     expect((await me()).json().loginMethod).toBe("passkey");
+    const devices = await app.inject({ url: "/api/auth/sessions", cookies: { vpn_at: token } });
+    expect(devices.json().sessions).toContainEqual(expect.objectContaining({ current: true, loginMethod: "PASSKEY" }));
     expect((await (await attempt({ counter: 3 }))()).statusCode).toBe(200);
     expect((await (await attempt({ counter: 3 }))()).statusCode).toBe(401);
     const outstanding = await attempt({ counter: 4 });

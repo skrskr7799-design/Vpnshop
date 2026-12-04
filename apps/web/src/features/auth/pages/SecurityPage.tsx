@@ -12,9 +12,12 @@ import { LoadState } from "../../account/account";
 
 type Device = {
   id: string; device: string; createdAt: string; lastSeenAt: string; expiresAt: string; current: boolean;
+  loginMethod?: "EMAIL" | "TELEGRAM" | "GOOGLE" | "PASSKEY" | null;
   client?: { deviceType: "mobile" | "tablet" | "desktop" | null; browser: string | null; os: string | null };
   network?: { prefix: string | null; source: "session_issue_or_refresh" | "login"; approximateCity: string | null };
 };
+const loginLabels = { EMAIL: "Почта и пароль", GOOGLE: "Google", TELEGRAM: "Telegram", PASSKEY: "Ключ доступа" };
+
 function deviceTitle(device: Device) {
   switch (device.client?.deviceType) {
     case "mobile": return "Мобильное устройство";
@@ -87,6 +90,7 @@ export function SecurityPage() {
         </div>
         <dl className="mzt-device-facts">
           {device.network?.prefix && <div><dt>{device.network.source === "login" ? "Сеть при входе" : "Сеть сеанса"}</dt><dd>{device.network.prefix}</dd></div>}
+          {device.loginMethod && <div><dt>Способ входа</dt><dd>{loginLabels[device.loginMethod]}</dd></div>}
           {device.createdAt && <div><dt>Вход</dt><dd><time dateTime={device.createdAt}>{sessionDate(device.createdAt)}</time></dd></div>}
           <div><dt>Последняя активность</dt><dd><time dateTime={device.lastSeenAt}>{sessionDate(device.lastSeenAt)}</time></dd></div>
         </dl>
