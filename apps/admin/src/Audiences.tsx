@@ -64,8 +64,8 @@ function CampaignResults({ id }: { id: string }) {
       <p>{query.data.completedAt ? "Завершена" : "В обработке"} · {query.data.processed} из {query.data.total}</p>
       <Table rows={resultRows(query.data.items)} columns={["id", "status"]} />
       <div className="mz-actions">
-        {after && <button className="mz-button" onClick={() => setAfter(undefined)}>К началу списка</button>}
-        {query.data.next && <button className="mz-button" onClick={() => setAfter(query.data?.next ?? undefined)}>Далее</button>}
+        {after && <Button variant="secondary" onClick={() => setAfter(undefined)}>К началу списка</Button>}
+        {query.data.next && <Button variant="secondary" onClick={() => setAfter(query.data?.next ?? undefined)}>Далее</Button>}
       </div>
     </>}
   </Card>;
@@ -104,8 +104,8 @@ export function Audiences() {
         {segments.data?.items.map(row => <option key={row.id} value={row.id}>{String(row.name)}</option>)}
       </Select></label>
       <div className="mz-actions">
-        {cursor && <button className="mz-button" onClick={() => { setCursor(undefined); reset(); }}>К первой странице сегментов</button>}
-        {segments.data?.nextCursor && <button className="mz-button" onClick={() => { setCursor(segments.data!.nextCursor!); reset(); }}>Следующие сегменты</button>}
+        {cursor && <Button variant="secondary" onClick={() => { setCursor(undefined); reset(); }}>К первой странице сегментов</Button>}
+        {segments.data?.nextCursor && <Button variant="secondary" onClick={() => { setCursor(segments.data!.nextCursor!); reset(); }}>Следующие сегменты</Button>}
       </div>
       {segment && <Action title="Архивировать сегмент" operation="segment.archive" permission="users:write"
         target={segment.id} version={version} after={() => reset()} />}

@@ -1,4 +1,4 @@
-import { Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, EmptyState, ErrorState, Icon, IconButton, InfoTip, MetricCard, PageHeader, Pagination,
+import { Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, EmptyState, ErrorState, Icon, IconButton, InfoTip, Input, Select, MetricCard, PageHeader, Pagination,
   Skeleton, StatusIndicator, Timeline, TimelineEntry, Conversation, ConversationDay, ConversationMessage, ActionRail, DataListHeader, EventLog, EventLogEntry, ObservationStatus, type IconName } from "@vpn/ui";
 import { formatMinorAmount, supportCategory, supportPriority, supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -352,21 +352,21 @@ export function List({ title, path, columns, filters = [], destination, children
         const data = new FormData(event.currentTarget);
         setParams(Object.fromEntries(filters.flatMap(([key]) => data.get(key) ? [[key, String(data.get(key)).trim()]] : [])));
       }}>
-      {filters.map(([key, title, values]) => <label key={key}>{title}{values ? <select name={key} defaultValue={params.get(key) ?? ""}>
+      {filters.map(([key, title, values]) => <label key={key}>{title}{values ? <Select name={key} defaultValue={params.get(key) ?? ""}>
         <option value="">Все</option>{values.map(option => {
           const value = typeof option === "string" ? option : option.value;
           const text = filterCaption(value, values, states[value] ?? domainLabels[value]);
           return <option key={value} value={value}>{text}</option>;
         })}
-      </select> : <input name={key} defaultValue={params.get(key) ?? ""} />}</label>)}
+      </Select> : <Input name={key} defaultValue={params.get(key) ?? ""} />}</label>)}
       <Button type="submit" variant="secondary">Применить фильтры</Button>
     </form>;
   return <div className="admin-list-layout">{nested ? <h2>{title}</h2> : <PageHeader title={title} />}{children}
     {(path === "/users" || path === "/orders") && <form className="mz-cut filters admin-record-search" aria-label="Поиск записи" onSubmit={event => void find(event)}>
-      <label>Искать по<select name="kind"><option value="ORDER">{path === "/users" ? "ID клиента" : "ID заказа"}</option>
+      <label>Искать по<Select name="kind"><option value="ORDER">{path === "/users" ? "ID клиента" : "ID заказа"}</option>
         {path === "/users" && <option value="EMAIL">Подтверждённая почта</option>}
         {path === "/orders" && finance && <><option value="MERCHANT_REFERENCE">Идентификатор платежа у продавца</option><option value="TRANSACTION">Ключ финансовой операции</option></>}
-      </select></label><label>Точное совпадение<input name="term" placeholder={path === "/users" ? "Полный ID или адрес почты" : "Полный идентификатор"} required /></label><Button type="submit" loading={finding}>Найти</Button>
+      </Select></label><label>Точное совпадение<Input name="term" placeholder={path === "/users" ? "Полный ID или адрес почты" : "Полный идентификатор"} required /></label><Button type="submit" loading={finding}>Найти</Button>
       {search && <Button className="admin-search-reset" variant="secondary" onClick={() => setSearch(undefined)}>Вернуться к списку</Button>}
       {searchError && <p role="alert">{searchError}</p>}
       <p className="admin-meta">{path === "/users" ? "Поиск по полному ID или подтверждённой почте. Частичное совпадение не используется." : "Введите точное значение выбранного идентификатора."}</p>

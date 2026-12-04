@@ -1,6 +1,6 @@
 import { useProductConfig } from "../../config";
 import { ProductLinks } from "../../components/ProductLinks";
-import { Disclosure, Badge, Breadcrumbs, Button, ConfirmDialog, Dialog, Icon, PageHeader, StatusIndicator, Timeline, TimelineEntry, Conversation, ConversationDay, ConversationMessage, MessageComposer, ActionRail } from "@vpn/ui";
+import { Disclosure, Badge, Breadcrumbs, Button, ConfirmDialog, Dialog, Icon, PageHeader, StatusIndicator, Timeline, TimelineEntry, Conversation, ConversationDay, ConversationMessage, MessageComposer, ActionRail, Input, Select, Textarea } from "@vpn/ui";
 import type { CaseSummary, OwnerOrderSummary, Page, SupportDetail } from "@vpn/shared";
 import { supportCategory } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";
@@ -70,16 +70,16 @@ export function SupportPage() {
     <Dialog open={open && !closed} title="Новое обращение" busy={pending} onClose={() => setOpen(false)}>
       <p className="mz-muted">Укажите заказ, если вопрос касается оплаты или доступа. Не отправляйте пароли, платёжные данные и ссылки для подключения.</p>
       <form className="mzt-form" onSubmit={event => void submit(event)}>
-        <label>Тема<input name="subject" maxLength={120} required /></label>
-        <label>Категория<select name="category">{Object.entries(categories).map(([key, value]) => <option key={key} value={key}>{value}</option>)}</select></label>
-        <label>Заказ<select name="orderId" defaultValue={orderId ?? ""}>
+        <label>Тема<Input name="subject" maxLength={120} required /></label>
+        <label>Категория<Select name="category">{Object.entries(categories).map(([key, value]) => <option key={key} value={key}>{value}</option>)}</Select></label>
+        <label>Заказ<Select name="orderId" defaultValue={orderId ?? ""}>
           <option value="">Общий вопрос</option>
           {orderId && <option value={orderId}>Заказ {orderId.slice(0, 8)}</option>}
           {orders.data?.items.filter(order => order.id !== orderId).map(order =>
             <option key={order.id} value={order.id}>{order.snapshot.name ?? "MZT"} · {date(order.createdAt)} · {order.id.slice(0, 8)}</option>)}
-        </select></label>
+        </Select></label>
         {orders.isError && <LoadState pending={false} error={orders.error} retry={orders.refetch} />}
-        <label>Сообщение<textarea name="message" rows={4} maxLength={2000} required /></label>
+        <label>Сообщение<Textarea name="message" rows={4} maxLength={2000} required /></label>
         <div className="mzt-actions"><Button type="submit" loading={pending}>Создать обращение</Button></div>
         {error && <p role="alert">{error}</p>}
       </form>

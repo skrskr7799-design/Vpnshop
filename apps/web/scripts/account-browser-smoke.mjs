@@ -341,6 +341,10 @@ try {
   await click("Помощь с заказом");
   await until(text("Новое обращение"));
   await fit();
+  assert.ok(await evaluate('(() => { const fields = [...document.querySelectorAll("dialog[open] .mzt-form :is(input,select,textarea)")]; return fields.length === 4 && fields.every(f => f.classList.contains("mz-control")); })()'), "New support case uses shared fields");
+  await evaluate('document.querySelector(`input[name="subject"]`).focus()');
+  await until('getComputedStyle(document.querySelector(`input[name="subject"]`)).backgroundColor === "rgb(40, 32, 51)"');
+  assert.ok(await evaluate('(() => { const field = document.querySelector("input[name=subject]"); return getComputedStyle(field).outlineStyle === "none" && getComputedStyle(field).boxShadow !== "none"; })()'), "New case field has one internal focus marker");
   await evaluate('document.querySelector(`input[name="subject"]`).value = "Помощь с заказом для теста"');
   await evaluate(`document.querySelector("textarea").value = ${JSON.stringify(payload)}`);
   await click("Создать обращение");
@@ -420,6 +424,7 @@ try {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 820 });
     await until('Boolean(document.querySelector(".mz-platform-selector")?.checkVisibility())');
     assert.ok(await evaluate('(() => { const rail = document.querySelector(".mz-platform-selector"), buttons = [...rail.querySelectorAll("button")]; return buttons.length === 6 && rail.scrollWidth <= rail.clientWidth + 1 && buttons.every(b => b.offsetWidth >= 44 && b.offsetHeight >= 44) && buttons[0].offsetTop === buttons[2].offsetTop && buttons[3].offsetTop > buttons[0].offsetTop; })()'));
+    assert.ok(await evaluate('(() => { const rail = document.querySelector(".mz-platform-selector"); return getComputedStyle(rail).borderTopLeftRadius === "18px" && getComputedStyle(rail.querySelector(".mz-platform-indicator")).borderTopLeftRadius === "13px" && [...rail.querySelectorAll("button")].every(b => getComputedStyle(b).borderTopLeftRadius === "13px" && getComputedStyle(b).borderTopWidth === "0px"); })()'), "Platform selector inherits Soft Geometry");
   }
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   for (const [key, title, source] of platformCases) {

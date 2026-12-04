@@ -8,6 +8,8 @@
 .auth-form .mz-field { gap: 4px; }
 .auth-form .mz-field label { color: var(--mz-secondary); font-size: .82rem; }
 .auth-form .mz-field .mz-control { height: 48px; background: #0d0c13; }
+.auth-form .mz-field .mz-control:focus { background: var(--mz-focus-surface); }
+.auth-form .mz-field:focus-within > label { color: var(--mz-violet); }
 .auth-form .mz-button { min-height: 48px; }
 .auth-recovery { display: flex; justify-content: flex-end; margin-block: -3px -5px; font-size: .85rem; }
 .auth-recovery a, .auth-links a { display: inline-flex; min-height: 44px; align-items: center; }
