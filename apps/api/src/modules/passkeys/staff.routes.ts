@@ -7,8 +7,8 @@ import { prisma } from "../../lib/prisma";
 import { writeAudit } from "../admin/admin.audit";
 import { adminOf, clearAdminCookie, requireAdmin, setAdminCookie } from "../admin/admin.middleware";
 import { isAdminRole } from "../admin/admin.permissions";
-import { acceptStaffTotp, invalidateStaff, nextLoginStep } from "../admin/auth/admin-auth.service";
-import { assertCurrentPolicy, lockStaffWrites, requiresFactor } from "../admin/auth/policy";
+import { confirmsCurrentFactor, invalidateStaff, nextLoginStep } from "../admin/auth/admin-auth.service";
+import { assertCurrentPolicy, lockStaffWrites } from "../admin/auth/policy";
 import { lockActor } from "../admin/commands";
 import { verifyPassword } from "../auth/password";
 import { lockIdentityOwner } from "../auth/session.service";
@@ -31,9 +31,7 @@ async function withFreshProof<T>(req: FastifyRequest, action: (db: Prisma.Transa
     await lockStaffWrites(db);
     const current = await lockActor(db, actor, "security:self");
     if (current.credential.version !== known.version) throw new AppError(403, "STEP_UP_REQUIRED");
-    const factor = await db.adminTotp.findUnique({ where: { userId: actor.userId } });
-    if (requiresFactor(!!factor?.confirmedAt) &&
-        (!factor?.confirmedAt || !proof.code || !await acceptStaffTotp(db, factor, proof.code, current.now))) return null;
+    if (!await confirmsCurrentFactor(db, actor.userId, proof.code, current.now)) return null;
     return { value: await action(db, current) };
   });
   if (!result) throw new AppError(401, "INVALID_CODE");

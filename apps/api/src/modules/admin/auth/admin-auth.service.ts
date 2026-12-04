@@ -124,6 +124,12 @@ function generateRecoveryCode() {
   return chars.slice(0, 5) + "-" + chars.slice(5);
 }
 
+export async function confirmsCurrentFactor(db: Db, userId: string, code: string | undefined, now: Date) {
+  const factor = await db.adminTotp.findUnique({ where: { userId } });
+  if (!requiresFactor(!!factor?.confirmedAt)) return true;
+  return !!factor?.confirmedAt && !!code && await acceptStaffTotp(db, factor, code, now);
+}
+
 export async function confirmEnrollment(stageToken: string, code: string, ctx: SessionMeta, time?: Date) {
   const result = await prisma.$transaction(async db => {
     const { user, challenge, now } = await stageIn(db, stageToken, "enroll");

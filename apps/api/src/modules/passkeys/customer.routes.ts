@@ -1,5 +1,7 @@
+import type { Prisma } from "@prisma/client";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
+import { sha256 } from "../../lib/crypto";
 import { env } from "../../config/env";
 import { AppError } from "../../lib/errors";
 import { prisma } from "../../lib/prisma";
@@ -17,6 +19,11 @@ import {
 
 const proofBody = z.strictObject({ confirmationId: z.uuid() });
 const realm = () => realmConfig("CUSTOMER");
+
+async function linkedIdentityVersion(db: Prisma.TransactionClient, userId: string, emailLoginDisabled: boolean) {
+  const identities = await db.authIdentity.findMany({ where: { userId }, select: { id: true }, orderBy: { id: "asc" } });
+  return sha256(JSON.stringify([emailLoginDisabled, identities.map(row => row.id)]));
+}
 
 export const customerPasskeyRoutes: FastifyPluginAsync = async app => {
   app.addHook("onRequest", async (req, reply) => {
@@ -62,7 +69,8 @@ export const customerPasskeyRoutes: FastifyPluginAsync = async app => {
       if (user.mztNameRequired || !(await consumeProof(db, auth, confirmationId, "EMAIL", "PASSKEY_ENROLL")).count) {
         throw new AppError(403, "REAUTH_REQUIRED");
       }
-      return enrollOptions(db, req, reply, realm(), { userId: auth.userId, sessionId: auth.sid });
+      const policy = await linkedIdentityVersion(db, user.id, user.emailLoginDisabled);
+      return enrollOptions(db, req, reply, realm(), { userId: auth.userId, sessionId: auth.sid, policy });
     });
   });
   app.post("/register/finish", { ...passkeyRate(8), preHandler: authenticate }, async req => {
@@ -73,7 +81,7 @@ export const customerPasskeyRoutes: FastifyPluginAsync = async app => {
     const key = await prisma.$transaction(async db => {
       await lockIdentityOwner(db, auth.userId);
       const { user } = await requireLiveFamily(auth, db);
-      if (user.mztNameRequired) throw invalidPasskey();
+      if (user.mztNameRequired || flow.policy !== await linkedIdentityVersion(db, user.id, user.emailLoginDisabled)) throw invalidPasskey();
       return saveCredential(db, config, user.id, flow.challenge, input);
     });
     req.log.info({ event: "customer.passkey.enrolled" }, "Passkey enrolled");

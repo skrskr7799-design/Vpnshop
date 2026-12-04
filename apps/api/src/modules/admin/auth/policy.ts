@@ -32,6 +32,7 @@ export async function synchronizeAdminPolicy() {
       create: { id: "default", twoFactorPolicy: env.ADMIN_2FA_POLICY }, update: { twoFactorPolicy: env.ADMIN_2FA_POLICY } });
     await db.adminSession.updateMany({ where: { revokedAt: null }, data: { revokedAt: now } });
     await db.passkeyChallenge.deleteMany({ where: { realm: "STAFF" } });
+    await db.staffCredential.updateMany({ data: { passkeyInvalidatedAt: now } });
     await db.staffChallenge.updateMany({ where: { consumedAt: null }, data: { consumedAt: now } });
     await writeAudit(db, { actorId: null, action: "admin.2fa.policy", entity: "admin", entityId: "default",
       data: { before: previous?.twoFactorPolicy ?? null, after: env.ADMIN_2FA_POLICY } });

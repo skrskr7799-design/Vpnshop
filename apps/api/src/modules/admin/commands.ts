@@ -14,7 +14,7 @@ import { writeAudit } from "./admin.audit";
 import { stageTokenKey } from "./admin.keys";
 import { adminOf, requireAdmin } from "./admin.middleware";
 import { can, isAdminRole, type Permission } from "./admin.permissions";
-import { acceptStaffTotp, lockStaffWrites } from "./auth/admin-auth.service";
+import { confirmsCurrentFactor, lockStaffWrites } from "./auth/admin-auth.service";
 import { assertCurrentPolicy, requiresFactor } from "./auth/policy";
 import type { AdminContext } from "./auth/admin-session.service";
 
@@ -101,9 +101,7 @@ export function registerCommandProtocol(app: FastifyInstance, commands: Commands
       await lockStaffWrites(db);
       const current = await lockActor(db, actor, entry.permission);
       if (current.credential.version !== known.version) throw new AppError(403, "STEP_UP_REQUIRED");
-      const factor = await db.adminTotp.findUnique({ where: { userId: actor.userId } });
-      if (requiresFactor(!!factor?.confirmedAt) &&
-          (!factor?.confirmedAt || !input.code || !await acceptStaffTotp(db, factor, input.code, current.now))) return null;
+      if (!await confirmsCurrentFactor(db, actor.userId, input.code, current.now)) return null;
       return db.adminConfirmation.create({ data: {
         sessionId: actor.sessionId, fingerprint: hash, version: known.version, expiresAt: new Date(+current.now + 5 * 60_000),
       }, select: { id: true, expiresAt: true } });

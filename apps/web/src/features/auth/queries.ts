@@ -18,8 +18,7 @@ export function useMe() {
   return useQuery({ queryKey: meQueryKey, queryFn: ({ signal }) => fetchMe(signal), staleTime: 0, retry: false, refetchInterval: 30_000 });
 }
 
-export function useLogin<Input = Parameters<typeof authApi.login>[0]>(onEntry: () => Promise<void>,
-  authenticate: (input: Input) => Promise<{ sessionId: string }> = authApi.login as (input: Input) => Promise<{ sessionId: string }>) {
+export function useConfirmedLogin<Input>(onEntry: () => Promise<void>, authenticate: (input: Input) => Promise<{ sessionId: string }>) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationKey: loginMutationKey,
@@ -46,6 +45,10 @@ export function useLogin<Input = Parameters<typeof authApi.login>[0]>(onEntry: (
       publishSessionEvent("login");
     },
   });
+}
+
+export function useLogin(onEntry: () => Promise<void>) {
+  return useConfirmedLogin(onEntry, authApi.login);
 }
 
 export function useLogoutState() {

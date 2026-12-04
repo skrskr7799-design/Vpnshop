@@ -354,6 +354,20 @@ class Deployment(unittest.TestCase):
         self.assertNotIn("MAIL_TRANSPORT_ENABLED", conf["services"]["public-api"]["environment"])
         self.assertNotIn("MAIL_TRANSPORT_ENABLED", conf["services"]["admin-api"]["environment"])
 
+    def test_passkeys_use_distinct_core_origins_and_do_not_reach_edge(self):
+        for role in ("single", "core"):
+            base = CONFIG[role, "private"]
+            conf = self.render(role, base | {"PASSKEY_CUSTOMER_ENABLED": "true", "PASSKEY_STAFF_ENABLED": "true"})
+            public = conf["services"]["public-api"]["environment"]
+            staff = conf["services"]["admin-api"]["environment"]
+            self.assertEqual(public["PASSKEY_CUSTOMER_ENABLED"], "true")
+            self.assertEqual(staff["PASSKEY_STAFF_ENABLED"], "true")
+            self.assertNotIn("PASSKEY_STAFF_ENABLED", public)
+            self.assertNotIn("PASSKEY_CUSTOMER_ENABLED", staff)
+            self.assertEqual(public["ADMIN_ORIGIN"], staff["ADMIN_ORIGIN"])
+        self.rejects("single", CONFIG["single", "private"] | {"PASSKEY_CUSTOMER_ENABLED": "1"}, "Invalid PASSKEY")
+        self.rejects("edge", CONFIG["edge", "private"] | {"PASSKEY_STAFF_ENABLED": "true"}, "unsupported")
+
     def test_product_config_has_one_authority_and_validates_dependencies(self):
         base = CONFIG["single", "private"]
         brand = 'Бренд "Север"'

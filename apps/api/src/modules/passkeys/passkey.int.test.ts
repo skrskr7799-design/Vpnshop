@@ -33,10 +33,10 @@ function authenticator(rpId: string, userHandle: string) {
         attestationObject: Buffer.from(attestation).toString("base64url"),
       } };
     },
-    authenticate(challenge: string, origin: string, options: { flags?: number; handle?: string; counter?: number } = {}) {
+    authenticate(challenge: string, origin: string, options: { flags?: number; handle?: string; counter?: number; rpId?: string } = {}) {
       const counter = Buffer.alloc(4);
       counter.writeUInt32BE(options.counter ?? 0);
-      const authData = Buffer.concat([hash(rpId), Buffer.from([options.flags ?? 0x1d]), counter]);
+      const authData = Buffer.concat([hash(options.rpId ?? rpId), Buffer.from([options.flags ?? 0x1d]), counter]);
       const clientData = client("webauthn.get", challenge, origin);
       return { ...shared, response: { userHandle: options.handle ?? userHandle, clientDataJSON: clientData.toString("base64url"),
         authenticatorData: authData.toString("base64url"), signature: sign("sha256", Buffer.concat([authData, hash(clientData)]), keys.privateKey).toString("base64url") } };
@@ -84,17 +84,23 @@ it("uses customer identity proof and burns a browser-bound signed challenge once
     expect(Object.keys(key).sort()).toEqual(["createdAt", "id", "label", "lastUsedAt"]);
     expect((await call(path + "/register/finish", enrollment, { ...own, [cookie.name]: cookie.value })).statusCode).toBe(401);
     expect((await call(path + "/" + key.id, { label: "Рабочий ключ" }, own, "PATCH")).statusCode).toBe(204);
-    const attempt = async (optionsOf?: Parameters<typeof device.authenticate>[2], assertionOrigin = origin) => {
+    const attempt = async (optionsOf?: Parameters<typeof device.authenticate>[2], assertionOrigin = origin,
+      damage?: "signature" | "expired") => {
       const started = await call(path + "/login/options");
       expect(started.statusCode).toBe(200);
       const cookie = started.cookies[0]!;
       const { flowId, options } = started.json();
       expect(options.allowCredentials ?? []).toEqual([]);
       const payload = { flowId, response: device.authenticate(options.challenge, assertionOrigin, optionsOf) };
+      if (damage === "signature") payload.response.response.signature = randomBytes(64).toString("base64url");
+      if (damage === "expired") {
+        await prisma.passkeyChallenge.update({ where: { id: flowId }, data: { expiresAt: new Date(0) } });
+      }
       return () => call(path + "/login/finish", payload, { [cookie.name]: cookie.value });
     };
-    for (const failure of [await attempt({ flags: 0x19 }), await attempt({ handle: "invalid" }),
-      await attempt({}, "https://unexpected.example.invalid")]) {
+    for (const failure of [await attempt({ flags: 0x19 }), await attempt({ handle: "invalid" }), await attempt({ rpId: "other.example.invalid" }),
+      await attempt({}, "https://unexpected.example.invalid"), await attempt({}, origin, "signature"),
+      await attempt({}, origin, "expired")]) {
       expect((await failure()).statusCode).toBe(401);
     }
     const complete = await attempt();
@@ -148,4 +154,23 @@ it("uses the existing staff factor stage and rejects a challenge after staff inv
     await prisma.staffCredential.update({ where: { userId: staff.userId }, data: { passkeyInvalidatedAt: new Date(Date.now() + 100) } });
     expect((await pending()).statusCode).toBe(401);
   } finally { await app.close(); }
+});
+
+
+it("keeps capability and origin independent for customer and staff routes", async () => {
+  env.PASSKEY_CUSTOMER_ENABLED = false;
+  const customer = await buildApp();
+  const staff = await buildTestAdminApp();
+  try {
+    expect((await customer.inject({ url: "/api/auth/passkeys/capability" })).json()).toEqual({ enabled: false });
+    expect((await staff.inject({ url: "/api/auth/staff-passkeys/capability" })).json()).toEqual({ enabled: true });
+    expect((await customer.inject({ method: "POST", url: "/api/auth/passkeys/login/options",
+      headers: { origin: env.WEB_ORIGIN } })).statusCode).toBe(404);
+    expect((await staff.inject({ method: "POST", url: "/api/auth/staff-passkeys/login/options",
+      headers: { origin: env.WEB_ORIGIN } })).statusCode).toBe(403);
+    expect((await staff.inject({ url: "/api/auth/passkeys/capability" })).statusCode).toBe(404);
+    expect((await customer.inject({ url: "/api/auth/staff-passkeys/capability" })).statusCode).toBe(404);
+  } finally {
+    await Promise.all([customer.close(), staff.close()]);
+  }
 });

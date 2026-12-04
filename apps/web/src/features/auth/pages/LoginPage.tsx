@@ -12,7 +12,7 @@ import { useConsumedSearchParam } from "../../../hooks/useConsumedSearchParam";
 import { PasswordField } from "../../../components/Field/PasswordField";
 import { getErrorMessage, getMessageByCode } from "../errors";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { useLogin, useLogout, useLogoutState } from "../queries";
+import { useConfirmedLogin, useLogin, useLogout, useLogoutState } from "../queries";
 import { getRedirectTarget } from "../redirect";
 import { loginWithPasskey, usePasskeyCapability } from "../passkeys";
 import { Icon, BrandOpening, passkeysSupported, passkeyError } from "@vpn/ui";
@@ -31,7 +31,7 @@ export function LoginPage() {
     await playEntry(() => setOpening(true), controller.signal);
   };
   const login = useLogin(onEntry);
-  const passkey = useLogin<void>(onEntry, loginWithPasskey);
+  const passkey = useConfirmedLogin<void>(onEntry, loginWithPasskey);
   const passkeysEnabled = usePasskeyCapability().data?.enabled;
   const [stage, setStage] = useState<"email" | "password" | "register">("email");
   const availability = useProductConfig().data?.availability;
