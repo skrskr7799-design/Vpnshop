@@ -71,8 +71,9 @@ export function Switch({ children, className = "", ...props }: CheckProps) {
       <span className="mz-switch-track" aria-hidden="true" /></span>
   </label>;
 }
-export function Tabs({ label, items, value, onChange, children }: { label: string; items: { value: string; label: string }[];
-  value: string; onChange: (value: string) => void; children: ReactNode }) {
+type TabItem = { value: string; label: string; icon?: IconName; overflow?: boolean };
+export function Tabs({ label, items, value, onChange, children, capsule = false }: { label: string; items: TabItem[];
+  value: string; onChange: (value: string) => void; children: ReactNode; capsule?: boolean }) {
   const id = useId();
   const list = useRef<HTMLDivElement>(null);
   const selected = items.findIndex(item => item.value === value);
@@ -93,11 +94,54 @@ export function Tabs({ label, items, value, onChange, children }: { label: strin
     onChange(items[next]!.value);
     document.getElementById(id + "-" + next)?.focus();
   }
-  return <><div role="tablist" aria-label={label} className="mz-tabs" ref={list}>{items.map((item, index) =>
+  return <><div role="tablist" aria-label={label} className={"mz-tabs" + (capsule ? " mz-tabs--desktop" : "")} ref={list}>{items.map((item, index) =>
     <button className="mz-tab" key={item.value} role="tab" type="button" aria-selected={index === selected} tabIndex={index === selected ? 0 : -1}
       id={id + "-" + index} aria-controls={id + "-panel"} onClick={() => onChange(item.value)}
       onKeyDown={event => handleKey(event, index)}>{item.label}</button>)}</div>
+    {capsule && <SectionCapsule label={label} items={items} value={value} onChange={onChange} panelId={id + "-panel"} />}
     <div role="tabpanel" id={id + "-panel"} aria-labelledby={id + "-" + selected} tabIndex={0}>{children}</div></>;
+}
+
+/** Responsive section navigation: native buttons and modal overflow, one shared content panel. */
+export function SectionCapsule({ label, items, value, onChange, panelId }: {
+  label: string; items: TabItem[]; value: string; onChange: (value: string) => void; panelId: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const primary = items.filter(item => !item.overflow);
+  const more = items.filter(item => item.overflow);
+  const selected = items.find(item => item.value === value);
+  const overflowSelected = more.some(item => item.value === value);
+  const active = overflowSelected ? primary.length : primary.findIndex(item => item.value === value);
+  const count = primary.length + Number(more.length > 0);
+  useEffect(() => {
+    const desktop = window.matchMedia("(min-width: 821px)");
+    const close = () => { if (desktop.matches) setOpen(false); };
+    desktop.addEventListener("change", close);
+    return () => desktop.removeEventListener("change", close);
+  }, []);
+  return <div className="mz-section-capsule">
+    <div role="group" aria-label={label} className="mz-section-capsule-rail"
+      style={{ gridTemplateColumns: "repeat(" + count + ", minmax(44px, 1fr))" }}>
+      {active >= 0 && <span className="mz-section-capsule-indicator" aria-hidden="true"
+        style={{ width: "calc((100% - 8px) / " + count + ")", transform: "translateX(" + active * 100 + "%)" }} />}
+      {primary.map(item => <button type="button" key={item.value} aria-label={item.label}
+        aria-controls={panelId} aria-pressed={value === item.value} onClick={() => onChange(item.value)}>
+        <Icon name={item.icon ?? "grid"} size={21} /><span className="mz-section-capsule-sr">{item.label}</span>
+      </button>)}
+      {more.length > 0 && <button type="button" aria-label="Другие разделы" aria-haspopup="dialog" aria-expanded={open}
+        data-current={overflowSelected || undefined} onClick={() => setOpen(true)}>
+        <Icon name={overflowSelected ? selected?.icon ?? "more" : "more"} size={21} /><span className="mz-section-capsule-sr">Другие разделы</span>
+      </button>}
+    </div>
+    <div className="mz-section-capsule-caption" aria-live="polite"><span key={value}>{selected?.label}</span></div>
+    <Dialog open={open} title="Другие разделы" onClose={() => setOpen(false)} dismissOnBackdrop className="mz-section-capsule-sheet">
+      <div className="mz-section-capsule-options">{more.map(item => <button type="button" key={item.value}
+        aria-pressed={value === item.value} onClick={() => { onChange(item.value); setOpen(false); }}>
+        <Icon name={item.icon ?? "grid"} size={20} /><span>{item.label}</span>
+        {value === item.value && <Icon name="check" size={18} />}
+      </button>)}</div>
+    </Dialog>
+  </div>;
 }
 export function statusTone(status: string): Tone {
   if (["ACTIVE", "READY", "FRESH", "CONFIRMED", "SUCCEEDED", "CAPTURE_RECORDED", "ALLOCATED", "RESOLVED", "FULFILLED"].includes(status)) return "success";

@@ -231,11 +231,11 @@ function Users() {
     {canActivate && <CustomerListNavigation />}
   </List></div><Outlet /></>;
 }
-const customerTabs = [
-  { value: "overview", label: "Обзор" }, { value: "subscription", label: "Подписка" },
-  { value: "devices", label: "Устройства" }, { value: "finance", label: "Финансы" },
-  { value: "security", label: "Безопасность" }, { value: "contact", label: "Связь" },
-  { value: "journal", label: "Журнал" },
+const customerTabs: { value: string; label: string; icon: IconName; overflow?: boolean }[] = [
+  { value: "overview", label: "Обзор", icon: "grid" }, { value: "subscription", label: "Подписка", icon: "layers" },
+  { value: "devices", label: "Устройства", icon: "monitor" }, { value: "finance", label: "Финансы", icon: "money", overflow: true },
+  { value: "security", label: "Безопасность", icon: "shield" }, { value: "contact", label: "Связь", icon: "support", overflow: true },
+  { value: "journal", label: "Журнал", icon: "clock", overflow: true },
 ];
 
 function UserDetails() {
@@ -247,8 +247,8 @@ function UserDetails() {
 }
 
 function CustomerDetails({ row }: { row: Row }) {
-  const { hash } = useLocation();
-  const [tab, setTab] = useState(() => hash === "#devices" ? "devices" : "overview");
+  const location = useLocation();
+  const navigate = useNavigate();
   const canSeeSessions = useCan("users:write");
   const canSeeAudit = useCan("audit:read");
   const canSeeOrders = useCan("orders:read");
@@ -261,6 +261,9 @@ function CustomerDetails({ row }: { row: Row }) {
   const counts = row.counts as { orders?: number } | undefined;
   const name = String(row.mztName ?? row.displayName ?? row.email ?? "Клиент");
   const tabs = customerTabs.filter(item => item.value !== "finance" || canSeeOrders || canSeeFinance);
+  const tab = tabs.find(item => "#" + item.value === location.hash)?.value ?? "overview";
+  const setTab = (value: string) => navigate({ pathname: location.pathname, search: location.search, hash: value === "overview" ? "" : "#" + value },
+    { replace: true, state: location.state, preventScrollReset: true });
   return <article className="admin-customer">
     <section className="mz-card customer-summary" aria-label="Карточка пользователя">
       <PageHeader title={name} description={row.mztName && row.email ? String(row.email) : undefined} />
@@ -274,7 +277,7 @@ function CustomerDetails({ row }: { row: Row }) {
         {coverage.deviceLimit != null && <span><Icon name="monitor" size={18} />Лимит устройств: {coverage.deviceLimit}</span>}
       </div>}
     </section>
-    <Tabs label="Разделы карточки пользователя" items={tabs} value={tab} onChange={setTab}>
+    <Tabs capsule label="Разделы карточки пользователя" items={tabs} value={tab} onChange={setTab}>
       {tab === "overview" && <section className="mz-card panel"><h2>Профиль</h2><Facts data={row}
         keys={["mztName", "email", "emailVerified", "createdAt", "lastSessionAt", "id"].filter(key => Object.hasOwn(row, key))} />
         <AccessActions row={row} section="account" />

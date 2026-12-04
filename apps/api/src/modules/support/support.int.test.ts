@@ -134,9 +134,12 @@ it("limits the staff contract, atomically audits actions and preserves status tr
   expect(named.history.items[0].actorName).toBe(operator.username);
   expect(named.messages.items[0].actorName).toBe(operator.username);
   expect(await prisma.supportEvent.findUnique({ where: { id: named.history.items[0].id } })).toMatchObject({ actorId: operator.userId });
-  // Simulate a pre-migration reply and confirm exact message/event attribution.
-  await prisma.supportEvent.update({ where: { id: named.history.items[0].id }, data: { actorId: null } });
-  expect((await staffDetail()).history.items[0].actorName).toBe(operator.username);
+  // Append legacy-shaped fixtures, never mutate an immutable support event.
+  const legacyReply = await prisma.supportEvent.create({ data: {
+    caseId: id, author: "STAFF", fromStatus: "OPEN", toStatus: "WAITING_CUSTOMER",
+    customerVisible: false, createdAt: new Date(named.history.items[0].createdAt),
+  } });
+  expect((await staffDetail()).history.items.find((entry: { id: string }) => entry.id === legacyReply.id).actorName).toBe(operator.username);
   expect((await action("WAITING_CUSTOMER", updatedAt, key, "Уточните время")).json().commandId).toBe(wait.json().commandId);
   expect(await prisma.auditLog.count({ where: { actorId: operator.userId, action: "support.action" } })).toBe(1);
   expect((await action("RESOLVED", updatedAt, randomUUID())).statusCode).toBe(409);
@@ -150,8 +153,11 @@ it("limits the staff contract, atomically audits actions and preserves status tr
   expect((await member.post(publicUrl + "/messages", { message: "Позже" })).json().error.code).toBe("CASE_RESOLVED");
   const resolved = await staffDetail();
   expect(resolved.history.items[0].actorName).toBe(operator.username);
-  await prisma.supportEvent.update({ where: { id: resolved.history.items[0].id }, data: { actorId: null } });
-  expect((await staffDetail()).history.items[0].actorName).toBeNull();
+  const legacyStatus = await prisma.supportEvent.create({ data: {
+    caseId: id, author: "STAFF", fromStatus: "OPEN", toStatus: "RESOLVED",
+    customerVisible: false, createdAt: new Date(resolved.history.items[0].createdAt),
+  } });
+  expect((await staffDetail()).history.items.find((entry: { id: string }) => entry.id === legacyStatus.id).actorName).toBeNull();
   const details = (await member.get(publicUrl)).json();
   expect(details.history.items[0]).not.toHaveProperty("actorName");
   expect(details.messages.items[0]).not.toHaveProperty("actorName");

@@ -509,6 +509,21 @@ try {
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
   await until("Boolean(document.querySelector('.admin-customer'))");
   assert.ok(await evaluate("!document.querySelector('.admin-compact-users').checkVisibility() && !location.href.includes('synthetic@example.invalid')"));
+  assert.equal(await evaluate("document.querySelectorAll('.mz-section-capsule-rail > button').length"), 5);
+  for (const width of [320, 360, 390, 768]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: true });
+    await until('document.querySelector(".mz-section-capsule-rail").checkVisibility()');
+    assert.ok(await evaluate('(() => { const rail = document.querySelector(".mz-section-capsule-rail"); return rail.scrollWidth <= rail.clientWidth + 1 && [...rail.querySelectorAll("button")].every(b => b.getBoundingClientRect().width >= 44 && b.getBoundingClientRect().height >= 44); })()'));
+  }
+  await click("Другие разделы");
+  await until('Boolean(document.querySelector(".mz-section-capsule-sheet[open]"))');
+  await click("Журнал");
+  await until('location.hash === "#journal" && document.querySelector(".mz-section-capsule-caption").textContent === "Журнал"');
+  assert.ok(await evaluate('Boolean(document.querySelector(".mz-section-capsule-rail > [data-current=true]"))'));
+  await click("Обзор");
+  await until('location.hash === "" && document.querySelector(".mz-section-capsule-caption").textContent === "Обзор"');
+  await send("Emulation.setDeviceMetricsOverride", { width: 1024, height: 800, deviceScaleFactor: 1, mobile: false });
+  await until('document.querySelector(".admin-customer .mz-tabs").checkVisibility()');
   assert.equal(await evaluate("document.querySelectorAll('[role=tablist] [role=tab]').length"), 7);
   await evaluate('document.querySelector("[role=tab][aria-selected=true]").focus()');
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "End", code: "End", windowsVirtualKeyCode: 35 });
@@ -523,6 +538,7 @@ try {
       && tabs.scrollWidth <= tabs.clientWidth + 1
       && Boolean(document.getElementById(selected.getAttribute("aria-controls")));
   })()`);
+  await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   await click("К списку");
   await until("location.pathname === '/users' && location.search.includes('status=ACTIVE')");
   await click(customer.email);

@@ -1,8 +1,19 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, TimelineEntry, ActionRail, DataListHeader, EventLog, EventLogEntry, Feedback, ObservationStatus, MetricCard } from "./index";
+import { SectionCapsule, BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, TimelineEntry, ActionRail, DataListHeader, EventLog, EventLogEntry, Feedback, ObservationStatus, MetricCard } from "./index";
 
 describe("MZT UI semantics", () => {
+  it("renders a named compact section rail and a single overflow trigger", () => {
+    const html = renderToStaticMarkup(<SectionCapsule label="Разделы" items={[
+      { value: "overview", label: "Обзор", icon: "grid" },
+      { value: "journal", label: "Журнал", icon: "clock", overflow: true },
+    ]} value="journal" onChange={() => {}} panelId="profile-panel" />);
+    expect(html).toContain('aria-label="Обзор"');
+    expect(html).toContain('aria-controls="profile-panel"');
+    expect(html).toContain('data-current="true"');
+    expect(html).toContain('aria-haspopup="dialog"');
+    expect(html).toContain("Журнал");
+  });
   it("renders an optional private conversation day without inventing message state", () => {
     const html = renderToStaticMarkup(<Conversation appearance="private"><ConversationDay dateTime="2026-12-03T18:32:00Z" label="3 декабря 2026 г." /></Conversation>);
     expect(html).toContain('data-appearance="private"');
