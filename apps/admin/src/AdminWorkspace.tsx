@@ -16,7 +16,7 @@ const groups: { title: string; links: [path: string, title: string, permission: 
   { title: "Управление магазином", links: [["/", "Обзор", "dashboard:read", "grid"], ["/users", "Пользователи", "users:read", "users"],
     ["/orders", "Заказы", "orders:read", "receipt"], ["/payments", "Финансы", "finance:read", "money"],
     ["/subscriptions", "Подписки", "users:read", "layers"], ["/plans", "Тарифы", "plans:read", "layers"]] },
-  { title: "Коммуникации", links: [["/support", "Поддержка", "support:read", "support"], ["/segments", "Сегменты", "users:write", "users"]] },
+  { title: "Коммуникации", links: [["/support", "Поддержка", "support:read", "support"], ["/segments", "Аудитории", "users:write", "users"]] },
   { title: "Система", links: [["/operations", "Сервисы", "ops:read", "pulse"], ["/jobs", "Выдача", "jobs:read", "connect"],
     ["/audit", "Журнал действий", "audit:read", "receipt"], ["/staff", "Сотрудники", "staff:read", "users"], ["/security", "Сессии", "", "key"]] },
 ];

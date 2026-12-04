@@ -19,6 +19,10 @@ let role = "OWNER";
 let capturingScreens = false;
 let panelDisabled = false;
 let commandCalls = 0;
+let audiencePreviewCalls = 0;
+let audienceApplyCalls = 0;
+const audiencePreviewId = "fixture-preview";
+let audienceEffect;
 let planCreateCalls = 0;
 let rejectedPlanKey;
 let retryPlanKey;
@@ -159,6 +163,8 @@ const server = createServer(async (req, res) => {
   if (path === "/api/users/id-customer/periods") return json(pages([{ id: "period-fixture-001", orderId: order.id, serial: 1,
     startAt: now, endAt: now, deviceLimit: 5 }]));
   if (path === "/api/segments") return json(pages([{ id: "segment-demo", name: "Недавние регистрации", revision: 1, kind: "RECENT" }]));
+  if (path === "/api/segments/campaign") return json({ items: [] });
+  if (path === "/api/segments/preview/" + audiencePreviewId) return json({ recipients: [{ id: customer.id }], expiresAt: new Date(Date.now() + 900000).toISOString() });
   if (path === "/api/plans") return json(pages([plan]));
   if (path === "/api/plans/fixture-plan/versions") return json({ plan, ...pages(process.env.MZT_VISUAL_DIR ? [
     { id: "offer-001", version: 1, name: plan.name, amount: 9000, currency: "RUB", deviceLimit: 3, durationMonths: 1, withdrawnAt: now },
@@ -179,6 +185,25 @@ const server = createServer(async (req, res) => {
   }
   if (path.startsWith("/api/commands/")) {
     const operation = path.split("/")[3];
+    if (operation === "audience.preview") {
+      assert.equal(role, "OWNER");
+      assert.equal(input.expectedVersion, "0");
+      assert.equal(input.confirmationId, undefined);
+      assert.equal(decodeURIComponent(path.split("/")[4]), "all");
+      assert.deepEqual(input.command, { kind: "MARKETING", title: "Fixture notice", body: "Fixture message" });
+      audienceEffect = input.command; audiencePreviewCalls++;
+      return json({ commandId: "audience-preview-command", result: { id: audiencePreviewId, count: 1 } });
+    }
+    if (operation === "audience.apply") {
+      assert.equal(role, "OWNER");
+      assert.equal(input.expectedVersion, "0");
+      assert.equal(input.confirmationId, "confirmation-test");
+      assert.ok(input.reason.length >= 5);
+      assert.equal(decodeURIComponent(path.split("/")[4]), audiencePreviewId);
+      assert.deepEqual(input.command, audienceEffect);
+      audienceApplyCalls++;
+      return json({ commandId: "audience-apply-command", result: { id: audiencePreviewId, outcomes: [{ id: customer.id, status: "NO_CONSENT" }] } });
+    }
     if (operation === "plan.create") {
       assert.equal(role, "OWNER");
       assert.equal(input.expectedVersion, "0");
@@ -587,6 +612,38 @@ try {
   await click("Завершить остальные сессии");
   await until(text("Политика: Обязательна"));
   assert.deepEqual(visitedStaffOperations, ["staff.create", "staff.role", "user.create", "user.activate", "user.password.set", "revoke-others"]);
+  await menu("Аудитории");
+  await until(text("Сохранённые сегменты"));
+  assert.equal(await evaluate(text("Предпросмотр сообщения")), false);
+  assert.equal(await evaluate(text("Начислить дни")), false);
+  await evaluate(`(() => {
+    const select = [...document.querySelectorAll("select")].find(node => [...node.options].some(option => option.value === "NOTICE"));
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(select, "NOTICE");
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  await click("Предпросмотр сообщения");
+  await fill("kind", "MARKETING");
+  await fill("title", "Fixture notice");
+  await fill("body", "Fixture message");
+  const beforeAudience = stepUps;
+  await submitRoutine("Предпросмотр сообщения");
+  await until(text("Проверка получателей"));
+  await until(text(customer.id));
+  assert.equal(audiencePreviewCalls, 1);
+  assert.equal(audienceApplyCalls, 0);
+  assert.equal(stepUps, beforeAudience);
+  assert.ok(await evaluate(text("Маркетинговое уведомление · только с согласием")));
+  await click("Отправить уведомление");
+  await fill("reason", "Проверка рассылки на стенде");
+  await click("Проверить изменения");
+  await until(text("Свежий код TOTP"));
+  await fill("password", fixtureSignInPassword);
+  await fill("code", "123456");
+  await click("Подтвердить и выполнить");
+  await until(text("Пропущено · согласие отозвано"));
+  assert.equal(audienceApplyCalls, 1);
+  assert.equal(stepUps, beforeAudience + 1);
+  await fit();
   await menu("Финансы");
   await until(text("Финансовые операции"));
   await until('document.querySelectorAll("td[data-column=amountMinor] .admin-money").length === 2');

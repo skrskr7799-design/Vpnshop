@@ -530,3 +530,10 @@
   .admin-support-primary { grid-template-columns: minmax(0,2fr) repeat(2,minmax(0,1fr)); align-items: start; }
   .admin-support-primary .admin-support-client { grid-column: auto; }
 }
+
+/* P06-B: use existing MZT surfaces and controls; no new contour. */
+.admin-audience-selection { min-width: 0; }
+.admin-audience-count { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.admin-audience-count strong { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+.admin-audience-count span { color: var(--mz-secondary); font-size: .8rem; }
+.admin-audience-message { white-space: pre-wrap; overflow-wrap: anywhere; }

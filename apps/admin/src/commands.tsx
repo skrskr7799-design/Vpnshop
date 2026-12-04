@@ -1,7 +1,7 @@
 import { Disclosure, Button, Checkbox, CodeDisplay, Dialog, DialogActions, Feedback, FormField, Input, PasswordInput, Select, Switch, Textarea } from "@vpn/ui";
 import { adminCommandPolicy } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { api, ApiError, errorText } from "./api";
 import { useCan, useSession } from "./session";
 import { FactComparison, Facts, states, valueText } from "./views";
@@ -17,9 +17,9 @@ type Envelope = {
 };
 type Preview = Omit<Envelope, "confirmationId"> & { targetId: string };
 export type Result = { commandId: string; result: Record<string, unknown>; invitationToken?: string; stageToken?: string };
-export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, after, context, inlineReply = false, renderFields }: {
+export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, after, context, inlineReply = false, renderFields, onActivityChange }: {
   title: string; operation: string; permission: string; target: string | ((body: Command) => string);
-  version: string | number; fields?: Field[]; payload?: Command; baseline?: (command: Command) => Record<string, unknown> | undefined; after?: (response: Result, command: Command) => unknown; context?: string; inlineReply?: boolean; renderFields?: (pending: boolean) => ReactNode;
+  version: string | number; fields?: Field[]; payload?: Command; baseline?: (command: Command) => Record<string, unknown> | undefined; after?: (response: Result, command: Command) => unknown; context?: string; inlineReply?: boolean; renderFields?: (pending: boolean) => ReactNode; onActivityChange?: (active: boolean) => void;
 }) {
   const allowed = useCan(permission);
   const policy = adminCommandPolicy(operation, payload);
@@ -35,6 +35,9 @@ export function Action({ title, operation, permission, target, version, fields =
   const [replyDraft, setReplyDraft] = useState("");
   const sending = useRef(false);
   const saved = useRef<{ targetId: string; key: string; envelope: Envelope } | null>(null);
+  const active = pending || previewOpen || saved.current !== null;
+  useEffect(() => { onActivityChange?.(active); }, [active, onActivityChange]);
+  useEffect(() => () => onActivityChange?.(false), [onActivityChange]);
   if (!allowed) return null;
   function prepare(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
