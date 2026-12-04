@@ -123,7 +123,7 @@ function FinanceCaseState({ value }: { value: unknown }) {
 }
 function ReasonCode({ value }: { value: unknown }) {
   if (typeof value !== "string" || !value) return valueText(value);
-  return <details className="admin-source-diagnostic"><summary>{reasonDescription(value)}</summary><CodeDisplay>{value}</CodeDisplay></details>;
+  return <Disclosure variant="compact" className="admin-source-diagnostic" label={reasonDescription(value)}><CodeDisplay>{value}</CodeDisplay></Disclosure>;
 }
 function fieldMoney(data: Record<string, unknown>, key: string): string | null {
   const value = data[key];
@@ -193,10 +193,10 @@ function AllocationCell({ value }: { value: unknown }) {
   if (value === null) return <span className="admin-meta">Нет распределения</span>;
   if (!value || typeof value !== "object" || Array.isArray(value)) return valueText(value);
   const data = value as Record<string, unknown>;
-  return <details className="admin-source-diagnostic admin-allocation-details">
-    <summary>{typeof data.orderId === "string" && data.orderId ? "К заказу" : "Сведения"}</summary>
+  return <Disclosure variant="compact" className="admin-source-diagnostic admin-allocation-details"
+    label={typeof data.orderId === "string" && data.orderId ? "К заказу" : "Сведения"}>
     <Facts data={data} />
-  </details>;
+  </Disclosure>;
 }
 export function Table({ rows, columns, destination, compactUsers, priority, emptyTitle, filtered = false, support = false, orderList = false }: {
   rows: Row[]; columns: string[]; destination?: (row: Row) => string; compactUsers?: boolean; priority?: string[];
@@ -465,7 +465,7 @@ export function Freshness({ source }: { source: MetricSource }) {
     disabled={source.reasonCode === "PANEL_DISABLED"} observedAt={source.observedAt}
     timeLabel={source.observedAt ? valueText(source.observedAt) : undefined}>
     {source.reasonCode && <><p>{sourceReason[source.reasonCode] ?? "Причина указана в подробностях"}</p>
-      <details className="admin-source-diagnostic"><summary>Подробности</summary><CodeDisplay>{source.reasonCode}</CodeDisplay></details></>}
+      <Disclosure variant="compact" className="admin-source-diagnostic" label="Подробности"><CodeDisplay>{source.reasonCode}</CodeDisplay></Disclosure></>}
   </ObservationStatus></div>;
 }
 
@@ -561,7 +561,7 @@ export function Dashboard() {
         {data.alerts.length ? <ul className="admin-alert-list">{data.alerts.map(({ kind, reasonCode }) =>
           <li key={kind + reasonCode}><Icon name="pulse" size={16} />
             {kind === "panel" && services ? <Link to="/operations">{sourceReason[reasonCode] ?? "Требуется проверка"}</Link>
-              : sourceReason[reasonCode] ?? "Требуется проверка"}{!Object.hasOwn(sourceReason, reasonCode) && <details className="admin-source-diagnostic"><summary>Подробности</summary><CodeDisplay>{reasonCode}</CodeDisplay></details>}</li>)}</ul>
+              : sourceReason[reasonCode] ?? "Требуется проверка"}{!Object.hasOwn(sourceReason, reasonCode) && <Disclosure variant="compact" className="admin-source-diagnostic" label="Подробности"><CodeDisplay>{reasonCode}</CodeDisplay></Disclosure>}</li>)}</ul>
           : <p className="admin-meta">Нет активных предупреждений по доступным источникам.</p>}
       </section>
       <h2>Показатели магазина</h2>

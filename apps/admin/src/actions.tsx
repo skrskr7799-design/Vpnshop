@@ -1,7 +1,7 @@
 import { MZT_RESERVED_NAMES } from "@vpn/shared";
 import { useState } from "react";
 import type { OwnerDevices, PanelAccessManagement } from "@vpn/shared";
-import { Button, CodeDisplay, FormField, Input, StatusIndicator, Tabs } from "@vpn/ui";
+import { Button, CodeDisplay, Disclosure, FormField, Input, StatusIndicator, Tabs } from "@vpn/ui";
 import { createDraftPlanCode } from "./plan-code";
 import { describeWarningSeconds } from "./operations-presentation";
 import { Link } from "react-router";
@@ -306,7 +306,7 @@ function SettingsDetail({ integrations }: { integrations?: Record<string, unknow
           <div><dt>Изменение</dt><dd>После закрепления имя изменить нельзя</dd></div>
           <div><dt>Префикс новых профилей</dt><dd><code>MZT_</code> · существующие профили сохраняют имя</dd></div>
         </dl>
-        <details className="admin-source-diagnostic"><summary>Зарезервированные имена</summary><p>{MZT_RESERVED_NAMES.join(", ")} и префикс <code>MZT_</code>.</p></details>
+        <Disclosure variant="compact" className="admin-source-diagnostic" label="Зарезервированные имена"><p>{MZT_RESERVED_NAMES.join(", ")} и префикс <code>MZT_</code>.</p></Disclosure>
       </section>}
       {category === "access" && <section><h3>Регистрация и авторизация</h3>
         <p>Правила относятся к созданию аккаунтов. Вход существующих клиентов сохраняется. Заявки по email подтверждает оператор.</p>

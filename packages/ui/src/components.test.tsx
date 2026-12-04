@@ -125,6 +125,14 @@ describe("MZT UI semantics", () => {
     expect(html).toContain("Причина");
     expect(html).toContain("mz-disclosure-chevron");
   });
+  it("uses one shared indicator and a native expandable content wrapper for compact details", () => {
+    const html = renderToStaticMarkup(<Disclosure variant="compact" label="Данные проверки"><p>Актуально</p></Disclosure>);
+    expect(html).toContain("mz-disclosure--compact");
+    expect(html.match(/mz-disclosure-chevron/g)).toHaveLength(1);
+    expect(html).toContain('class="mz-disclosure-reveal"');
+    expect(html).toContain('class="mz-disclosure-content"');
+    expect(html).toContain("<p>Актуально</p>");
+  });
   it("keeps compact disclosure menus accessible without a duplicate chevron", () => {
     const html = renderToStaticMarkup(<Disclosure variant="menu" icon="more" label="Действия с устройством">Действия</Disclosure>);
     expect(html).toContain('aria-label="Действия с устройством"');

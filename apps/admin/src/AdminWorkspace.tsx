@@ -1,7 +1,7 @@
 import { NotificationCenter } from "./NotificationCenter";
 import { StaffPasskeys } from "./StaffPasskeys";
 import { useProductBrand } from "./config";
-import { Badge, BrandMark, Button, CodeDisplay, Dialog, MobileSidebar, EmptyState, Icon, IconButton, InfoTip, Input, LabyrinthBackground, MobileNavigation, PageHeader, SignatureScene, StatusIndicator, Tabs, Timeline, buttonClass, type IconName } from "@vpn/ui";
+import { Badge, BrandMark, Button, Disclosure, CodeDisplay, Dialog, MobileSidebar, EmptyState, Icon, IconButton, InfoTip, Input, LabyrinthBackground, MobileNavigation, PageHeader, SignatureScene, StatusIndicator, Tabs, Timeline, buttonClass, type IconName } from "@vpn/ui";
 import { supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -461,7 +461,7 @@ function Operations() {
         <div className="admin-service-grid">{service.data.services.map(source => <section className="admin-service-item" key={source.key}>
           <div className="dashboard-source-heading"><h3>{serviceTitle[source.key] ?? "Другой сервис"}</h3></div>
           <Freshness source={service.isError && source.state === "FRESH" ? { ...source, state: "STALE" } : source} />
-          {source.data && <details className="admin-source-diagnostic"><summary>Данные проверки</summary><Facts data={source.data} /></details>}
+          {source.data && <Disclosure variant="compact" className="admin-source-diagnostic" label="Данные проверки"><Facts data={source.data} /></Disclosure>}
         </section>)}</div>
         {canInvestigate && <Link className={buttonClass("secondary")} to="/operations/inventory">Сверка с Remnawave</Link>}
       </section>
@@ -476,7 +476,7 @@ function Operations() {
         <dl className="admin-service-facts">{integrationFields.map(([key, label]) => <div key={key}>
           <dt>{label}</dt><dd><ConfigurationStatus value={configuration?.[key]} /></dd>
         </div>)}</dl>
-        <details className="admin-source-diagnostic"><summary>Технические сведения</summary><Facts data={product} /></details>
+        <Disclosure variant="compact" className="admin-source-diagnostic" label="Технические сведения"><Facts data={product} /></Disclosure>
       </section>}
       {canManageAccess && typeof service.data.panelAccessReview === "number" && <section className="mz-card panel admin-service-section">
         <h2>Управление подключениями</h2>

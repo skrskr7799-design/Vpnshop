@@ -75,7 +75,7 @@
 .login .login__context { color: var(--muted); }
 .codes { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .4rem; padding-inline-start: 1.2rem; }
 .command { min-width: 0; }
-.command[open] > :not(summary):not(dialog) { margin-inline: 12px; }
+.command > .mz-disclosure-reveal > .mz-disclosure-content { padding-inline: 12px; }
 .command form { max-width: 44rem; margin-block: .8rem; }
 .admin-command-result { display: grid; gap: 8px; min-width: 0; }
 .admin-command-result > .mz-disclosure > .mz-disclosure-trigger { background: transparent; border-color: var(--mz-line); color: var(--mz-secondary); font-size: .8rem; }
@@ -239,7 +239,7 @@
 }
 
 .admin-users-filter { padding-inline: 10px; border-block-end: 1px solid var(--mz-line); }
-.admin-users-filter[open] > .filters { margin-block-end: 8px; }
+.admin-users-filter > .mz-disclosure-reveal > .mz-disclosure-content > .filters { margin-block-end: 8px; }
 .admin-dashboard .admin-compact-users td { padding-block: 4px; }
 
 .admin-product-brand { max-width: 100%; overflow-wrap: anywhere; }
@@ -394,9 +394,6 @@
 
 /* Form/metric presentation keeps the native controls and source semantics. */
 .admin-source-freshness .mz-observation { width: 100%; }
-.admin-source-diagnostic summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--mz-secondary); font-size: .75rem; }
-.admin-source-diagnostic summary::before { content: "›"; margin-inline-end: 6px; }
-.admin-source-diagnostic[open] summary::before { content: "⌄"; }
 .admin-workstream .admin-dashboard-source { border-block: 0; border-block-start: 1px solid var(--mz-line); }
 .admin-conversion { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin-block: 8px; }
 .admin-conversion > a { display: grid; gap: 5px; min-width: 0; min-height: 44px; padding: 10px; border: 1px solid var(--mz-line); border-radius: 8px; background: var(--mz-rail); text-decoration: none; }
@@ -525,7 +522,7 @@
 .admin-support-details > a { display: inline-flex; align-items: center; min-height: 44px; }
 .admin-allocation-details { min-width: 0; max-width: 100%; }
 .admin-allocation-details > summary { width: fit-content; max-width: 100%; white-space: normal; }
-.admin-allocation-details > .facts { margin-block: 6px 0; }
+.admin-allocation-details > .mz-disclosure-reveal > .mz-disclosure-content > .facts { margin-block: 6px 0; }
 @media (min-width: 820px) {
   .admin-support-primary { grid-template-columns: minmax(0,2fr) repeat(2,minmax(0,1fr)); align-items: start; }
   .admin-support-primary .admin-support-client { grid-column: auto; }

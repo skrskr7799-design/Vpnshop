@@ -24,13 +24,14 @@ export function IconButton({ icon, label, ...props }: ButtonHTMLAttributes<HTMLB
 }
 /** Native disclosure preserves keyboard, toggle and expanded state semantics. */
 export function Disclosure({ label, icon, variant = "info", danger = false, className = "", children, ...props }:
-  DetailsHTMLAttributes<HTMLDetailsElement> & { label: string; icon?: IconName; variant?: "info" | "action" | "menu"; danger?: boolean }) {
+  DetailsHTMLAttributes<HTMLDetailsElement> & { label: string; icon?: IconName; variant?: "info" | "action" | "menu" | "compact"; danger?: boolean }) {
   return <details {...props} className={`mz-disclosure mz-disclosure--${variant} ${className}`} data-danger={danger || undefined}>
     <summary className="mz-disclosure-trigger" aria-label={variant === "menu" ? label : undefined}>
       {(icon || variant === "menu") && <span className="mz-disclosure-icon"><Icon name={icon ?? "more"} size={18} /></span>}
       {variant !== "menu" && <span className="mz-disclosure-label">{label}</span>}
       {variant !== "menu" && <span className="mz-disclosure-chevron"><Icon name="chevronDown" size={16} /></span>}
-    </summary>{children}
+    </summary>
+    <div className="mz-disclosure-reveal"><div className="mz-disclosure-content">{children}</div></div>
   </details>;
 }
 export function Input({ className = "", ...props }: ComponentPropsWithRef<"input">) {
