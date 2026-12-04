@@ -77,7 +77,7 @@ export const staffNotificationRoutes: FastifyPluginAsync = async app => {
     const reader = { id: actor.userId, isStaff: true };
     await prisma.$transaction(async db => {
       const current = await lockActor(db, actor, "support:read");
-      if (!z.uuid().safeParse(id).success) return markOperationRead(db, current.actor.role, actor.userId, id, current.now);
+      if (id.includes(":")) return markOperationRead(db, current.actor.role, actor.userId, id, current.now);
       const [event] = await db.$queryRaw<{ caseId: string; createdAt: Date }[]>`
         SELECT e."caseId", e."createdAt" FROM "SupportEvent" e WHERE e.id = ${id} AND ${eventAudience(reader)}`;
       if (!event) throw new AppError(404, "NOT_FOUND");

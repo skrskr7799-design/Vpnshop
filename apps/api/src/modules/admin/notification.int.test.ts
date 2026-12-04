@@ -41,9 +41,11 @@ it("counts the whole permitted stream and reads a case snapshot only for the cur
     expect((await viewer.get("/api/notifications")).json().unreadCount).toBe(1);
     expect((await colleague.get("/api/notifications")).json().unreadCount).toBe(3);
     const historical = await prisma.supportEvent.create({ data: {
-      caseId: ticket.id, author: "CUSTOMER", fromStatus: "OPEN", toStatus: "OPEN", createdAt: new Date(+new Date(ticket.createdAt) - 1),
+      id: "legacy-support-event", caseId: ticket.id, author: "CUSTOMER", fromStatus: "OPEN", toStatus: "OPEN",
+      createdAt: new Date(+new Date(ticket.createdAt) - 1),
     } });
     expect((await colleague.get("/api/notifications")).json().items.find((row: { id: string }) => row.id === historical.id).kind).toBe("SUPPORT_EVENT");
+    expect((await colleague.post("/api/notifications/read", { id: historical.id })).statusCode).toBe(204);
     expect((await app.inject({ method: "POST", url: "/api/notifications/read", headers: { origin: env.WEB_ORIGIN },
       cookies: { vpn_admin: first.sessionToken }, payload: { id: cursorEvent } })).statusCode).toBe(403);
   } finally { await app.close(); }

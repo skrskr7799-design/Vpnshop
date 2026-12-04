@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Dialog, EmptyState, Icon, IconButton, Skeleton, StatusIndicator } from "@vpn/ui";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { api, ApiError, errorText } from "./api";
 import { useSession } from "./session";
@@ -31,6 +31,20 @@ export function NotificationCenter() {
   const [cursor, setCursor] = useState<string>();
   const [busy, setBusy] = useState<string>();
   const [issue, setIssue] = useState("");
+  const anchor = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const trigger = anchor.current;
+    const button = trigger?.querySelector(".admin-notification-trigger button");
+    if (!open || !trigger || !button) return;
+    const placePanel = () => {
+      const bounds = button.getBoundingClientRect();
+      trigger.style.setProperty("--notification-top", Math.ceil(bounds.bottom + 8) + "px");
+      trigger.style.setProperty("--notification-right", Math.round(document.documentElement.clientWidth - bounds.right) + "px");
+    };
+    placePanel();
+    window.addEventListener("resize", placePanel);
+    return () => window.removeEventListener("resize", placePanel);
+  }, [open]);
   const cache = useQueryClient();
   const allowed = !!me?.permissions.includes("support:read");
   const scope = ["admin", me?.user.id, me?.sessionId ?? me?.security.version, "notifications"] as const;
@@ -64,7 +78,7 @@ export function NotificationCenter() {
     setIssue("");
   }
 
-  return <div className="admin-notification-center">
+  return <div className="admin-notification-center" ref={anchor}>
     <div className="admin-notification-trigger" data-stale={stale || undefined}>
       <IconButton className="mz-shell-control" icon="bell" label={"Уведомления · " + caption} aria-haspopup="dialog" aria-expanded={open}
         onClick={() => { setOpen(true); void latest.refetch(); }} />
