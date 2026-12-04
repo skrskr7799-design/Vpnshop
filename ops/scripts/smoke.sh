@@ -82,6 +82,8 @@ if [[ "${MZT_V2_SMOKE:-0}" == 1 ]]; then
   cat >> "$tmp/settings" <<SETTINGS
 ADMIN_ACCESS_MODE=local
 MZT_DEPLOY_ENV=staging
+PASSKEY_CUSTOMER_ENABLED=true
+PASSKEY_STAFF_ENABLED=true
 MZT_ENABLE_SMTP_EGRESS=1
 MAIL_FROM=Smoke <fixture@example.invalid>
 MZT_ENABLE_LOCAL_BACKUP=1
@@ -154,6 +156,26 @@ request admin 18444 -fsS https://admin.mzt.test:18444/users | grep -q '<div id="
 [[ "$(request public 18443 -sS -o /dev/null -w '%{http_code}' https://public.mzt.test:18443/api/staff)" == 404 ]]
 [[ "$(request public 18443 -sS -o /dev/null -w '%{http_code}' https://public.mzt.test:18443/api/metrics)" == 404 ]]
 [[ "$(request admin 18444 -sS -o /dev/null -w '%{http_code}' -H 'X-Forwarded-For: 203.0.113.99,::1' https://admin.mzt.test:18444/api/me)" == 401 ]]
+if [[ "${MZT_V2_SMOKE:-0}" == 1 ]]; then
+  # Use the shipped API images, database grants and TLS proxies together. The hostname,
+  # cookie flags and absent cross-realm route are part of the running contract.
+  for entry in 'public 18443 passkeys mzt-passkey' 'admin 18444 staff-passkeys mzt-staff-passkey'; do
+    read -r zone port path cookie <<<"$entry"
+    origin="https://$zone.mzt.test:$port"
+    request "$zone" "$port" -fsS "$origin/api/auth/$path/capability" | jq -e '.enabled == true' >/dev/null
+    options="$origin/api/auth/$path/login/options"
+    headers=$(request "$zone" "$port" -fsS -X POST -H "Origin: $origin" -D - -o "$tmp/options.json" "$options" | tr -d '\r')
+    jq -e --arg host "$zone.mzt.test" '.options.rpId == $host and .options.userVerification == "required" and (.flowId | type == "string")' "$tmp/options.json" >/dev/null
+    key_cookie=$(grep -Ei "^set-cookie: __Host-$cookie=" <<<"$headers")
+    for attr in 'Path=/' HttpOnly Secure 'SameSite=Strict'; do
+      grep -Fqi "; $attr" <<<"$key_cookie"
+    done
+    if grep -Fqi '; Domain=' <<<"$key_cookie"; then exit 1; fi
+    grep -Eqi '^cache-control: .*no-store' <<<"$headers"
+    [[ "$(request "$zone" "$port" -sS -X POST -o /dev/null -w '%{http_code}' -H 'Origin: https://wrong.example.invalid' "$options")" == 403 ]]
+  done
+  [[ "$(request public 18443 -sS -o /dev/null -w '%{http_code}' https://public.mzt.test:18443/api/auth/staff-passkeys/capability)" == 404 ]]
+fi
 if request admin 18443 -fsS https://admin.mzt.test:18443/api/ready >/dev/null 2>&1; then
   echo "Admin SNI accepted on public edge" >&2; exit 1
 fi

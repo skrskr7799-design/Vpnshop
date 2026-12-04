@@ -1,5 +1,5 @@
 export class ApiError extends Error {
-  constructor(readonly status: number, readonly code: string) { super(code); }
+  constructor(readonly status: number, readonly code: string, readonly requestId?: string) { super(code); }
 }
 
 export async function api<T>(path: string, options: {
@@ -13,12 +13,14 @@ export async function api<T>(path: string, options: {
   });
   if (response.status === 204) return undefined as T;
   const data = await response.json().catch(() => null);
-  if (!response.ok) throw new ApiError(response.status, data?.error?.code ?? "UNAVAILABLE");
+  if (!response.ok) throw new ApiError(response.status, data?.error?.code ?? "UNAVAILABLE", response.headers.get("X-Passkey-Request-Id") ?? undefined);
   return data as T;
 }
 
 const messages: Record<string, string> = {
-  PASSKEY_FAILED: "Ключ не подтверждён или время ожидания истекло. Попробуйте снова или войдите с паролем.",
+  PASSKEY_FAILED: "Не удалось подтвердить ключ или запрос больше недействителен. Начните заново или войдите с паролем.",
+  PASSKEY_EXPIRED: "Время подтверждения истекло. Начните заново.",
+  VALIDATION_ERROR: "Проверьте введённые данные.",
   PASSKEY_DISABLED: "Ключи доступа сейчас недоступны.",
   PASSKEY_ALREADY_REGISTERED: "Этот ключ уже добавлен.",
   PASSKEY_LIMIT: "Достигнут лимит ключей.",

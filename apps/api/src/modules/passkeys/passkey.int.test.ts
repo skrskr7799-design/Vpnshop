@@ -1,14 +1,37 @@
-import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign } from "node:crypto";
 import { isoCBOR } from "@simplewebauthn/server/helpers";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { buildApp } from "../../app";
+import type { PasskeyRealm } from "@prisma/client";
 import { env } from "../../config/env";
-import { prisma } from "../../lib/prisma";
-import { resetDatabase } from "../../test/db";
-import { buildTestAdminApp, createEnrolledAdmin, PASSWORD } from "../admin/admin.test-helpers";
+import { passkeyDatabaseScope, passkeyTestDatabase } from "./passkey.integration-fixture";
+import { as, buildTestAdminApp, createAdminUser, createEnrolledAdmin, PASSWORD } from "../admin/admin.test-helpers";
 import { currentCode } from "../admin/auth/totp";
 import { hashPassword } from "../auth/password";
 import { createSession } from "../auth/session.service";
+
+// Only the connection changes inside an HTTP request. Prisma and all route code are real.
+vi.mock("../../lib/prisma", async importOriginal => {
+  const { prisma } = await importOriginal<typeof import("../../lib/prisma")>();
+  const { passkeyDatabaseScope } = await import("./passkey.integration-fixture");
+  return { prisma: new Proxy(prisma, {
+    get(target, key) {
+      const client = passkeyDatabaseScope.getStore() ?? target;
+      const value = Reflect.get(client, key);
+      return typeof value === "function" ? value.bind(client) : value;
+    },
+  }) };
+});
+
+const { owner: prisma, customer, staff, inject, bind } = passkeyTestDatabase();
+beforeAll(async () => {
+  for (const [db, role] of [[prisma, "vpnshop_migrator"], [customer, "mzt_public"], [staff, "mzt_admin"]] as const) {
+    const [identity] = await db.$queryRaw<{ role: string; database: string }[]>`
+      SELECT current_user::text AS role, current_database()::text AS database`;
+    expect(identity).toEqual({ role, database: "vpnshop_passkeys" });
+  }
+});
+afterAll(() => Promise.all([prisma.$disconnect(), customer.$disconnect(), staff.$disconnect()]));
 
 const hash = (value: string | Buffer) => createHash("sha256").update(value).digest();
 
@@ -47,7 +70,18 @@ function authenticator(rpId: string, userHandle: string) {
 const baseline = { ...env };
 const config = { WEB_ORIGIN: "https://shop.example.invalid", ADMIN_ORIGIN: "https://admin.example.invalid",
   PASSKEY_CUSTOMER_ENABLED: true, PASSKEY_STAFF_ENABLED: true };
-beforeEach(async () => { await resetDatabase(); Object.assign(env, config); });
+beforeEach(async () => {
+  await prisma.$transaction([
+    prisma.passkeyChallenge.deleteMany(),
+    prisma.adminCommand.deleteMany(),
+    prisma.adminConfirmation.deleteMany(),
+    prisma.staffChallenge.deleteMany(),
+    prisma.staffCredential.deleteMany(),
+    prisma.user.deleteMany(),
+    prisma.adminOperationalSettings.deleteMany(),
+  ]);
+  Object.assign(env, config);
+});
 afterEach(() => { Object.assign(env, baseline); });
 
 it("uses customer identity proof and burns a browser-bound signed challenge once", async () => {
@@ -59,19 +93,19 @@ it("uses customer identity proof and burns a browser-bound signed challenge once
     const user = await prisma.user.create({ data: { email, identities: { create: {
       provider: "EMAIL", providerId: email, passwordHash: await hashPassword(PASSWORD),
     } } } });
-    const session = await createSession(user, {});
+    const session = await passkeyDatabaseScope.run(customer, () => createSession(user, {}));
     const own = { vpn_at: session.accessToken };
     const call = (url: string, payload?: object, cookies?: Record<string, string>, method: "POST" | "DELETE" | "PATCH" = "POST") =>
-      app.inject({ method, url, payload, cookies, headers: { origin } });
-    expect((await app.inject({ url: path + "/capability" })).json()).toEqual({ enabled: true });
+      inject(customer, app, { method, url, payload, cookies, headers: { origin } });
+    expect((await inject(customer, app, { url: path + "/capability" })).json()).toEqual({ enabled: true });
     const proof = async (purpose: string, keyId?: string) => {
       const result = await call("/api/auth/oauth/reauth", { method: "EMAIL", target: "EMAIL", purpose,
         password: PASSWORD, ...(keyId && { keyId }) }, own);
-      expect(result.statusCode).toBe(200);
+      expect(result.statusCode, result.body).toBe(200);
       return result.json().confirmationId as string;
     };
     const start = await call(path + "/register/options", { confirmationId: await proof("PASSKEY_ENROLL") }, own);
-    expect(start.statusCode).toBe(200);
+    expect(start.statusCode, start.body).toBe(200);
     const cookie = start.cookies.find(value => value.name === "__Host-mzt-passkey")!;
     expect(cookie).toMatchObject({ secure: true, httpOnly: true, path: "/", sameSite: "Strict" });
     const { flowId, options } = start.json();
@@ -84,6 +118,21 @@ it("uses customer identity proof and burns a browser-bound signed challenge once
     expect(Object.keys(key).sort()).toEqual(["createdAt", "id", "label", "lastUsedAt"]);
     expect((await call(path + "/register/finish", enrollment, { ...own, [cookie.name]: cookie.value })).statusCode).toBe(401);
     expect((await call(path + "/" + key.id, { label: "Рабочий ключ" }, own, "PATCH")).statusCode).toBe(204);
+    const next = await call(path + "/register/options", { confirmationId: await proof("PASSKEY_ENROLL") }, own);
+    const second = next.json();
+    const nextCookie = next.cookies[0]!;
+    const completeEnrollment = (registration: typeof device) => call(path + "/register/finish", {
+      flowId: second.flowId, label: "Second key", response: registration.register(second.options.challenge, origin),
+    }, { ...own, [nextCookie.name]: nextCookie.value });
+    // The existing authenticator can also hold another credential for this account.
+    expect((await completeEnrollment(authenticator(second.options.rp.id, second.options.user.id))).statusCode).toBe(200);
+    const keyList = () => inject(customer, app, { url: path, cookies: own });
+    expect((await keyList()).json().items).toHaveLength(2);
+    env.PASSKEY_CUSTOMER_ENABLED = false;
+    expect((await keyList()).json().error.code).toBe("PASSKEY_DISABLED");
+    expect((await inject(customer, app, { url: "/api/auth/me", cookies: own })).statusCode).toBe(200);
+    env.PASSKEY_CUSTOMER_ENABLED = true;
+    expect((await keyList()).json().items).toHaveLength(2);
     const attempt = async (optionsOf?: Parameters<typeof device.authenticate>[2], assertionOrigin = origin,
       damage?: "signature" | "expired") => {
       const started = await call(path + "/login/options");
@@ -99,18 +148,19 @@ it("uses customer identity proof and burns a browser-bound signed challenge once
       return () => call(path + "/login/finish", payload, { [cookie.name]: cookie.value });
     };
     for (const failure of [await attempt({ flags: 0x19 }), await attempt({ handle: "invalid" }), await attempt({ rpId: "other.example.invalid" }),
-      await attempt({}, "https://unexpected.example.invalid"), await attempt({}, origin, "signature"),
-      await attempt({}, origin, "expired")]) {
+      await attempt({}, "https://unexpected.example.invalid"), await attempt({}, origin, "signature")]) {
       expect((await failure()).statusCode).toBe(401);
     }
+    const expired = await (await attempt({}, origin, "expired"))();
+    expect(expired.json().error.code).toBe("PASSKEY_EXPIRED");
     const complete = await attempt();
     const concurrent = await Promise.all([complete(), complete()]);
     expect(concurrent.map(value => value.statusCode).sort()).toEqual([200, 401]);
     const issued = concurrent.find(value => value.statusCode === 200)!;
     const token = issued.cookies.find(value => value.name === "vpn_at")!.value;
-    const me = () => app.inject({ url: "/api/auth/me", cookies: { vpn_at: token } });
+    const me = () => inject(customer, app, { url: "/api/auth/me", cookies: { vpn_at: token } });
     expect((await me()).json().loginMethod).toBe("passkey");
-    const devices = await app.inject({ url: "/api/auth/sessions", cookies: { vpn_at: token } });
+    const devices = await inject(customer, app, { url: "/api/auth/sessions", cookies: { vpn_at: token } });
     expect(devices.json().sessions).toContainEqual(expect.objectContaining({ current: true, loginMethod: "PASSKEY" }));
     expect((await (await attempt({ counter: 3 }))()).statusCode).toBe(200);
     expect((await (await attempt({ counter: 3 }))()).statusCode).toBe(401);
@@ -118,22 +168,33 @@ it("uses customer identity proof and burns a browser-bound signed challenge once
     expect((await call(path + "/" + key.id, { confirmationId: await proof("PASSKEY_REMOVE", key.id) }, own, "DELETE")).statusCode).toBe(204);
     expect((await me()).statusCode).toBe(401);
     expect((await outstanding()).statusCode).toBe(401);
+    expect(await prisma.passkeyCredential.count({ where: { userId: user.id, revokedAt: null } })).toBe(1);
   } finally { await app.close(); }
 });
 
-it("uses the existing staff factor stage and rejects a challenge after staff invalidation", async () => {
+it.each(["required", "optional"] as const)("staff with enrolled TOTP keeps the %s policy and invalidates outstanding challenges", async policy => {
+  env.ADMIN_2FA_POLICY = policy;
   const app = await buildTestAdminApp();
   try {
-    const staff = await createEnrolledAdmin("passkey-staff@example.invalid");
-    await prisma.adminTotp.update({ where: { userId: staff.userId }, data: { lastUsedStep: null } });
+    env.ADMIN_2FA_POLICY = "required";
+    const admin = await passkeyDatabaseScope.run(prisma, () => createEnrolledAdmin("passkey-staff@example.invalid"));
+    env.ADMIN_2FA_POLICY = policy;
+    if (policy === "optional") {
+      // Simulate a fresh session issued under optional policy with the already verified factor.
+      await prisma.adminSession.updateMany({ where: { userId: admin.userId }, data: { policy } });
+    }
+    await prisma.adminTotp.update({ where: { userId: admin.userId }, data: { lastUsedStep: null } });
     const path = "/api/auth/staff-passkeys";
     const origin = env.ADMIN_ORIGIN;
     const authenticate = (url: string, payload?: object, cookies?: Record<string, string>) =>
-      app.inject({ method: "POST", url, payload, cookies, headers: { origin } });
-    const own = { vpn_admin: staff.sessionToken };
-    expect((await authenticate(path + "/register/options", { password: PASSWORD }, own)).statusCode).toBe(401);
-    const start = await authenticate(path + "/register/options", { password: PASSWORD, code: currentCode(staff.secret) }, own);
-    expect(start.statusCode).toBe(200);
+      inject(staff, app, { method: "POST", url, payload, cookies, headers: { origin } });
+    const own = { vpn_admin: admin.sessionToken };
+    expect((await authenticate(path + "/register/options", { password: "incorrect" }, own)).json().error.code).toBe("INVALID_CREDENTIALS");
+    expect((await authenticate(path + "/register/options", { password: PASSWORD }, own)).json().error.code).toBe("INVALID_CODE");
+    const start = await authenticate(path + "/register/options", { password: PASSWORD, code: currentCode(admin.secret) }, own);
+    expect(start.statusCode, start.body).toBe(200);
+    const reused = await authenticate(path + "/register/options", { password: PASSWORD, code: currentCode(admin.secret) }, own);
+    expect(reused.json().error.code).toBe("INVALID_CODE");
     const cookie = start.cookies[0]!;
     const { flowId, options } = start.json();
     const device = authenticator(options.rp.id, options.user.id);
@@ -149,11 +210,11 @@ it("uses the existing staff factor stage and rejects a challenge after staff inv
     expect(result.statusCode).toBe(200);
     expect(result.json().step).toBe("verify_2fa");
     expect(result.cookies.some(value => value.name === "vpn_admin")).toBe(false);
-    const verified = await authenticate("/api/auth/2fa/verify", { stageToken: result.json().stageToken, recoveryCode: staff.recoveryCodes[0] });
+    const verified = await authenticate("/api/auth/2fa/verify", { stageToken: result.json().stageToken, recoveryCode: admin.recoveryCodes[0] });
     expect(verified.statusCode).toBe(200);
     expect(verified.cookies.some(value => value.name === "vpn_admin")).toBe(true);
     const pending = await prepare();
-    await prisma.staffCredential.update({ where: { userId: staff.userId }, data: { passkeyInvalidatedAt: new Date(Date.now() + 100) } });
+    await prisma.staffCredential.update({ where: { userId: admin.userId }, data: { passkeyInvalidatedAt: new Date(Date.now() + 100) } });
     expect((await pending()).statusCode).toBe(401);
   } finally { await app.close(); }
 });
@@ -161,18 +222,205 @@ it("uses the existing staff factor stage and rejects a challenge after staff inv
 
 it("keeps capability and origin independent for customer and staff routes", async () => {
   env.PASSKEY_CUSTOMER_ENABLED = false;
-  const customer = await buildApp();
-  const staff = await buildTestAdminApp();
+  const publicApp = await buildApp();
+  const adminApp = await buildTestAdminApp();
   try {
-    expect((await customer.inject({ url: "/api/auth/passkeys/capability" })).json()).toEqual({ enabled: false });
-    expect((await staff.inject({ url: "/api/auth/staff-passkeys/capability" })).json()).toEqual({ enabled: true });
-    expect((await customer.inject({ method: "POST", url: "/api/auth/passkeys/login/options",
+    expect((await inject(customer, publicApp, { url: "/api/auth/passkeys/capability" })).json()).toEqual({ enabled: false });
+    expect((await inject(staff, adminApp, { url: "/api/auth/staff-passkeys/capability" })).json()).toEqual({ enabled: true });
+    expect((await inject(customer, publicApp, { method: "POST", url: "/api/auth/passkeys/login/options",
       headers: { origin: env.WEB_ORIGIN } })).statusCode).toBe(404);
-    expect((await staff.inject({ method: "POST", url: "/api/auth/staff-passkeys/login/options",
+    expect((await inject(staff, adminApp, { method: "POST", url: "/api/auth/staff-passkeys/login/options",
       headers: { origin: env.WEB_ORIGIN } })).statusCode).toBe(403);
-    expect((await staff.inject({ url: "/api/auth/passkeys/capability" })).statusCode).toBe(404);
-    expect((await customer.inject({ url: "/api/auth/staff-passkeys/capability" })).statusCode).toBe(404);
+    expect((await inject(staff, adminApp, { url: "/api/auth/passkeys/capability" })).statusCode).toBe(404);
+    expect((await inject(customer, publicApp, { url: "/api/auth/staff-passkeys/capability" })).statusCode).toBe(404);
   } finally {
-    await Promise.all([customer.close(), staff.close()]);
+    await Promise.all([publicApp.close(), adminApp.close()]);
   }
+});
+
+type BrowserScenario = { base: string; proof: Record<string, string>; factor?: string };
+const browserScript = new URL("../../../scripts/integration/passkey-browser.mjs", import.meta.url).href;
+
+it.each(["CUSTOMER", "STAFF"] as const)("registers and signs in through a real browser authenticator as %s", async realm => {
+  const isStaff = realm === "STAFF";
+  const app = isStaff ? await buildTestAdminApp() : await buildApp();
+  bind(app, isStaff ? staff : customer);
+  try {
+    await app.listen({ host: "127.0.0.1", port: 0 });
+    const address = app.server.address();
+    if (!address || typeof address === "string") throw new Error("Passkey fixture must use loopback TCP");
+    const origin = "http://localhost:" + address.port;
+    const { verifyPasskeyInChromium } = await import(browserScript) as {
+      verifyPasskeyInChromium(origin: string, cookie: { name: string; value: string }, scenario: BrowserScenario): Promise<void>;
+    };
+    if (isStaff) {
+      env.ADMIN_ORIGIN = origin;
+      const admin = await passkeyDatabaseScope.run(prisma, () => createEnrolledAdmin("browser-staff@example.invalid"));
+      await prisma.adminTotp.update({ where: { userId: admin.userId }, data: { lastUsedStep: null } });
+      await verifyPasskeyInChromium(origin, { name: "vpn_admin", value: admin.sessionToken }, {
+        base: "/api/auth/staff-passkeys", proof: { password: PASSWORD, code: currentCode(admin.secret) }, factor: admin.recoveryCodes[0]!,
+      });
+    } else {
+      env.WEB_ORIGIN = origin;
+      const email = "browser-customer@example.invalid";
+      const user = await prisma.user.create({ data: { email, identities: { create: {
+        provider: "EMAIL", providerId: email, passwordHash: await hashPassword(PASSWORD),
+      } } } });
+      const session = await passkeyDatabaseScope.run(customer, () => createSession(user, {}));
+      await verifyPasskeyInChromium(origin, { name: "vpn_at", value: session.accessToken }, {
+        base: "/api/auth/passkeys", proof: { target: "EMAIL", method: "EMAIL", purpose: "PASSKEY_ENROLL", password: PASSWORD },
+      });
+    }
+  } finally { await app.close(); }
+}, 45_000);
+
+const challengeData = (realm: PasskeyRealm, expiresAt: Date) => ({
+  id: randomUUID(), realm, purpose: "LOGIN" as const, rpId: "fixture.example.invalid",
+  origin: "https://fixture.example.invalid", challenge: "fixture", browserHash: "fixture", expiresAt,
+});
+
+function seedKey(userId: string, realm: PasskeyRealm) {
+  return prisma.passkeyCredential.create({ data: {
+    userId, realm, rpId: "fixture.example.invalid", credentialId: randomUUID(), userHandle: "fixture",
+    publicKey: Buffer.from([1]), counter: 0n, deviceType: "multiDevice", backedUp: true, label: "Fixture",
+  } });
+}
+
+it("bounds cleanup, skips a concurrent cleaner and keeps both runtime roles isolated", async () => {
+  const publicApp = await buildApp();
+  const adminApp = await buildTestAdminApp();
+  try {
+    const past = new Date(Date.now() - 60_000);
+    const future = new Date(Date.now() + 60_000);
+    await prisma.passkeyChallenge.createMany({ data: (["CUSTOMER", "STAFF"] as const).flatMap(realm =>
+      [challengeData(realm, future), ...Array.from({ length: 40 }, () => challengeData(realm, past))]) });
+    const user = await prisma.user.create({ data: {} });
+    const staffAccount = await prisma.user.create({ data: { role: "ADMIN" } });
+    const customerKey = await seedKey(user.id, "CUSTOMER");
+    const staffKey = await seedKey(staffAccount.id, "STAFF");
+    for (const [db, foreign, subject] of [[customer, "STAFF", staffKey], [staff, "CUSTOMER", customerKey]] as const) {
+      const [grants] = await db.$queryRaw<{ canUpdate: boolean }[]>`
+        SELECT has_any_column_privilege(current_user,'public."PasskeyChallenge"','UPDATE') AS "canUpdate"`;
+      expect(grants?.canUpdate).toBe(false);
+      expect(await db.passkeyChallenge.count({ where: { realm: foreign } })).toBe(0);
+      expect(await db.passkeyCredential.findUnique({ where: { id: subject.id } })).toBeNull();
+      expect((await db.passkeyCredential.updateMany({ where: { id: subject.id }, data: { revokedAt: new Date() } })).count).toBe(0);
+    }
+    const publicOptions = () => inject(customer, publicApp, { method: "POST", url: "/api/auth/passkeys/login/options", headers: { origin: env.WEB_ORIGIN } });
+    const adminOptions = () => inject(staff, adminApp, { method: "POST", url: "/api/auth/staff-passkeys/login/options", headers: { origin: env.ADMIN_ORIGIN } });
+    const expired = (realm: PasskeyRealm) => prisma.passkeyChallenge.count({ where: { realm, expiresAt: { lte: new Date() } } });
+    await customer.$transaction(async locked => {
+      const [lock] = await locked.$queryRaw<{ acquired: boolean }[]>`
+        SELECT pg_try_advisory_xact_lock(hashtextextended('passkey-cleanup:CUSTOMER', 0)) AS acquired`;
+      expect(lock?.acquired).toBe(true);
+      const result = await Promise.all([publicOptions(), publicOptions(), adminOptions()]);
+      expect(result.map(response => response.statusCode)).toEqual([200, 200, 200]);
+      expect(await expired("CUSTOMER")).toBe(40);
+      expect(await expired("STAFF")).toBe(8);
+    });
+    const result = await Promise.all([publicOptions(), publicOptions(), adminOptions()]);
+    expect(result.map(response => response.statusCode)).toEqual([200, 200, 200]);
+    expect(new Set(result.map(response => response.json().flowId)).size).toBe(3);
+    await publicOptions();
+    expect(await expired("CUSTOMER")).toBe(0);
+    expect(await expired("STAFF")).toBe(0);
+    expect(await prisma.passkeyChallenge.count({ where: { expiresAt: { gt: new Date() } } })).toBe(9);
+  } finally { await Promise.all([publicApp.close(), adminApp.close()]); }
+});
+
+it.each(["optional", "disabled"] as const)("staff without enrolled TOTP follows the %s policy", async policy => {
+  env.ADMIN_2FA_POLICY = policy;
+  const app = await buildTestAdminApp();
+  const path = "/api/auth/staff-passkeys";
+  const call = (url: string, payload?: object, cookies?: Record<string, string>) =>
+    inject(staff, app, { method: "POST", url, payload, cookies, headers: { origin: env.ADMIN_ORIGIN } });
+  try {
+    const admin = await passkeyDatabaseScope.run(prisma, () => createAdminUser({
+      email: "staff-no-totp@example.invalid", password: PASSWORD, role: "ADMIN",
+    }));
+    const passwordLogin = await call("/api/auth/login", { username: admin.username, password: PASSWORD });
+    expect(passwordLogin.json().step).toBe("authenticated");
+    const own = { vpn_admin: passwordLogin.cookies[0]!.value };
+    const enrollment = await call(path + "/register/options", { password: PASSWORD }, own);
+    expect(enrollment.statusCode, enrollment.body).toBe(200);
+    const { flowId, options } = enrollment.json();
+    const browser = enrollment.cookies[0]!;
+    const device = authenticator(options.rp.id, options.user.id);
+    const key = await call(path + "/register/finish", { flowId, label: "Fixture", response: device.register(options.challenge, env.ADMIN_ORIGIN) },
+      { ...own, [browser.name]: browser.value });
+    expect(key.statusCode, key.body).toBe(200);
+    const login = await call(path + "/login/options");
+    const flow = login.json();
+    const cookie = login.cookies[0]!;
+    const signedIn = await call(path + "/login/finish", { flowId: flow.flowId, response: device.authenticate(flow.options.challenge, env.ADMIN_ORIGIN) },
+      { [cookie.name]: cookie.value });
+    expect(signedIn.json().step).toBe("authenticated");
+    expect(signedIn.cookies.some(row => row.name === "vpn_admin")).toBe(true);
+    const revoked = await inject(staff, app, { method: "DELETE", url: path + "/" + key.json().id, cookies: own,
+      headers: { origin: env.ADMIN_ORIGIN }, payload: { password: PASSWORD } });
+    expect(revoked.statusCode, revoked.body).toBe(204);
+    const current = await inject(staff, app, { url: "/api/me", cookies: { vpn_admin: signedIn.cookies[0]!.value } });
+    expect(current.statusCode).toBe(401);
+  } finally { await app.close(); }
+});
+
+it("provides a safe diagnostic ID for a server-side failure", async () => {
+  const app = await buildApp();
+  try {
+    await prisma.$executeRaw`REVOKE DELETE ON "PasskeyChallenge" FROM mzt_public`;
+    const response = await inject(customer, app, { method: "POST", url: "/api/auth/passkeys/login/options",
+      headers: { origin: env.WEB_ORIGIN, "x-request-id": "untrusted-request-id" } });
+    expect(response.statusCode).toBe(500);
+    expect(response.json()).toEqual({ error: { code: "INTERNAL" } });
+    expect(response.headers["x-passkey-request-id"]).toMatch(/^[a-f0-9-]{36}$/i);
+  } finally {
+    await prisma.$executeRaw`GRANT DELETE ON "PasskeyChallenge" TO mzt_public`;
+    await app.close();
+  }
+});
+
+it.each(["token", "staff"] as const)("revokes customer access on %s recovery but preserves keys on ordinary password change", async via => {
+  const email = "recover-passkey@example.invalid";
+  const user = await prisma.user.create({ data: { email, emailVerifiedAt: new Date(), identities: { create: {
+    provider: "EMAIL", providerId: email, passwordHash: await hashPassword(PASSWORD),
+  } } } });
+  const key = await seedKey(user.id, "CUSTOMER");
+  const foreignStaff = await prisma.user.create({ data: { role: "SUPPORT" } });
+  const foreignKey = await seedKey(foreignStaff.id, "STAFF");
+  const app = await buildApp();
+  const adminApp = await buildTestAdminApp();
+  const headers = { origin: env.WEB_ORIGIN };
+  try {
+    const first = await passkeyDatabaseScope.run(customer, () => createSession(user, { loginMethod: "EMAIL" }));
+    const firstCookie = { vpn_at: first.accessToken };
+    const reauth = await inject(customer, app, { method: "POST", url: "/api/auth/oauth/reauth", cookies: firstCookie, headers,
+      payload: { target: "EMAIL", method: "EMAIL", purpose: "SET_PASSWORD", password: PASSWORD } });
+    expect(reauth.statusCode, reauth.body).toBe(200);
+    const updated = await inject(customer, app, { method: "POST", url: "/api/auth/email/password", cookies: firstCookie, headers,
+      payload: { confirmationId: reauth.json().confirmationId, password: PASSWORD + "-changed" } });
+    expect(updated.statusCode, updated.body).toBe(204);
+    expect((await prisma.passkeyCredential.findUniqueOrThrow({ where: { id: key.id } })).revokedAt).toBeNull();
+    const second = await passkeyDatabaseScope.run(customer, () => createSession(user, { loginMethod: "PASSKEY" }));
+    await prisma.passkeyChallenge.create({ data: { ...challengeData("CUSTOMER", new Date(Date.now() + 60_000)),
+      purpose: "ENROLL", userId: user.id } });
+    if (via === "token") {
+      const token = randomBytes(32).toString("base64url");
+      await prisma.verificationToken.create({ data: { userId: user.id, type: "PASSWORD_RESET", email,
+        tokenHash: hash(token).toString("hex"), expiresAt: new Date(Date.now() + 60_000) } });
+      const result = await inject(customer, app, { method: "POST", url: "/api/auth/reset-password", headers,
+        payload: { token, password: PASSWORD + "-recovered" } });
+      expect(result.statusCode, result.body).toBe(204);
+    } else {
+      const admin = await passkeyDatabaseScope.run(prisma, () => createEnrolledAdmin("recovery-staff@example.invalid"));
+      const current = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+      bind(adminApp, staff);
+      const result = await passkeyDatabaseScope.run(prisma, () => as(adminApp, admin.sessionToken).command(
+        "user.password.set", user.id, current.updatedAt.toISOString(), { password: PASSWORD + "-recovered" }));
+      expect(result.statusCode, result.body).toBe(200);
+    }
+    expect((await prisma.passkeyCredential.findUniqueOrThrow({ where: { id: key.id } })).revokedAt).not.toBeNull();
+    expect((await prisma.passkeyCredential.findUniqueOrThrow({ where: { id: foreignKey.id } })).revokedAt).toBeNull();
+    expect(await prisma.passkeyChallenge.count({ where: { userId: user.id } })).toBe(0);
+    expect((await inject(customer, app, { url: "/api/auth/me", cookies: { vpn_at: second.accessToken } })).statusCode).toBe(401);
+  } finally { await Promise.all([app.close(), adminApp.close()]); }
 });

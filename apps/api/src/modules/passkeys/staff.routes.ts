@@ -15,7 +15,7 @@ import { lockIdentityOwner } from "../auth/session.service";
 import { dbNow } from "../commerce/offers";
 import { configuredPasskeyRealm } from "./passkey-config";
 import {
-  assertionOwner, changeKey, claimChallenge, enrollmentResponse, enrollOptions, invalidPasskey,
+  addPasskeyDiagnostics, assertionOwner, changeKey, claimChallenge, enrollmentResponse, enrollOptions, invalidPasskey,
   keyParam, labelSchema, listKeys, loginOptions, loginResponse, passkeyRate, realmConfig, saveCredential, verifyAssertion,
 } from "./passkey.service";
 
@@ -39,6 +39,7 @@ async function withFreshProof<T>(req: FastifyRequest, action: (db: Prisma.Transa
 }
 
 export const staffPasskeyRoutes: FastifyPluginAsync = async app => {
+  addPasskeyDiagnostics(app);
   app.addHook("onRequest", async req => {
     if (req.routeOptions.url !== "/api/auth/staff-passkeys/capability") realm();
   });
@@ -71,7 +72,7 @@ export const staffPasskeyRoutes: FastifyPluginAsync = async app => {
     } catch (error) {
       if (error instanceof AppError && error.statusCode === 401) {
         await writeAudit(prisma, { actorId: null, action: "admin.passkey.denied", entity: "admin", correlationId: req.id, outcome: "DENIED" });
-        throw invalidPasskey();
+        if (error.code !== "PASSKEY_EXPIRED") throw invalidPasskey();
       }
       throw error;
     }

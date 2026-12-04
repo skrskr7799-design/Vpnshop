@@ -80,7 +80,7 @@ export function Passkeys() {
   return <Card className="mzt-panel">
     <h2 className="mzt-section-title"><Icon name="key" size={20} />Ключи доступа</h2>
     {keys.isPending && <p role="status">Загружаем ключи…</p>}
-    {keys.isError && <p role="alert">Не удалось получить список. <Button variant="quiet" onClick={() => void keys.refetch()}>Повторить</Button></p>}
+    {keys.isError && <p role="alert">{passkeyError(keys.error, getErrorMessage)} <Button variant="quiet" onClick={() => void keys.refetch()}>Повторить</Button></p>}
     {keys.data && !keys.isError && <PasskeyList items={keys.data.items} onRename={key => open({ kind: "rename", key })}
       onRemove={key => open({ kind: "remove", key })} />}
     <Button variant="secondary" disabled={!supported || !methods.length} onClick={() => open({ kind: "add" })}>Добавить ключ</Button>

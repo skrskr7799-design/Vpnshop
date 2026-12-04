@@ -59,7 +59,7 @@ async function rawRequest<T>(path: string, opts: RequestOptions): Promise<T> {
   const payload = (await res.json().catch(() => null)) as {
     error?: { code?: string; issues?: ApiError["issues"] };
   } | null;
-  throw new ApiError(res.status, payload?.error?.code ?? "UNKNOWN", payload?.error?.issues);
+  throw new ApiError(res.status, payload?.error?.code ?? "UNKNOWN", payload?.error?.issues, res.headers.get("X-Passkey-Request-Id") ?? undefined);
 }
 
 // ───────────── Обновление сессии ─────────────

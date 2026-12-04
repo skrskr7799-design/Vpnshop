@@ -57,7 +57,7 @@ export function StaffPasskeys() {
   return <section className="mz-card panel">
     <h2><Icon name="key" size={20} /> Ключи доступа</h2>
     {keys.isPending && <p role="status">Загружаем ключи…</p>}
-    {keys.isError && <p role="alert">Не удалось загрузить ключи. <Button onClick={() => void keys.refetch()} variant="quiet">Повторить</Button></p>}
+    {keys.isError && <p role="alert">{passkeyError(keys.error, errorText)} <Button onClick={() => void keys.refetch()} variant="quiet">Повторить</Button></p>}
     {keys.data && !keys.isError && <PasskeyList items={keys.data.items}
       onRename={key => open({ kind: "rename", key })} onRemove={key => open({ kind: "remove", key })} />}
     <Button variant="secondary" disabled={!supported} onClick={() => open({ kind: "add" })}>Добавить ключ</Button>

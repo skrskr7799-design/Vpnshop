@@ -6,6 +6,7 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     readonly issues?: ValidationIssue[],
+    readonly requestId?: string,
   ) {
     super(code);
     this.name = "ApiError";

@@ -13,7 +13,7 @@ import { requireGuest } from "../oauth/oauth.routes";
 import { consumeProof } from "../oauth/oauth.service";
 import { configuredPasskeyRealm } from "./passkey-config";
 import {
-  assertionOwner, changeKey, claimChallenge, enrollmentResponse, enrollOptions, invalidPasskey,
+  addPasskeyDiagnostics, assertionOwner, changeKey, claimChallenge, enrollmentResponse, enrollOptions, invalidPasskey,
   keyParam, labelSchema, listKeys, loginOptions, loginResponse, passkeyRate, realmConfig, saveCredential, verifyAssertion,
 } from "./passkey.service";
 
@@ -26,6 +26,7 @@ async function linkedIdentityVersion(db: Prisma.TransactionClient, userId: strin
 }
 
 export const customerPasskeyRoutes: FastifyPluginAsync = async app => {
+  addPasskeyDiagnostics(app);
   app.addHook("onRequest", async (req, reply) => {
     reply.header("Cache-Control", "private, no-store");
     if (req.routeOptions.url !== "/api/auth/passkeys/capability") realm();

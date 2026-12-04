@@ -6,7 +6,7 @@ cd "$(dirname "$0")/../.."
 
 # Ignore ambient database URLs (including developers' local .env). Only the newly
 # allocated PostgreSQL credentials below are used by Prisma and Vitest.
-unset DATABASE_URL TEST_DATABASE_URL PGHOST PGPORT PGUSER PGDATABASE PGPASSWORD
+unset DATABASE_URL TEST_DATABASE_URL TEST_PASSKEY_DATABASE_URL PGHOST PGPORT PGUSER PGDATABASE PGPASSWORD
 tmp=$(mktemp -d)
 owned_container=
 monitor_pid=
@@ -273,6 +273,49 @@ BEGIN
 END $$;
 SQL
 
+phase=passkey-runtime-roles
+sql postgres <<SQL
+CREATE ROLE mzt_public LOGIN PASSWORD '$password';
+CREATE ROLE mzt_admin LOGIN PASSWORD '$password';
+CREATE ROLE mzt_worker;
+CREATE ROLE mzt_billing;
+CREATE ROLE mzt_notifications;
+CREATE ROLE mzt_backup;
+CREATE ROLE mzt_monitor;
+CREATE DATABASE vpnshop_passkeys TEMPLATE vpnshop_suite OWNER vpnshop_migrator;
+CREATE DATABASE vpnshop_v210 OWNER vpnshop_migrator;
+REVOKE CONNECT ON DATABASE vpnshop_passkeys, vpnshop_v210 FROM PUBLIC;
+GRANT CONNECT ON DATABASE vpnshop_passkeys, vpnshop_v210 TO mzt_public, mzt_admin;
+SQL
+sql vpnshop_passkeys < ../../ops/db/grants.sql
+export TEST_PASSKEY_DATABASE_URL="$base/vpnshop_passkeys"
+
+phase=v210-release-upgrade
+mkdir "$tmp/v210"
+git -C ../.. archive 54803aefff8098e1918ee9612d2d2c13933c7b39 apps/api/prisma | tar -x -C "$tmp/v210"
+export DATABASE_URL="$base/vpnshop_v210"
+pnpm exec prisma migrate deploy --schema "$tmp/v210/apps/api/prisma/schema.prisma"
+sql vpnshop_v210 <<'SQL'
+INSERT INTO "User" (id, "updatedAt") VALUES ('v210-owner', NOW());
+INSERT INTO "PasskeyCredential" (id,"userId",realm,"rpId","credentialId","userHandle","publicKey",counter,transports,"deviceType","backedUp",label)
+VALUES ('v210-key','v210-owner','CUSTOMER','shop.example.invalid','fixture-credential','fixture-user-handle',decode('01','hex'),0,'{}','multiDevice',true,'existing key');
+INSERT INTO "SessionFamily" (id,"userId","expiresAt","passkeyLogin") VALUES ('v210-session','v210-owner',NOW()+INTERVAL '1 day',true);
+SQL
+pnpm exec prisma migrate deploy
+check_schema
+sql vpnshop_v210 < ../../ops/db/grants.sql
+sql vpnshop_v210 <<'SQL'
+SET ROLE mzt_public;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT FROM "PasskeyCredential" WHERE id='v210-key' AND "revokedAt" IS NULL AND "backedUp")
+     OR NOT EXISTS (SELECT FROM "SessionFamily" WHERE id='v210-session' AND "passkeyLogin" AND "revokedAt" IS NULL)
+     OR has_table_privilege(current_user,'public."PasskeyChallenge"','UPDATE') THEN
+    RAISE EXCEPTION 'v2.1.0 passkey or runtime grants not preserved';
+  END IF;
+END $$;
+SQL
+
 export DATABASE_URL="$base/vpnshop_suite"
 export MAIL_TRANSPORT_ENABLED=true
 phase=suite-grants
@@ -320,6 +363,9 @@ SQL
 export TEST_DATABASE_URL="postgresql://vpnshop_suite:$VPNSHOP_TEST_MARKER@127.0.0.1:$port/vpnshop_suite"
 export DATABASE_URL="$TEST_DATABASE_URL"
 phase=suite-tests
+CHROMIUM_BIN=${CHROMIUM_BIN:-$(command -v google-chrome || command -v chromium)}
+export CHROMIUM_BIN
+test -x "$CHROMIUM_BIN"
 # Observe slow queries on the verified disposable CI service only. Never log
 # SQL text, row data, credentials or connection strings. No server tuning.
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then

@@ -4,7 +4,7 @@ import {
   generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse,
   type AuthenticationResponseJSON, type AuthenticatorTransport, type RegistrationResponseJSON,
 } from "@simplewebauthn/server";
-import type { FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { env } from "../../config/env";
 import { generateToken, sha256 } from "../../lib/crypto";
@@ -20,10 +20,19 @@ export type ChallengeRequest = { flowId: string; label: string; response: Regist
 const TTL = 5 * 60_000;
 const timeout = 120_000;
 const MAX_KEYS = 12;
+// The verifier advertises ML-DSA-44 on supported runtimes (3227 base64url characters).
+const MAX_SIGNATURE_LENGTH = 3300;
 
 export const passkeyRate = (max: number) => ({ bodyLimit: 32_768, config: { rateLimit: { max, timeWindow: "1 minute" } } });
 export const passkeyUnavailable = () => new AppError(404, "PASSKEY_DISABLED");
 export const invalidPasskey = () => new AppError(401, "PASSKEY_FAILED");
+export function addPasskeyDiagnostics(app: FastifyInstance) {
+  app.addHook("onSend", async (req, reply, payload) => {
+    if (reply.statusCode >= 500) reply.header("X-Passkey-Request-Id", req.id);
+    return payload;
+  });
+}
+
 export const keyNotFound = () => new AppError(404, "NOT_FOUND");
 export const realmConfig = (name: PasskeyRealm) => {
   const config = configuredPasskeyRealm(env, name);
@@ -44,7 +53,7 @@ export const keyParam = z.object({ id: z.uuid() });
 export const loginResponse = z.strictObject({
   flowId: z.uuid(),
   response: z.object({ ...credential, response: z.object({
-    clientDataJSON, authenticatorData: base64(4096), signature: base64(1400), userHandle: base64(86),
+    clientDataJSON, authenticatorData: base64(4096), signature: base64(MAX_SIGNATURE_LENGTH), userHandle: base64(86),
   }) }),
 });
 export const enrollmentResponse = z.strictObject({
@@ -69,11 +78,18 @@ function browserCookie(req: FastifyRequest, reply: FastifyReply, realm: Realm) {
 }
 
 async function issueChallenge(db: Db, realm: Realm, browser: string, purpose: PasskeyPurpose, challenge: string, owner?: Enrollment) {
-  // Indexed, bounded opportunistic cleanup. Other requests can skip rows being reclaimed.
-  await db.$executeRaw`DELETE FROM "PasskeyChallenge" WHERE id IN (
-    SELECT id FROM "PasskeyChallenge" WHERE "expiresAt" <= CURRENT_TIMESTAMP
-    ORDER BY "expiresAt" LIMIT 32 FOR UPDATE SKIP LOCKED
-  )`;
+  // Only one request per realm cleans up at a time. Others still issue challenges.
+  // Keep this in one statement so the lock also works outside an explicit transaction.
+  await db.$executeRaw`
+    WITH cleanup AS MATERIALIZED (
+      SELECT pg_try_advisory_xact_lock(hashtextextended(${"passkey-cleanup:" + realm.realm}, 0)) AS acquired
+    )
+    DELETE FROM "PasskeyChallenge" WHERE id IN (
+      SELECT id FROM "PasskeyChallenge"
+      WHERE (SELECT acquired FROM cleanup) AND realm = ${realm.realm}::"PasskeyRealm"
+        AND "expiresAt" <= timezone('UTC', CURRENT_TIMESTAMP)
+      ORDER BY "expiresAt", id LIMIT 32
+    )`;
   return db.passkeyChallenge.create({ data: {
     id: randomUUID(), realm: realm.realm, rpId: realm.rpId, origin: realm.origin, purpose,
     challenge, browserHash: sha256(browser), expiresAt: new Date(Date.now() + TTL), ...owner,
@@ -106,11 +122,14 @@ export async function claimChallenge(req: FastifyRequest, realm: Realm, id: stri
   if (!browser) throw invalidPasskey();
   const where = {
     id, realm: realm.realm, rpId: realm.rpId, origin: realm.origin, purpose, browserHash: sha256(browser),
-    expiresAt: { gt: new Date() }, userId: owner?.userId ?? null, sessionId: owner?.sessionId ?? null,
+    userId: owner?.userId ?? null, sessionId: owner?.sessionId ?? null,
   };
   const row = await prisma.passkeyChallenge.findFirst({ where });
   // Claim independently of the verification transaction so even an invalid assertion burns this flow.
-  if (!row || (await prisma.passkeyChallenge.deleteMany({ where })).count !== 1) throw invalidPasskey();
+  if (!row) throw invalidPasskey();
+  const now = new Date();
+  if (row.expiresAt <= now) throw new AppError(401, "PASSKEY_EXPIRED");
+  if ((await prisma.passkeyChallenge.deleteMany({ where: { ...where, expiresAt: { gt: now } } })).count !== 1) throw invalidPasskey();
   return row;
 }
 
