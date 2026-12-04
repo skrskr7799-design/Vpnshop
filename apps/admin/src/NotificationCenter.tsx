@@ -1,0 +1,100 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button, Dialog, EmptyState, Icon, IconButton, Skeleton, StatusIndicator } from "@vpn/ui";
+import { useState } from "react";
+import { Link } from "react-router";
+import { api, ApiError, errorText } from "./api";
+import { useSession } from "./session";
+
+type Entry = { id: string; kind: string; createdAt: string; reference: string; destination: string; priority?: string };
+type Page = { items: Entry[]; nextCursor: string | null; unreadCount: number; supportAcceptingNew: boolean };
+
+const labels: Record<string, string> = {
+  CREATED: "Новое обращение",
+  CUSTOMER_REPLY: "Ответ клиента",
+  REOPENED: "Обращение открыто повторно",
+  CLOSED: "Клиент закрыл обращение",
+  SUPPORT_EVENT: "Новое событие обращения",
+};
+
+const notificationPath = "/notifications";
+export const inNotificationCenter = (key: readonly unknown[]) => key[0] === "admin" && key[3] === "notifications";
+
+export function NotificationCenter() {
+  const me = useSession();
+  const [open, setOpen] = useState(false);
+  const [cursor, setCursor] = useState<string>();
+  const [busy, setBusy] = useState<string>();
+  const [issue, setIssue] = useState("");
+  const cache = useQueryClient();
+  const allowed = !!me?.permissions.includes("support:read");
+  const scope = ["admin", me?.user.id, me?.sessionId ?? me?.security.version, "notifications"] as const;
+  const latest = useQuery({ queryKey: scope, enabled: allowed, retry: false, refetchInterval: 30_000,
+    queryFn: ({ signal }) => api<Page>(notificationPath, { signal }) });
+  const older = useQuery({ queryKey: [...scope, cursor], enabled: allowed && open && !!cursor, retry: false,
+    queryFn: ({ signal }) => api<Page>(notificationPath + "?cursor=" + encodeURIComponent(cursor ?? ""), { signal }) });
+  const isDenied = (error: unknown) => error instanceof ApiError && (error.status === 401 || error.status === 403);
+  if (!allowed || isDenied(latest.error) || isDenied(older.error)) return null;
+  const page = cursor ? older : latest;
+  const count = latest.data?.unreadCount;
+  const stale = latest.isError;
+  const caption = count === undefined ? (stale ? "счётчик недоступен" : "загрузка") :
+    (stale ? "данные устарели, " : "") + "непрочитанных событий: " + count;
+  const today = new Date().toDateString();
+
+  async function mark(row: Entry) {
+    setBusy(row.id);
+    setIssue("");
+    try {
+      await api("/notifications/read", { method: "POST", body: { id: row.id } });
+      await cache.invalidateQueries({ predicate: query => inNotificationCenter(query.queryKey) ||
+        String(query.queryKey.at(-1)).startsWith("/support/cases") });
+    } catch (error) { setIssue(errorText(error)); }
+    finally { setBusy(undefined); }
+  }
+
+  function close() {
+    setOpen(false);
+    setCursor(undefined);
+    setIssue("");
+  }
+
+  return <div className="admin-notification-center">
+    <div className="admin-notification-trigger" data-stale={stale || undefined}>
+      <IconButton className="mz-shell-control" icon="bell" label={"Уведомления · " + caption} aria-haspopup="dialog" aria-expanded={open}
+        onClick={() => { setOpen(true); void latest.refetch(); }} />
+      {typeof count === "number" && count > 0 && <span className="admin-notification-badge" aria-hidden="true">{count > 99 ? "99+" : count}</span>}
+      {stale && count === undefined && <span className="admin-notification-badge" aria-hidden="true">!</span>}
+    </div>
+    <Dialog open={open} title="Уведомления" className="admin-notification-panel" dismissOnBackdrop onClose={close}>
+      <p className="admin-meta" aria-live="polite">{caption}</p>
+      {page.isPending && <Skeleton />}
+      {(stale || page.isError) && <p role="status">{page.data ? "Показаны последние доступные данные." : "Не удалось загрузить уведомления."}
+        <Button variant="quiet" onClick={() => void page.refetch()}>Повторить</Button></p>}
+      {issue && <p role="alert">{issue}</p>}
+      {page.data && !page.data.supportAcceptingNew && <p className="admin-meta">Приём новых обращений отключён. История поддержки доступна.</p>}
+      {page.data && !page.data.items.length && <EmptyState title="Непрочитанных событий нет" icon="bell" />}
+      {[true, false].map(currentDay => {
+        const rows = page.data?.items.filter(row => (new Date(row.createdAt).toDateString() === today) === currentDay) ?? [];
+        return rows.length > 0 && <section className="admin-notification-group" key={String(currentDay)}>
+          <h3>{currentDay ? "Сегодня" : "Ранее"}</h3>
+          <ul>{rows.map(row => <li key={row.id}>
+            <div className="admin-notification-item">
+              <Icon name="bell" size={15} />
+              <Link to={row.destination} onClick={close}>{labels[row.kind] ?? "Событие"}</Link>
+              {row.priority === "URGENT" && <StatusIndicator status="URGENT" tone="warning">Срочно</StatusIndicator>}
+              <span className="admin-meta">{row.reference && "№ " + row.reference} · <time dateTime={row.createdAt}>{new Date(row.createdAt)
+                .toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" })}</time></span>
+            </div>
+            <Button variant="quiet" loading={busy === row.id} disabled={!!busy} onClick={() => void mark(row)}>
+              {row.destination.startsWith("/support/") ? "Прочитать до этого события" : "Прочитать"}
+            </Button>
+          </li>)}</ul>
+        </section>;
+      })}
+      {(cursor || page.data?.nextCursor) && <div className="mz-actions">
+        {cursor && <Button variant="quiet" onClick={() => setCursor(undefined)}>К новым</Button>}
+        {page.data?.nextCursor && <Button variant="secondary" onClick={() => setCursor(page.data?.nextCursor ?? undefined)}>Ранее</Button>}
+      </div>}
+    </Dialog>
+  </div>;
+}

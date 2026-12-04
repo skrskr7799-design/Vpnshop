@@ -4,6 +4,7 @@ import { formatMinorAmount, supportCategory, supportPriority, supportStatus } fr
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
+import { inNotificationCenter } from "./NotificationCenter";
 import { api, errorText } from "./api";
 import { financeCaseStatus, reasonDescription, filterCaption, isLiteralField } from "./language-presentation";
 import { useCan, useSession } from "./session";
@@ -632,7 +633,7 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
   useEffect(() => {
     if (!through || !unread) return;
     void api(path + "/read", { method: "POST", body: { through } })
-      .then(() => cache.invalidateQueries({ predicate: entry => String(entry.queryKey.at(-1)).startsWith("/support/cases?") ||
+      .then(() => cache.invalidateQueries({ predicate: entry => inNotificationCenter(entry.queryKey) || String(entry.queryKey.at(-1)).startsWith("/support/cases?") ||
         entry.queryKey.at(-1) === "/support/cases" })).catch(() => {});
   }, [cache, path, through, unread, query.dataUpdatedAt]);
   const state = useLocation().state as { returnTo?: string; focusRow?: string } | null;

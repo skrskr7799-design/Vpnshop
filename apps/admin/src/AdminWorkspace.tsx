@@ -1,3 +1,4 @@
+import { NotificationCenter } from "./NotificationCenter";
 import { StaffPasskeys } from "./StaffPasskeys";
 import { useProductBrand } from "./config";
 import { Badge, BrandMark, Button, CodeDisplay, Dialog, MobileSidebar, EmptyState, Icon, IconButton, InfoTip, Input, LabyrinthBackground, MobileNavigation, PageHeader, SignatureScene, StatusIndicator, Tabs, Timeline, buttonClass, type IconName } from "@vpn/ui";
@@ -175,7 +176,7 @@ function Shell() {
       <div className="admin-topbar__mobile"><IconButton className="mz-shell-control mz-mobile-menu" icon="menu" label="Открыть меню" aria-expanded={menu} onClick={() => setMenu(true)} />
         <Link to="/" className="mz-brand-home"><BrandMark /></Link></div>
       <span className="admin-topbar__context">{active}</span>
-      <div className="admin-topbar__identity mz-mobile-tools">{session.permissions.includes("users:read") && <CustomerSearch />}</div>
+      <div className="admin-topbar__identity mz-mobile-tools">{session.permissions.includes("users:read") && <CustomerSearch />}<NotificationCenter /></div>
     </header>
       <MobileSidebar open={menu} title="Администрирование" onClose={() => setMenu(false)}>{navigation(() => {
         setMenu(false);

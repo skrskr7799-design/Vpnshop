@@ -2,6 +2,7 @@ import { inventoryCommands, inventoryRoutes } from "./panel-inventory.routes";
 import { audienceCommands, audienceRoutes } from "./audience";
 import { addHttpTelemetry, serviceLogger, telemetryRequestId, startMetrics } from "../../lib/telemetry";
 import { healthRoutes, setDrain } from "../health/health.routes";
+import { staffNotificationRoutes } from "./routes/notification.routes";
 import { staffSupportRoutes } from "../support/support.routes";
 import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
@@ -107,6 +108,7 @@ export async function buildAdminApp(options: AdminAppOptions) {
       await api.register(adminJobsReadRoutes);
       await api.register(adminAuditRoutes);
       await api.register(staffSupportRoutes);
+      await api.register(staffNotificationRoutes);
     },
     { prefix: "/api" },
   );

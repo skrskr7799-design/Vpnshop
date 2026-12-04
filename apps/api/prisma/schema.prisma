@@ -904,7 +904,15 @@ model SupportMessage {
   @@index([caseId, createdAt, id])
 }
 
+enum SupportEventKind {
+  CREATED
+  CUSTOMER_REPLY
+  REOPENED
+  CLOSED
+}
+
 model SupportEvent {
+  kind           SupportEventKind?
   id             String        @id @default(uuid())
   caseId         String
   author         SupportAuthor
@@ -920,6 +928,7 @@ model SupportEvent {
 
   @@unique([caseId, requestKeyHash])
   @@index([caseId, createdAt, id])
+  @@index([author, createdAt, id])
 }
 
 model SupportReadCursor {

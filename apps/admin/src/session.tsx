@@ -6,6 +6,7 @@ import { staffPasskeyLogin, useStaffPasskeyCapability } from "./staff-passkeys";
 import { api, errorText } from "./api";
 
 export type Principal = {
+  sessionId?: string;
   user: { id: string; username: string; email: string | null; role: "OWNER" | "ADMIN" | "SUPPORT" };
   security: { policy: "required" | "optional" | "disabled"; requiresTotp: boolean; enrolled: boolean; version: number };
   permissions: string[];

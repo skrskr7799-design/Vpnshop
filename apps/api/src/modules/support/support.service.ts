@@ -71,7 +71,7 @@ function messageDto(row: SupportMessage, staff = false) {
   };
 }
 
-function eventAudience(reader: Reader) {
+export function eventAudience(reader: Reader) {
   return reader.isStaff ? Prisma.sql`e.author = 'CUSTOMER'` : Prisma.sql`e.author = 'STAFF' AND e."customerVisible"`;
 }
 
@@ -171,7 +171,7 @@ export async function openCase(userId: string, key: string, input: Create) {
       data: {
         userId, orderId: input.orderId, requestKeyHash, fingerprint, category: input.category, subject: input.subject, createdAt: now, updatedAt: now,
         messages: { create: { text: input.message, author: "CUSTOMER", actorId: userId, createdAt: now } },
-        events: { create: { fromStatus: "OPEN", toStatus: "OPEN", author: "CUSTOMER", createdAt: now } },
+        events: { create: { fromStatus: "OPEN", toStatus: "OPEN", author: "CUSTOMER", kind: "CREATED", createdAt: now } },
       },
     });
     return { case: summary(row) };
@@ -186,14 +186,15 @@ async function lockCase(db: Db, id: string, userId?: string) {
   return row;
 }
 
-export async function markCaseRead(reader: Reader, id: string, through: Date) {
-  await prisma.$transaction(async db => {
+export async function markCaseRead(reader: Reader, id: string, through: Date, tx?: Db) {
+  async function mark(db: Db) {
     const row = await lockCase(db, id, reader.isStaff ? undefined : reader.id);
     if (through > row.updatedAt) throw new AppError(400, "INVALID_READ_CURSOR");
     await db.$executeRaw`
       INSERT INTO "SupportReadCursor" ("caseId", "readerId", "seenAt") VALUES (${id}, ${reader.id}, ${through})
       ON CONFLICT ("caseId", "readerId") DO UPDATE SET "seenAt" = greatest("SupportReadCursor"."seenAt", excluded."seenAt")`;
-  });
+  }
+  return tx ? mark(tx) : prisma.$transaction(mark);
 }
 
 async function nextTime(db: Db, row: SupportCase) {
@@ -214,7 +215,7 @@ export async function replyToCase(userId: string, id: string, key: string, text:
     if (finished(row.status)) throw new AppError(409, "CASE_RESOLVED");
     const now = await nextTime(db, row);
     const reply = await db.supportMessage.create({ data: { caseId: id, author: "CUSTOMER", actorId: userId, text, requestKeyHash, createdAt: now } });
-    await db.supportEvent.create({ data: { caseId: id, author: "CUSTOMER", fromStatus: row.status, toStatus: "OPEN", createdAt: now } });
+    await db.supportEvent.create({ data: { caseId: id, author: "CUSTOMER", kind: "CUSTOMER_REPLY", fromStatus: row.status, toStatus: "OPEN", createdAt: now } });
     const updated = await db.supportCase.update({ where: { id }, data: { status: "OPEN", updatedAt: now } });
     return { case: summary(updated), message: messageDto(reply) };
   });
@@ -247,7 +248,7 @@ export async function changeCustomerCase(userId: string, id: string, key: string
     if (row.status === status) return { case: summary(row) };
     const now = await nextTime(db, row);
     await db.supportEvent.create({ data: {
-      caseId: id, author: "CUSTOMER", fromStatus: row.status, toStatus: status, requestKeyHash, fingerprint: action, createdAt: now,
+      caseId: id, author: "CUSTOMER", kind: action === "close" ? "CLOSED" : "REOPENED", fromStatus: row.status, toStatus: status, requestKeyHash, fingerprint: action, createdAt: now,
     } });
     return { case: summary(await db.supportCase.update({ where: { id }, data: { status, updatedAt: now } })) };
   });

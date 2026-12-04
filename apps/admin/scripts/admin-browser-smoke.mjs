@@ -34,6 +34,8 @@ const fixtureTemporary = ["fixture", "disposable", "2026"].join("-");
 const fixtureReplacement = ["fixture", "replacement", "2026"].join("-");
 const visitedStaffOperations = [];
 let stepUps = 0;
+let unreadNotices = 105;
+let noticeReads = 0;
 const customer = { activation: "PENDING", emailVerified: false, id: "id-customer", email: "p•••@example.invalid", status: "ACTIVE", createdAt: now };
 const plan = { id: "fixture-plan", name: "MZT Standard", code: "standard", revision: 1, deviceLimit: 5, isActive: true };
 const ticket = { id: "case-1", customer: customer.email, userId: customer.id, createdAt: now, subject: "Уточнение по выдаче доступа", category: "DELIVERY", orderId: "order-1", status: "OPEN",
@@ -77,6 +79,17 @@ const server = createServer(async (req, res) => {
   res.setHeader("Content-Type", "application/json");
   res.setHeader("Cache-Control", "no-store");
   const json = (body, status = 200) => res.writeHead(status).end(JSON.stringify(body));
+  if (signedIn && path === "/api/notifications") return json({
+    unreadCount: unreadNotices, supportAcceptingNew: true, nextCursor: null,
+    items: unreadNotices ? [{ id: "fixture-ticket-event", kind: "CREATED", priority: "URGENT",
+      reference: "case-1", destination: "/support/case-1", createdAt: now }] : [],
+  });
+  if (signedIn && path === "/api/notifications/read") {
+    assert.equal(input.id, "fixture-ticket-event");
+    noticeReads++;
+    unreadNotices = 0;
+    return res.writeHead(204).end();
+  }
   if (path === "/api/auth/login") {
     if (input.password !== fixtureSignInPassword) return json({ error: { code: "INVALID_CREDENTIALS" } }, 401);
     if (input.username === "initial-owner") { role = "OWNER"; return json({ step: "change_password", stageToken: "initial-only" }); }
@@ -726,6 +739,24 @@ try {
   await fill("confirm", fixtureReplacement);
   await click("Сменить пароль");
   await until(text("Админ-панель MZT"));
+  await send("Emulation.setDeviceMetricsOverride", { width: 320, height: 780, deviceScaleFactor: 1, mobile: true });
+  const bell = `document.querySelector('button[aria-label^="Уведомления"]')`;
+  await until(`Boolean(${bell}?.getAttribute("aria-label").endsWith("105"))`);
+  await evaluate(bell + ".focus()");
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", text: " ", windowsVirtualKeyCode: 32 });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+  await until(text("Новое обращение"));
+  assert.equal(noticeReads, 0);
+  await fit();
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await until("document.activeElement === " + bell);
+  await evaluate(bell + ".click()");
+  await click("Прочитать до этого события");
+  await until(text("Непрочитанных событий нет"));
+  assert.equal(noticeReads, 1);
+  await evaluate(`document.querySelector('.admin-notification-panel button[aria-label="Закрыть"]').click()`);
+  await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   console.log("Chromium 360 px: rejected TOTP, mobile filters, dialog Escape/focus, freshness, command retry, OWNER operations, initial password stage and SUPPORT isolation passed");
   if (process.env.MZT_VISUAL_DIR) {
     capturingScreens = true;

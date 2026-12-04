@@ -70,7 +70,7 @@ export const adminAuthRoutes: FastifyPluginAsync = async (app) => {
 
   app.get("/me", { preHandler: requireAdmin() }, async (req) => {
     const admin = adminOf(req);
-    return { user: { id: admin.userId, email: admin.email, username: admin.username, role: admin.role },
+    return { sessionId: admin.sessionId, user: { id: admin.userId, email: admin.email, username: admin.username, role: admin.role },
       security: { policy: env.ADMIN_2FA_POLICY, requiresTotp: admin.requiresTotp, enrolled: admin.enrolled, version: admin.credentialVersion }, permissions: ROLE_PERMISSIONS[admin.role] };
   });
 };

@@ -13,8 +13,8 @@ const payload = z.tuple([z.string().min(1).max(128), z.iso.datetime()]);
 const sign = (scope: string, encoded: string) =>
   createHmac("sha256", (env.MZT_PROCESS === "admin" ? env.ADMIN_ENCRYPTION_KEY : env.JWT_SECRET)!).update(JSON.stringify(["mzt-keyset-v1", scope, encoded])).digest("base64url");
 
-export function keysetWhere(scope: string, cursor?: string) {
-  if (!cursor) return {};
+export function keysetBoundary(scope: string, cursor?: string): Key | undefined {
+  if (!cursor) return undefined;
   try {
     const [encoded, mac, extra] = cursor.split(".");
     if (!encoded || !mac || extra !== undefined) throw new Error();
@@ -22,11 +22,15 @@ export function keysetWhere(scope: string, cursor?: string) {
     const y = Buffer.from(sign(scope, encoded));
     if (x.length !== y.length || !timingSafeEqual(x, y)) throw new Error();
     const [id, timestamp] = payload.parse(JSON.parse(Buffer.from(encoded, "base64url").toString()));
-    const createdAt = new Date(timestamp);
-    return { OR: [{ createdAt: { lt: createdAt } }, { createdAt, id: { lt: id } }] };
+    return { id, createdAt: new Date(timestamp) };
   } catch {
     throw new AppError(400, "INVALID_CURSOR");
   }
+}
+
+export function keysetWhere(scope: string, cursor?: string) {
+  const key = keysetBoundary(scope, cursor);
+  return key ? { OR: [{ createdAt: { lt: key.createdAt } }, { createdAt: key.createdAt, id: { lt: key.id } }] } : {};
 }
 
 export function keysetPage<T extends Key, R>(scope: string, rows: T[], limit: number, map: (row: T) => R) {
