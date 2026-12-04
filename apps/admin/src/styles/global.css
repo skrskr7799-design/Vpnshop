@@ -564,8 +564,9 @@
   .admin-topbar__identity { gap: 4px; }
 }
 
-/* Notifications open toward their anchor; native dialog closure stays immediate. */
-.mz-dialog.admin-notification-panel[open] { animation: mz-notification-panel-in var(--mz-motion-feedback) var(--mz-motion-ease); transform-origin: top right; }
-@keyframes mz-notification-panel-in { from { opacity: .5; transform: translateY(-5px) scale(.985); } to { opacity: 1; transform: none; } }
+/* Fade the dialog itself without shifting its hit area or viewport alignment.
+   The inner notification rows already have their own restrained entrance. */
+.mz-dialog.admin-notification-panel[open] { animation: mz-notification-panel-in var(--mz-motion-feedback) var(--mz-motion-ease); }
+@keyframes mz-notification-panel-in { from { opacity: .5; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .mz-dialog.admin-notification-panel[open] { animation: none; } }
 [data-mzt-reduce-motion] .mz-dialog.admin-notification-panel[open] { animation: none; }

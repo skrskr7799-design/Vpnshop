@@ -799,6 +799,14 @@ try {
   await until(text("Новое обращение"));
   assert.ok(await evaluate('document.querySelector(".admin-notification-badge").textContent === "99+" && getComputedStyle(document.querySelector(".admin-notification-badge")).animationName === "mz-count-enter"'));
   assert.ok(await evaluate('getComputedStyle(document.querySelector(".admin-notification-panel")).animationName === "mz-notification-panel-in" && getComputedStyle(document.querySelector(".mz-notification-row")).animationName === "mz-content-reveal"'));
+  assert.ok(await evaluate(`(() => {
+    const node = document.querySelector(".admin-notification-panel");
+    const animation = node.getAnimations().find(a => a.animationName === "mz-notification-panel-in");
+    if (!animation) return false;
+    const frames = animation.effect.getKeyframes();
+    return frames.every(frame => !("transform" in frame) && !("translate" in frame) && !("scale" in frame)) &&
+      getComputedStyle(node).transform === "none";
+  })()`), "Notification entrance keeps the modal hit area and placement stable");
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   assert.ok(await evaluate('getComputedStyle(document.querySelector(".admin-notification-panel")).animationName === "none" && getComputedStyle(document.querySelector(".mz-notification-count")).animationName === "none"'));
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
