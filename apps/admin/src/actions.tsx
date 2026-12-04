@@ -321,10 +321,10 @@ function SettingsDetail({ integrations }: { integrations?: Record<string, unknow
         </dd></div>)}</dl>
         <Action title="Изменить правила регистрации" operation="settings.registration" permission="settings:write"
           target="default" version={String(query.data.version)} fields={[
-            { name: "registrationEnabled", label: "Разрешить новые регистрации", type: "checkbox", value: String(query.data.registrationEnabled !== false) },
-            { name: "emailRegistrationEnabled", label: "Регистрация по email", type: "checkbox", value: String(query.data.emailRegistrationEnabled !== false) },
-            { name: "telegramRegistrationEnabled", label: "Регистрация через Telegram", type: "checkbox", value: String(query.data.telegramRegistrationEnabled !== false) },
-            { name: "googleRegistrationEnabled", label: "Регистрация через Google", type: "checkbox", value: String(query.data.googleRegistrationEnabled !== false) },
+            { name: "registrationEnabled", label: "Разрешить новые регистрации", type: "checkbox", booleanControl: "switch", value: String(query.data.registrationEnabled !== false) },
+            { name: "emailRegistrationEnabled", label: "Регистрация по email", type: "checkbox", booleanControl: "switch", value: String(query.data.emailRegistrationEnabled !== false) },
+            { name: "telegramRegistrationEnabled", label: "Регистрация через Telegram", type: "checkbox", booleanControl: "switch", value: String(query.data.telegramRegistrationEnabled !== false) },
+            { name: "googleRegistrationEnabled", label: "Регистрация через Google", type: "checkbox", booleanControl: "switch", value: String(query.data.googleRegistrationEnabled !== false) },
           ]} />
       </section>}
       {category === "subscription" && <section><h3>Выдача ссылок по умолчанию</h3>

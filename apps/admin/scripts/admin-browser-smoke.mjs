@@ -5,7 +5,7 @@ import { launchChromium } from "../../../scripts/smoke-chromium.mjs";
 import { serveAsset, visualQa } from "../../../scripts/visual-qa.mjs";
 import { verifyMobileSidebar } from "../../../scripts/smoke-mobile-sidebar.mjs";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
@@ -370,28 +370,53 @@ try {
   assert.ok(await evaluate(text("Конфигурация интеграций")));
   assert.ok(await evaluate(text("Доступность магазина")));
   await until(text("Изменить правила регистрации"));
+  const registrationSummary = await evaluate('document.querySelector(".admin-settings-facts").innerText');
   await click("Изменить правила регистрации");
   await until('Boolean(document.querySelector("input[name=registrationEnabled]")?.checkVisibility())');
-  for (const width of [320, 375, 768, 1280]) {
-    await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 820 });
+  const registrationNames = ["registrationEnabled", "emailRegistrationEnabled", "telegramRegistrationEnabled", "googleRegistrationEnabled"];
+  for (const width of [320, 375, 390, 768, 1280, 1440]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: width < 820 ? 844 : 920, deviceScaleFactor: 1, mobile: width < 820 });
     await until(`(() => {
-      const controls = [...document.querySelectorAll(".admin-settings .mz-check > input")];
+      const controls = [...document.querySelectorAll(".admin-settings .mz-switch input[role=switch]")];
       return controls.length === 4 && controls.every(input => {
         const r = input.getBoundingClientRect(), label = input.closest("label"), text = label.querySelector(".mz-check-label").getBoundingClientRect();
-        return r.width === 20 && r.height === 20 && label.getBoundingClientRect().height >= 44
-          && r.right <= text.left && text.right <= innerWidth;
+        const track = label.querySelector(".mz-switch-track").getBoundingClientRect();
+        return input.type === "checkbox" && input.labels.length === 1 && r.width >= 48 && r.height >= 44 &&
+          track.width === 48 && track.height === 28 && label.getBoundingClientRect().height >= 44 &&
+          text.right <= track.left && track.right <= innerWidth;
       });
     })()`);
     await fit();
+    if ([390, 1440].includes(width) && process.env.MZT_VISUAL_DIR && process.env.MZT_CAPTURE_SCREENSHOTS !== "false") {
+      const output = join(process.env.MZT_VISUAL_DIR, "registration");
+      await mkdir(output, { recursive: true });
+      await until("document.fonts.status === 'loaded'");
+      await evaluate('document.querySelector(".admin-settings").scrollIntoView({block:"start",behavior:"instant"})');
+      await delay(200);
+      const screen = await send("Page.captureScreenshot", { format: "png" });
+      await writeFile(join(output, "registration-open-" + width + ".png"), Buffer.from(screen.data,"base64"));
+      await evaluate('document.querySelector("input[name=registrationEnabled]").closest("form").scrollIntoView({block:"start",behavior:"instant"})');
+      await delay(200);
+      const form = await send("Page.captureScreenshot", { format: "png" });
+      await writeFile(join(output, "registration-controls-" + width + ".png"), Buffer.from(form.data,"base64"));
+    }
   }
-  await evaluate('document.querySelector("input[name=registrationEnabled]").click()');
-  await until('!document.querySelector("input[name=registrationEnabled]").checked');
-  assert.equal(await evaluate('new FormData(document.querySelector("input[name=registrationEnabled]").form).has("registrationEnabled")'), false);
-  await evaluate('document.querySelector("input[name=registrationEnabled]").click()');
-  await until('document.querySelector("input[name=registrationEnabled]").checked');
-  assert.equal(await evaluate('new FormData(document.querySelector("input[name=registrationEnabled]").form).has("registrationEnabled")'), true);
+  const registrationState = name => evaluate(`(() => {
+    const input = document.querySelector("input[name=" + ${JSON.stringify(name)} + "]");
+    return [input.checked, new FormData(input.form).has(input.name)];
+  })()`);
+  for (const [index, name] of registrationNames.entries()) {
+    const initial = index < 2;
+    assert.deepEqual(await registrationState(name), [initial, initial]);
+    const toggle = () => evaluate(`document.querySelector("input[name=" + ${JSON.stringify(name)} + "]").closest("label").click()`);
+    await toggle();
+    assert.deepEqual(await registrationState(name), [!initial, !initial]);
+    assert.equal(await evaluate('document.querySelector(".admin-settings-facts").innerText'), registrationSummary, "Saved summary does not imply an unsaved draft was applied");
+    await toggle();
+    assert.deepEqual(await registrationState(name), [initial, initial]);
+  }
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
-  console.log("MZT checkbox: native form behavior, 20x20 geometry and 44px label at 320/375/768/1280 px passed");
+  console.log("MZT registration switches: four native booleans, 48x28 tracks, 44px targets, saved summary and six responsive widths passed");
   await evaluate(`[...document.querySelectorAll(".admin-settings [role=tab]")].find(node => node.textContent === "Пороги предупреждений").click()`);
   await until(text("15 мин · 900 сек"));
   await click("Изменить пороги");

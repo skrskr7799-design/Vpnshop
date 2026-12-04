@@ -1,4 +1,4 @@
-import { Disclosure, Button, Checkbox, CodeDisplay, Dialog, DialogActions, Feedback, FormField, Input, PasswordInput, Select, Textarea } from "@vpn/ui";
+import { Disclosure, Button, Checkbox, CodeDisplay, Dialog, DialogActions, Feedback, FormField, Input, PasswordInput, Select, Switch, Textarea } from "@vpn/ui";
 import { adminCommandPolicy } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
@@ -9,7 +9,7 @@ import { commandPresentation } from "./command-presentation";
 
 export type Field = {
   name: string; label: string; type?: "number" | "email" | "textarea" | "checkbox" | "password" | "datetime-local";
-  options?: readonly (string | { value: string; label: string })[]; value?: string | number; required?: boolean; clearable?: boolean; hint?: string; min?: number; max?: number;
+  booleanControl?: "switch"; options?: readonly (string | { value: string; label: string })[]; value?: string | number; required?: boolean; clearable?: boolean; hint?: string; min?: number; max?: number;
 };
 type Command = Record<string, string | number | boolean | null>;
 type Envelope = {
@@ -134,8 +134,9 @@ export function Action({ title, operation, permission, target, version, fields =
       <Button variant="secondary" loading={pending} onClick={() => policy.stepUp ? setPreviewOpen(true) : void execute()}>
         {policy.stepUp ? "Вернуться к попытке" : "Повторить тот же запрос"}</Button>
     </div> : <form onSubmit={prepare}>
-      {renderFields ? renderFields(pending) : fields.map(field => field.type === "checkbox" ? <Checkbox key={field.name} name={field.name}
-        defaultChecked={field.value === "true"}>{field.label}</Checkbox> : <FormField key={field.name} label={field.label} hint={field.hint}>
+      {renderFields ? renderFields(pending) : fields.map(field => field.type === "checkbox" ? (field.booleanControl === "switch"
+        ? <Switch key={field.name} name={field.name} defaultChecked={field.value === "true"}>{field.label}</Switch>
+        : <Checkbox key={field.name} name={field.name} defaultChecked={field.value === "true"}>{field.label}</Checkbox>) : <FormField key={field.name} label={field.label} hint={field.hint}>
         {control => field.options ? <Select {...control} name={field.name} defaultValue={field.value}>{field.required === false && <option value="">—</option>}
           {field.options.map(option => typeof option === "string" ? <option key={option} value={option}>{states[option] ?? option}</option> :
             <option key={option.value} value={option.value}>{option.label}</option>)}</Select>
