@@ -854,7 +854,10 @@ try {
       ] });
     await send("Page.navigate", { url: origin + "/audit" });
     await until('Boolean(document.querySelector(".mz-event-log .mz-event-title a"))');
-    assert.ok(await evaluate('document.querySelector(".mz-event-actor").textContent.includes("team-operator")'));
+    assert.ok(await evaluate('document.querySelector(".mz-event-actor strong").textContent.includes("team-operator")'));
+    assert.ok(await evaluate('parseFloat(getComputedStyle(document.querySelector(".mz-event-actor")).fontSize) > parseFloat(getComputedStyle(document.querySelector(".mz-event-time")).fontSize)'));
+    assert.ok(await evaluate('parseInt(getComputedStyle(document.querySelector(".mz-event-actor strong")).fontWeight, 10) >= 600'));
+    assert.ok(await evaluate('getComputedStyle(document.querySelector(".mz-event-actor")).color !== getComputedStyle(document.querySelector(".mz-event-time")).color'));
     assert.equal(await evaluate('document.querySelector(".mz-event-log").innerText.includes("plan.publish")'), false);
     assert.ok(await evaluate('Boolean(document.querySelector(".admin-audit-day"))'));
     await click("Публикация тарифа");

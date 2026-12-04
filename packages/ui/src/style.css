@@ -571,7 +571,12 @@ html[data-mzt-reduce-motion] .mz-brand-opening { display: none; }
 .mz-event-title { font-size: .9rem; font-weight: 650; min-width: 0; }
 .mz-event-title a { display: inline-flex; align-items: center; min-height: 44px; color: var(--mz-text); text-decoration: none; gap: 6px; }
 .mz-event-title a:hover { color: var(--mz-violet); text-decoration: underline; }
-.mz-event-actor, .mz-event-time { color: var(--mz-secondary); font-size: .75rem; overflow-wrap: anywhere; }
+.mz-event-actor { display: flex; align-items: flex-start; gap: 6px; color: var(--mz-violet); font-size: .9rem; line-height: 1.4; min-width: 0; overflow-wrap: anywhere; }
+.mz-event-actor > svg { flex: none; margin-block-start: 3px; }
+.mz-event-actor > strong { font-weight: 650; min-width: 0; }
+.mz-event-meta { display: grid; gap: 3px; min-width: 0; color: var(--mz-secondary); font-size: .75rem; line-height: 1.45; }
+.mz-event-meta > .admin-meta { font-size: inherit; }
+.mz-event-time { color: var(--mz-secondary); font-size: .75rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .mz-event-time { text-align: end; }
 .mz-feedback { --mz-feedback-tone: var(--mz-info); display: flex; gap: 9px; align-items: start; color: var(--mz-feedback-tone); padding: 10px 12px; border-radius: 8px; background: var(--mz-surface); border: 1px solid var(--mz-line); min-width: 0; font-size: .875rem; }
 .mz-feedback > svg { flex: none; margin-block-start: 1px; }

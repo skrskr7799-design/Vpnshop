@@ -80,10 +80,11 @@ describe("MZT UI semantics", () => {
   });
   it("keeps collection counts scoped and renders accessible compact event rows", () => {
     const html = renderToStaticMarkup(<><DataListHeader title="События" count={2} />
-      <EventLog><EventLogEntry title="Вход" actor="operator" timeLabel="12:00" dateTime="2026-12-03T12:00:00Z" /></EventLog></>);
+      <EventLog><EventLogEntry title="Вход" actor="operator" timeLabel="12:00" dateTime="2026-12-03T12:00:00Z"><span>Сведения</span></EventLogEntry></EventLog></>);
     expect(html).toContain("2 на странице");
     expect(html).toContain('aria-label="Журнал действий"');
-    expect(html).toContain("operator");
+    expect(html).toContain("<strong>operator</strong>");
+    expect(html).toContain('class="mz-event-meta"');
     expect(html).toContain("2026-12-03T12:00:00Z");
   });
   it("uses a polite status for unconfirmed feedback and an alert for failure", () => {

@@ -82,13 +82,13 @@ it("shows a verified customer contact according to role, without leaking it to t
 
   await prisma.user.update({ where: { id: member.user.id }, data: { emailVerifiedAt: new Date() } });
   expect((await helper.get(staffCases + "/" + id)).json().case.customer).toBe("Email · s•••@example.invalid");
-  await prisma.mztName.create({ data: { key: "support-fixture", name: "Support-Fixture", userId: member.user.id } });
+  await prisma.mztName.create({ data: { key: "support_fixture", name: "Support_Fixture", userId: member.user.id } });
   const named = (await helper.get(staffCases + "/" + id)).json();
-  expect(named.case.customer).toBe("Support-Fixture");
+  expect(named.case.customer).toBe("Support_Fixture");
   expect(named.case.customerIdentities).toContain("Email · s•••@example.invalid");
-  expect(named.messages.items[0].actorName).toBe("Support-Fixture");
-  expect(named.history.items[0].actorName).toBe("Support-Fixture");
-  expect((await helper.get(staffCases)).json().items[0].customer).toBe("Support-Fixture");
+  expect(named.messages.items[0].actorName).toBe("Support_Fixture");
+  expect(named.history.items[0].actorName).toBe("Support_Fixture");
+  expect((await helper.get(staffCases)).json().items[0].customer).toBe("Support_Fixture");
   expect(JSON.stringify(named)).not.toContain("support-identity@example.invalid");
   expect((await member.get(cases + "/" + id)).json().history.items[0]).not.toHaveProperty("actorName");
 });

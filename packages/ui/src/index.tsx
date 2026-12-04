@@ -319,7 +319,9 @@ export function EventLogEntry({ title, actor, timeLabel, dateTime, children }: {
   title: ReactNode; actor: ReactNode; timeLabel: ReactNode; dateTime?: string; children?: ReactNode;
 }) {
   return <li className="mz-event-row"><span className="mz-event-icon" aria-hidden="true"><Icon name="clock" size={18} /></span>
-    <div className="mz-event-main"><div className="mz-event-title">{title}</div><div className="mz-event-actor">{actor}</div>{children}</div>
+    <div className="mz-event-main"><div className="mz-event-title">{title}</div>
+      <div className="mz-event-actor"><Icon name="users" size={14} /><strong>{actor}</strong></div>
+      {children && <div className="mz-event-meta">{children}</div>}</div>
     <time className="mz-event-time" dateTime={dateTime}>{timeLabel}</time></li>;
 }
 /** Feedback states describe the known result, not an assumed successful external operation. */

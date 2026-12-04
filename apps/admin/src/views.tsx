@@ -278,7 +278,7 @@ function AuditEvents({ rows }: { rows: Row[] }) {
     const action = typeof row.action === "string" ? row.action : "";
     const name = Object.prototype.hasOwnProperty.call(auditActionNames, action) ? auditActionNames[action] : "Другое действие";
     const actor = typeof row.actorUsername === "string" && row.actorUsername ? row.actorUsername :
-      typeof row.actorId === "string" ? row.actorId : "Сотрудник не указан";
+      typeof row.actorId === "string" ? "Сотрудник № " + row.actorId.slice(0, 8) : "Сотрудник не указан";
     const day = (value: unknown) => typeof value === "string" && isDate(value) && Number.isFinite(Date.parse(value))
       ? new Date(value).toLocaleDateString("ru-RU", { dateStyle: "long" }) : "Дата неизвестна";
     const outcome = typeof row.outcome === "string" ? ({ SUCCEEDED: "Выполнено", DENIED: "Отклонено", FAILED: "Ошибка" } as Record<string, string>)[row.outcome] : undefined;
@@ -290,8 +290,8 @@ function AuditEvents({ rows }: { rows: Row[] }) {
         to={"/audit/" + row.id}>{name}<Icon name="arrow" size={16} /></Link>}
       actor={actor} dateTime={typeof row.createdAt === "string" ? row.createdAt : undefined}
       timeLabel={typeof row.createdAt === "string" && Number.isFinite(Date.parse(row.createdAt)) ? new Date(row.createdAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) : "—"}>
-      {entity && <span className="admin-meta">{entity}{typeof row.entityId === "string" && <> · <span title={row.entityId}>{row.entityId.slice(0, 8)}</span></>}</span>}
-      {row.outcome != null && <span className="admin-meta">Результат: {outcome ?? "См. подробности"}</span>}
+      {entity && <span>{entity}{typeof row.entityId === "string" && <> · <span title={row.entityId}>{row.entityId.slice(0, 8)}</span></>}</span>}
+      {row.outcome != null && <span>Результат: {outcome ?? "См. подробности"}</span>}
     </EventLogEntry></Fragment>;
   })}</EventLog>;
 }
