@@ -520,7 +520,7 @@ try {
   await click("Журнал");
   await until('location.hash === "#journal" && document.querySelector(".mz-section-capsule-caption").textContent === "Журнал"');
   assert.ok(await evaluate('Boolean(document.querySelector(".mz-section-capsule-rail > [data-current=true]"))'));
-  await click("Обзор");
+  await evaluate('document.querySelector(\'.mz-section-capsule-rail button[aria-label="Обзор"]\').click()');
   await until('location.hash === "" && document.querySelector(".mz-section-capsule-caption").textContent === "Обзор"');
   await send("Emulation.setDeviceMetricsOverride", { width: 1024, height: 800, deviceScaleFactor: 1, mobile: false });
   await until('document.querySelector(".admin-customer .mz-tabs").checkVisibility()');
