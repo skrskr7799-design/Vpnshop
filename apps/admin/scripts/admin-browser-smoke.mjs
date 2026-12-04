@@ -801,10 +801,11 @@ try {
   assert.ok(await evaluate('getComputedStyle(document.querySelector(".admin-notification-panel")).animationName === "mz-notification-panel-in" && getComputedStyle(document.querySelector(".mz-notification-row")).animationName === "mz-content-reveal"'));
   assert.ok(await evaluate(`(() => {
     const node = document.querySelector(".admin-notification-panel");
-    const animation = node.getAnimations().find(a => a.animationName === "mz-notification-panel-in");
-    if (!animation) return false;
-    const frames = animation.effect.getKeyframes();
-    return frames.every(frame => !("transform" in frame) && !("translate" in frame) && !("scale" in frame)) &&
+    // Inspect the actual stylesheet, not a potentially already-finished animation.
+    const frames = [...document.styleSheets].flatMap(sheet => [...sheet.cssRules])
+      .find(rule => rule instanceof CSSKeyframesRule && rule.name === "mz-notification-panel-in");
+    return !!frames && [...frames.cssRules].every(frame =>
+      ["transform", "translate", "scale"].every(property => !frame.style.getPropertyValue(property))) &&
       getComputedStyle(node).transform === "none";
   })()`), "Notification entrance keeps the modal hit area and placement stable");
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
