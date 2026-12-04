@@ -461,7 +461,33 @@ try {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: true });
     await until('document.querySelector(".admin-settings .mz-section-capsule-rail").checkVisibility()');
     assert.ok(await evaluate('(() => { const rail = document.querySelector(".admin-settings .mz-section-capsule-rail"); return rail.querySelectorAll("button").length === 4 && !rail.querySelector("[aria-haspopup]") && rail.scrollWidth <= rail.clientWidth + 1 && [...rail.querySelectorAll("button")].every(b => b.getBoundingClientRect().width >= 44 && b.getBoundingClientRect().height >= 44); })()'));
-    assert.ok(await evaluate('(() => { const rail = document.querySelector(".mz-section-capsule-rail"), indicator = rail.querySelector(".mz-section-capsule-indicator"), caption = document.querySelector(".mz-section-capsule-caption"); const r = getComputedStyle(rail), i = getComputedStyle(indicator, "::before"); return r.borderTopLeftRadius === "18px" && r.boxShadow === "none" && r.backgroundColor === "rgb(33, 27, 43)" && i.borderTopLeftRadius === "13px" && i.backgroundColor === "rgb(186, 160, 228)" && indicator.getBoundingClientRect().height === 38 && getComputedStyle(caption).backgroundColor === "rgba(0, 0, 0, 0)" && [...rail.querySelectorAll("button")].every(b => b.getBoundingClientRect().height >= 46); })()'), "Soft Geometry capsule retains the approved surface, radius, target and plain caption");
+    const capsule = await evaluate(`(() => {
+      const rail = document.querySelector(".admin-settings .mz-section-capsule-rail");
+      const indicator = rail.querySelector(".mz-section-capsule-indicator");
+      const caption = rail.parentElement.querySelector(".mz-section-capsule-caption");
+      const r = getComputedStyle(rail), i = getComputedStyle(indicator, "::before");
+      return { radius: r.borderTopLeftRadius, shadow: r.boxShadow, railColor: r.backgroundColor,
+        indicatorRadius: i.borderTopLeftRadius, indicatorColor: i.backgroundColor,
+        indicatorHeight: indicator.getBoundingClientRect().height,
+        captionColor: getComputedStyle(caption).backgroundColor,
+        buttons: [...rail.querySelectorAll("button")].map(b => {
+          const s = getComputedStyle(b);
+          return { className: b.className, height: b.getBoundingClientRect().height, width: b.getBoundingClientRect().width,
+            border: s.borderTopWidth, radius: s.borderTopLeftRadius, background: s.backgroundColor,
+            color: s.color, selected: b.getAttribute("aria-pressed") === "true" };
+        }) };
+    })()`);
+    const context = `Soft Geometry at ${width}px: ${JSON.stringify(capsule)}`;
+    assert.equal(capsule.radius, "18px", context);
+    assert.equal(capsule.shadow, "none", context);
+    assert.equal(capsule.railColor, "rgb(33, 27, 43)", context);
+    assert.equal(capsule.indicatorRadius, "13px", context);
+    assert.equal(capsule.indicatorColor, "rgb(186, 160, 228)", context);
+    assert.equal(capsule.indicatorHeight, 38, context);
+    assert.equal(capsule.captionColor, "rgba(0, 0, 0, 0)", context);
+    assert.ok(capsule.buttons.every(b => b.className === "mz-section-capsule-button" &&
+      b.height >= 46 && b.width >= 44 && b.border === "0px" && b.radius === "13px" &&
+      b.background === "rgba(0, 0, 0, 0)"), context);
     assert.equal(await evaluate('document.querySelector(".admin-settings .mz-tabs").checkVisibility()'), false);
   }
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });

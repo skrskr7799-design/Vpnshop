@@ -606,6 +606,9 @@ html[data-mzt-reduce-motion] .mz-brand-opening { display: none; }
 .mz-composer-tools { display: flex; align-items: center; justify-content: end; gap: 2px; min-width: 0; }
 .mz-composer-tools .mz-icon-button { width: 44px; min-height: 44px; border-radius: var(--mz-soft-active-radius); color: var(--mz-secondary); }
 .mz-composer-tools .mz-composer-send { width: 44px; height: 44px; min-height: 44px; flex: none; padding: 0; border-radius: var(--mz-soft-active-radius); }
+.mz-composer-tools .mz-composer-send:not(:disabled) { background: var(--mz-violet); color: var(--mz-on-violet); }
+.mz-composer-tools .mz-composer-send:hover:not(:disabled) { background: var(--mz-violet-hover); }
+.mz-composer-tools .mz-composer-send:active:not(:disabled) { background: var(--mz-violet-pressed); }
 .mz-composer-tools .mz-composer-send:disabled { background: var(--mz-rail); color: var(--mz-muted); }
 @media (prefers-reduced-motion: reduce) {
   .mz-message-composer, .mz-message-composer .mz-composer-input, .mz-breadcrumbs a, .mz-navigation-link { transition: none; }
@@ -732,7 +735,7 @@ html:has(.mz-mobile-sidebar[open]) { overflow: hidden; }
      indicator aligned at every width, including when a track shrinks to 44px. */
   .mz-section-capsule-indicator { position: absolute; inset-block: 8px; inset-inline-start: 4px; pointer-events: none; z-index: -1; transition: transform var(--mz-motion-slide) var(--mz-motion-ease); }
   .mz-section-capsule-indicator::before { content: ""; position: absolute; inset: 0 1px; border-radius: var(--mz-soft-active-radius); background: var(--mz-violet); }
-  .mz-section-capsule-rail > button { position: relative; display: grid; place-items: center; min-width: 44px; min-height: 46px; padding: 0; border: 0; border-radius: var(--mz-soft-active-radius); background: transparent; color: var(--mz-secondary); cursor: pointer; transition: color 180ms ease, transform 140ms ease; }
+  .mz-section-capsule-rail > button { position: relative; display: grid; place-items: center; min-width: 44px; min-height: 46px; padding: 0; border: 0; border-radius: var(--mz-soft-active-radius); background: transparent; color: var(--mz-secondary); cursor: pointer; appearance: none; -webkit-tap-highlight-color: transparent; transition: color 180ms ease, transform 140ms ease; }
   .mz-section-capsule-rail > button:is([aria-pressed="true"],[data-current="true"]) { color: var(--mz-on-violet); }
   .mz-section-capsule-rail > button:active { transform: scale(.94); }
   .mz-section-capsule-rail > button:focus-visible { outline: none; box-shadow: none; }

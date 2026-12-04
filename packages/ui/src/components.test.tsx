@@ -27,6 +27,7 @@ describe("MZT UI semantics", () => {
       { value: "overview", label: "Обзор", icon: "grid" },
       { value: "journal", label: "Журнал", icon: "clock", overflow: true },
     ]} value="journal" onChange={() => {}} panelId="profile-panel" />);
+    expect(html.match(/class="mz-section-capsule-button"/g)).toHaveLength(2);
     expect(html).toContain('aria-label="Обзор"');
     expect(html).toContain('aria-controls="profile-panel"');
     expect(html).toContain('data-current="true"');
