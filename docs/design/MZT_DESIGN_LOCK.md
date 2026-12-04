@@ -1,6 +1,19 @@
-# MZT V5 design lock — VPNShop v2.0.3
+# MZT V5 design lock — VPNShop v2.1.1
 
-Status: **RESTORATION AUDIT / P06 PAUSED**. Owner approved preserving existing v2.0.3 and comparing prior accepted implementations before selective visual restoration. This lock is a guardrail, not a declaration of pixel-perfect acceptance. No rollback, main merge, deployment, release or new product work. Do not resume P06/P07/P08 implementation until the restoration findings have been reviewed.
+Status: **LOCKED — VP-11 / VP-12 / TX-01**. The current visual baseline is v2.1.1 candidate `59766348c07f16a95fa5f5740090f9b05c855b80` ([green CI 47360912261](https://github.com/skrskr7799-design/Vpnshop/actions/runs/47360912261)). This current section supersedes historical phase/status statements below; historical restoration evidence and selective corner-cut decisions remain intact. Production release and physical Safari acceptance are separate gates.
+
+## Current binding design system
+
+- Preserve MZT V5 original brand assets, labyrinth, existing restrained palette, typography, selectively cut outer surfaces, desktop/tablet shell, floating left mobile sidebar and approved SVG artwork. No redesign without a specific evidenced defect and owner approval.
+- Shared source of truth: `packages/ui/src/style.css`, `packages/ui/src/index.tsx`, `packages/ui/src/platform-selector.tsx`, `packages/ui/src/icons.tsx`. App-local styles must not override approved shared component paint and geometry. Owned controls use explicit `mz-*` classes.
+- **Soft Geometry:** 18px rail/wrapper, 13px active/compact action surfaces, 9px standard controls and tooltips. SectionCapsule rail #211B2B; selected #BAA0E4 / icon #21162F; 38px painted indicator, at least 44×46px hit areas, 280ms slide, unboxed #C9BBDD caption. No decorative border/shadow on rail. Platform selector shares geometry but retains its approved dark selected surface and original SVGs. Do not apply these radii blindly to cards, switches, or other previously approved component shapes.
+- **Quiet Focus:** #282033 focused field, #BAA0E4 focused label, 180ms surface transition, one visible inset focus signal; #CE9DA9 for invalid state. Preserve native semantics, forced-colors outlines, and keyboard focus; no blanket outline removal.
+- **Composer Motion:** stable two-column layout, 44–144px measured textarea height, 200ms growth, #2A2138 focus wrapper, 18/13px wrapper/tool radii, 44px tool targets, no nested focus frame, scrolling at max height, reduced-motion support.
+- **Public copy:** user-facing registration/profile and account operation messages describe outcomes without internal panel/administrator implementation hints. Profile field label «Имя». Positive name availability text is independent of internal check state. Branding and legitimate support/activation instructions remain. No API/security boundary changes implied.
+- Follow [VP-11 specification](VP-11A-B_SOFT_GEOMETRY_QUIET_FOCUS.md), [VP-12 acceptance](VP-12_VISUAL_ACCEPTANCE.md) and [TX-01 public copy](TX-01_PUBLIC_COPY.md). Actual visual evidence: [CI 47354317275](https://github.com/skrskr7799-design/Vpnshop/actions/runs/47354317275), [artifact 15850479980](https://github.com/skrskr7799-design/Vpnshop/actions/runs/47354317275/artifacts/15850479980), 67 states, 670 viewport checks, 406 PNGs. VP-12 visual review accepted with a minor observation about overlapping text below a sticky capsule caption; no additional redesign authorized. Physical iPhone Safari and authenticators remain pending.
+- For new changes use existing primitives and shared tokens, keep the approved brand, verify real rendered styles and responsive behavior, preserve accessibility, business logic and public/internal terminology separation. Only intentional owner-approved design decisions supersede this lock.
+
+## Historical v2.0.3 restoration record
 
 ## 1. Immutable comparison checkpoints
 

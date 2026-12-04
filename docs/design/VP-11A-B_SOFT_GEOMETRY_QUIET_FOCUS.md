@@ -14,3 +14,7 @@ Legacy admin/account rules deliberately style controls without an `mz-*` class. 
 ## VP-11D — second consistency pass
 
 Migrate the remaining plain visible form controls in admin record search/filter and the customer new support case to shared Input/Select/Textarea, preserving names, defaults, native constraints and submission. Audience pagination uses shared secondary Button. Fix the login surface specificity so the focused field background is #282033 in both login views; idle background remains unchanged. Use shared 18/13px geometry in platform selection (existing icon art, selected dark surface, moving indicator and platform behavior unchanged), 13px compact action icons and inset keyboard focus for disclosures. Test actual fields, platform radii and the existing workflows. No brand asset, global card, API, or security changes.
+
+## Final gate
+
+VP-11D completed successfully on 533e2cf (CI 47351448938); VP-12 visual acceptance at ccae5f5 and TX-01 green CI 47360912261 supersede the interim open audit statement above. See [current design lock](MZT_DESIGN_LOCK.md) and [acceptance record](VP-12_VISUAL_ACCEPTANCE.md).
