@@ -578,28 +578,37 @@ html[data-mzt-reduce-motion] .mz-brand-opening { display: none; }
 /* One shared composer for public support replies, without a second frame. */
 .mz-message-composer {
   display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 2px 4px; align-items: end;
-  min-width: 0; padding: 4px; border: 1px solid var(--mz-control-border); border-radius: 24px; background: var(--mz-raised);
-  transition: background-color var(--mz-motion-content), border-color var(--mz-fast), border-radius var(--mz-fast);
+  min-width: 0; padding: 4px; border: 1px solid var(--mz-control-border); border-radius: var(--mz-soft-rail-radius); background: var(--mz-raised);
+  transition: background-color var(--mz-motion-content), border-color var(--mz-fast);
 }
-.mz-message-composer[data-expanded] { grid-template-columns: minmax(0,1fr); border-radius: 20px; }
+/* Keep the tools in their own column for empty, typing and multiline drafts. */
 .mz-message-composer:focus-within { background: var(--mz-composer-focus-surface); }
 .mz-message-composer:has(.mz-composer-input:focus-visible) { box-shadow: inset 0 -2px var(--mz-violet); }
-.mz-message-composer .mz-composer-input {
+.mz-composer-editor { position: relative; min-width: 0; overflow: hidden; }
+.mz-message-composer :is(.mz-composer-input, .mz-composer-measure) {
   display: block; width: 100%; min-width: 0; min-height: 44px; max-height: 144px; box-sizing: border-box;
-  resize: none; border: 0; background: transparent; padding: 10px 8px 8px 12px;
-  color: var(--mz-text); font-size: 16px; line-height: 22px; overflow-y: auto; border-radius: 16px;
+  border: 0; background: transparent; padding: 10px 8px 8px 12px;
+  color: var(--mz-text); font: inherit; font-size: 16px; line-height: 22px; letter-spacing: inherit;
+  white-space: pre-wrap; overflow-wrap: break-word; word-break: normal;
 }
+.mz-message-composer .mz-composer-input {
+  height: 44px; resize: none; overflow-y: auto; border-radius: var(--mz-soft-active-radius);
+  transition: height var(--mz-motion-feedback) var(--mz-motion-ease);
+}
+/* Measure natural wrapping without collapsing the live textarea, moving its caret
+   or interrupting an in-flight transition. The mirror never enters the tab order. */
+.mz-composer-measure { position: absolute; inset: 0 0 auto; visibility: hidden; pointer-events: none; overflow: hidden; }
 .mz-message-composer .mz-composer-input:focus { outline: none; }
 .mz-message-composer .mz-composer-input:focus-visible { outline: none; box-shadow: none; }
 @media (forced-colors: active) {
   .mz-message-composer:has(.mz-composer-input:focus-visible) { outline: 2px solid Highlight; outline-offset: -3px; box-shadow: none; }
 }
 .mz-composer-tools { display: flex; align-items: center; justify-content: end; gap: 2px; min-width: 0; }
-.mz-composer-tools .mz-icon-button { width: 44px; min-height: 44px; border-radius: 50%; color: var(--mz-secondary); }
-.mz-composer-tools .mz-composer-send { width: 44px; height: 44px; min-height: 44px; flex: none; padding: 0; border-radius: 50%; }
+.mz-composer-tools .mz-icon-button { width: 44px; min-height: 44px; border-radius: var(--mz-soft-active-radius); color: var(--mz-secondary); }
+.mz-composer-tools .mz-composer-send { width: 44px; height: 44px; min-height: 44px; flex: none; padding: 0; border-radius: var(--mz-soft-active-radius); }
 .mz-composer-tools .mz-composer-send:disabled { background: var(--mz-rail); color: var(--mz-muted); }
 @media (prefers-reduced-motion: reduce) {
-  .mz-message-composer, .mz-breadcrumbs a, .mz-navigation-link { transition: none; }
+  .mz-message-composer, .mz-message-composer .mz-composer-input, .mz-breadcrumbs a, .mz-navigation-link { transition: none; }
 }
 .mz-action-rail { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .mz-action-rail > .mz-icon-button { min-inline-size: 44px; min-block-size: 44px; }

@@ -1,4 +1,4 @@
-import { Fragment, createContext, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ComponentPropsWithRef, type HTMLAttributes,
+import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentPropsWithRef, type HTMLAttributes,
   type DetailsHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { Icon, type IconName } from "./icons";
 import { LabyrinthBackground } from "./maze";
@@ -508,23 +508,32 @@ export function MessageComposer({ name, value, onChange, label, hint, sendLabel,
   sendLabel: string; pending?: boolean;
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
+  const mirror = useRef<HTMLDivElement>(null);
   const hintId = useId();
-  useEffect(() => {
-    const node = field.current;
-    if (!node) return;
+  useLayoutEffect(() => {
+    const node = field.current, measure = mirror.current;
+    if (!node || !measure) return;
     const resize = () => {
-      node.style.height = "0px";
-      node.style.height = Math.min(144, Math.max(44, node.scrollHeight)) + "px";
+      const height = Math.min(144, Math.max(44, measure.offsetHeight)) + "px";
+      if (node.style.height !== height) node.style.height = height;
     };
     resize();
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(resize);
+    observer?.observe(measure);
     window.addEventListener("resize", resize);
-    return () => window.removeEventListener("resize", resize);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", resize);
+    };
   }, [value]);
   return <div className="mz-message-composer" data-expanded={value.length > 0 || undefined}>
     <span id={hintId} className="mz-visually-hidden">{hint}</span>
-    <textarea ref={field} className="mz-composer-input" name={name} value={value}
-      onChange={event => onChange(event.target.value)} aria-label={label} aria-describedby={hintId}
-      placeholder={label + "…"} rows={1} maxLength={2000} required disabled={pending} />
+    <div className="mz-composer-editor">
+      <div ref={mirror} className="mz-composer-measure" aria-hidden="true">{value + "\u200b"}</div>
+      <textarea ref={field} className="mz-composer-input" name={name} value={value}
+        onChange={event => onChange(event.target.value)} aria-label={label} aria-describedby={hintId}
+        placeholder={label + "…"} rows={1} maxLength={2000} required disabled={pending} />
+    </div>
     <div className="mz-composer-tools">
       <InfoTip label="Кому будет видно сообщение" text={hint} />
       <Button className="mz-composer-send" type="submit" loading={pending} disabled={!value.trim()}>

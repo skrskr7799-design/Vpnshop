@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { launchChromium } from "../../../scripts/smoke-chromium.mjs";
 import { serveAsset, visualQa } from "../../../scripts/visual-qa.mjs";
 import { verifyMobileSidebar, verifyMobileNavMotion } from "../../../scripts/smoke-mobile-sidebar.mjs";
+import { verifyComposerMotion } from "../../../scripts/smoke-composer-motion.mjs";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -779,6 +780,7 @@ try {
   await evaluate('document.querySelector(".mz-composer-input").focus()');
   await until('getComputedStyle(document.querySelector(".mz-message-composer")).backgroundColor === "rgb(42, 33, 56)"');
   assert.ok(await evaluate('(() => { const field = document.querySelector(".mz-composer-input"), wrapper = field.closest(".mz-message-composer"); return getComputedStyle(field).outlineStyle === "none" && getComputedStyle(field).boxShadow === "none" && getComputedStyle(wrapper).boxShadow !== "none"; })()'), "Quiet Focus belongs to the composer surface, not its textarea");
+  await verifyComposerMotion({ evaluate, until });
   await fillReply("Проверка ответа через рабочую форму");
   await until('Boolean(document.querySelector(".mz-message-composer[data-expanded]"))');
   await click("Ответить");
