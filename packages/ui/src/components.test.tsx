@@ -1,8 +1,21 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SectionCapsule, BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, TimelineEntry, ActionRail, DataListHeader, EventLog, EventLogEntry, Feedback, ObservationStatus, MetricCard } from "./index";
+import { PlatformSelector, SectionCapsule, BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, TimelineEntry, ActionRail, DataListHeader, EventLog, EventLogEntry, Feedback, ObservationStatus, MetricCard } from "./index";
 
 describe("MZT UI semantics", () => {
+  it("keeps the six named platform buttons and a single controlled selection", () => {
+    const html = renderToStaticMarkup(<PlatformSelector value="appleTv" onChange={() => {}} controls="guide" />);
+    expect(html.match(/data-platform="/g)).toHaveLength(6);
+    expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
+    expect(html).toContain('data-platform="appleTv" aria-pressed="true"');
+    expect(html).toContain('aria-controls="guide"');
+    expect(html).toContain("translate(200%,100%)");
+    expect(html).toContain("Android TV");
+    expect(html).toContain("macOS");
+    const unknown = renderToStaticMarkup(<PlatformSelector value={null} onChange={() => {}} />);
+    expect(unknown).not.toContain('aria-pressed="true"');
+    expect(unknown).toContain('data-visible="false"');
+  });
   it("renders a named compact section rail and a single overflow trigger", () => {
     const html = renderToStaticMarkup(<SectionCapsule label="Разделы" items={[
       { value: "overview", label: "Обзор", icon: "grid" },

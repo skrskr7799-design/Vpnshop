@@ -4,6 +4,7 @@ import { Icon, type IconName } from "./icons";
 import { LabyrinthBackground } from "./maze";
 export { Icon, type IconName } from "./icons";
 export { FormFeedback } from "./form-feedback";
+export { PlatformSelector, PlatformIcon, type PlatformChoice } from "./platform-selector";
 export { LabyrinthBackground, SubscriptionChronograph } from "./maze";
 
 export { BrandMark, BrandOpening, playEntry } from "./brand";

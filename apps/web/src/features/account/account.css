@@ -159,10 +159,7 @@
   .mzt-connection__row .mz-button { grid-column: 1 / -1; }
 }
 
-.mzt-platform { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: 8px; margin-block-start: .75rem; }
-.mzt-platform .mz-button { min-width: 0; padding-inline: 6px; overflow-wrap: break-word; }
-@media (max-width: 550px) { .mzt-platform { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.mzt-platform .mz-control { inline-size: min(16rem, 100%); }
+#connect-platform-guide .mzt-steps { margin-block: 8px 0; }
 
 .mzt-rail-exit { padding: .6rem 8px 0; border-block-start: 1px solid var(--mz-line); }
 .mzt-rail-exit p { font-size: .8125rem; color: var(--mz-secondary); }
@@ -229,7 +226,6 @@
   .mzt-hero-clock > .mz-tooltip { inset-inline-end: 9%; }
 }
 
-.mzt-platform .mz-button[aria-pressed="true"] { color: var(--mz-on-selected); background: var(--mz-selected); border-color: var(--mz-violet); }
 .mzt-connect-details { padding-block: 4px; }
 
 

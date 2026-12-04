@@ -1,4 +1,4 @@
-import { Disclosure, Button, Card, CopyField, Dialog, Icon, InfoTip, PageHeader, type IconName, StatusIndicator, buttonClass } from "@vpn/ui";
+import { Disclosure, Button, Card, CopyField, Dialog, Icon, InfoTip, PageHeader, PlatformSelector, type PlatformChoice, type IconName, StatusIndicator, buttonClass } from "@vpn/ui";
 import qrcode from "qrcode-generator";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
@@ -116,7 +116,7 @@ const platforms = {
   mac: { label: "macOS", icon: "laptop", source: "App Store или сайта разработчика" },
   other: { label: "Другое устройство", icon: "monitor", source: null },
 } satisfies Record<string, { label: string; icon: IconName; source: string | null }>;
-type Platform = keyof typeof platforms;
+type Platform = PlatformChoice | "other";
 
 function detectedPlatform(): Platform {
   const ua = navigator.userAgent;
@@ -225,19 +225,19 @@ export function ConnectionPage() {
   return <><PageHeader title="Подключение" description="Добавьте подписку MZT в VPN-клиент." />
     <Card className="mzt-panel" id="connect-guide">
       <h2>Выберите платформу</h2>
-      <div className="mzt-platform" role="group" aria-label="Платформа">
-        {(["ios", "android", "windows", "mac", "androidTv", "appleTv"] as const).map(key =>
-          <Button key={key} variant="secondary" aria-pressed={platform === key} onClick={() => { setPlatform(key); setOtherDevice(false); }}>
-            <Icon name={platforms[key].icon} size={18} />{key === "ios" ? "iOS" : platforms[key].label}
-          </Button>)}
-      </div>
-      <h3>Как подключиться{platform !== "other" ? " · " + selection.label : ""}</h3>
-      <ol className="mzt-steps">
-        <li>{selection.source ? <>Установите из {selection.source} VPN-клиент с импортом подписок по ссылке.</>
-          : "На нужном устройстве откройте VPN-клиент, который поддерживает импорт подписок."}</li>
-        <li>Импортируйте ссылку подписки или отсканируйте QR-код в приложении, если оно поддерживает QR.</li>
-        <li>Обновите список в приложении и выберите доступный профиль.</li>
-      </ol>
+      <PlatformSelector value={platform === "other" ? null : platform} controls="connect-platform-guide"
+        onChange={key => { setPlatform(key); setOtherDevice(false); }} />
+      <section id="connect-platform-guide" aria-labelledby="connect-platform-title">
+        <div className="mz-platform-content" key={platform}>
+          <h3 id="connect-platform-title">Как подключиться{platform !== "other" ? " · " + selection.label : ""}</h3>
+          <ol className="mzt-steps">
+            <li>{selection.source ? <>Установите из {selection.source} VPN-клиент с импортом подписок по ссылке.</>
+              : "На нужном устройстве откройте VPN-клиент, который поддерживает импорт подписок."}</li>
+            <li>Импортируйте ссылку подписки или отсканируйте QR-код в приложении, если оно поддерживает QR.</li>
+            <li>Обновите список в приложении и выберите доступный профиль.</li>
+          </ol>
+        </div>
+      </section>
       <Button variant="secondary" aria-expanded={otherDevice} onClick={() => setOtherDevice(!otherDevice)}>
         <Icon name="qr" size={18} />Подключить другое устройство
       </Button>

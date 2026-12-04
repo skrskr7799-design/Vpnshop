@@ -407,6 +407,23 @@ try {
   assert.equal(marketingConsent, false);
   await menu("Подключение");
   await until(text("Выберите платформу"));
+  const platformCases = [["ios", "iPhone и iPad", "App Store"], ["android", "Android", "Google Play"], ["windows", "Windows", "сайта разработчика"], ["mac", "macOS", "App Store или сайта разработчика"], ["androidTv", "Android TV", "Google Play на телевизоре"], ["appleTv", "Apple TV", "App Store на Apple TV"]];
+  const beforePlatforms = accessRequests;
+  for (const width of [320, 360, 390, 768, 1280]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 820 });
+    await until('Boolean(document.querySelector(".mz-platform-selector")?.checkVisibility())');
+    assert.ok(await evaluate('(() => { const rail = document.querySelector(".mz-platform-selector"), buttons = [...rail.querySelectorAll("button")]; return buttons.length === 6 && rail.scrollWidth <= rail.clientWidth + 1 && buttons.every(b => b.offsetWidth >= 44 && b.offsetHeight >= 44) && buttons[0].offsetTop === buttons[2].offsetTop && buttons[3].offsetTop > buttons[0].offsetTop; })()'));
+  }
+  await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
+  for (const [key, title, source] of platformCases) {
+    await evaluate(`document.querySelector('.mz-platform-option[data-platform="${key}"]').click()`);
+    await until(`(() => { const rail = document.querySelector(".mz-platform-selector"); const selected = rail.querySelectorAll('[aria-pressed=true]'); return selected.length === 1 && selected[0].dataset.platform === ${JSON.stringify(key)} && document.querySelector("#connect-platform-title").textContent === ${JSON.stringify("Как подключиться · " + title)} && document.querySelector("#connect-platform-guide li").textContent.includes(${JSON.stringify(source)}); })()`);
+  }
+  await until('(() => { const active = document.querySelector(".mz-platform-option[aria-pressed=true]").getBoundingClientRect(), marker = document.querySelector(".mz-platform-indicator").getBoundingClientRect(); return Math.abs(active.x-marker.x)<1 && Math.abs(active.y-marker.y)<1 && Math.abs(active.width-marker.width)<1 && Math.abs(active.height-marker.height)<1; })()');
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  assert.ok(await evaluate('getComputedStyle(document.querySelector(".mz-platform-content")).animationName === "none" && parseFloat(getComputedStyle(document.querySelector(".mz-platform-indicator")).transitionDuration) <= .001'));
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+  assert.equal(accessRequests, beforePlatforms, "Platform selection never reveals subscription credentials");
   await click("Подключить другое устройство");
   await until(text("Показать ссылку и QR"));
   await click("Показать устройства");
