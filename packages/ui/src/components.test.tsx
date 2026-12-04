@@ -1,8 +1,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { PlatformSelector, SectionCapsule, BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, TimelineEntry, ActionRail, DataListHeader, EventLog, EventLogEntry, Feedback, ObservationStatus, MetricCard } from "./index";
+import { NotificationCount, PlatformSelector, SectionCapsule, BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, TimelineEntry, ActionRail, DataListHeader, EventLog, EventLogEntry, Feedback, ObservationStatus, MetricCard } from "./index";
 
 describe("MZT UI semantics", () => {
+  it("renders only real notification counts, preserving unknown and capped states", () => {
+    expect(renderToStaticMarkup(<NotificationCount count={0} />)).toBe("");
+    expect(renderToStaticMarkup(<NotificationCount count={undefined} />)).toBe("");
+    expect(renderToStaticMarkup(<NotificationCount count={105} className="custom" />)).toContain('class="mz-notification-count custom" aria-hidden="true">99+');
+    expect(renderToStaticMarkup(<NotificationCount count="!" />)).toContain('aria-hidden="true">!');
+  });
   it("keeps the six named platform buttons and a single controlled selection", () => {
     const html = renderToStaticMarkup(<PlatformSelector value="appleTv" onChange={() => {}} controls="guide" />);
     expect(html.match(/data-platform="/g)).toHaveLength(6);

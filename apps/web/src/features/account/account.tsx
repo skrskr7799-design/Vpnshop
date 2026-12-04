@@ -4,7 +4,7 @@ import { useProductConfig } from "../../config";
 import { ProductLinks } from "../../components/ProductLinks";
 import { formatMinorAmount, type OwnerSubscription } from "@vpn/shared";
 import { skipToken, useQuery } from "@tanstack/react-query";
-import { BrandMark, Button, MobileSidebar, ErrorState, Icon, IconButton, LabyrinthBackground, MobileNavigation, PageHeaderAside, Skeleton, type IconName } from "@vpn/ui";
+import { BrandMark, Button, MobileSidebar, ErrorState, Icon, IconButton, LabyrinthBackground, MobileNavigation, NotificationCount, PageHeaderAside, Skeleton, type IconName } from "@vpn/ui";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { request } from "../../api/client";
@@ -111,7 +111,7 @@ export function AccountShell() {
   const notice = <Link to="/account/notices" className="mzt-notice-link mz-shell-control"
             aria-label={unread ? "Уведомления, непрочитано: " + unread : "Уведомления"}>
             <Icon name="bell" size={20} />
-            {unread > 0 && <span aria-hidden="true">{Math.min(99, unread)}{unread > 99 ? "+" : ""}</span>}
+            <NotificationCount count={unread} />
           </Link>;
   if (data?.mztNameRequired) return <AuthPage title="Выберите имя"><NameSelection>{exit}</NameSelection></AuthPage>;
   return <div className="mzt-account">

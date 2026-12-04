@@ -296,6 +296,7 @@ try {
   await verifyMobileSidebar({ send, evaluate, until, rail: ".mzt-rail", main: "#account-main" });
   await evaluate(`document.querySelector('button[aria-label="Как рассчитан срок"]').click()`);
   await until('Boolean(document.querySelector("[role=tooltip]:popover-open"))');
+  assert.ok(await evaluate('["above", "below"].includes(document.querySelector("[role=tooltip]:popover-open").dataset.placement)'));
   await evaluate(`document.querySelector('button[aria-label="Как рассчитан срок"]').focus()`);
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
@@ -371,6 +372,7 @@ try {
   assert.equal(await evaluate('document.querySelectorAll(".mzt-support-row .mzt-support-unread").length'), 0);
   await fit();
   await until('document.querySelector(".mzt-notice-link").getAttribute("aria-label").includes("непрочитано: 1")');
+  assert.ok(await evaluate('document.querySelector(".mzt-notice-link .mz-notification-count").textContent === "1"'));
   await evaluate('document.querySelector(".mzt-notice-link").click()');
   await until(text("Проверка сообщения"));
   assert.equal(await evaluate('document.querySelector("main h1").textContent.trim()'), "Уведомления");

@@ -77,7 +77,22 @@ export function Tabs({ label, items, value, onChange, children, capsule = false 
   value: string; onChange: (value: string) => void; children: ReactNode; capsule?: boolean }) {
   const id = useId();
   const list = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const previousValue = useRef(value);
   const selected = items.findIndex(item => item.value === value);
+  useEffect(() => {
+    const node = panel.current;
+    if (!node || previousValue.current === value) return;
+    previousValue.current = value;
+    // Restart only on a real selection change, not a polling render. Keep the panel
+    // mounted so inputs, focus and local component state are not reset by motion.
+    node.removeAttribute("data-mz-section-enter");
+    let next = 0;
+    const first = requestAnimationFrame(() => {
+      next = requestAnimationFrame(() => node.setAttribute("data-mz-section-enter", ""));
+    });
+    return () => { cancelAnimationFrame(first); cancelAnimationFrame(next); };
+  }, [value]);
   useEffect(() => {
     const rail = list.current;
     const tab = rail?.children[selected];
@@ -100,7 +115,7 @@ export function Tabs({ label, items, value, onChange, children, capsule = false 
       id={id + "-" + index} aria-controls={id + "-panel"} onClick={() => onChange(item.value)}
       onKeyDown={event => handleKey(event, index)}>{item.label}</button>)}</div>
     {capsule && <SectionCapsule label={label} items={items} value={value} onChange={onChange} panelId={id + "-panel"} />}
-    <div role="tabpanel" id={id + "-panel"} aria-labelledby={id + "-" + selected} tabIndex={0}>{children}</div></>;
+    <div ref={panel} role="tabpanel" id={id + "-panel"} aria-labelledby={id + "-" + selected} tabIndex={0}>{children}</div></>;
 }
 
 /** Responsive section navigation: native buttons and modal overflow, one shared content panel. */
@@ -350,6 +365,7 @@ export function Tooltip({ text, children }: { text: string; children: (id: strin
     const width = popup.offsetWidth;
     const left = Math.max(8, Math.min(innerWidth - width - 8, rect.left + (rect.width - width) / 2));
     const below = rect.bottom + 6 + popup.offsetHeight <= innerHeight;
+    popup.dataset.placement = below ? "below" : "above";
     popup.style.left = left + "px";
     popup.style.top = Math.max(8, below ? rect.bottom + 6 : rect.top - popup.offsetHeight - 6) + "px";
   }
@@ -377,6 +393,12 @@ export function Tooltip({ text, children }: { text: string; children: (id: strin
 
 export function InfoTip({ label, text }: { label: string; text: string }) {
   return <Tooltip text={text}>{id => <IconButton icon="help" label={label} aria-describedby={id} />}</Tooltip>;
+}
+/** Only the displayed count is keyed: unchanged polling results never restart the entrance. */
+export function NotificationCount({ count, className = "" }: { count: number | "!" | undefined; className?: string }) {
+  if (count === undefined || (typeof count === "number" && count <= 0)) return null;
+  const label = typeof count === "number" && count > 99 ? "99+" : String(count);
+  return <span key={label} className={"mz-notification-count " + className} aria-hidden="true">{label}</span>;
 }
 export function Toast({ children }: { children: ReactNode }) {
   return <div className="mz-toast" role="status">{children}</div>;

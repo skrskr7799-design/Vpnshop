@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Dialog, EmptyState, Icon, IconButton, Skeleton, StatusIndicator } from "@vpn/ui";
+import { Button, Dialog, EmptyState, Icon, IconButton, NotificationCount, Skeleton, StatusIndicator } from "@vpn/ui";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { api, ApiError, errorText } from "./api";
@@ -82,8 +82,7 @@ export function NotificationCenter() {
     <div className="admin-notification-trigger" data-stale={stale || undefined}>
       <IconButton className="mz-shell-control" icon="bell" label={"Уведомления · " + caption} aria-haspopup="dialog" aria-expanded={open}
         onClick={() => { setOpen(true); void latest.refetch(); }} />
-      {typeof count === "number" && count > 0 && <span className="admin-notification-badge" aria-hidden="true">{count > 99 ? "99+" : count}</span>}
-      {stale && count === undefined && <span className="admin-notification-badge" aria-hidden="true">!</span>}
+      <NotificationCount count={stale && count === undefined ? "!" : count} className="admin-notification-badge" />
     </div>
     <Dialog open={open} title="Уведомления" className="admin-notification-panel" dismissOnBackdrop onClose={close}>
       <p className="admin-meta" aria-live="polite">{caption}</p>
@@ -97,7 +96,7 @@ export function NotificationCenter() {
         const rows = page.data?.items.filter(row => (new Date(row.createdAt).toDateString() === today) === currentDay) ?? [];
         return rows.length > 0 && <section className="admin-notification-group" key={String(currentDay)}>
           <h3>{currentDay ? "Сегодня" : "Ранее"}</h3>
-          <ul>{rows.map(row => <li key={row.id}>
+          <ul>{rows.map(row => <li key={row.id} className="mz-notification-row">
             <div className="admin-notification-item">
               <Icon name="bell" size={15} />
               <Link to={row.destination} onClick={close}>{labels[row.kind] ?? "Событие"}</Link>

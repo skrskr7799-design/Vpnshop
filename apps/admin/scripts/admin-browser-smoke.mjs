@@ -465,6 +465,8 @@ try {
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   await evaluate('document.querySelector(\'.admin-settings .mz-section-capsule-rail button[aria-label="Пороги предупреждений"]\').click()');
   await until('document.querySelector(".admin-settings .mz-section-capsule-caption").textContent === "Пороги предупреждений"');
+  await until('Boolean(document.querySelector(".admin-settings [role=tabpanel][data-mz-section-enter]"))');
+  assert.ok(await evaluate('getComputedStyle(document.querySelector(".admin-settings [role=tabpanel]")).animationName === "mz-content-reveal"'));
   await until(text("15 мин · 900 сек"));
   await click("Изменить пороги");
   assert.ok(await evaluate('document.querySelector("input[name=fulfillmentLagWarnSeconds]").min === "30" && document.querySelector("input[name=paymentLagWarnSeconds]").max === "86400"'));
@@ -795,6 +797,11 @@ try {
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", text: " ", windowsVirtualKeyCode: 32 });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
   await until(text("Новое обращение"));
+  assert.ok(await evaluate('document.querySelector(".admin-notification-badge").textContent === "99+" && getComputedStyle(document.querySelector(".admin-notification-badge")).animationName === "mz-count-enter"'));
+  assert.ok(await evaluate('getComputedStyle(document.querySelector(".admin-notification-panel")).animationName === "mz-notification-panel-in" && getComputedStyle(document.querySelector(".mz-notification-row")).animationName === "mz-content-reveal"'));
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  assert.ok(await evaluate('getComputedStyle(document.querySelector(".admin-notification-panel")).animationName === "none" && getComputedStyle(document.querySelector(".mz-notification-count")).animationName === "none"'));
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
   assert.equal(noticeReads, 0);
   await fit();
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
@@ -803,6 +810,7 @@ try {
   await evaluate(bell + ".click()");
   await click("Прочитать до этого события");
   await until(text("Непрочитанных событий нет"));
+  await until('!document.querySelector(".admin-notification-badge") && !document.querySelector(".mz-notification-row")');
   assert.equal(noticeReads, 1);
   await evaluate(`document.querySelector('.admin-notification-panel button[aria-label="Закрыть"]').click()`);
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
