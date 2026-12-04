@@ -766,9 +766,9 @@ html:has(.mz-mobile-sidebar[open]) { overflow: hidden; }
 
 /* Motion System II: only visible local feedback, never a whole-page or polling animation. */
 .mz-badge { transition: color var(--mz-motion-content) ease, background-color var(--mz-motion-content) ease, border-color var(--mz-motion-content) ease; }
-[role="tabpanel"][data-mz-section-enter] { animation: mz-content-reveal var(--mz-motion-content) var(--mz-motion-ease) both; }
+[role="tabpanel"][data-mz-section-enter] { animation: mz-content-reveal var(--mz-motion-content) var(--mz-motion-ease); }
 .mz-platform-content { animation-duration: var(--mz-motion-content); }
-.mz-toast, .mz-feedback, .mz-notification-row { animation: mz-content-reveal var(--mz-motion-feedback) var(--mz-motion-ease); }
+.mz-toast, .mz-feedback:not(.mz-form-shake), .mz-notification-row { animation: mz-content-reveal var(--mz-motion-feedback) var(--mz-motion-ease); }
 .mz-feedback { transition: color var(--mz-motion-content) ease, border-color var(--mz-motion-content) ease; }
 .mz-notification-count { animation: mz-count-enter var(--mz-motion-feedback) var(--mz-motion-ease); }
 .mz-notification-count { transform-origin: center; }
