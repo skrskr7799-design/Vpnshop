@@ -44,6 +44,7 @@ const paths = {
   filter: "M3 5h18l-7 8v6l-4 2v-8z",
   shield: "M12 3 4 6v6c0 5 4 8 8 10 4-2 8-5 8-10V6zM8 12l3 3 5-6",
   send: "m3 4 18 8-18 8 4-8zM7 12h14",
+  arrowUp: "M12 20V4m-7 7 7-7 7 7",
   userPlus: "M15 20v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM19 7v6m-3-3h6",
   more: "M5 12h.01M12 12h.01M19 12h.01",
 } as const;

@@ -353,6 +353,8 @@ try {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(input, "Можно уточнить?");
     input.dispatchEvent(new Event("input", {bubbles:true}));
   `);
+  await until('Boolean(document.querySelector(".mz-message-composer[data-expanded]"))');
+  assert.ok(await evaluate('getComputedStyle(document.querySelector(".mz-conversation[data-scroll]")).overflowY === "auto"'));
   await click("Отправить");
   await until(text("Можно уточнить?"));
   assert.equal(await evaluate('document.querySelectorAll(".mz-conversation-day").length'), 1);

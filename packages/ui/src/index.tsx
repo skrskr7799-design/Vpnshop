@@ -364,8 +364,64 @@ export function TimelineEntry({ title, dateTime, timeLabel, children }: {
     <div className="mz-activity-copy"><strong>{title}</strong>{children}</div>
     <time dateTime={dateTime} className="mz-activity-time">{timeLabel}</time></li>;
 }
-export function Conversation({ children, appearance }: { children: ReactNode; appearance?: "private" }) {
-  return <ol className="mz-conversation" data-appearance={appearance} aria-label="Переписка">{children}</ol>;
+/** Bounded native scroll area; follow incoming messages only while near the end. */
+export function Conversation({ children, appearance, scroll }: { children: ReactNode; appearance?: "private";
+  scroll?: { pageKey: string; latestPage: boolean; lastMessageId?: string } }) {
+  const list = useRef<HTMLOListElement>(null);
+  const previousPage = useRef<string | undefined>(undefined);
+  const following = useRef(true);
+  const pageKey = scroll?.pageKey;
+  const latestPage = scroll?.latestPage;
+  const lastMessageId = scroll?.lastMessageId;
+  useEffect(() => {
+    const node = list.current;
+    if (!node || pageKey === undefined) return;
+    const changed = previousPage.current !== pageKey;
+    previousPage.current = pageKey;
+    if (changed) {
+      following.current = Boolean(latestPage);
+      node.scrollTop = latestPage ? node.scrollHeight : 0;
+    } else if (latestPage && following.current) {
+      node.scrollTop = node.scrollHeight;
+    }
+  }, [pageKey, latestPage, lastMessageId]);
+  return <ol ref={list} className="mz-conversation" data-appearance={appearance} aria-label="Переписка"
+    data-scroll={scroll ? true : undefined} tabIndex={scroll ? 0 : undefined}
+    onScroll={scroll ? event => {
+      const node = event.currentTarget;
+      following.current = node.scrollHeight - node.clientHeight - node.scrollTop <= 48;
+    } : undefined}>{children}</ol>;
+}
+/** Single-surface reply control. The caller owns submission, permissions and retries. */
+export function MessageComposer({ name, value, onChange, label, hint, sendLabel, pending = false }: {
+  name: string; value: string; onChange: (value: string) => void; label: string; hint: string;
+  sendLabel: string; pending?: boolean;
+}) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  const hintId = useId();
+  useEffect(() => {
+    const node = field.current;
+    if (!node) return;
+    const resize = () => {
+      node.style.height = "0px";
+      node.style.height = Math.min(144, Math.max(44, node.scrollHeight)) + "px";
+    };
+    resize();
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, [value]);
+  return <div className="mz-message-composer" data-expanded={value.length > 0 || undefined}>
+    <span id={hintId} className="mz-visually-hidden">{hint}</span>
+    <textarea ref={field} className="mz-composer-input" name={name} value={value}
+      onChange={event => onChange(event.target.value)} aria-label={label} aria-describedby={hintId}
+      placeholder={label + "…"} rows={1} maxLength={2000} required disabled={pending} />
+    <div className="mz-composer-tools">
+      <InfoTip label="Кому будет видно сообщение" text={hint} />
+      <Button className="mz-composer-send" type="submit" loading={pending} disabled={!value.trim()}>
+        {!pending && <Icon name="arrowUp" size={21} />}<span className="mz-visually-hidden">{sendLabel}</span>
+      </Button>
+    </div>
+  </div>;
 }
 export function ConversationDay({ dateTime, label }: { dateTime: string; label: ReactNode }) {
   return <li className="mz-conversation-day"><time dateTime={dateTime}>{label}</time></li>;

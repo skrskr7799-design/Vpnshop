@@ -1,7 +1,7 @@
-import { Disclosure, Button, Checkbox, CodeDisplay, Dialog, DialogActions, Feedback, FormField, Input, PasswordInput, Select, Switch, Textarea } from "@vpn/ui";
+import { Disclosure, Button, Checkbox, CodeDisplay, Dialog, DialogActions, Feedback, FormField, Input, MessageComposer, PasswordInput, Select, Switch, Textarea } from "@vpn/ui";
 import { adminCommandPolicy } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiError, errorText } from "./api";
 import { useCan, useSession } from "./session";
 import { FactComparison, Facts, optionCaption, valueText } from "./views";
@@ -137,19 +137,21 @@ export function Action({ title, operation, permission, target, version, fields =
       <Button variant="secondary" loading={pending} onClick={() => policy.stepUp ? setPreviewOpen(true) : void execute()}>
         {policy.stepUp ? "Вернуться к попытке" : "Повторить тот же запрос"}</Button>
     </div> : <form onSubmit={prepare}>
-      {renderFields ? renderFields(pending) : fields.map(field => field.type === "checkbox" ? (field.booleanControl === "switch"
+      {inlineReply && <MessageComposer name="publicReply" value={replyDraft} onChange={setReplyDraft}
+        label="Ответ клиенту" hint="Сообщение увидит клиент." sendLabel={title} pending={pending} />}
+      {renderFields ? renderFields(pending) : fields.filter(field => !inlineReply || field.name !== "publicReply").map(field => field.type === "checkbox" ? (field.booleanControl === "switch"
         ? <Switch key={field.name} name={field.name} defaultChecked={field.value === "true"}>{field.label}</Switch>
         : <Checkbox key={field.name} name={field.name} defaultChecked={field.value === "true"}>{field.label}</Checkbox>) : <FormField key={field.name} label={field.label} hint={field.hint}>
         {control => field.options ? <Select {...control} name={field.name} defaultValue={field.value}>{field.required === false && <option value="">—</option>}
           {field.options.map(option => typeof option === "string" ? <option key={option} value={option}>{optionCaption(option)}</option> :
             <option key={option.value} value={option.value}>{option.label}</option>)}</Select>
-          : field.type === "textarea" ? <Textarea {...control} name={field.name} rows={inlineReply ? 2 : 3} maxLength={2000} placeholder={inlineReply ? "Напишите ответ клиенту…" : undefined} disabled={inlineReply && pending} {...(inlineReply ? { value: replyDraft, onChange: (event: ChangeEvent<HTMLTextAreaElement>) => setReplyDraft(event.target.value) } : {})} required={field.required ?? true} />
+          : field.type === "textarea" ? <Textarea {...control} name={field.name} rows={3} maxLength={2000} required={field.required ?? true} />
           : field.type === "password" ? <PasswordInput {...control} name={field.name} minLength={12} maxLength={128} autoComplete="new-password" required={field.required ?? true} />
           : <Input {...control} name={field.name} type={field.type ?? "text"} defaultValue={field.value} min={field.min} max={field.max} required={field.required ?? true} />}
       </FormField>)}
       {policy.reason && <FormField label="Причина изменения" hint="Укажите причину для журнала действий.">{control =>
         <Textarea {...control} name="reason" minLength={5} maxLength={500} rows={2} required />}</FormField>}
-      <Button type="submit" variant={inlineReply ? "primary" : presentation.danger && !policy.stepUp ? "danger" : "secondary"} loading={pending} disabled={inlineReply && !replyDraft.trim()}>{policy.stepUp ? "Проверить изменения" : title}</Button>
+      {!inlineReply && <Button type="submit" variant={presentation.danger && !policy.stepUp ? "danger" : "secondary"} loading={pending}>{policy.stepUp ? "Проверить изменения" : title}</Button>}
     </form>}
     <Dialog open={previewOpen} onClose={closePreview} title={title} busy={pending} className="command-confirm">
       {preview && <>

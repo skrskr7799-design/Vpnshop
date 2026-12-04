@@ -1,6 +1,6 @@
 import { useProductConfig } from "../../config";
 import { ProductLinks } from "../../components/ProductLinks";
-import { Disclosure, Badge, Breadcrumbs, Button, ConfirmDialog, Dialog, Icon, PageHeader, StatusIndicator, Timeline, TimelineEntry, Conversation, ConversationDay, ConversationMessage, ActionRail } from "@vpn/ui";
+import { Disclosure, Badge, Breadcrumbs, Button, ConfirmDialog, Dialog, Icon, PageHeader, StatusIndicator, Timeline, TimelineEntry, Conversation, ConversationDay, ConversationMessage, MessageComposer, ActionRail } from "@vpn/ui";
 import type { CaseSummary, OwnerOrderSummary, Page, SupportDetail } from "@vpn/shared";
 import { supportCategory } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";
@@ -149,14 +149,14 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
         <div className="mzt-support-meta"><span className="mz-muted">№ {ticket.id.slice(0, 8)}</span><StatusIndicator status={ticket.status} appearance="capsule">{supportCaption(ticket.status)}</StatusIndicator></div>
         <h2>{ticket.subject || categoryCaption(ticket.category)}</h2>
         <div className="mzt-support-meta"><span>{categoryCaption(ticket.category)}</span><span>Обновлено: {date(ticket.updatedAt)}</span></div>
-        {ticket.orderId && <Link className="mzt-record-link" to={`/account/orders/${ticket.orderId}`}>Связанный заказ <Icon name="arrow" size={16} /></Link>}
+        {ticket.orderId && <Link className="mz-navigation-link" to={`/account/orders/${ticket.orderId}`}>Связанный заказ <Icon name="arrow" size={16} /></Link>}
       </header>
       <div className="mzt-support-chat">
         {(cursor || query.data?.messages.nextCursor) && <ActionRail label="Навигация по переписке">
           {cursor && <Button variant="quiet" onClick={() => setCursor(undefined)}>Новые сообщения</Button>}
           {query.data?.messages.nextCursor && <Button variant="quiet" onClick={() => setCursor(query.data!.messages.nextCursor!)}>Ранние сообщения</Button>}
         </ActionRail>}
-        <Conversation appearance="private">
+        <Conversation appearance="private" scroll={{ pageKey: ticketPath + ":" + (cursor ?? ""), latestPage: !cursor, lastMessageId: messages.at(-1)?.id }}>
           {messages.map((message, index) => <Fragment key={message.id}>
             {(index === 0 || dayLabel(messages[index - 1]?.createdAt) !== dayLabel(message.createdAt)) &&
               <ConversationDay dateTime={message.createdAt} label={dayLabel(message.createdAt)} />}
@@ -167,8 +167,7 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
         {messages.length === 0 && <p className="mz-muted">Сообщений пока нет.</p>}
       </div>
       {ticket.status === "CLOSED" ? <p>Обращение закрыто.</p> : ticket.status === "RESOLVED" ? <p>Поддержка отметила обращение решённым. Его можно открыть снова.</p> : <form className="mzt-form mzt-thread-form" onSubmit={event => void submit(event)}>
-        <label>Сообщение<textarea value={draft} onChange={event => setDraft(event.target.value)} rows={2} maxLength={2000} placeholder="Напишите сообщение…" disabled={pending} required /></label>
-        <div className="mzt-support-send"><Button type="submit" loading={pending} disabled={!draft.trim()}><Icon name="send" size={17} />Отправить</Button></div>
+        <MessageComposer name="message" value={draft} onChange={setDraft} label="Сообщение" hint="Сообщение увидит поддержка MZT. Не отправляйте пароли и ссылки для подключения." sendLabel="Отправить" pending={pending} />
       </form>}
       {error && !confirmClose && <p role="alert">{error}</p>}
       {ticket.status !== "CLOSED" && <ActionRail label="Действия с обращением">

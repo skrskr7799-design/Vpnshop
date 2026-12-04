@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, Conversation, ConversationDay, ConversationMessage, Timeline, TimelineEntry, ActionRail, DataListHeader, EventLog, EventLogEntry, Feedback, ObservationStatus, MetricCard } from "./index";
+import { BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, TimelineEntry, ActionRail, DataListHeader, EventLog, EventLogEntry, Feedback, ObservationStatus, MetricCard } from "./index";
 
 describe("MZT UI semantics", () => {
   it("renders an optional private conversation day without inventing message state", () => {
@@ -132,6 +132,15 @@ describe("MZT UI semantics", () => {
     expect(html).toContain('class="mz-disclosure-reveal"');
     expect(html).toContain('class="mz-disclosure-content"');
     expect(html).toContain("<p>Актуально</p>");
+  });
+  it("keeps the compact message composer native, labeled and disabled for blank drafts", () => {
+    const html = renderToStaticMarkup(<form><MessageComposer name="publicReply" value="" onChange={() => {}} label="Ответ клиенту" hint="Сообщение увидит клиент." sendLabel="Ответить" /></form>);
+    expect(html).toContain('aria-label="Ответ клиенту"');
+    expect(html).toContain('name="publicReply"');
+    expect(html).toContain('aria-describedby=');
+    expect(html).toContain('class="mz-composer-tools"');
+    expect(html).toContain('disabled=""');
+    expect(html).toContain("Сообщение увидит клиент.");
   });
   it("keeps compact disclosure menus accessible without a duplicate chevron", () => {
     const html = renderToStaticMarkup(<Disclosure variant="menu" icon="more" label="Действия с устройством">Действия</Disclosure>);

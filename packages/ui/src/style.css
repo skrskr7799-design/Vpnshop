@@ -184,7 +184,14 @@ textarea.mz-control { resize: vertical; }
 .mz-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
 .mz-pagination { margin-block: 1rem; }
 .mz-breadcrumbs { margin-block-end: 1rem; }
-.mz-breadcrumbs a { display: inline-flex; min-height: 44px; align-items: center; gap: .45rem; }
+.mz-breadcrumbs a, .mz-navigation-link {
+  display: inline-flex; min-height: 44px; align-items: center; gap: .45rem; min-width: 0;
+  color: var(--mz-violet); text-decoration: none; font-weight: 550;
+  transition: color var(--mz-fast);
+}
+.mz-breadcrumbs a svg, .mz-navigation-link svg { flex: none; }
+.mz-breadcrumbs a:hover, .mz-navigation-link:hover { color: var(--mz-violet-hover); }
+.mz-breadcrumbs a:focus-visible, .mz-navigation-link:focus-visible { border-radius: 4px; }
 .mz-page-header { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 1rem; }
 .mz-page-header > div { min-width: 0; }
 .mz-page-header h1 { font-size: clamp(1.8rem, 1.15rem + 2vw, 3rem); letter-spacing: -.045em; }
@@ -511,10 +518,35 @@ html[data-mzt-reduce-motion] .mz-brand-opening { display: none; }
 .mz-conversation > .mz-message[data-direction="outgoing"] {
   justify-self: end; background: #392B4C; border-radius: 12px 12px 4px 12px;
 }
-.mz-message-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; color: var(--mz-secondary); font-size: .75rem; }
-.mz-message-meta > strong { font-weight: 650; color: var(--mz-text); }
-.mz-message-meta > time { margin-inline-start: auto; overflow-wrap: anywhere; }
-.mz-message-text { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.mz-message-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; color: var(--mz-secondary); font-size: .6875rem; line-height: 1.35; }
+.mz-message-meta > strong { font-weight: 600; color: var(--mz-secondary); }
+.mz-message[data-direction="outgoing"] .mz-message-meta > strong { color: var(--mz-violet-hover); }
+.mz-message-meta > time { margin-inline-start: auto; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.mz-message-text { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; font-size: .9375rem; line-height: 1.5; font-weight: 450; }
+.mz-conversation[data-scroll] { max-block-size: min(52vh, 32rem); max-block-size: min(52dvh, 32rem); overflow-y: auto; overflow-x: hidden; align-content: start; padding: 4px 4px 4px 1px; scrollbar-width: thin; scrollbar-color: var(--mz-line) transparent; }
+.mz-visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+/* One shared composer for public support replies, without a second frame. */
+.mz-message-composer {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 2px 4px; align-items: end;
+  min-width: 0; padding: 4px; border: 1px solid var(--mz-control-border); border-radius: 24px; background: var(--mz-raised);
+  transition: border-color var(--mz-fast), border-radius var(--mz-fast);
+}
+.mz-message-composer[data-expanded] { grid-template-columns: minmax(0,1fr); border-radius: 20px; }
+.mz-message-composer:focus-within { border-color: var(--mz-violet); }
+.mz-message-composer .mz-composer-input {
+  display: block; width: 100%; min-width: 0; min-height: 44px; max-height: 144px; box-sizing: border-box;
+  resize: none; border: 0; background: transparent; padding: 10px 8px 8px 12px;
+  color: var(--mz-text); font-size: 16px; line-height: 22px; overflow-y: auto; border-radius: 16px;
+}
+.mz-message-composer .mz-composer-input:focus { outline: none; }
+.mz-message-composer .mz-composer-input:focus-visible { outline: 2px solid var(--mz-focus); outline-offset: -2px; }
+.mz-composer-tools { display: flex; align-items: center; justify-content: end; gap: 2px; min-width: 0; }
+.mz-composer-tools .mz-icon-button { width: 44px; min-height: 44px; border-radius: 50%; color: var(--mz-secondary); }
+.mz-composer-tools .mz-composer-send { width: 44px; height: 44px; min-height: 44px; flex: none; padding: 0; border-radius: 50%; }
+.mz-composer-tools .mz-composer-send:disabled { background: var(--mz-rail); color: var(--mz-muted); }
+@media (prefers-reduced-motion: reduce) {
+  .mz-message-composer, .mz-breadcrumbs a, .mz-navigation-link { transition: none; }
+}
 .mz-action-rail { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .mz-action-rail > .mz-icon-button { min-inline-size: 44px; min-block-size: 44px; }
 @media (max-width: 479px) {

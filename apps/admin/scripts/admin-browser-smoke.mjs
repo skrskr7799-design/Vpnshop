@@ -737,12 +737,15 @@ try {
   assert.equal(await evaluate("Boolean(window.adminUnsafe || document.querySelector('.mz-conversation img'))"), false);
   assert.ok(await evaluate('Boolean(document.querySelector(".mz-conversation > [data-direction=incoming] .mz-message-text"))'));
   assert.equal(await evaluate(text("Ответить или изменить статус")), false);
-  assert.ok(await evaluate(text("Ответить")));
+  assert.ok(await evaluate('Boolean(document.querySelector(".admin-support-composer .mz-composer-send"))'));
   assert.equal(await evaluate(text("Назначить ответственного")), false);
   const beforeReply = stepUps;
   await until('Boolean(document.querySelector(".admin-support-composer textarea[name=publicReply]")?.checkVisibility())');
   assert.equal(await evaluate(text("Изменить статус")), false);
+  assert.ok(await evaluate('document.querySelector(".admin-support-composer .mz-composer-send").disabled'));
+  assert.ok(await evaluate('getComputedStyle(document.querySelector(".mz-conversation[data-scroll]")).overflowY === "auto"'));
   await fillReply("Проверка ответа через рабочую форму");
+  await until('Boolean(document.querySelector(".mz-message-composer[data-expanded]"))');
   await click("Ответить");
   await verifyCommandResult("support.reply-saved");
   await until('document.querySelector(".admin-support-composer textarea[name=publicReply]")?.value === ""');

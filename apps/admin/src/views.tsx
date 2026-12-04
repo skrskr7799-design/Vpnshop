@@ -660,7 +660,7 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
       </div>
       <dl className="admin-support-facts admin-support-primary">
         <div className="admin-support-client"><dt>Клиент</dt><dd><span>{typeof ticket.customer === "string" && ticket.customer ? ticket.customer : "Не указан"}</span>
-          {canReadUsers && typeof ticket.userId === "string" && <Link to={"/users/" + ticket.userId}>Карточка пользователя</Link>}</dd></div>
+          {canReadUsers && typeof ticket.userId === "string" && <Link className="mz-navigation-link" to={"/users/" + ticket.userId}>Карточка пользователя <Icon name="arrow" size={16} /></Link>}</dd></div>
         <div><dt>Категория</dt><dd>{valueText(ticket.category)}</dd></div>
         <div><dt>Приоритет</dt><dd>{valueText(ticket.priority)}</dd></div>
       </dl>
@@ -669,12 +669,14 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
         <div><dt>Ответственный</dt><dd>{ticket.assignee ? valueText(ticket.assignee) : "Не назначен"}</dd></div>
         <div><dt>Обновлено</dt><dd>{valueText(ticket.updatedAt)}</dd></div>
       </dl>
-      {typeof ticket.orderId === "string" && <Link to={"/orders/" + ticket.orderId}>Связанный заказ</Link>}
+      {typeof ticket.orderId === "string" && <Link className="mz-navigation-link" to={"/orders/" + ticket.orderId}>Связанный заказ <Icon name="arrow" size={16} /></Link>}
       <Facts data={ticket} keys={["id", "userId", "createdAt"]} />
       {Array.isArray(query.data.case.customerIdentities) && query.data.case.customerIdentities.length > 0 &&
         <ul aria-label="Способы входа клиента">{query.data.case.customerIdentities.map(item => <li key={String(item)}>{String(item)}</li>)}</ul>}
     </Disclosure></section>}
-    <section className="mz-card panel admin-support-conversation"><h2>Переписка</h2><Conversation>
+    <section className="mz-card panel admin-support-conversation"><h2>Переписка</h2><Conversation scroll={{
+      pageKey: path + ":" + (pagination.get("cursor") ?? ""), latestPage: !pagination.has("cursor"), lastMessageId: messages.at(-1)?.id,
+    }}>
       {messages.map((message, index) => <Fragment key={message.id}>
         {typeof message.createdAt === "string" && day(message.createdAt) && (index === 0 || day(messages[index - 1]?.createdAt) !== day(message.createdAt)) &&
           <ConversationDay dateTime={message.createdAt} label={day(message.createdAt)} />}
