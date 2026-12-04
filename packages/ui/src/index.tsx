@@ -121,7 +121,7 @@ export function SectionCapsule({ label, items, value, onChange, panelId }: {
   }, []);
   return <div className="mz-section-capsule">
     <div role="group" aria-label={label} className="mz-section-capsule-rail"
-      style={{ gridTemplateColumns: "repeat(" + count + ", minmax(44px, 1fr))" }}>
+      style={{ gridTemplateColumns: "repeat(" + count + ", minmax(44px, 1fr))", maxWidth: (count * 52 + 8) + "px" }}>
       {active >= 0 && <span className="mz-section-capsule-indicator" aria-hidden="true"
         style={{ width: "calc((100% - 8px) / " + count + ")", transform: "translateX(" + active * 100 + "%)" }} />}
       {primary.map(item => <button type="button" key={item.value} aria-label={item.label}
@@ -134,13 +134,13 @@ export function SectionCapsule({ label, items, value, onChange, panelId }: {
       </button>}
     </div>
     <div className="mz-section-capsule-caption" aria-live="polite"><span key={value}>{selected?.label}</span></div>
-    <Dialog open={open} title="Другие разделы" onClose={() => setOpen(false)} dismissOnBackdrop className="mz-section-capsule-sheet">
+    {more.length > 0 && <Dialog open={open} title="Другие разделы" onClose={() => setOpen(false)} dismissOnBackdrop className="mz-section-capsule-sheet">
       <div className="mz-section-capsule-options">{more.map(item => <button type="button" key={item.value}
         aria-pressed={value === item.value} onClick={() => { onChange(item.value); setOpen(false); }}>
         <Icon name={item.icon ?? "grid"} size={20} /><span>{item.label}</span>
         {value === item.value && <Icon name="check" size={18} />}
       </button>)}</div>
-    </Dialog>
+    </Dialog>}
   </div>;
 }
 export function statusTone(status: string): Tone {

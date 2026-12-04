@@ -507,10 +507,6 @@
 .admin-service-section > a { justify-self: start; max-width: 100%; white-space: normal; }
 .admin-service-review { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .admin-service-review strong { font-size: 1.4rem; }
-@media (max-width: 819px) {
-  .admin-settings .mz-tabs { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); overflow: visible; }
-  .admin-settings .mz-tab { min-width: 0; min-height: 44px; white-space: normal; text-align: center; }
-}
 
 /* Approved restoration: compact ticket summary and opt-in allocation details. Existing card shapes stay unchanged. */
 .admin-support-summary > * + * { margin-block-start: .5rem; }

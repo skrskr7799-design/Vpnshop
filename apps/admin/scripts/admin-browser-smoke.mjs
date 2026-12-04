@@ -455,7 +455,15 @@ try {
   }
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   console.log("MZT registration switches: four native booleans, 48x28 tracks, 44px targets, saved summary and six responsive widths passed");
-  await evaluate(`[...document.querySelectorAll(".admin-settings [role=tab]")].find(node => node.textContent === "Пороги предупреждений").click()`);
+  for (const width of [320, 360, 390, 768]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: true });
+    await until('document.querySelector(".admin-settings .mz-section-capsule-rail").checkVisibility()');
+    assert.ok(await evaluate('(() => { const rail = document.querySelector(".admin-settings .mz-section-capsule-rail"); return rail.querySelectorAll("button").length === 4 && !rail.querySelector("[aria-haspopup]") && rail.scrollWidth <= rail.clientWidth + 1 && [...rail.querySelectorAll("button")].every(b => b.getBoundingClientRect().width >= 44 && b.getBoundingClientRect().height >= 44); })()'));
+    assert.equal(await evaluate('document.querySelector(".admin-settings .mz-tabs").checkVisibility()'), false);
+  }
+  await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
+  await evaluate('document.querySelector(\'.admin-settings .mz-section-capsule-rail button[aria-label="Пороги предупреждений"]\').click()');
+  await until('document.querySelector(".admin-settings .mz-section-capsule-caption").textContent === "Пороги предупреждений"');
   await until(text("15 мин · 900 сек"));
   await click("Изменить пороги");
   assert.ok(await evaluate('document.querySelector("input[name=fulfillmentLagWarnSeconds]").min === "30" && document.querySelector("input[name=paymentLagWarnSeconds]").max === "86400"'));

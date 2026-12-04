@@ -1,7 +1,7 @@
 import { MZT_RESERVED_NAMES } from "@vpn/shared";
 import { useState } from "react";
 import type { OwnerDevices, PanelAccessManagement } from "@vpn/shared";
-import { Button, CodeDisplay, Disclosure, FormField, Input, StatusIndicator, Tabs } from "@vpn/ui";
+import { Button, CodeDisplay, Disclosure, FormField, Input, StatusIndicator, Tabs, type IconName } from "@vpn/ui";
 import { createDraftPlanCode } from "./plan-code";
 import { describeWarningSeconds } from "./operations-presentation";
 import { Link } from "react-router";
@@ -294,10 +294,14 @@ export function Settings({ integrations }: { integrations?: Record<string, unkno
 function SettingsDetail({ integrations }: { integrations?: Record<string, unknown> }) {
   const query = useAdmin<Row>("/operations/settings");
   const [category, setCategory] = useState("access");
-  const categories = [{ value: "access", label: "Регистрация" }, { value: "identity", label: "Имена MZT" },
-    { value: "subscription", label: "Доступ" }, { value: "operations", label: "Пороги предупреждений" }];
+  const categories: { value: string; label: string; icon: IconName }[] = [
+    { value: "access", label: "Регистрация", icon: "userPlus" },
+    { value: "identity", label: "Имена MZT", icon: "users" },
+    { value: "subscription", label: "Доступ", icon: "key" },
+    { value: "operations", label: "Пороги предупреждений", icon: "warning" },
+  ];
   return <section className="mz-card panel admin-settings"><h2>Настройки магазина</h2><RequestState state={query} />
-    {query.data && !query.isError && <Tabs label="Категории настроек" items={categories} value={category} onChange={setCategory}>
+    {query.data && !query.isError && <Tabs capsule label="Категории настроек" items={categories} value={category} onChange={setCategory}>
       {category === "identity" &&
       <section><h3>Идентификаторы пользователей</h3>
         <dl className="admin-settings-facts">
