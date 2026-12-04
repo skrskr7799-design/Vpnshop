@@ -121,6 +121,11 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
           const dialog = document.querySelector("dialog[open]:not(.mz-drawer)");
           const rect = dialog?.getBoundingClientRect();
           if (dialog?.classList.contains("mzt-checkout-dialog") && innerWidth <= 600) return Math.abs(rect.bottom - innerHeight) <= 8;
+          if (dialog?.classList.contains("admin-notification-panel") && innerWidth >= 820) {
+            const trigger = document.querySelector(".admin-notification-trigger button")?.getBoundingClientRect();
+            return !!trigger && rect.left >= 8 && rect.bottom <= innerHeight - 8
+              && rect.top >= trigger.bottom && rect.top - trigger.bottom <= 24 && Math.abs(rect.right - trigger.right) <= 8;
+          }
           return !rect || Math.abs(rect.top + rect.bottom - innerHeight) <= 8;
         })(),
         unlabeled: [...document.querySelectorAll('input,select,textarea')].filter(x => x.checkVisibility() &&

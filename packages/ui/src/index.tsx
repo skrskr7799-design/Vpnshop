@@ -429,7 +429,7 @@ export function PasskeyList({ items, onRename, onRemove }: {
       <div className="mz-passkey-details">
         <strong><Icon name="key" size={16} /> {key.label}</strong>
         <span className="mz-muted">Добавлен {time(key.createdAt)}</span>
-        <span className="mz-muted">Последний вход {key.lastUsedAt ? time(key.lastUsedAt) : "—"}</span>
+        <span className="mz-muted">Последнее использование {key.lastUsedAt ? time(key.lastUsedAt) : "—"}</span>
       </div>
       <div className="mz-actions">
         <Button variant="quiet" onClick={() => onRename(key)}>Переименовать</Button>
