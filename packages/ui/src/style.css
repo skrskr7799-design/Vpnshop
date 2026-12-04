@@ -31,6 +31,7 @@
   --mz-space-6: 32px; --mz-space-7: 48px; --mz-space-8: 64px;
   --mz-radius: 8px; --mz-card-radius: 11px; --mz-dialog-radius: 14px;
   --mz-fast: 140ms; --mz-enter: 200ms; --mz-ease: cubic-bezier(.2,.8,.2,1);
+  --mz-motion-slide: 280ms; --mz-motion-ease: cubic-bezier(.22,.8,.22,1);
   --mz-shadow: 0 20px 72px #0009; --mz-overlay: #050507bd; --mz-layer-sticky: 4; --mz-layer-skip: 8;
   --mz-sans: "Manrope Variable",system-ui,-apple-system,"Segoe UI",sans-serif;
   --mz-display: var(--mz-sans);
@@ -48,8 +49,16 @@ h1, h2, h3 { line-height: 1.18; font-weight: 650; }
 a { color: var(--mz-violet); text-underline-offset: .2em; }
 a:hover { color: var(--mz-violet-hover); }
 button, input, select, textarea { font: inherit; color: inherit; }
-:focus-visible { outline: 2px solid var(--mz-focus); outline-offset: 3px; }
-h1[tabindex="-1"]:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--mz-focus); outline-offset: 2px; }
+h1[tabindex="-1"]:focus, .mz-dialog-header h2[tabindex="-1"]:focus { outline: none; }
+/* Controls carry their focus state inside the existing outline, not outside the shape. */
+.mz-control:focus { border-color: var(--mz-violet); }
+.mz-control:focus-visible { outline: 1px solid var(--mz-focus); outline-offset: -2px; }
+.mz-control[aria-invalid="true"]:focus { border-color: var(--mz-form-error); }
+.mz-control[aria-invalid="true"]:focus-visible { outline-color: var(--mz-form-error); }
+@media (forced-colors: active) {
+  .mz-control:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+}
 ::selection { background: var(--mz-violet); color: var(--mz-on-violet); }
 .mz-muted { color: var(--mz-muted); }
 .mz-error, [role="alert"] { color: var(--mz-form-error); }
@@ -298,6 +307,23 @@ textarea.mz-control { resize: vertical; }
   }
   .mz-mobile-nav > button { cursor: pointer; }
   .mz-mobile-nav > :is([aria-current], [aria-expanded="true"]) { background: var(--mz-selected); color: var(--mz-on-selected); }
+  .mz-mobile-nav { isolation: isolate; }
+  .mz-mobile-nav[data-motion-ready]::before {
+    content: ""; position: absolute; inset: 0 auto auto 0; pointer-events: none; z-index: -1;
+    width: var(--mz-nav-width); height: var(--mz-nav-height);
+    transform: translate3d(var(--mz-nav-x), var(--mz-nav-y), 0);
+    border-radius: 8px; background: var(--mz-selected);
+    transition: transform var(--mz-motion-slide) var(--mz-motion-ease), width var(--mz-motion-slide) var(--mz-motion-ease), height var(--mz-motion-slide) var(--mz-motion-ease);
+  }
+  .mz-mobile-nav[data-motion-ready] > :is([aria-current], [aria-expanded="true"]) { background: transparent; }
+  .mz-mobile-nav > :is(a,button) { transition: color 180ms ease; -webkit-tap-highlight-color: transparent; }
+  .mz-mobile-nav > :is(a,button) svg { transition: transform var(--mz-fast) var(--mz-motion-ease), color 180ms ease; }
+  .mz-mobile-nav > :is(a,button):active svg { transform: scale(.9); }
+  .mz-mobile-nav > :is([aria-current], [aria-expanded="true"]) svg { transform: translateY(-1px); }
+  @media (forced-colors: active) {
+    .mz-mobile-nav[data-motion-ready]::before { display: none; }
+    .mz-mobile-nav[data-motion-ready] > :is([aria-current], [aria-expanded="true"]) { background: Highlight; color: HighlightText; }
+  }
   .mz-mobile-nav > [aria-current] svg { color: var(--mz-violet-hover); }
   .mz-mobile-nav > :focus-visible { outline-offset: -2px; }
   .mz-mobile-nav > :is(a,button):hover { color: var(--mz-text); }
@@ -616,8 +642,8 @@ html[data-mzt-reduce-motion] .mz-brand-opening { display: none; }
   max-width: none; height: fit-content; max-height: var(--mz-sidebar-max-height);
   box-shadow: 0 12px 36px #0006;
 }
-.mz-mobile-sidebar[open] { animation: mz-sidebar-enter var(--mz-enter) var(--mz-ease); }
-@keyframes mz-sidebar-enter { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
+.mz-mobile-sidebar[open] { animation: mz-sidebar-enter var(--mz-motion-slide) var(--mz-motion-ease); }
+@keyframes mz-sidebar-enter { from { opacity: 0; transform: translateX(-16px); } to { opacity: 1; transform: none; } }
 .mz-mobile-sidebar .mz-dialog-body {
   max-height: calc(var(--mz-sidebar-max-height) - 2px); padding: 10px 12px 12px;
   overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--mz-line) transparent;
@@ -629,7 +655,10 @@ html[data-mzt-reduce-motion] .mz-brand-opening { display: none; }
 .mz-mobile-sidebar .mz-dialog-header > .mz-icon-button {
   width: 44px; min-height: 44px; padding: 0; border-color: transparent; background: transparent; flex: none;
 }
-.mz-mobile-sidebar .mz-dialog-header > .mz-icon-button:focus-visible { outline-offset: -2px; }
+.mz-mobile-sidebar .mz-dialog-header > .mz-icon-button:focus-visible { outline: 1px solid var(--mz-focus); outline-offset: -3px; background: var(--mz-hover); }
+@media (forced-colors: active) {
+  .mz-mobile-sidebar .mz-dialog-header > .mz-icon-button:focus-visible { outline: 2px solid Highlight; }
+}
 .mz-mobile-sidebar .mz-dialog-body > * + * { margin-block-start: 8px; }
 html:has(.mz-mobile-sidebar[open]) { overflow: hidden; }
 @media (max-width: 819px) {
@@ -679,4 +708,16 @@ html:has(.mz-mobile-sidebar[open]) { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .mz-section-capsule-indicator, .mz-section-capsule-rail > button { transition: none; }
   .mz-section-capsule-caption > span, .mz-dialog.mz-section-capsule-sheet[open] { animation: none; }
+}
+
+/* One restrained motion language for native controls, shell navigation and local capsules. */
+.mz-control { transition: border-color 180ms ease, background-color 180ms ease; }
+.mz-nav-link { transition: color 180ms ease, background-color 180ms ease; }
+.mz-shell-control { transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease, transform var(--mz-fast) var(--mz-motion-ease); }
+.mz-shell-control:active:not(:disabled) { transform: scale(.96); }
+.mz-section-capsule-indicator { transition-timing-function: var(--mz-motion-ease); }
+@media (prefers-reduced-motion: reduce) {
+  .mz-mobile-nav[data-motion-ready]::before, .mz-mobile-nav > :is(a,button), .mz-mobile-nav > :is(a,button) svg,
+  .mz-control, .mz-nav-link, .mz-shell-control { transition: none; }
+  .mz-mobile-sidebar[open] { animation: none; }
 }

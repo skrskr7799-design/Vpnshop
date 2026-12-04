@@ -227,12 +227,52 @@ export function MobileNavigation({ label, expanded, onMore, children }: {
   label: string; expanded?: boolean; onMore?: () => void; children: ReactNode;
 }) {
   useMobileKeyboard();
-  return <nav className="mz-mobile-nav" aria-label={label}>{children}
+  const rail = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const node = rail.current;
+    if (!node) return;
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      const active = node.querySelector<HTMLElement>(':scope > [aria-expanded="true"]')
+        ?? node.querySelector<HTMLElement>(':scope > a[aria-current="page"]');
+      if (!active || !node.clientWidth) {
+        node.removeAttribute("data-motion-ready");
+        return;
+      }
+      // Offset geometry is unaffected by the icon press animation.
+      node.style.setProperty("--mz-nav-x", active.offsetLeft + "px");
+      node.style.setProperty("--mz-nav-y", active.offsetTop + "px");
+      node.style.setProperty("--mz-nav-width", active.offsetWidth + "px");
+      node.style.setProperty("--mz-nav-height", active.offsetHeight + "px");
+      node.setAttribute("data-motion-ready", "true");
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(measure); };
+    const resize = new ResizeObserver(schedule);
+    const observeItems = () => {
+      resize.disconnect();
+      resize.observe(node);
+      for (const child of node.children) resize.observe(child);
+    };
+    const mutations = new MutationObserver(records => {
+      if (records.some(record => record.type === "childList")) observeItems();
+      schedule();
+    });
+    observeItems();
+    mutations.observe(node, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-current", "aria-expanded"] });
+    schedule();
+    return () => {
+      cancelAnimationFrame(frame);
+      resize.disconnect();
+      mutations.disconnect();
+    };
+  }, []);
+  return <nav ref={rail} className="mz-mobile-nav" aria-label={label}>{children}
     {onMore && <button type="button" aria-expanded={expanded} onClick={onMore}><Icon name="more" size={19} />Ещё</button>}
   </nav>;
 }
-type DialogProps = { open: boolean; title: string; onClose: () => void; children: ReactNode; busy?: boolean; className?: string; dismissOnBackdrop?: boolean };
-export function Dialog({ open, title, onClose, children, busy, className = "", dismissOnBackdrop = false }: DialogProps) {
+type DialogProps = { open: boolean; title: string; onClose: () => void; children: ReactNode; busy?: boolean; className?: string; dismissOnBackdrop?: boolean; focusTitle?: boolean };
+export function Dialog({ open, title, onClose, children, busy, className = "", dismissOnBackdrop = false, focusTitle = false }: DialogProps) {
   const id = useId();
   const ref = useRef<HTMLDialogElement>(null);
   const outsideStart = useRef(false);
@@ -241,11 +281,12 @@ export function Dialog({ open, title, onClose, children, busy, className = "", d
     if (!open || !node) return;
     const previous = document.activeElement;
     node.showModal();
+    if (focusTitle) node.querySelector<HTMLElement>(".mz-dialog-header h2")?.focus({ preventScroll: true });
     return () => {
       if (node.open) node.close();
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
     };
-  }, [open]);
+  }, [open, focusTitle]);
   return <dialog ref={ref} className={"mz-dialog " + className} aria-labelledby={id} aria-busy={busy || undefined}
     onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}
     onPointerDown={event => {
@@ -261,7 +302,7 @@ export function Dialog({ open, title, onClose, children, busy, className = "", d
       if (dismissOnBackdrop && outsideStart.current && outsideEnd && !busy) onClose();
       outsideStart.current = false;
     }}>
-    {open && <div className="mz-dialog-body"><header className="mz-dialog-header"><h2 id={id}>{title}</h2>
+    {open && <div className="mz-dialog-body"><header className="mz-dialog-header"><h2 id={id} tabIndex={focusTitle ? -1 : undefined}>{title}</h2>
       <IconButton icon="close" label="Закрыть" disabled={busy} onClick={onClose} /></header>{children}</div>}
   </dialog>;
 }
@@ -287,7 +328,7 @@ export function MobileSidebar({ open, onClose, ...props }: DialogProps) {
     desktop.addEventListener("change", closeOnDesktop);
     return () => desktop.removeEventListener("change", closeOnDesktop);
   }, [open, onClose]);
-  return <Dialog {...props} open={open} onClose={onClose} dismissOnBackdrop
+  return <Dialog {...props} open={open} onClose={onClose} dismissOnBackdrop focusTitle
     className="mz-drawer mz-mobile-sidebar mz-cut" />;
 }
 export function Tooltip({ text, children }: { text: string; children: (id: string) => ReactNode }) {

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { launchChromium } from "../../../scripts/smoke-chromium.mjs";
 import { serveAsset, visualQa } from "../../../scripts/visual-qa.mjs";
-import { verifyMobileSidebar } from "../../../scripts/smoke-mobile-sidebar.mjs";
+import { verifyMobileSidebar, verifyMobileNavMotion } from "../../../scripts/smoke-mobile-sidebar.mjs";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -402,6 +402,7 @@ try {
   panelDisabled = true;
   await evaluate(`document.querySelector(".mz-mobile-nav a[href='/operations']").click()`);
   await until(text("Состояние фоновых процессов"));
+  await verifyMobileNavMotion({ send, evaluate, until }, "/operations");
   await until(text("Интеграция отключена"));
   assert.ok(await evaluate('Boolean(document.querySelector(".admin-service-grid [data-observation=disabled] [data-tone=neutral]"))'));
   assert.ok(await evaluate('[...document.querySelectorAll(".admin-service-item")].every(node => getComputedStyle(node).borderLeftWidth === "0px" && getComputedStyle(node).borderRightWidth === "0px")'), "Service observations have no nested card outline");

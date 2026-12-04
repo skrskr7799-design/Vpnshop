@@ -27,7 +27,10 @@ export async function verifyMobileSidebar({ send, evaluate, until, rail, main })
         && body.clientHeight <= innerHeight - 20 && b.width >= 44 && b.height >= 44
         && [...node.querySelectorAll("nav a")].every(link => link.getBoundingClientRect().height >= 44);
     })()`);
-    assert.ok(await evaluate(`document.activeElement === document.body || Boolean(document.activeElement.closest(${JSON.stringify(dialog)}))`));
+    assert.ok(await evaluate(`document.activeElement === document.querySelector(${JSON.stringify(dialog)} + " .mz-dialog-header h2")`), "Sidebar opens on its heading rather than a highlighted close button");
+    await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    await until(`(() => { const node = document.activeElement; return node?.getAttribute("aria-label") === "Закрыть" && node.matches(":focus-visible") && getComputedStyle(node).outlineStyle !== "none"; })()`);
     await close();
     await until("document.documentElement.scrollWidth <= innerWidth");
   }
@@ -55,4 +58,17 @@ export async function verifyMobileSidebar({ send, evaluate, until, rail, main })
     return button.matches(":focus-visible") && getComputedStyle(button).outlineStyle !== "none";
   })()`), "Interactive keyboard focus remains visible");
   console.log("MZT mobile sidebar: left inset, bounded scroll, 44px controls, Escape/backdrop/focus and desktop resize passed");
+}
+
+// Assert real route selection drives the shared rail; no synthetic click-only state.
+export async function verifyMobileNavMotion({ evaluate, until, send }, href) {
+  await until(`(() => {
+    const rail = document.querySelector(".mz-mobile-nav"), active = rail?.querySelector("a[aria-current=page]");
+    return rail?.dataset.motionReady === "true" && active?.getAttribute("href") === ${JSON.stringify(href)}
+      && parseFloat(rail.style.getPropertyValue("--mz-nav-x")) === active.offsetLeft
+      && parseFloat(rail.style.getPropertyValue("--mz-nav-width")) === active.offsetWidth;
+  })()`);
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  assert.ok(await evaluate('parseFloat(getComputedStyle(document.querySelector(".mz-mobile-nav"), "::before").transitionDuration) <= .001'));
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
 }

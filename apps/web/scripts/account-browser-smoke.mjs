@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { launchChromium } from "../../../scripts/smoke-chromium.mjs";
 import { serveAsset, visualQa } from "../../../scripts/visual-qa.mjs";
-import { verifyMobileSidebar } from "../../../scripts/smoke-mobile-sidebar.mjs";
+import { verifyMobileSidebar, verifyMobileNavMotion } from "../../../scripts/smoke-mobile-sidebar.mjs";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -305,6 +305,7 @@ try {
   await evaluate(`document.querySelector(".mz-mobile-nav a[href='/account/subscription']").click()`);
   await until(text("Состояние подписки"));
   await until(text("История подписки"));
+  await verifyMobileNavMotion({ send, evaluate, until }, "/account/subscription");
   assert.equal(await evaluate(text("Периоды подписки")), false);
   await evaluate(`document.querySelector(".mz-mobile-nav a[href='/account']").click()`);
   await until(text("Roman_With_24_Characters"));
