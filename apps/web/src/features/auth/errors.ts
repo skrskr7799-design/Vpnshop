@@ -31,12 +31,12 @@ const BY_CODE: Record<string, string> = {
 
 // Сообщение по коду из адресной строки (например, ?error=OAUTH_DENIED)
 export const getMessageByCode = (code: string): string =>
-  BY_CODE[code] ?? "Не удалось выполнить действие. Повторите позже.";
+  (Object.hasOwn(BY_CODE, code) ? BY_CODE[code] : undefined) ?? "Не удалось выполнить действие. Повторите позже.";
 
 // Текст ошибки для пользователя: что случилось и что делать дальше.
 export function getErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
-    const known = BY_CODE[error.code];
+    const known = Object.hasOwn(BY_CODE, error.code) ? BY_CODE[error.code] : undefined;
     if (known) return known;
     if (error.status === 429) return "Слишком много попыток. Подождите несколько минут и повторите.";
     if (error.status >= 500) return "Сервис временно недоступен. Повторите позже.";

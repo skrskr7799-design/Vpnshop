@@ -47,11 +47,14 @@ const errors: Record<string, string> = {
   PANEL_UNAVAILABLE: "Подключение временно недоступно. Попробуйте позже.",
   RETRY_REQUIRED: "Сессия обновилась. Подтвердите действие ещё раз.",
   ORDER_CLOSED: "Окно оплаты заказа закрылось.", ATTEMPT_IN_PROGRESS: "По заказу уже есть платёжная попытка.",
+  LEGACY_ACCESS_UNVERIFIED: "Данные прежней подписки требуют сверки. Обратитесь в поддержку.",
+  IDEMPOTENCY_CONFLICT: "Запрос уже связан с другим действием. Обновите данные и проверьте результат.",
+  VALIDATION_ERROR: "Проверьте введённые данные.",
   CASE_RESOLVED: "Обращение завершено. Обновите страницу, чтобы увидеть доступные действия.",
   CASE_STATUS_CONFLICT: "Статус изменился. Обновите обращение и повторите действие.",
 };
 export const errorMessage = (error: unknown) => error instanceof ApiError ?
-  errors[error.code] ?? (error.status === 429 ? "Слишком много запросов. Подождите перед повтором." :
+  (Object.hasOwn(errors, error.code) ? errors[error.code] : undefined) ?? (error.status === 429 ? "Слишком много запросов. Подождите перед повтором." :
     error.status === 404 ? "Запись недоступна." : error.status === 403 ? "Действие запрещено." :
     error.status === 401 ? "Войдите снова." : "Действие не завершилось. Попробуйте позже.")
   : "Связь прервалась. Проверьте соединение.";

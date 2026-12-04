@@ -17,3 +17,7 @@ export function filterCaption(value: string, options?: readonly (string | { valu
   if (option && typeof option !== "string") return option.label;
   return fallback ?? (value === "true" ? "Да" : value === "false" ? "Нет" : value);
 }
+
+// User-entered text and identifiers are not enum values, even if they match a known code.
+const literalFields = new Set(["name", "username", "mztName", "displayName", "periodName", "subject", "title", "body", "message", "text", "publicReply", "reason", "email", "contactEmail", "customer", "actorUsername", "code"]);
+export function isLiteralField(key: string): boolean { return literalFields.has(key); }

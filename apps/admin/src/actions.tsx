@@ -157,7 +157,7 @@ export function AccessActions({ row, section }: { row: Row; section: "account" |
         { value: "ALLOW", label: "Разрешить получение" }, { value: "DENY", label: "Запретить получение" },
       ], value: row.subscriptionLinkPolicy }]} />}
     <Action title="Удержать VPN-доступ" operation="user.hold" permission="access:write" target={row.id} version={revision}
-      fields={[{ name: "kind", label: "Основание", options: ["ADMIN", "FRAUD", "SERVICE_CONFLICT"] }]} />
+      fields={[{ name: "kind", label: "Основание", options: [{ value: "ADMIN", label: "Решение администратора" }, { value: "FRAUD", label: "Подозрение на мошенничество" }, { value: "SERVICE_CONFLICT", label: "Конфликт обслуживания" }] }]} />
     {subscription?.holds.filter(hold => !hold.releasedAt && String(hold.source ?? "").startsWith("staff:")).map(hold =>
       <Action key={hold.id} title={"Снять удержание · " + hold.id.slice(0, 8)} operation="user.release_hold"
         permission="access:write" target={row.id} version={revision} payload={{ holdId: hold.id }} />)}

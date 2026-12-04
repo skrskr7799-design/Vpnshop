@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { api, ApiError, errorText } from "./api";
 import { useCan, useSession } from "./session";
-import { FactComparison, Facts, states, valueText } from "./views";
+import { FactComparison, Facts, optionCaption, valueText } from "./views";
 import { commandPresentation } from "./command-presentation";
 
 export type Field = {
@@ -141,7 +141,7 @@ export function Action({ title, operation, permission, target, version, fields =
         ? <Switch key={field.name} name={field.name} defaultChecked={field.value === "true"}>{field.label}</Switch>
         : <Checkbox key={field.name} name={field.name} defaultChecked={field.value === "true"}>{field.label}</Checkbox>) : <FormField key={field.name} label={field.label} hint={field.hint}>
         {control => field.options ? <Select {...control} name={field.name} defaultValue={field.value}>{field.required === false && <option value="">—</option>}
-          {field.options.map(option => typeof option === "string" ? <option key={option} value={option}>{states[option] ?? option}</option> :
+          {field.options.map(option => typeof option === "string" ? <option key={option} value={option}>{optionCaption(option)}</option> :
             <option key={option.value} value={option.value}>{option.label}</option>)}</Select>
           : field.type === "textarea" ? <Textarea {...control} name={field.name} rows={inlineReply ? 2 : 3} maxLength={2000} placeholder={inlineReply ? "Напишите ответ клиенту…" : undefined} disabled={inlineReply && pending} {...(inlineReply ? { value: replyDraft, onChange: (event: ChangeEvent<HTMLTextAreaElement>) => setReplyDraft(event.target.value) } : {})} required={field.required ?? true} />
           : field.type === "password" ? <PasswordInput {...control} name={field.name} minLength={12} maxLength={128} autoComplete="new-password" required={field.required ?? true} />
@@ -156,7 +156,7 @@ export function Action({ title, operation, permission, target, version, fields =
         <p>Объект <CodeDisplay>{context ?? preview.targetId}</CodeDisplay> · версия {preview.expectedVersion}</p>
         {prior ? <><FactComparison prior={prior} next={visibleCommand} />
           {preview.reason && <Facts data={{ reason: preview.reason }} />}</> :
-          <section><h3>Изменения</h3><Facts data={{ ...visibleCommand, ...(preview.reason && { reason: preview.reason }) }} /></section>}
+          <section><h3>Изменения</h3><Facts data={{ ...visibleCommand, ...(preview.reason && { reason: preview.reason }) }} fieldLabels={Object.fromEntries(fields.map(field => [field.name, field.label]))} optionLabels={Object.fromEntries(fields.filter(field => field.options).map(field => [field.name, Object.fromEntries(field.options!.map(option => typeof option === "string" ? [option, optionCaption(option)] : [option.value, option.label]))]))} /></section>}
         {error && <p role="alert">{error}</p>}
         {conflict ? <Button variant="secondary" onClick={() => { closePreview(); void cache.invalidateQueries({ queryKey: ["admin"] }); }}>Обновить объект</Button>
           : saved.current ? <Button loading={pending} onClick={() => void execute()}>Повторить тот же запрос</Button>

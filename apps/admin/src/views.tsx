@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { api, errorText } from "./api";
-import { financeCaseStatus, reasonDescription, filterCaption } from "./language-presentation";
+import { financeCaseStatus, reasonDescription, filterCaption, isLiteralField } from "./language-presentation";
 import { useCan, useSession } from "./session";
 
 export type Row = Record<string, unknown> & { id: string };
@@ -21,6 +21,9 @@ export function RequestState({ state }: { state: { isPending: boolean; error: un
   return state.error ? <ErrorState message={errorText(state.error)} retry={state.refetch} /> : null;
 }
 const labels: Record<string, string> = {
+  publicReply: "Ответ клиенту", incidentId: "Идентификатор инцидента", days: "Количество дней", affectedPeriodId: "Затронутый период",
+  registrationEnabled: "Новые регистрации", emailRegistrationEnabled: "Регистрация по email", telegramRegistrationEnabled: "Регистрация через Telegram", googleRegistrationEnabled: "Регистрация через Google",
+  fulfillmentLagWarnSeconds: "Порог задержки выдачи (сек)", paymentLagWarnSeconds: "Порог задержки платежа (сек)", disposition: "Результат проверки", policy: "Политика",
   nextCheckAt: "Следующая проверка", nextBoundaryAt: "Следующее изменение периода",
   entityId: "ID объекта", commandId: "ID команды", panelBinding: "Привязка к панели",
   _count: "Количество связанных записей", channel: "Канал оплаты",
@@ -101,11 +104,17 @@ export function valueText(value: unknown): ReactNode {
   if (typeof value === "boolean") return value ? "Да" : "Нет";
   if (typeof value === "string") {
     if (isDate(value)) return new Date(value).toLocaleString("ru-RU");
-    return states[value] ? <StatusIndicator status={value}>{states[value]}</StatusIndicator> : domainLabels[value] ? <span title={value}>{domainLabels[value]}</span> : value;
+    return Object.hasOwn(states, value) ? <StatusIndicator status={value}>{states[value]}</StatusIndicator> : Object.hasOwn(domainLabels, value) ? <span title={value}>{domainLabels[value]}</span> : value;
   }
   if (typeof value === "number") return value.toLocaleString("ru-RU");
   if (Array.isArray(value)) return value.length ? <ul>{value.map((item, index) => <li key={index}>{valueText(item)}</li>)}</ul> : "—";
   return <Facts data={value as Record<string, unknown>} />;
+}
+export function optionCaption(value: string): string {
+  return Object.hasOwn(states, value) ? states[value]! : Object.hasOwn(domainLabels, value) ? domainLabels[value]! : value;
+}
+function fieldText(key: string, value: unknown): ReactNode {
+  return typeof value === "string" && isLiteralField(key) ? value : valueText(value);
 }
 function FinanceCaseState({ value }: { value: unknown }) {
   const caption = financeCaseStatus(value);
@@ -121,23 +130,23 @@ function fieldMoney(data: Record<string, unknown>, key: string): string | null {
   if (typeof data.currency !== "string" || (typeof value !== "number" && typeof value !== "string")) return null;
   return formatMinorAmount(value, data.currency);
 }
-export function Facts({ data, keys = Object.keys(data), statusContext }: { data: Record<string, unknown>; keys?: string[]; statusContext?: "financeCase" }) {
+export function Facts({ data, keys = Object.keys(data), statusContext, fieldLabels, optionLabels }: { data: Record<string, unknown>; keys?: string[]; statusContext?: "financeCase"; fieldLabels?: Record<string, string>; optionLabels?: Record<string, Record<string, string>> }) {
   return <dl className="facts">{keys.map(key => {
     const value = data[key];
     const money = fieldMoney(data, key);
     const identifier = (key === "id" || key.endsWith("Id")) && typeof value === "string";
     const complex = value !== null && typeof value === "object";
     return <div key={key} data-fact-wide={complex || identifier || undefined}>
-      <dt>{money !== null ? "Сумма" : label(key)}</dt>
+      <dt>{money !== null ? "Сумма" : fieldLabels?.[key] ?? label(key)}</dt>
       <dd>{money !== null ? <span className="admin-money">{money}</span> :
-        identifier ? <Identifier value={value} /> : key === "reasonCode" ? <ReasonCode value={value} /> : key === "status" && statusContext === "financeCase" ? <FinanceCaseState value={value} /> : valueText(value)}</dd>
+        identifier ? <Identifier value={value} /> : key === "reasonCode" ? <ReasonCode value={value} /> : key === "status" && statusContext === "financeCase" ? <FinanceCaseState value={value} /> : typeof value === "string" && Object.hasOwn(optionLabels?.[key] ?? {}, value) ? optionLabels?.[key]?.[value] : fieldText(key, value)}</dd>
     </div>;
   })}</dl>;
 }
 /** Compare corresponding fields without changing the command or the source snapshot. */
 export function FactComparison({ prior, next }: { prior: Record<string, unknown>; next: Record<string, unknown> }) {
   const keys = [...new Set([...Object.keys(prior), ...Object.keys(next)])];
-  const display = (data: Record<string, unknown>, key: string) => fieldMoney(data, key) ?? valueText(data[key]);
+  const display = (data: Record<string, unknown>, key: string) => fieldMoney(data, key) ?? fieldText(key, data[key]);
   return <table className="command-comparison" role="table" aria-label="Сравнение версий">
     <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader" className="command-comparison-field">Параметр</th>
       <th scope="col" role="columnheader">Текущая версия</th><th scope="col" role="columnheader">Новая версия</th></tr></thead>
@@ -216,14 +225,14 @@ export function Table({ rows, columns, destination, compactUsers, priority, empt
         data-priority={index === 0 || priority?.includes(key) || undefined}>
         {index === 0 && destination
           ? <Link id={"row-" + row.id} state={{ returnTo, focusRow: row.id }} to={destination(row)}>{compactUsers && <Icon name="users" size={19} />}
-            {compactUsers && typeof row.mztName === "string" && <b>{valueText(row.mztName)}</b>}
-            {support && key === "subject" ? <SupportTicketIdentity ticket={row} /> : orderList && key === "id" ? <span className="admin-order-identity"><strong>{orderSnapshot?.name || "Заказ"}</strong><small className="admin-meta" title={row.id}>№ {row.id.slice(0, 8)}</small></span> : key === "id" ? <span className="admin-key-link" title={row.id}><CodeDisplay>{row.id}</CodeDisplay></span> : valueText(value)}</Link>
+            {compactUsers && typeof row.mztName === "string" && <b>{row.mztName}</b>}
+            {support && key === "subject" ? <SupportTicketIdentity ticket={row} /> : orderList && key === "id" ? <span className="admin-order-identity"><strong>{orderSnapshot?.name || "Заказ"}</strong><small className="admin-meta" title={row.id}>№ {row.id.slice(0, 8)}</small></span> : key === "id" ? <span className="admin-key-link" title={row.id}><CodeDisplay>{row.id}</CodeDisplay></span> : fieldText(key, value)}</Link>
           : key === "isActive" && typeof value === "boolean" ? <StatusIndicator status={value ? "ACTIVE" : "DISABLED"} tone={value ? "success" : "neutral"}>{value ? "В продаже" : "Не в продаже"}</StatusIndicator>
           : support && key === "unread" ? (typeof value === "number" && value > 0 ? <span className="admin-ticket-unread" aria-label={`Новые события: ${value}`}>{value}</span> : null)
           : key === "allocation" ? <AllocationCell value={value} />
           : orderPrice ? <span className="admin-money">{currencyMovement(String(orderPrice.amountMinor), orderPrice.currency)}</span>
             : money !== null ? <span className="admin-money">{money}</span>
-            : isKey && typeof value === "string" ? <Identifier value={value} /> : key === "reasonCode" ? <ReasonCode value={value} /> : key === "status" && location.pathname === "/payments/cases" ? <FinanceCaseState value={value} /> : valueText(value)}
+            : isKey && typeof value === "string" ? <Identifier value={value} /> : key === "reasonCode" ? <ReasonCode value={value} /> : key === "status" && location.pathname === "/payments/cases" ? <FinanceCaseState value={value} /> : fieldText(key, value)}
       </td>;
     })}</tr>)}
   </DataTable></div>;
@@ -254,6 +263,8 @@ const auditActionNames: Record<string, string> = {
   "user.create": "Создание заявки на регистрацию", "user.activate": "Активация аккаунта",
   "user.registration.activate": "Подтверждение регистрации", "user.registration.cancel": "Отмена заявки на регистрацию",
   "user.password.set": "Установка пароля клиента", "user.account_status": "Изменение статуса аккаунта",
+  "segment.create": "Создание сегмента", "segment.archive": "Архивация сегмента", "audience.preview": "Предварительная проверка аудитории", "audience.apply": "Выполнение массовой операции", "audience.export": "Экспорт списка получателей",
+  "settings.registration": "Изменение правил регистрации", "settings.update": "Изменение настроек", "payment.case_review": "Запись результата проверки платежа",
 };
 function AuditEvents({ rows }: { rows: Row[] }) {
   const location = useLocation();
@@ -444,7 +455,7 @@ type DashboardData = {
 const sourceTitle: Record<string, string> = { panel: "Remnawave", worker: "Обработка подписок", jobs: "Выдача", payments: "Платежи" };
 const sourceReason: Record<string, string> = {
   PANEL_DISABLED: "Выдача через Remnawave отключена оператором.", PANEL_UNAVAILABLE: "Панель недоступна", PANEL_PROBE_FAILED: "Не удалось проверить панель",
-  NO_HEARTBEAT: "Воркер ещё не отчитался", WORKER_STALE: "Нет свежего отчёта воркера", WORKER_NOT_READY: "Воркер не готов",
+  NO_HEARTBEAT: "Нет отчёта обработчика", WORKER_STALE: "Нет свежего отчёта обработчика", WORKER_NOT_READY: "Обработчик не готов",
   JOBS_OVERDUE: "Есть просроченные задачи выдачи", PAYMENTS_STUCK: "Есть платежи на сверке",
 };
 

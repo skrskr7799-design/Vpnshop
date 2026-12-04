@@ -7,14 +7,17 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { request } from "../../api/client";
-import { date, errorMessage, label, LoadState, useOwner } from "./account";
+import { date, errorMessage, LoadState, useOwner } from "./account";
 import { PageList } from "./CommercePages";
+import { supportCaption } from "./language";
 
 const path = "/me/support/cases";
 const categories: Record<CaseSummary["category"], string> = {
   PAYMENT: "Оплата", DELIVERY: "Выдача доступа", ACCESS: "Подключение", OTHER: "Другой вопрос",
   GENERAL: "Общий вопрос", SUBSCRIPTION: "Подписка", TECHNICAL: "Техническая проблема", ACCOUNT: "Аккаунт",
 };
+
+const categoryCaption = (category: string) => Object.hasOwn(categories, category) ? categories[category as CaseSummary["category"]] : "Другая категория";
 
 const dayLabel = (value: string | undefined) => value ? new Date(value).toLocaleDateString("ru-RU", { dateStyle: "long" }) : "";
 const timeLabel = (value: string) => new Date(value).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
@@ -86,8 +89,8 @@ export function SupportPage() {
       emptyDescription={closed ? "Ранее созданные обращения будут отображаться здесь." : "Если потребуется помощь, создайте обращение."} render={ticket =>
       <Link className="mzt-support-row" to={`/account/support/${ticket.id}`}>
         <span className="mzt-support-row-icon"><Icon name="support" size={19} /></span>
-        <span className="mzt-support-row-main"><strong>{ticket.subject || categories[ticket.category]}</strong>
-          <span className="mzt-support-meta"><StatusIndicator status={ticket.status}>{label(ticket.status)}</StatusIndicator><span>{categories[ticket.category]}</span></span>
+        <span className="mzt-support-row-main"><strong>{ticket.subject || categoryCaption(ticket.category)}</strong>
+          <span className="mzt-support-meta"><StatusIndicator status={ticket.status}>{supportCaption(ticket.status)}</StatusIndicator><span>{categoryCaption(ticket.category)}</span></span>
           <span className="mz-muted">№ {ticket.id.slice(0, 8)} · {date(ticket.updatedAt)}</span>
         </span>
         <span className="mzt-support-row-end">{!!ticket.unread && <span className="mzt-support-unread"><Badge tone="accent"><span className="mzt-support-unread-label">Новые события: </span>{ticket.unread}</Badge></span>}<Icon name="arrow" size={16} /></span>
@@ -143,9 +146,9 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
     <LoadState pending={query.isPending} error={query.error} retry={query.refetch} />
     {ticket && !query.isError && <section className="mz-card mzt-panel mzt-support-thread">
       <header className="mzt-support-heading">
-        <div className="mzt-support-meta"><span className="mz-muted">№ {ticket.id.slice(0, 8)}</span><StatusIndicator status={ticket.status} appearance="capsule">{label(ticket.status)}</StatusIndicator></div>
-        <h2>{ticket.subject || categories[ticket.category]}</h2>
-        <div className="mzt-support-meta"><span>{categories[ticket.category]}</span><span>Обновлено: {date(ticket.updatedAt)}</span></div>
+        <div className="mzt-support-meta"><span className="mz-muted">№ {ticket.id.slice(0, 8)}</span><StatusIndicator status={ticket.status} appearance="capsule">{supportCaption(ticket.status)}</StatusIndicator></div>
+        <h2>{ticket.subject || categoryCaption(ticket.category)}</h2>
+        <div className="mzt-support-meta"><span>{categoryCaption(ticket.category)}</span><span>Обновлено: {date(ticket.updatedAt)}</span></div>
         {ticket.orderId && <Link className="mzt-record-link" to={`/account/orders/${ticket.orderId}`}>Связанный заказ <Icon name="arrow" size={16} /></Link>}
       </header>
       <div className="mzt-support-chat">
@@ -180,7 +183,7 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
       <Disclosure className="mzt-disclosure" icon="clock" label="История обращения">
         {query.data?.history.items.length === 0 && <p className="mz-muted">Изменений статуса пока нет.</p>}
         <Timeline appearance="activity">{query.data?.history.items.map(entry =>
-          <TimelineEntry key={entry.id} title={label(entry.status)} dateTime={entry.createdAt} timeLabel={date(entry.createdAt)} />)}</Timeline>
+          <TimelineEntry key={entry.id} title={supportCaption(entry.status)} dateTime={entry.createdAt} timeLabel={date(entry.createdAt)} />)}</Timeline>
         <ActionRail label="Навигация по истории">
           {historyCursor && <Button variant="secondary" onClick={() => setHistoryCursor(undefined)}>Последние изменения</Button>}
           {query.data?.history.nextCursor && <Button variant="secondary" onClick={() => setHistoryCursor(query.data!.history.nextCursor!)}>Ранние изменения</Button>}

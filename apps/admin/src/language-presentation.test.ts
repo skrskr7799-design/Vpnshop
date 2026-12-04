@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { financeCaseStatus, reasonDescription, filterCaption } from "./language-presentation";
+import { financeCaseStatus, reasonDescription, filterCaption, isLiteralField } from "./language-presentation";
 describe("contextual language", () => {
   it("does not treat an open financial case as support", () => {
     expect(financeCaseStatus("OPEN")).toBe("Открыта");
@@ -17,4 +17,9 @@ describe("contextual language", () => {
     expect(reasonDescription("PANEL_DISABLED")).toBe("Выдача через Remnawave отключена");
     expect(reasonDescription("FUTURE_CODE")).toBe("Причина в подробностях");
   });
+});
+
+it("keeps user text out of enum translation", () => {
+  for (const key of ["name","title","body","subject","publicReply","reason","mztName","username","code"]) expect(isLiteralField(key)).toBe(true);
+  for (const key of ["status","kind","provider","reasonCode"]) expect(isLiteralField(key)).toBe(false);
 });
