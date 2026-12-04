@@ -577,11 +577,11 @@ export default function AdminWorkspace() {
       </Permit>} />
       <Route path="payments/cases" element={<Permit permission="finance:read"><List title="Проверка операций" path="/payments/cases"
         columns={["id", "kind", "status", "priority", "nextCheckAt", "updatedAt"]}
-        filters={[["status", "Статус", ["OPEN", "INVESTIGATING", "RESOLVED"]]]} destination={row => "/payments/cases/" + row.id}><FinanceNavigation /></List></Permit>} />
+        filters={[["status", "Статус", [{ value: "OPEN", label: "Открыта" }, { value: "INVESTIGATING", label: "На проверке" }, { value: "RESOLVED", label: "Завершена" }]]]} destination={row => "/payments/cases/" + row.id}><FinanceNavigation /></List></Permit>} />
       <Route path="payments/cases/:id" element={<Permit permission="finance:read">
-        <Detail title="Проверка операции" path="/payments/cases">{row => <><section className="mz-card panel"><Facts data={row} /></section>
+        <Detail title="Проверка операции" path="/payments/cases">{row => <><section className="mz-card panel"><Facts data={row} statusContext="financeCase" /></section>
           <Action title="Записать результат разбора" operation="payment.case_review" permission="finance:reconcile"
-            target={row.id} version={String(row.version)} fields={[{ name: "disposition", label: "Исход", options: ["INVESTIGATING", "RESOLVED"] }]} />
+            target={row.id} version={String(row.version)} fields={[{ name: "disposition", label: "Результат проверки", options: [{ value: "INVESTIGATING", label: "Продолжить проверку" }, { value: "RESOLVED", label: "Завершить проверку" }] }]} />
         </>}</Detail>
       </Permit>} />
       <Route path="subscriptions" element={<List title="Подписки" path="/subscriptions"

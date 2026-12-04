@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { api, errorText } from "./api";
+import { financeCaseStatus, reasonDescription, filterCaption } from "./language-presentation";
 import { useCan, useSession } from "./session";
 
 export type Row = Record<string, unknown> & { id: string };
@@ -55,14 +56,15 @@ const labels: Record<string, string> = {
   version: "Версия", category: "Категория", kind: "Тип", role: "Роль", enrollmentState: "Второй фактор",
   errors: "Ошибки", overdue: "Просрочено", stuck: "Требует сверки", awaiting: "Ожидает оплаты",
   durationMonths: "Месяцы", publishedAt: "Публикация", withdrawnAt: "Снятие", currentRevision: "Текущая ревизия",
-  leaseUntil: "Аренда до", nextAttemptAt: "Следующая попытка", expiresAt: "Истекает", observedAt: "Проверено",
+  leaseUntil: "Захват задачи до", nextAttemptAt: "Следующая попытка", expiresAt: "Истекает", observedAt: "Проверено",
   startAt: "Начало", endAt: "Конец", delivery: "Выдача", right: "Право", reason: "Причина",
-  blockedReason: "Причина блокировки", blockedAt: "Заблокировано", lease: "Аренда", job: "Задача", money: "Оплата",
+  blockedReason: "Причина блокировки", blockedAt: "Заблокировано", lease: "Захват задачи", job: "Задача", money: "Оплата",
   snapshot: "Условия заказа", allocation: "Распределение", period: "Период", observations: "Наблюдения",
   entitlement: "Право", owner: "Владелец", count: "Количество",
   comparison: "Сверка", lastSeenAt: "Активность", userAgent: "Устройство", revokedAt: "Отозвана", current: "Текущая",
 };
 export const states: Record<string, string> = {
+  DONE: "Завершено (старая запись)", DISPATCHED: "Запрос передан", INVESTIGATING: "На проверке",
   PANEL: "Период из Remnawave", QUEUED: "В очереди", ADOPTED: "Принят",
   DEACTIVATED: "Деактивирован", MANUAL: "Ручная", REVOKED: "Отозвана", ENROLLED: "Подключён",
   FRESH: "Актуально", STALE: "Данные устарели", UNAVAILABLE: "Источник недоступен", CONFIRMED: "Подтверждено",
@@ -77,6 +79,9 @@ export const states: Record<string, string> = {
   WAITING_CUSTOMER: "Ждём клиента", OPEN: "Ждём поддержки", RESOLVED: "Решено", CLOSED: "Закрыто", IN_PROGRESS: "В работе", NOT_REQUESTED: "Без заявки на выдачу",
 };
 const domainLabels: Record<string, string> = {
+  EMAIL: "Email", GOOGLE: "Google", TELEGRAM: "Telegram", PLATEGA: "Platega", CRYPTO: "Криптовалюта", TELEGRAM_STARS: "Telegram Stars",
+  INHERIT: "По умолчанию", ALLOW: "Разрешено", DENY: "Запрещено", WEBHOOK: "Уведомление провайдера", LOOKUP: "Запрос к провайдеру",
+  SERVICE: "Сервисное уведомление", MARKETING: "Маркетинговое уведомление", COMPENSATE: "Начисление дней", REVOKE_SESSIONS: "Завершение сеансов",
   COMPLETED: "Завершено", ROTATE: "Перевыпуск ссылки", UNLINK_ONE: "Отвязка устройства", UNLINK_ALL: "Отвязка всех устройств",
   PANEL_CONTACT_CANDIDATE: "Возможное совпадение контактов", PANEL_CONTACT_AMBIGUOUS: "Неоднозначное совпадение контактов",
   PANEL_CONTACT_LOCAL_SUBSCRIPTION: "Есть локальная подписка", UNBOUND_PANEL_USER: "Профиль без привязки",
@@ -102,13 +107,21 @@ export function valueText(value: unknown): ReactNode {
   if (Array.isArray(value)) return value.length ? <ul>{value.map((item, index) => <li key={index}>{valueText(item)}</li>)}</ul> : "—";
   return <Facts data={value as Record<string, unknown>} />;
 }
+function FinanceCaseState({ value }: { value: unknown }) {
+  const caption = financeCaseStatus(value);
+  return caption && typeof value === "string" ? <StatusIndicator status={value} tone={value === "RESOLVED" ? "success" : "warning"}>{caption}</StatusIndicator> : valueText(value);
+}
+function ReasonCode({ value }: { value: unknown }) {
+  if (typeof value !== "string" || !value) return valueText(value);
+  return <details className="admin-source-diagnostic"><summary>{reasonDescription(value)}</summary><CodeDisplay>{value}</CodeDisplay></details>;
+}
 function fieldMoney(data: Record<string, unknown>, key: string): string | null {
   const value = data[key];
   if (key !== "amount" && key !== "amountMinor") return null;
   if (typeof data.currency !== "string" || (typeof value !== "number" && typeof value !== "string")) return null;
   return formatMinorAmount(value, data.currency);
 }
-export function Facts({ data, keys = Object.keys(data) }: { data: Record<string, unknown>; keys?: string[] }) {
+export function Facts({ data, keys = Object.keys(data), statusContext }: { data: Record<string, unknown>; keys?: string[]; statusContext?: "financeCase" }) {
   return <dl className="facts">{keys.map(key => {
     const value = data[key];
     const money = fieldMoney(data, key);
@@ -117,7 +130,7 @@ export function Facts({ data, keys = Object.keys(data) }: { data: Record<string,
     return <div key={key} data-fact-wide={complex || identifier || undefined}>
       <dt>{money !== null ? "Сумма" : label(key)}</dt>
       <dd>{money !== null ? <span className="admin-money">{money}</span> :
-        identifier ? <Identifier value={value} /> : valueText(value)}</dd>
+        identifier ? <Identifier value={value} /> : key === "reasonCode" ? <ReasonCode value={value} /> : key === "status" && statusContext === "financeCase" ? <FinanceCaseState value={value} /> : valueText(value)}</dd>
     </div>;
   })}</dl>;
 }
@@ -210,7 +223,7 @@ export function Table({ rows, columns, destination, compactUsers, priority, empt
           : key === "allocation" ? <AllocationCell value={value} />
           : orderPrice ? <span className="admin-money">{currencyMovement(String(orderPrice.amountMinor), orderPrice.currency)}</span>
             : money !== null ? <span className="admin-money">{money}</span>
-            : isKey && typeof value === "string" ? <Identifier value={value} /> : valueText(value)}
+            : isKey && typeof value === "string" ? <Identifier value={value} /> : key === "reasonCode" ? <ReasonCode value={value} /> : key === "status" && location.pathname === "/payments/cases" ? <FinanceCaseState value={value} /> : valueText(value)}
       </td>;
     })}</tr>)}
   </DataTable></div>;
@@ -325,8 +338,7 @@ export function List({ title, path, columns, filters = [], destination, children
       {filters.map(([key, title, values]) => <label key={key}>{title}{values ? <select name={key} defaultValue={params.get(key) ?? ""}>
         <option value="">Все</option>{values.map(option => {
           const value = typeof option === "string" ? option : option.value;
-          const text = typeof option === "string" ? states[value] ?? domainLabels[value] ??
-            (value === "true" ? "Да" : value === "false" ? "Нет" : value) : option.label;
+          const text = filterCaption(value, values, states[value] ?? domainLabels[value]);
           return <option key={value} value={value}>{text}</option>;
         })}
       </select> : <input name={key} defaultValue={params.get(key) ?? ""} />}</label>)}
@@ -344,9 +356,9 @@ export function List({ title, path, columns, filters = [], destination, children
     </form>}
     {filterForm && <Disclosure className="admin-users-filter" open={path !== "/users" && matchMedia("(min-width: 820px)").matches || undefined} icon="filter" label={filters.some(([field]) => params.has(field)) ? "Фильтры · применены" : "Фильтры"}>
       {filters.some(([field]) => params.has(field)) && <p className="admin-meta admin-filter-values">
-        {filters.flatMap(([field, title]) => {
+        {filters.flatMap(([field, title, values]) => {
           const value = params.get(field);
-          return value ? [<span key={field}>{title} · {valueText(value)}</span>] : [];
+          return value ? [<span key={field}>{title} · {values ? filterCaption(value, values, states[value] ?? domainLabels[value]) : value}</span>] : [];
         })}
       </p>}
       {filterForm}
@@ -536,8 +548,8 @@ export function Dashboard() {
         </div>
         {data.alerts.length ? <ul className="admin-alert-list">{data.alerts.map(({ kind, reasonCode }) =>
           <li key={kind + reasonCode}><Icon name="pulse" size={16} />
-            {kind === "panel" && services ? <Link to="/operations">{sourceReason[reasonCode] ?? reasonCode}</Link>
-              : sourceReason[reasonCode] ?? reasonCode}</li>)}</ul>
+            {kind === "panel" && services ? <Link to="/operations">{sourceReason[reasonCode] ?? "Требуется проверка"}</Link>
+              : sourceReason[reasonCode] ?? "Требуется проверка"}{!Object.hasOwn(sourceReason, reasonCode) && <details className="admin-source-diagnostic"><summary>Подробности</summary><CodeDisplay>{reasonCode}</CodeDisplay></details>}</li>)}</ul>
           : <p className="admin-meta">Нет активных предупреждений по доступным источникам.</p>}
       </section>
       <h2>Показатели магазина</h2>

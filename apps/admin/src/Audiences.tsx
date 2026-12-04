@@ -18,13 +18,13 @@ type Preview = { id: string; version: number; count: number; audience: string; c
 type Operation = "" | "NOTICE" | "COMPENSATE" | "REVOKE_SESSIONS";
 
 const resultLabels: Record<string, string> = {
-  REVOKED: "Сессии отозваны", SENT: "Доставлено в кабинет", CHANGED: "Пропущено · данные изменились",
+  REVOKED: "Сеансы завершены", SENT: "Доставлено в кабинет", CHANGED: "Пропущено · данные изменились",
   NO_CONSENT: "Пропущено · согласие отозвано", PENDING: "В очереди",
   AUTHORIZATION_REVOKED: "Пропущено · полномочия отозваны",
   COMPENSATED: "Дни начислены", ALREADY_COMPENSATED: "Уже начислено за этот инцидент",
   INELIGIBLE: "Пропущено · нет подходящего оплаченного периода",
 };
-const resultRows = (rows: Row[]) => rows.map(row => ({ ...row, status: resultLabels[String(row.status)] ?? row.status }));
+const resultRows = (rows: Row[]) => rows.map(row => ({ ...row, status: Object.hasOwn(resultLabels, String(row.status)) ? resultLabels[String(row.status)] : "Неизвестный результат" }));
 
 function Confirmation({ preview, onResult, onActivityChange, active }: { preview: Preview; onResult: (rows: Row[], campaignId?: string) => void; onActivityChange: (active: boolean) => void; active: boolean }) {
   const query = useAdmin<{ recipients: Row[]; expiresAt: string }>(`/segments/preview/${preview.id}`);

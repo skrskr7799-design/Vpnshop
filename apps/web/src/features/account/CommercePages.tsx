@@ -8,7 +8,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { request } from "../../api/client";
 import { ApiError } from "../../api/ApiError";
-import { amount, date, displayDelivery, errorMessage, label, LoadState, useOwner } from "./account";
+import { amount, date, deviceCountText, displayDelivery, errorMessage, label, LoadState, useOwner } from "./account";
 import { ConnectionCard } from "./ConnectionPage";
 
 const useSubscription = () => useOwner<OwnerSubscription>("/me/subscription");
@@ -168,7 +168,7 @@ export function PlansPage() {
     <div className="mzt-grid mzt-catalog">{catalog.data?.offers.map(offer => <Panel className="mzt-offer" key={offer.id}>
       <header><h2>{offer.name}</h2></header>
       <p className="mzt-price">{amount(offer.price.amountMinor, offer.price.currency)}</p>
-      <p className="mz-muted">{offer.durationMonths} мес. · до {offer.deviceLimit} устройств</p>
+      <p className="mz-muted">{offer.durationMonths} мес. · до {deviceCountText(offer.deviceLimit)}</p>
       {salesClosed ? <p className="mz-muted">Покупка временно недоступна</p> :
         <Button variant="secondary" block onClick={() => { setError(""); setChoice(offer); }}>Выбрать</Button>}
     </Panel>)}</div>
@@ -259,7 +259,7 @@ export function OrderPage() {
     {needsName && <p role="alert">Перед оплатой выберите имя. <Link to="/account/security?purchaseName=1">Перейти в профиль</Link></p>}
     <LoadState pending={query.isPending} error={query.error} retry={query.refetch} />
     {order && !query.isError && <>
-      <Panel><div className="mzt-feature-row"><div><h2>{titleOf(order.snapshot)}</h2><p className="mz-muted">{order.snapshot.durationMonths} мес. · до {order.snapshot.deviceLimit} устройств</p></div>
+      <Panel><div className="mzt-feature-row"><div><h2>{titleOf(order.snapshot)}</h2><p className="mz-muted">{order.snapshot.durationMonths} мес. · до {deviceCountText(order.snapshot.deviceLimit)}</p></div>
         <p className="mzt-price">{amount(order.snapshot.price.amountMinor, order.snapshot.price.currency)}</p></div>
         <OrderFacts order={order} />
         <div className="mz-actions"><Link className={buttonClass("secondary")} to={`/account/support?orderId=${order.id}`}><Icon name="support" size={17} />Помощь с заказом</Link></div>
@@ -295,7 +295,7 @@ export function SubscriptionPage() {
     </Panel>}
     <h2 className="mzt-section-title"><Icon name="clock" size={19} />История подписки</h2>
     <PageList<OwnerPeriod> path="/me/subscription/periods" timeline empty="История пока пуста" emptyIcon="clock" emptyDescription="Здесь будут отображаться активации и продления подписки." render={period => <>
-      <h3>{period.snapshot ? titleOf(period.snapshot) : ({ PURCHASE: "Покупка", COMPENSATION: "Компенсация", PANEL: "Синхронизированная подписка", ADMIN: "Изменение администратором" })[period.kind]} · {period.deviceLimit} устройств</h3>
+      <h3>{period.snapshot ? titleOf(period.snapshot) : ({ PURCHASE: "Покупка", COMPENSATION: "Компенсация", PANEL: "Синхронизированная подписка", ADMIN: "Изменение администратором" })[period.kind]} · {deviceCountText(period.deviceLimit, false)}</h3>
       <p>{sub?.currentPeriod?.id === period.id && <Badge tone="accent">Текущий период</Badge>} {date(period.startAt)} — {date(period.effectiveEndAt)}</p>
       {period.adjustments.map(item => <p key={item.id}>Изменение срока с {date(item.effectiveAt)}</p>)}
       {period.orderId && <Link className="mzt-record-link" to={`/account/orders/${period.orderId}`}>Посмотреть заказ <Icon name="arrow" size={16} /></Link>}

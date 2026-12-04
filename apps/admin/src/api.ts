@@ -24,6 +24,9 @@ const messages: Record<string, string> = {
   CAMPAIGN_TOO_LARGE: "Для рассылки выберите сегмент из не более 5 000 клиентов.",
   AUDIENCE_TOO_LARGE: "Выберите сегмент из не более 200 клиентов.",
   AUDIENCE_PREVIEW_CHANGED: "Сформируйте новый предпросмотр перед подтверждением.",
+  SEGMENT_NAME_TAKEN: "Сегмент с таким названием уже существует. Выберите другое название.",
+  INCIDENT_ALREADY_COMPENSATED: "За этот инцидент компенсация уже начислена.",
+  INELIGIBLE_PERIOD: "Нет подходящего оплаченного периода для начисления.",
   CODE_TAKEN: "Этот код тарифа уже занят. Укажите другой код или сгенерируйте новый.",
   OFFER_ALREADY_SCHEDULED: "Для тарифа уже есть ожидающая публикация.",
   PANEL_ADOPTION_DISABLED: "Принятие профилей отключено в конфигурации стенда.",
@@ -54,7 +57,8 @@ const messages: Record<string, string> = {
   COMPENSATION_POLICY_PENDING: "Политика компенсаций ожидает допуска.",
 };
 export const errorText = (error: unknown) => error instanceof ApiError ?
-  messages[error.code] ?? {
+  (Object.hasOwn(messages, error.code) ? messages[error.code] : undefined) ?? {
     401: "Сессия завершена. Войдите снова.", 403: "У вашей роли нет разрешения.", 404: "Запись не найдена.",
     429: "Слишком много попыток. Повторите позже.",
+    503: "Сервис временно недоступен. Результат операции может быть не подтверждён.",
   }[error.status] ?? "Операция не выполнена. Проверьте данные и повторите запрос." : "Сервер недоступен. Проверьте соединение.";

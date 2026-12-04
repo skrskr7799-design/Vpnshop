@@ -67,7 +67,8 @@ export const labels: Record<string, string> = {
   PROCESSING: "Обрабатывается", SUCCEEDED: "Платёж подтверждён", FAILED: "Отклонена",
   WAITING_CUSTOMER: "Ждём вашего ответа", RESOLVED: "Решено", CLOSED: "Закрыто", IN_PROGRESS: "В работе",
 };
-export const label = (state: string) => labels[state] ?? state;
+export const label = (state: string) => Object.hasOwn(labels, state) ? labels[state]! : "Состояние уточняется";
+export { deviceCountText } from "./language";
 
 const navigation: { path: string; title: string; icon: IconName }[] = [
   { path: "/account", title: "Обзор", icon: "grid" },

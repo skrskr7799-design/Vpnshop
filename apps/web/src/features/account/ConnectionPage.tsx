@@ -5,7 +5,7 @@ import { Link } from "react-router";
 import { useProductConfig } from "../../config";
 import type { OwnerDevices, OwnerSubscription, PanelAccessManagement } from "@vpn/shared";
 import { request } from "../../api/client";
-import { date, displayDelivery, errorMessage, LoadState, useOwner } from "./account";
+import { deviceCountText, date, displayDelivery, errorMessage, LoadState, useOwner } from "./account";
 
 export function makeQr(value: string) {
   const qr = qrcode(0, "M");
@@ -248,7 +248,7 @@ export function ConnectionPage() {
     <RegisteredDevices enabled={Boolean(subscription && displayDelivery(subscription) === "READY")} />
     {paymentsEnabled && subscription && ["ACTIVE", "EXPIRED"].includes(subscription.rightStatus) &&
       <Card className="mzt-panel"><h2 className="mzt-section-title"><Icon name="clock" size={20} />Продление</h2>
-        {subscription.coverageEndsAt && <p>Доступ до {date(subscription.coverageEndsAt)}{period && ` · До ${period.deviceLimit} устройств`}</p>}
+        {subscription.coverageEndsAt && <p>Доступ до {date(subscription.coverageEndsAt)}{period && ` · До ${deviceCountText(period.deviceLimit)}`}</p>}
         <Link className={buttonClass("secondary")} to="/account/plans?renewal=1">Продлить подписку</Link>
       </Card>}
   </>;
