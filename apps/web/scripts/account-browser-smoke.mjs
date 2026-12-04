@@ -34,6 +34,7 @@ let loginMethod = "email";
 let loginOutcome = "invalid";
 let loginRequests = 0;
 let nameChecks = 0;
+let nameAvailability = { available: true, panel: "CHECKED" };
 let checkoutKeys = [];
 let history = [];
 let ticket;
@@ -95,7 +96,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/auth/name/availability") {
     nameChecks++;
     for await (const _ of req) { /* Drain the synthetic request. */ }
-    return json({ available: true, panel: "CHECKED" });
+    return json(nameAvailability);
   }
   if (path === "/api/auth/me") return signedIn ? json({ user, sessionId, loginMethod }) : json({ error: { code: "UNAUTHENTICATED" } }, 401);
   if (path === "/api/auth/login") {
@@ -107,7 +108,6 @@ const server = createServer(async (req, res) => {
   }
   if (path === "/api/auth/refresh") return json({ error: { code: "INVALID_SESSION" } }, 401);
   if (path === "/api/auth/oauth/providers") return json({ providers: { google: oauthEnabled, telegram: oauthEnabled }, emailAvailable: mailEnabled });
-  if (path === "/api/auth/name/availability") return json({ available: true, panel: "NOT_CONFIGURED" });
   if (path === "/api/auth/register") {
     req.resume();
     return json({ ok: true, emailAvailable: mailEnabled, registrationReference: "b1d28ae0-4b81-483d-809f-a38d76b7e125" });
@@ -391,6 +391,7 @@ try {
   await fit();
   await menu("Профиль");
   await until(text("Safari · iOS"));
+  assert.ok(await evaluate('document.querySelector(".mzt-profile-identity .mz-muted")?.textContent === "Имя"'), "Profile displays only the public name label");
   await until(text("203.0.113.0/24"));
   for (const width of [320, 390, 768, 1280]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 820 });
@@ -441,6 +442,7 @@ try {
   await until(text("Показать ссылку и QR"));
   await click("Показать устройства");
   await until(text("Synthetic device"));
+  assert.ok(await evaluate('!/(панел|remnawave|админ)/i.test(document.querySelector("main").innerText)'), "Device management reveals no internal panel wording");
   await fit();
   await click("Скрыть устройства");
   await click("Показать ссылку и QR");
@@ -554,6 +556,19 @@ try {
   await fillAuth({ mztName: "Roman_With_24_Characters" });
   await until(text("Имя доступно"));
   assert.equal(nameChecks, 1);
+  nameAvailability = { available: true, panel: "NOT_CONFIGURED" };
+  await fillAuth({ mztName: "AnotherName" });
+  await until('document.querySelector(".auth-name-status")?.textContent === "Имя доступно"');
+  assert.equal(nameChecks, 2);
+  assert.ok(await evaluate('!/(панел|remnawave|админ|в магазине)/i.test(document.querySelector(".auth-name-status").textContent)'), "Name availability wording is independent of panel state");
+  nameAvailability = { available: false, panel: "CHECKED" };
+  await fillAuth({ mztName: "TakenName" });
+  await until(text("Имя уже занято"));
+  assert.equal(nameChecks, 3);
+  nameAvailability = { available: true, panel: "CHECKED" };
+  await fillAuth({ mztName: "Roman_With_24_Characters" });
+  await until(text("Имя доступно"));
+  assert.equal(nameChecks, 4);
   await fillAuth({ email: "synthetic@example.invalid", password, confirmPassword: "different-password" });
   await evaluate(`window.__mztFeedbackEvents = [];
     document.addEventListener("animationstart", event => {

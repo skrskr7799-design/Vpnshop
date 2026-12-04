@@ -165,16 +165,16 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
   if (!enabled) return null;
   return <Card className="mzt-panel">
     <h2 className="mzt-section-title"><Icon name="monitor" size={20} />Зарегистрированные устройства</h2>
-    <p className="mz-muted">Панель учитывает регистрации устройств. Список не показывает текущие VPN-подключения.</p>
+    <p className="mz-muted">Здесь отображаются зарегистрированные устройства, а не текущие VPN-подключения.</p>
     {access.data?.enabled && <div className="mzt-actions">
       <Button variant="secondary" disabled={Boolean(active) || !access.data.linkAllowed || access.data.remaining === 0}
         onClick={() => choose("ROTATE", "Перевыпустить ссылку подписки")}>Перевыпустить ссылку</Button>
       <p>Доступно перевыпусков: {access.data.remaining} из 2.</p>
       <InfoTip label="Что происходит при перевыпуске" text="Старая ссылка перестанет работать. Новую нужно импортировать на своих устройствах." />
       {latest && <p role="status">{({
-        QUEUED: "Операция поставлена в очередь.", DISPATCHED: "Проверяем результат в панели.",
+        QUEUED: "Операция поставлена в очередь.", DISPATCHED: "Проверяем результат операции.",
         REVIEW: "Результат требует сверки. Обратитесь в поддержку.",
-        CONFIRMED: "Последняя операция подтверждена.", CANCELED: "Операция отменена до отправки в панель.",
+        CONFIRMED: "Последняя операция подтверждена.", CANCELED: "Операция отменена до выполнения.",
       })[latest.status]}</p>}
     </div>}
     {target && <Dialog open busy={pending} title={target.label} onClose={() => { if (!pending) setTarget(undefined); }}>

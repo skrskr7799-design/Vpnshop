@@ -61,7 +61,7 @@ export function SecurityPage() {
     <section className="mz-card mzt-panel"><h2>Аккаунт</h2>
       <div className="mzt-profile-identity">
         <span className="mzt-profile-icon"><Icon name="users" size={22} /></span>
-        <div><span className="mz-muted">Имя MZT</span><strong>{user?.mztName ?? "Не выбрано"}</strong></div>
+        <div><span className="mz-muted">Имя</span><strong>{user?.mztName ?? "Не выбрано"}</strong></div>
       </div>
       {!user?.mztName && params.get("purchaseName") === "1" && <p>Для первой покупки выберите имя.</p>}
       {!user?.mztName && <NameSelection />}

@@ -15,12 +15,11 @@ export function NameField({ value, onChange, error, signedIn = false }: { value:
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       const endpoint = signedIn ? "/auth/me/name/availability" : "/auth/name/availability";
-      void request<{ available: boolean; panel: string }>(endpoint, {
+      void request<{ available: boolean }>(endpoint, {
         method: "POST", body: { name: value }, signal: controller.signal,
-      }).then(({ available, panel }) => {
+      }).then(({ available }) => {
         if (controller.signal.aborted) return;
-        const status = !available ? "Имя уже занято" : panel === "NOT_CONFIGURED"
-          ? "Имя свободно в магазине. Проверка на панели пока недоступна." : "Имя доступно";
+        const status = available ? "Имя доступно" : "Имя уже занято";
         setResult({ name: value, status });
       }).catch(error => {
         if (!controller.signal.aborted) setResult({ name: value, status: getErrorMessage(error) });

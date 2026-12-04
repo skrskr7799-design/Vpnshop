@@ -295,7 +295,7 @@ export function SubscriptionPage() {
     </Panel>}
     <h2 className="mzt-section-title"><Icon name="clock" size={19} />История подписки</h2>
     <PageList<OwnerPeriod> path="/me/subscription/periods" timeline empty="История пока пуста" emptyIcon="clock" emptyDescription="Здесь будут отображаться активации и продления подписки." render={period => <>
-      <h3>{period.snapshot ? titleOf(period.snapshot) : ({ PURCHASE: "Покупка", COMPENSATION: "Компенсация", PANEL: "Синхронизированная подписка", ADMIN: "Изменение администратором" })[period.kind]} · {deviceCountText(period.deviceLimit, false)}</h3>
+      <h3>{period.snapshot ? titleOf(period.snapshot) : ({ PURCHASE: "Покупка", COMPENSATION: "Компенсация", PANEL: "Синхронизированная подписка", ADMIN: "Изменение подписки" })[period.kind]} · {deviceCountText(period.deviceLimit, false)}</h3>
       <p>{sub?.currentPeriod?.id === period.id && <Badge tone="accent">Текущий период</Badge>} {date(period.startAt)} — {date(period.effectiveEndAt)}</p>
       {period.adjustments.map(item => <p key={item.id}>Изменение срока с {date(item.effectiveAt)}</p>)}
       {period.orderId && <Link className="mzt-record-link" to={`/account/orders/${period.orderId}`}>Посмотреть заказ <Icon name="arrow" size={16} /></Link>}
