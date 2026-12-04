@@ -21,6 +21,13 @@
 .body { min-width: 0; }
 .admin-main { width: min(100%, 100rem); margin-inline: auto; padding: clamp(1.3rem, 3.5vw, 2.65rem) clamp(1rem, 3vw, 2.7rem) 4rem; min-width: 0; }
 .admin-main > * + * { margin-block-start: 1rem; }
+/* Lists keep consistent vertical rhythm even inside retained/nested route wrappers. */
+.admin-list-layout, .admin-list-results { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.admin-list-layout { gap: var(--mz-space-4); align-items: start; }
+.admin-list-results { gap: var(--mz-space-2); }
+.admin-list-results > .mz-data-list-header { margin: 0; }
+.admin-list-layout > .admin-manual-registration { margin-block-start: var(--mz-space-2); }
+.admin-list-layout > .admin-customer-list-nav { margin-block-end: var(--mz-space-1); }
 .admin-main h1 { font-size: clamp(1.625rem, 1.25rem + 1vw, 2rem); letter-spacing: -.04em; }
 .admin-main h2, .panel h2 { font-size: 1.12rem; }
 .admin-main h3 { font-size: .98rem; }
@@ -216,17 +223,6 @@
   .admin-main { padding: 18px 16px var(--mz-mobile-nav-clearance); }
   .admin-dashboard { gap: 12px; }
   .admin-balance-grid { grid-template-columns: minmax(0,1fr); gap: 12px; }
-  .admin-compact-users .table-hint { display: none; }
-  .admin-compact-users .mz-table-scroll { border: 0; }
-  .admin-compact-users table { width: 100%; min-width: 0; }
-  .admin-compact-users thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .admin-compact-users tr {
-    display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; gap: 0 4px;
-    padding: 6px; border-block-end: 1px solid var(--mz-line);
-  }
-  .admin-compact-users :is(td,[data-column="email"]) { min-width: 0; max-width: none; padding: 0 4px 2px; border: 0; }
-  .admin-compact-users [data-column="email"] { min-height: 44px; grid-column: 1 / -1; }
-  .admin-compact-users [data-column="createdAt"] { color: var(--mz-muted); font-size: .73rem; }
 }
 @media (max-width: 550px) {
   .admin-balance-kpis { grid-template-columns: minmax(0,1fr); gap: 8px; }
@@ -238,7 +234,8 @@
   .admin-workstream { grid-template-columns: minmax(0,1fr); }
 }
 
-.admin-users-filter { padding-inline: 10px; border-block-end: 1px solid var(--mz-line); }
+.admin-users-filter { min-width: 0; }
+.admin-users-filter > .mz-disclosure-reveal > .mz-disclosure-content > .filters { margin-block-start: var(--mz-space-2); }
 .admin-users-filter > .mz-disclosure-reveal > .mz-disclosure-content > .filters { margin-block-end: 8px; }
 .admin-dashboard .admin-compact-users td { padding-block: 4px; }
 
@@ -325,18 +322,19 @@
 @media (max-width: 819px) {
   .admin-customer .mz-tabs { flex-wrap: wrap; gap: 6px; padding: 3px; }
   .admin-customer .mz-tabs > button { flex: 0 1 auto; white-space: normal; overflow-wrap: break-word; }
-  .admin-table-responsive .admin-table-expand { display: inline-flex; margin: 0 4px 4px; }
-  .admin-table-responsive:not([data-all-columns]) .table-hint { display: none; }
-  .admin-table-responsive:not([data-all-columns]) .mz-table-scroll table { min-width: 0; width: 100%; }
-  .admin-table-responsive:not([data-all-columns]) thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
-  .admin-table-responsive:not([data-all-columns]) tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-block-end: 1px solid var(--mz-line); }
-  .admin-table-responsive:not([data-all-columns]) td { display: grid; gap: 2px; min-width: 0; max-width: none; border: 0; overflow-wrap: break-word; }
-  .admin-table-responsive:not([data-all-columns]) td:first-child { grid-column: 1 / -1; }
+  /* Both mobile modes use labeled records. Expansion reveals fields, not a wider table. */
+  .admin-table-responsive .mz-table-scroll table { display: block; min-width: 0; width: 100%; }
+  .admin-table-responsive thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .admin-table-responsive tbody { display: block; min-width: 0; }
+  .admin-table-responsive tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-block-end: 1px solid var(--mz-line); }
+  .admin-table-responsive tbody tr td { display: grid; gap: 2px; min-width: 0; max-width: none; border: 0; overflow-wrap: anywhere; }
+  .admin-table-responsive td:is(:first-child,[data-wide]) { grid-column: 1 / -1; }
   .admin-table-responsive:not([data-all-columns]) td:not([data-priority]) { display: none; }
-  .admin-table-responsive:not([data-all-columns]) td::before { content: attr(data-label); font-size: .72rem; color: var(--mz-secondary); }
-  .admin-table-responsive[data-all-columns] .mz-table-scroll table { min-width: max-content; }
-  .admin-table-responsive.admin-compact-users[data-all-columns] tr { display: table-row; }
-  .admin-table-responsive.admin-compact-users[data-all-columns] td { display: table-cell; }
+  .admin-table-responsive td::before { content: attr(data-label); font-size: .72rem; color: var(--mz-secondary); }
+  .admin-table-responsive td > * { min-width: 0; max-width: 100%; }
+  .admin-table-responsive td > a { flex-wrap: wrap; overflow-wrap: anywhere; }
+  .admin-table-responsive :is(.admin-identifier > span, .admin-key-link) { white-space: normal; overflow: visible; text-overflow: clip; max-width: 100%; }
+  .admin-table-responsive :is(.admin-identifier, .admin-key-link) .mz-code { overflow-wrap: anywhere; }
 }
 
 /* One record-search layout for orders and customers. */
@@ -376,20 +374,22 @@
   .admin-finance .facts > div:not([data-fact-wide]) { grid-template-columns: minmax(0,1fr); }
 }
 @media (min-width: 1200px) {
-  .admin-main > .filters, .admin-main > .admin-users-filter, .admin-main > .panel > .facts { max-width: 70rem; }
+  .admin-main > .filters, .admin-main > .admin-users-filter, .admin-list-layout > .filters, .admin-list-layout > .admin-users-filter, .admin-main > .panel > .facts { max-width: 70rem; }
 }
 
 /* Mobile collection rows must read as one entity, not alternating cell backgrounds. */
 @media (max-width: 819px) {
-  .admin-table-responsive:not([data-all-columns]) { padding: 0; background: transparent; }
-  .admin-table-responsive:not([data-all-columns]) .mz-table-scroll { border: 1px solid var(--mz-line); border-radius: 8px; }
-  .admin-table-responsive:not([data-all-columns]) tbody tr { padding: 8px 10px; gap: 4px 12px; background: var(--mz-surface); }
-  .admin-table-responsive:not([data-all-columns]) tbody tr td { padding: 2px 0; background: transparent; }
-  .admin-table-responsive:not([data-all-columns]) tbody tr:focus-within { background: var(--mz-hover); }
-  .admin-table-responsive:not([data-all-columns]) tbody tr:last-child { border-block-end: 0; }
-  .admin-table-responsive:not([data-all-columns]) td:first-child > a { font-weight: 650; text-decoration: none; }
-  .admin-table-responsive:not([data-all-columns]) td:first-child:has(> a)::before { display: none; }
-  .admin-table-responsive .admin-table-expand { margin: 0 0 6px auto; display: flex; color: var(--mz-secondary); }
+  .admin-table-responsive { padding: 0; background: transparent; min-width: 0; }
+  .admin-table-responsive.mz-cut::before, .admin-table-responsive.mz-cut::after { display: none; }
+  .admin-table-responsive .mz-table-scroll { border: 1px solid var(--mz-line); border-radius: 8px; }
+  .admin-table-responsive tbody tr { padding: 10px 12px; gap: 6px 12px; background: var(--mz-surface); }
+  .admin-table-responsive tbody tr td { padding: 2px 0; background: transparent; }
+  .admin-table-responsive tbody tr:focus-within { background: var(--mz-hover); }
+  .admin-table-responsive tbody tr:last-child { border-block-end: 0; }
+  .admin-table-responsive td:first-child > a { font-weight: 650; text-decoration: none; }
+  .admin-table-responsive td:first-child:has(> a)::before { display: none; }
+  .admin-table-responsive .admin-table-expand { margin: 0 0 var(--mz-space-2) auto; display: flex; color: var(--mz-secondary); }
+  .admin-table-responsive .admin-table-expand[aria-expanded="true"] { background: var(--mz-selected); color: var(--mz-on-selected); }
 }
 
 /* Form/metric presentation keeps the native controls and source semantics. */
@@ -442,8 +442,8 @@
 .admin-ticket-unread { display: inline-grid; place-items: center; justify-self: start; inline-size: max-content; min-inline-size: 22px; min-block-size: 22px; border-radius: 6px; padding-inline: 5px; color: var(--mz-violet-hover); background: var(--mz-selected); font-size: .75rem; font-variant-numeric: tabular-nums; }
 .admin-support-list a .admin-ticket-identity { gap: 3px; }
 @media (max-width: 819px) {
-  .admin-ticket-table:not([data-all-columns]) td[data-column="subject"] { grid-column: 1 / -1; }
-  .admin-ticket-table:not([data-all-columns]) td[data-column="unread"]:empty { display: none; }
+  .admin-ticket-table td[data-column="subject"] { grid-column: 1 / -1; }
+  .admin-ticket-table td[data-column="unread"]:empty { display: none; }
 }
 
 /* P05-A: compact overview attention and separate customer registration navigation. */

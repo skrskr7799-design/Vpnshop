@@ -464,6 +464,27 @@ try {
   await until(text(customer.email));
   await fit();
   assert.ok(await evaluate("document.querySelector('.mz-table-scroll').tabIndex === 0"));
+  for (const width of [320, 360, 390, 768]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: true });
+    const geometry = `(() => {
+      const list = document.querySelector(".admin-list-layout");
+      const controls = [list.querySelector(".mz-page-header"), list.querySelector(".admin-customer-list-nav"), list.querySelector(".admin-record-search"), list.querySelector(".admin-users-filter")].filter(Boolean);
+      return controls.slice(1).every((node, i) => node.getBoundingClientRect().top - controls[i].getBoundingClientRect().bottom >= 10);
+    })()`;
+    assert.ok(await evaluate(geometry), "List controls must not touch at " + width);
+    await click("Все поля");
+    await until('Boolean(document.querySelector(".admin-table-responsive[data-all-columns]"))');
+    assert.ok(await evaluate(`(() => {
+      const scroll = document.querySelector(".admin-table-responsive .mz-table-scroll");
+      const row = scroll.querySelector("tbody tr");
+      const id = row.querySelector('td[data-column="id"]');
+      return getComputedStyle(row).display === "grid" && getComputedStyle(id).display !== "none" && scroll.scrollWidth <= scroll.clientWidth + 1;
+    })()`), "Expanded list must keep mobile records at " + width);
+    await fit();
+    await click("Краткий вид");
+    await until('!document.querySelector(".admin-table-responsive[data-all-columns]")');
+  }
+  await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   await evaluate('document.querySelector(".admin-users-filter summary").click()');
   await fill("status", "ACTIVE");
   await click("Применить фильтры");

@@ -208,11 +208,10 @@ export function Table({ rows, columns, destination, compactUsers, priority, empt
   if (!rows.length) return <EmptyState title={filtered ? "Ничего не найдено" : emptyTitle ?? "Записей пока нет"}>
     {filtered && <p className="admin-meta">Попробуйте изменить условия поиска или фильтры.</p>}</EmptyState>;
   return <div className={(compactUsers ? "table-scroll admin-compact-users" : "mz-cut table-scroll table-scroll--records")
-    + (priority ? " admin-table-responsive" : "") + (support ? " admin-ticket-table" : "")} data-all-columns={expanded || undefined}>
+    + " admin-table-responsive" + (support ? " admin-ticket-table" : "")} data-all-columns={expanded || undefined}>
     {priority && columns.some((key, index) => index !== 0 && !priority.includes(key)) && <Button className="admin-table-expand" variant="quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
       <Icon name="layers" size={16} />{expanded ? "Краткий вид" : "Все поля"}
     </Button>}
-    <p className="table-hint"><Icon name="arrow" size={15} />Таблицу можно прокручивать по горизонтали.</p>
     <DataTable label="Таблица результатов" columns={columns.map(id => ({
       id, label: rows.every(row => fieldMoney(row, id) !== null) ? "Сумма" : label(id),
     }))}>
@@ -223,7 +222,8 @@ export function Table({ rows, columns, destination, compactUsers, priority, empt
       const orderPrice = key === "orderPrice" ? orderSnapshot?.price : undefined;
       const money = fieldMoney(row, key);
       return <td key={key} data-column={key} data-label={money !== null ? "Сумма" : label(key)}
-        data-priority={index === 0 || priority?.includes(key) || undefined}>
+        data-priority={!priority || index === 0 || priority.includes(key) || undefined}
+        data-wide={isKey || key === "reasonCode" || key === "allocation" || key === "createdAt" && compactUsers || undefined}>
         {index === 0 && destination
           ? <Link id={"row-" + row.id} state={{ returnTo, focusRow: row.id }} to={destination(row)}>{compactUsers && <Icon name="users" size={19} />}
             {compactUsers && typeof row.mztName === "string" && <b>{row.mztName}</b>}
@@ -356,7 +356,7 @@ export function List({ title, path, columns, filters = [], destination, children
       </select> : <input name={key} defaultValue={params.get(key) ?? ""} />}</label>)}
       <Button type="submit" variant="secondary">Применить фильтры</Button>
     </form>;
-  return <>{nested ? <h2>{title}</h2> : <PageHeader title={title} />}{children}
+  return <div className="admin-list-layout">{nested ? <h2>{title}</h2> : <PageHeader title={title} />}{children}
     {(path === "/users" || path === "/orders") && <form className="mz-cut filters admin-record-search" aria-label="Поиск записи" onSubmit={event => void find(event)}>
       <label>Искать по<select name="kind"><option value="ORDER">{path === "/users" ? "ID клиента" : "ID заказа"}</option>
         {path === "/users" && <option value="EMAIL">Подтверждённая почта</option>}
@@ -376,7 +376,7 @@ export function List({ title, path, columns, filters = [], destination, children
       {filterForm}
     </Disclosure>}
     {!search && <RequestState state={query} />}
-    {data && <>
+    {data && <section className="admin-list-results" aria-label={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"}>
       <DataListHeader title={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"} count={data.items.length} />
       {renderRows && data.items.length ? renderRows(data.items) : path === "/audit" && data.items.length ? <AuditEvents rows={data.items} /> :
         <Table rows={data.items} columns={columns} destination={destination} compactUsers={path === "/users"}
@@ -386,9 +386,9 @@ export function List({ title, path, columns, filters = [], destination, children
       {!search && <Pagination
         onFirst={params.has("cursor") ? () => { const next = new URLSearchParams(params); next.delete("cursor"); setParams(next); } : undefined}
         onNext={data.nextCursor ? () => { const next = new URLSearchParams(params); next.set("cursor", data.nextCursor!); setParams(next); } : undefined} />}
-    </>}
+    </section>}
     {footer}
-  </>;
+  </div>;
 }
 /** Server-classified login metadata only; no raw user-agent or exact address. */
 export function SessionCards({ rows, action }: { rows: Row[]; action?: (row: Row) => ReactNode }) {
