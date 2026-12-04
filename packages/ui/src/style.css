@@ -29,7 +29,9 @@
   --mz-danger-bg: #352029; --mz-success-bg: #152821; --mz-warning-bg: #292218; --mz-info-bg: #182430;
   --mz-space-1: 4px; --mz-space-2: 8px; --mz-space-3: 12px; --mz-space-4: 16px; --mz-space-5: 24px;
   --mz-space-6: 32px; --mz-space-7: 48px; --mz-space-8: 64px;
-  --mz-radius: 8px; --mz-card-radius: 11px; --mz-dialog-radius: 14px;
+  --mz-radius: 9px; --mz-card-radius: 11px; --mz-dialog-radius: 14px;
+  --mz-soft-rail: #211B2B; --mz-soft-rail-radius: 18px; --mz-soft-active-radius: 13px;
+  --mz-focus-surface: #282033; --mz-composer-focus-surface: #2A2138;
   --mz-fast: 140ms; --mz-enter: 200ms; --mz-ease: cubic-bezier(.2,.8,.2,1);
   --mz-motion-slide: 280ms; --mz-motion-ease: cubic-bezier(.22,.8,.22,1);
   --mz-motion-content: 180ms; --mz-motion-tip: 160ms; --mz-motion-feedback: 200ms;
@@ -52,13 +54,19 @@ a:hover { color: var(--mz-violet-hover); }
 button, input, select, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--mz-focus); outline-offset: 2px; }
 h1[tabindex="-1"]:focus, .mz-dialog-header h2[tabindex="-1"]:focus { outline: none; }
-/* Controls carry their focus state inside the existing outline, not outside the shape. */
-.mz-control:focus { border-color: var(--mz-violet); }
-.mz-control:focus-visible { outline: 1px solid var(--mz-focus); outline-offset: -2px; }
+/* Quiet Focus: one surface and one internal focus signal, not a second frame.
+   Keep the generic outline for links, landmarks and controls without a custom focus treatment. */
+.mz-control:focus { background-color: var(--mz-focus-surface); outline: none; }
+.mz-control:focus-visible { box-shadow: inset 0 -2px var(--mz-violet); }
 .mz-control[aria-invalid="true"]:focus { border-color: var(--mz-form-error); }
-.mz-control[aria-invalid="true"]:focus-visible { outline-color: var(--mz-form-error); }
+.mz-control[aria-invalid="true"]:focus-visible { box-shadow: inset 0 -2px var(--mz-form-error); }
+.mz-control:user-invalid:focus-visible { box-shadow: inset 0 -2px var(--mz-form-error); }
+.mz-field:focus-within > label { color: var(--mz-violet); }
+button:focus-visible, .mz-button:focus-visible { outline: none; box-shadow: inset 0 -3px currentColor; }
 @media (forced-colors: active) {
-  .mz-control:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+  .mz-control:focus-visible, button:focus-visible, .mz-button:focus-visible {
+    outline: 2px solid Highlight; outline-offset: -3px; box-shadow: none;
+  }
 }
 ::selection { background: var(--mz-violet); color: var(--mz-on-violet); }
 .mz-muted { color: var(--mz-muted); }
@@ -128,7 +136,7 @@ textarea.mz-control { resize: vertical; }
   inset-inline-start: 23px; background: var(--mz-on-violet);
 }
 .mz-switch-control > .mz-check-input:focus-visible + .mz-switch-track {
-  outline: 2px solid var(--mz-focus); outline-offset: 3px;
+  outline: 2px solid var(--mz-focus); outline-offset: -3px;
 }
 @media (forced-colors: active) {
   .mz-switch-track { forced-color-adjust: none; background: Canvas; border-color: ButtonText; }
@@ -571,17 +579,21 @@ html[data-mzt-reduce-motion] .mz-brand-opening { display: none; }
 .mz-message-composer {
   display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 2px 4px; align-items: end;
   min-width: 0; padding: 4px; border: 1px solid var(--mz-control-border); border-radius: 24px; background: var(--mz-raised);
-  transition: border-color var(--mz-fast), border-radius var(--mz-fast);
+  transition: background-color var(--mz-motion-content), border-color var(--mz-fast), border-radius var(--mz-fast);
 }
 .mz-message-composer[data-expanded] { grid-template-columns: minmax(0,1fr); border-radius: 20px; }
-.mz-message-composer:focus-within { border-color: var(--mz-violet); }
+.mz-message-composer:focus-within { background: var(--mz-composer-focus-surface); }
+.mz-message-composer:has(.mz-composer-input:focus-visible) { box-shadow: inset 0 -2px var(--mz-violet); }
 .mz-message-composer .mz-composer-input {
   display: block; width: 100%; min-width: 0; min-height: 44px; max-height: 144px; box-sizing: border-box;
   resize: none; border: 0; background: transparent; padding: 10px 8px 8px 12px;
   color: var(--mz-text); font-size: 16px; line-height: 22px; overflow-y: auto; border-radius: 16px;
 }
 .mz-message-composer .mz-composer-input:focus { outline: none; }
-.mz-message-composer .mz-composer-input:focus-visible { outline: 2px solid var(--mz-focus); outline-offset: -2px; }
+.mz-message-composer .mz-composer-input:focus-visible { outline: none; box-shadow: none; }
+@media (forced-colors: active) {
+  .mz-message-composer:has(.mz-composer-input:focus-visible) { outline: 2px solid Highlight; outline-offset: -3px; box-shadow: none; }
+}
 .mz-composer-tools { display: flex; align-items: center; justify-content: end; gap: 2px; min-width: 0; }
 .mz-composer-tools .mz-icon-button { width: 44px; min-height: 44px; border-radius: 50%; color: var(--mz-secondary); }
 .mz-composer-tools .mz-composer-send { width: 44px; height: 44px; min-height: 44px; flex: none; padding: 0; border-radius: 50%; }
@@ -671,7 +683,7 @@ html[data-mzt-reduce-motion] .mz-brand-opening { display: none; }
 .mz-mobile-sidebar .mz-dialog-header > .mz-icon-button {
   width: 44px; min-height: 44px; padding: 0; border-color: transparent; background: transparent; flex: none;
 }
-.mz-mobile-sidebar .mz-dialog-header > .mz-icon-button:focus-visible { outline: 1px solid var(--mz-focus); outline-offset: -3px; background: var(--mz-hover); }
+.mz-mobile-sidebar .mz-dialog-header > .mz-icon-button:focus-visible { background: var(--mz-hover); }
 @media (forced-colors: active) {
   .mz-mobile-sidebar .mz-dialog-header > .mz-icon-button:focus-visible { outline: 2px solid Highlight; }
 }
@@ -702,14 +714,23 @@ html:has(.mz-mobile-sidebar[open]) { overflow: hidden; }
 @media (max-width: 820px) {
   .mz-tabs.mz-tabs--desktop { display: none; }
   .mz-section-capsule { display: grid; justify-items: center; gap: 6px; margin-block: 12px 18px; position: sticky; inset-block-start: max(6px, env(safe-area-inset-top, 0px)); z-index: var(--mz-layer-sticky); min-width: 0; }
-  .mz-section-capsule-rail { position: relative; display: grid; isolation: isolate; padding: 4px; width: min(100%, 16.5rem); border-radius: 999px; background: var(--mz-rail); box-shadow: 0 4px 14px #0003; }
-  .mz-section-capsule-indicator { position: absolute; inset-block: 4px; inset-inline-start: 4px; border-radius: 999px; background: var(--mz-selected); pointer-events: none; z-index: -1; transition: transform 260ms cubic-bezier(.22,.8,.22,1); }
-  .mz-section-capsule-rail > button { position: relative; display: grid; place-items: center; min-width: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--mz-secondary); cursor: pointer; transition: color 180ms ease, transform 140ms ease; }
-  .mz-section-capsule-rail > button:is([aria-pressed="true"],[data-current="true"]) { color: var(--mz-on-selected); }
+  .mz-section-capsule-rail { position: relative; display: grid; isolation: isolate; padding: 4px; width: 100%; border-radius: var(--mz-soft-rail-radius); background: var(--mz-soft-rail); }
+  /* Translate the complete track, then inset the painted surface. This keeps the
+     indicator aligned at every width, including when a track shrinks to 44px. */
+  .mz-section-capsule-indicator { position: absolute; inset-block: 8px; inset-inline-start: 4px; pointer-events: none; z-index: -1; transition: transform var(--mz-motion-slide) var(--mz-motion-ease); }
+  .mz-section-capsule-indicator::before { content: ""; position: absolute; inset: 0 1px; border-radius: var(--mz-soft-active-radius); background: var(--mz-violet); }
+  .mz-section-capsule-rail > button { position: relative; display: grid; place-items: center; min-width: 44px; min-height: 46px; padding: 0; border: 0; border-radius: var(--mz-soft-active-radius); background: transparent; color: var(--mz-secondary); cursor: pointer; transition: color 180ms ease, transform 140ms ease; }
+  .mz-section-capsule-rail > button:is([aria-pressed="true"],[data-current="true"]) { color: var(--mz-on-violet); }
   .mz-section-capsule-rail > button:active { transform: scale(.94); }
-  .mz-section-capsule-rail > button:focus-visible { outline: 2px solid var(--mz-violet); outline-offset: -3px; }
+  .mz-section-capsule-rail > button:focus-visible { outline: none; box-shadow: none; }
+  .mz-section-capsule-rail > button:focus-visible::after { content: ""; position: absolute; inset-block-end: 7px; inset-inline: 30%; height: 2px; border-radius: 2px; background: currentColor; pointer-events: none; }
+  @media (forced-colors: active) {
+    .mz-section-capsule-indicator { display: none; }
+    .mz-section-capsule-rail > button:is([aria-pressed="true"],[data-current="true"]) { border: 1px solid ButtonText; color: ButtonText; }
+    .mz-section-capsule-rail > button:focus-visible { outline: 2px solid Highlight; outline-offset: -3px; }
+  }
   .mz-section-capsule-sr { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .mz-section-capsule-caption { background: var(--mz-rail); border-radius: 999px; padding: 3px 12px; font-size: .78rem; color: var(--mz-secondary); font-weight: 600; line-height: 1.4; }
+  .mz-section-capsule-caption { padding: 3px 12px; font-size: .8125rem; color: #C9BBDD; font-weight: 550; line-height: 1.4; text-align: center; }
   .mz-section-capsule-caption > span { display: block; animation: mz-section-caption-in 180ms ease both; }
   .mz-dialog.mz-section-capsule-sheet { clip-path: none; position: fixed; inset: auto 0 0; margin: 0 auto; width: min(100%, 32rem); max-width: 100%; border: 1px solid var(--mz-line); border-radius: 22px 22px 0 0; background: var(--mz-raised); }
   .mz-dialog.mz-section-capsule-sheet::before, .mz-dialog.mz-section-capsule-sheet::after { display: none; }

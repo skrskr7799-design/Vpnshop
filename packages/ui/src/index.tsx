@@ -137,7 +137,7 @@ export function SectionCapsule({ label, items, value, onChange, panelId }: {
   }, []);
   return <div className="mz-section-capsule">
     <div role="group" aria-label={label} className="mz-section-capsule-rail"
-      style={{ gridTemplateColumns: "repeat(" + count + ", minmax(44px, 1fr))", maxWidth: (count * 52 + 8) + "px" }}>
+      style={{ gridTemplateColumns: "repeat(" + count + ", minmax(44px, 1fr))", maxWidth: (count * 49 + 8) + "px" }}>
       {active >= 0 && <span className="mz-section-capsule-indicator" aria-hidden="true"
         style={{ width: "calc((100% - 8px) / " + count + ")", transform: "translateX(" + active * 100 + "%)" }} />}
       {primary.map(item => <button type="button" key={item.value} aria-label={item.label}

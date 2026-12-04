@@ -460,6 +460,7 @@ try {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: true });
     await until('document.querySelector(".admin-settings .mz-section-capsule-rail").checkVisibility()');
     assert.ok(await evaluate('(() => { const rail = document.querySelector(".admin-settings .mz-section-capsule-rail"); return rail.querySelectorAll("button").length === 4 && !rail.querySelector("[aria-haspopup]") && rail.scrollWidth <= rail.clientWidth + 1 && [...rail.querySelectorAll("button")].every(b => b.getBoundingClientRect().width >= 44 && b.getBoundingClientRect().height >= 44); })()'));
+    assert.ok(await evaluate('(() => { const rail = document.querySelector(".mz-section-capsule-rail"), indicator = rail.querySelector(".mz-section-capsule-indicator"), caption = document.querySelector(".mz-section-capsule-caption"); const r = getComputedStyle(rail), i = getComputedStyle(indicator, "::before"); return r.borderTopLeftRadius === "18px" && r.boxShadow === "none" && r.backgroundColor === "rgb(33, 27, 43)" && i.borderTopLeftRadius === "13px" && i.backgroundColor === "rgb(186, 160, 228)" && indicator.getBoundingClientRect().height === 38 && getComputedStyle(caption).backgroundColor === "rgba(0, 0, 0, 0)" && [...rail.querySelectorAll("button")].every(b => b.getBoundingClientRect().height >= 46); })()'), "Soft Geometry capsule retains the approved surface, radius, target and plain caption");
     assert.equal(await evaluate('document.querySelector(".admin-settings .mz-tabs").checkVisibility()'), false);
   }
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
@@ -526,6 +527,10 @@ try {
     await until('document.querySelector(".mz-section-capsule-rail").checkVisibility()');
     assert.ok(await evaluate('(() => { const rail = document.querySelector(".mz-section-capsule-rail"); return rail.scrollWidth <= rail.clientWidth + 1 && [...rail.querySelectorAll("button")].every(b => b.getBoundingClientRect().width >= 44 && b.getBoundingClientRect().height >= 44); })()'));
   }
+  await evaluate('document.querySelector(".mz-section-capsule-rail > button").focus()');
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+  assert.ok(await evaluate('(() => { const b = document.activeElement; return b.matches(".mz-section-capsule-rail > button:focus-visible") && getComputedStyle(b).outlineStyle === "none" && getComputedStyle(b, "::after").height === "2px"; })()'), "Capsule keyboard focus uses the internal marker");
   await click("Другие разделы");
   await until('Boolean(document.querySelector(".mz-section-capsule-sheet[open]"))');
   await click("Журнал");
@@ -771,6 +776,9 @@ try {
   assert.equal(await evaluate(text("Изменить статус")), false);
   assert.ok(await evaluate('document.querySelector(".admin-support-composer .mz-composer-send").disabled'));
   assert.ok(await evaluate('getComputedStyle(document.querySelector(".mz-conversation[data-scroll]")).overflowY === "auto"'));
+  await evaluate('document.querySelector(".mz-composer-input").focus()');
+  await until('getComputedStyle(document.querySelector(".mz-message-composer")).backgroundColor === "rgb(42, 33, 56)"');
+  assert.ok(await evaluate('(() => { const field = document.querySelector(".mz-composer-input"), wrapper = field.closest(".mz-message-composer"); return getComputedStyle(field).outlineStyle === "none" && getComputedStyle(field).boxShadow === "none" && getComputedStyle(wrapper).boxShadow !== "none"; })()'), "Quiet Focus belongs to the composer surface, not its textarea");
   await fillReply("Проверка ответа через рабочую форму");
   await until('Boolean(document.querySelector(".mz-message-composer[data-expanded]"))');
   await click("Ответить");
