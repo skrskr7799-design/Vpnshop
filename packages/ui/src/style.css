@@ -182,7 +182,7 @@ textarea.mz-control { resize: vertical; }
 .mz-tooltip [role="tooltip"] {
   position: fixed; inset: auto; margin: 0; padding: .5rem .7rem; width: max-content;
   max-width: min(260px, calc(100vw - 16px)); background: #211B2A; color: var(--mz-text);
-  border: 1px solid #51435F; border-radius: 8px; font-size: .78rem; line-height: 1.45;
+  border: 1px solid #51435F; border-radius: var(--mz-radius); font-size: .78rem; line-height: 1.45; overflow-wrap: anywhere;
 }
 .mz-tooltip [role="tooltip"] { --mz-tip-offset: -3px; }
 .mz-tooltip [role="tooltip"][data-placement="above"] { --mz-tip-offset: 3px; }

@@ -21,3 +21,12 @@ export function filterCaption(value: string, options?: readonly (string | { valu
 // User-entered text and identifiers are not enum values, even if they match a known code.
 const literalFields = new Set(["name", "username", "mztName", "displayName", "periodName", "subject", "title", "body", "message", "text", "publicReply", "reason", "email", "contactEmail", "customer", "actorUsername", "code"]);
 export function isLiteralField(key: string): boolean { return literalFields.has(key); }
+
+// Subscription rights have their own vocabulary; do not reuse order/support states.
+const subscriptionRights: Readonly<Record<string, string>> = {
+  ACTIVE: "Действует", HELD: "Приостановлена", SCHEDULED: "Запланирована",
+  EXPIRED: "Срок истёк", EMPTY: "Отсутствует", LEGACY_REVIEW: "Требует проверки",
+};
+export function subscriptionRightCaption(value: string): string {
+  return Object.hasOwn(subscriptionRights, value) ? subscriptionRights[value]! : "Состояние неизвестно";
+}

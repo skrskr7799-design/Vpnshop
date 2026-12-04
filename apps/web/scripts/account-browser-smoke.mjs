@@ -298,6 +298,7 @@ try {
   await evaluate(`document.querySelector('button[aria-label="Как рассчитан срок"]').click()`);
   await until('Boolean(document.querySelector("[role=tooltip]:popover-open"))');
   assert.ok(await evaluate('["above", "below"].includes(document.querySelector("[role=tooltip]:popover-open").dataset.placement)'));
+  assert.ok(await evaluate('(() => { const r = document.querySelector("[role=tooltip]:popover-open").getBoundingClientRect(); return r.left >= 7 && r.right <= innerWidth - 7 && r.top >= 0 && r.bottom <= innerHeight + 1; })()'), "Tooltip fits the current viewport");
   await evaluate(`document.querySelector('button[aria-label="Как рассчитан срок"]').focus()`);
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });

@@ -18,6 +18,7 @@ const now = new Date().toISOString();
 let signedIn = false;
 let role = "OWNER";
 let capturingScreens = false;
+let customerRight = "ACTIVE";
 let panelDisabled = false;
 let commandCalls = 0;
 let audiencePreviewCalls = 0;
@@ -169,8 +170,8 @@ const server = createServer(async (req, res) => {
   ]));
   if (path === "/api/users/id-customer/panel-access") return json({ enabled: true, linkAllowed: true, remaining: 1, version: now,
     actions: [{ id: "panel-action-fixture", kind: "ROTATE", status: "REVIEW", createdAt: now, updatedAt: now }] });
-  if (path === "/api/users/id-customer") return json({ ...customer, right: "ACTIVE",
-    coverage: { endsAt: new Date(Date.parse(now) + 20 * 86_400_000).toISOString(), deviceLimit: 5, delivery: "READY" },
+  if (path === "/api/users/id-customer") return json({ ...customer, right: customerRight,
+    coverage: customerRight === "EMPTY" ? null : { endsAt: new Date(Date.parse(now) + 20 * 86_400_000).toISOString(), deviceLimit: 5, delivery: "READY" },
     subscription: capturingScreens ? { id: "fixture-subscription", revision: 2, binding: { status: "CONFIRMED" }, holds: [] } : null, version: now,
     identities: [{ provider: "EMAIL" }, { provider: "TELEGRAM" }],
     ...(admin && { access: { hasPassword: true, mailAvailable: false, emailResetEligible: false } }) });
@@ -867,7 +868,7 @@ try {
     unreadNotices = 105;
     capturingScreens = true;
     await visualQa({ site: "admin", dist, send, evaluate, until, origin,
-      prepare: screen => { signedIn = !screen.guest; role = "OWNER"; panelDisabled = screen.id !== "dashboard" && screen.id !== "operations-unavailable"; },
+      prepare: screen => { signedIn = !screen.guest; role = "OWNER"; panelDisabled = screen.id !== "dashboard" && screen.id !== "operations-unavailable"; customerRight = screen.id === "user-subscription-empty" ? "EMPTY" : "ACTIVE"; },
       afterLoad: async screen => {
         if (screen.id === "notifications") {
           await until('Boolean(document.querySelector("button[aria-label^=Уведомления]"))');
@@ -902,6 +903,7 @@ try {
         { id: "dashboard", path: "/", ready: "Движения по валюте", measure: true },
         { id: "users", path: "/users", ready: customer.email },
         { id: "user-details", path: "/users/id-customer", ready: "Профиль" },
+        { id: "user-subscription-empty", path: "/users/id-customer", ready: "Подписка · Отсутствует" },
         { id: "user-devices", path: "/users/id-customer", ready: "Профиль", afterLoad: true },
         { id: "user-periods", path: "/users/id-customer/periods", ready: order.id },
         { id: "subscriptions", path: "/subscriptions", ready: customer.id },

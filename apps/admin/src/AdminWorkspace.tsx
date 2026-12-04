@@ -13,6 +13,7 @@ import { api, ApiError, errorText } from "./api";
 import { Session, useCan, useSession, type Principal } from "./session";
 import { Dashboard, Detail, Facts, jobColumns, jobFilters, List, orderColumns, orderFilters, PlanDetail,
   RequestState, SupportDetail, SupportTicketIdentity, SessionCards, Freshness, type Row, ticketColumns, ticketFilters, states, useAdmin, valueText } from "./views";
+import { subscriptionRightCaption } from "./language-presentation";
 
 const groups: { title: string; links: [path: string, title: string, permission: string, icon: IconName][] }[] = [
   { title: "Управление магазином", links: [["/", "Обзор", "dashboard:read", "grid"], ["/users", "Пользователи", "users:read", "users"],
@@ -270,7 +271,7 @@ function CustomerDetails({ row }: { row: Row }) {
       <div className="mz-actions">
         {typeof row.status === "string" && <StatusIndicator status={row.status}>Аккаунт · {states[row.status] ?? row.status}</StatusIndicator>}
         {typeof row.activation === "string" && <StatusIndicator status={row.activation}>Активация · {states[row.activation] ?? row.activation}</StatusIndicator>}
-        {typeof row.right === "string" && <StatusIndicator status={row.right}>Подписка · {states[row.right] ?? row.right}</StatusIndicator>}
+        {typeof row.right === "string" && <StatusIndicator status={row.right}>Подписка · {subscriptionRightCaption(row.right)}</StatusIndicator>}
       </div>
       {coverage && <div className="customer-summary__coverage">
         {days !== null && <span><strong>{days}</strong> дн. · до {valueText(coverage.endsAt)}</span>}

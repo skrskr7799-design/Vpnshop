@@ -241,12 +241,15 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
     return {
       body: pair('--mz-text','--mz-surface'), secondary: pair('--mz-muted','--mz-raised'),
       primaryButton: pair('--mz-on-violet','--mz-violet'), fieldBorder: pair('--mz-control-border','--mz-raised'),
-      focus: pair('--mz-focus','--mz-base'), danger: pair('--mz-danger','--mz-danger-bg'),
+      focus: pair('--mz-focus','--mz-base'), focusedFieldBorder: pair('--mz-control-border','--mz-focus-surface'),
+      focusedFieldMarker: pair('--mz-violet','--mz-focus-surface'), focusedFieldError: pair('--mz-form-error','--mz-focus-surface'),
+      capsuleIcon: pair('--mz-secondary','--mz-soft-rail'), composerMarker: pair('--mz-violet','--mz-composer-focus-surface'),
+      danger: pair('--mz-danger','--mz-danger-bg'),
       success: pair('--mz-success','--mz-success-bg'), warning: pair('--mz-warning','--mz-warning-bg'),
     };
   })()`);
   for (const [pair, ratio] of Object.entries(contrast)) {
-    assert.ok(ratio >= (pair === "fieldBorder" || pair === "focus" ? 3 : 4.5), `${pair} contrast: ${ratio}`);
+    assert.ok(ratio >= (["fieldBorder", "focus", "focusedFieldBorder", "focusedFieldMarker", "composerMarker"].includes(pair) ? 3 : 4.5), `${pair} contrast: ${ratio}`);
   }
   metrics.accessibility = { reducedMotion: true, formLabels: true, mainHeadings: true, primaryTargetsCssPx: 44,
     reflowCssPx: 320, zoom: 2, zoomScreens: zoomScreens.map(screen => screen.id), contrast };
