@@ -191,9 +191,10 @@ it.each(["required", "optional"] as const)("staff with enrolled TOTP keeps the %
     const own = { vpn_admin: admin.sessionToken };
     expect((await authenticate(path + "/register/options", { password: "incorrect" }, own)).json().error.code).toBe("INVALID_CREDENTIALS");
     expect((await authenticate(path + "/register/options", { password: PASSWORD }, own)).json().error.code).toBe("INVALID_CODE");
-    const start = await authenticate(path + "/register/options", { password: PASSWORD, code: currentCode(admin.secret) }, own);
+    const code = currentCode(admin.secret);
+    const start = await authenticate(path + "/register/options", { password: PASSWORD, code }, own);
     expect(start.statusCode, start.body).toBe(200);
-    const reused = await authenticate(path + "/register/options", { password: PASSWORD, code: currentCode(admin.secret) }, own);
+    const reused = await authenticate(path + "/register/options", { password: PASSWORD, code }, own);
     expect(reused.json().error.code).toBe("INVALID_CODE");
     const cookie = start.cookies[0]!;
     const { flowId, options } = start.json();
