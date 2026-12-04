@@ -108,3 +108,8 @@ Both isolated comparison runs succeeded: [reference 47254770472](https://github.
 ## 13. Restoration close and return to P06
 
 Owner instructed to continue plan after green registration tests. Working 7ad7421 [CI 47258132310](https://github.com/skrskr7799-design/Vpnshop/actions/runs/47258132310) and full visual 0228e9e [CI 47258166721](https://github.com/skrskr7799-design/Vpnshop/actions/runs/47258166721) succeeded; [visual artifact 15806250531](https://github.com/skrskr7799-design/Vpnshop/actions/runs/47258166721/artifacts/15806250531) available. Preserve exact right-hand registration composition and only four switches, all previous locked decisions. Full archive available; no additional screenshot inspection claimed here. Restoration implementation and CI gates closed per owner direction. No new design overhaul. Resume P06-B with existing components; physical devices and live integration remain final P08 acceptance.
+
+
+## 14. P08-C candidate boundary
+
+P06-B and P07 implemented with existing primitives and no new corner geometry. P07-B Toolchain CI 47263987165 green on 1ec1c89. Owner skipped separate repeat P08-A/B audits and authorized final P08-C regression and visual evidence. Final source is frozen for acceptance; only documentation updated in this checkpoint. Full capture and read-only rehearsal must match candidate SHA. No further discretionary redesign. Actual final screenshot review, real devices and separate release authorization remain pending.
