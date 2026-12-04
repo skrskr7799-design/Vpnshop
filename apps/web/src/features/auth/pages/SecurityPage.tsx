@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
 import { useState } from "react";
 import { request } from "../../../api/client";
+import { Passkeys } from "../components/Passkeys";
 import { LoginMethods } from "../components/LoginMethods";
 import { useLogout, useMe } from "../queries";
 import { NoticePreferences } from "../../account/NoticesPage";
@@ -70,6 +71,7 @@ export function SecurityPage() {
       </div>
     </section>
     <Card className="mzt-panel"><LoginMethods /></Card>
+    <Passkeys />
     <section className="mz-card mzt-panel" aria-labelledby="sessions-title">
       <h2 className="mzt-section-title" id="sessions-title"><Icon name="shield" size={20} />Активные устройства</h2>
       <p className="mz-muted">Устройства, на которых выполнен вход в кабинет. Не список VPN-подключений.</p>

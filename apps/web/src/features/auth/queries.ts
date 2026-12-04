@@ -18,13 +18,14 @@ export function useMe() {
   return useQuery({ queryKey: meQueryKey, queryFn: ({ signal }) => fetchMe(signal), staleTime: 0, retry: false, refetchInterval: 30_000 });
 }
 
-export function useLogin(onEntry: () => Promise<void>) {
+export function useLogin<Input = Parameters<typeof authApi.login>[0]>(onEntry: () => Promise<void>,
+  authenticate: (input: Input) => Promise<{ sessionId: string }> = authApi.login as (input: Input) => Promise<{ sessionId: string }>) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationKey: loginMutationKey,
-    mutationFn: async (input: Parameters<typeof authApi.login>[0]) => {
+    mutationFn: async (input: Input) => {
       if (logoutHidden()) throw new ApiError(409, "RETRY_REQUIRED");
-      const { sessionId } = await authApi.login(input);
+      const { sessionId } = await authenticate(input);
       if (logoutHidden()) throw new ApiError(409, "RETRY_REQUIRED");
       const confirmed = await fetchMe();
       if (!confirmed || confirmed.sessionId !== sessionId) throw new ApiError(401, "LOGIN_SESSION_UNCONFIRMED");
@@ -33,7 +34,7 @@ export function useLogin(onEntry: () => Promise<void>) {
       // The session may have been revoked or replaced in another tab during the transition.
       const current = await fetchMe();
       if (!current || current.sessionId !== sessionId) throw new ApiError(401, "LOGIN_SESSION_UNCONFIRMED");
-      rememberEntryMethod("email");
+      if (current.loginMethod === "email") rememberEntryMethod("email");
       return current;
     },
     onSuccess: user => {

@@ -263,11 +263,11 @@ export const adminReadRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = 
     if (!await prisma.user.findFirst({ where: { id: userId, role: "USER" }, select: { id: true } })) throw missing();
     const scope = "admin-customer-sessions:" + userId;
     const rows = await prisma.sessionFamily.findMany({ where: { userId, ...keysetWhere(scope, cursor) },
-      select: { id: true, createdAt: true, lastSeenAt: true, expiresAt: true, revokedAt: true, userAgent: true, loginMethod: true },
+      select: { id: true, createdAt: true, lastSeenAt: true, expiresAt: true, revokedAt: true, userAgent: true, loginMethod: true, passkeyLogin: true },
       orderBy: newestFirst, take: limit + 1 });
     const now = new Date();
-    const page = keysetPage(scope, rows, limit, ({ expiresAt, revokedAt, ...row }) =>
-      ({ ...row, expiresAt, revokedAt, state: revokedAt ? "REVOKED" : expiresAt <= now ? "EXPIRED" : "ACTIVE" }));
+    const page = keysetPage(scope, rows, limit, ({ expiresAt, revokedAt, passkeyLogin, ...row }) =>
+      ({ ...row, loginMethod: passkeyLogin ? "PASSKEY" : row.loginMethod, expiresAt, revokedAt, state: revokedAt ? "REVOKED" : expiresAt <= now ? "EXPIRED" : "ACTIVE" }));
     const ips = await sessionIps(userId, page.items.filter(row => row.state === "ACTIVE").map(row => row.id), now);
     return { ...page, items: page.items.map(row => ({ ...row,
       client: sessionClient(row.userAgent), network: sessionNetwork(ips.get(row.id), "session_issue_or_refresh"),

@@ -14,7 +14,8 @@ import { getErrorMessage, getMessageByCode } from "../errors";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useLogin, useLogout, useLogoutState } from "../queries";
 import { getRedirectTarget } from "../redirect";
-import { Icon, BrandOpening } from "@vpn/ui";
+import { loginWithPasskey, usePasskeyCapability } from "../passkeys";
+import { Icon, BrandOpening, passkeysSupported, passkeyError } from "@vpn/ui";
 import { playEntry, readEntryMethod } from "../entry";
 
 const RegisterPage = lazy(() => import("./RegisterPage").then(m => ({ default: m.RegisterPage })));
@@ -24,11 +25,14 @@ export function LoginPage() {
   const [attempt, setAttempt] = useState(0);
   const openingController = useRef<AbortController>(null);
   useEffect(() => () => openingController.current?.abort(), []);
-  const login = useLogin(async () => {
+  const onEntry = async () => {
     const controller = new AbortController();
     openingController.current = controller;
     await playEntry(() => setOpening(true), controller.signal);
-  });
+  };
+  const login = useLogin(onEntry);
+  const passkey = useLogin<void>(onEntry, loginWithPasskey);
+  const passkeysEnabled = usePasskeyCapability().data?.enabled;
   const [stage, setStage] = useState<"email" | "password" | "register">("email");
   const availability = useProductConfig().data?.availability;
   const logoutState = useLogoutState();
@@ -72,7 +76,7 @@ export function LoginPage() {
       {!emailFirst && providers}
       <form className="auth-form auth-form--signin" noValidate onSubmit={event => {
         event.preventDefault();
-        if (login.isPending || logoutPending) return;
+        if (login.isPending || passkey.isPending || logoutPending) return;
         setAttempt(count => count + 1);
         if (stage === "email") {
           void trigger("email", { shouldFocus: true }).then(valid => { if (valid) setStage("password"); });
@@ -119,6 +123,12 @@ export function LoginPage() {
           {stage === "email" ? "Продолжить" : "Войти"} <Icon name="arrow" size={17} />
         </Button>
       </form>
+      {passkeysEnabled && <Button type="button" variant="secondary" loading={passkey.isPending}
+        disabled={login.isPending || !passkeysSupported()} onClick={() => passkey.mutate(undefined, { onError: () => setOpening(false) })}>
+        <Icon name="key" size={17} />Войти с ключом доступа
+      </Button>}
+      {passkeysEnabled && !passkeysSupported() && <p className="mz-muted">Браузер не поддерживает вход с ключом доступа.</p>}
+      {passkey.isError && <Alert variant="error">{passkeyError(passkey.error, getErrorMessage)}</Alert>}
       {emailFirst && providers}
       {availability?.maintenance && <p><Link to="/maintenance">Техническое обслуживание</Link></p>}
       {availability?.registration === false ? <p>Регистрация временно закрыта.</p> :

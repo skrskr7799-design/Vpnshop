@@ -131,7 +131,7 @@ export function LoginMethods() {
     {!user?.emailVerified && enabled.data?.emailAvailable &&
       <Button variant="secondary" disabled={!usable.length} onClick={() => beginEmail("VERIFY_EMAIL")}>{user?.email ? "Подтвердить почту" : "Добавить почту"}</Button>}
     {user?.emailVerified && <Button variant="secondary" disabled={!usable.length} onClick={() => beginEmail("SET_PASSWORD")}>Установить пароль</Button>}
-    {proofs.data?.confirmations.map(proof =>
+    {proofs.data?.confirmations.filter(proof => Object.hasOwn(purposeLabels, proof.purpose)).map(proof =>
       <Button key={proof.id} loading={busy} onClick={() => void execute(() => apply(proof))}>
         {purposeLabels[proof.purpose]}{!usesEmail(proof.purpose) && " · " + labels[proof.target]}
       </Button>)}</div>

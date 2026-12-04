@@ -147,6 +147,7 @@ model User {
   identities    AuthIdentity[]
   sessions      Session[]
   sessionFamilies SessionFamily[]
+  passkeys PasskeyCredential[]
   totp          AdminTotp?
   recoveryCodes AdminRecoveryCode[]
   adminSessions AdminSession[]
@@ -771,6 +772,7 @@ model PanelObservation {
 }
 
 model SessionFamily {
+  passkeyLogin Boolean @default(false)
   loginMethod AuthProvider?
   id         String @id
   userId     String
@@ -933,6 +935,7 @@ model SupportReadCursor {
 }
 
 model StaffCredential {
+  passkeyInvalidatedAt DateTime?
   userId       String @id
   username     String @unique
   displayName  String?
@@ -1239,6 +1242,57 @@ model MztName {
   expiresAt DateTime?
   user      User? @relation(fields: [userId], references: [id], onDelete: Cascade)
   pending   PendingRegistration? @relation(fields: [pendingId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+}
+
+
+enum PasskeyRealm {
+  CUSTOMER
+  STAFF
+}
+
+enum PasskeyPurpose {
+  LOGIN
+  ENROLL
+}
+
+model PasskeyCredential {
+  id           String @id @default(uuid())
+  userId       String
+  user         User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  realm        PasskeyRealm
+  rpId         String
+  credentialId String
+  userHandle   String
+  publicKey    Bytes
+  counter      BigInt
+  transports   String[]
+  deviceType   String
+  backedUp     Boolean
+  label        String
+  createdAt    DateTime @default(now())
+  lastUsedAt   DateTime?
+  revokedAt    DateTime?
+
+  @@unique([realm, rpId, credentialId])
+  @@index([userId, realm, rpId, revokedAt])
+}
+
+model PasskeyChallenge {
+  createdAt DateTime @default(now())
+  id        String @id
+  realm     PasskeyRealm
+  purpose   PasskeyPurpose
+  rpId      String
+  origin    String
+  challenge String
+  browserHash String
+  userId    String?
+  sessionId String?
+  version   Int?
+  policy    String?
+  expiresAt DateTime
 
   @@index([expiresAt])
 }

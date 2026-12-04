@@ -1,0 +1,109 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button, Card, Dialog, Icon, Input, PasskeyList, PasswordInput, Select, passkeyError,
+  passkeysSupported, type PasskeySummary } from "@vpn/ui";
+import { useState, type FormEvent } from "react";
+import { request } from "../../../api/client";
+import { publishSessionEvent } from "../api";
+import { getErrorMessage } from "../errors";
+import { passkeysPath, registerPasskey, usePasskeyCapability } from "../passkeys";
+import { clearAccountCache, useMe } from "../queries";
+
+type Operation = { kind: "add" } | { kind: "rename" | "remove"; key: PasskeySummary };
+type Confirmation = { id: string; target: string; purpose: string };
+type Method = "EMAIL" | "GOOGLE";
+
+export function Passkeys() {
+  const { data: user } = useMe();
+  const enabled = usePasskeyCapability().data?.enabled === true;
+  const scope = ["owner", user?.id, user?.sessionId];
+  const available = enabled && !!user;
+  const cache = useQueryClient();
+  const keys = useQuery({ queryKey: [...scope, "passkey-list"], enabled: available, retry: false,
+    queryFn: ({ signal }) => request<{ items: PasskeySummary[] }>(passkeysPath, { signal }) });
+  const identities = useQuery({ queryKey: [...scope, "identities"], enabled: available, retry: false,
+    queryFn: ({ signal }) => request<{ identities: { provider: string; usable: boolean }[] }>("/auth/oauth/identities", { signal }) });
+  const proofs = useQuery({ queryKey: [...scope, "proofs"], enabled: available, retry: false,
+    queryFn: ({ signal }) => request<{ confirmations: Confirmation[] }>("/auth/oauth/reauth", { signal }) });
+  const [operation, setOperation] = useState<Operation | null>(null);
+  const [method, setMethod] = useState<Method>("EMAIL");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  if (!available) return null;
+  const methods = (["EMAIL", "GOOGLE"] as const).filter(provider => identities.data?.identities.some(entry => entry.provider === provider && entry.usable));
+  const supported = passkeysSupported();
+  const purpose = operation?.kind === "add" ? "PASSKEY_ENROLL" : operation?.kind === "remove" ? "PASSKEY_REMOVE" : null;
+  const expected = operation?.kind === "remove" ? purpose + ":" + operation.key.id : purpose;
+  const proof = proofs.data?.confirmations.find(item => item.purpose === expected && item.target === "EMAIL");
+
+  function open(next: Operation) {
+    setError("");
+    setOperation(next);
+    setMethod(methods[0] ?? "EMAIL");
+  }
+
+  async function update(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!operation || busy) return;
+    const fields = new FormData(event.currentTarget);
+    const label = String(fields.get("label") ?? "").trim();
+    setBusy(true);
+    setError("");
+    try {
+      if (operation.kind === "rename") {
+        await request(passkeysPath + "/" + operation.key.id, { method: "PATCH", body: { label } });
+      } else {
+        const result = proof ? { confirmationId: proof.id } : await request<{ confirmationId?: string; authorizeUrl?: string }>("/auth/oauth/reauth", {
+          method: "POST", body: { target: "EMAIL", method, purpose, ...(operation.kind === "remove" && { keyId: operation.key.id }),
+            ...(method === "EMAIL" && { password: fields.get("password") }) },
+        });
+        if (result.authorizeUrl) { window.location.assign(result.authorizeUrl); return; }
+        if (!result.confirmationId) throw new Error("Missing proof");
+        if (operation.kind === "add") await registerPasskey(label, result.confirmationId);
+        else {
+          await request(passkeysPath + "/" + operation.key.id, { method: "DELETE", body: { confirmationId: result.confirmationId } });
+          clearAccountCache(cache);
+          publishSessionEvent("logout-confirmed");
+          window.location.assign("/login");
+          return;
+        }
+      }
+      setOperation(null);
+      await keys.refetch();
+    } catch (cause) { setError(passkeyError(cause, getErrorMessage)); }
+    finally {
+      setBusy(false);
+      void proofs.refetch();
+    }
+  }
+
+  return <Card className="mzt-panel">
+    <h2 className="mzt-section-title"><Icon name="key" size={20} />Ключи доступа</h2>
+    {keys.isPending && <p role="status">Загружаем ключи…</p>}
+    {keys.isError && <p role="alert">Не удалось получить список. <Button variant="quiet" onClick={() => void keys.refetch()}>Повторить</Button></p>}
+    {keys.data && !keys.isError && <PasskeyList items={keys.data.items} onRename={key => open({ kind: "rename", key })}
+      onRemove={key => open({ kind: "remove", key })} />}
+    <Button variant="secondary" disabled={!supported || !methods.length} onClick={() => open({ kind: "add" })}>Добавить ключ</Button>
+    {!supported && <p className="mz-muted">Для добавления нужен браузер с поддержкой ключей доступа.</p>}
+    {!methods.length && identities.isSuccess && <p className="mz-muted">Подтверждение требует действующего пароля или подключённого Google.</p>}
+    {proofs.data?.confirmations.some(item => item.purpose === "PASSKEY_ENROLL") &&
+      <p role="status">Подтверждение получено. Выберите «Добавить ключ», чтобы продолжить.</p>}
+    <Dialog open={!!operation} title={operation?.kind === "add" ? "Добавить ключ" : operation?.kind === "rename" ? "Переименовать ключ" : "Отозвать ключ"}
+      busy={busy} onClose={() => setOperation(null)}>
+      {operation && <form className="mzt-form" onSubmit={event => void update(event)}>
+        {operation.kind !== "remove" && <label>Название<Input name="label" required maxLength={64}
+          defaultValue={operation.kind === "rename" ? operation.key.label : ""} /></label>}
+        {operation.kind === "remove" && <p>Ключ «{operation.key.label}» перестанет работать. Все сеансы аккаунта завершатся.</p>}
+        {purpose && !proof && <>
+          <label>Подтвердите вход<Select value={method} onChange={event => setMethod(event.target.value as Method)}>
+            {methods.map(provider => <option key={provider} value={provider}>{provider === "EMAIL" ? "Текущий пароль" : "Google"}</option>)}
+          </Select></label>
+          {method === "EMAIL" && methods.includes("EMAIL") && <label>Пароль<PasswordInput name="password" required maxLength={128} autoComplete="current-password" /></label>}
+          {!methods.length && <p>Для подтверждения нужен действующий пароль или подключённый Google.</p>}
+        </>}
+        {error && <p role="alert">{error}</p>}
+        <Button type="submit" loading={busy} disabled={!!purpose && !proof && !methods.length}
+          variant={operation.kind === "remove" ? "danger" : undefined}>{operation.kind === "remove" ? "Отозвать" : "Продолжить"}</Button>
+      </form>}
+    </Dialog>
+  </Card>;
+}

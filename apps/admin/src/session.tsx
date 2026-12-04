@@ -1,7 +1,8 @@
-import { BrandMark, Button, CodeDisplay, Icon, Input, PasswordInput, BrandOpening, playEntry, SignatureScene } from "@vpn/ui";
+import { BrandMark, Button, CodeDisplay, Icon, Input, PasswordInput, passkeyError, passkeysSupported, BrandOpening, playEntry, SignatureScene } from "@vpn/ui";
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router";
+import { staffPasskeyLogin, useStaffPasskeyCapability } from "./staff-passkeys";
 import { api, errorText } from "./api";
 
 export type Principal = {
@@ -14,6 +15,7 @@ export const useSession = () => useContext(Session);
 export const useCan = (permission: string) => useSession()?.permissions.includes(permission) ?? false;
 
 export function Login({ invitation = false }: { invitation?: boolean }) {
+  const passkeysEnabled = useStaffPasskeyCapability().data?.enabled;
   const navigate = useNavigate();
   const cache = useQueryClient();
   const [stage, setStage] = useState<{ step: string; token: string; secret?: string }>();
@@ -77,6 +79,13 @@ export function Login({ invitation = false }: { invitation?: boolean }) {
     } catch (error) { setIssue(errorText(error)); }
     finally { setPending(false); }
   }
+  async function passkey() {
+    if (pending) return;
+    setPending(true); setIssue("");
+    try { await advance(await staffPasskeyLogin()); }
+    catch (error) { setIssue(passkeyError(error, errorText)); }
+    finally { setPending(false); }
+  }
   const changing = stage?.step === "change_password";
   return <>{opening && <BrandOpening />}<div className="mz-entry-content" inert={opening}><SignatureScene brand={<BrandMark />}>
     <section className="admin-signin">
@@ -105,6 +114,11 @@ export function Login({ invitation = false }: { invitation?: boolean }) {
         <Button variant="quiet" onClick={() => { setStage(undefined); setRecover(false); }}>Начать заново</Button>
       </div>}
     </form>}
+    {passkeysEnabled && !invitation && !stage && !recoveryCodes.length &&
+      <Button variant="secondary" disabled={pending || !passkeysSupported()} onClick={() => void passkey()}>
+        <Icon name="key" size={17} />Войти с ключом доступа
+      </Button>}
+    {passkeysEnabled && !invitation && !stage && !passkeysSupported() && <p>Браузер не поддерживает вход с ключом доступа.</p>}
     {!stage && !recoveryCodes.length && <Link to={invitation ? "/login" : "/invitation"}>{invitation ? "Ко входу" : "У меня есть приглашение"}</Link>}
   </section></SignatureScene></div></>;
 }

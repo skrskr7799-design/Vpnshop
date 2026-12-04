@@ -85,6 +85,8 @@ services:
       METRICS_HOST: 172.30.76.10
       MZT_PROCESS: public
       WEB_ORIGIN: ${PUBLIC_ORIGIN:?Set public HTTPS origin}
+      ADMIN_ORIGIN: ${ADMIN_ORIGIN:-}
+      PASSKEY_CUSTOMER_ENABLED: "${PASSKEY_CUSTOMER_ENABLED:-false}"
       WEB_TRUSTED_PROXIES: 172.30.72.2
       DATABASE_URL_FILE: /run/secrets/public_url
       JWT_SECRET_FILE: /run/secrets/web_jwt
@@ -115,6 +117,7 @@ services:
       MZT_PROCESS: admin
       WEB_ORIGIN: ${PUBLIC_ORIGIN}
       ADMIN_ENABLED: "true"
+      PASSKEY_STAFF_ENABLED: "${PASSKEY_STAFF_ENABLED:-false}"
       ADMIN_2FA_POLICY: ${ADMIN_2FA_POLICY:-required}
       ADMIN_HOST: 0.0.0.0
       ADMIN_ORIGIN: ${ADMIN_ORIGIN:?Set administrative HTTPS origin}

@@ -1,4 +1,5 @@
 import { registrationStatus } from "./modules/auth/registration-policy";
+import { customerPasskeyRoutes } from "./modules/passkeys/customer.routes";
 import { prisma } from "./lib/prisma";
 import { addHttpTelemetry, serviceLogger, telemetryRequestId, startMetrics } from "./lib/telemetry";
 import { ownerSupportRoutes } from "./modules/support/support.routes";
@@ -77,6 +78,7 @@ export async function buildApp(options: { payments?: PaymentProviderAdapter; pan
       await api.register(ownerNoticeRoutes);
       await api.register(commerceRoutes, { payments, panel, restriction });
       await api.register(authRoutes, { prefix: "/auth", panel });
+      await api.register(customerPasskeyRoutes, { prefix: "/auth/passkeys" });
       await api.register(oauthRoutes, { prefix: "/auth/oauth", providers });
     },
     { prefix: "/api" },

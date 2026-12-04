@@ -12,15 +12,16 @@
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.7",
+    "@simplewebauthn/browser": "14.0.0",
     "@tanstack/react-query": "^5.0.0",
     "@vpn/shared": "workspace:*",
+    "@vpn/ui": "workspace:*",
     "qrcode-generator": "2.0.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-hook-form": "^7.92.0",
     "react-router": "^8.5.1",
-    "zod": "^4.6.7",
-    "@vpn/ui": "workspace:*"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/react": "^19.0.0",

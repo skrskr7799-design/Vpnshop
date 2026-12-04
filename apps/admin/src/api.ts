@@ -3,7 +3,7 @@ export class ApiError extends Error {
 }
 
 export async function api<T>(path: string, options: {
-  method?: "GET" | "POST" | "DELETE"; body?: unknown; signal?: AbortSignal; key?: string;
+  method?: "GET" | "POST" | "DELETE" | "PATCH"; body?: unknown; signal?: AbortSignal; key?: string;
 } = {}): Promise<T> {
   const response = await fetch("/api" + path, {
     method: options.method ?? "GET", credentials: "same-origin", cache: "no-store", signal: options.signal,
@@ -18,6 +18,10 @@ export async function api<T>(path: string, options: {
 }
 
 const messages: Record<string, string> = {
+  PASSKEY_FAILED: "Ключ не подтверждён или время ожидания истекло. Попробуйте снова или войдите с паролем.",
+  PASSKEY_DISABLED: "Ключи доступа сейчас недоступны.",
+  PASSKEY_ALREADY_REGISTERED: "Этот ключ уже добавлен.",
+  PASSKEY_LIMIT: "Достигнут лимит ключей.",
   INVALID_SUBSCRIPTION_TERM: "Новая дата должна менять срок в выбранном направлении.",
   SUBSCRIPTION_NOT_EDITABLE: "Для изменения нужна подтверждённая привязка подписки.",
   PANEL_ADOPTION_PREVIEW_CHANGED: "Условия изменились. Перепроверьте конфликт и подтвердите новый результат.",

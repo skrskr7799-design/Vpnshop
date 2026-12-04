@@ -144,4 +144,28 @@ SELECT
   (SELECT failed_count FROM pg_stat_archiver)::bigint AS wal_archive_failures;
 GRANT SELECT ON mzt_operational_metrics TO mzt_monitor;
 
+
+-- Browser ceremonies and keys remain isolated across the public/admin DB roles.
+GRANT SELECT, INSERT, UPDATE ON "PasskeyCredential" TO mzt_public, mzt_admin;
+GRANT SELECT, INSERT, DELETE ON "PasskeyChallenge" TO mzt_public, mzt_admin;
+ALTER TABLE "PasskeyCredential" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "PasskeyChallenge" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mzt_customer_passkeys ON "PasskeyCredential";
+DROP POLICY IF EXISTS mzt_staff_passkeys ON "PasskeyCredential";
+DROP POLICY IF EXISTS mzt_customer_passkey_challenges ON "PasskeyChallenge";
+DROP POLICY IF EXISTS mzt_staff_passkey_challenges ON "PasskeyChallenge";
+CREATE POLICY mzt_customer_passkeys ON "PasskeyCredential" TO mzt_public
+  USING (realm = 'CUSTOMER') WITH CHECK (realm = 'CUSTOMER');
+CREATE POLICY mzt_staff_passkeys ON "PasskeyCredential" TO mzt_admin
+  USING (realm = 'STAFF') WITH CHECK (realm = 'STAFF');
+CREATE POLICY mzt_customer_passkey_challenges ON "PasskeyChallenge" TO mzt_public
+  USING (realm = 'CUSTOMER') WITH CHECK (realm = 'CUSTOMER');
+CREATE POLICY mzt_staff_passkey_challenges ON "PasskeyChallenge" TO mzt_admin
+  USING (realm = 'STAFF') WITH CHECK (realm = 'STAFF');
+
+DROP POLICY IF EXISTS mzt_backup_passkeys ON "PasskeyCredential";
+DROP POLICY IF EXISTS mzt_backup_passkey_challenges ON "PasskeyChallenge";
+CREATE POLICY mzt_backup_passkeys ON "PasskeyCredential" FOR SELECT TO mzt_backup USING (true);
+CREATE POLICY mzt_backup_passkey_challenges ON "PasskeyChallenge" FOR SELECT TO mzt_backup USING (true);
+
 COMMIT;

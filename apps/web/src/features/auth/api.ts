@@ -9,7 +9,7 @@ import type {
 import { ApiError } from "../../api/ApiError";
 import { bindPrivateSession, endSession, request } from "../../api/client";
 
-export type SessionUser = PublicUser & { sessionId: string; loginMethod?: "email" | "google" | "telegram" | null };
+export type SessionUser = PublicUser & { sessionId: string; loginMethod?: "email" | "google" | "telegram" | "passkey" | null };
 const logoutMarker = "mzt.logout-unconfirmed";
 export type LogoutState = "idle" | "pending" | "failed";
 function initialLogoutState(): LogoutState {

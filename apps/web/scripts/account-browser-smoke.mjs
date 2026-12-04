@@ -1,6 +1,7 @@
 // Run with node >=22 and a local Chromium after building @vpn/web.
 // All backend responses are synthetic; the browser uses the real bundled client.
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { launchChromium } from "../../../scripts/smoke-chromium.mjs";
 import { serveAsset, visualQa } from "../../../scripts/visual-qa.mjs";
 import { verifyMobileSidebar } from "../../../scripts/smoke-mobile-sidebar.mjs";
@@ -10,6 +11,10 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+
+const requireApi = createRequire(new URL("../../api/package.json", import.meta.url));
+const { generateRegistrationOptions, verifyRegistrationResponse, generateAuthenticationOptions, verifyAuthenticationResponse } =
+  requireApi("@simplewebauthn/server");
 
 const dist = resolve(import.meta.dirname, "../dist");
 const profile = await mkdtemp(join(tmpdir(), "mzt-browser-smoke-"));
@@ -42,6 +47,17 @@ let oauthEnabled = false;
 let mailEnabled = true;
 let productState;
 let verifiedReads = 0;
+let passkeysEnabled = false;
+let webauthnOrigin;
+let registration;
+let assertion;
+let browserKey;
+const proofId = "f5d64097-b059-4025-a934-6adb35425289";
+async function jsonBody(req) {
+  const parts = [];
+  for await (const chunk of req) parts.push(chunk);
+  return JSON.parse(Buffer.concat(parts).toString());
+}
 
 const price = { amountMinor: 10000, currency: "RUB" };
 const offer = { id: "offer-smoke", name: "MZT Smoke", durationMonths: 1, deviceLimit: 3, price };
@@ -109,9 +125,46 @@ const server = createServer(async (req, res) => {
     signedIn = false;
     return res.writeHead(204).end();
   }
-  if (!signedIn || req.headers["x-mzt-session"] !== sessionId) return json({ error: { code: "UNAUTHENTICATED" } }, 401);
+  const anonymousPasskey = ["/api/auth/passkeys/capability", "/api/auth/passkeys/login/options", "/api/auth/passkeys/login/finish"].includes(path);
+  if (!anonymousPasskey && (!signedIn || req.headers["x-mzt-session"] !== sessionId)) return json({ error: { code: "UNAUTHENTICATED" } }, 401);
   if (path === "/api/auth/oauth/identities") return json({ providers: ["EMAIL"], identities: [{ provider: "EMAIL", verified: true, usable: true, canUnlink: false }] });
-  if (path === "/api/auth/oauth/reauth") return json({ confirmations: [] });
+  if (path === "/api/auth/oauth/reauth") return json(req.method === "POST" && passkeysEnabled ?
+    { confirmationId: proofId } : { confirmations: [] });
+  if (path === "/api/auth/passkeys/capability") return json({ enabled: passkeysEnabled });
+  if (path === "/api/auth/passkeys") return json({ items: browserKey ? [{ id: proofId, label: browserKey.label, createdAt: now, lastUsedAt: null }] : [] });
+  if (passkeysEnabled && path === "/api/auth/passkeys/register/options") {
+    const body = await jsonBody(req);
+    if (body.confirmationId !== proofId) return json({}, 403);
+    registration = await generateRegistrationOptions({ rpID: "localhost", rpName: "MZT test", userName: "fixture",
+      userID: new Uint8Array(32).fill(7), attestationType: "none", authenticatorSelection: { residentKey: "required", userVerification: "required" } });
+    return json({ flowId: proofId, options: registration });
+  }
+  if (passkeysEnabled && path === "/api/auth/passkeys/register/finish") {
+    const input = await jsonBody(req);
+    try {
+      const result = await verifyRegistrationResponse({ response: input.response, expectedChallenge: registration.challenge,
+        expectedOrigin: webauthnOrigin, expectedRPID: "localhost", requireUserVerification: true });
+      if (!result.verified || input.flowId !== proofId) return json({}, 401);
+      browserKey = { ...result.registrationInfo.credential, label: input.label };
+      return json({});
+    } catch { return json({ error: { code: "PASSKEY_FAILED" } }, 401); }
+  }
+  if (passkeysEnabled && path === "/api/auth/passkeys/login/options") {
+    assertion = await generateAuthenticationOptions({ rpID: "localhost", userVerification: "required" });
+    return json({ flowId: proofId, options: assertion });
+  }
+  if (passkeysEnabled && path === "/api/auth/passkeys/login/finish") {
+    const input = await jsonBody(req);
+    try {
+      const result = await verifyAuthenticationResponse({ response: input.response, expectedChallenge: assertion.challenge,
+        expectedOrigin: webauthnOrigin, expectedRPID: "localhost", credential: browserKey,
+        requireUserVerification: true });
+      if (!result.verified || input.flowId !== proofId || !input.response.response.userHandle) return json({}, 401);
+      loginMethod = "passkey";
+      signedIn = true;
+      return json({ sessionId });
+    } catch { return json({ error: { code: "PASSKEY_FAILED" } }, 401); }
+  }
   if (path === "/api/auth/sessions") return json({ sessions: [{ id: sessionId, device: "RAW_USER_AGENT_FIXTURE", current: true,
     createdAt: now, lastSeenAt: now, expiresAt: later, client: { deviceType: "mobile", browser: "Safari", os: "iOS" },
     network: { prefix: "203.0.113.0/24", source: "session_issue_or_refresh", approximateCity: null } }] });
@@ -579,6 +632,28 @@ try {
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   console.log("MZT switch: native interaction, 48x28 visual track and 44px hit target at 320/375/768/1280 px passed");
   console.log("Chromium 360 px: checkout retry and UNKNOWN, support, local QR/copy/hide/logout, account states, auth validation/OAuth/registration/verify/reset passed");
+  passkeysEnabled = true;
+  signedIn = true;
+  webauthnOrigin = origin.replace("127.0.0.1", "localhost");
+  await send("WebAuthn.enable");
+  const { authenticatorId } = await send("WebAuthn.addVirtualAuthenticator", { options: {
+    protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true,
+    isUserVerified: true, automaticPresenceSimulation: true,
+  } });
+  await send("Page.navigate", { url: webauthnOrigin + "/account/security" });
+  await click("Добавить ключ");
+  await fillAuth({ label: "Ключ Chromium", password: "synthetic-password" });
+  await click("Продолжить");
+  await until(text("Ключ Chromium"));
+  signedIn = false;
+  await send("Page.navigate", { url: webauthnOrigin + "/login" });
+  await click("Войти с ключом доступа");
+  await until("location.pathname === '/account'");
+  assert.equal(loginMethod, "passkey");
+  await send("WebAuthn.removeVirtualAuthenticator", { authenticatorId });
+  passkeysEnabled = false;
+  loginMethod = "email";
+  console.log("Chromium CTAP2: enrollment and discoverable passkey sign-in with verified signatures");
   if (process.env.MZT_VISUAL_DIR) {
     history = [{ id: "staff-response", author: "STAFF", text: "Уточните, пожалуйста, время оплаты.", createdAt: now },
       ...history.filter(entry => entry.text !== payload)];

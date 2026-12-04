@@ -104,7 +104,7 @@ export const staffCommands = {
     await ctx.db.staffCredential.update({ where: { userId: ctx.targetId }, data: {
       passwordHash: await hashPassword(input.temporaryPassword), temporaryUntil: new Date(+ctx.now + TEMPORARY_PASSWORD_MS),
     } });
-    await invalidateStaff(ctx.db, ctx.targetId, ctx.now);
+    await invalidateStaff(ctx.db, ctx.targetId, ctx.now, false, true);
     return { id: ctx.targetId, version: target.credential.version + 1 };
   }),
   "staff.totp.reset": command("staff:write", z.strictObject({}), async ctx => {

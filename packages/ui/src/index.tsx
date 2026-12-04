@@ -398,3 +398,42 @@ export function CopyField({ label, value }: { label: string; value: string }) {
       <Icon name="copy" size={16} />Копировать
     </Button>{feedback && <Toast>{feedback}</Toast>}</div>;
 }
+
+export type PasskeySummary = { id: string; label: string; createdAt: string; lastUsedAt: string | null };
+
+export const passkeysSupported = () => window.isSecureContext && typeof window.PublicKeyCredential === "function";
+
+export function passkeyError(error: unknown, fallback: (error: unknown) => string) {
+  if (error instanceof Error) {
+    if (["NotAllowedError", "AbortError", "ERROR_CEREMONY_ABORTED"].includes(error.name)) {
+      return "Действие отменено или время ожидания истекло. Попробуйте ещё раз.";
+    }
+    if (["InvalidStateError", "ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED"].includes(error.name)) {
+      return "Этот ключ уже добавлен. Выберите другой.";
+    }
+    if (["NotSupportedError", "ERROR_BROWSER_NOT_SUPPORTED"].includes(error.name)) {
+      return "В этом браузере ключи доступа недоступны.";
+    }
+  }
+  return fallback(error);
+}
+
+const time = (value: string) => <time dateTime={value}>{new Date(value).toLocaleString("ru-RU")}</time>;
+
+export function PasskeyList({ items, onRename, onRemove }: {
+  items: PasskeySummary[]; onRename: (key: PasskeySummary) => void; onRemove: (key: PasskeySummary) => void;
+}) {
+  if (!items.length) return <p className="mz-muted">Ключей доступа пока нет.</p>;
+  return <ul className="mz-passkey-list">{items.map(key =>
+    <li key={key.id}>
+      <div className="mz-passkey-details">
+        <strong><Icon name="key" size={16} /> {key.label}</strong>
+        <span className="mz-muted">Добавлен {time(key.createdAt)}</span>
+        <span className="mz-muted">Последний вход {key.lastUsedAt ? time(key.lastUsedAt) : "—"}</span>
+      </div>
+      <div className="mz-actions">
+        <Button variant="quiet" onClick={() => onRename(key)}>Переименовать</Button>
+        <Button variant="quiet" onClick={() => onRemove(key)}>Отозвать</Button>
+      </div>
+    </li>)}</ul>;
+}

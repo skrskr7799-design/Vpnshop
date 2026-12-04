@@ -6,7 +6,7 @@ const LAST_REFRESH_KEY = "vpn:last-refresh";
 const REFRESH_RACE_ATTEMPTS = 3;
 
 type RequestOptions = {
-  method?: "GET" | "HEAD" | "POST" | "DELETE";
+  method?: "GET" | "HEAD" | "POST" | "DELETE" | "PATCH";
   body?: unknown;
   // Эндпоинты авторизации сами не требуют access-токена: 401 на них не означает «протух токен»
   skipRefresh?: boolean;

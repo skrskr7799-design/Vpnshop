@@ -14,6 +14,9 @@ UPDATE "StaffInvite" SET "consumedAt"=timezone('utc',clock_timestamp()) WHERE "c
 UPDATE "StaffReset" SET "expiresAt"=timezone('utc',clock_timestamp()) WHERE "expiresAt" > timezone('utc',clock_timestamp());
 DELETE FROM "OAuthFlow";
 DELETE FROM "IdentityProof";
+DELETE FROM "PasskeyChallenge";
+-- Restoring an earlier snapshot must not reactivate keys revoked after that snapshot.
+UPDATE "PasskeyCredential" SET "revokedAt"=timezone('utc',clock_timestamp()) WHERE "revokedAt" IS NULL;
 DELETE FROM "PendingRegistration";
 DELETE FROM "NotificationOutbox";
 DELETE FROM "WorkerHeartbeat";

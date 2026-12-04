@@ -7,7 +7,7 @@ import { verifyAccessToken, type AuthClaims } from "./jwt";
 
 declare module "fastify" {
   interface FastifyRequest {
-    auth: (AuthClaims & { loginMethod?: AuthProvider | null }) | null;
+    auth: (AuthClaims & { loginMethod?: AuthProvider | "PASSKEY" | null }) | null;
   }
 }
 
@@ -29,5 +29,5 @@ async function authenticateCustomer(req: FastifyRequest, allowNameSelection: boo
   const family = await requireLiveFamily(claims);
   if (family.user.mztNameRequired && !allowNameSelection) throw new AppError(403, "MZT_NAME_REQUIRED");
   await touchFamily(family);
-  req.auth = { ...claims, role: family.user.role, loginMethod: family.loginMethod };
+  req.auth = { ...claims, role: family.user.role, loginMethod: family.passkeyLogin ? "PASSKEY" : family.loginMethod };
 }

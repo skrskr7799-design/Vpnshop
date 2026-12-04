@@ -245,6 +245,35 @@ END
 $$;
 SQL
 
+phase=v203-release-upgrade
+sql postgres <<< 'CREATE DATABASE vpnshop_v203 OWNER vpnshop_migrator'
+mkdir "$tmp/v203"
+git -C ../.. archive f1d0a66aadc44d9bde416bf4c18f6a6dfd166da2 apps/api/prisma | tar -x -C "$tmp/v203"
+export DATABASE_URL="$base/vpnshop_v203"
+pnpm exec prisma migrate deploy --schema "$tmp/v203/apps/api/prisma/schema.prisma"
+sql vpnshop_v203 <<'SQL'
+INSERT INTO "User" (id, email, "updatedAt") VALUES ('v203-customer','v203@example.invalid',NOW());
+INSERT INTO "User" (id, role, "updatedAt") VALUES ('v203-staff','OWNER',NOW());
+INSERT INTO "StaffCredential" ("userId", username, "passwordHash") VALUES ('v203-staff','v203-owner','v203-fixture-password-hash');
+INSERT INTO "SessionFamily" (id,"userId","expiresAt","loginMethod") VALUES ('v203-session','v203-customer',NOW()+INTERVAL '1 day','GOOGLE');
+SQL
+pnpm exec prisma migrate deploy
+pnpm exec prisma migrate deploy
+check_schema
+sql vpnshop_v203 <<'SQL'
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT FROM "SessionFamily" WHERE id='v203-session' AND "loginMethod"='GOOGLE'
+      AND NOT "passkeyLogin" AND "revokedAt" IS NULL) OR
+     NOT EXISTS (SELECT FROM "StaffCredential" WHERE "userId"='v203-staff' AND version=1
+      AND "passwordHash"='v203-fixture-password-hash' AND "passkeyInvalidatedAt" IS NULL) OR
+     EXISTS (SELECT FROM "PasskeyCredential") OR EXISTS (SELECT FROM "PasskeyChallenge") THEN
+    RAISE EXCEPTION 'v2.0.3 sign-in state was not preserved';
+  END IF;
+END $$;
+SQL
+
+export DATABASE_URL="$base/vpnshop_suite"
 export MAIL_TRANSPORT_ENABLED=true
 phase=suite-grants
 # Only the runtime schema is writable, with DML privileges on application tables.
@@ -277,6 +306,7 @@ GRANT SELECT, INSERT, TRUNCATE ON "AuditLog" TO vpnshop_suite;
 GRANT SELECT, INSERT, UPDATE, DELETE ON "StaffCredential","StaffChallenge","StaffInvite","StaffReset","AdminConfirmation","AdminCommand" TO vpnshop_suite;
 GRANT SELECT, INSERT, UPDATE, DELETE ON "SupportCase", "SupportReadCursor" TO vpnshop_suite;
 GRANT SELECT, INSERT, DELETE ON "SupportMessage", "SupportEvent" TO vpnshop_suite;
+GRANT SELECT, INSERT, UPDATE, DELETE ON "PasskeyCredential", "PasskeyChallenge" TO vpnshop_suite;
 -- TRUNCATE permits guarded suite reset without allowing ledger UPDATE/DELETE.
 GRANT SELECT, INSERT, TRUNCATE ON "PaymentTransaction", "OrderAllocation", "PeriodGrant",
   "Adjustment", "DesiredAssignment" TO vpnshop_suite;

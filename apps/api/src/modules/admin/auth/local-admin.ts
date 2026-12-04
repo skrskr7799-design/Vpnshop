@@ -46,7 +46,7 @@ export async function recoverOwner(input: z.infer<typeof recoverInput>) {
     const owner = credential && await lockIdentityOwner(db, credential.userId);
     if (!credential || !owner || owner.role !== "OWNER" || credential.deactivatedAt) throw new AppError(404, "OWNER_NOT_FOUND");
     const now = await dbNow(db);
-    await invalidateStaff(db, owner.id, now, resetTotp);
+    await invalidateStaff(db, owner.id, now, resetTotp, true);
     await db.staffCredential.update({ where: { userId: owner.id }, data: { passwordHash, temporaryUntil: null } });
     if (restoreStatus) await db.user.update({ where: { id: owner.id }, data: { status: "ACTIVE" } });
     await writeAudit(db, { actorId: null, action: "admin.owner.recover", entity: "staff", entityId: owner.id, correlationId,

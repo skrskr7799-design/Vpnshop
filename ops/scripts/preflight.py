@@ -31,10 +31,11 @@ FLAGS = {"MZT_ENABLE_LOCAL_BACKUP", "MZT_ENABLE_OFFSITE", "MZT_ENABLE_SMTP_EGRES
 PRODUCT_LINKS = {"SUPPORT_URL", "LEGAL_TERMS_URL", "LEGAL_PRIVACY_URL", "LEGAL_REFUND_URL"}
 PRODUCT_FLAGS = {"REGISTRATION_ENABLED", "SUPPORT_ENABLED", "MAINTENANCE_MODE", "PAYMENTS_ENABLED", "REMNAWAVE_ENABLED"}
 PRODUCT = PRODUCT_FLAGS | PRODUCT_LINKS | {"BRAND_NAME", "SUPPORT_EMAIL", "LOG_LEVEL"}
+PASSKEYS = {"PASSKEY_CUSTOMER_ENABLED", "PASSKEY_STAFF_ENABLED"}
 APPS = {"PUBLIC_ORIGIN", "ADMIN_HOSTNAME", "ADMIN_ORIGIN", "ADMIN_BIND_IP", "ADMIN_CLIENT_CIDRS", "ADMIN_TLS_PORT",
         "ADMIN_ACCESS_MODE", "ADMIN_2FA_POLICY", "ADMIN_COMPENSATION_POLICY", "ADMIN_SESSION_HOURS", "ADMIN_IDLE_MINUTES", "CHECKOUT_TTL_MINUTES", "MAIL_FROM",
         "GOOGLE_AUTH_ENABLED", "TELEGRAM_AUTH_ENABLED", "GOOGLE_CLIENT_ID", "TELEGRAM_CLIENT_ID", "TELEGRAM_OIDC_VERIFIED", "REMNAWAVE_REVISION_MODE", "REMNAWAVE_ACCESS_WRITES_ENABLED", "REMNAWAVE_CONTACT_WRITES_ENABLED", "REMNAWAVE_EXTENSION_IMPORT_ENABLED", "REMNAWAVE_PROFILE_ADOPTION_ENABLED", "REMNAWAVE_SYNC_INTERVAL_SECONDS", "REMNAWAVE_INVENTORY_INTERVAL_SECONDS", "REMNAWAVE_TRUSTED_DISCOVERY_TAG",
-        "BACKUP_MONITOR", "PANEL_MONITOR", "ALERTMANAGER_CONFIG"} | PANEL | OFFSITE | FLAGS | PRODUCT
+        "BACKUP_MONITOR", "PANEL_MONITOR", "ALERTMANAGER_CONFIG"} | PANEL | OFFSITE | FLAGS | PRODUCT | PASSKEYS
 DEFAULT = {"MZT_DEPLOY_ENV": "production", "ADMIN_ACCESS_MODE": "private", "ADMIN_2FA_POLICY": "required", "LINK_MODE": "private",
            "PUBLIC_TLS_PORT": "443", "ADMIN_TLS_PORT": "443", "PUBLIC_BIND_IP": "127.0.0.1",
            "ADMIN_SESSION_HOURS": "12", "ADMIN_IDLE_MINUTES": "30", "CHECKOUT_TTL_MINUTES": "30",
@@ -172,6 +173,11 @@ def design(role, raw, secrets):
         if role == "single":
             require(public.hostname == v["PUBLIC_HOST"], "Public host and origin differ")
         require(admin.hostname == v.get("ADMIN_HOSTNAME") and public.hostname != admin.hostname, "Admin origin must use its own hostname")
+        for flag in PASSKEYS:
+            v[flag] = str(enabled(v, flag, "true", "false") if flag in v else False).lower()
+        if any(v[flag] == "true" for flag in PASSKEYS):
+            require(not public.hostname.endswith("." + admin.hostname) and not admin.hostname.endswith("." + public.hostname),
+                    "Passkey relying-party hostnames must not be nested")
         v["V2_PUBLIC_AUTHORITY"] = public.netloc
         port(v["ADMIN_TLS_PORT"], "ADMIN_TLS_PORT")
         bind = address(v.get("ADMIN_BIND_IP", ""), "ADMIN_BIND_IP")
@@ -537,6 +543,11 @@ def validate_topology(conf, role, v, flags, files):
                 admin["ADMIN_TRUSTED_PROXIES"] == "172.30.73.2" and admin["ADMIN_ACCESS_MODE"] == v["ADMIN_ACCESS_MODE"]
                 and admin["ADMIN_2FA_POLICY"] == v["ADMIN_2FA_POLICY"],
                 "Administrative API access policy is incorrect")
+        require(web.get("PASSKEY_CUSTOMER_ENABLED") == v["PASSKEY_CUSTOMER_ENABLED"] and
+                admin.get("PASSKEY_STAFF_ENABLED") == v["PASSKEY_STAFF_ENABLED"] and
+                web.get("ADMIN_ORIGIN") == v["ADMIN_ORIGIN"] and
+                "PASSKEY_STAFF_ENABLED" not in web and "PASSKEY_CUSTOMER_ENABLED" not in admin,
+                "Passkey configuration must reach only the corresponding API")
         require(admin.get("ADMIN_COMPENSATION_POLICY") == v.get("ADMIN_COMPENSATION_POLICY", "off") and
                 "ADMIN_COMPENSATION_POLICY" not in web and "ADMIN_COMPENSATION_POLICY" not in local_admin["environment"],
                 "Incident compensation policy must reach only the Admin API")

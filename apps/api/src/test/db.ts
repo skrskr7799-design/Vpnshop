@@ -37,6 +37,7 @@ export async function resetDatabase(timeout?: number): Promise<void> {
     await tx.$executeRaw`TRUNCATE "AuditLog"`;
     await tx.adminConfirmation.deleteMany();
     await tx.adminCommand.deleteMany();
+    await tx.passkeyChallenge.deleteMany();
     await tx.staffChallenge.deleteMany();
     await tx.staffCredential.deleteMany();
     await tx.staffReset.deleteMany();

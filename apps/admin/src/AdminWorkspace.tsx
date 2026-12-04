@@ -1,3 +1,4 @@
+import { StaffPasskeys } from "./StaffPasskeys";
 import { useProductBrand } from "./config";
 import { Badge, BrandMark, Button, CodeDisplay, Dialog, MobileSidebar, EmptyState, Icon, IconButton, InfoTip, Input, LabyrinthBackground, MobileNavigation, PageHeader, SignatureScene, StatusIndicator, Tabs, Timeline, buttonClass, type IconName } from "@vpn/ui";
 import { supportStatus } from "@vpn/shared";
@@ -398,6 +399,7 @@ function OwnSessions() {
         {row.current ? "Завершить текущую сессию" : "Завершить сеанс"}</Button>} />}
     footer={<><Button variant="danger" disabled={busy} onClick={() => void change("/auth/sessions/revoke-others", "POST")}>Завершить остальные сессии</Button>
       {issue && <p role="alert">{issue}</p>}</>}>
+    <StaffPasskeys />
     {me.security && <section className="mz-card panel"><h2>Двухфакторная аутентификация</h2>
       <div className="admin-security-state"><p>Политика: {policies[me.security.policy]}</p>
         <StatusIndicator status={me.security.enrolled ? "ENROLLED" : "PENDING"} tone={me.security.enrolled ? "success" : "neutral"}>{me.security.enrolled ? "Ключ подключён" : "Ключ не подключён"}</StatusIndicator></div>

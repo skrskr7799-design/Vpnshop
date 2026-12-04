@@ -7,7 +7,7 @@ import { REFRESH_REUSE_GRACE_MS, REFRESH_TTL_MS } from "./auth.constants";
 import { signAccessToken, type AuthClaims } from "./jwt";
 import { sessionClient, sessionNetwork } from "./session-presentation";
 
-export type SessionMeta = { ip?: string; userAgent?: string; loginMethod?: AuthProvider };
+export type SessionMeta = { ip?: string; userAgent?: string; loginMethod?: AuthProvider | "PASSKEY" };
 export type IssuedTokens = { accessToken: string; refreshToken: string };
 type Db = Prisma.TransactionClient;
 
@@ -33,7 +33,7 @@ export async function createSession(user: { id: string }, meta: SessionMeta, db?
     const expiresAt = new Date(Date.now() + REFRESH_TTL_MS);
     const refreshToken = generateToken();
     const userAgent = meta.userAgent?.slice(0, 200);
-    await tx.sessionFamily.create({ data: { id: sid, userId: owner.id, expiresAt, userAgent, loginMethod: meta.loginMethod } });
+    await tx.sessionFamily.create({ data: { id: sid, userId: owner.id, expiresAt, userAgent, loginMethod: meta.loginMethod === "PASSKEY" ? undefined : meta.loginMethod, passkeyLogin: meta.loginMethod === "PASSKEY" } });
     await tx.session.create({ data: {
       userId: owner.id, familyId: sid, liveFamilyId: sid, tokenHash: sha256(refreshToken), expiresAt, userAgent, ip: meta.ip,
     } });

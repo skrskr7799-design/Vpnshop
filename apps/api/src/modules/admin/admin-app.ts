@@ -18,6 +18,7 @@ import { staffCommands, staffRoutes } from "./staff";
 import { createIpGuard } from "./admin.ip-guard";
 import { explicitPublicAdminAccess } from "../../config/proxy";
 import { adminAuditRoutes } from "./routes/audit.routes";
+import { staffPasskeyRoutes } from "../passkeys/staff.routes";
 import { adminAuthRoutes } from "./routes/auth.routes";
 import { adminDashboardRoutes, type DashboardDeps } from "./routes/dashboard.routes";
 import { adminReadRoutes, adminJobsReadRoutes } from "./routes/read.routes";
@@ -97,6 +98,7 @@ export async function buildAdminApp(options: AdminAppOptions) {
       await api.register(staffRoutes);
       await api.register(healthRoutes);
       await api.register(adminAuthRoutes);
+      await api.register(staffPasskeyRoutes, { prefix: "/auth/staff-passkeys" });
       await api.register(adminDashboardRoutes, { panel: options.panel });
       await api.register(adminPlansRoutes);
       await api.register(audienceRoutes);

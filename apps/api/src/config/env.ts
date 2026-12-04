@@ -2,6 +2,7 @@ import { readSecret } from "./secrets";
 import { exactHttpsOrigin, explicitPublicAdminAccess, isRestrictedPeer } from "./proxy";
 import { productSettings } from "./product";
 import { z } from "zod";
+import { passkeyConfigurationIsValid, passkeySettings } from "../modules/passkeys/passkey-config";
 
 // Пустая строка в .env (VAR=) считается «не задано»
 const optionalString = z
@@ -12,6 +13,7 @@ const optionalString = z
 const schema = z
   .object({
     ...productSettings,
+    ...passkeySettings,
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
     HOST: z.string().default("0.0.0.0"),
     PORT: z.coerce.number().int().positive().default(3000),
@@ -46,7 +48,7 @@ const schema = z
     ADMIN_HOST: z.string().default("127.0.0.1"),
     ADMIN_PORT: z.coerce.number().int().positive().default(3001),
     // Origin фронта админки (проверка Origin, CORS)
-    ADMIN_ORIGIN: z.url().default("http://localhost:5174"),
+    ADMIN_ORIGIN: optionalString.pipe(z.url().optional()).transform(value => value ?? "http://localhost:5174"),
     ADMIN_2FA_POLICY: z.enum(["required", "optional", "disabled"]).default("required"),
     ADMIN_ACCESS_MODE: z.enum(["private", "public", "local"]).default("private"),
     ADMIN_TRUSTED_PROXIES: z.string().default("").transform(value => value.split(",").map(part => part.trim()).filter(Boolean)),
@@ -61,6 +63,7 @@ const schema = z
     ADMIN_IDLE_MINUTES: z.coerce.number().positive().default(30),
     MAIL_QUEUE_KEY: optionalString,
   })
+  .refine(passkeyConfigurationIsValid, { path: ["WEB_ORIGIN"], message: "Passkeys require distinct exact relying-party origins" })
   .refine(v => v.MZT_PROCESS !== "public" || !!v.COOKIE_SECRET && !!v.JWT_SECRET, { path: ["JWT_SECRET"], message: "Public session keys are required" })
   .refine(v => v.NODE_ENV !== "production" || v.MZT_PROCESS !== "public" || exactHttpsOrigin(v.WEB_ORIGIN) && !!v.MAIL_QUEUE_KEY,
     { path: ["WEB_ORIGIN"], message: "Public production requires HTTPS and mail queue encryption" })

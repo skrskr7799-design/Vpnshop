@@ -580,3 +580,11 @@ html:has(.mz-mobile-sidebar[open]) { overflow: hidden; }
 .mz-conversation-day { justify-self: stretch; text-align: center; color: var(--mz-secondary); font-size: .75rem; padding: 8px 0 2px; overflow-wrap: anywhere; }
 .mz-conversation[data-appearance="private"] > .mz-message { gap: 4px; border-radius: 15px 15px 15px 5px; }
 .mz-conversation[data-appearance="private"] > .mz-message[data-direction="outgoing"] { border-radius: 15px 15px 5px 15px; }
+
+.mz-passkey-list { display: grid; gap: .5rem; padding: 0; list-style: none; }
+.mz-passkey-list > li {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  padding: .75rem 0; gap: .5rem; border-bottom: 1px solid var(--mz-line);
+}
+.mz-passkey-details { display: grid; min-width: 0; gap: .25rem; overflow-wrap: anywhere; }
+.mz-passkey-details > .mz-muted { font-size: .875rem; }

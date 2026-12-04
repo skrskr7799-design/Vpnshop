@@ -35,7 +35,7 @@ export async function issueStaffStage(db: Db, userId: string, version: number, s
   return token;
 }
 
-async function nextLoginStep(db: Db, user: User, credential: { version: number; temporaryUntil: Date | null },
+export async function nextLoginStep(db: Db, user: User, credential: { version: number; temporaryUntil: Date | null },
   ctx: SessionMeta, now: Date): Promise<LoginResult> {
   if (credential.temporaryUntil) return { step: "change_password",
     stageToken: await issueStaffStage(db, user.id, credential.version, "password", now) };
@@ -211,8 +211,10 @@ export async function createStaffAccount(db: Db, input: {
   return db.user.create({ data: { role, staffCredential: { create: credential } }, select: { id: true, role: true } });
 }
 
-export async function invalidateStaff(db: Db, userId: string, now: Date, resetFactor = false) {
-  await db.staffCredential.update({ where: { userId }, data: { version: { increment: 1 } } });
+export async function invalidateStaff(db: Db, userId: string, now: Date, resetFactor = false, resetKeys = resetFactor) {
+  if (resetKeys) await db.passkeyCredential.updateMany({ where: { userId, realm: "STAFF", revokedAt: null }, data: { revokedAt: now } });
+  await db.passkeyChallenge.deleteMany({ where: { userId, realm: "STAFF" } });
+  await db.staffCredential.update({ where: { userId }, data: { version: { increment: 1 }, passkeyInvalidatedAt: now } });
   await db.adminSession.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now } });
   await db.staffChallenge.updateMany({ where: { userId, consumedAt: null }, data: { consumedAt: now } });
   if (resetFactor) {
