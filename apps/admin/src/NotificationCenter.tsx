@@ -5,7 +5,8 @@ import { Link } from "react-router";
 import { api, ApiError, errorText } from "./api";
 import { useSession } from "./session";
 
-type Entry = { id: string; kind: string; createdAt: string; reference: string; destination: string; priority?: string };
+type Entry = { id: string; kind: string; createdAt: string; reference: string; destination: string; priority?: string;
+  observedAt?: string; freshness?: "FRESH" | "STALE"; };
 type Page = { items: Entry[]; nextCursor: string | null; unreadCount: number; supportAcceptingNew: boolean };
 
 const labels: Record<string, string> = {
@@ -14,6 +15,11 @@ const labels: Record<string, string> = {
   REOPENED: "Обращение открыто повторно",
   CLOSED: "Клиент закрыл обращение",
   SUPPORT_EVENT: "Новое событие обращения",
+  REGISTRATION_REVIEW: "Заявка на регистрацию ожидает проверки",
+  PAYMENT_CASE: "Платёжная операция требует сверки",
+  FULFILLMENT_REVIEW: "Задача выдачи требует проверки",
+  WORKER_STALE: "Отметка фонового процесса устарела",
+  WORKER_NOT_READY: "Фоновый процесс сообщил о неготовности",
 };
 
 const notificationPath = "/notifications";
@@ -82,8 +88,12 @@ export function NotificationCenter() {
               <Icon name="bell" size={15} />
               <Link to={row.destination} onClick={close}>{labels[row.kind] ?? "Событие"}</Link>
               {row.priority === "URGENT" && <StatusIndicator status="URGENT" tone="warning">Срочно</StatusIndicator>}
-              <span className="admin-meta">{row.reference && "№ " + row.reference} · <time dateTime={row.createdAt}>{new Date(row.createdAt)
-                .toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" })}</time></span>
+              <span className="admin-meta">
+                {row.reference && "№ " + row.reference + " · "}
+                {row.observedAt && (row.freshness === "STALE" ? "Последняя отметка worker · " : "Отметка worker · ")}
+                <time dateTime={row.observedAt ?? row.createdAt}>{new Date(row.observedAt ?? row.createdAt)
+                  .toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" })}</time>
+              </span>
             </div>
             <Button variant="quiet" loading={busy === row.id} disabled={!!busy} onClick={() => void mark(row)}>
               {row.destination.startsWith("/support/") ? "Прочитать до этого события" : "Прочитать"}

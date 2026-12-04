@@ -661,6 +661,7 @@ try {
     await visualQa({ site: "web", dist, send, evaluate, until, origin,
       prepare: screen => {
         signedIn = !screen.guest;
+        passkeysEnabled = Boolean(screen.passkeys);
         oauthEnabled = Boolean(screen.oauth);
         mailEnabled = !screen.noMail;
         productState = screen.product;
@@ -679,6 +680,8 @@ try {
       },
       screens: [
         { id: "login", path: "/login", ready: "Войти в кабинет", guest: true, measure: true },
+        { id: "passkey-login", path: "/login", ready: "Войти с ключом доступа", guest: true, passkeys: true },
+        { id: "passkey-security", path: "/account/security", ready: "Ключи доступа", passkeys: true },
         { id: "maintenance", path: "/maintenance", ready: "Техническое обслуживание", guest: true, product: "maintenance" },
         { id: "registration-closed", path: "/register", ready: "Регистрация закрыта", guest: true, product: "closed" },
         { id: "payments-closed", path: "/account/plans", ready: "Покупка временно недоступна", product: "closed" },

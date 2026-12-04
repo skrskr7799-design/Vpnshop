@@ -3,7 +3,7 @@ import { beforeEach, expect, it } from "vitest";
 import { env } from "../../config/env";
 import { prisma } from "../../lib/prisma";
 import { resetDatabase } from "../../test/db";
-import { createUser } from "../../test/factories";
+import { createOrder, createUser } from "../../test/factories";
 import { openCase, replyToCase } from "../support/support.service";
 import { as, buildTestAdminApp, createEnrolledAdmin } from "./admin.test-helpers";
 
@@ -66,5 +66,62 @@ it("lists a bounded page with an exact count on 25,000 support events", async ()
     expect(response.json()).toMatchObject({ unreadCount: 25_001 });
     expect(response.json().items).toHaveLength(20);
     console.info("Support notification count + first page on 25001 events:", Math.round(elapsed), "ms");
+  } finally { await app.close(); }
+});
+
+it("filters operational events before counting and keeps read identities stable across heartbeats", async () => {
+  const app = await buildTestAdminApp();
+  try {
+    const staff = await createEnrolledAdmin("notice-agent@example.invalid", "SUPPORT");
+    const admin = await createEnrolledAdmin("notice-admin@example.invalid", "ADMIN");
+    const supportViewer = as(app, staff.sessionToken);
+    const administrator = as(app, admin.sessionToken);
+    const owner = await createUser();
+    const now = new Date();
+    const pending = await prisma.pendingRegistration.create({ data: {
+      email: "review-only@example.invalid", passwordHash: "fixture", approvalHash: "fixture",
+      expiresAt: new Date(+now + 30_000),
+    } });
+    await prisma.pendingRegistration.create({ data: { email: "not-submitted@example.invalid", expiresAt: pending.expiresAt } });
+    const merchant = await prisma.merchantAccount.create({ data: { provider: "PLATEGA", environment: "SANDBOX", merchant: "local-fixture" } });
+    const payment = await prisma.paymentCase.create({ data: { accountId: merchant.id, objectKey: "fixture-movement",
+      kind: "MANUAL_RECONCILIATION", reason: "Do not expose", details: { confidential: "Do not expose" } } });
+    const order = await createOrder(owner.id);
+    const job = await prisma.fulfillmentJob.create({ data: { orderId: order.id, status: "FAILED", lastError: "Do not expose" } });
+    const heartbeat = await prisma.workerHeartbeat.create({ data: {
+      id: randomUUID(), ready: false, observedAt: new Date(+now - 30_000), readyChangedAt: new Date(+now - 50_000),
+    } });
+
+    const observe = () => supportViewer.get("/api/notifications");
+    const operatorPage = await observe();
+    expect(operatorPage.statusCode).toBe(200);
+    expect(operatorPage.body).not.toContain("Do not expose");
+    expect(operatorPage.json().unreadCount).toBe(2);
+    expect(operatorPage.json().items.map((item: { kind: string }) => item.kind).sort()).toEqual(["FULFILLMENT_REVIEW", "WORKER_NOT_READY"]);
+    const all = (await administrator.get("/api/notifications")).json();
+    expect(all.unreadCount).toBe(4);
+    expect(all.items.map((item: { kind: string }) => item.kind).sort()).toEqual(["FULFILLMENT_REVIEW", "PAYMENT_CASE", "REGISTRATION_REVIEW", "WORKER_NOT_READY"]);
+    expect(JSON.stringify(all)).not.toMatch(/Do not expose|review-only@example/);
+    expect((await supportViewer.post("/api/notifications/read", { id: "payment:" + payment.id })).statusCode).toBe(404);
+
+    const alert = operatorPage.json().items.find((item: { kind: string }) => item.kind === "WORKER_NOT_READY");
+    expect(alert.freshness).toBe("FRESH");
+    expect(alert.observedAt).toBe(heartbeat.observedAt.toISOString());
+    expect((await supportViewer.post("/api/notifications/read", { id: alert.id })).statusCode).toBe(204);
+    expect((await supportViewer.post("/api/notifications/read", { id: alert.id })).statusCode).toBe(204);
+    await prisma.workerHeartbeat.update({ where: { id: heartbeat.id }, data: { observedAt: new Date(+now - 10_000) } });
+    expect((await observe()).json().unreadCount).toBe(1);
+    expect((await administrator.get("/api/notifications")).json().unreadCount).toBe(4);
+
+    const staleAt = new Date(+now - 90_000);
+    await prisma.workerHeartbeat.update({ where: { id: heartbeat.id }, data: { observedAt: staleAt } });
+    expect((await observe()).json().items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: "WORKER_STALE", freshness: "STALE", observedAt: staleAt.toISOString() }),
+    ]));
+    await prisma.workerHeartbeat.update({ where: { id: heartbeat.id }, data: { ready: true, observedAt: now } });
+    await prisma.pendingRegistration.delete({ where: { id: pending.id } });
+    await prisma.paymentCase.update({ where: { id: payment.id }, data: { status: "RESOLVED" } });
+    const settled = await administrator.get("/api/notifications");
+    expect(settled.json()).toMatchObject({ unreadCount: 1, items: [{ destination: "/jobs/" + job.id }] });
   } finally { await app.close(); }
 });

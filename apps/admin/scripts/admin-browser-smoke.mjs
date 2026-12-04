@@ -759,10 +759,17 @@ try {
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   console.log("Chromium 360 px: rejected TOTP, mobile filters, dialog Escape/focus, freshness, command retry, OWNER operations, initial password stage and SUPPORT isolation passed");
   if (process.env.MZT_VISUAL_DIR) {
+    unreadNotices = 105;
     capturingScreens = true;
     await visualQa({ site: "admin", dist, send, evaluate, until, origin,
       prepare: screen => { signedIn = !screen.guest; role = "OWNER"; panelDisabled = screen.id !== "dashboard" && screen.id !== "operations-unavailable"; },
       afterLoad: async screen => {
+        if (screen.id === "notifications") {
+          await until('Boolean(document.querySelector("button[aria-label^=Уведомления]"))');
+          await evaluate('document.querySelector("button[aria-label^=Уведомления]").click()');
+          await until(text("Новое обращение"));
+          return;
+        }
         if (screen.id === "panel-access-review") {
           await until('Boolean(document.getElementById("row-panel-action-fixture"))');
           return;
@@ -784,6 +791,7 @@ try {
         await until(text("Свежий код TOTP"));
       },
       screens: [
+        { id: "notifications", path: "/", ready: "Админ-панель MZT", afterLoad: true },
         { id: "login", path: "/login", ready: "Вход", guest: true, measure: true },
         { id: "invitation", path: "/invitation", ready: "Код приглашения", guest: true },
         { id: "dashboard", path: "/", ready: "Движения по валюте", measure: true },

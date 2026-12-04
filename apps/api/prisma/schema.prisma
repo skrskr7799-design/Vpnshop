@@ -159,6 +159,7 @@ model User {
   supportCases SupportCase[]
   assignedCases SupportCase[] @relation("SupportAssignee")
   supportReads SupportReadCursor[]
+  operationalReads StaffOperationalRead[]
   customerNotices CustomerNotice[]
   @@index([role, createdAt, id])
   @@index([role, displayName, createdAt, id])
@@ -1025,6 +1026,7 @@ model WorkerHeartbeat {
   id         String @id
   observedAt DateTime
   ready      Boolean
+  readyChangedAt DateTime?
 
   @@index([observedAt])
 }
@@ -1304,4 +1306,15 @@ model PasskeyChallenge {
   expiresAt DateTime
 
   @@index([expiresAt])
+}
+
+
+model StaffOperationalRead {
+  readerId String
+  eventId  String
+  readAt   DateTime @default(now())
+  reader   User @relation(fields: [readerId], references: [id], onDelete: Cascade)
+
+  @@id([readerId, eventId])
+  @@index([readerId, readAt])
 }
