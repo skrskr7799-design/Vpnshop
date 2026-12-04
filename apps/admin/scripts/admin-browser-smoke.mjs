@@ -5,7 +5,7 @@ import { launchChromium } from "../../../scripts/smoke-chromium.mjs";
 import { serveAsset, visualQa } from "../../../scripts/visual-qa.mjs";
 import { verifyMobileSidebar } from "../../../scripts/smoke-mobile-sidebar.mjs";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
@@ -370,8 +370,31 @@ try {
   assert.ok(await evaluate(text("Конфигурация интеграций")));
   assert.ok(await evaluate(text("Доступность магазина")));
   await until(text("Изменить правила регистрации"));
+  // Evidence only: exact existing runtime, native registration controls, same fixture values.
+  async function captureRegistration(state) {
+    if (!process.env.MZT_VISUAL_DIR) return;
+    const output = join(process.env.MZT_VISUAL_DIR, "registration");
+    await mkdir(output, { recursive: true });
+    for (const width of [390, 1440]) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height: width === 390 ? 844 : 920, deviceScaleFactor: 1, mobile: width < 820 });
+      await until("document.fonts.status === 'loaded'");
+      await evaluate('document.querySelector(".admin-settings").scrollIntoView({block:"start",behavior:"instant"})');
+      await delay(200);
+      const screen = await send("Page.captureScreenshot", { format: "png" });
+      await writeFile(join(output, "registration-" + state + "-" + width + ".png"), Buffer.from(screen.data,"base64"));
+      if (state === "open") {
+        await evaluate('document.querySelector("input[name=registrationEnabled]").closest("form").scrollIntoView({block:"start",behavior:"instant"})');
+        await delay(200);
+        const form = await send("Page.captureScreenshot", { format: "png" });
+        await writeFile(join(output, "registration-controls-" + width + ".png"), Buffer.from(form.data,"base64"));
+      }
+    }
+    await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
+  }
+  await captureRegistration("closed");
   await click("Изменить правила регистрации");
   await until('Boolean(document.querySelector("input[name=registrationEnabled]")?.checkVisibility())');
+  await captureRegistration("open");
   for (const width of [320, 375, 768, 1280]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 820 });
     await until(`(() => {
