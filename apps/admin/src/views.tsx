@@ -677,7 +677,7 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
         <dl className="admin-support-facts">
           <div><dt><Icon name="users" size={16}/>Ответственный</dt><dd>{ticket.assignee ? valueText(ticket.assignee) : "Не назначен"}</dd></div>
           <div><dt><Icon name="clock" size={16}/>Обновлено</dt><dd>{valueText(ticket.updatedAt)}</dd></div>
-          <div><dt><Icon name="calendar" size={16}/>Создано</dt><dd>{valueText(ticket.createdAt)}</dd></div>
+          <div><dt><svg aria-hidden="true" focusable="false" width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinejoin="round" strokeLinecap="round"><path d="M4 5h16v16H4zM8 3v4m8-4v4M4 10h16"/></svg>Создано</dt><dd>{valueText(ticket.createdAt)}</dd></div>
         </dl>
         {typeof ticket.orderId === "string" && <Link className="mz-navigation-link admin-support-order" to={"/orders/" + ticket.orderId}><span>Связанный заказ</span><span>{ticket.orderId} <Icon name="arrow" size={16}/></span></Link>}
         <div className="admin-support-identifiers"><Facts data={ticket} keys={["id", "userId"]} fieldLabels={{id:"ID обращения",userId:"ID пользователя"}}/></div>
