@@ -98,10 +98,10 @@ export function DashboardPage() {
     <LoadState pending={overview.isPending} error={overview.error} retry={overview.refetch} />
     {overview.data && !overview.isError && <>
       <SubscriptionHero summary={overview.data} orders={orders.isError ? undefined : orders.data?.items} />
-      <ConnectionCard compact />
+      <ConnectionCard compact canChooseTariff={orders.isSuccess && !orders.data.items.some(order => order.orderState === "OPEN")} />
     </>}
     {!overview.isPending && !orders.isPending && <div className="mzt-account-overview-bottom">
-      <Card className="mzt-overview-panel">
+      <Card className="mzt-overview-panel mzt-overview-orders">
         <div className="mzt-panel-heading"><h2><Icon name="receipt" size={18} />Последние заказы</h2>
           <Link className="mzt-inline-link" to="/account/orders">Все заказы <Icon name="arrow" size={15} /></Link></div>
         <LoadState pending={false} error={orders.error} retry={orders.refetch} />
@@ -111,12 +111,13 @@ export function DashboardPage() {
             <span className="mzt-latest-orders__amount">{amount(order.snapshot.price.amountMinor, order.snapshot.price.currency)}
               <small>{label(order.moneyStatus)}</small></span>
           </Link></li>)}
-        </ul> : <p className="mz-muted">Заказов пока нет.</p>)}
+        </ul> : <div className="mzt-overview-empty"><span className="mzt-overview-tile"><Icon name="receipt" size={23}/></span><div><p>Заказов пока нет.</p><p className="mz-muted">Здесь появится история покупок.</p></div></div>)}
       </Card>
-      <Card className="mzt-overview-panel">
-        <div className="mzt-panel-heading"><h2><Icon name="support" size={18} />Поддержка</h2></div>
-        <p className="mz-muted">Поможем с заказом или подключением.</p>
-        <Link className={buttonClass("secondary")} to="/account/support">Написать в поддержку</Link>
+      <Card className="mzt-overview-panel mzt-overview-support">
+        <div className="mzt-overview-support-body"><span className="mzt-overview-tile">
+          <svg viewBox="0 0 32 32" width={27} height={27} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="M6 17v-3a10 10 0 0 1 20 0v3M6 16h3v8H6a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2ZM26 16h-3v8h3a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2ZM24 24v1a3 3 0 0 1-3 3h-5"/></svg>
+        </span><div><h2>Поддержка</h2><p className="mz-muted">Поможем с заказом или подключением.</p></div></div>
+        <Link className="mzt-inline-link mzt-overview-support-link" to="/account/support">Написать в поддержку <Icon name="arrow" size={16}/></Link>
       </Card>
     </div>}
   </div>;

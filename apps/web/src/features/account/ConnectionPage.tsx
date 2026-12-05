@@ -19,7 +19,18 @@ export function makeQr(value: string) {
   return { path, size: cells + 8 };
 }
 
-export function ConnectionCard({ compact = false }: { compact?: boolean }) {
+/** Dashboard-only glyphs stay in the lazy account module, not the shared icon dictionary. */
+function ConnectionSymbol({ state }: { state: "ready" | "locked" | "waiting" | "review" | "expired" }) {
+  return <svg className="mzt-overview-symbol" data-state={state} viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <circle cx="24" cy="24" r="20" stroke="var(--mz-control-border)" strokeWidth="1.2" strokeDasharray={state === "ready" ? undefined : "3 4"}/>
+    {state === "ready" ? <path d="M19 29l10-10M19 32h-3a7 7 0 0 1 0-14h5M29 16h3a7 7 0 0 1 0 14h-5"/> :
+      state === "waiting" || state === "expired" ? <><circle cx="24" cy="24" r="11"/><path d="M24 17v8l5 3"/></> :
+      state === "review" ? <><path d="M24 13 36 34H12Z"/><path d="M24 21v5m0 4h.01"/></> :
+      <><rect x="14" y="21" width="20" height="15" rx="4"/><path d="M18 21v-5a6 6 0 0 1 12 0v5M24 27v4"/></>}
+  </svg>;
+}
+
+export function ConnectionCard({ compact = false, canChooseTariff = false }: { compact?: boolean; canChooseTariff?: boolean }) {
   const query = useOwner<OwnerSubscription>("/me/subscription", 10_000);
   const sub = query.data?.subscription;
   const access = useOwner<PanelAccessManagement>(sub?.rightStatus === "ACTIVE" ? "/me/subscription/management" : null, 10_000);
@@ -67,27 +78,30 @@ export function ConnectionCard({ compact = false }: { compact?: boolean }) {
       await query.refetch();
     } finally { requestRef.current = null; setPending(false); }
   }
+  const status = <StatusIndicator status={connectionStatus} tone={rotationPending ? "warning" : !allowed || (delivery === "READY" && !ready && sub?.rightStatus === "ACTIVE") ? "neutral" : undefined}>{connectionLabel}</StatusIndicator>;
+  const revealAction = ready && !visible && <Button ref={revealButton} variant={compact ? "primary" : "secondary"} loading={pending} onClick={() => void reveal()}>
+    <Icon name="qr" size={17}/>Показать ссылку и QR
+  </Button>;
   return <>
     {!compact && <LoadState pending={query.isPending} error={query.error} retry={query.refetch} />}
-    {query.data && !query.isError && <Card className="mzt-connection">
+    {query.data && !query.isError && <Card className={compact ? "mzt-connection mzt-overview-connection" : "mzt-connection"}>
       <div className="mzt-connection-heading"><h2><Icon name="key" size={20} />Данные для подключения</h2>
-        <StatusIndicator status={connectionStatus} tone={rotationPending ? "warning" : !allowed || (delivery === "READY" && !ready && sub?.rightStatus === "ACTIVE") ? "neutral" : undefined}>{connectionLabel}</StatusIndicator></div>
+        {!compact && status}</div>
       <div className="mzt-connection__row">
-        <span className="mzt-connection__icon"><Icon name="connect" size={20} /></span>
+        <span className="mzt-connection__icon">{compact ? <ConnectionSymbol state={ready ? "ready" : !sub || sub.rightStatus === "HELD" || !allowed ? "locked" : sub.rightStatus === "EXPIRED" ? "expired" : delivery === "REVIEW" ? "review" : "waiting"}/> : <Icon name="connect" size={20}/>}</span>
         <div>
-          <p className="mzt-connection__name">Ссылка подписки</p>
+          <p className="mzt-connection__name">{compact && !ready ? !sub ? "Доступ не активирован" : connectionLabel : "Ссылка подписки"}</p>
           {ready ? <p className="mz-muted">Для импорта в VPN-клиент</p>
-            : <p className="mz-muted">{!sub ? "Выберите тариф, чтобы получить доступ к VPN." : sub.rightStatus === "HELD" ? "Доступ приостановлен. Обратитесь в поддержку." :
+            : <p className="mz-muted">{!sub ? compact ? "Ссылка появится после оформления подписки." : "Выберите тариф, чтобы получить доступ к VPN." : sub.rightStatus === "HELD" ? "Доступ приостановлен. Обратитесь в поддержку." :
               sub.rightStatus === "EXPIRED" ? "Продлите подписку, чтобы получить данные подключения." :
               sub.rightStatus === "SCHEDULED" ? "Данные станут доступны после начала подписки и подготовки подключения." :
               rotationPending ? "Новая ссылка пока не готова." : !allowed ? "Получение ссылки отключено. По вопросам доступа обратитесь в поддержку." :
               delivery === "REVIEW" ? "Подключение требует проверки. Обратитесь в поддержку." : "Мы пока не можем показать ссылку. Проверьте состояние подключения позже."}</p>}
           {!compact && sub?.delivery.observedAt && <p className="mz-muted">Последнее подтверждение {date(sub.delivery.observedAt)}</p>}
         </div>
-        {ready && !visible && <Button ref={revealButton} variant="secondary" loading={pending} onClick={() => void reveal()}>
-          <Icon name="qr" size={17} />Показать ссылку и QR
-        </Button>}
+        {!compact && revealAction}
       </div>
+      {compact && <>{revealAction}<div className="mzt-overview-footer">{status}{!sub && canChooseTariff && <Link className="mzt-inline-link" to="/account/plans">Выбрать тариф <Icon name="arrow" size={15}/></Link>}</div></>}
       {message && <p role="status">{message}</p>}
       {visible && <div className="mzt-private">
         <p className="mz-muted">Ссылка даёт доступ к вашей подписке. Она скроется через минуту.</p>

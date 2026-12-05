@@ -655,11 +655,24 @@ try {
   await until(text("Активная подписка"));
   await until(text("Последние заказы"));
   slowOverview = false;
-  for (const [state, expected] of [["EMPTY", "Нет подписки"], ["EXPIRED", "Подписка истекла"], ["WAITING", "Готовим подключение"], ["EXPIRING", "Подписка скоро истечёт"], ["ERROR", "Действие не завершилось"]]) {
+  for (const [state, expected] of [["EMPTY", "Нет подписки"], ["HELD", "Доступ приостановлен"], ["SCHEDULED", "Подписка запланирована"], ["EXPIRED", "Подписка истекла"], ["WAITING", "Готовим подключение"], ["EXPIRING", "Подписка скоро истечёт"], ["ERROR", "Действие не завершилось"]]) {
     subscriptionState = state;
     await send("Page.navigate", { url: origin + "/account" });
     await until(text(expected));
     assert.equal(await evaluate(text("Показать ссылку и QR")), state === "EXPIRING");
+    if (state !== "ERROR") {
+      await until('Boolean(document.querySelector(".mzt-overview-connection .mzt-overview-symbol"))');
+      const symbol = await evaluate('document.querySelector(".mzt-overview-symbol").dataset.state');
+      assert.equal(symbol, ({EMPTY:"locked",HELD:"locked",SCHEDULED:"waiting",EXPIRED:"expired",WAITING:"waiting",EXPIRING:"ready"})[state]);
+      await until('Boolean(document.querySelector(".mzt-overview-support-link[href=\\"/account/support\\"]"))');
+      if (state === "EMPTY") {
+        assert.ok(await evaluate('Boolean(document.querySelector(".mzt-overview-footer a[href=\\"/account/plans\\"]"))'));
+        assert.ok(await evaluate(text("Заказов пока нет.")));
+      } else {
+        await until('Boolean(document.querySelector(".mzt-overview-orders .mzt-latest-orders a[href=\\"/account/orders/order-smoke\\"]"))');
+      }
+      assert.ok(await evaluate('!document.querySelector(".mzt-private,.mzt-qr")'));
+    }
     await fit();
   }
   subscriptionState = "ACTIVE";
@@ -669,6 +682,12 @@ try {
   registeredDevices = 1;
   subscriptionState = "ACTIVE";
   assert.equal(accessRequests, 2);
+  await click("Показать ссылку и QR");
+  await until('Boolean(document.querySelector(".mzt-overview-connection .mzt-qr"))');
+  assert.equal(accessRequests, 3);
+  await fit();
+  await click("Скрыть");
+  await until('!document.querySelector(".mzt-private,.mzt-qr") && document.activeElement.textContent.includes("Показать ссылку и QR")');
   // Exercise the real account switch under the actual application CSS, not a component sandbox.
   await send("Page.navigate", { url: origin + "/account/security" });
   await until('Boolean(document.querySelector(".mz-switch input[role=switch]"))');
@@ -772,6 +791,8 @@ try {
         { id: "subscription-expiring", path: "/account", ready: "Подписка скоро истечёт", subscription: "EXPIRING" },
         { id: "subscription-expired", path: "/account", ready: "Подписка истекла", subscription: "EXPIRED" },
         { id: "subscription-delivery", path: "/account", ready: "Готовим подключение", subscription: "WAITING" },
+        { id: "subscription-held", path: "/account", ready: "Доступ приостановлен", subscription: "HELD" },
+        { id: "subscription-scheduled", path: "/account", ready: "Подписка запланирована", subscription: "SCHEDULED" },
         { id: "plans", path: "/account/plans", ready: offer.name },
         { id: "checkout", path: "/account/plans", ready: offer.name, afterLoad: true },
         { id: "order", path: "/account/orders/order-smoke", ready: "Попытки оплаты" },

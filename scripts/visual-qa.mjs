@@ -146,6 +146,20 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
             details.querySelectorAll("summary").length === 1;
         })()`), `Admin PP-04 summary fits at ${width}px (${screen.id})`);
       }
+      if (site === "web" && screen.path === "/account") {
+        await until('Boolean(document.querySelector(".mzt-overview-connection .mzt-overview-footer") && document.querySelector(".mzt-overview-support-link"))');
+        assert.ok(await evaluate(`(() => {
+          const grid = document.querySelector(".mzt-account-overview-bottom");
+          const cards = [...grid.children].map(x => x.getBoundingClientRect());
+          const gap = parseFloat(getComputedStyle(grid).columnGap);
+          const two = grid.clientWidth >= 576 + gap;
+          const sameRow = Math.abs(cards[0].top-cards[1].top)<1;
+          const card = document.querySelector(".mzt-overview-connection");
+          return sameRow === two && [...grid.children,card].every(x=>x.scrollWidth<=x.clientWidth+1) &&
+            [...card.querySelectorAll(".mzt-connection__row,.mzt-overview-footer,.mz-button")].filter(x=>x.checkVisibility()).every(x=>x.scrollWidth<=x.clientWidth+1) &&
+            !document.querySelector(".mzt-private,.mzt-qr");
+        })()`), `Web PP-05 overview fits and adapts at ${width}px`);
+      }
       if (site === "web" && screen.id === "support-thread") {
         assert.ok(await evaluate(`(() => {
           const header = document.querySelector(".mz-support-header");
