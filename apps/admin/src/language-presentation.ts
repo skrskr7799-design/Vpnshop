@@ -1,4 +1,6 @@
-const caseCaptions: Readonly<Record<string, string>> = { OPEN: "Открыта", INVESTIGATING: "На проверке", RESOLVED: "Завершена" };
+import { lookupStatus } from "@vpn/ui/status/core";
+import { financeCaseStatus as financeRegistry } from "@vpn/ui/status/registry/finance";
+import { subscriptionRight } from "@vpn/ui/status/registry/subscriptions";
 const reasons: Readonly<Record<string, string>> = {
   PANEL_DISABLED: "Выдача через Remnawave отключена", PANEL_UNAVAILABLE: "Панель недоступна",
   PANEL_PROBE_FAILED: "Не удалось проверить панель", NO_HEARTBEAT: "Нет отчёта обработчика",
@@ -7,7 +9,8 @@ const reasons: Readonly<Record<string, string>> = {
   STALE_REVISION: "Относится к прошлой ревизии", VERSION_CONFLICT: "Данные изменились",
 };
 export function financeCaseStatus(value: unknown): string | undefined {
-  return typeof value === "string" && Object.hasOwn(caseCaptions, value) ? caseCaptions[value] : undefined;
+  const presentation = lookupStatus(financeRegistry, value, "admin");
+  return presentation.known ? presentation.label : undefined;
 }
 export function reasonDescription(value: string): string {
   return Object.hasOwn(reasons, value) ? reasons[value]! : "Причина в подробностях";
@@ -23,10 +26,6 @@ const literalFields = new Set(["name", "username", "mztName", "displayName", "pe
 export function isLiteralField(key: string): boolean { return literalFields.has(key); }
 
 // Subscription rights have their own vocabulary; do not reuse order/support states.
-const subscriptionRights: Readonly<Record<string, string>> = {
-  ACTIVE: "Действует", HELD: "Приостановлена", SCHEDULED: "Запланирована",
-  EXPIRED: "Срок истёк", EMPTY: "Отсутствует", LEGACY_REVIEW: "Требует проверки",
-};
 export function subscriptionRightCaption(value: string): string {
-  return Object.hasOwn(subscriptionRights, value) ? subscriptionRights[value]! : "Состояние неизвестно";
+  return lookupStatus(subscriptionRight, value, "admin").label;
 }

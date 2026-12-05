@@ -1,3 +1,4 @@
+import { audienceStatusSource } from "./status-presentation";
 import { Button, Card, FormField, PageHeader, Select } from "@vpn/ui";
 import { useState } from "react";
 import { Action, type Field } from "./commands";
@@ -17,14 +18,6 @@ const noticeFields: Field[] = [
 type Preview = { id: string; version: number; count: number; audience: string; command: Record<string, string | number | boolean | null> };
 type Operation = "" | "NOTICE" | "COMPENSATE" | "REVOKE_SESSIONS";
 
-const resultLabels: Record<string, string> = {
-  REVOKED: "Сеансы завершены", SENT: "Доставлено в кабинет", CHANGED: "Пропущено · данные изменились",
-  NO_CONSENT: "Пропущено · согласие отозвано", PENDING: "В очереди",
-  AUTHORIZATION_REVOKED: "Пропущено · полномочия отозваны",
-  COMPENSATED: "Дни начислены", ALREADY_COMPENSATED: "Уже начислено за этот инцидент",
-  INELIGIBLE: "Пропущено · нет подходящего оплаченного периода",
-};
-const resultRows = (rows: Row[]) => rows.map(row => ({ ...row, status: Object.hasOwn(resultLabels, String(row.status)) ? resultLabels[String(row.status)] : "Неизвестный результат" }));
 
 function Confirmation({ preview, onResult, onActivityChange, active }: { preview: Preview; onResult: (rows: Row[], campaignId?: string) => void; onActivityChange: (active: boolean) => void; active: boolean }) {
   const query = useAdmin<{ recipients: Row[]; expiresAt: string }>(`/segments/preview/${preview.id}`);
@@ -62,7 +55,7 @@ function CampaignResults({ id }: { id: string }) {
     <RequestState state={query} />
     {query.data && <>
       <p>{query.data.completedAt ? "Завершена" : "В обработке"} · {query.data.processed} из {query.data.total}</p>
-      <Table rows={resultRows(query.data.items)} columns={["id", "status"]} />
+      <Table statusSource="audience-notice" rows={query.data.items} columns={["id", "status"]} />
       <div className="mz-actions">
         {after && <Button variant="secondary" onClick={() => setAfter(undefined)}>К началу списка</Button>}
         {query.data.next && <Button variant="secondary" onClick={() => setAfter(query.data?.next ?? undefined)}>Далее</Button>}
@@ -79,6 +72,7 @@ export function Audiences() {
   const [cursor, setCursor] = useState<string>();
   const [preview, setPreview] = useState<Preview>();
   const [outcomes, setOutcomes] = useState<Row[]>();
+  const [outcomeSource, setOutcomeSource] = useState("audience-notice");
   const [campaign, setCampaign] = useState<string>();
   const campaigns = useAdmin<{ items: Row[] }>("/segments/campaign");
   const segments = useAdmin<Page>("/segments" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));
@@ -139,13 +133,14 @@ export function Audiences() {
       {preview && <Button variant="secondary" disabled={active} onClick={() => setPreview(undefined)}>Изменить параметры</Button>}
     </Card>
     {preview && <Confirmation key={preview.id} preview={preview} active={active} onActivityChange={setActive} onResult={(rows, run) => {
+      setOutcomeSource(audienceStatusSource(preview.command.kind));
       setOutcomes(run ? undefined : rows);
       setCampaign(run);
       setPreview(undefined);
       setOperation("");
     }} />}
     {outcomes && <Card className="panel"><h2>Результаты по клиентам</h2><p>Обработано: {outcomes.length}</p>
-      <Table rows={resultRows(outcomes)} columns={["id", "status"]} />
+      <Table statusSource={outcomeSource} rows={outcomes} columns={["id", "status"]} />
     </Card>}
     {(campaigns.data?.items.length ?? 0) > 0 && <Card className="panel"><h2>Последние рассылки</h2>
       <label>Кампания<Select value={campaign ?? ""} onChange={event => setCampaign(event.target.value || undefined)}>

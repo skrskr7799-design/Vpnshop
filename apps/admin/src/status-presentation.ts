@@ -1,3 +1,8 @@
+import { observationState, integrationConfig, featureAvailability } from "@vpn/ui/status/registry/services";
+import { credentialState, emailState } from "@vpn/ui/status/registry/security";
+import { refundApprovalStatus } from "@vpn/ui/status/registry/payments";
+import { audienceDelivery } from "@vpn/ui/status/registry/notifications";
+import { audienceResult } from "@vpn/ui/status/registry/audiences";
 import { lookupStatus, type StatusRegistry } from "@vpn/ui/status/core";
 import { supportStatus, supportPriority } from "@vpn/ui/status/registry/support";
 import { userStatus, staffStatus } from "@vpn/ui/status/registry/accounts";
@@ -25,6 +30,10 @@ const contexts: Readonly<Record<string, Readonly<Record<string, StatusRegistry>>
   "/payments/cases": { status: financeCaseStatus },
   "/jobs": { status: fulfillmentJob },
   "/staff": { status: staffStatus },
+  "refund-intent": { status: refundApprovalStatus },
+  "audience-notice": { status: audienceDelivery },
+  "audience-compensation": { status: { ...audienceResult, CHANGED: audienceDelivery.CHANGED } },
+  "audience-sessions": { status: { REVOKED: audienceResult.REVOKED, CHANGED: audienceDelivery.CHANGED } },
   "/support/cases": { status: supportStatus, priority: supportPriority },
   "/operations/inventory": { status: panelInventory },
   "/operations/panel-access": { status: panelAccessStatus },
@@ -39,6 +48,7 @@ const contexts: Readonly<Record<string, Readonly<Record<string, StatusRegistry>>
 export function registryForField(source: string | undefined, field: string): StatusRegistry | undefined {
   if (!source) return undefined;
   const path = source.split("?")[0] ?? source;
+  if (/^\/orders\/[^/]+\/refunds$/.test(path)) return field === "status" ? refundApprovalStatus : undefined;
   if (/^\/orders\/[^/]+\/finance$/.test(path)) return field === "status" ? paymentStatus : undefined;
   if (/^\/(users|staff)\/[^/]+\/sessions$/.test(path)) return field === "state" ? sessionState : undefined;
   if (!Object.hasOwn(contexts, path)) return undefined;
@@ -56,5 +66,34 @@ export function nestedStatusSource(source: string | undefined, field: string) {
   if (source === "/orders" && field === "attempts") return "order-attempts";
   if (source === "/orders" && field === "job") return "order-job";
   if (source === "/users" && field === "coverage") return "user-coverage";
+  return undefined;
+}
+
+/** Configuration permission does not assert operational health. */
+export function serviceConfiguration(value: unknown, kind: "feature" | "integration" | "maintenance") {
+  if (kind === "integration") return lookupStatus(integrationConfig, value, "admin");
+  return lookupStatus(featureAvailability, value === true ? kind === "maintenance" ? "MAINTENANCE" : "ENABLED" : value === false ? "DISABLED" : undefined, "admin");
+}
+export function observationPresentation(state: unknown, reason: unknown) {
+  return reason === "PANEL_DISABLED" ? lookupStatus(integrationConfig, "DISABLED", "admin") : lookupStatus(observationState, state, "admin");
+}
+export function permissionPresentation(value: unknown) {
+  return lookupStatus(linkPolicy, value === true ? "ALLOW" : value === false ? "DENY" : undefined, "admin");
+}
+export function secondFactorPresentation(value: boolean) {
+  return lookupStatus(credentialState, value ? "ENROLLED" : "NOT_ENROLLED", "admin");
+}
+export function emailPresentation(value: unknown) {
+  return lookupStatus(emailState, value === true ? "VERIFIED" : value === false ? "UNVERIFIED" : undefined, "admin");
+}
+export function audienceStatusSource(operation: unknown) {
+  return operation === "COMPENSATE" ? "audience-compensation" : operation === "REVOKE_SESSIONS" ? "audience-sessions" : "audience-notice";
+}
+/** Explicit command result domains; unclassified command fields stay diagnostic, not inferred from raw code. */
+export function commandStatusSource(operation: string): string | undefined {
+  if (operation === "refund.request" || operation === "refund.approve") return "refund-intent";
+  if (operation === "plan.schedule" || operation === "plan.cancel_schedule") return "/plans/publications";
+  if (operation === "payment.case_review" || operation === "order.reconcile") return "/payments/cases";
+  if (operation.startsWith("user.panel_access.")) return "/operations/panel-access";
   return undefined;
 }

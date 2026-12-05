@@ -393,10 +393,10 @@ try {
   await fit();
   await verifyMobileSidebar({ send, evaluate, until, rail: ".sidebar", main: "#main" });
   await until(text("Движения по валюте"));
-  await until(text("Данные устарели"));
-  await until(text("Источник недоступен"));
-  await until('Boolean(document.querySelector(".mz-observation[data-observation=STALE] [data-tone=warning]"))');
-  assert.ok(await evaluate('Boolean(document.querySelector(".mz-observation[data-observation=UNAVAILABLE] [data-tone=danger]"))'));
+  await until('document.querySelector(".mz-observation[data-observation=STALE] .mz-semantic-status__label")?.textContent === "Устарело"');
+  await until('document.querySelector(".mz-observation[data-observation=UNAVAILABLE] .mz-semantic-status__label")?.textContent === "Недоступно"');
+  await until('Boolean(document.querySelector(".mz-observation[data-observation=STALE] .mz-semantic-status[data-tone=attention] svg"))');
+  assert.ok(await evaluate('Boolean(document.querySelector(".mz-observation[data-observation=UNAVAILABLE] .mz-semantic-status[data-tone=danger] svg"))'));
   assert.ok(await evaluate('document.querySelector(".admin-attention").innerText.includes("Обновлено")'));
   assert.ok(await evaluate('!document.querySelector(".admin-attention").innerText.includes("Снимок")'));
   await evaluate("document.body.tabIndex = -1; document.body.focus()");
@@ -407,8 +407,8 @@ try {
   await evaluate(`document.querySelector(".mz-mobile-nav a[href='/operations']").click()`);
   await until(text("Состояние фоновых процессов"));
   await verifyMobileNavMotion({ send, evaluate, until }, "/operations");
-  await until(text("Интеграция отключена"));
-  assert.ok(await evaluate('Boolean(document.querySelector(".admin-service-grid [data-observation=disabled] [data-tone=neutral]"))'));
+  await until('document.querySelector(".admin-service-grid [data-observation=disabled] .mz-semantic-status__label")?.textContent === "Отключено"');
+  assert.ok(await evaluate('Boolean(document.querySelector(".admin-service-grid [data-observation=disabled] .mz-semantic-status[data-tone=neutral] svg"))'));
   assert.ok(await evaluate('[...document.querySelectorAll(".admin-service-item")].every(node => getComputedStyle(node).borderLeftWidth === "0px" && getComputedStyle(node).borderRightWidth === "0px")'), "Service observations have no nested card outline");
   assert.ok(await evaluate(text("Конфигурация интеграций")));
   assert.ok(await evaluate(text("Доступность магазина")));
@@ -712,7 +712,7 @@ try {
   await click("Завершить остальные сессии");
   await evaluate('document.querySelector(".mz-security-dock .mz-command-dock-trigger:has(svg[data-kind$=fa])").click()');
   await until(text("Политика: Обязательна"));
-  await until(text("Ключ подключён"));
+  await until('document.querySelector(".admin-security-state .mz-semantic-status[data-tone=success] .mz-semantic-status__label")?.textContent === "Подключён"');
   assert.equal(await evaluate('document.querySelectorAll(".mz-security-dock .mz-command-dock-panel:not([hidden])").length'),1);
   await until('Boolean(document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Ключи]"))');
   await evaluate('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Ключи]").click()');
@@ -751,7 +751,7 @@ try {
   await fill("password", fixtureSignInPassword);
   await fill("code", "123456");
   await click("Подтвердить и выполнить");
-  await until(text("Пропущено · согласие отозвано"));
+  await until('document.querySelector("td[data-column=status] .mz-semantic-status[data-tone=neutral] .mz-semantic-status__label")?.textContent === "Нет согласия"');
   assert.equal(audienceApplyCalls, 1);
   assert.equal(stepUps, beforeAudience + 1);
   await fit();
@@ -933,7 +933,7 @@ try {
         }
         if (screen.id === "user-devices") {
           await click("Устройства");
-          await until(text("Результат требует сверки"));
+          await until(text("Результат операции требует сверки."));
           return;
         }
         if (screen.id === "offer-schedule") {
@@ -982,8 +982,8 @@ try {
         { id: "audit", path: "/audit", ready: "Публикация тарифа" },
         { id: "audit-details", path: "/audit/audit-fixture-001", ready: historical.action },
         { id: "segments", path: "/segments", ready: "Сохранённые сегменты" },
-        { id: "operations", path: "/operations", ready: "Интеграция отключена" },
-        { id: "operations-unavailable", path: "/operations", ready: "Источник недоступен" },
+        { id: "operations", path: "/operations", ready: "Отключено" },
+        { id: "operations-unavailable", path: "/operations", ready: "Недоступно" },
         { id: "panel-inventory", path: "/operations/inventory", ready: "Проверено 50" },
         { id: "panel-adoption", path: "/operations/inventory/inventory-completed", ready: "Принять профиль" },
         { id: "panel-access-review", path: "/operations/panel-access", ready: "Перевыпуск ссылки", afterLoad: true },

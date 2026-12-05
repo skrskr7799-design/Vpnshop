@@ -1,3 +1,4 @@
+import { serviceConfiguration, secondFactorPresentation } from "./status-presentation";
 import { StatusView } from "@vpn/ui/status";
 import { StatusSymbol } from "@vpn/ui/status/symbols";
 import { lookupStatus } from "@vpn/ui/status/core";
@@ -9,7 +10,7 @@ import { panelInventory } from "@vpn/ui/status/registry/inventory";
 import { NotificationCenter } from "./NotificationCenter";
 import { StaffPasskeys, useStaffPasskeyData } from "./StaffPasskeys";
 import { useProductBrand } from "./config";
-import { CommandDock, SecuritySymbol, securityCount, SupportChoice, type CommandDockItem, Badge, BrandMark, Button, Disclosure, CodeDisplay, Dialog, MobileSidebar, EmptyState, Icon, IconButton, InfoTip, Input, LabyrinthBackground, MobileNavigation, PageHeader, SignatureScene, StatusIndicator, Tabs, Timeline, buttonClass, type IconName } from "@vpn/ui";
+import { CommandDock, SecuritySymbol, securityCount, SupportChoice, type CommandDockItem, Badge, BrandMark, Button, Disclosure, CodeDisplay, Dialog, MobileSidebar, EmptyState, Icon, IconButton, InfoTip, Input, LabyrinthBackground, MobileNavigation, PageHeader, SignatureScene, Tabs, Timeline, buttonClass, type IconName } from "@vpn/ui";
 import { supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -420,7 +421,7 @@ function OwnSessions() {
       ...(passkeys.available ? [{ id:"passkeys", label:"Ключи доступа", value: passkeys.keys.isError ? "Нет данных" : keyCount === undefined ? "Загрузка" : securityCount(keyCount, ["ключ","ключа","ключей"]), icon:<SecuritySymbol kind="passkey" state={keyCount === undefined ? "unknown" : keyCount ? "connected" : "empty"}/>, content:<StaffPasskeys embedded/> }] : []),
       { id:"totp", label:"2FA", value: me.security.policy === "disabled" ? "Отключена" : me.security.enrolled ? "Подключена" : "Не подключена", icon:<SecuritySymbol kind="2fa" state={me.security.policy === "disabled" ? "empty" : me.security.enrolled ? "connected" : me.security.policy === "required" ? "attention" : "empty"}/>, content:<section className="mz-security-content"><h2 className="mz-visually-hidden">Двухфакторная аутентификация</h2>
       <div className="admin-security-state"><p>Политика: {policies[me.security.policy]}</p>
-        <StatusIndicator status={me.security.enrolled ? "ENROLLED" : "PENDING"} tone={me.security.enrolled ? "success" : "neutral"}>{me.security.enrolled ? "Ключ подключён" : "Ключ не подключён"}</StatusIndicator></div>
+        <StatusView presentation={secondFactorPresentation(me.security.enrolled)} /></div>
       {me.security.policy === "optional" && !setup && codes.length === 0 && (me.security.enrolled ?
         <Action title="Отключить собственную 2FA и завершить сеанс" operation="staff.self.totp.disable"
           permission="security:self" target={me.user.id} version={me.security.version}
@@ -460,12 +461,8 @@ const availabilityFields = [
 const integrationFields = [
   ["remnawave", "Remnawave"], ["smtp", "Почтовая отправка"], ["telegram", "Telegram"], ["google", "Google"], ["platega", "Platega"],
 ] as const;
-function ConfigurationStatus({ value, activeLabel = "Включено", inactiveLabel = "Отключено" }: { value: unknown; activeLabel?: string; inactiveLabel?: string }) {
-  const enabled = value === true, disabled = value === false || value === "DISABLED";
-  const text = enabled ? activeLabel : disabled ? inactiveLabel : value === "CONFIGURED_UNVERIFIED" ? "Настроено · не проверено" :
-    value === "CONTRACT_BLOCKED" ? "Контракт не подтверждён" : value === "OBLIGATIONS_WITHOUT_PROVIDER" ? "Есть незавершённые операции" : "Нет данных";
-  return <StatusIndicator status={enabled ? "ACTIVE" : disabled ? "DISABLED" : "UNKNOWN"}
-    tone={enabled ? "success" : value === "OBLIGATIONS_WITHOUT_PROVIDER" ? "warning" : "neutral"}>{text}</StatusIndicator>;
+function ConfigurationStatus({ value, kind }: { value: unknown; kind: "feature" | "integration" | "maintenance" }) {
+  return <StatusView presentation={serviceConfiguration(value, kind)} mode="detailed" />;
 }
 function Operations() {
   const canInvestigate = useCan("jobs:write");
@@ -489,13 +486,13 @@ function Operations() {
       {product && <section className="mz-card panel admin-service-section"><h2>Доступность магазина</h2>
         <p className="admin-meta">Фактические разрешения продукта по данным сервера. Это не результаты проверок провайдеров.</p>
         <dl className="admin-service-facts">{availabilityFields.map(([key, label]) => <div key={key}>
-          <dt>{label}</dt><dd><ConfigurationStatus value={configuration?.[key]} /></dd>
+          <dt>{label}</dt><dd><ConfigurationStatus value={configuration?.[key]} kind={key === "maintenance" ? "maintenance" : "feature"} /></dd>
         </div>)}</dl>
       </section>}
       {product && <section className="mz-card panel admin-service-section"><h2>Конфигурация интеграций</h2>
         <p className="admin-meta">Интеграции настраиваются на VPS. Наличие конфигурации не гарантирует доступность сервиса.</p>
         <dl className="admin-service-facts">{integrationFields.map(([key, label]) => <div key={key}>
-          <dt>{label}</dt><dd><ConfigurationStatus value={configuration?.[key]} /></dd>
+          <dt>{label}</dt><dd><ConfigurationStatus value={configuration?.[key]} kind="integration" /></dd>
         </div>)}</dl>
         <Disclosure variant="compact" className="admin-source-diagnostic" label="Технические сведения"><Facts data={product} /></Disclosure>
       </section>}

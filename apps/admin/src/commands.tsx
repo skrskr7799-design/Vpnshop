@@ -1,3 +1,5 @@
+import { StatusView } from "@vpn/ui/status";
+import { contextualStatus, commandStatusSource } from "./status-presentation";
 import { Disclosure, Button, Checkbox, CodeDisplay, Dialog, DialogActions, Feedback, FormField, Input, MessageComposer, PasswordInput, Select, Switch, Textarea } from "@vpn/ui";
 import { adminCommandPolicy } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";
@@ -118,17 +120,19 @@ export function Action({ title, operation, permission, target, version, fields =
   const prior = preview ? baseline?.(preview.command) : undefined;
   const visibleCommand = preview ? Object.fromEntries(Object.entries(preview.command).filter(([key]) => !fields.some(field => field.name === key && field.type === "password"))) : {};
   const waiting = result?.result.status === "WAITING_EXTERNAL" || result?.result.state === "WAITING_EXTERNAL";
+  const resultSource = commandStatusSource(operation);
+  const resultStatus = result && contextualStatus(resultSource, "status", result.result.status ?? result.result.state);
   const content = <>
     {result && <section className="admin-command-result">
       <Feedback tone={waiting ? "warning" : "info"}>{waiting ? "Ожидаем подтверждения внешнего сервиса" :
         (operation === "support.reply" || operation === "support.action") && result.result.replied === true
           ? "Ответ отправлен" : operation === "support.action" && typeof result.result.after === "string" ? "Обращение обновлено" : operation === "plan.create" && typeof result.result.id === "string" ? "Тариф создан" : "Результат получен"}</Feedback>
       {!waiting && (result.result.status != null || result.result.state != null) &&
-        <p className="admin-meta">Состояние: {valueText(result.result.status ?? result.result.state)}</p>}
+        <p className="admin-meta">Состояние: {resultStatus ? <StatusView presentation={resultStatus} /> : valueText(result.result.status ?? result.result.state)}</p>}
       {result.invitationToken && <p>Одноразовый код для защищённой передачи <CodeDisplay>{result.invitationToken}</CodeDisplay></p>}
       <Disclosure label="Подробности операции" icon="more">
         <Facts data={{ commandId: result.commandId }} />
-        <Facts data={result.result} keys={Object.keys(result.result).filter(key => key !== "outcomes")} />
+        <Facts statusSource={resultSource} data={result.result} keys={Object.keys(result.result).filter(key => key !== "outcomes")} />
       </Disclosure>
     </section>}
     {!previewOpen && error && <p role="alert">{error}</p>}

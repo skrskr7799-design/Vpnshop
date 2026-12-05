@@ -1,5 +1,7 @@
+import { Status } from "@vpn/ui/status";
+import { supportPriority } from "@vpn/ui/status/registry/support";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Dialog, EmptyState, Icon, IconButton, NotificationCount, Skeleton, StatusIndicator } from "@vpn/ui";
+import { Button, Dialog, EmptyState, Icon, IconButton, NotificationCount, Skeleton } from "@vpn/ui";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { api, ApiError, errorText } from "./api";
@@ -100,7 +102,7 @@ export function NotificationCenter() {
             <div className="admin-notification-item">
               <Icon name="bell" size={15} />
               <Link to={row.destination} onClick={close}>{labels[row.kind] ?? "Событие"}</Link>
-              {row.priority === "URGENT" && <StatusIndicator status="URGENT" tone="warning">Срочно</StatusIndicator>}
+              {row.priority === "URGENT" && <Status registry={supportPriority} value="URGENT" audience="admin" mode="compact" />}
               <span className="admin-meta">
                 {row.reference && "№ " + row.reference + " · "}
                 {row.observedAt && (row.freshness === "STALE" ? "Последняя отметка worker · " : "Отметка worker · ")}

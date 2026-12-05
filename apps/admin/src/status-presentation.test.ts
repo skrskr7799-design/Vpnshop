@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contextualStatus, contextualCaption, nestedStatusSource } from "./status-presentation";
+import { contextualStatus, contextualCaption, nestedStatusSource, serviceConfiguration, observationPresentation, permissionPresentation, commandStatusSource, audienceStatusSource } from "./status-presentation";
 describe("admin status source", () => {
   it("resolves the same code in separate domains", () => {
     expect(contextualCaption("/support/cases", "status", "OPEN")).toBe("Ждёт поддержки");
@@ -22,4 +22,21 @@ describe("admin status source", () => {
     expect(contextualStatus("/orders/example/finance", "status", "SUCCEEDED")?.label).toBe("Подтверждён");
     expect(contextualStatus("/plans", "isActive", false)?.label).toBe("Не в продаже");
   });
+});
+
+it("separates freshness, configuration and permission", () => {
+  expect(observationPresentation("UNAVAILABLE", "PANEL_DISABLED").tone).toBe("neutral");
+  expect(observationPresentation("UNAVAILABLE", "PANEL_UNAVAILABLE").tone).toBe("danger");
+  expect(serviceConfiguration("CONFIGURED_UNVERIFIED", "integration").tone).toBe("attention");
+  expect(serviceConfiguration(true, "integration").known).toBe(false);
+  expect(serviceConfiguration(true, "maintenance").tone).toBe("attention");
+  expect(serviceConfiguration(false, "feature").label).toBe("Отключено");
+  expect(permissionPresentation(undefined).known).toBe(false);
+});
+it("keeps command and audience results contextual", () => {
+  expect(contextualStatus(commandStatusSource("refund.approve"), "status", "APPROVED_WAITING_PROVIDER")?.tone).toBe("waiting");
+  expect(commandStatusSource("unknown.command")).toBeUndefined();
+  expect(contextualStatus(audienceStatusSource("COMPENSATE"), "status", "CHANGED")?.tone).toBe("attention");
+  expect(contextualStatus(audienceStatusSource("REVOKE_SESSIONS"), "status", "REVOKED")?.label).toBe("Сеансы завершены");
+  expect(contextualStatus(audienceStatusSource("MARKETING"), "status", "NO_CONSENT")?.tone).toBe("neutral");
 });

@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { financeCaseStatus, reasonDescription, filterCaption, isLiteralField, subscriptionRightCaption } from "./language-presentation";
 describe("contextual language", () => {
   it("does not treat an open financial case as support", () => {
-    expect(financeCaseStatus("OPEN")).toBe("Открыта");
-    expect(financeCaseStatus("INVESTIGATING")).toBe("На проверке");
-    expect(financeCaseStatus("RESOLVED")).toBe("Завершена");
+    expect(financeCaseStatus("OPEN")).toBe("Открыт");
+    expect(financeCaseStatus("INVESTIGATING")).toBe("Проверка");
+    expect(financeCaseStatus("RESOLVED")).toBe("Решён");
     expect(financeCaseStatus("toString")).toBeUndefined();
     expect(financeCaseStatus("FUTURE")).toBeUndefined();
   });
@@ -26,7 +26,7 @@ it("keeps user text out of enum translation", () => {
 
 it("localizes every subscription right without leaking enum codes or guessing unknown states", () => {
   expect(["ACTIVE", "HELD", "SCHEDULED", "EXPIRED", "EMPTY", "LEGACY_REVIEW"].map(subscriptionRightCaption))
-    .toEqual(["Действует", "Приостановлена", "Запланирована", "Срок истёк", "Отсутствует", "Требует проверки"]);
-  expect(subscriptionRightCaption("FUTURE")).toBe("Состояние неизвестно");
-  expect(subscriptionRightCaption("toString")).toBe("Состояние неизвестно");
+    .toEqual(["Активна", "Приостановлена", "Запланирована", "Истекла", "Нет подписки", "Нужна сверка"]);
+  expect(subscriptionRightCaption("FUTURE")).toBe("Неизвестно");
+  expect(subscriptionRightCaption("toString")).toBe("Неизвестно");
 });

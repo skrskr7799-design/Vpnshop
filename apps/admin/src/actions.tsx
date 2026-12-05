@@ -1,7 +1,11 @@
+import { StatusView } from "@vpn/ui/status";
+import { lookupStatus } from "@vpn/ui/status/core";
+import { panelAccessStatus } from "@vpn/ui/status/registry/access";
+import { permissionPresentation } from "./status-presentation";
 import { MZT_RESERVED_NAMES } from "@vpn/shared";
 import { useState } from "react";
 import type { OwnerDevices, PanelAccessManagement } from "@vpn/shared";
-import { Button, CodeDisplay, Disclosure, FormField, Input, StatusIndicator, Tabs, type IconName } from "@vpn/ui";
+import { Button, CodeDisplay, Disclosure, FormField, Input, Tabs, type IconName } from "@vpn/ui";
 import { createDraftPlanCode } from "./plan-code";
 import { describeWarningSeconds } from "./operations-presentation";
 import { Link } from "react-router";
@@ -97,10 +101,7 @@ function PanelAccessActions({ row }: { row: Row }) {
   return <section className="mz-card panel">
     <h2>Ссылка и устройства</h2>
     <p>У клиента осталось перевыпусков {data.remaining} из 2.</p>
-    {data.actions[0] && <p role="status">{({
-      QUEUED: "Операция в очереди", DISPATCHED: "Ожидается проверка панели", REVIEW: "Результат требует сверки",
-      CONFIRMED: "Последняя операция подтверждена", CANCELED: "Последняя операция отменена до отправки",
-    })[data.actions[0].status]}</p>}
+    {data.actions[0] && <div role="status"><StatusView presentation={lookupStatus(panelAccessStatus, data.actions[0].status, "admin")} mode="detailed" /></div>}
     {current?.status === "REVIEW" && <Action title="Повторить проверку результата" operation="user.panel_access.recheck"
       permission="access:write" target={row.id} version={data.version} payload={{ actionId: current.id }} context={context} />}
     {!current && <Action title="Принудительно перевыпустить ссылку" operation="user.panel_access.request" permission="access:write"
@@ -201,7 +202,7 @@ function Refunds({ row }: { row: Row }) {
   return <section className="mz-card panel"><h2>Намерения возврата</h2>
     <p>Одобрение резервирует сумму. Исполнение провайдером закрыто до приёмки интеграции.</p>
     <RequestState state={query} />
-    {query.data && <Table rows={query.data.items} columns={["id", "status", "amountMinor", "currency", "expiresAt"]} />}
+    {query.data && <Table statusSource="refund-intent" rows={query.data.items} columns={["id", "status", "amountMinor", "currency", "expiresAt"]} />}
     {query.data?.items.filter(refund => refund.status === "AWAITING_APPROVAL" && refund.initiatorId !== actor).map(refund =>
       <Action key={refund.id} title={"Одобрить возврат · " + refund.id.slice(0, 8)} operation="refund.approve"
         permission="finance:refund" target={row.id} version={version} payload={{ refundId: refund.id }} />)}
@@ -319,8 +320,7 @@ function SettingsDetail({ integrations }: { integrations?: Record<string, unknow
           ["registrationEnabled", "Новые аккаунты", null], ["emailRegistrationEnabled", "Email", "smtp"],
           ["telegramRegistrationEnabled", "Telegram", "telegram"], ["googleRegistrationEnabled", "Google", "google"],
         ] as const).map(([key, label, provider]) => <div key={key}><dt>{label}</dt><dd>
-          <StatusIndicator status={query.data?.[key] === true ? "ACTIVE" : "DISABLED"} tone={query.data?.[key] === true ? "success" : "neutral"}>
-            {query.data?.[key] === true ? "Разрешено" : query.data?.[key] === false ? "Запрещено" : "Нет данных"}</StatusIndicator>
+          <StatusView presentation={permissionPresentation(query.data?.[key])} />
           {provider && <small className="admin-meta">{provider === "smtp" ? "Почта: " : "Конфигурация: "}{integrations?.[provider] === "DISABLED" ? "отключена" : integrations?.[provider] === "CONFIGURED_UNVERIFIED" ? "настроена, не проверена" : "нет данных"}</small>}
         </dd></div>)}</dl>
         <Action title="Изменить правила регистрации" operation="settings.registration" permission="settings:write"
@@ -332,7 +332,7 @@ function SettingsDetail({ integrations }: { integrations?: Record<string, unknow
           ]} />
       </section>}
       {category === "subscription" && <section><h3>Выдача ссылок по умолчанию</h3>
-        <StatusIndicator status={query.data.subscriptionLinkAllowed === true ? "ACTIVE" : "DISABLED"} tone={query.data.subscriptionLinkAllowed === true ? "success" : "neutral"}>{query.data.subscriptionLinkAllowed === true ? "Разрешена" : query.data.subscriptionLinkAllowed === false ? "Запрещена" : "Нет данных"}</StatusIndicator>
+        <StatusView presentation={permissionPresentation(query.data.subscriptionLinkAllowed)} />
         <Action title="Изменить политику доступа к ссылкам" operation="settings.subscription_link_policy"
         permission="settings:write" target="default" version={String(query.data.version)}
         fields={[{ name: "allowed", label: "Разрешить выдачу ссылок по умолчанию", type: "checkbox",

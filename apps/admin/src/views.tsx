@@ -1,3 +1,4 @@
+import { observationPresentation } from "./status-presentation";
 import { StatusView } from "@vpn/ui/status";
 import { lookupStatus } from "@vpn/ui/status/core";
 import { supportStatus as ticketStates, supportPriority as ticketPriorities } from "@vpn/ui/status/registry/support";
@@ -7,7 +8,7 @@ import { auditOutcome } from "@vpn/ui/status/registry/audit";
 import { offerSale } from "@vpn/ui/status/registry/offers";
 import { contextualStatus, contextualCaption, nestedStatusSource } from "./status-presentation";
 import { Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, EmptyState, ErrorState, Icon, IconButton, InfoTip, Input, Select, MetricCard, PageHeader, Pagination,
-  Skeleton, StatusIndicator, Timeline, TimelineEntry, Conversation, ConversationDay, ConversationMessage, ActionRail, DataListHeader, EventLog, EventLogEntry, ObservationStatus, type IconName } from "@vpn/ui";
+  Skeleton, StatusIndicator, Timeline, TimelineEntry, Conversation, ConversationDay, ConversationMessage, ActionRail, DataListHeader, EventLog, EventLogEntry, type IconName } from "@vpn/ui";
 import { formatMinorAmount, supportCategory, supportPriority, supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -75,34 +76,16 @@ const labels: Record<string, string> = {
   entitlement: "Право", owner: "Владелец", count: "Количество",
   comparison: "Сверка", lastSeenAt: "Активность", userAgent: "Устройство", revokedAt: "Отозвана", current: "Текущая",
 };
-export const states: Record<string, string> = {
-  DONE: "Завершено (старая запись)", DISPATCHED: "Запрос передан", INVESTIGATING: "На проверке",
-  PANEL: "Период из Remnawave", QUEUED: "В очереди", ADOPTED: "Принят",
-  DEACTIVATED: "Деактивирован", MANUAL: "Ручная", REVOKED: "Отозвана", ENROLLED: "Подключён",
-  FRESH: "Актуально", STALE: "Данные устарели", UNAVAILABLE: "Источник недоступен", CONFIRMED: "Подтверждено",
-  VERIFY_PENDING: "Требуется сверка", NEEDS_REVIEW: "Требует решения", SUPERSEDED: "Заменено ревизией",
-  SUCCEEDED: "Платёж подтверждён", CREATED: "Создана", SUBMITTING: "Запрос отправляется", REVIEW: "Требуется проверка",
-  AWAITING_PASSWORD: "Ожидает установки пароля", AWAITING_REVIEW: "Ожидает проверки", EMAIL_CONFIRMATION: "Ожидает письма",
-  PENDING: "Ожидает", ACTIVE: "Действует", BLOCKED: "Заблокирован", PAID: "Оплата подтверждена",
-  FULFILLED: "Выдан", EXPIRED: "Срок истёк", CANCELED: "Отменён", REFUNDED: "Возвращён", RUNNING: "Выполняется",
-  RETRY_WAIT: "Ожидает повтора", FAILED: "Ошибка", UNKNOWN: "Исход уточняется", WAITING: "Ожидает",
-  AWAITING_CUSTOMER: "Ожидает оплату", WAITING_EXTERNAL: "Ожидает внешнего подтверждения", PROCESSING: "Обрабатывается",
-  AWAITING_APPROVAL: "Ожидает одобрения", HELD: "Приостановлено", READY: "Доступ подтверждён",
-  WAITING_CUSTOMER: "Ждём клиента", OPEN: "Ждём поддержки", RESOLVED: "Решено", CLOSED: "Закрыто", IN_PROGRESS: "В работе", NOT_REQUESTED: "Без заявки на выдачу",
-};
 const domainLabels: Record<string, string> = {
   PASSKEY: "Ключ доступа", EMAIL: "Email", GOOGLE: "Google", TELEGRAM: "Telegram", PLATEGA: "Platega", CRYPTO: "Криптовалюта", TELEGRAM_STARS: "Telegram Stars",
-  INHERIT: "По умолчанию", ALLOW: "Разрешено", DENY: "Запрещено", WEBHOOK: "Уведомление провайдера", LOOKUP: "Запрос к провайдеру",
+  WEBHOOK: "Уведомление провайдера", LOOKUP: "Запрос к провайдеру",
   SERVICE: "Сервисное уведомление", MARKETING: "Маркетинговое уведомление", COMPENSATE: "Начисление дней", REVOKE_SESSIONS: "Завершение сеансов",
-  COMPLETED: "Завершено", ROTATE: "Перевыпуск ссылки", UNLINK_ONE: "Отвязка устройства", UNLINK_ALL: "Отвязка всех устройств",
+  ROTATE: "Перевыпуск ссылки", UNLINK_ONE: "Отвязка устройства", UNLINK_ALL: "Отвязка всех устройств",
   PANEL_CONTACT_CANDIDATE: "Возможное совпадение контактов", PANEL_CONTACT_AMBIGUOUS: "Неоднозначное совпадение контактов",
   PANEL_CONTACT_LOCAL_SUBSCRIPTION: "Есть локальная подписка", UNBOUND_PANEL_USER: "Профиль без привязки",
-  PANEL_IDENTITY_CONFLICT: "Идентификаторы расходятся", ADOPTED: "Профиль принят", EMPTY: "Нет подписки",
-  DISABLED: "Отключено", CONFIGURED_UNVERIFIED: "Настроено · проверка на стенде",
-  CONTRACT_BLOCKED: "Контракт не подтверждён", OBLIGATIONS_WITHOUT_PROVIDER: "Есть незавершённые операции · требуется проверка",
+  PANEL_IDENTITY_CONFLICT: "Идентификаторы расходятся", ADOPTED: "Профиль принят",
   PAYMENT: "Оплата", DELIVERY: "Выдача доступа", ACCESS: "Подключение", OTHER: "Другой вопрос",
   GENERAL: "Общий вопрос", SUBSCRIPTION: "Подписка", TECHNICAL: "Техническая проблема", ACCOUNT: "Аккаунт",
-  LOW: "Низкий", NORMAL: "Обычный", HIGH: "Высокий", URGENT: "Срочный",
   CAPTURE: "Поступление", REFUND: "Возврат", CHARGEBACK_DEBIT: "Списание по спору", CHARGEBACK_REVERSAL: "Возврат списания",
   OWNER: "Владелец", ADMIN: "Администратор", SUPPORT: "Поддержка", CUSTOMER: "Клиент", STAFF: "Сотрудник",
 };
@@ -113,14 +96,14 @@ export function valueText(value: unknown): ReactNode {
   if (typeof value === "boolean") return value ? "Да" : "Нет";
   if (typeof value === "string") {
     if (isDate(value)) return new Date(value).toLocaleString("ru-RU");
-    return Object.hasOwn(states, value) ? <StatusIndicator status={value}>{states[value]}</StatusIndicator> : Object.hasOwn(domainLabels, value) ? <span title={value}>{domainLabels[value]}</span> : value;
+    return Object.hasOwn(domainLabels, value) ? <span title={value}>{domainLabels[value]}</span> : value;
   }
   if (typeof value === "number") return value.toLocaleString("ru-RU");
   if (Array.isArray(value)) return value.length ? <ul>{value.map((item, index) => <li key={index}>{valueText(item)}</li>)}</ul> : "—";
   return <Facts data={value as Record<string, unknown>} />;
 }
 export function optionCaption(value: string): string {
-  return Object.hasOwn(states, value) ? states[value]! : Object.hasOwn(domainLabels, value) ? domainLabels[value]! : value;
+  return Object.hasOwn(domainLabels, value) ? domainLabels[value]! : value;
 }
 function fieldText(key: string, value: unknown, source?: string): ReactNode {
   if (typeof value === "string" && isLiteralField(key)) return value;
@@ -368,7 +351,7 @@ export function List({ title, path, columns, filters = [], destination, children
       {filters.map(([key, title, values]) => <label key={key}>{title}{values ? <Select name={key} defaultValue={params.get(key) ?? ""}>
         <option value="">Все</option>{values.map(option => {
           const value = typeof option === "string" ? option : option.value;
-          const text = filterCaption(value, values, contextualCaption(path, key, value) ?? states[value] ?? domainLabels[value]);
+          const text = filterCaption(value, values, contextualCaption(path, key, value) ?? (Object.hasOwn(domainLabels, value) ? domainLabels[value] : undefined));
           return <option key={value} value={value}>{text}</option>;
         })}
       </Select> : <Input name={key} defaultValue={params.get(key) ?? ""} />}</label>)}
@@ -388,7 +371,7 @@ export function List({ title, path, columns, filters = [], destination, children
       {filters.some(([field]) => params.has(field)) && <p className="admin-meta admin-filter-values">
         {filters.flatMap(([field, title, values]) => {
           const value = params.get(field);
-          return value ? [<span key={field}>{title} · {values ? filterCaption(value, values, contextualCaption(path, field, value) ?? states[value] ?? domainLabels[value]) : value}</span>] : [];
+          return value ? [<span key={field}>{title} · {values ? filterCaption(value, values, contextualCaption(path, field, value) ?? (Object.hasOwn(domainLabels, value) ? domainLabels[value] : undefined)) : value}</span>] : [];
         })}
       </p>}
       {filterForm}
@@ -478,12 +461,13 @@ const sourceReason: Record<string, string> = {
 };
 
 export function Freshness({ source }: { source: MetricSource }) {
-  return <div className="admin-source-freshness"><ObservationStatus state={source.state}
-    disabled={source.reasonCode === "PANEL_DISABLED"} observedAt={source.observedAt}
-    timeLabel={source.observedAt ? valueText(source.observedAt) : undefined}>
+  return <div className="admin-source-freshness"><div className="mz-observation" data-observation={source.reasonCode === "PANEL_DISABLED" ? "disabled" : source.state}>
+    <StatusView presentation={observationPresentation(source.state, source.reasonCode)} mode="compact" />
+    {source.observedAt && <time dateTime={source.observedAt} className="mz-observation-time">Проверено {valueText(source.observedAt)}</time>}
+    <div className="mz-observation-detail">
     {source.reasonCode && <><p>{sourceReason[source.reasonCode] ?? "Причина указана в подробностях"}</p>
       <Disclosure variant="compact" className="admin-source-diagnostic" label="Подробности"><CodeDisplay>{source.reasonCode}</CodeDisplay></Disclosure></>}
-  </ObservationStatus></div>;
+  </div></div></div>;
 }
 
 function DashboardMetric({ title, icon, source, field, detailField, severity, zeroLabel }: {
