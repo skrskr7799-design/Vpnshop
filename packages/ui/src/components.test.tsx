@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { NotificationCount, PlatformSelector, SectionCapsule, BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, TimelineEntry, ActionRail, DataListHeader, EventLog, EventLogEntry, Feedback, ObservationStatus, MetricCard } from "./index";
+import { CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, NotificationCount, PlatformSelector, SectionCapsule, BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, TimelineEntry, ActionRail, DataListHeader, EventLog, EventLogEntry, Feedback, ObservationStatus, MetricCard } from "./index";
 
 describe("MZT UI semantics", () => {
   it("renders only real notification counts, preserving unknown and capped states", () => {
@@ -232,7 +232,6 @@ describe("MZT UI semantics", () => {
   });
 });
 
-import { CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice } from "./index";
 it("renders closed, named dock disclosures without pretending that commands have executed", () => {
   const html = renderToStaticMarkup(<CommandDock label="Управление" items={[{ id:"status", label:"Статус", value:"В работе", icon:<SupportStatusSymbol status="IN_PROGRESS"/>, content:<p>Сохранение</p> }, { id:"priority", label:"Приоритет", icon:<SupportPrioritySymbol priority="URGENT"/>, content:<p>Выбор</p> }]}/>);
   expect(html.match(/aria-expanded="false"/g)).toHaveLength(2);

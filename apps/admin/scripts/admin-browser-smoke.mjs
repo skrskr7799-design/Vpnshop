@@ -787,7 +787,7 @@ try {
   await until('document.querySelector(".mz-command-dock-trigger[aria-label^=Статус]").getAttribute("aria-label").includes("В работе")');
   await evaluate('document.querySelector(".mz-command-dock-trigger[aria-label=История]").click()');
   await until(text("Изменений статуса пока нет."));
-  await click("Свернуть");
+  await evaluate('document.querySelector(".mz-command-dock-panel:not([hidden]) button[aria-label=Свернуть]").click()');
   await until('document.querySelectorAll(".mz-command-dock-panel:not([hidden])").length === 0');
   await fillReply("Ответ оператора с правом управления");
   await click("Ответить");

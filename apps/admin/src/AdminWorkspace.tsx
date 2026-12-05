@@ -12,7 +12,7 @@ import { AccessActions, CustomerCredentials, Invite, OrderActions, PlanActions, 
 import { api, ApiError, errorText } from "./api";
 import { Session, useCan, useSession, type Principal } from "./session";
 import { Dashboard, Detail, Facts, jobColumns, jobFilters, List, orderColumns, orderFilters, PlanDetail,
-  RequestState, SupportDetail, SupportTicketIdentity, SessionCards, Freshness, type Row, ticketColumns, ticketFilters, states, useAdmin, valueText } from "./views";
+  RequestState, SupportDetail, SupportTicketIdentity, SessionCards, Freshness, type Row, ticketColumns, ticketFilters, states, useAdmin, valueText, optionCaption } from "./views";
 import { subscriptionRightCaption } from "./language-presentation";
 
 const groups: { title: string; links: [path: string, title: string, permission: string, icon: IconName][] }[] = [
@@ -727,18 +727,18 @@ function SupportActions({ ticket, history }: { ticket: { id: string; [key: strin
     {!replyAvailable && <p className="admin-meta">{ticket.status === "CLOSED" ? "Обращение закрыто." : "Обращение решено. Для ответа сначала откройте его снова."}</p>}
     <CommandDock label="Управление обращением" items={[
       ...(canManage && ticket.status !== "CLOSED" ? [{
-        id: "status", label: "Статус", value: valueText(ticket.status), icon: <SupportStatusSymbol status={String(ticket.status)}/>,
+        id: "status", label: "Статус", value: typeof ticket.status === "string" ? optionCaption(ticket.status) : "—", icon: <SupportStatusSymbol status={String(ticket.status)}/>,
         content: <Action key={ticket.id + ":status"} {...common} embedded title="Изменить статус" operation="support.action" permission="support:write"
           fields={[{ name: "status", label: "Новый статус", options: statusOptions }]}
-          renderFields={pending => <SupportChoice key={String(ticket.status)} name="status" label="Новый статус" disabled={pending} options={statusOptions.map(status => ({ value: status, label: valueText(status), icon: <SupportStatusSymbol status={status}/> }))}/>} />
+          renderFields={pending => <SupportChoice key={String(ticket.status)} name="status" label="Новый статус" disabled={pending} options={statusOptions.map(status => ({ value: status, label: optionCaption(status), icon: <SupportStatusSymbol status={status}/> }))}/>} />
       }] : []),
       ...(canManage ? [{
-        id: "priority", label: "Приоритет", value: valueText(ticket.priority), icon: <SupportPrioritySymbol priority={String(ticket.priority)}/>,
+        id: "priority", label: "Приоритет", value: typeof ticket.priority === "string" ? optionCaption(ticket.priority) : "—", icon: <SupportPrioritySymbol priority={String(ticket.priority)}/>,
         content: <Action {...common} embedded title="Изменить приоритет" operation="support.action" permission="support:write"
           fields={[{ name: "priority", label: "Приоритет", options: ["LOW", "NORMAL", "HIGH", "URGENT"], value: String(ticket.priority ?? "NORMAL") }]}
-          renderFields={pending => <SupportChoice key={String(ticket.priority)} name="priority" label="Приоритет" disabled={pending} value={String(ticket.priority ?? "NORMAL")} options={["LOW", "NORMAL", "HIGH", "URGENT"].map(priority => ({ value: priority, label: valueText(priority), icon: <SupportPrioritySymbol priority={priority}/> }))}/>} />
+          renderFields={pending => <SupportChoice key={String(ticket.priority)} name="priority" label="Приоритет" disabled={pending} value={String(ticket.priority ?? "NORMAL")} options={["LOW", "NORMAL", "HIGH", "URGENT"].map(priority => ({ value: priority, label: optionCaption(priority), icon: <SupportPrioritySymbol priority={priority}/> }))}/>} />
       }, {
-        id: "operator", label: "Оператор", value: ticket.assignee ? valueText(ticket.assignee) : "Не назначен", icon: <Icon name="users" size={28}/>,
+        id: "operator", label: "Оператор", value: typeof ticket.assignee === "string" && ticket.assignee ? ticket.assignee : "Не назначен", icon: <Icon name="users" size={28}/>,
         content: <><RequestState state={staff}/>{staff.data && <Action key={assigned} {...common} embedded title="Назначить ответственного" operation="support.action" permission="support:write"
           fields={[{ name: "assigneeId", label: "Ответственный", options, required: false, clearable: true, value: assigned }]} />}</>
       }] : []),

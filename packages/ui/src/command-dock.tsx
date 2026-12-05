@@ -49,7 +49,7 @@ export function SupportPrioritySymbol({ priority }: { priority: string }) {
 export function SupportChoice({ name, options, value, label, disabled }: { name: string; options: readonly { value: string; label: string; icon: ReactNode }[]; value?: string; label: string; disabled?: boolean }) {
   return <fieldset className="mz-command-choices" disabled={disabled}><legend>{label}</legend>
     {options.map(option => <label className="mz-command-choice" key={option.value}>
-      <input type="radio" name={name} value={option.value} defaultChecked={option.value === value} required/>
+      <input className="mz-command-choice-input" type="radio" name={name} value={option.value} defaultChecked={option.value === value} required/>
       {option.icon}<span>{option.label}</span><Icon name="check" size={16}/>
     </label>)}
   </fieldset>;
