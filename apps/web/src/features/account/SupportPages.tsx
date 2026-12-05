@@ -1,3 +1,4 @@
+import { TimelineEntry } from "@vpn/ui/events";
 import { QuietSignal } from "@vpn/ui";
 import { Status } from "@vpn/ui/status";
 import { StatusSymbol } from "@vpn/ui/status/symbols";
@@ -5,7 +6,7 @@ import { getStatus, lookupStatus } from "@vpn/ui/status/core";
 import { supportStatus } from "@vpn/ui/status/registry/support";
 import { useProductConfig } from "../../config";
 import { ProductLinks } from "../../components/ProductLinks";
-import { SupportHeader, CommandDock, Badge, Breadcrumbs, Button, ConfirmDialog, Dialog, Icon, PageHeader, Timeline, TimelineEntry, Conversation, ConversationDay, ConversationMessage, MessageComposer, ActionRail, Input, Select, Textarea } from "@vpn/ui";
+import { SupportHeader, CommandDock, Badge, Breadcrumbs, Button, ConfirmDialog, Dialog, Icon, PageHeader, Timeline, Conversation, ConversationDay, ConversationMessage, MessageComposer, ActionRail, Input, Select, Textarea } from "@vpn/ui";
 import type { CaseSummary, OwnerOrderSummary, Page, SupportDetail } from "@vpn/shared";
 import { supportCategory } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";

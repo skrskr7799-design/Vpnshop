@@ -12,7 +12,8 @@
     "./status/registry/*": "./src/status/registry/*.ts",
     "./status": "./src/status/Status.tsx",
     "./status/symbols": "./src/status/symbols.tsx",
-    "./status/style.css": "./src/status/status.css"
+    "./status/style.css": "./src/status/status.css",
+    "./events": "./src/events.tsx"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

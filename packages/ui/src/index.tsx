@@ -1,6 +1,4 @@
-import { StatusSymbol } from "./status/symbols";
-import type { StatusPresentation, StatusSymbol as EventSymbol, StatusTone } from "./status/core";
-import { statusToneTokens } from "./status/tokens";
+import type { StatusTone } from "./status/core";
 import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentPropsWithRef, type HTMLAttributes,
   type DetailsHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { Icon, type IconName } from "./icons";
@@ -409,11 +407,11 @@ export type QuietSignalTone = StatusTone | "info";
 export function QuietSignal({ tone = "info", appearance = "bare", children, title, className }: {
   tone?: QuietSignalTone; appearance?: "bare" | "edge"; children: ReactNode; title?: ReactNode; className?: string;
 }) {
-  const symbol: EventSymbol = tone === "success" ? "check" : tone === "danger" ? "cancel" :
-    tone === "attention" ? "alert" : tone === "waiting" ? "clock" : tone === "working" ? "progress" : "message";
+  const symbol: IconName = tone === "success" ? "check" : tone === "danger" || tone === "attention" ? "warning" :
+    tone === "waiting" ? "clock" : tone === "working" ? "refresh" : "support";
   return <div className={["mz-quiet-signal", className].filter(Boolean).join(" ")} data-tone={tone} data-appearance={appearance}
     role={tone === "danger" ? "alert" : "status"}>
-    <StatusSymbol symbol={symbol} size={16} />
+    <Icon name={symbol} size={16} />
     <div className="mz-quiet-signal-copy">{title && <strong>{title}</strong>}<div>{children}</div></div>
   </div>;
 }
@@ -440,9 +438,7 @@ export function DataListHeader({ title, count, children }: { title: string; coun
 export function EventLog({ children }: { children: ReactNode }) {
   return <ol className="mz-event-log" aria-label="Журнал действий">{children}</ol>;
 }
-export function EventLogEntry({ title, actor, timeLabel, dateTime, children, symbol = "unknown" }: {
-  title: ReactNode; actor: ReactNode; timeLabel: ReactNode; dateTime?: string; children?: ReactNode; symbol?: EventSymbol;
-}) {
+) {
   return <li className="mz-event-row"><span className="mz-event-icon" aria-hidden="true"><StatusSymbol symbol={symbol} size={20} /></span>
     <div className="mz-event-main">
       <div className="mz-event-heading"><div className="mz-event-title">{title}</div><time className="mz-event-time" dateTime={dateTime}>{timeLabel}</time></div>
@@ -506,9 +502,7 @@ export function DetailList({ items, className = "" }: { items: { label: string; 
 export function Timeline({ children, appearance = "trace" }: { children: ReactNode; appearance?: "trace" | "activity" }) {
   return <ol className="mz-timeline" data-appearance={appearance}>{children}</ol>;
 }
-export function TimelineEntry({ title, presentation, dateTime, timeLabel, children }: {
-  title?: ReactNode; presentation?: StatusPresentation; dateTime?: string; timeLabel: ReactNode; children?: ReactNode;
-}) {
+) {
   return <li className="mz-activity-entry" data-tone={presentation?.tone}>
     <span className="mz-activity-icon" aria-hidden="true" style={presentation ? { color: `var(${statusToneTokens[presentation.tone]})` } : undefined}>
       <StatusSymbol symbol={presentation?.symbol ?? "clock"} size={20} />

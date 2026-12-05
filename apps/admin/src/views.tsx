@@ -1,3 +1,4 @@
+import { EventLogEntry, TimelineEntry } from "@vpn/ui/events";
 import { auditEventPresentation } from "./event-presentation";
 import { metricAttention } from "@vpn/ui/status/registry/services";
 import { observationPresentation } from "./status-presentation";
@@ -10,7 +11,7 @@ import { auditOutcome } from "@vpn/ui/status/registry/audit";
 import { offerSale } from "@vpn/ui/status/registry/offers";
 import { contextualStatus, contextualCaption, nestedStatusSource } from "./status-presentation";
 import { Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, EmptyState, ErrorState, Icon, IconButton, InfoTip, Input, Select, MetricCard, PageHeader, Pagination,
-  Skeleton, Timeline, TimelineEntry, Conversation, ConversationDay, ConversationMessage, ActionRail, DataListHeader, EventLog, EventLogEntry, type IconName } from "@vpn/ui";
+  Skeleton, Timeline, Conversation, ConversationDay, ConversationMessage, ActionRail, DataListHeader, EventLog, type IconName } from "@vpn/ui";
 import { formatMinorAmount, supportCategory, supportPriority, supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
