@@ -135,6 +135,17 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
       })`);
       assert.ok(geometry.root <= width && geometry.viewport === width, `${site} ${screen.id} overflow at ${width}: ${JSON.stringify(geometry)}`);
       assert.equal(geometry.headings, 1, `${site} ${screen.id} page heading`);
+      if (site === "admin" && ["support-thread","support-details-open"].includes(screen.id)) {
+        assert.ok(await evaluate(`(() => {
+          const card = document.querySelector(".admin-support-summary");
+          const details = card?.querySelector(".admin-support-details");
+          if (!card || !details || details.open !== ${screen.id === "support-details-open"}) return false;
+          const bounds = card.getBoundingClientRect();
+          const nodes = [...card.querySelectorAll(".admin-support-reference,.mz-badge,.admin-support-client,.admin-support-client-identity,.admin-support-profile,.admin-support-chip,summary,.admin-support-identifiers,.admin-support-order,.admin-support-identities")].filter(x => x.checkVisibility());
+          return nodes.every(x => { const r=x.getBoundingClientRect(); return r.left>=bounds.left-1 && r.right<=bounds.right+1 && x.scrollWidth<=x.clientWidth+1; }) &&
+            details.querySelectorAll("summary").length === 1;
+        })()`), `Admin PP-04 summary fits at ${width}px (${screen.id})`);
+      }
       if (site === "web" && screen.id === "support-thread") {
         assert.ok(await evaluate(`(() => {
           const header = document.querySelector(".mz-support-header");

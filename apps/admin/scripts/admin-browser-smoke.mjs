@@ -189,7 +189,7 @@ const server = createServer(async (req, res) => {
   ] : []) });
   if (path === "/api/support/assignees") return json({ items: [{ id: staff.id, username: staff.username }] });
   if (path === "/api/support/cases") return json(pages([ticket]));
-  if (path === "/api/support/cases/case-1") return json({ case: ticket, messages: pages([{ id: "msg", author: "CUSTOMER", text: capturingScreens ? "Платёж подтверждён. Когда появится доступ?" : html, createdAt: now }]),
+  if (path === "/api/support/cases/case-1") return json({ case: { ...ticket, customerIdentities: ["Email · " + customer.email, "Google подключён"] }, messages: pages([{ id: "msg", author: "CUSTOMER", text: capturingScreens ? "Платёж подтверждён. Когда появится доступ?" : html, createdAt: now }]),
     history: pages([]) });
   if (path === "/api/auth/sessions/revoke-others" && req.method === "POST") {
     visitedStaffOperations.push("revoke-others");
@@ -783,13 +783,14 @@ try {
   assert.ok(await evaluate('document.querySelector(".admin-ticket-unread").getBoundingClientRect().width <= 36'), "Unread count stays compact instead of stretching to the entire mobile grid cell");
   await clickTicket();
   await until('Boolean(document.querySelector(".admin-support-composer textarea[name=publicReply]")?.checkVisibility())');
-  assert.ok(await evaluate('document.querySelector(".admin-support-primary").innerText.includes("Клиент") && document.querySelector(".admin-support-primary").innerText.includes("Приоритет")'));
-  assert.ok(await evaluate('(() => { const h = document.querySelector(".admin-support-summary"); return !document.querySelector(".mz-support-header") && document.querySelector("main h1").textContent === "Уточнение по выдаче доступа" && h.querySelector(".admin-support-reference").textContent.includes("case-1") && h.querySelector(".admin-support-primary").innerText.includes("Выдача доступа") && Boolean(h.querySelector(".mz-status-label")) && Boolean(h.querySelector("button[aria-label^=Копировать]")); })()'), "Admin retains the approved PP-02 ticket summary");
+  assert.ok(await evaluate('(() => { const h = document.querySelector(".admin-support-summary"); return h.querySelector(".admin-support-client").innerText.includes("Клиент") && h.querySelector(".admin-support-client-identity strong").textContent === "p•••@example.invalid" && h.querySelector(".admin-support-avatar").textContent === "P" && h.querySelector(".admin-support-profile").getAttribute("href") === "/users/id-customer" && h.querySelector(".admin-support-primary").textContent.includes("Приоритет") && Boolean(h.querySelector("svg[data-priority=HIGH]")); })()'), "Client identity and semantic priority remain available");
+  assert.ok(await evaluate('(() => { const h = document.querySelector(".admin-support-summary"); return !document.querySelector(".mz-support-header") && document.querySelector("main h1").textContent === "Уточнение по выдаче доступа" && h.querySelector(".admin-support-reference").textContent.includes("case-1") && h.querySelector(".admin-support-primary").innerText.includes("Выдача доступа") && Boolean(h.querySelector(".mz-status-label")) && Boolean(h.querySelector("button[aria-label^=Копировать]")); })()'), "Admin PP-04 retains ticket subject, number, category, status and copy action");
   assert.equal(await evaluate('document.querySelector(".admin-support-details").open'), false);
-  await click("Сведения об обращении");
+  await click("Сведения и действия");
   await until('document.querySelector(".admin-support-details").open');
   assert.ok(await evaluate('document.querySelector(".admin-support-details").innerText.includes("Ответственный") && document.querySelector(".admin-support-details").innerText.includes("team-operator") && Boolean(document.querySelector(".admin-support-details a[href=\\"/orders/order-1\\"]"))'));
-  await click("Сведения об обращении");
+  await until('(() => { const d = document.querySelector(".admin-support-details"); const s = d.innerText; return ["Обновлено","Создано","ID обращения","ID пользователя","case-1","id-customer","Email · p•••@example.invalid","Google подключён"].every(v => s.includes(v)) && d.querySelectorAll("summary").length === 1; })()');
+  await click("Сведения и действия");
   await until('document.querySelectorAll(".mz-command-dock-trigger").length === 4');
   assert.equal(await evaluate('document.querySelectorAll(".mz-command-dock-panel:not([hidden])").length'), 0);
   await evaluate('document.querySelector(".mz-command-dock-trigger[aria-label^=Приоритет]").click()');
@@ -896,6 +897,11 @@ try {
     await visualQa({ site: "admin", dist, send, evaluate, until, origin,
       prepare: screen => { signedIn = !screen.guest; role = "OWNER"; panelDisabled = screen.id !== "dashboard" && screen.id !== "operations-unavailable"; customerRight = screen.id === "user-subscription-empty" ? "EMPTY" : "ACTIVE"; },
       afterLoad: async screen => {
+        if (screen.id === "support-details-open") {
+          await click("Сведения и действия");
+          await until('document.querySelector(".admin-support-details").open && document.querySelector(".admin-support-identifiers").checkVisibility()');
+          return;
+        }
         if (screen.id === "security-keys") {
           await until('Boolean(document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Ключи]"))');
           await evaluate('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Ключи]").click()');
@@ -959,6 +965,7 @@ try {
         { id: "offer-confirmation", path: "/plans/fixture-plan", ready: "offer-002", afterLoad: true },
         { id: "support", path: "/support", ready: ticket.subject },
         { id: "support-thread", path: "/support/case-1", ready: "Переписка" },
+        { id: "support-details-open", path: "/support/case-1", ready: "Переписка", afterLoad: true },
         { id: "staff", path: "/staff", ready: staff.username },
         { id: "staff-details", path: "/staff/staff-001", ready: staff.email },
         { id: "staff-sessions", path: "/staff/staff-001/sessions", ready: "Safari · iOS" },

@@ -1,4 +1,4 @@
-import { Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, EmptyState, ErrorState, Icon, IconButton, InfoTip, Input, Select, MetricCard, PageHeader, Pagination,
+import { SupportPrioritySymbol, Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, EmptyState, ErrorState, Icon, IconButton, InfoTip, Input, Select, MetricCard, PageHeader, Pagination,
   Skeleton, StatusIndicator, Timeline, TimelineEntry, Conversation, ConversationDay, ConversationMessage, ActionRail, DataListHeader, EventLog, EventLogEntry, ObservationStatus, type IconName } from "@vpn/ui";
 import { formatMinorAmount, supportCategory, supportPriority, supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -644,6 +644,7 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
   const state = useLocation().state as { returnTo?: string; focusRow?: string } | null;
   const back = state?.returnTo?.startsWith("/support?") ? state.returnTo : "/support";
   const ticket = query.data?.case;
+  const customer = typeof ticket?.customer === "string" && ticket.customer.trim() ? ticket.customer : null;
   const messages = query.data?.messages.items.slice().reverse() ?? [];
   const day = (value: unknown) => typeof value === "string" && isDate(value) ? new Date(value).toLocaleDateString("ru-RU", { dateStyle: "long" }) : "";
   const [copied, setCopied] = useState("");
@@ -661,24 +662,29 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
           <IconButton icon="copy" label="Копировать номер обращения" onClick={() => {
             void navigator.clipboard.writeText(ticket.id).then(() => setCopied(ticket.id)).catch(() => setCopied(""));
           }} />{copied === ticket.id && <span className="admin-meta" role="status">Скопировано</span>}</div>
-        {typeof ticket.status === "string" && <StatusIndicator status={ticket.status} appearance="capsule">{states[ticket.status] ?? ticket.status}</StatusIndicator>}
+        {typeof ticket.status === "string" && <StatusIndicator status={ticket.status} tone={ticket.status === "WAITING_CUSTOMER" ? "warning" : undefined} appearance="capsule">{optionCaption(ticket.status)}</StatusIndicator>}
       </div>
-      <dl className="admin-support-facts admin-support-primary">
-        <div className="admin-support-client"><dt>Клиент</dt><dd><span>{typeof ticket.customer === "string" && ticket.customer ? ticket.customer : "Не указан"}</span>
-          {canReadUsers && typeof ticket.userId === "string" && <Link className="mz-navigation-link" to={"/users/" + ticket.userId}>Карточка пользователя <Icon name="arrow" size={16} /></Link>}</dd></div>
-        <div><dt>Категория</dt><dd>{valueText(ticket.category)}</dd></div>
-        <div><dt>Приоритет</dt><dd>{valueText(ticket.priority)}</dd></div>
+      <div className="admin-support-client">
+        <span className="admin-support-avatar" aria-hidden="true">{customer ? Array.from(customer.trim())[0]?.toLocaleUpperCase("ru-RU") : <Icon name="users" size={22}/>}</span>
+        <div className="admin-support-client-identity"><strong>{customer ?? "Не указан"}</strong><span className="admin-meta">Клиент</span></div>
+        {canReadUsers && typeof ticket.userId === "string" && <Link className="mz-navigation-link admin-support-profile" to={"/users/" + ticket.userId} aria-label="Профиль клиента">Профиль <Icon name="arrow" size={16}/></Link>}
+      </div>
+      <dl className="admin-support-primary">
+        <div className="admin-support-chip"><dt className="mz-visually-hidden">Категория</dt><dd><Icon name="support" size={18}/><span>{valueText(ticket.category)}</span></dd></div>
+        <div className="admin-support-chip"><dt className="mz-visually-hidden">Приоритет</dt><dd><SupportPrioritySymbol priority={typeof ticket.priority === "string" ? ticket.priority : ""}/><span>{valueText(ticket.priority)}</span></dd></div>
       </dl>
-    <Disclosure icon="receipt" label="Сведения об обращении" className="admin-support-details">
-      <dl className="admin-support-facts">
-        <div><dt>Ответственный</dt><dd>{ticket.assignee ? valueText(ticket.assignee) : "Не назначен"}</dd></div>
-        <div><dt>Обновлено</dt><dd>{valueText(ticket.updatedAt)}</dd></div>
-      </dl>
-      {typeof ticket.orderId === "string" && <Link className="mz-navigation-link" to={"/orders/" + ticket.orderId}>Связанный заказ <Icon name="arrow" size={16} /></Link>}
-      <Facts data={ticket} keys={["id", "userId", "createdAt"]} />
-      {Array.isArray(query.data.case.customerIdentities) && query.data.case.customerIdentities.length > 0 &&
-        <ul aria-label="Способы входа клиента">{query.data.case.customerIdentities.map(item => <li key={String(item)}>{String(item)}</li>)}</ul>}
-    </Disclosure></section>}
+      <Disclosure icon="receipt" label="Сведения и действия" className="admin-support-details">
+        <dl className="admin-support-facts">
+          <div><dt><Icon name="users" size={16}/>Ответственный</dt><dd>{ticket.assignee ? valueText(ticket.assignee) : "Не назначен"}</dd></div>
+          <div><dt><Icon name="clock" size={16}/>Обновлено</dt><dd>{valueText(ticket.updatedAt)}</dd></div>
+          <div><dt><Icon name="calendar" size={16}/>Создано</dt><dd>{valueText(ticket.createdAt)}</dd></div>
+        </dl>
+        {typeof ticket.orderId === "string" && <Link className="mz-navigation-link admin-support-order" to={"/orders/" + ticket.orderId}><span>Связанный заказ</span><span>{ticket.orderId} <Icon name="arrow" size={16}/></span></Link>}
+        <div className="admin-support-identifiers"><Facts data={ticket} keys={["id", "userId"]} fieldLabels={{id:"ID обращения",userId:"ID пользователя"}}/></div>
+        {Array.isArray(query.data.case.customerIdentities) && query.data.case.customerIdentities.length > 0 &&
+          <div className="admin-support-identities"><p className="admin-meta">Способы входа клиента</p><ul aria-label="Способы входа клиента">{query.data.case.customerIdentities.map((item,index) => <li key={index}>{String(item)}</li>)}</ul></div>}
+      </Disclosure>
+    </section>}
     <section className="mz-card panel admin-support-conversation"><h2>Переписка</h2><Conversation scroll={{
       pageKey: path + ":" + (pagination.get("cursor") ?? ""), latestPage: !pagination.has("cursor"), lastMessageId: messages.at(-1)?.id,
     }}>

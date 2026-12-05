@@ -18,6 +18,7 @@ const paths = {
   check: "m5 12 4 4L19 6",
   copy: "M8 8h12v12H8zM16 4H4v12",
   clock: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9-5v5l3 2",
+  calendar: "M4 5h16v16H4zM8 3v4m8-4v4M4 10h16",
   money: "M3 6h18v12H3zM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM6 12h.01M18 12h.01",
   mail: "M3 5h18v14H3zM3 6l9 7 9-7",
   eye: "M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z",
