@@ -1,4 +1,7 @@
-import { Disclosure, Button, Card, CopyField, Dialog, Icon, InfoTip, PageHeader, PlatformSelector, type PlatformChoice, type IconName, StatusIndicator, buttonClass } from "@vpn/ui";
+import { Status, StatusView } from "@vpn/ui/status";
+import { panelAccessStatus } from "@vpn/ui/status/registry/access";
+import { connectionPresentation } from "./status-presentation";
+import { Disclosure, Button, Card, CopyField, Dialog, Icon, InfoTip, PageHeader, PlatformSelector, type PlatformChoice, type IconName, buttonClass } from "@vpn/ui";
 import qrcode from "qrcode-generator";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
@@ -43,11 +46,7 @@ export function ConnectionCard({ compact = false, canChooseTariff = false }: { c
   const delivery = sub ? displayDelivery(sub) : null;
   const allowed = sub?.linkAllowed !== false;
   const ready = allowed && !rotationPending && !query.isError && delivery === "READY" && sub?.rightStatus === "ACTIVE";
-  const connectionLabel = !sub ? "Нет подписки" : sub.rightStatus === "HELD" ? "Доступ приостановлен"
-    : sub.rightStatus === "EXPIRED" ? "Срок истёк" : sub.rightStatus === "SCHEDULED" ? "Запланировано"
-    : rotationPending ? "Обновление ссылки" : !allowed ? "Выдача ссылки отключена"
-    : ready ? "Готово к подключению" : delivery === "REVIEW" ? "Требуется проверка" : "Подключение пока не готово";
-  const connectionStatus = sub?.rightStatus === "ACTIVE" ? delivery ?? "EMPTY" : sub?.rightStatus ?? "EMPTY";
+  const connection = connectionPresentation(sub?.rightStatus, delivery, Boolean(rotationPending), allowed, ready);
   const periodId = sub?.currentPeriod?.id;
   const visible = ready && revealed?.id === periodId ? revealed : null;
   useEffect(() => {
@@ -78,7 +77,7 @@ export function ConnectionCard({ compact = false, canChooseTariff = false }: { c
       await query.refetch();
     } finally { requestRef.current = null; setPending(false); }
   }
-  const status = <StatusIndicator status={connectionStatus} tone={rotationPending ? "warning" : !allowed || (delivery === "READY" && !ready && sub?.rightStatus === "ACTIVE") ? "neutral" : undefined}>{connectionLabel}</StatusIndicator>;
+  const status = <StatusView presentation={connection} />;
   const revealAction = ready && !visible && <Button ref={revealButton} variant={compact ? "primary" : "secondary"} loading={pending} onClick={() => void reveal()}>
     <Icon name="qr" size={17}/>Показать ссылку и QR
   </Button>;
@@ -90,7 +89,7 @@ export function ConnectionCard({ compact = false, canChooseTariff = false }: { c
       <div className="mzt-connection__row">
         <span className="mzt-connection__icon">{compact ? <ConnectionSymbol state={ready ? "ready" : !sub || sub.rightStatus === "HELD" || !allowed ? "locked" : sub.rightStatus === "EXPIRED" ? "expired" : delivery === "REVIEW" ? "review" : "waiting"}/> : <Icon name="connect" size={20}/>}</span>
         <div>
-          <p className="mzt-connection__name">{compact && !ready ? !sub ? "Доступ не активирован" : connectionLabel : "Ссылка подписки"}</p>
+          <p className="mzt-connection__name">{compact && !ready ? !sub ? "Доступ не активирован" : connection.label : "Ссылка подписки"}</p>
           {ready ? <p className="mz-muted">Для импорта в VPN-клиент</p>
             : <p className="mz-muted">{!sub ? compact ? "Ссылка появится после оформления подписки." : "Выберите тариф, чтобы получить доступ к VPN." : sub.rightStatus === "HELD" ? "Доступ приостановлен. Обратитесь в поддержку." :
               sub.rightStatus === "EXPIRED" ? "Продлите подписку, чтобы получить данные подключения." :
@@ -185,11 +184,7 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
         onClick={() => choose("ROTATE", "Перевыпустить ссылку подписки")}>Перевыпустить ссылку</Button>
       <p>Доступно перевыпусков: {access.data.remaining} из 2.</p>
       <InfoTip label="Что происходит при перевыпуске" text="Старая ссылка перестанет работать. Новую нужно импортировать на своих устройствах." />
-      {latest && <p role="status">{({
-        QUEUED: "Операция поставлена в очередь.", DISPATCHED: "Проверяем результат операции.",
-        REVIEW: "Результат требует сверки. Обратитесь в поддержку.",
-        CONFIRMED: "Последняя операция подтверждена.", CANCELED: "Операция отменена до выполнения.",
-      })[latest.status]}</p>}
+      {latest && <div role="status"><Status registry={panelAccessStatus} value={latest.status} mode="detailed" />{latest.status === "REVIEW" && <p className="mz-muted">Обратитесь в поддержку.</p>}</div>}
     </div>}
     {target && <Dialog open busy={pending} title={target.label} onClose={() => { if (!pending) setTarget(undefined); }}>
       <p>{target.kind === "ROTATE" ? "Старая ссылка и выданные через неё данные перестанут работать. Импортируйте новую подписку на своих устройствах." :

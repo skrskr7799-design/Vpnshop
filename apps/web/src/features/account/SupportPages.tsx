@@ -1,6 +1,10 @@
+import { Status } from "@vpn/ui/status";
+import { StatusSymbol } from "@vpn/ui/status/symbols";
+import { getStatus } from "@vpn/ui/status/core";
+import { supportStatus } from "@vpn/ui/status/registry/support";
 import { useProductConfig } from "../../config";
 import { ProductLinks } from "../../components/ProductLinks";
-import { SupportHeader, CommandDock, SupportStatusSymbol, Badge, Breadcrumbs, Button, ConfirmDialog, Dialog, Icon, PageHeader, StatusIndicator, Timeline, TimelineEntry, Conversation, ConversationDay, ConversationMessage, MessageComposer, ActionRail, Input, Select, Textarea } from "@vpn/ui";
+import { SupportHeader, CommandDock, Badge, Breadcrumbs, Button, ConfirmDialog, Dialog, Icon, PageHeader, Timeline, TimelineEntry, Conversation, ConversationDay, ConversationMessage, MessageComposer, ActionRail, Input, Select, Textarea } from "@vpn/ui";
 import type { CaseSummary, OwnerOrderSummary, Page, SupportDetail } from "@vpn/shared";
 import { supportCategory } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";
@@ -90,7 +94,7 @@ export function SupportPage() {
       <Link className="mzt-support-row" to={`/account/support/${ticket.id}`}>
         <span className="mzt-support-row-icon"><Icon name="support" size={19} /></span>
         <span className="mzt-support-row-main"><strong>{ticket.subject || categoryCaption(ticket.category)}</strong>
-          <span className="mzt-support-meta"><StatusIndicator status={ticket.status}>{supportCaption(ticket.status)}</StatusIndicator><span>{categoryCaption(ticket.category)}</span></span>
+          <span className="mzt-support-meta"><Status registry={supportStatus} value={ticket.status} mode="compact" /><span>{categoryCaption(ticket.category)}</span></span>
           <span className="mz-muted">№ {ticket.id.slice(0, 8)} · {date(ticket.updatedAt)}</span>
         </span>
         <span className="mzt-support-row-end">{!!ticket.unread && <span className="mzt-support-unread"><Badge tone="accent"><span className="mzt-support-unread-label">Новые события: </span>{ticket.unread}</Badge></span>}<Icon name="arrow" size={16} /></span>
@@ -146,7 +150,7 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
     <LoadState pending={query.isPending} error={query.error} retry={query.refetch} />
     {ticket && !query.isError && <section className="mz-card mzt-panel mzt-support-thread">
       <SupportHeader reference={ticket.id} category={categoryCaption(ticket.category)} subject={ticket.subject || categoryCaption(ticket.category)}
-        updated={date(ticket.updatedAt)} status={<StatusIndicator status={ticket.status} appearance="capsule">{supportCaption(ticket.status)}</StatusIndicator>}/>
+        updated={date(ticket.updatedAt)} status={<Status registry={supportStatus} value={ticket.status} />}/>
       <div className="mzt-support-chat">
         {(cursor || query.data?.messages.nextCursor) && <ActionRail label="Навигация по переписке">
           {cursor && <Button variant="quiet" onClick={() => setCursor(undefined)}>Новые сообщения</Button>}
@@ -167,8 +171,8 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
       </form>}
       {error && !confirmClose && <p role="alert">{error}</p>}
       <CommandDock label="Обращение" items={[
-        { id: "status", label: "Статус", value: supportCaption(ticket.status), icon: <SupportStatusSymbol status={ticket.status}/>, content: <>
-          <StatusIndicator status={ticket.status}>{supportCaption(ticket.status)}</StatusIndicator>
+        { id: "status", label: "Статус", value: supportCaption(ticket.status), icon: <StatusSymbol symbol={getStatus(supportStatus, ticket.status).symbol} size={20}/>, content: <>
+          <Status registry={supportStatus} value={ticket.status} mode="detailed" />
           {ticket.status !== "CLOSED" && <ActionRail label="Действия с обращением">
         {ticket.status === "RESOLVED" && <Button variant="secondary" loading={pending} onClick={() => void transition("reopen")}><Icon name="refresh" size={16} />Открыть снова</Button>}
         <Button variant="quiet" disabled={pending} onClick={() => setConfirmClose(true)}><Icon name="check" size={16} />Закрыть обращение</Button>
@@ -180,7 +184,7 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
         { id: "history", label: "История", icon: <Icon name="clock" size={28}/>, content: <>
         {query.data?.history.items.length === 0 && <p className="mz-muted">Изменений статуса пока нет.</p>}
         <Timeline appearance="activity">{query.data?.history.items.map(entry =>
-          <TimelineEntry key={entry.id} title={supportCaption(entry.status)} dateTime={entry.createdAt} timeLabel={date(entry.createdAt)} />)}</Timeline>
+          <TimelineEntry key={entry.id} title={<Status registry={supportStatus} value={entry.status} mode="compact" />} dateTime={entry.createdAt} timeLabel={date(entry.createdAt)} />)}</Timeline>
         <ActionRail label="Навигация по истории">
           {historyCursor && <Button variant="secondary" onClick={() => setHistoryCursor(undefined)}>Последние изменения</Button>}
           {query.data?.history.nextCursor && <Button variant="secondary" onClick={() => setHistoryCursor(query.data!.history.nextCursor!)}>Ранние изменения</Button>}

@@ -1,14 +1,20 @@
+import { Status, StatusView } from "@vpn/ui/status";
+import { orderState } from "@vpn/ui/status/registry/orders";
+import { moneyStatus } from "@vpn/ui/status/registry/finance";
+import { paymentAttemptStatus } from "@vpn/ui/status/registry/payments";
+import { deliveryStatus } from "@vpn/ui/status/registry/access";
+import { subscriptionHeroStatus, subscriptionConnectionStatus } from "./status-presentation";
 import { useMe } from "../auth/queries";
 import { useProductConfig } from "../../config";
 import { ProductLinks } from "../../components/ProductLinks";
-import { Disclosure, Badge, Breadcrumbs, Button, Card, Dialog, EmptyState, Icon, InfoTip, PageHeader, Pagination, StatusIndicator,
+import { Disclosure, Badge, Breadcrumbs, Button, Card, Dialog, EmptyState, Icon, InfoTip, PageHeader, Pagination,
   SubscriptionChronograph, Timeline, buttonClass, type IconName } from "@vpn/ui";
 import type { Offer, OwnerDevices, OwnerOrderDetail, OwnerOrderSummary, OwnerPayment, OwnerPeriod, OwnerSubscription, Page, PaymentChannel, RenewalPreview } from "@vpn/shared";
 import { useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { request } from "../../api/client";
 import { ApiError } from "../../api/ApiError";
-import { amount, date, deviceCountText, displayDelivery, errorMessage, label, LoadState, useOwner } from "./account";
+import { amount, date, deviceCountText, displayDelivery, errorMessage, LoadState, useOwner } from "./account";
 import { ConnectionCard } from "./ConnectionPage";
 
 const useSubscription = () => useOwner<OwnerSubscription>("/me/subscription");
@@ -68,9 +74,7 @@ function SubscriptionHero({ summary, orders = [], onSubscription = false }: {
       : { path: "/account/plans", label: "Выбрать тариф" };
   return <Card className="mzt-subscription-summary">
     <div className="mzt-subscription-summary__detail">
-      <StatusIndicator appearance="capsule" status={sub?.rightStatus ?? pendingOrder?.moneyStatus ?? "EMPTY"} tone={expiring || delivery === "REVIEW" ? "warning" : sub?.rightStatus === "ACTIVE" && !ready ? "neutral" : undefined}>
-        {delivery && !ready ? label(delivery) : sub?.rightStatus === "ACTIVE" ? "Подписка активна" : sub ? label(sub.rightStatus) : pendingOrder ? label(pendingOrder.moneyStatus) : "Нет подписки"}
-      </StatusIndicator>
+      <StatusView presentation={subscriptionHeroStatus(sub?.rightStatus, delivery, expiring, pendingOrder?.moneyStatus)} />
       <h2>{headline}</h2>
       <p className="mz-muted">{detail}</p>
       {period && <div className="mzt-hero-devices"><Icon name="monitor" size={18} />
@@ -109,7 +113,7 @@ export function DashboardPage() {
           {orders.data.items.map(order => <li key={order.id}><Link to={`/account/orders/${order.id}`}>
             <span>{titleOf(order.snapshot)}<small>{date(order.createdAt)}</small></span>
             <span className="mzt-latest-orders__amount">{amount(order.snapshot.price.amountMinor, order.snapshot.price.currency)}
-              <small>{label(order.moneyStatus)}</small></span>
+              <small><Status registry={moneyStatus} value={order.moneyStatus} mode="compact" /></small></span>
           </Link></li>)}
         </ul> : <div className="mzt-overview-empty"><span className="mzt-overview-tile"><Icon name="receipt" size={23}/></span><div><p>Заказов пока нет.</p><p className="mz-muted">Здесь появится история покупок.</p></div></div>)}
       </Card>
@@ -214,9 +218,9 @@ export function PageList<T extends { id: string }>({ path, empty, emptyIcon, emp
 
 function OrderFacts({ order }: { order: OwnerOrderSummary }) {
   return <dl className="mzt-record-facts">
-    <dt>Заказ</dt><dd><StatusIndicator status={order.orderState}>{label(order.orderState)}</StatusIndicator></dd>
-    <dt>Оплата</dt><dd><StatusIndicator status={order.moneyStatus} tone={order.moneyStatus === "WAITING" ? "neutral" : undefined}>{label(order.moneyStatus)}</StatusIndicator></dd>
-    <dt>Выдача</dt><dd><StatusIndicator status={order.deliveryStatus}>{label(order.deliveryStatus)}</StatusIndicator></dd>
+    <dt>Заказ</dt><dd><Status registry={orderState} value={order.orderState} /></dd>
+    <dt>Оплата</dt><dd><Status registry={moneyStatus} value={order.moneyStatus} /></dd>
+    <dt>Выдача</dt><dd><Status registry={deliveryStatus} value={order.deliveryStatus} /></dd>
     <dt>Создан</dt><dd>{date(order.createdAt)}</dd>
     <dt>Окно оплаты</dt><dd>{date(order.expiresAt)}</dd>
   </dl>;
@@ -225,7 +229,7 @@ function OrderFacts({ order }: { order: OwnerOrderSummary }) {
 export function OrdersPage() {
   return <><PageHeader title="Заказы" description="История покупок, оплаты и выдачи доступа." /><PageList<OwnerOrderSummary> path="/orders" timeline empty="Заказов пока нет." render={order => <>
     <div className="mzt-feature-row"><h2><Link className="mzt-record-link" to={`/account/orders/${order.id}`}>{titleOf(order.snapshot)} <Icon name="arrow" size={16} /></Link></h2>
-      <strong className="mzt-order-price">{amount(order.snapshot.price.amountMinor, order.snapshot.price.currency)}</strong></div><p className="mz-muted">{date(order.createdAt)} · {label(order.moneyStatus)}</p>
+      <strong className="mzt-order-price">{amount(order.snapshot.price.amountMinor, order.snapshot.price.currency)}</strong></div><p className="mz-muted">{date(order.createdAt)} · <Status registry={moneyStatus} value={order.moneyStatus} mode="compact" /></p>
     <Disclosure className="mzt-disclosure" icon="receipt" label="Детали заказа"><OrderFacts order={order} /></Disclosure>
   </>} /></>;
 }
@@ -272,7 +276,7 @@ export function OrderPage() {
       </Panel>
       <h2 className="mzt-section-title"><Icon name="receipt" size={19} />Попытки оплаты</h2>
       <PageList<OwnerPayment> key={order.id} path={path + "/payments"} timeline empty="Платёжных попыток пока нет." render={attempt => <>
-        <p><StatusIndicator status={attempt.status} tone={["CREATED", "SUBMITTING", "AWAITING_CUSTOMER", "PROCESSING"].includes(attempt.status) ? "neutral" : undefined}>{label(attempt.status)}</StatusIndicator> · {date(attempt.updatedAt)}</p>
+        <p><Status registry={paymentAttemptStatus} value={attempt.status} /> · {date(attempt.updatedAt)}</p>
         {attempt.confirmedCaptures.map(fact => <p key={fact.id}>Поступление {amount(fact.amountMinor, fact.currency)} · {date(fact.confirmedAt)}</p>)}
       </>} />
     </>}
@@ -288,7 +292,7 @@ export function SubscriptionPage() {
     {overview.data && !overview.isError && <SubscriptionHero summary={overview.data} onSubscription />}
     {sub && delivery && !overview.isError && <Panel>
       <h2>Состояние подписки</h2>
-      <div className="mzt-subscription-connection"><span className="mz-muted">Подключение</span><StatusIndicator status={delivery}>{label(delivery)}</StatusIndicator></div>
+      <div className="mzt-subscription-connection"><span className="mz-muted">Подключение</span><StatusView presentation={subscriptionConnectionStatus(sub.rightStatus, delivery, sub.linkAllowed)} /></div>
       <Disclosure className="mzt-disclosure" icon="connect" label="Подробности подключения">
         <dl className="mzt-detail"><dt>Последняя проверка</dt><dd>{date(sub.delivery.observedAt)}</dd>
           <dt>Следующее изменение</dt><dd>{date(sub.nextBoundaryAt)}</dd></dl>

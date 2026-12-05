@@ -1,5 +1,7 @@
+import { Status } from "@vpn/ui/status";
+import { emailState } from "@vpn/ui/status/registry/security";
 import { NameSelection } from "../NameSelection";
-import { CommandDock, SecuritySymbol, securityCount, Badge, Button, Card, ConfirmDialog, EmptyState, Icon, IconButton, PageHeader, StatusIndicator, Switch, Tooltip } from "@vpn/ui";
+import { CommandDock, SecuritySymbol, securityCount, Badge, Button, Card, ConfirmDialog, EmptyState, Icon, IconButton, PageHeader, Switch, Tooltip } from "@vpn/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
 import { useEffect, useRef, useState } from "react";
@@ -85,8 +87,7 @@ export function SecurityPage() {
       <div className="mzt-profile-identity mzt-account-email">
         <span className="mzt-profile-icon"><Icon name="mail" size={20} /></span>
         <div><span className="mz-muted">Электронная почта</span><strong>{user?.email ?? "Не добавлена"}</strong>
-          {user?.email && <StatusIndicator status={user.emailVerified ? "ACTIVE" : "WAITING"}
-            tone={user.emailVerified ? "success" : "neutral"}>{user.emailVerified ? "Подтверждена" : "Не подтверждена"}</StatusIndicator>}
+          {user?.email && <Status registry={emailState} value={user.emailVerified ? "VERIFIED" : "UNVERIFIED"} />}
         </div>
       </div>
     </section>

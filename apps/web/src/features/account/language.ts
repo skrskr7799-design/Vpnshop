@@ -1,3 +1,5 @@
+import { lookupStatus } from "@vpn/ui/status/core";
+import { supportStatus } from "@vpn/ui/status/registry/support";
 /** Device limits after "до" use the genitive; standalone counts use Russian plural rules. */
 export function deviceCountText(count: number, afterLimit = true): string {
   const singular = count % 10 === 1 && count % 100 !== 11;
@@ -6,7 +8,6 @@ export function deviceCountText(count: number, afterLimit = true): string {
   return count + (singular ? " устройство" : few ? " устройства" : " устройств");
 }
 
-const supportCaptions: Record<string, string> = { OPEN: "Ожидает ответа поддержки", WAITING_CUSTOMER: "Ждём вашего ответа", IN_PROGRESS: "В работе", RESOLVED: "Решено", CLOSED: "Закрыто" };
 export function supportCaption(status: string): string {
-  return Object.hasOwn(supportCaptions, status) ? supportCaptions[status]! : "Состояние уточняется";
+  return lookupStatus(supportStatus, status).label;
 }

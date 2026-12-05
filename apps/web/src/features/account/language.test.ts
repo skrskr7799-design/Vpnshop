@@ -11,8 +11,8 @@ it("renders standalone counts", () => {
 });
 
 it("uses the support context and safe unknown fallback", () => {
-  expect(supportCaption("OPEN")).toBe("Ожидает ответа поддержки");
-  expect(supportCaption("WAITING_CUSTOMER")).toBe("Ждём вашего ответа");
-  expect(supportCaption("FUTURE")).toBe("Состояние уточняется");
-  expect(supportCaption("toString")).toBe("Состояние уточняется");
+  expect(supportCaption("OPEN")).toBe("Ожидание");
+  expect(supportCaption("WAITING_CUSTOMER")).toBe("Нужен ответ");
+  expect(supportCaption("FUTURE")).toBe("Неизвестно");
+  expect(supportCaption("toString")).toBe("Неизвестно");
 });

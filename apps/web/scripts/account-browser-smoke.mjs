@@ -345,7 +345,8 @@ try {
   await until(text("Действие не завершилось"));
   await click("Создать заказ");
   await until(text("Оплата сейчас недоступна"));
-  await until(text("Проверяем результат оплаты"));
+  await until(text("Уточняется"));
+  assert.ok(await evaluate('Boolean(document.querySelector(".mzt-record-facts .mz-semantic-status[data-tone=attention] svg"))'), "Unknown payment has a semantic attention icon");
   assert.ok(checkoutKeys[0] && checkoutKeys[0] === checkoutKeys[1]);
   await click("Помощь с заказом");
   await until(text("Новое обращение"));
@@ -362,7 +363,7 @@ try {
   assert.equal(ticket.subject, "Помощь с заказом для теста");
   await until(text("Помощь с заказом для теста"));
   assert.equal(verifiedReads, 1);
-  assert.ok(await evaluate('(() => { const h = document.querySelector(".mz-support-header"); return h?.querySelector("h1").textContent === "Обращение #case-smo" && h.querySelector(".mz-support-header-category").textContent === "Оплата" && h.querySelector(".mz-support-header-subject").textContent === "Помощь с заказом для теста" && h.querySelector(".mz-support-header-updated").textContent.startsWith("Обновлено: ") && Boolean(h.querySelector(".mz-status-label")); })()'), "Support header preserves reference, category, complete subject, update and status");
+  assert.ok(await evaluate('(() => { const h = document.querySelector(".mz-support-header"); return h?.querySelector("h1").textContent === "Обращение #case-smo" && h.querySelector(".mz-support-header-category").textContent === "Оплата" && h.querySelector(".mz-support-header-subject").textContent === "Помощь с заказом для теста" && h.querySelector(".mz-support-header-updated").textContent.startsWith("Обновлено: ") && h.querySelector(".mz-semantic-status__label")?.textContent === "Ожидание" && Boolean(h.querySelector(".mz-semantic-status svg")); })()'), "Support header preserves reference, category, complete subject, update and status");
   assert.equal(await evaluate("Boolean(window.__supportUnsafe || document.querySelector('.mz-conversation img'))"), false);
   assert.ok(await evaluate('Boolean(document.querySelector(".mz-conversation > [data-direction=outgoing] .mz-message-text"))'));
   await verifyComposerMotion({ evaluate, until });
@@ -771,7 +772,7 @@ try {
     profileVariant = variant;
     await send("Page.navigate", { url: origin + "/account/security" });
     await until(`document.querySelector(".mzt-account-identity")?.innerText.includes(${JSON.stringify(expected)})`);
-    if (variant === "no-email") assert.ok(await evaluate('!document.querySelector(".mzt-account-email .mz-status-label")'));
+    if (variant === "no-email") assert.ok(await evaluate('!document.querySelector(".mzt-account-email .mz-semantic-status__label")'));
     if (variant === "no-name") await until('Boolean(document.querySelector(".mzt-account-identity input[name=mztName]")) && !document.querySelector(".mzt-account-name-lock")');
     await fit();
   }

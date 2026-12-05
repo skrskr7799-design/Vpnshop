@@ -10,6 +10,7 @@ import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { request } from "../../api/client";
 import { ApiError } from "../../api/ApiError";
 import { useLogout, useMe } from "../auth/queries";
+import "@vpn/ui/status/style.css";
 import "./account.css";
 
 export function useOwner<T>(path: string | null, refetchInterval?: number) {
@@ -59,18 +60,6 @@ export const errorMessage = (error: unknown) => error instanceof ApiError ?
     error.status === 401 ? "Войдите снова." : "Действие не завершилось. Попробуйте позже.")
   : "Связь прервалась. Проверьте соединение.";
 
-export const labels: Record<string, string> = {
-  ACTIVE: "Подписка активна", READY: "Доступ подтверждён", WAITING: "Ожидает подтверждения", HELD: "Приостановлено",
-  SCHEDULED: "Запланировано", EXPIRED: "Срок истёк", EMPTY: "Периода нет", LEGACY_REVIEW: "Требуется сверка",
-  NOT_REQUESTED: "Выдача не начата", REVIEW: "Требуется проверка", OPEN: "Открыт", ALLOCATED: "Зачтён",
-  CANCELED: "Отменён", LEGACY: "Историческая запись", UNKNOWN: "Проверяем результат оплаты",
-  CAPTURE_RECORDED: "Поступление подтверждено", LATE_CAPTURE: "Позднее поступление",
-  REFUNDED: "Возврат подтверждён", PARTIAL_REFUND: "Частичный возврат",
-  CREATED: "Создана", SUBMITTING: "Отправляется", AWAITING_CUSTOMER: "Ожидается оплата",
-  PROCESSING: "Обрабатывается", SUCCEEDED: "Платёж подтверждён", FAILED: "Отклонена",
-  WAITING_CUSTOMER: "Ждём вашего ответа", RESOLVED: "Решено", CLOSED: "Закрыто", IN_PROGRESS: "В работе",
-};
-export const label = (state: string) => Object.hasOwn(labels, state) ? labels[state]! : "Состояние уточняется";
 export { deviceCountText } from "./language";
 
 const navigation: { path: string; title: string; icon: IconName }[] = [

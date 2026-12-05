@@ -231,16 +231,19 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
       assert.deepEqual(geometry.narrow, [], `${site} ${screen.id} control targets`);
       if (site === "web" && screen.id === "order" && width === 320) {
         assert.ok(await evaluate(`(() => {
-          const label = [...document.querySelectorAll(".mzt-record-facts .mz-status-label")].find(x => x.textContent.includes("подтверждения"));
-          if (!label) return false;
-          const node = label.firstChild;
-          const word = "подтверждения";
-          const start = node.textContent.indexOf(word);
-          if (start < 0) return false;
-          const range = document.createRange();
-          range.setStart(node, start); range.setEnd(node, start + word.length);
-          return range.getClientRects().length === 1;
-        })()`), "Payment status keeps the word confirmation intact at 320px");
+          const states = [...document.querySelectorAll(".mzt-record-facts .mz-semantic-status")];
+          return states.length >= 3 && states.every(s => {
+            const label = s.querySelector(".mz-semantic-status__label"), svg = s.querySelector("svg");
+            if (!label || !svg || s.scrollWidth > s.clientWidth + 1) return false;
+            const node = label.firstChild;
+            for (const word of node.textContent.matchAll(/\\S+/g)) {
+              const range = document.createRange();
+              range.setStart(node, word.index); range.setEnd(node, word.index + word[0].length);
+              if (range.getClientRects().length !== 1) return false;
+            }
+            return true;
+          });
+        })()`), "Semantic order statuses preserve icon, label and intact words at 320px");
       }
       if (site === "web" && screen.id === "dashboard" && width === 320) {
         assert.ok(await evaluate(`(() => {
