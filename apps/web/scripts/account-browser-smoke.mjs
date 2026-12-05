@@ -606,6 +606,11 @@ try {
   oauthEnabled = true;
   await send("Page.navigate", { url: origin + "/login?error=OAUTH_DENIED" });
   await until("Boolean(document.querySelector('.oauth__buttons a'))");
+  await until(`(() => {
+    const icons = [...document.querySelectorAll(".oauth__buttons img.oauth__icon")];
+    return icons.length === 2 && icons.every(icon => icon.complete && icon.naturalWidth > 0 &&
+      new URL(icon.src).origin === location.origin && new URL(icon.src).pathname.endsWith(".svg"));
+  })()`);
   assert.ok(await evaluate("location.search === '' && Boolean(document.querySelector('[role=alert]'))"));
   assert.ok(await evaluate("[...document.querySelectorAll('.oauth__buttons a')].every(a => a.origin === location.origin && a.pathname.endsWith('/start'))"));
   oauthEnabled = false;

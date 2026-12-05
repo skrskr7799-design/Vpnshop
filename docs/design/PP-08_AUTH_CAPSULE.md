@@ -10,3 +10,6 @@ Approved: capsule above the existing auth heading, two equal segments with share
 
 ## Verification
 Browser smoke exercises inline switching in both login stages, retained email, cleared password, no login/register submission from switching, direct route return. Visual QA covers the existing login, passkey, registration, OAuth screens and disabled-registration login at the responsive matrix widths. CI and screenshot review are required before acceptance.
+
+## Performance follow-up
+The first PP-08 CI reached the initial JS gzip gate at 153,885 bytes (budget 153,600). Keep the budget unchanged. Extract existing Google and Telegram SVG artwork into same-origin, non-inlined Vite assets, loaded only when their provider buttons are rendered. Keep dimensions, accessibility and provider behavior. Browser smoke verifies both images load successfully; CI must confirm the byte budget and visual matrix.
