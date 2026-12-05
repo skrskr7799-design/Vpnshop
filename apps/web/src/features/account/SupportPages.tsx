@@ -1,6 +1,6 @@
 import { Status } from "@vpn/ui/status";
 import { StatusSymbol } from "@vpn/ui/status/symbols";
-import { getStatus } from "@vpn/ui/status/core";
+import { getStatus, lookupStatus } from "@vpn/ui/status/core";
 import { supportStatus } from "@vpn/ui/status/registry/support";
 import { useProductConfig } from "../../config";
 import { ProductLinks } from "../../components/ProductLinks";
@@ -184,7 +184,7 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
         { id: "history", label: "История", icon: <Icon name="clock" size={28}/>, content: <>
         {query.data?.history.items.length === 0 && <p className="mz-muted">Изменений статуса пока нет.</p>}
         <Timeline appearance="activity">{query.data?.history.items.map(entry =>
-          <TimelineEntry key={entry.id} title={<Status registry={supportStatus} value={entry.status} mode="compact" />} dateTime={entry.createdAt} timeLabel={date(entry.createdAt)} />)}</Timeline>
+          <TimelineEntry key={entry.id} presentation={lookupStatus(supportStatus, entry.status)} dateTime={entry.createdAt} timeLabel={date(entry.createdAt)} />)}</Timeline>
         <ActionRail label="Навигация по истории">
           {historyCursor && <Button variant="secondary" onClick={() => setHistoryCursor(undefined)}>Последние изменения</Button>}
           {query.data?.history.nextCursor && <Button variant="secondary" onClick={() => setHistoryCursor(query.data!.history.nextCursor!)}>Ранние изменения</Button>}

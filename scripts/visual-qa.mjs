@@ -194,6 +194,19 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
             !document.querySelector(".mzt-private,.mzt-qr");
         })()`), `Web PP-05 overview fits and adapts at ${width}px`);
       }
+      if (site === "admin" && screen.id === "audit") {
+        assert.ok(await evaluate(`(() => {
+          const row = document.querySelector(".mz-event-row");
+          if (!row) return false;
+          const title = row.querySelector(".mz-event-title a");
+          const time = row.querySelector(".mz-event-time");
+          const actor = row.querySelector(".mz-event-actor");
+          const a = title.getBoundingClientRect(), b = time.getBoundingClientRect();
+          return a.height >= 43 && a.right <= b.left + 1 && b.top < a.bottom &&
+            actor.getBoundingClientRect().top >= Math.min(a.bottom,b.bottom) - 1 &&
+            row.querySelector(".mz-event-icon svg") && row.scrollWidth <= row.clientWidth + 1;
+        })()`), `Compact audit metadata and accessible detail link at ${width}px`);
+      }
       if (site === "web" && screen.id === "support-thread") {
         assert.ok(await evaluate(`(() => {
           const header = document.querySelector(".mz-support-header");

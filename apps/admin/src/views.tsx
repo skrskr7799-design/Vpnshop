@@ -1,3 +1,4 @@
+import { auditEventPresentation } from "./event-presentation";
 import { metricAttention } from "@vpn/ui/status/registry/services";
 import { observationPresentation } from "./status-presentation";
 import { StatusView } from "@vpn/ui/status";
@@ -249,32 +250,13 @@ const listEmptyTitles: Record<string, string> = {
   "/jobs": "Задач выдачи пока нет", "/auth/sessions": "Сеансов пока нет",
 };
 // Only map known codes to descriptions supported by the event itself. Keep raw code in detail.
-const auditActionNames: Record<string, string> = {
-  "support.action": "Действие с обращением", "support.reply": "Ответ на обращение",
-  "admin.login": "Вход в админ-панель", "admin.login.password_ok": "Пароль проверен",
-  "plan.publish": "Публикация тарифа", "plan.create": "Создание тарифа", "plan.update": "Изменение тарифа",
-  "plan.schedule": "Планирование публикации", "plan.cancel_schedule": "Отмена запланированной публикации",
-  "plan.retire": "Снятие предложений тарифа", "plan.retire_offer": "Снятие предложения",
-  "admin.login.failed": "Неудачный вход", "admin.logout": "Выход из админ-панели",
-  "admin.login.recovery_code": "Использование резервного кода", "admin.step_up.denied": "Подтверждение отклонено",
-  "admin.2fa.failed": "Проверка второго фактора не пройдена", "admin.2fa.enrolled": "Подключение 2FA",
-  "staff.create": "Создание сотрудника", "staff.profile": "Изменение профиля сотрудника",
-  "staff.role": "Изменение роли сотрудника", "staff.status": "Изменение статуса сотрудника",
-  "staff.invite": "Приглашение сотрудника", "staff.invite.accept": "Принятие приглашения",
-  "staff.password.changed": "Смена пароля сотрудника", "staff.password.reset": "Назначение временного пароля",
-  "staff.sessions.revoke_others": "Завершение остальных сеансов", "staff.session.owner_revoke": "Отзыв собственного сеанса",
-  "staff.sessions.revoke": "Завершение сеансов сотрудника", "staff.session.revoke": "Отзыв сеанса сотрудника",
-  "user.create": "Создание заявки на регистрацию", "user.activate": "Активация аккаунта",
-  "user.registration.activate": "Подтверждение регистрации", "user.registration.cancel": "Отмена заявки на регистрацию",
-  "user.password.set": "Установка пароля клиента", "user.account_status": "Изменение статуса аккаунта",
-  "segment.create": "Создание сегмента", "segment.archive": "Архивация сегмента", "audience.preview": "Предварительная проверка аудитории", "audience.apply": "Выполнение массовой операции", "audience.export": "Экспорт списка получателей",
-  "settings.registration": "Изменение правил регистрации", "settings.update": "Изменение настроек", "payment.case_review": "Запись результата проверки платежа",
-};
+// Audit action names and symbols are resolved together in event-presentation.ts.
 function AuditEvents({ rows }: { rows: Row[] }) {
   const location = useLocation();
   return <EventLog>{rows.map((row, index) => {
     const action = typeof row.action === "string" ? row.action : "";
-    const name = Object.prototype.hasOwnProperty.call(auditActionNames, action) ? auditActionNames[action] : "Другое действие";
+    const event = auditEventPresentation(action);
+    const name = event.label;
     const actor = typeof row.actorUsername === "string" && row.actorUsername ? row.actorUsername :
       typeof row.actorId === "string" ? "Сотрудник № " + row.actorId.slice(0, 8) : "Сотрудник не указан";
     const day = (value: unknown) => typeof value === "string" && isDate(value) && Number.isFinite(Date.parse(value))
@@ -282,13 +264,13 @@ function AuditEvents({ rows }: { rows: Row[] }) {
     const entity = typeof row.entity === "string" ? ({ plan: "Тариф", staff: "Сотрудник", user: "Клиент", support: "Поддержка", admin: "Админ-панель", payment: "Платёж" } as Record<string, string>)[row.entity] ?? row.entity : null;
     return <Fragment key={row.id}>
       {(index === 0 || day(row.createdAt) !== day(rows[index - 1]?.createdAt)) && <li className="admin-audit-day"><span>{day(row.createdAt)}</span></li>}
-      <EventLogEntry
+      <EventLogEntry symbol={event.symbol}
       title={<Link id={"row-" + row.id} state={{ returnTo: location.pathname + location.search, focusRow: row.id }}
         to={"/audit/" + row.id}>{name}<Icon name="arrow" size={16} /></Link>}
       actor={actor} dateTime={typeof row.createdAt === "string" ? row.createdAt : undefined}
       timeLabel={typeof row.createdAt === "string" && Number.isFinite(Date.parse(row.createdAt)) ? new Date(row.createdAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) : "—"}>
-      {entity && <span>{entity}{typeof row.entityId === "string" && <> · <span title={row.entityId}>{row.entityId.slice(0, 8)}</span></>}</span>}
-      {row.outcome != null && <span>Результат: <StatusView presentation={lookupStatus(auditOutcome, row.outcome, "admin")} mode="compact"/></span>}
+      {entity && <span className="mz-event-entity">{entity}{typeof row.entityId === "string" && <> · <span title={row.entityId}>{row.entityId.slice(0, 8)}</span></>}</span>}
+      {row.outcome != null && <span className="mz-event-outcome"><StatusView presentation={lookupStatus(auditOutcome, row.outcome, "admin")} mode="compact"/></span>}
     </EventLogEntry></Fragment>;
   })}</EventLog>;
 }
@@ -699,7 +681,7 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
         {pagination.has("cursor") && <Button variant="secondary" onClick={() => changePage("cursor")}>К новым сообщениям</Button>}
       </ActionRail>
       {command?.(query.data.case, query.refetch, <>{query.data.history.items.length ? <Timeline appearance="activity">{query.data.history.items.map(entry =>
-        <TimelineEntry key={entry.id} title={<StatusView presentation={lookupStatus(ticketStates, entry.status, "admin")} mode="compact" />} dateTime={typeof entry.createdAt === "string" ? entry.createdAt : undefined}
+        <TimelineEntry key={entry.id} presentation={lookupStatus(ticketStates, entry.status, "admin")} dateTime={typeof entry.createdAt === "string" ? entry.createdAt : undefined}
           timeLabel={valueText(entry.createdAt)}>
           <p className="admin-meta">Автор: {supportActor(entry)}</p>
           {typeof entry.reason === "string" && entry.reason.trim() && <p className="admin-meta">Причина: {entry.reason}</p>}

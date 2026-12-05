@@ -264,3 +264,18 @@ it("keeps all support header facts and the complete subject in one page heading 
   expect(html).toContain("Ожидает ответа поддержки");
   expect(html).toContain("Копировать");
 });
+
+it("uses a single semantic SVG in status history without duplicating the clock", () => {
+  const html = renderToStaticMarkup(<Timeline appearance="activity"><TimelineEntry presentation={{ label: "Решено", description: "Решено поддержкой.", tone: "success", symbol: "check", known: true }} timeLabel="18:42" /></Timeline>);
+  expect(html.match(/<svg\b/g)).toHaveLength(1);
+  expect(html).toContain("Решено");
+  expect(html).toContain("--mz-success");
+});
+it("keeps compact audit actor, time, action and details", () => {
+  const html = renderToStaticMarkup(<EventLog><EventLogEntry title={<a href="/audit/example">Ответ на обращение</a>} actor="skr" timeLabel="21:34" symbol="message"><span>Поддержка · f5fd2b70</span></EventLogEntry></EventLog>);
+  expect(html).toContain("mz-event-heading");
+  expect(html).toContain("mz-event-context");
+  expect(html).toContain("<strong>skr</strong>");
+  expect(html.match(/<svg\b/g)).toHaveLength(1);
+  expect(html).toContain("Поддержка · f5fd2b70");
+});

@@ -998,6 +998,8 @@ try {
     assert.ok(await evaluate('getComputedStyle(document.querySelector(".mz-event-actor")).color !== getComputedStyle(document.querySelector(".mz-event-time")).color'));
     assert.equal(await evaluate('document.querySelector(".mz-event-log").innerText.includes("plan.publish")'), false);
     assert.ok(await evaluate('Boolean(document.querySelector(".admin-audit-day"))'));
+    assert.ok(await evaluate('Boolean(document.querySelector(".mz-event-heading .mz-event-time") && document.querySelector(".mz-event-context .mz-event-actor") && document.querySelector(".mz-event-icon svg"))'));
+
     await click("Публикация тарифа");
     await until(text(historical.action));
     await send("Page.navigate", { url: origin + "/users?status=ACTIVE&cursor=1000" });

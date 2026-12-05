@@ -485,7 +485,7 @@
 .admin-plan-code .mz-actions { gap: 4px; }
 
 /* P05-D: quiet audit ledger and compact device cards from server classifications. */
-.admin-audit-day { list-style: none; padding: 12px 4px 4px; font-size: .75rem; color: var(--mz-secondary); border-block-end: 1px solid var(--mz-line); }
+.admin-audit-day { list-style: none; padding: 7px 2px 5px; font-size: .75rem; color: var(--mz-secondary); border-block-end: 1px solid var(--mz-line); }
 .admin-session-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fit,minmax(min(100%,22rem),1fr)); }
 .admin-session-card { border: 1px solid var(--mz-line); background: var(--mz-surface); border-radius: 10px; padding: 12px; display: grid; align-content: start; gap: 10px; min-width: 0; }
 .admin-session-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
