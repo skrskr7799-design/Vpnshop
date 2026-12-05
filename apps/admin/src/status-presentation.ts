@@ -1,3 +1,5 @@
+import { staffEnrollment } from "@vpn/ui/status/registry/security";
+import { panelAdoption } from "@vpn/ui/status/registry/inventory";
 import { observationState, integrationConfig, featureAvailability } from "@vpn/ui/status/registry/services";
 import { credentialState, emailState } from "@vpn/ui/status/registry/security";
 import { refundApprovalStatus } from "@vpn/ui/status/registry/payments";
@@ -23,16 +25,17 @@ import { auditOutcome } from "@vpn/ui/status/registry/audit";
  * The generic diagnostic renderer remains separate until each source is classified.
  */
 const contexts: Readonly<Record<string, Readonly<Record<string, StatusRegistry>>>> = {
-  "/users": { status: userStatus, activation: accountActivation, right: subscriptionRight, subscriptionLinkPolicy: linkPolicy },
+  "/users": { status: userStatus, activation: accountActivation, right: subscriptionRight, subscriptionLinkPolicy: linkPolicy, emailVerified: emailState },
   "/users/registrations": { state: registrationState },
   "/orders": { status: orderStatus, delivery: { ...fulfillmentJob, NOT_REQUESTED: deliveryStatus.NOT_REQUESTED } },
   "/payments/attempts": { status: paymentStatus },
   "/payments/cases": { status: financeCaseStatus },
   "/jobs": { status: fulfillmentJob },
-  "/staff": { status: staffStatus },
+  "/staff": { status: staffStatus, enrollmentState: staffEnrollment },
+  "panel-adoption": { adoptionState: panelAdoption, status: panelAdoption },
   "refund-intent": { status: refundApprovalStatus },
   "audience-notice": { status: audienceDelivery },
-  "audience-compensation": { status: { ...audienceResult, CHANGED: audienceDelivery.CHANGED } },
+  "audience-compensation": { status: { COMPENSATED: audienceResult.COMPENSATED, ALREADY_COMPENSATED: audienceResult.ALREADY_COMPENSATED, INELIGIBLE: audienceResult.INELIGIBLE, CHANGED: audienceDelivery.CHANGED } },
   "audience-sessions": { status: { REVOKED: audienceResult.REVOKED, CHANGED: audienceDelivery.CHANGED } },
   "/support/cases": { status: supportStatus, priority: supportPriority },
   "/operations/inventory": { status: panelInventory },
@@ -48,6 +51,7 @@ const contexts: Readonly<Record<string, Readonly<Record<string, StatusRegistry>>
 export function registryForField(source: string | undefined, field: string): StatusRegistry | undefined {
   if (!source) return undefined;
   const path = source.split("?")[0] ?? source;
+  if (/^\/operations\/inventory\/[^/]+\/findings$/.test(path)) return field === "adoptionState" ? panelAdoption : undefined;
   if (/^\/orders\/[^/]+\/refunds$/.test(path)) return field === "status" ? refundApprovalStatus : undefined;
   if (/^\/orders\/[^/]+\/finance$/.test(path)) return field === "status" ? paymentStatus : undefined;
   if (/^\/(users|staff)\/[^/]+\/sessions$/.test(path)) return field === "state" ? sessionState : undefined;
@@ -57,7 +61,10 @@ export function registryForField(source: string | undefined, field: string): Sta
 }
 export function contextualStatus(source: string | undefined, field: string, value: unknown) {
   const registry = registryForField(source, field);
-  return registry ? lookupStatus(registry, field === "isActive" && typeof value === "boolean" ? value ? "ACTIVE" : "INACTIVE" : value, "admin") : undefined;
+  if (!registry) return undefined;
+  const code = field === "isActive" && typeof value === "boolean" ? value ? "ACTIVE" : "INACTIVE"
+    : field === "emailVerified" && typeof value === "boolean" ? value ? "VERIFIED" : "UNVERIFIED" : value;
+  return lookupStatus(registry, code, "admin");
 }
 export function contextualCaption(source: string | undefined, field: string, value: string): string | undefined {
   return contextualStatus(source, field, value)?.label;
@@ -87,13 +94,16 @@ export function emailPresentation(value: unknown) {
   return lookupStatus(emailState, value === true ? "VERIFIED" : value === false ? "UNVERIFIED" : undefined, "admin");
 }
 export function audienceStatusSource(operation: unknown) {
-  return operation === "COMPENSATE" ? "audience-compensation" : operation === "REVOKE_SESSIONS" ? "audience-sessions" : "audience-notice";
+  return operation === "COMPENSATE" ? "audience-compensation" : operation === "REVOKE_SESSIONS" ? "audience-sessions" : operation === "SERVICE" || operation === "MARKETING" ? "audience-notice" : undefined;
 }
 /** Explicit command result domains; unclassified command fields stay diagnostic, not inferred from raw code. */
 export function commandStatusSource(operation: string): string | undefined {
   if (operation === "refund.request" || operation === "refund.approve") return "refund-intent";
   if (operation === "plan.schedule" || operation === "plan.cancel_schedule") return "/plans/publications";
-  if (operation === "payment.case_review" || operation === "order.reconcile") return "/payments/cases";
-  if (operation.startsWith("user.panel_access.")) return "/operations/panel-access";
+  if (operation === "payment.case_review") return "/payments/cases";
+  if (operation === "staff.status") return "/staff";
+  if (operation === "inventory.start" || operation === "inventory.cancel") return "/operations/inventory";
+  if (operation === "inventory.adopt_candidate") return "panel-adoption";
+  if (operation === "user.panel_access.recheck" || operation === "user.panel_access.request") return "/operations/panel-access";
   return undefined;
 }

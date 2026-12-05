@@ -72,7 +72,7 @@ export function Audiences() {
   const [cursor, setCursor] = useState<string>();
   const [preview, setPreview] = useState<Preview>();
   const [outcomes, setOutcomes] = useState<Row[]>();
-  const [outcomeSource, setOutcomeSource] = useState("audience-notice");
+  const [outcomeSource, setOutcomeSource] = useState<string | undefined>("audience-notice");
   const [campaign, setCampaign] = useState<string>();
   const campaigns = useAdmin<{ items: Row[] }>("/segments/campaign");
   const segments = useAdmin<Page>("/segments" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));

@@ -1,3 +1,4 @@
+import { metricAttention } from "@vpn/ui/status/registry/services";
 import { observationPresentation } from "./status-presentation";
 import { StatusView } from "@vpn/ui/status";
 import { lookupStatus } from "@vpn/ui/status/core";
@@ -8,7 +9,7 @@ import { auditOutcome } from "@vpn/ui/status/registry/audit";
 import { offerSale } from "@vpn/ui/status/registry/offers";
 import { contextualStatus, contextualCaption, nestedStatusSource } from "./status-presentation";
 import { Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, EmptyState, ErrorState, Icon, IconButton, InfoTip, Input, Select, MetricCard, PageHeader, Pagination,
-  Skeleton, StatusIndicator, Timeline, TimelineEntry, Conversation, ConversationDay, ConversationMessage, ActionRail, DataListHeader, EventLog, EventLogEntry, type IconName } from "@vpn/ui";
+  Skeleton, Timeline, TimelineEntry, Conversation, ConversationDay, ConversationMessage, ActionRail, DataListHeader, EventLog, EventLogEntry, type IconName } from "@vpn/ui";
 import { formatMinorAmount, supportCategory, supportPriority, supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -109,7 +110,7 @@ function fieldText(key: string, value: unknown, source?: string): ReactNode {
   if (typeof value === "string" && isLiteralField(key)) return value;
   if (value == null) return valueText(value);
   const presentation = contextualStatus(source, key, value);
-  if (presentation) return <StatusView presentation={presentation} mode="compact" />;
+  if (presentation) return <StatusView presentation={presentation} mode={source?.startsWith("audience-") ? "detailed" : "compact"} />;
   const nested = nestedStatusSource(source, key);
   if (nested && Array.isArray(value)) return value.length ? <ul>{value.map((item, index) => <li key={index}>{item && typeof item === "object" && !Array.isArray(item) ? <Facts data={item as Record<string, unknown>} statusSource={nested}/> : valueText(item)}</li>)}</ul> : "—";
   if (nested && typeof value === "object") return <Facts data={value as Record<string, unknown>} statusSource={nested}/>;
@@ -476,7 +477,7 @@ function DashboardMetric({ title, icon, source, field, detailField, severity, ze
   const value = source?.data?.[field];
   return <MetricCard compact={Boolean(severity || zeroLabel)} label={title} icon={icon} value={source?.state === "FRESH" ? valueText(value) : "—"}>
     {!source ? <p className="admin-meta">Нет данных</p> : source.state !== "FRESH" ? <Freshness source={source} />
-      : severity && typeof value === "number" && value > 0 ? <StatusIndicator status="REVIEW" tone={severity}>{severity === "danger" ? "Нужно вмешательство" : "Требует внимания"}</StatusIndicator>
+      : severity && typeof value === "number" && value > 0 ? <StatusView presentation={lookupStatus(metricAttention, severity === "danger" ? "INTERVENTION" : "ATTENTION", "admin")} mode="compact" />
       : value === 0 && zeroLabel ? <p className="admin-meta">{zeroLabel}</p> : value == null ? <p className="admin-meta">Нет данных</p> : null}
     {detailField && source?.state === "FRESH" && typeof source.data?.[detailField] === "number" &&
       <p className="admin-meta">{label(detailField)} {valueText(source.data[detailField])}</p>}

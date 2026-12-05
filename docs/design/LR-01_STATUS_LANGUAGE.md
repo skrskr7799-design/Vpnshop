@@ -352,3 +352,37 @@ Run 47538013727 passed build, type checks, unit and database integration (286 te
 ## LR-01E2 — Special admin status surfaces
 
 Prior CI 47539161768 succeeded. Service freshness, disabled observation, provider configuration, feature availability and maintenance, registration/link permissions, own 2FA, refund intents, access operations, audience delivery and operation results, and urgent notification priorities now use shared contextual registries. Removed the generic states map and duplicated case/subscription dictionaries; kept non-status category/role/reason vocabulary. Unknown unclassified diagnostic fields retain their source value; known domains retain the safe fallback. Raw preview eligibility text returned by the API is not an enum. Command results receive context only for classified operations. Existing backend/actions/permissions/filters unchanged. Browser selectors follow the new semantic nodes and tests separate configuration, observation, permissions and delivery. Remaining QA: check actual enrollment, panel binding/discovery and provider diagnostic DTOs and any residual metric/legacy symbols before declaring full status coverage. No additional registry entries or experimental variants introduced. CI pending.
+
+## LR-01F1 — Global status audit and coverage corrections
+
+Baseline ec0862d: CI 47540830334 success, 566 tests (including PostgreSQL and deploy-tool tests), 780 viewport checks, 468 screenshots. Initial web/admin JS 152.96 / 134.48 kB gzip. Added 4 contextual registries (10 entries, total 37 registries / 159 entries), synced standalone lab and parity tests. Staff enrollment DTO is ENROLLED/PENDING/REVIEW; old browser fixture used CONFIRMED, corrected to actual API value. Panel adoption worker states QUEUED/REVIEW/ADOPTED are distinct from inventory execution. Identity usability is not necessarily identity verification; use neutral wording about usability. Notice read status is separate from delivery. Metric attention is a derived threshold state. Removed last explicit legacy status renderer from admin dashboard; added cross-app regression guard. Audience compensation cannot report successful session revocation; unknown command/operation sources are not guessed. Audience result details remain visible. Email status is contextual in admin profile. Provider PanelObservation.status is a remote diagnostic string, not health/freshness. PanelBinding has no status enum in the actual DTO; timestamps, blockedReason and revision remain explicit diagnostics. Inventory finding code/adoptionCode, command outcomes not carrying statuses, roles, counts, period identity and security illustrations remain separate. No backend/schema/permission changes. New CI and physical Safari review pending. Global audit continues with source guard, screenshot review and any further discovered edge cases before LR-02.
+
+### staffEnrollment · 3
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `ENROLLED` | Подключён | — | success | key |
+| `PENDING` | Не подключён | — | neutral | key |
+| `REVIEW` | Нужна проверка | — | attention | search |
+
+### identityUsability · 2
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `USABLE` | Доступен | — | success | key |
+| `UNUSABLE` | Недоступен | — | attention | lock |
+
+### metricAttention · 2
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `ATTENTION` | Требует внимания | — | attention | alert |
+| `INTERVENTION` | Нужно вмешательство | — | danger | alert |
+
+### panelAdoption · 3
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `QUEUED` | В очереди | — | waiting | clock |
+| `REVIEW` | Сверка | — | attention | search |
+| `ADOPTED` | Принят | — | success | check |

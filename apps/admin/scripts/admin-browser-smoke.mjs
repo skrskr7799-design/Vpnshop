@@ -54,7 +54,7 @@ const movement = { id: "capture-001", kind: "CAPTURE", currency: "RUB", amountMi
 const unsettledMovement = { ...movement, id: "movement-002", currency: "USD", allocation: null };
 const paymentAttempt = { id: "attempt-001", orderId: order.id, status: "SUCCEEDED", amount: 27000, currency: "RUB", channel: "PLATEGA", provider: "PLATEGA", createdAt: now, updatedAt: now, nextCheckAt: null };
 const paymentCase = { id: "case-payment-001", kind: "UNKNOWN", status: "OPEN", priority: 2, nextCheckAt: now, updatedAt: now, version: 1 };
-const staff = { username: "team-operator", id: "staff-001", email: "team@example.invalid", role: "ADMIN", version: 3, status: "ACTIVE", enrollmentState: "CONFIRMED" };
+const staff = { username: "team-operator", id: "staff-001", email: "team@example.invalid", role: "ADMIN", version: 3, status: "ACTIVE", enrollmentState: "ENROLLED" };
 const session = { id: "session-fixture-001", userAgent: "Raw fixture UA must not render", current: true, state: "ACTIVE", createdAt: now, lastSeenAt: now, expiresAt: now, revokedAt: null,
   client: { deviceType: "mobile", browser: "Safari", os: "iOS" }, network: { prefix: "192.0.2.0/24", source: "login", approximateCity: null } };
 const expiredSession = { ...session, id: "session-expired", current: false, state: "EXPIRED", client: null, network: { prefix: null, source: "login" } };

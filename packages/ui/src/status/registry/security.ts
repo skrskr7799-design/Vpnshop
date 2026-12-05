@@ -16,3 +16,14 @@ export const credentialState = {
   NOT_ENROLLED: entry("Не подключён", "Метод безопасности не подключён.", "neutral", "key"),
   REVOKED: entry("Отозван", "Ключ отозван.", "neutral", "lock"),
 } as const satisfies StatusRegistry;
+
+export const staffEnrollment = {
+  ENROLLED: entry("Подключён", "Второй фактор сотрудника подтверждён.", "success", "key"),
+  PENDING: entry("Не подключён", "Второй фактор сотрудника ещё не подтверждён.", "neutral", "key"),
+  REVIEW: entry("Нужна проверка", "Служебные учётные данные требуют проверки.", "attention", "search"),
+} as const satisfies StatusRegistry;
+
+export const identityUsability = {
+  USABLE: entry("Доступен", "Способ входа доступен по текущим данным сервера.", "success", "key"),
+  UNUSABLE: entry("Недоступен", "Способ входа пока нельзя использовать; проверьте необходимые условия.", "attention", "lock"),
+} as const satisfies StatusRegistry;

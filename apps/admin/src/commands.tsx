@@ -121,7 +121,7 @@ export function Action({ title, operation, permission, target, version, fields =
   const visibleCommand = preview ? Object.fromEntries(Object.entries(preview.command).filter(([key]) => !fields.some(field => field.name === key && field.type === "password"))) : {};
   const waiting = result?.result.status === "WAITING_EXTERNAL" || result?.result.state === "WAITING_EXTERNAL";
   const resultSource = commandStatusSource(operation);
-  const resultStatus = result && contextualStatus(resultSource, "status", result.result.status ?? result.result.state);
+  const resultStatus = result && contextualStatus(resultSource, result.result.status != null ? "status" : "state", result.result.status ?? result.result.state);
   const content = <>
     {result && <section className="admin-command-result">
       <Feedback tone={waiting ? "warning" : "info"}>{waiting ? "Ожидаем подтверждения внешнего сервиса" :

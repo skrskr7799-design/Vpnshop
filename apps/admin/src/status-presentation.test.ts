@@ -40,3 +40,21 @@ it("keeps command and audience results contextual", () => {
   expect(contextualStatus(audienceStatusSource("REVOKE_SESSIONS"), "status", "REVOKED")?.label).toBe("Сеансы завершены");
   expect(contextualStatus(audienceStatusSource("MARKETING"), "status", "NO_CONSENT")?.tone).toBe("neutral");
 });
+
+it("covers real staff enrollment, adoption and email fields without conflating them", () => {
+  expect(contextualStatus("/staff", "enrollmentState", "ENROLLED")?.tone).toBe("success");
+  expect(contextualStatus("/staff", "enrollmentState", "PENDING")?.label).toBe("Не подключён");
+  expect(contextualStatus("/staff", "enrollmentState", "REVIEW")?.tone).toBe("attention");
+  expect(contextualStatus("/staff", "enrollmentState", "CONFIRMED")?.known).toBe(false);
+  expect(contextualStatus("/operations/inventory/example/findings", "adoptionState", "ADOPTED")?.label).toBe("Принят");
+  expect(contextualStatus("/operations/inventory/example/findings", "adoptionState", "REVIEW")?.tone).toBe("attention");
+  expect(contextualStatus("/users", "emailVerified", false)?.label).toBe("Не подтверждена");
+  expect(contextualStatus("/users", "emailVerified", true)?.tone).toBe("success");
+  expect(contextualStatus("/jobs", "observations", "ACTIVE")).toBeUndefined();
+  expect(commandStatusSource("order.reconcile")).toBeUndefined();
+  expect(commandStatusSource("user.panel_access.reset_budget")).toBeUndefined();
+  expect(commandStatusSource("inventory.adopt_candidate")).toBe("panel-adoption");
+  expect(commandStatusSource("staff.status")).toBe("/staff");
+  expect(audienceStatusSource("UNKNOWN")).toBeUndefined();
+  expect(contextualStatus(audienceStatusSource("COMPENSATE"), "status", "REVOKED")?.known).toBe(false);
+});

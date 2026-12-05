@@ -18,3 +18,8 @@ export const featureAvailability = {
   DISABLED: entry("Отключено", "Функция отключена в настройках.", "neutral", "power"),
   MAINTENANCE: entry("Обслуживание", "Включён режим технического обслуживания.", "attention", "settings"),
 } as const satisfies StatusRegistry;
+
+export const metricAttention = {
+  ATTENTION: entry("Требует внимания", "Актуальный показатель превышает порог внимания.", "attention", "alert"),
+  INTERVENTION: entry("Нужно вмешательство", "Актуальный показатель требует вмешательства оператора.", "danger", "alert"),
+} as const satisfies StatusRegistry;

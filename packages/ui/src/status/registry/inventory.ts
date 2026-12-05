@@ -7,3 +7,9 @@ export const panelInventory = {
   CANCELED: entry("Отменено", "Инвентаризация отменена.", "neutral", "cancel"),
   FAILED: entry("Ошибка", "Инвентаризация завершилась ошибкой.", "danger", "cancel"),
 } as const satisfies StatusRegistry;
+
+export const panelAdoption = {
+  QUEUED: entry("В очереди", "Профиль ожидает проверки перед принятием.", "waiting", "clock"),
+  REVIEW: entry("Сверка", "Принятие профиля требует ручной проверки; см. причину.", "attention", "search"),
+  ADOPTED: entry("Принят", "Профиль принят по результатам проверки.", "success", "check"),
+} as const satisfies StatusRegistry;

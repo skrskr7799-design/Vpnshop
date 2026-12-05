@@ -1,4 +1,6 @@
-import { Badge, Button, Dialog, Icon, Input, PasswordInput, Select, Toast } from "@vpn/ui";
+import { Status } from "@vpn/ui/status";
+import { identityUsability } from "@vpn/ui/status/registry/security";
+import { Button, Dialog, Icon, Input, PasswordInput, Select, Toast } from "@vpn/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AuthProvider } from "@vpn/shared";
 import { useState, type FormEvent } from "react";
@@ -121,7 +123,7 @@ export function LoginMethods({ embedded = false }: { embedded?: boolean } = {}) 
     <ul className="login-methods__list">
       {methods.data?.identities.map(identity => <li className="login-methods__row" key={identity.provider}>
         <div><strong>{labels[identity.provider]}</strong>
-          <Badge tone={identity.usable ? "success" : "warning"}>{identity.usable ? "Доступен" : "Ожидает проверки"}</Badge></div>
+          <Status registry={identityUsability} value={identity.usable ? "USABLE" : "UNUSABLE"} mode="compact" /></div>
         {identity.canUnlink && <Button variant="secondary" onClick={() => {
           setAction({ target: identity.provider, purpose: "UNLINK" }); setMethod(usable.find(entry => entry.provider !== identity.provider)?.provider ?? "EMAIL");
         }}>Отключить</Button>}

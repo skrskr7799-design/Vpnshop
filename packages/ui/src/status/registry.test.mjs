@@ -10,11 +10,11 @@ import { subscriptionRight, subscriptionWarning } from "./registry/subscriptions
 import { deliveryStatus, panelAccessStatus, connectionState, linkPolicy } from "./registry/access";
 import { userStatus, staffStatus } from "./registry/accounts";
 import { registrationState, accountActivation } from "./registry/activation";
-import { sessionState, emailState, credentialState } from "./registry/security";
+import { sessionState, emailState, credentialState, staffEnrollment, identityUsability } from "./registry/security";
 import { offerPublication, offerSale } from "./registry/offers";
 import { fulfillmentJob } from "./registry/jobs";
-import { observationState, integrationConfig, featureAvailability } from "./registry/services";
-import { panelInventory } from "./registry/inventory";
+import { observationState, integrationConfig, featureAvailability, metricAttention } from "./registry/services";
+import { panelInventory, panelAdoption } from "./registry/inventory";
 import { audienceDelivery, noticeReadState } from "./registry/notifications";
 import { audienceResult } from "./registry/audiences";
 import { auditOutcome } from "./registry/audit";
@@ -26,7 +26,7 @@ const persisted = { UserStatus: userStatus, OrderStatus: orderStatus, PaymentSta
   PaymentCaseStatus: financeCaseStatus, JobStatus: fulfillmentJob, OfferPublicationStatus: offerPublication,
   SupportStatus: supportStatus, PanelAccessStatus: panelAccessStatus, PanelInventoryStatus: panelInventory,
   AudienceDelivery: audienceDelivery, SupportPriority: supportPriority };
-const registries = { supportStatus, supportPriority, orderStatus, orderState, paymentStatus, paymentAttemptStatus, refundApprovalStatus, financeCaseStatus, moneyStatus, subscriptionRight, subscriptionWarning, deliveryStatus, panelAccessStatus, connectionState, linkPolicy, userStatus, staffStatus, registrationState, accountActivation, sessionState, emailState, credentialState, offerPublication, offerSale, fulfillmentJob, observationState, integrationConfig, featureAvailability, panelInventory, audienceDelivery, noticeReadState, audienceResult, auditOutcome };
+const registries = { staffEnrollment, identityUsability, metricAttention, panelAdoption, supportStatus, supportPriority, orderStatus, orderState, paymentStatus, paymentAttemptStatus, refundApprovalStatus, financeCaseStatus, moneyStatus, subscriptionRight, subscriptionWarning, deliveryStatus, panelAccessStatus, connectionState, linkPolicy, userStatus, staffStatus, registrationState, accountActivation, sessionState, emailState, credentialState, offerPublication, offerSale, fulfillmentJob, observationState, integrationConfig, featureAvailability, panelInventory, audienceDelivery, noticeReadState, audienceResult, auditOutcome };
 const keys = registry => Object.keys(registry).sort();
 describe("MZT status registry", () => {
   it.each(Object.entries(persisted))("matches Prisma enum %s exactly", (name, registry) => {

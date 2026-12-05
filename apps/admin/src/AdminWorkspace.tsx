@@ -287,7 +287,7 @@ function CustomerDetails({ row }: { row: Row }) {
       </div>}
     </section>
     <Tabs capsule label="Разделы карточки пользователя" items={tabs} value={tab} onChange={setTab}>
-      {tab === "overview" && <section className="mz-card panel"><h2>Профиль</h2><Facts data={row}
+      {tab === "overview" && <section className="mz-card panel"><h2>Профиль</h2><Facts statusSource="/users" data={row}
         keys={["mztName", "email", "emailVerified", "createdAt", "lastSessionAt", "id"].filter(key => Object.hasOwn(row, key))} />
         <AccessActions row={row} section="account" />
       </section>}
