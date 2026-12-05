@@ -336,3 +336,7 @@ Independent `@vpn/ui/status`, `@vpn/ui/status/style.css`, typed registry input a
 ## LR-01D — Customer integration
 
 Owner selected the base Semantic SVG variant; alternatives stay isolated in Status Lab. Customer support list/header/dock/history, order facts/list/overview, payment attempts, subscription summary and connection card, access operation result and email verification now use contextual registries. Previous context-free customer label map removed. Support header geometry intentionally unchanged until LR-02. Presentation distinguishes entitlement from observed delivery, uncertainty, expiry and link readiness without changing authorization, requests, payment flows or actions. Browser smoke and visual geometry assertions follow the semantic component. Remaining secondary badges (identity usability, unread counters, current period/device) and admin integration are separately reviewed; counters and identifiers are not states. CI pending.
+
+### LR-01D CI correction
+
+Run 47534984555 passed build, type checks, UI/web/API and PostgreSQL integration (286 tests), then failed in the new Chromium assertion: the fixture has order.moneyStatus WAITING and a separate payment attempt UNKNOWN. The test searched for the attention icon inside the order facts. Scope the unknown assertion to the payment-attempt history and independently assert the waiting order-money label, tone and SVG. No production code, fixture state or test gates changed. Full rerun pending.

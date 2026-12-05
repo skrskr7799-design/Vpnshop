@@ -345,8 +345,17 @@ try {
   await until(text("Действие не завершилось"));
   await click("Создать заказ");
   await until(text("Оплата сейчас недоступна"));
-  await until(text("Уточняется"));
-  assert.ok(await evaluate('Boolean(document.querySelector(".mzt-record-facts .mz-semantic-status[data-tone=attention] svg"))'), "Unknown payment has a semantic attention icon");
+  // The order money projection and the individual payment attempt are independent fixtures.
+  await until(`(() => {
+    const state = document.querySelector(".mzt-history-list .mz-semantic-status[data-tone=attention][data-known=true]");
+    return state?.querySelector(".mz-semantic-status__label")?.textContent === "Уточняется" && Boolean(state.querySelector("svg"));
+  })()`);
+  assert.ok(await evaluate(`(() => {
+    const facts = document.querySelector(".mzt-record-facts");
+    const money = [...(facts?.querySelectorAll("dt") ?? [])].find(node => node.textContent === "Оплата")?.nextElementSibling;
+    const state = money?.querySelector(".mz-semantic-status[data-tone=waiting][data-known=true]");
+    return state?.querySelector(".mz-semantic-status__label")?.textContent === "Ждёт оплаты" && Boolean(state.querySelector("svg"));
+  })()`), "Order money is independently waiting while the payment attempt is unknown");
   assert.ok(checkoutKeys[0] && checkoutKeys[0] === checkoutKeys[1]);
   await click("Помощь с заказом");
   await until(text("Новое обращение"));
