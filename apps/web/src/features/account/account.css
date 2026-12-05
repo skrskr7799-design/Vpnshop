@@ -299,6 +299,34 @@
 .mzt-support-thread .mzt-thread-form { max-width: none; min-width: 0; gap: 8px; }
 .mzt-support-thread > .mz-action-rail { border-block-start: 1px solid var(--mz-line); padding-block-start: 6px; }
 
+/* LR-02A: compact customer thread identity. Keep the full subject, reference and date. */
+@media (max-width: 550px) {
+  .mzt-support-thread .mz-support-header {
+    grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+    align-items: start; gap: 5px 10px;
+  }
+  .mzt-support-thread .mz-support-header-top { display: contents; }
+  .mzt-support-thread .mz-support-header-identity {
+    grid-column: 1 / -1; grid-row: 1; align-items: center;
+  }
+  .mzt-support-thread .mz-support-header-status {
+    grid-column: 1; grid-row: 2; align-self: center;
+  }
+  .mzt-support-thread .mz-support-header-updated {
+    grid-column: 2; grid-row: 2; justify-self: end; text-align: end;
+    min-width: 0; align-self: center; overflow-wrap: anywhere;
+  }
+  .mzt-support-thread .mz-support-header-subject {
+    grid-column: 1 / -1; grid-row: 3; margin-block-start: 3px;
+  }
+  .mzt-support-thread .mz-support-header-icon { width: 24px; height: 24px; }
+  .mzt-support-thread .mz-support-header-reference { gap: 2px; }
+  .mzt-support-thread .mz-support-header .mz-support-heading-title { font-size: 1rem; }
+  .mzt-support-thread .mz-support-header-status .mz-semantic-status { font-size: .8125rem; }
+  .mzt-support-thread .mzt-thread-form { scroll-margin-block-end: 12px; }
+}
+
+
 .mzt-support-unread-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* PP-05 — Dashboard hybrid A/B. Never restyle the dedicated connection route. */

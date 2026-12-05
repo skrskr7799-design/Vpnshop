@@ -208,6 +208,34 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
             header.querySelector(".mz-support-header-category").textContent.trim().length > 0 &&
             header.querySelector(".mz-support-header-subject").scrollHeight <= header.querySelector(".mz-support-header-subject").clientHeight+1;
         })()`), `${site} support identity and metadata fit without overlap at ${width}px`);
+        if (width <= 550) {
+          assert.ok(await evaluate(`(() => {
+            const header = document.querySelector(".mz-support-header");
+            const identity = header.querySelector(".mz-support-header-identity").getBoundingClientRect();
+            const status = header.querySelector(".mz-support-header-status").getBoundingClientRect();
+            const updated = header.querySelector(".mz-support-header-updated").getBoundingClientRect();
+            const subject = header.querySelector(".mz-support-header-subject").getBoundingClientRect();
+            return identity.bottom <= Math.min(status.top, updated.top) + 1 &&
+              status.right <= updated.left + 1 &&
+              Math.max(status.bottom, updated.bottom) <= subject.top + 1 &&
+              Math.min(status.bottom, updated.bottom) > Math.max(status.top, updated.top);
+          })()`), `Customer support uses a compact metadata row at ${width}px`);
+          const composerClearance = await evaluate(`(() => {
+            const nav = document.querySelector(".mz-mobile-nav");
+            const composer = document.querySelector(".mzt-thread-form .mz-composer-input");
+            const send = document.querySelector(".mzt-thread-form button[type=submit]");
+            if (!nav?.checkVisibility() || !composer?.checkVisibility() || !send?.checkVisibility()) return null;
+            send.scrollIntoView({block:"end",inline:"nearest",behavior:"instant"});
+            const navTop = nav.getBoundingClientRect().top;
+            return { inputTop: composer.getBoundingClientRect().top, inputBottom: composer.getBoundingClientRect().bottom,
+              sendBottom: send.getBoundingClientRect().bottom, navTop };
+          })()`);
+          assert.ok(composerClearance && composerClearance.inputTop >= -1 &&
+            composerClearance.inputBottom <= composerClearance.navTop + 1 &&
+            composerClearance.sendBottom <= composerClearance.navTop + 1,
+            `Customer support composer and send control clear navigation at ${width}px: ${JSON.stringify(composerClearance)}`);
+          await evaluate("window.scrollTo(0,0)");
+        }
       }
       if (site === "web" && screen.id === "support" && width === 320) {
         const title = await evaluate(`(() => {
