@@ -1,5 +1,5 @@
 import { NameSelection } from "../NameSelection";
-import { CommandDock, SecuritySymbol, securityCount, Badge, Button, Card, ConfirmDialog, EmptyState, Icon, PageHeader, StatusIndicator, Switch } from "@vpn/ui";
+import { CommandDock, SecuritySymbol, securityCount, Badge, Button, Card, ConfirmDialog, EmptyState, Icon, IconButton, PageHeader, StatusIndicator, Switch, Tooltip } from "@vpn/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
 import { useEffect, useRef, useState } from "react";
@@ -71,14 +71,18 @@ export function SecurityPage() {
   }
   return <>
     <PageHeader title="Профиль" />
-    <section className="mz-card mzt-panel"><h2>Аккаунт</h2>
-      <div className="mzt-profile-identity">
-        <span className="mzt-profile-icon"><Icon name="users" size={22} /></span>
+    <section className="mz-card mzt-panel mzt-account-identity" aria-labelledby="account-identity-title">
+      <h2 className="mzt-section-title" id="account-identity-title"><Icon name="users" size={20}/>Аккаунт</h2>
+      <div className="mzt-profile-identity mzt-account-name">
+        <span className="mzt-profile-icon mzt-account-avatar">
+          <svg viewBox="0 0 64 64" width={42} height={42} fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true" focusable="false"><circle cx="32" cy="22" r="10"/><path d="M13 53V48Q13 37 32 37Q51 37 51 48V53"/></svg>
+        </span>
         <div><span className="mz-muted">Имя</span><strong>{user?.mztName ?? "Не выбрано"}</strong></div>
+        {user?.mztName && <span className="mzt-account-name-lock"><Tooltip text="После сохранения имя изменить нельзя">{id => <IconButton icon="lock" label="Имя нельзя изменить" aria-describedby={id}/>}</Tooltip></span>}
       </div>
       {!user?.mztName && params.get("purchaseName") === "1" && <p>Для первой покупки выберите имя.</p>}
       {!user?.mztName && <NameSelection />}
-      <div className="mzt-profile-identity">
+      <div className="mzt-profile-identity mzt-account-email">
         <span className="mzt-profile-icon"><Icon name="mail" size={20} /></span>
         <div><span className="mz-muted">Электронная почта</span><strong>{user?.email ?? "Не добавлена"}</strong>
           {user?.email && <StatusIndicator status={user.emailVerified ? "ACTIVE" : "WAITING"}
@@ -117,14 +121,17 @@ export function SecurityPage() {
     </section> },
       ]}/>
     </section>
-    <Card className="mzt-panel" aria-labelledby="display-preferences-title">
-      <h2 className="mzt-section-title" id="display-preferences-title">Внешний вид</h2>
-      <Switch checked={reducedMotion} onChange={event => {
-        setReducedMotion(event.target.checked);
-        setMotionDisabled(event.target.checked);
-      }}><span className="mzt-pref-copy"><strong>Уменьшить анимацию</strong><span className="mz-muted">Только на этом устройстве</span></span></Switch>
+    <Card className="mzt-panel mzt-profile-preferences" aria-labelledby="profile-preferences-title">
+      <h2 className="mzt-section-title" id="profile-preferences-title"><svg viewBox="0 0 24 24" width={20} height={20} stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" fill="none" aria-hidden="true" focusable="false"><path d="M3 6h6m4 0h8M3 12h12m4 0h2M3 18h3m4 0h11M9 3v6m6 0v6M6 15v6"/></svg>Настройки</h2>
+      <section className="mzt-preference-section" aria-labelledby="display-preferences-title">
+        <h3 className="mzt-preference-heading" id="display-preferences-title"><Icon name="pulse" size={16}/>Внешний вид</h3>
+        <Switch checked={reducedMotion} onChange={event => {
+          setReducedMotion(event.target.checked);
+          setMotionDisabled(event.target.checked);
+        }}><span className="mzt-pref-copy"><strong>Уменьшить анимацию</strong><span className="mz-muted">Только на этом устройстве</span></span></Switch>
+      </section>
+      <NoticePreferences embedded/>
     </Card>
-    <NoticePreferences />
     <ConfirmDialog open={target !== null} title="Отозвать доступ" confirmLabel="Отозвать" busy={busy}
       onClose={() => { setTarget(null); setError(""); }} onConfirm={() => void revoke(target === "others" ? undefined : target?.id)}>
       <p>{target === "others" ? "Остальные устройства выйдут из аккаунта." : target ? deviceTitle(target) : ""}</p>

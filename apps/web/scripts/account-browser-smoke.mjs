@@ -30,6 +30,7 @@ const sessionId = "synthetic-browser-session";
 let signedIn = true;
 let noticeRead = false;
 let marketingConsent = false;
+let profileVariant = "default";
 let loginMethod = "email";
 let loginOutcome = "invalid";
 let loginRequests = 0;
@@ -98,7 +99,12 @@ const server = createServer(async (req, res) => {
     for await (const _ of req) { /* Drain the synthetic request. */ }
     return json(nameAvailability);
   }
-  if (path === "/api/auth/me") return signedIn ? json({ user, sessionId, loginMethod }) : json({ error: { code: "UNAUTHENTICATED" } }, 401);
+  if (path === "/api/auth/me") {
+    const profileUser = profileVariant === "verified" ? { ...user, emailVerified: true } :
+      profileVariant === "no-email" ? { ...user, email: null, emailVerified: false } :
+      profileVariant === "no-name" ? { ...user, mztName: null } : user;
+    return signedIn ? json({ user: profileUser, sessionId, loginMethod }) : json({ error: { code: "UNAUTHENTICATED" } }, 401);
+  }
   if (path === "/api/auth/login") {
     req.resume();
     loginRequests++;
@@ -399,6 +405,8 @@ try {
   await menu("Профиль");
   await until(text("Safari · iOS"));
   assert.ok(await evaluate('document.querySelector(".mzt-profile-identity .mz-muted")?.textContent === "Имя"'), "Profile displays only the public name label");
+  await until('(() => { const c=document.querySelector(".mzt-account-identity"); return c?.querySelector(".mzt-account-name strong").textContent === "Roman_With_24_Characters" && c.querySelector(".mzt-account-email strong").textContent === "test@example.invalid" && c.querySelector(".mzt-account-email").innerText.includes("Не подтверждена") && Boolean(c.querySelector(".mzt-account-name-lock button")) && !c.querySelector("form") && !c.innerText.includes("Аккаунт подтверждён"); })()');
+  assert.equal(await evaluate('document.querySelector(".mzt-account-identity").innerText.split("test@example.invalid").length-1'),1);
   await until(text("203.0.113.0/24"));
   assert.ok(await evaluate('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Сеансы]").getAttribute("aria-expanded") === "true"'));
   await evaluate('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Способы]").click()');
@@ -424,7 +432,9 @@ try {
   await until(text("203.0.113.0/24"));
   assert.equal(await evaluate(text("RAW_USER_AGENT_FIXTURE")), false);
   await until(text("Новости и предложения"));
-  const consentControl = 'document.querySelectorAll(".mz-switch input[role=switch]")[1]';
+  await until('document.querySelectorAll(".mzt-profile-preferences .mz-switch input[role=switch]").length === 2');
+  assert.ok(await evaluate('document.querySelectorAll(".mzt-profile-preferences .mzt-preference-section").length === 2 && document.querySelector(".mzt-preference-note").innerText.includes("независимо от этой настройки")'));
+  const consentControl = 'document.querySelectorAll(".mzt-profile-preferences .mz-switch input[role=switch]")[1]';
   await until(`Boolean(${consentControl})`);
   await evaluate(`(${consentControl}).click()`);
   await until(`(${consentControl}).checked && !(${consentControl}).disabled`);
@@ -711,6 +721,16 @@ try {
   await evaluate('document.querySelector(".mz-switch input").click()');
   await until(`document.documentElement.hasAttribute("data-mzt-reduce-motion") === ${switchInitially}`);
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
+  assert.equal(marketingConsent, false, "Local motion changes do not mutate marketing consent");
+  for (const [variant, expected] of [["verified","Подтверждена"],["no-email","Не добавлена"],["no-name","Не выбрано"]]) {
+    profileVariant = variant;
+    await send("Page.navigate", { url: origin + "/account/security" });
+    await until(`document.querySelector(".mzt-account-identity")?.innerText.includes(${JSON.stringify(expected)})`);
+    if (variant === "no-email") assert.ok(await evaluate('!document.querySelector(".mzt-account-email .mz-status-label")'));
+    if (variant === "no-name") await until('Boolean(document.querySelector(".mzt-account-identity input[name=mztName]")) && !document.querySelector(".mzt-account-name-lock")');
+    await fit();
+  }
+  profileVariant = "default";
   console.log("MZT switch: native interaction, 48x28 visual track and 44px hit target at 320/375/768/1280 px passed");
   console.log("Chromium 360 px: checkout retry and UNKNOWN, support, local QR/copy/hide/logout, account states, auth validation/OAuth/registration/verify/reset passed");
   passkeysEnabled = true;
@@ -745,6 +765,7 @@ try {
     await visualQa({ site: "web", dist, send, evaluate, until, origin,
       prepare: screen => {
         signedIn = !screen.guest;
+        profileVariant = screen.profileVariant ?? "default";
         passkeysEnabled = Boolean(screen.passkeys);
         oauthEnabled = Boolean(screen.oauth);
         mailEnabled = !screen.noMail;
@@ -803,6 +824,9 @@ try {
         { id: "support", path: "/account/support", ready: "Мои обращения" },
         { id: "support-thread", path: "/account/support/case-smoke", ready: "Можно уточнить?" },
         { id: "security", path: "/account/security", ready: "Safari · iOS" },
+        { id: "profile-verified", path: "/account/security", ready: "Подтверждена", profileVariant: "verified" },
+        { id: "profile-no-email", path: "/account/security", ready: "Не добавлена", profileVariant: "no-email" },
+        { id: "profile-no-name", path: "/account/security?purchaseName=1", ready: "Сохранить имя", profileVariant: "no-name" },
       ] });
   }
 } finally {

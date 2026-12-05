@@ -146,6 +146,17 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
             details.querySelectorAll("summary").length === 1;
         })()`), `Admin PP-04 summary fits at ${width}px (${screen.id})`);
       }
+      if (site === "web" && screen.path.startsWith("/account/security")) {
+        await until('Boolean(document.querySelector(".mzt-account-identity") && document.querySelectorAll(".mzt-profile-preferences .mz-switch input").length === 2)');
+        assert.ok(await evaluate(`(() => {
+          const identity=document.querySelector(".mzt-account-identity"),prefs=document.querySelector(".mzt-profile-preferences");
+          const selectors=".mzt-account-name,.mzt-account-email,.mzt-preference-section,.mzt-preference-note";
+          return document.querySelectorAll(".mzt-account-identity").length===1 && document.querySelectorAll(".mzt-profile-preferences").length===1 &&
+            [...document.querySelectorAll(selectors)].every(n=>n.scrollWidth<=n.clientWidth+1) &&
+            identity.scrollWidth<=identity.clientWidth+1 && prefs.scrollWidth<=prefs.clientWidth+1 &&
+            [...prefs.querySelectorAll(".mz-switch input")].every(input=>input.offsetWidth>=44 && input.offsetHeight>=44);
+        })()`), `Web PP-06 profile fits at ${width}px (${screen.id})`);
+      }
       if (site === "web" && screen.path === "/account") {
         await until('Boolean(document.querySelector(".mzt-overview-connection .mzt-overview-footer") && document.querySelector(".mzt-overview-support-link"))');
         assert.ok(await evaluate(`(() => {

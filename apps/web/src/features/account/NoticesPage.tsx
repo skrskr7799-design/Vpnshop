@@ -32,22 +32,23 @@ export function NoticesPage() {
   </>;
 }
 
-export function NoticePreferences() {
+export function NoticePreferences({ embedded = false }: { embedded?: boolean } = {}) {
   const preferences = useOwner<{ marketing: boolean }>("/me/notices/preferences");
   const consent = useMutation({
     mutationFn: (marketing: boolean) => request<{ marketing: boolean }>("/me/notices/preferences", { method: "POST", body: { marketing } }),
     onSuccess: () => preferences.refetch(),
   });
-  return <Card className="mzt-panel">
-      <h2>Уведомления</h2>
+  const Surface = embedded ? "section" : Card;
+  return <Surface className={embedded ? "mzt-preference-section" : "mzt-panel"} aria-labelledby="notice-preferences-title">
+      {embedded ? <h3 className="mzt-preference-heading" id="notice-preferences-title"><Icon name="bell" size={16}/>Уведомления</h3> : <h2 id="notice-preferences-title">Уведомления</h2>}
       <LoadState pending={preferences.isPending} error={preferences.error} retry={preferences.refetch} />
       {preferences.data && !preferences.isError && <Switch checked={preferences.data.marketing} disabled={consent.isPending}
         onChange={event => consent.mutate(event.target.checked)}>
         <span className="mzt-pref-copy"><strong>Новости и предложения</strong>
           <span className="mz-muted">Разрешить получение новостей и предложений в кабинете</span></span>
       </Switch>}
-      <p className="mz-muted">Важные уведомления о работе аккаунта и подписки приходят независимо от этой настройки.</p>
+      <p className={embedded ? "mzt-preference-note mz-muted" : "mz-muted"}>{embedded && <Icon name="help" size={16}/>}<span>Важные уведомления о работе аккаунта и подписки приходят независимо от этой настройки.</span></p>
       {consent.isPending && <p role="status" className="mz-muted">Сохраняем настройку…</p>}
       {consent.isError && <p role="alert">{errorMessage(consent.error)}</p>}
-    </Card>;
+    </Surface>;
 }
