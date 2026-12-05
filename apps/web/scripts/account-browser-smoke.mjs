@@ -462,6 +462,20 @@ try {
   assert.ok(await evaluate('getComputedStyle(document.querySelector(".mz-platform-content")).animationName === "none" && parseFloat(getComputedStyle(document.querySelector(".mz-platform-indicator")).transitionDuration) <= .001'));
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
   assert.equal(accessRequests, beforePlatforms, "Platform selection never reveals subscription credentials");
+  await until('Boolean(document.querySelector(".mzt-connect-details > summary"))');
+  assert.equal(await evaluate('document.querySelector(".mzt-connect-details").open'), false);
+  await click("Подключить другое устройство");
+  await until(text("Показать ссылку и QR"));
+  await until('document.querySelector(".mzt-connect-details").open && document.querySelector(".mzt-connect-other").getAttribute("aria-expanded") === "true"');
+  assert.equal(accessRequests, beforePlatforms, "Opening the device action never requests a subscription URL");
+  assert.ok(await evaluate('!document.querySelector(".mzt-private,.mzt-qr")'));
+  await evaluate('document.querySelector(".mzt-connect-details > summary").click()');
+  await until('!document.querySelector(".mzt-connect-details").open && document.querySelector(".mzt-connect-other").getAttribute("aria-expanded") === "false"');
+  await evaluate('document.querySelector(".mzt-connect-details > summary").click()');
+  await until('document.querySelector(".mzt-connect-details").open && document.querySelector(".mzt-connect-other").getAttribute("aria-expanded") === "true"');
+  await evaluate('document.querySelector(".mz-platform-option[data-platform=ios]").click()');
+  await until('!document.querySelector(".mzt-connect-details").open && document.querySelector(".mzt-connect-other").getAttribute("aria-expanded") === "false"');
+  assert.equal(accessRequests, beforePlatforms, "Native disclosure and platform change never request credentials");
   await click("Подключить другое устройство");
   await until(text("Показать ссылку и QR"));
   await click("Показать устройства");
@@ -782,6 +796,11 @@ try {
           await until(text(screen.id === "passkey-security" ? "Добавить ключ" : "Почта и пароль"));
           return;
         }
+        if (screen.id === "connection-actions-open") {
+          await click("Подключить другое устройство");
+          await until(text("Показать ссылку и QR"));
+          return;
+        }
         if (screen.id === "connection") {
           await click("Показать устройства");
           await until(text("Synthetic device"));
@@ -820,6 +839,7 @@ try {
         { id: "orders", path: "/account/orders", ready: offer.name },
         { id: "subscription", path: "/account/subscription", ready: "Состояние подписки" },
         { id: "connection", path: "/account/connect", ready: "Выберите платформу", afterLoad: true },
+        { id: "connection-actions-open", path: "/account/connect", ready: "Выберите платформу", afterLoad: true },
         { id: "notices", path: "/account/notices", ready: "Сервисное обновление" },
         { id: "support", path: "/account/support", ready: "Мои обращения" },
         { id: "support-thread", path: "/account/support/case-smoke", ready: "Можно уточнить?" },

@@ -231,6 +231,7 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
 export function ConnectionPage() {
   const [platform, setPlatform] = useState(detectedPlatform);
   const [otherDevice, setOtherDevice] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
   const selection = platforms[platform];
   const paymentsEnabled = useProductConfig().data?.availability.payments === true;
   const overview = useOwner<OwnerSubscription>("/me/subscription");
@@ -240,7 +241,7 @@ export function ConnectionPage() {
     <Card className="mzt-panel" id="connect-guide">
       <h2>Выберите платформу</h2>
       <PlatformSelector value={platform === "other" ? null : platform} controls="connect-platform-guide"
-        onChange={key => { setPlatform(key); setOtherDevice(false); }} />
+        onChange={key => { setPlatform(key); setOtherDevice(false); setQrOpen(false); }} />
       <section id="connect-platform-guide" aria-labelledby="connect-platform-title">
         <div className="mz-platform-content" key={platform}>
           <h3 id="connect-platform-title">Как подключиться{platform !== "other" ? " · " + selection.label : ""}</h3>
@@ -252,13 +253,28 @@ export function ConnectionPage() {
           </ol>
         </div>
       </section>
-      <Button variant="secondary" aria-expanded={otherDevice} onClick={() => setOtherDevice(!otherDevice)}>
-        <Icon name="qr" size={18} />Подключить другое устройство
-      </Button>
-      {otherDevice && <p className="mz-muted">Откройте ссылку и QR ниже и отсканируйте код с нужного устройства.</p>}
+      <div className="mzt-connect-action-footer">
+        <Button variant="quiet" className="mzt-connect-other" aria-expanded={qrOpen} aria-controls="connect-credentials"
+          onClick={() => { setOtherDevice(!qrOpen); setQrOpen(!qrOpen); }}>
+          <svg className="mzt-connect-other-symbol" viewBox="0 0 48 48" width={32} height={32} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+            <circle cx="24" cy="24" r="21" stroke="var(--mz-control-border)" strokeWidth="1.2" strokeDasharray="3 4"/>
+            <rect x="12" y="10" width="17" height="28" rx="4"/><path d="M17 14h7M18 33h5M35 19v10M30 24h10"/>
+          </svg>
+          <span>Подключить другое устройство</span>
+          <Icon name="arrow" size={16}/>
+        </Button>
+        {otherDevice && qrOpen && <p className="mz-muted">Откройте ссылку и QR ниже и отсканируйте код с нужного устройства.</p>}
+      </div>
     </Card>
-    <Disclosure className="mzt-disclosure mzt-connect-details" open={otherDevice || undefined} icon="qr" label="Ссылка и QR-код"><ConnectionCard />
-    </Disclosure>
+    <details className="mz-disclosure mz-disclosure--info mzt-disclosure mzt-connect-details" open={qrOpen}
+      onToggle={event => { const open = event.currentTarget.open; setQrOpen(open); if (!open) setOtherDevice(false); }}>
+      <summary className="mz-disclosure-trigger">
+        <span className="mz-disclosure-icon"><Icon name="qr" size={24}/></span>
+        <span className="mz-disclosure-label"><span>Ссылка и QR-код</span><small>Данные для подключения</small></span>
+        <span className="mz-disclosure-chevron"><Icon name="chevronDown" size={16}/></span>
+      </summary>
+      <div className="mz-disclosure-reveal" id="connect-credentials"><div className="mz-disclosure-content"><ConnectionCard/></div></div>
+    </details>
     <RegisteredDevices enabled={Boolean(subscription && displayDelivery(subscription) === "READY")} />
     {paymentsEnabled && subscription && ["ACTIVE", "EXPIRED"].includes(subscription.rightStatus) &&
       <Card className="mzt-panel"><h2 className="mzt-section-title"><Icon name="clock" size={20} />Продление</h2>

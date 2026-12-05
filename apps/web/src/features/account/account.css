@@ -346,3 +346,16 @@
 .mzt-preference-note { display:flex; align-items:flex-start; gap:8px; background:var(--mz-soft-rail); border-radius:var(--mz-radius); padding:10px; font-size:.8rem; line-height:1.5; }
 .mzt-preference-note svg { flex:none; color:var(--mz-violet); margin-block-start:2px; }
 @media(max-width:350px) { .mzt-account-identity .mzt-account-name { grid-template-columns:52px minmax(0,1fr) auto; gap:8px; } .mzt-account-identity .mzt-account-avatar { width:52px; height:52px; } .mzt-account-avatar svg { width:36px; height:36px; } }
+
+/* PP-07 — quiet guide action and native credential disclosure; scope to connection page. */
+.mzt-connect-action-footer { border-block-start:1px solid var(--mz-line); padding-block-start:4px; }
+.mzt-connect-action-footer .mzt-connect-other { width:100%; min-width:0; display:grid; grid-template-columns:32px minmax(0,1fr) 16px; align-items:center; gap:10px; text-align:start; padding:8px 4px; min-height:48px; color:var(--mz-violet); border-color:transparent; background:transparent; border-radius:var(--mz-radius); }
+.mzt-connect-other > span { min-width:0; overflow-wrap:anywhere; font-weight:550; }
+.mzt-connect-action-footer .mzt-connect-other:hover,.mzt-connect-action-footer .mzt-connect-other[aria-expanded="true"] { background:var(--mz-hover); }
+.mzt-connect-action-footer > p { font-size:.8rem; padding:4px 4px 0; }
+.mzt-connect-details > .mz-disclosure-trigger { min-height:64px; padding:10px 12px; gap:12px; border-color:var(--mzt-border-accent); background:var(--mz-raised); }
+.mzt-connect-details > .mz-disclosure-trigger .mz-disclosure-icon { width:44px; height:44px; display:grid; place-items:center; border-radius:var(--mz-soft-active-radius); background:var(--mz-selected); }
+.mzt-connect-details > .mz-disclosure-trigger .mz-disclosure-label { display:grid; gap:3px; }
+.mzt-connect-details .mz-disclosure-label small { color:var(--mz-secondary); font-size:.8rem; font-weight:400; line-height:1.4; }
+.mzt-connect-details .mz-disclosure-chevron { color:var(--mz-violet); }
+@media(forced-colors:active) { .mzt-connect-action-footer .mzt-connect-other,.mzt-connect-details > .mz-disclosure-trigger { border-color:ButtonText; color:ButtonText; } }

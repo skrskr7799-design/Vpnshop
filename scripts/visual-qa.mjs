@@ -146,6 +146,16 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
             details.querySelectorAll("summary").length === 1;
         })()`), `Admin PP-04 summary fits at ${width}px (${screen.id})`);
       }
+      if (site === "web" && screen.path === "/account/connect") {
+        assert.ok(await evaluate(`(() => {
+          const button=document.querySelector(".mzt-connect-other"),details=document.querySelector(".mzt-connect-details"),summary=details?.querySelector("summary");
+          if(!button||!summary||!details)return false;
+          return details.open === ${screen.id === "connection-actions-open"} &&
+            (button.getAttribute("aria-expanded")==="true")===details.open &&
+            [button,summary].every(n=>n.offsetHeight>=44 && n.offsetWidth>=44 && n.scrollWidth<=n.clientWidth+1) &&
+            !document.querySelector(".mzt-private,.mzt-qr");
+        })()`), `Web PP-07 connection actions fit and do not expose credentials at ${width}px`);
+      }
       if (site === "web" && screen.path.startsWith("/account/security")) {
         await until('Boolean(document.querySelector(".mzt-account-identity") && document.querySelectorAll(".mzt-profile-preferences .mz-switch input").length === 2)');
         assert.ok(await evaluate(`(() => {
