@@ -344,3 +344,7 @@ Run 47534984555 passed build, type checks, UI/web/API and PostgreSQL integration
 ## LR-01E1 — Admin contextual integration
 
 Primary list/filter/detail paths now resolve explicit source + field registries. Support summary/list/dock/history and status choices, account summary, finance cases, order/payment/job projections, staff, sessions, publication and audit outcomes use Semantic SVG. API values and permissions remain unchanged. Admin order delivery is a fulfillment job projection, not owner delivery; tests distinguish both. Literal fields remain literal. Explicit command labels take precedence. Legacy generic valueText, source freshness/configuration, settings, enrollment, dynamic command results, audience/notification states and discovery diagnostics are scheduled for LR-01E2 before full acceptance. No blanket raw-code substitution. CI pending.
+
+### LR-01E1 CI correction
+
+Run 47538013727 passed build, type checks, unit and database integration (286 tests), customer Chromium smoke and 380 viewport checks, but admin Chromium failed at the former HIGH priority SVG selector. The new Semantic SVG has no legacy data-priority attribute. Keep client identity, avatar and profile assertions; separately require the HIGH priority chip's known attention status, label, visible SVG and exact priorityHigh path. Scope OPEN support status to the summary top and verify its waiting tone and label. No production code, fixture data or CI gates changed. Full rerun pending.
