@@ -9,7 +9,10 @@
     "./style.css": "./src/style.css",
     "./status/core": "./src/status/core.ts",
     "./status/tokens": "./src/status/tokens.ts",
-    "./status/registry/*": "./src/status/registry/*.ts"
+    "./status/registry/*": "./src/status/registry/*.ts",
+    "./status": "./src/status/Status.tsx",
+    "./status/symbols": "./src/status/symbols.tsx",
+    "./status/style.css": "./src/status/status.css"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
