@@ -668,6 +668,7 @@ try {
     await click("Подтвердить и выполнить");
   }
   await menu("Сотрудники");
+  await until('(() => { const state = document.querySelector("td[data-column=enrollmentState] .mz-semantic-status[data-known=true][data-tone=success]"); return state?.querySelector(".mz-semantic-status__label")?.textContent === "Подключён" && Boolean(state.querySelector("svg")); })()');
   await click("Создать сотрудника");
   await fill("username", "new-employee");
   await fill("temporaryPassword", fixtureTemporary);
