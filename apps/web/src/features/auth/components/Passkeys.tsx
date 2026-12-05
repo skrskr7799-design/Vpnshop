@@ -14,14 +14,18 @@ type Confirmation = { id: string; target: string; purpose: string };
 const methodLabels = { EMAIL: "Текущий пароль", GOOGLE: "Google", TELEGRAM: "Telegram" };
 type Method = keyof typeof methodLabels;
 
-export function Passkeys() {
+export function useCustomerPasskeyData() {
   const { data: user } = useMe();
   const enabled = usePasskeyCapability().data?.enabled === true;
   const scope = ["owner", user?.id, user?.sessionId];
   const available = enabled && !!user;
-  const cache = useQueryClient();
   const keys = useQuery({ queryKey: [...scope, "passkey-list"], enabled: available, retry: false,
     queryFn: ({ signal }) => request<{ items: PasskeySummary[] }>(passkeysPath, { signal }) });
+  return { available, scope, keys };
+}
+export function Passkeys({ embedded = false }: { embedded?: boolean } = {}) {
+  const { available, scope, keys } = useCustomerPasskeyData();
+  const cache = useQueryClient();
   const identities = useQuery({ queryKey: [...scope, "identities"], enabled: available, retry: false,
     queryFn: ({ signal }) => request<{ identities: { provider: string; usable: boolean }[] }>("/auth/oauth/identities", { signal }) });
   const proofs = useQuery({ queryKey: [...scope, "proofs"], enabled: available, retry: false,
@@ -78,8 +82,9 @@ export function Passkeys() {
     }
   }
 
-  return <Card className="mzt-panel">
-    <h2 className="mzt-section-title"><Icon name="key" size={20} />Ключи доступа</h2>
+  const Surface = embedded ? "section" : Card;
+  return <Surface className={embedded ? "mz-security-content" : "mzt-panel"}>
+    <h2 className={embedded ? "mz-visually-hidden" : "mzt-section-title"}><Icon name="key" size={20} />Ключи доступа</h2>
     {keys.isPending && <p role="status">Загружаем ключи…</p>}
     {keys.isError && <p role="alert">{passkeyError(keys.error, getErrorMessage)} <Button variant="quiet" onClick={() => void keys.refetch()}>Повторить</Button></p>}
     {keys.data && !keys.isError && <PasskeyList items={keys.data.items} onRename={key => open({ kind: "rename", key })}
@@ -107,5 +112,5 @@ export function Passkeys() {
           variant={operation.kind === "remove" ? "danger" : undefined}>{operation.kind === "remove" ? "Отозвать" : "Продолжить"}</Button>
       </form>}
     </Dialog>
-  </Card>;
+  </Surface>;
 }

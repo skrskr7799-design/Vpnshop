@@ -707,7 +707,10 @@ try {
   assert.equal(await evaluate('document.querySelectorAll(".admin-session-card > button").length'), 1);
   await fit();
   await click("Завершить остальные сессии");
+  await evaluate('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=2FA]").click()');
   await until(text("Политика: Обязательна"));
+  await until(text("Ключ подключён"));
+  assert.equal(await evaluate('document.querySelectorAll(".mz-security-dock .mz-command-dock-panel:not([hidden])").length'),1);
   assert.deepEqual(visitedStaffOperations, ["staff.create", "staff.role", "user.create", "user.activate", "user.password.set", "revoke-others"]);
   await menu("Аудитории");
   await until(text("Сохранённые сегменты"));
@@ -881,6 +884,12 @@ try {
     await visualQa({ site: "admin", dist, send, evaluate, until, origin,
       prepare: screen => { signedIn = !screen.guest; role = "OWNER"; panelDisabled = screen.id !== "dashboard" && screen.id !== "operations-unavailable"; customerRight = screen.id === "user-subscription-empty" ? "EMPTY" : "ACTIVE"; },
       afterLoad: async screen => {
+        if (screen.id === "security-2fa") {
+          await until('Boolean(document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=2FA]"))');
+          await evaluate('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=2FA]").click()');
+          await until(text("Политика: Обязательна"));
+          return;
+        }
         if (screen.id === "notifications") {
           await until('Boolean(document.querySelector("button[aria-label^=Уведомления]"))');
           await evaluate('document.querySelector("button[aria-label^=Уведомления]").click()');
@@ -936,6 +945,7 @@ try {
         { id: "staff-details", path: "/staff/staff-001", ready: staff.email },
         { id: "staff-sessions", path: "/staff/staff-001/sessions", ready: "Safari · iOS" },
         { id: "security", path: "/security", ready: "Safari · iOS" },
+        { id: "security-2fa", path: "/security", ready: "Безопасность и сессии", afterLoad: true },
         { id: "audit", path: "/audit", ready: "Публикация тарифа" },
         { id: "audit-details", path: "/audit/audit-fixture-001", ready: historical.action },
         { id: "segments", path: "/segments", ready: "Сохранённые сегменты" },

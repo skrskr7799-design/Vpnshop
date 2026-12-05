@@ -5,6 +5,7 @@ import { LabyrinthBackground } from "./maze";
 export { Icon, type IconName } from "./icons";
 export { FormFeedback } from "./form-feedback";
 export { CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, type CommandDockItem } from "./command-dock";
+export { SecuritySymbol, securityCount, type SecuritySymbolState } from "./security-symbol";
 export { PlatformSelector, PlatformIcon, type PlatformChoice } from "./platform-selector";
 export { LabyrinthBackground, SubscriptionChronograph } from "./maze";
 

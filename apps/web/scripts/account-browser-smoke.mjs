@@ -399,6 +399,13 @@ try {
   await until(text("Safari · iOS"));
   assert.ok(await evaluate('document.querySelector(".mzt-profile-identity .mz-muted")?.textContent === "Имя"'), "Profile displays only the public name label");
   await until(text("203.0.113.0/24"));
+  assert.ok(await evaluate('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Сеансы]").getAttribute("aria-expanded") === "true"'));
+  await evaluate('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Способы]").click()');
+  await until(text("Почта и пароль"));
+  await until('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Способы]").getAttribute("aria-label").includes("1 способ")');
+  assert.equal(await evaluate('document.querySelectorAll(".mz-security-dock .mz-command-dock-panel:not([hidden])").length'),1);
+  await evaluate('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Сеансы]").click()');
+  await until(text("203.0.113.0/24"));
   for (const width of [320, 390, 768, 1280]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 820 });
     await until(`(() => {
@@ -695,10 +702,13 @@ try {
     isUserVerified: true, automaticPresenceSimulation: true,
   } });
   await send("Page.navigate", { url: webauthnOrigin + "/account/security" });
+  await until('Boolean(document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Ключи]"))');
+  await evaluate('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Ключи]").click()');
   await click("Добавить ключ");
   await fillAuth({ label: "Ключ Chromium", password: "synthetic-password" });
   await click("Продолжить");
   await until(text("Ключ Chromium"));
+  await until('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Ключи]").getAttribute("aria-label").includes("1 ключ")');
   signedIn = false;
   await send("Page.navigate", { url: webauthnOrigin + "/login" });
   await click("Войти с ключом доступа");
@@ -724,6 +734,13 @@ try {
         if (screen.id === "support") ticket.unread = 1;
       },
       afterLoad: async screen => {
+        if (screen.id === "passkey-security" || screen.id === "security-methods") {
+          const prefix = screen.id === "passkey-security" ? "Ключи" : "Способы";
+          await until(`Boolean(document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=" + ${JSON.stringify(prefix)} + "]"))`);
+          await evaluate(`document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=" + ${JSON.stringify(prefix)} + "]").click()`);
+          await until(text(screen.id === "passkey-security" ? "Добавить ключ" : "Почта и пароль"));
+          return;
+        }
         if (screen.id === "connection") {
           await click("Показать устройства");
           await until(text("Synthetic device"));
@@ -735,7 +752,8 @@ try {
       screens: [
         { id: "login", path: "/login", ready: "Войти в кабинет", guest: true, measure: true },
         { id: "passkey-login", path: "/login", ready: "Войти с ключом доступа", guest: true, passkeys: true },
-        { id: "passkey-security", path: "/account/security", ready: "Ключи доступа", passkeys: true },
+        { id: "passkey-security", path: "/account/security", ready: "Ключи доступа", passkeys: true, afterLoad: true },
+        { id: "security-methods", path: "/account/security", ready: "Способы входа", afterLoad: true },
         { id: "maintenance", path: "/maintenance", ready: "Техническое обслуживание", guest: true, product: "maintenance" },
         { id: "registration-closed", path: "/register", ready: "Регистрация закрыта", guest: true, product: "closed" },
         { id: "payments-closed", path: "/account/plans", ready: "Покупка временно недоступна", product: "closed" },

@@ -1,11 +1,11 @@
 import { NameSelection } from "../NameSelection";
-import { Badge, Button, Card, ConfirmDialog, EmptyState, Icon, PageHeader, StatusIndicator, Switch } from "@vpn/ui";
+import { CommandDock, SecuritySymbol, securityCount, Badge, Button, Card, ConfirmDialog, EmptyState, Icon, PageHeader, StatusIndicator, Switch } from "@vpn/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { request } from "../../../api/client";
-import { Passkeys } from "../components/Passkeys";
-import { LoginMethods } from "../components/LoginMethods";
+import { Passkeys, useCustomerPasskeyData } from "../components/Passkeys";
+import { LoginMethods, useLoginMethodData } from "../components/LoginMethods";
 import { useLogout, useMe } from "../queries";
 import { NoticePreferences } from "../../account/NoticesPage";
 import { LoadState } from "../../account/account";
@@ -37,6 +37,19 @@ export function SecurityPage() {
   const [reducedMotion, setReducedMotion] = useState(motionDisabled);
   const { data: user } = useMe();
   const [params] = useSearchParams();
+  const { methods, proofs } = useLoginMethodData();
+  const passkeys = useCustomerPasskeyData();
+  const [securityOpen, setSecurityOpen] = useState<string | null>(() => params.has("error") || params.has("linked") || params.has("reauth") ? "methods" : "sessions");
+  const seenProofs = useRef(new Set<string>());
+  useEffect(() => {
+    if (!proofs.isSuccess) return;
+    const fresh = proofs.data.confirmations.filter(proof => !seenProofs.current.has(proof.id));
+    fresh.filter(proof => !String(proof.purpose).startsWith("PASSKEY_") || passkeys.available).forEach(proof => seenProofs.current.add(proof.id));
+    if (fresh.some(proof => String(proof.purpose).startsWith("PASSKEY_")) && passkeys.available) setSecurityOpen("passkeys");
+    else if (fresh.some(proof => !String(proof.purpose).startsWith("PASSKEY_"))) setSecurityOpen("methods");
+  }, [proofs.data, proofs.isSuccess, passkeys.available]);
+  const usableCount = methods.isSuccess ? methods.data.identities.filter(identity => identity.usable).length : undefined;
+  const keyCount = passkeys.keys.isSuccess ? passkeys.keys.data.items.length : undefined;
   const logout = useLogout();
   const [error, setError] = useState("");
   const [target, setTarget] = useState<Device | "others" | null>(null);
@@ -73,10 +86,12 @@ export function SecurityPage() {
         </div>
       </div>
     </section>
-    <Card className="mzt-panel"><LoginMethods /></Card>
-    <Passkeys />
-    <section className="mz-card mzt-panel" aria-labelledby="sessions-title">
-      <h2 className="mzt-section-title" id="sessions-title"><Icon name="shield" size={20} />Активные устройства</h2>
+    <section className="mz-card mzt-panel"><h2 className="mzt-section-title"><Icon name="shield" size={20}/>Безопасность</h2>
+      <CommandDock className="mz-security-dock" label="Безопасность аккаунта" openId={securityOpen} onOpenChange={setSecurityOpen} items={[
+        { id:"methods", label:"Способы входа", value: methods.isError ? "Нет данных" : usableCount === undefined ? "Загрузка" : securityCount(usableCount, ["способ","способа","способов"]), icon:<SecuritySymbol kind="methods" state={usableCount === undefined ? "unknown" : usableCount ? "connected" : "attention"}/>, content:<LoginMethods embedded/> },
+        ...(passkeys.available ? [{ id:"passkeys", label:"Ключи доступа", value: passkeys.keys.isError ? "Нет данных" : keyCount === undefined ? "Загрузка" : securityCount(keyCount, ["ключ","ключа","ключей"]), icon:<SecuritySymbol kind="passkey" state={keyCount === undefined ? "unknown" : keyCount ? "connected" : "empty"}/>, content:<Passkeys embedded/> }] : []),
+        { id:"sessions", label:"Сеансы", value: devices.isError ? "Нет данных" : devices.data ? securityCount(devices.data.sessions.length, ["устройство","устройства","устройств"]) : "Загрузка", icon:<SecuritySymbol kind="sessions" state={devices.isError || !devices.data ? "unknown" : devices.data.sessions.some(device => device.current) ? "connected" : "neutral"}/>, content:<section aria-labelledby="sessions-title">
+      <h2 className="mz-visually-hidden" id="sessions-title">Активные устройства</h2>
       <p className="mz-muted">Устройства, на которых выполнен вход в кабинет. Не список VPN-подключений.</p>
       <LoadState pending={devices.isPending} error={devices.error} retry={devices.refetch} />
       {!devices.isError && devices.data?.sessions.length === 0 && <EmptyState title="Активных сеансов нет" icon="monitor" />}
@@ -99,6 +114,8 @@ export function SecurityPage() {
       </li>)}</ul>}
       {!devices.isError && (devices.data?.sessions.length ?? 0) > 1 && <Button variant="danger" onClick={() => { setError(""); setTarget("others"); }}>Завершить остальные сеансы</Button>}
       <p className="mz-muted mzt-device-note">Тип устройства определяется приблизительно. Сеть показана в сокращённом виде по данным сеанса.</p>
+    </section> },
+      ]}/>
     </section>
     <Card className="mzt-panel" aria-labelledby="display-preferences-title">
       <h2 className="mzt-section-title" id="display-preferences-title">Внешний вид</h2>

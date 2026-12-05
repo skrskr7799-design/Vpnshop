@@ -10,15 +10,19 @@ import { path, useStaffPasskeyCapability } from "./staff-passkeys";
 
 type Operation = { kind: "add" } | { kind: "rename" | "remove"; key: PasskeySummary };
 
-export function StaffPasskeys() {
+export function useStaffPasskeyData() {
   const me = useSession();
   const available = useStaffPasskeyCapability().data?.enabled && !!me?.permissions.includes("security:self");
+  const keys = useQuery({ queryKey: ["admin", me?.user.id, me?.security.version, "passkey-list"], enabled: !!available, retry: false,
+    queryFn: ({ signal }) => api<{ items: PasskeySummary[] }>(path, { signal }) });
+  return { available, me, keys };
+}
+export function StaffPasskeys({ embedded = false }: { embedded?: boolean } = {}) {
+  const { available, me, keys } = useStaffPasskeyData();
   const cache = useQueryClient();
   const [operation, setOperation] = useState<Operation | null>(null);
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState("");
-  const keys = useQuery({ queryKey: ["admin", me?.user.id, me?.security.version, "passkey-list"], enabled: !!available, retry: false,
-    queryFn: ({ signal }) => api<{ items: PasskeySummary[] }>(path, { signal }) });
   if (!available || !me) return null;
   const supported = passkeysSupported();
 
@@ -55,8 +59,8 @@ export function StaffPasskeys() {
     finally { setBusy(false); }
   }
 
-  return <section className="mz-card panel">
-    <h2><Icon name="key" size={20} /> Ключи доступа</h2>
+  return <section className={embedded ? "mz-security-content" : "mz-card panel"}>
+    <h2 className={embedded ? "mz-visually-hidden" : undefined}><Icon name="key" size={20} /> Ключи доступа</h2>
     {keys.isPending && <p role="status">Загружаем ключи…</p>}
     {keys.isError && <p role="alert">{passkeyError(keys.error, errorText)} <Button onClick={() => void keys.refetch()} variant="quiet">Повторить</Button></p>}
     {keys.data && !keys.isError && <PasskeyList items={keys.data.items}

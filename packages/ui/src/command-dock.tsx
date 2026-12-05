@@ -3,18 +3,23 @@ import { Icon } from "./icons";
 
 export type CommandDockItem = { id: string; label: string; value?: string; icon: ReactNode; content: ReactNode };
 /** Local disclosures, not route tabs. Keep hidden bodies mounted so a retry or draft is not lost on switching. */
-export function CommandDock({ items, label }: { items: readonly CommandDockItem[]; label: string }) {
+export function CommandDock({ items, label, openId, onOpenChange, lockedOpen, className = "" }: {
+  items: readonly CommandDockItem[]; label: string; openId?: string | null; onOpenChange?: (id: string | null) => void; lockedOpen?: string; className?: string;
+}) {
   const prefix = useId();
-  const [active, setActive] = useState<string>();
+  const [internal, setInternal] = useState<string | null>(null);
+  const active = lockedOpen ?? (openId !== undefined ? openId : internal);
+  function setActive(id: string | null) { if (lockedOpen) return; if (openId === undefined) setInternal(id); onOpenChange?.(id); }
   const buttons = useRef(new Map<string, HTMLButtonElement>());
-  function close(id: string) { setActive(undefined); buttons.current.get(id)?.focus(); }
-  return <section className="mz-command-dock" aria-label={label}>
+  function close(id: string) { if (lockedOpen) return; setActive(null); buttons.current.get(id)?.focus(); }
+  return <section className={["mz-command-dock", className].filter(Boolean).join(" ")} aria-label={label}>
     <div className="mz-command-dock-rail" style={{ gridTemplateColumns: `repeat(${Math.max(1, items.length)}, minmax(0, 1fr))` }}>
       {items.map(item => <button key={item.id} ref={node => { if (node) buttons.current.set(item.id, node); else buttons.current.delete(item.id); }}
         className="mz-command-dock-trigger" type="button" id={prefix + "-" + item.id}
         aria-expanded={active === item.id} aria-controls={prefix + "-panel-" + item.id}
         aria-label={item.label + (item.value ? ": " + item.value : "")}
-        onClick={() => setActive(previous => previous === item.id ? undefined : item.id)}>
+        disabled={!!lockedOpen}
+        onClick={() => setActive(active === item.id ? null : item.id)}>
         {item.icon}<span className="mz-command-dock-label">{item.label}</span>
         {item.value && <span className="mz-command-dock-value">{item.value}</span>}
       </button>)}
@@ -22,7 +27,7 @@ export function CommandDock({ items, label }: { items: readonly CommandDockItem[
     {items.map(item => <div key={item.id} className="mz-command-dock-panel" id={prefix + "-panel-" + item.id}
       role="region" aria-labelledby={prefix + "-" + item.id} hidden={active !== item.id}
       onKeyDown={event => { if (event.key === "Escape" && !event.defaultPrevented && !(event.target instanceof Element && event.target.closest("dialog"))) { event.stopPropagation(); close(item.id); } }}>
-      <div className="mz-command-dock-heading"><h3>{item.label}</h3><button type="button" className="mz-command-dock-close" aria-label="Свернуть" onClick={() => close(item.id)}><Icon name="close" size={18}/></button></div>
+      <div className="mz-command-dock-heading"><h3>{item.label}</h3><button type="button" className="mz-command-dock-close" aria-label="Свернуть" disabled={!!lockedOpen} onClick={() => close(item.id)}><Icon name="close" size={18}/></button></div>
       {item.content}
     </div>)}
   </section>;

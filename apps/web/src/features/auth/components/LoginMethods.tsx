@@ -16,15 +16,20 @@ const purposeLabels: Record<Purpose, string> = { LINK: "Подключить", U
 const usesEmail = (purpose: Purpose) => purpose === "VERIFY_EMAIL" || purpose === "SET_PASSWORD";
 type Proof = { id: string; target: AuthProvider; purpose: Purpose };
 
-export function LoginMethods() {
+export function useLoginMethodData() {
   const { data: user } = useMe();
   const scope = ["owner", user?.id, user?.sessionId] as const;
-  const cache = useQueryClient();
-  const enabled = useAuthCapabilities();
   const methods = useQuery({ queryKey: [...scope, "identities"], queryFn: ({ signal }) =>
     request<{ identities: Method[] }>("/auth/oauth/identities", { signal }), retry: false });
   const proofs = useQuery({ queryKey: [...scope, "proofs"], queryFn: ({ signal }) =>
     request<{ confirmations: Proof[] }>("/auth/oauth/reauth", { signal }), retry: false });
+  return { methods, proofs };
+}
+export function LoginMethods({ embedded = false }: { embedded?: boolean } = {}) {
+  const { data: user } = useMe();
+  const cache = useQueryClient();
+  const enabled = useAuthCapabilities();
+  const { methods, proofs } = useLoginMethodData();
   const [action, setAction] = useState<{ target: AuthProvider; purpose: Purpose } | null>(null);
   const [emailProof, setEmailProof] = useState<Proof | null>(null);
   const [sent, setSent] = useState(false);
@@ -105,7 +110,7 @@ export function LoginMethods() {
   }
 
   return <section className="mzt-auth-methods" aria-labelledby="methods-title">
-    <h2 id="methods-title" className="mzt-section-title"><Icon name="key" size={20} />Способы входа</h2>
+    <h2 id="methods-title" className={embedded ? "mz-visually-hidden" : "mzt-section-title"}><Icon name="key" size={20} />Способы входа</h2>
     {sent && <Toast>Запрос принят. Откройте письмо в этом браузере.</Toast>}
     <p>{user?.emailVerified ? "Почта подтверждена." : user?.email ? "Почта ожидает подтверждения." : "Адрес электронной почты не добавлен."}</p>
     {!user?.emailVerified && enabled.data?.emailAvailable === false && <p className="mz-muted">Подтверждение по почте сейчас недоступно.</p>}

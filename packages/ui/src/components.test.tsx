@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, NotificationCount, PlatformSelector, SectionCapsule, BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, TimelineEntry, ActionRail, DataListHeader, EventLog, EventLogEntry, Feedback, ObservationStatus, MetricCard } from "./index";
+import { SecuritySymbol, securityCount, CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, NotificationCount, PlatformSelector, SectionCapsule, BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, TimelineEntry, ActionRail, DataListHeader, EventLog, EventLogEntry, Feedback, ObservationStatus, MetricCard } from "./index";
 
 describe("MZT UI semantics", () => {
   it("renders only real notification counts, preserving unknown and capped states", () => {
@@ -239,4 +239,14 @@ it("renders closed, named dock disclosures without pretending that commands have
   expect(html).toContain("Статус: В работе");
   expect(html).toContain('data-priority="URGENT"');
   expect(renderToStaticMarkup(<SupportChoice name="priority" label="Приоритет" value="HIGH" options={[{value:"HIGH",label:"Высокий",icon:<SupportPrioritySymbol priority="HIGH"/>}]}/>)).toContain('checked=""');
+});
+
+it("uses real security counts and distinguishes unknown from connected", () => {
+  expect([0,1,2,5,11,21,24].map(n => securityCount(n,["ключ","ключа","ключей"]))).toEqual(["0 ключей","1 ключ","2 ключа","5 ключей","11 ключей","21 ключ","24 ключа"]);
+  expect(renderToStaticMarkup(<SecuritySymbol kind="2fa" state="unknown"/>)).toContain('data-security-state="unknown"');
+  const html = renderToStaticMarkup(<CommandDock label="Безопасность" openId="sessions" items={[{id:"sessions",label:"Сеансы",icon:<SecuritySymbol kind="sessions"/>,content:<p>Последняя активность</p>},{id:"methods",label:"Способы входа",icon:<SecuritySymbol kind="methods"/>,content:<p>Почта и пароль</p>}]}/>);
+  expect(html.match(/aria-expanded="true"/g)).toHaveLength(1);
+  expect(html).toContain("Последняя активность");
+  expect(html).toContain("Почта и пароль");
+  expect(html.match(/ hidden=""/g)).toHaveLength(1);
 });

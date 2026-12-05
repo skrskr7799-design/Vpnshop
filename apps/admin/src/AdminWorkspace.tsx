@@ -1,7 +1,7 @@
 import { NotificationCenter } from "./NotificationCenter";
-import { StaffPasskeys } from "./StaffPasskeys";
+import { StaffPasskeys, useStaffPasskeyData } from "./StaffPasskeys";
 import { useProductBrand } from "./config";
-import { CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, type CommandDockItem, Badge, BrandMark, Button, Disclosure, CodeDisplay, Dialog, MobileSidebar, EmptyState, Icon, IconButton, InfoTip, Input, LabyrinthBackground, MobileNavigation, PageHeader, SignatureScene, StatusIndicator, Tabs, Timeline, buttonClass, type IconName } from "@vpn/ui";
+import { CommandDock, SecuritySymbol, securityCount, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, type CommandDockItem, Badge, BrandMark, Button, Disclosure, CodeDisplay, Dialog, MobileSidebar, EmptyState, Icon, IconButton, InfoTip, Input, LabyrinthBackground, MobileNavigation, PageHeader, SignatureScene, StatusIndicator, Tabs, Timeline, buttonClass, type IconName } from "@vpn/ui";
 import { supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -373,6 +373,9 @@ function StaffOnboarding() {
   </section>;
 }
 function OwnSessions() {
+  const [securityOpen, setSecurityOpen] = useState<string | null>("sessions");
+  const passkeys = useStaffPasskeyData();
+  const keyCount = passkeys.keys.isSuccess ? passkeys.keys.data.items.length : undefined;
   const [issue, setIssue] = useState("");
   const [busy, setBusy] = useState(false);
   const [setup, setSetup] = useState<{ token: string; secret: string }>();
@@ -398,14 +401,17 @@ function OwnSessions() {
     finally { setBusy(false); }
   }
   const policies = { required: "Обязательна", optional: "По выбору", disabled: "Отключена" };
-  return <List title="Безопасность и сессии" path="/auth/sessions"
+  const sessionList = <List title="Сеансы" nested path="/auth/sessions"
     columns={[]} renderRows={rows => <SessionCards rows={rows} action={row =>
       <Button variant="danger" disabled={busy} onClick={() => void change("/auth/sessions/" + row.id, "DELETE")}>
         {row.current ? "Завершить текущую сессию" : "Завершить сеанс"}</Button>} />}
     footer={<><Button variant="danger" disabled={busy} onClick={() => void change("/auth/sessions/revoke-others", "POST")}>Завершить остальные сессии</Button>
-      {issue && <p role="alert">{issue}</p>}</>}>
-    <StaffPasskeys />
-    {me.security && <section className="mz-card panel"><h2>Двухфакторная аутентификация</h2>
+      {issue && <p role="alert">{issue}</p>}</>} />;
+  return <><PageHeader title="Безопасность и сессии"/>
+    <section className="mz-card panel">
+    <CommandDock className="mz-security-dock" label="Безопасность сотрудника" openId={securityOpen} onOpenChange={setSecurityOpen} lockedOpen={setup || codes.length ? "totp" : undefined} items={[
+      ...(passkeys.available ? [{ id:"passkeys", label:"Ключи доступа", value: passkeys.keys.isError ? "Нет данных" : keyCount === undefined ? "Загрузка" : securityCount(keyCount, ["ключ","ключа","ключей"]), icon:<SecuritySymbol kind="passkey" state={keyCount === undefined ? "unknown" : keyCount ? "connected" : "empty"}/>, content:<StaffPasskeys embedded/> }] : []),
+      { id:"totp", label:"2FA", value: me.security.policy === "disabled" ? "Отключена" : me.security.enrolled ? "Подключена" : "Не подключена", icon:<SecuritySymbol kind="2fa" state={me.security.policy === "disabled" ? "empty" : me.security.enrolled ? "connected" : me.security.policy === "required" ? "attention" : "empty"}/>, content:<section className="mz-security-content"><h2 className="mz-visually-hidden">Двухфакторная аутентификация</h2>
       <div className="admin-security-state"><p>Политика: {policies[me.security.policy]}</p>
         <StatusIndicator status={me.security.enrolled ? "ENROLLED" : "PENDING"} tone={me.security.enrolled ? "success" : "neutral"}>{me.security.enrolled ? "Ключ подключён" : "Ключ не подключён"}</StatusIndicator></div>
       {me.security.policy === "optional" && !setup && codes.length === 0 && (me.security.enrolled ?
@@ -416,6 +422,7 @@ function OwnSessions() {
           after={async result => {
             if (!result.stageToken) return;
             const response = await api<{ secret: string }>("/auth/2fa/enroll/start", { method: "POST", body: { stageToken: result.stageToken } });
+            setSecurityOpen("totp");
             setSetup({ token: result.stageToken, secret: response.secret });
           }} />)}
       {setup && <form onSubmit={event => void confirm(event)}>
@@ -427,8 +434,11 @@ function OwnSessions() {
       {codes.length > 0 && <><p>Сохраните резервные коды. Они показаны один раз.</p>
         <ul>{codes.map(code => <li key={code}><CodeDisplay>{code}</CodeDisplay></li>)}</ul>
         <Button onClick={() => setCodes([])}>Коды сохранены</Button></>}
-    </section>}
-  </List>;
+    </section> },
+      { id:"sessions", label:"Сеансы", icon:<SecuritySymbol kind="sessions"/>, content:sessionList },
+    ]}/>
+    </section>
+  </>;
 }
 type ServiceStatus = {
   key: string; state: "FRESH" | "STALE" | "UNAVAILABLE"; observedAt: string | null; reasonCode: string | null;
