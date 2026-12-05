@@ -1,6 +1,6 @@
 import { useProductConfig } from "../../config";
 import { ProductLinks } from "../../components/ProductLinks";
-import { Disclosure, Badge, Breadcrumbs, Button, ConfirmDialog, Dialog, Icon, PageHeader, StatusIndicator, Timeline, TimelineEntry, Conversation, ConversationDay, ConversationMessage, MessageComposer, ActionRail, Input, Select, Textarea } from "@vpn/ui";
+import { CommandDock, SupportStatusSymbol, Badge, Breadcrumbs, Button, ConfirmDialog, Dialog, Icon, PageHeader, StatusIndicator, Timeline, TimelineEntry, Conversation, ConversationDay, ConversationMessage, MessageComposer, ActionRail, Input, Select, Textarea } from "@vpn/ui";
 import type { CaseSummary, OwnerOrderSummary, Page, SupportDetail } from "@vpn/shared";
 import { supportCategory } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";
@@ -148,8 +148,7 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
       <header className="mzt-support-heading">
         <div className="mzt-support-meta"><span className="mz-muted">№ {ticket.id.slice(0, 8)}</span><StatusIndicator status={ticket.status} appearance="capsule">{supportCaption(ticket.status)}</StatusIndicator></div>
         <h2>{ticket.subject || categoryCaption(ticket.category)}</h2>
-        <div className="mzt-support-meta"><span>{categoryCaption(ticket.category)}</span><span>Обновлено: {date(ticket.updatedAt)}</span></div>
-        {ticket.orderId && <Link className="mz-navigation-link" to={`/account/orders/${ticket.orderId}`}>Связанный заказ <Icon name="arrow" size={16} /></Link>}
+
       </header>
       <div className="mzt-support-chat">
         {(cursor || query.data?.messages.nextCursor) && <ActionRail label="Навигация по переписке">
@@ -170,16 +169,18 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
         <MessageComposer name="message" value={draft} onChange={setDraft} label="Сообщение" hint="Сообщение увидит поддержка MZT. Не отправляйте пароли и ссылки для подключения." sendLabel="Отправить" pending={pending} />
       </form>}
       {error && !confirmClose && <p role="alert">{error}</p>}
-      {ticket.status !== "CLOSED" && <ActionRail label="Действия с обращением">
+      <CommandDock label="Обращение" items={[
+        { id: "status", label: "Статус", value: supportCaption(ticket.status), icon: <SupportStatusSymbol status={ticket.status}/>, content: <>
+          <StatusIndicator status={ticket.status}>{supportCaption(ticket.status)}</StatusIndicator>
+          {ticket.status !== "CLOSED" && <ActionRail label="Действия с обращением">
         {ticket.status === "RESOLVED" && <Button variant="secondary" loading={pending} onClick={() => void transition("reopen")}><Icon name="refresh" size={16} />Открыть снова</Button>}
         <Button variant="quiet" disabled={pending} onClick={() => setConfirmClose(true)}><Icon name="check" size={16} />Закрыть обращение</Button>
-      </ActionRail>}
-      <ConfirmDialog open={confirmClose} title="Закрыть обращение" confirmLabel="Закрыть" busy={pending}
-        onClose={() => setConfirmClose(false)} onConfirm={() => void transition("close")}>
-        <p>Обращение № {ticket.id.slice(0, 8)} будет закрыто. Переписка останется в истории.</p>
-        {error && <p role="alert">{error}</p>}
-      </ConfirmDialog>
-      <Disclosure className="mzt-disclosure" icon="clock" label="История обращения">
+      </ActionRail>}</> },
+        { id: "details", label: "Сведения", value: categoryCaption(ticket.category), icon: <Icon name="receipt" size={28}/>, content: <>
+          <p>{categoryCaption(ticket.category)}</p><p className="mz-muted">Обновлено: {date(ticket.updatedAt)}</p>
+          {ticket.orderId && <Link className="mz-navigation-link" to={`/account/orders/${ticket.orderId}`}>Связанный заказ <Icon name="arrow" size={16} /></Link>}
+        </> },
+        { id: "history", label: "История", icon: <Icon name="clock" size={28}/>, content: <>
         {query.data?.history.items.length === 0 && <p className="mz-muted">Изменений статуса пока нет.</p>}
         <Timeline appearance="activity">{query.data?.history.items.map(entry =>
           <TimelineEntry key={entry.id} title={supportCaption(entry.status)} dateTime={entry.createdAt} timeLabel={date(entry.createdAt)} />)}</Timeline>
@@ -187,7 +188,13 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
           {historyCursor && <Button variant="secondary" onClick={() => setHistoryCursor(undefined)}>Последние изменения</Button>}
           {query.data?.history.nextCursor && <Button variant="secondary" onClick={() => setHistoryCursor(query.data!.history.nextCursor!)}>Ранние изменения</Button>}
         </ActionRail>
-      </Disclosure>
+      </> },
+      ]} />
+      <ConfirmDialog open={confirmClose} title="Закрыть обращение" confirmLabel="Закрыть" busy={pending}
+        onClose={() => setConfirmClose(false)} onConfirm={() => void transition("close")}>
+        <p>Обращение № {ticket.id.slice(0, 8)} будет закрыто. Переписка останется в истории.</p>
+        {error && <p role="alert">{error}</p>}
+      </ConfirmDialog>
     </section>}
   </>;
 }

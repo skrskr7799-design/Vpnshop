@@ -231,3 +231,13 @@ describe("MZT UI semantics", () => {
     expect(renderToStaticMarkup(<BrandMark variant="wordmark" />)).toContain('width="747" height="250"');
   });
 });
+
+import { CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice } from "./index";
+it("renders closed, named dock disclosures without pretending that commands have executed", () => {
+  const html = renderToStaticMarkup(<CommandDock label="Управление" items={[{ id:"status", label:"Статус", value:"В работе", icon:<SupportStatusSymbol status="IN_PROGRESS"/>, content:<p>Сохранение</p> }, { id:"priority", label:"Приоритет", icon:<SupportPrioritySymbol priority="URGENT"/>, content:<p>Выбор</p> }]}/>);
+  expect(html.match(/aria-expanded="false"/g)).toHaveLength(2);
+  expect(html.match(/ hidden=""/g)).toHaveLength(2);
+  expect(html).toContain("Статус: В работе");
+  expect(html).toContain('data-priority="URGENT"');
+  expect(renderToStaticMarkup(<SupportChoice name="priority" label="Приоритет" value="HIGH" options={[{value:"HIGH",label:"Высокий",icon:<SupportPrioritySymbol priority="HIGH"/>}]}/>)).toContain('checked=""');
+});

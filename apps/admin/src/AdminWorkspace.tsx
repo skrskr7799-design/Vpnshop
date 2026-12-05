@@ -1,7 +1,7 @@
 import { NotificationCenter } from "./NotificationCenter";
 import { StaffPasskeys } from "./StaffPasskeys";
 import { useProductBrand } from "./config";
-import { Badge, BrandMark, Button, Disclosure, CodeDisplay, Dialog, MobileSidebar, EmptyState, Icon, IconButton, InfoTip, Input, LabyrinthBackground, MobileNavigation, PageHeader, SignatureScene, StatusIndicator, Tabs, Timeline, buttonClass, type IconName } from "@vpn/ui";
+import { CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, type CommandDockItem, Badge, BrandMark, Button, Disclosure, CodeDisplay, Dialog, MobileSidebar, EmptyState, Icon, IconButton, InfoTip, Input, LabyrinthBackground, MobileNavigation, PageHeader, SignatureScene, StatusIndicator, Tabs, Timeline, buttonClass, type IconName } from "@vpn/ui";
 import { supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -605,7 +605,7 @@ export default function AdminWorkspace() {
         filters={[["active", "В продаже", ["true", "false"]]]} destination={row => "/plans/" + row.id}><PlanCreate /></List>} />
       <Route path="plans/:id" element={<PlanDetail actions={(plan, versions, publications) => <PlanActions plan={plan} versions={versions} publications={publications} />} />} />
       <Route path="support" element={<SupportQueue />}>
-        <Route path=":id" element={<SupportDetail command={ticket => <SupportActions key={ticket.id} ticket={ticket} />} />} />
+        <Route path=":id" element={<SupportDetail command={(ticket, _refresh, history) => <SupportActions key={ticket.id} ticket={ticket} history={history} />} />} />
       </Route>
       <Route path="audit" element={<Permit permission="audit:read"><List title="Журнал действий" path="/audit"
         columns={["action", "actorId", "permission", "entityId", "reason", "commandId", "createdAt"]}
@@ -711,7 +711,7 @@ function SupportRail() {
   </section>;
 }
 
-function SupportActions({ ticket }: { ticket: { id: string; [key: string]: unknown } }) {
+function SupportActions({ ticket, history }: { ticket: { id: string; [key: string]: unknown }; history: ReactNode }) {
   const staff = useAssignees();
   const assigned = typeof ticket.assigneeId === "string" ? ticket.assigneeId : "";
   const options = (staff.data?.items ?? []).map(row => ({ value: row.id, label: row.username }));
@@ -725,14 +725,24 @@ function SupportActions({ ticket }: { ticket: { id: string; [key: string]: unkno
       operation={canReply ? "support.reply" : "support.action"} permission={canReply ? "support:reply" : "support:write"}
       fields={[{ name: "publicReply", label: "Ответ клиенту", type: "textarea", hint: "Сообщение увидит клиент." }]} />}
     {!replyAvailable && <p className="admin-meta">{ticket.status === "CLOSED" ? "Обращение закрыто." : "Обращение решено. Для ответа сначала откройте его снова."}</p>}
-    {canManage && <div className="admin-support-controls" aria-label="Управление обращением">
-      {ticket.status !== "CLOSED" && <Action key={ticket.id + ":status"} {...common} title="Изменить статус" operation="support.action" permission="support:write"
-        fields={[{ name: "status", label: "Новый статус", options: statusOptions }]} />}
-      <Action {...common} title="Изменить приоритет" operation="support.action" permission="support:write"
-      fields={[{ name: "priority", label: "Приоритет", options: [{ value: "LOW", label: "Низкий" }, { value: "NORMAL", label: "Обычный" },
-        { value: "HIGH", label: "Высокий" }, { value: "URGENT", label: "Срочный" }], value: String(ticket.priority ?? "NORMAL") }]} />
-    <RequestState state={staff} />
-    {staff.data && <Action key={assigned} {...common} title="Назначить ответственного" operation="support.action" permission="support:write"
-      fields={[{ name: "assigneeId", label: "Ответственный", options, required: false, clearable: true, value: assigned }]} />}</div>}
+    <CommandDock label="Управление обращением" items={[
+      ...(canManage && ticket.status !== "CLOSED" ? [{
+        id: "status", label: "Статус", value: valueText(ticket.status), icon: <SupportStatusSymbol status={String(ticket.status)}/>,
+        content: <Action key={ticket.id + ":status"} {...common} embedded title="Изменить статус" operation="support.action" permission="support:write"
+          fields={[{ name: "status", label: "Новый статус", options: statusOptions }]}
+          renderFields={pending => <SupportChoice key={String(ticket.status)} name="status" label="Новый статус" disabled={pending} options={statusOptions.map(status => ({ value: status, label: valueText(status), icon: <SupportStatusSymbol status={status}/> }))}/>} />
+      }] : []),
+      ...(canManage ? [{
+        id: "priority", label: "Приоритет", value: valueText(ticket.priority), icon: <SupportPrioritySymbol priority={String(ticket.priority)}/>,
+        content: <Action {...common} embedded title="Изменить приоритет" operation="support.action" permission="support:write"
+          fields={[{ name: "priority", label: "Приоритет", options: ["LOW", "NORMAL", "HIGH", "URGENT"], value: String(ticket.priority ?? "NORMAL") }]}
+          renderFields={pending => <SupportChoice key={String(ticket.priority)} name="priority" label="Приоритет" disabled={pending} value={String(ticket.priority ?? "NORMAL")} options={["LOW", "NORMAL", "HIGH", "URGENT"].map(priority => ({ value: priority, label: valueText(priority), icon: <SupportPrioritySymbol priority={priority}/> }))}/>} />
+      }, {
+        id: "operator", label: "Оператор", value: ticket.assignee ? valueText(ticket.assignee) : "Не назначен", icon: <Icon name="users" size={28}/>,
+        content: <><RequestState state={staff}/>{staff.data && <Action key={assigned} {...common} embedded title="Назначить ответственного" operation="support.action" permission="support:write"
+          fields={[{ name: "assigneeId", label: "Ответственный", options, required: false, clearable: true, value: assigned }]} />}</>
+      }] : []),
+      { id: "history", label: "История", icon: <Icon name="clock" size={28}/>, content: history },
+    ] satisfies CommandDockItem[]} />
   </>;
 }

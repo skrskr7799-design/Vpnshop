@@ -626,7 +626,7 @@ export function PlanDetail({ actions }: { actions?: (plan: Row, rows: Row[], pub
   </>}</>;
 }
 
-export function SupportDetail({ command }: { command?: (ticket: Row, refresh: () => unknown) => ReactNode }) {
+export function SupportDetail({ command }: { command?: (ticket: Row, refresh: () => unknown, history: ReactNode) => ReactNode }) {
   const { id } = useParams();
   const [pagination, setPagination] = useSearchParams();
   const cache = useQueryClient();
@@ -695,9 +695,7 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
         {query.data.messages.nextCursor && <Button variant="secondary" onClick={() => changePage("cursor", query.data!.messages.nextCursor!)}>Ранее</Button>}
         {pagination.has("cursor") && <Button variant="secondary" onClick={() => changePage("cursor")}>К новым сообщениям</Button>}
       </ActionRail>
-      {command?.(query.data.case, query.refetch)}
-    </section>
-    <Disclosure className="panel" icon="clock" label="История обращения">{query.data.history.items.length ? <Timeline appearance="activity">{query.data.history.items.map(entry =>
+      {command?.(query.data.case, query.refetch, <>{query.data.history.items.length ? <Timeline appearance="activity">{query.data.history.items.map(entry =>
         <TimelineEntry key={entry.id} title={valueText(entry.status)} dateTime={typeof entry.createdAt === "string" ? entry.createdAt : undefined}
           timeLabel={valueText(entry.createdAt)}>
           <p className="admin-meta">Автор: {supportActor(entry)}</p>
@@ -707,6 +705,7 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
         {pagination.has("historyCursor") && <Button variant="quiet" onClick={() => changePage("historyCursor")}>Последние изменения</Button>}
         {query.data.history.nextCursor && <Button variant="quiet" onClick={() => changePage("historyCursor", query.data!.history.nextCursor!)}>Ранние статусы</Button>}
       </ActionRail>
-    </Disclosure>
+    </>)}
+    </section>
   </>}</>;
 }

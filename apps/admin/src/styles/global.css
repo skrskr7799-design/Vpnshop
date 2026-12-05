@@ -435,8 +435,9 @@
 .admin-support-composer { min-width: 0; display: grid; gap: 8px; }
 .admin-support-composer form { max-width: none; margin: 0; gap: 8px; }
 .admin-support-facts .mz-navigation-link { width: fit-content; max-width: 100%; }
-.admin-support-controls { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,12rem),1fr)); align-items: start; gap: 8px; border-block-start: 1px solid var(--mz-line); padding-block-start: 12px; }
-.admin-support-controls > * { min-width: 0; }
+.admin-support-conversation > .mz-command-dock { margin-block-start: 8px; }
+.admin-main .mz-command-choices .mz-command-choice { display:flex; align-items:center; gap:8px; }
+.admin-main .mz-command-choices input[type="radio"] { min-height:0; padding:0; border:0; }
 
 /* P04-C: subject-first ticket navigation, one visual identity in both lists. */
 .admin-ticket-identity { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }

@@ -372,6 +372,12 @@ try {
   assert.equal(await evaluate('document.querySelectorAll(".mz-conversation-day").length'), 1);
   assert.ok(await evaluate('Boolean(document.querySelector(".mz-conversation[data-appearance=private]"))'));
   assert.ok(await evaluate('Boolean(document.querySelector(".mzt-thread-form button[type=submit]:disabled"))'));
+  await until('document.querySelectorAll(".mz-command-dock-trigger").length === 3');
+  assert.equal(await evaluate('document.querySelectorAll(".mz-command-dock-panel:not([hidden])").length'), 0);
+  await evaluate('document.querySelector(".mz-command-dock-trigger[aria-label^=Сведения]").click()');
+  await until(text("Связанный заказ"));
+  await evaluate('document.querySelector(".mz-command-dock-trigger[aria-label^=Статус]").click()');
+  await until('document.querySelectorAll(".mz-command-dock-panel:not([hidden])").length === 1');
   await click("Закрыть обращение");
   await click("Закрыть");
   await until(text("Обращение закрыто."));
