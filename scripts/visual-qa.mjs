@@ -135,6 +135,21 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
       })`);
       assert.ok(geometry.root <= width && geometry.viewport === width, `${site} ${screen.id} overflow at ${width}: ${JSON.stringify(geometry)}`);
       assert.equal(geometry.headings, 1, `${site} ${screen.id} page heading`);
+      if (screen.id === "support-thread") {
+        assert.ok(await evaluate(`(() => {
+          const header = document.querySelector(".mz-support-header");
+          if (!header) return false;
+          const bounds = header.getBoundingClientRect();
+          const parts = [header.querySelector(".mz-support-header-identity"), header.querySelector(".mz-support-header-status"), header.querySelector(".mz-support-header-updated"), header.querySelector(".mz-support-header-subject")];
+          if (parts.some(x => !x)) return false;
+          const rects = parts.map(x => x.getBoundingClientRect());
+          const overlap = (a,b) => Math.min(a.right,b.right)-Math.max(a.left,b.left)>1 && Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1;
+          return rects.every(r => r.left >= bounds.left-1 && r.right <= bounds.right+1) &&
+            !rects.some((a,i) => rects.slice(i+1).some(b => overlap(a,b))) &&
+            header.querySelector(".mz-support-header-category").textContent.trim().length > 0 &&
+            header.querySelector(".mz-support-header-subject").scrollHeight <= header.querySelector(".mz-support-header-subject").clientHeight+1;
+        })()`), `${site} support identity and metadata fit without overlap at ${width}px`);
+      }
       if (site === "web" && screen.id === "support" && width === 320) {
         const title = await evaluate(`(() => {
           const h = document.querySelector("main h1");

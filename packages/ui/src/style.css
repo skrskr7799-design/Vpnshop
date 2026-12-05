@@ -867,3 +867,17 @@ html:has(.mz-mobile-sidebar[open]) { overflow: hidden; }
 .mz-security-symbol[data-security-state="revoked"] { color:var(--mz-danger); }
 
 .mz-security-content { display:grid; gap:var(--mz-space-3); }
+
+/* PP-03: compact support identity, natural wrapping instead of competing metadata. */
+.mz-support-header { display:grid; min-width:0; gap:6px; overflow-wrap:anywhere; }
+.mz-support-header-top { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:8px 16px; min-width:0; }
+.mz-support-header-identity { display:flex; align-items:flex-start; flex:1 1 12rem; gap:8px; min-width:0; }
+.mz-support-header-icon { flex:none; display:grid; place-items:center; width:28px; height:28px; color:var(--mz-violet); }
+.mz-support-header-reference { flex:1; min-width:0; display:grid; gap:3px; }
+.mz-support-header-title-row { display:flex; flex-wrap:wrap; align-items:center; gap:0 4px; min-width:0; }
+.mz-support-header .mz-support-heading-title { font-size:clamp(1rem, .94rem + .4vw, 1.25rem); font-weight:700; line-height:1.3; letter-spacing:-.025em; min-width:0; overflow-wrap:anywhere; }
+.mz-support-header-category { font-size:.86rem; line-height:1.4; color:var(--mz-secondary); }
+.mz-support-header-status { display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0; max-width:100%; }
+.mz-support-header-status .mz-badge { max-width:100%; }
+.mz-support-header-updated { font-size:.78rem; line-height:1.4; color:var(--mz-secondary); }
+.mz-support-header .mz-support-header-subject { font-size:clamp(1.12rem,1rem + .5vw,1.4rem); font-weight:650; line-height:1.35; margin-block-start:2px; overflow-wrap:anywhere; }

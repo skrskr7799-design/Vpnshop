@@ -401,7 +401,7 @@ function OwnSessions() {
     finally { setBusy(false); }
   }
   const policies = { required: "Обязательна", optional: "По выбору", disabled: "Отключена" };
-  const sessionList = <List title="Сеансы" nested path="/auth/sessions"
+  const sessionList = <List title="Сеансы" nested hideHeading path="/auth/sessions"
     columns={[]} renderRows={rows => <SessionCards rows={rows} action={row =>
       <Button variant="danger" disabled={busy} onClick={() => void change("/auth/sessions/" + row.id, "DELETE")}>
         {row.current ? "Завершить текущую сессию" : "Завершить сеанс"}</Button>} />}

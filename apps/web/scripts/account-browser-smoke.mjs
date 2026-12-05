@@ -354,6 +354,7 @@ try {
   assert.equal(ticket.subject, "Помощь с заказом для теста");
   await until(text("Помощь с заказом для теста"));
   assert.equal(verifiedReads, 1);
+  assert.ok(await evaluate('(() => { const h = document.querySelector(".mz-support-header"); return h?.querySelector("h1").textContent === "Обращение #case-smo" && h.querySelector(".mz-support-header-category").textContent === "Оплата" && h.querySelector(".mz-support-header-subject").textContent === "Помощь с заказом для теста" && h.querySelector(".mz-support-header-updated").textContent.startsWith("Обновлено: ") && Boolean(h.querySelector(".mz-status-label")); })()'), "Support header preserves reference, category, complete subject, update and status");
   assert.equal(await evaluate("Boolean(window.__supportUnsafe || document.querySelector('.mz-conversation img'))"), false);
   assert.ok(await evaluate('Boolean(document.querySelector(".mz-conversation > [data-direction=outgoing] .mz-message-text"))'));
   await verifyComposerMotion({ evaluate, until });

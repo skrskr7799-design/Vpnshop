@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SecuritySymbol, securityCount, CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, NotificationCount, PlatformSelector, SectionCapsule, BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, TimelineEntry, ActionRail, DataListHeader, EventLog, EventLogEntry, Feedback, ObservationStatus, MetricCard } from "./index";
+import { SupportHeader, SecuritySymbol, securityCount, CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, NotificationCount, PlatformSelector, SectionCapsule, BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, TimelineEntry, ActionRail, DataListHeader, EventLog, EventLogEntry, Feedback, ObservationStatus, MetricCard } from "./index";
 
 describe("MZT UI semantics", () => {
   it("renders only real notification counts, preserving unknown and capped states", () => {
@@ -249,4 +249,18 @@ it("uses real security counts and distinguishes unknown from connected", () => {
   expect(html).toContain("Последняя активность");
   expect(html).toContain("Почта и пароль");
   expect(html.match(/ hidden=""/g)).toHaveLength(1);
+});
+
+it("keeps all support header facts and the complete subject in one page heading hierarchy", () => {
+  const subject = "Длинная тема обращения " + "без потери информации ".repeat(10);
+  const html = renderToStaticMarkup(<SupportHeader reference="21d381cb-0000-4000-8000-000000000000" category="Оплата" subject={subject} updated="5 дек. 2026 г., 00:20" status={<StatusIndicator status="OPEN" appearance="capsule">Ожидает ответа поддержки</StatusIndicator>} referenceAction={<Button>Копировать</Button>}/>);
+  expect(html.match(/<h1\b/g)).toHaveLength(1);
+  expect(html).toContain("Обращение #21d381cb");
+  expect(html).toContain("21d381cb-0000-4000-8000-000000000000");
+  expect(html).toContain("Оплата");
+  expect(html).toContain(subject);
+  expect(html).toContain("Обновлено: ");
+  expect(html).toContain("5 дек. 2026 г., 00:20");
+  expect(html).toContain("Ожидает ответа поддержки");
+  expect(html).toContain("Копировать");
 });

@@ -1,6 +1,6 @@
 import { useProductConfig } from "../../config";
 import { ProductLinks } from "../../components/ProductLinks";
-import { CommandDock, SupportStatusSymbol, Badge, Breadcrumbs, Button, ConfirmDialog, Dialog, Icon, PageHeader, StatusIndicator, Timeline, TimelineEntry, Conversation, ConversationDay, ConversationMessage, MessageComposer, ActionRail, Input, Select, Textarea } from "@vpn/ui";
+import { SupportHeader, CommandDock, SupportStatusSymbol, Badge, Breadcrumbs, Button, ConfirmDialog, Dialog, Icon, PageHeader, StatusIndicator, Timeline, TimelineEntry, Conversation, ConversationDay, ConversationMessage, MessageComposer, ActionRail, Input, Select, Textarea } from "@vpn/ui";
 import type { CaseSummary, OwnerOrderSummary, Page, SupportDetail } from "@vpn/shared";
 import { supportCategory } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";
@@ -142,14 +142,11 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
     setConfirmClose(false);
     await query.refetch();
   }
-  return <><Breadcrumbs><Link to="/account/support"><Icon name="back" size={16} />Все обращения</Link></Breadcrumbs><PageHeader title="Обращение" />
+  return <><Breadcrumbs><Link to="/account/support"><Icon name="back" size={16} />Все обращения</Link></Breadcrumbs>{(!ticket || query.isError) && <PageHeader title="Обращение" />}
     <LoadState pending={query.isPending} error={query.error} retry={query.refetch} />
     {ticket && !query.isError && <section className="mz-card mzt-panel mzt-support-thread">
-      <header className="mzt-support-heading">
-        <div className="mzt-support-meta"><span className="mz-muted">№ {ticket.id.slice(0, 8)}</span><StatusIndicator status={ticket.status} appearance="capsule">{supportCaption(ticket.status)}</StatusIndicator></div>
-        <h2>{ticket.subject || categoryCaption(ticket.category)}</h2>
-
-      </header>
+      <SupportHeader reference={ticket.id} category={categoryCaption(ticket.category)} subject={ticket.subject || categoryCaption(ticket.category)}
+        updated={date(ticket.updatedAt)} status={<StatusIndicator status={ticket.status} appearance="capsule">{supportCaption(ticket.status)}</StatusIndicator>}/>
       <div className="mzt-support-chat">
         {(cursor || query.data?.messages.nextCursor) && <ActionRail label="Навигация по переписке">
           {cursor && <Button variant="quiet" onClick={() => setCursor(undefined)}>Новые сообщения</Button>}

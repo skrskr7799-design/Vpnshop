@@ -456,6 +456,29 @@ export function Breadcrumbs({ children }: { children: ReactNode }) {
   return <nav aria-label="Навигационная цепочка" className="mz-breadcrumbs">{children}</nav>;
 }
 export const PageHeaderAside = createContext<ReactNode>(null);
+/** Ticket identity is the page heading; category, current state, update and full subject stay visible. */
+export function SupportHeader({ reference, category, subject, updated, status, referenceAction }: {
+  reference: string; category: string; subject: string; updated: ReactNode; status: ReactNode; referenceAction?: ReactNode;
+}) {
+  const aside = useContext(PageHeaderAside);
+  return <header className="mz-support-header">
+    <div className="mz-support-header-top">
+      <div className="mz-support-header-identity">
+        <span className="mz-support-header-icon"><Icon name="support" size={22}/></span>
+        <div className="mz-support-header-reference">
+          <div className="mz-support-header-title-row">
+            <h1 className="mz-support-heading-title" tabIndex={-1} title={reference}>Обращение #{reference.slice(0,8)}</h1>
+            {referenceAction}
+          </div>
+          <p className="mz-support-header-category">{category}</p>
+        </div>
+      </div>
+      <div className="mz-support-header-status">{status}{aside}</div>
+    </div>
+    <p className="mz-support-header-updated">Обновлено: {updated}</p>
+    <h2 className="mz-support-header-subject">{subject}</h2>
+  </header>;
+}
 export function PageHeader({ title, eyebrow, description, actions, breakTitleAtSeparators = false }: { title: string; eyebrow?: ReactNode; description?: ReactNode; actions?: ReactNode; breakTitleAtSeparators?: boolean }) {
   const aside = useContext(PageHeaderAside);
   return <header className="mz-page-header"><div className="mz-page-heading">{eyebrow && <p className="mz-page-eyebrow">{eyebrow}</p>}

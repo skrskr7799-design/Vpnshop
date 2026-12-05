@@ -708,6 +708,7 @@ try {
   assert.equal(await evaluate(text("Raw fixture UA must not render")), false);
   assert.equal(await evaluate('document.querySelectorAll(".admin-session-card > button").length'), 1);
   await fit();
+  assert.equal(await evaluate('[...document.querySelectorAll(".mz-security-dock .mz-command-dock-panel:not([hidden]) h2")].filter(h => h.textContent === "Сеансы").length'),0, "No duplicate session heading inside dock");
   await click("Завершить остальные сессии");
   await evaluate('document.querySelector(".mz-security-dock .mz-command-dock-trigger:has(svg[data-kind$=fa])").click()');
   await until(text("Политика: Обязательна"));
@@ -783,6 +784,7 @@ try {
   await clickTicket();
   await until('Boolean(document.querySelector(".admin-support-composer textarea[name=publicReply]")?.checkVisibility())');
   assert.ok(await evaluate('document.querySelector(".admin-support-primary").innerText.includes("Клиент") && document.querySelector(".admin-support-primary").innerText.includes("Приоритет")'));
+  assert.ok(await evaluate('(() => { const h = document.querySelector(".mz-support-header"); return h?.querySelector("h1").textContent === "Обращение #case-1" && h.querySelector(".mz-support-header-category").textContent === "Выдача доступа" && h.querySelector(".mz-support-header-subject").textContent === "Уточнение по выдаче доступа" && h.querySelector(".mz-support-header-updated").textContent.startsWith("Обновлено: ") && Boolean(h.querySelector(".mz-status-label")) && Boolean(h.querySelector("button[aria-label^=Копировать]")); })()'), "Admin support header retains full facts and copy action");
   assert.equal(await evaluate('document.querySelector(".admin-support-details").open'), false);
   await click("Сведения об обращении");
   await until('document.querySelector(".admin-support-details").open');
