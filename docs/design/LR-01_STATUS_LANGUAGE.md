@@ -340,3 +340,7 @@ Owner selected the base Semantic SVG variant; alternatives stay isolated in Stat
 ### LR-01D CI correction
 
 Run 47534984555 passed build, type checks, UI/web/API and PostgreSQL integration (286 tests), then failed in the new Chromium assertion: the fixture has order.moneyStatus WAITING and a separate payment attempt UNKNOWN. The test searched for the attention icon inside the order facts. Scope the unknown assertion to the payment-attempt history and independently assert the waiting order-money label, tone and SVG. No production code, fixture state or test gates changed. Full rerun pending.
+
+## LR-01E1 — Admin contextual integration
+
+Primary list/filter/detail paths now resolve explicit source + field registries. Support summary/list/dock/history and status choices, account summary, finance cases, order/payment/job projections, staff, sessions, publication and audit outcomes use Semantic SVG. API values and permissions remain unchanged. Admin order delivery is a fulfillment job projection, not owner delivery; tests distinguish both. Literal fields remain literal. Explicit command labels take precedence. Legacy generic valueText, source freshness/configuration, settings, enrollment, dynamic command results, audience/notification states and discovery diagnostics are scheduled for LR-01E2 before full acceptance. No blanket raw-code substitution. CI pending.

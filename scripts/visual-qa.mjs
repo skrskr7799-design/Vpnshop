@@ -141,7 +141,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
           const details = card?.querySelector(".admin-support-details");
           if (!card || !details || details.open !== ${screen.id === "support-details-open"}) return false;
           const bounds = card.getBoundingClientRect();
-          const nodes = [...card.querySelectorAll(".admin-support-reference,.mz-badge,.admin-support-client,.admin-support-client-identity,.admin-support-profile,.admin-support-chip,summary,.admin-support-identifiers,.admin-support-order,.admin-support-identities")].filter(x => x.checkVisibility());
+          const nodes = [...card.querySelectorAll(".admin-support-reference,.mz-badge,.mz-semantic-status,.admin-support-client,.admin-support-client-identity,.admin-support-profile,.admin-support-chip,summary,.admin-support-identifiers,.admin-support-order,.admin-support-identities")].filter(x => x.checkVisibility());
           return nodes.every(x => { const r=x.getBoundingClientRect(); return r.left>=bounds.left-1 && r.right<=bounds.right+1 && x.scrollWidth<=x.clientWidth+1; }) &&
             details.querySelectorAll("summary").length === 1;
         })()`), `Admin PP-04 summary fits at ${width}px (${screen.id})`);

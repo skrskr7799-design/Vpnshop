@@ -784,7 +784,7 @@ try {
   await clickTicket();
   await until('Boolean(document.querySelector(".admin-support-composer textarea[name=publicReply]")?.checkVisibility())');
   assert.ok(await evaluate('(() => { const h = document.querySelector(".admin-support-summary"); return h.querySelector(".admin-support-client").innerText.includes("Клиент") && h.querySelector(".admin-support-client-identity strong").textContent === "p•••@example.invalid" && h.querySelector(".admin-support-avatar").textContent === "P" && h.querySelector(".admin-support-profile").getAttribute("href") === "/users/id-customer" && h.querySelector(".admin-support-primary").textContent.includes("Приоритет") && Boolean(h.querySelector("svg[data-priority=HIGH]")); })()'), "Client identity and semantic priority remain available");
-  assert.ok(await evaluate('(() => { const h = document.querySelector(".admin-support-summary"); return !document.querySelector(".mz-support-header") && document.querySelector("main h1").textContent === "Уточнение по выдаче доступа" && h.querySelector(".admin-support-reference").textContent.includes("case-1") && h.querySelector(".admin-support-primary").innerText.includes("Выдача доступа") && Boolean(h.querySelector(".mz-status-label")) && Boolean(h.querySelector("button[aria-label^=Копировать]")); })()'), "Admin PP-04 retains ticket subject, number, category, status and copy action");
+  assert.ok(await evaluate('(() => { const h = document.querySelector(".admin-support-summary"); return !document.querySelector(".mz-support-header") && document.querySelector("main h1").textContent === "Уточнение по выдаче доступа" && h.querySelector(".admin-support-reference").textContent.includes("case-1") && h.querySelector(".admin-support-primary").innerText.includes("Выдача доступа") && Boolean(h.querySelector(".mz-semantic-status__label")) && Boolean(h.querySelector(".mz-semantic-status svg")) && Boolean(h.querySelector("button[aria-label^=Копировать]")); })()'), "Admin PP-04 retains ticket subject, number, category, status and copy action");
   assert.equal(await evaluate('document.querySelector(".admin-support-details").open'), false);
   await click("Сведения и действия");
   await until('document.querySelector(".admin-support-details").open');
@@ -947,7 +947,7 @@ try {
         { id: "dashboard", path: "/", ready: "Движения по валюте", measure: true },
         { id: "users", path: "/users", ready: customer.email },
         { id: "user-details", path: "/users/id-customer", ready: "Профиль" },
-        { id: "user-subscription-empty", path: "/users/id-customer", ready: "Подписка · Отсутствует" },
+        { id: "user-subscription-empty", path: "/users/id-customer", ready: "Нет подписки" },
         { id: "user-devices", path: "/users/id-customer", ready: "Профиль", afterLoad: true },
         { id: "user-periods", path: "/users/id-customer/periods", ready: order.id },
         { id: "subscriptions", path: "/subscriptions", ready: customer.id },

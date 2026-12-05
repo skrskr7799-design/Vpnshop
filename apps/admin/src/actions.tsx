@@ -77,7 +77,7 @@ export function PlanActions({ plan, versions, publications }: { plan: Row; versi
     <section className="mz-card panel">
       <h2>Расписание публикаций</h2>
       <p>Дата и время вводятся в часовом поясе устройства. Если тариф изменится, запланированная версия не заменит новые условия.</p>
-      {publications.length > 0 && <Table rows={publications} columns={["status", "dueAt", "name", "amountMinor", "currency", "durationMonths"]} />}
+      {publications.length > 0 && <Table statusSource="/plans/publications" rows={publications} columns={["status", "dueAt", "name", "amountMinor", "currency", "durationMonths"]} />}
       {Boolean(plan.isActive) && !pending && <Action title="Запланировать публикацию" operation="plan.schedule" permission="plans:write"
         target={plan.id} version={version} fields={[...fields, { name: "dueAt", label: "Дата и время", type: "datetime-local" }]} />}
       {pending && <Action title="Отменить запланированную публикацию" operation="plan.cancel_schedule" permission="plans:write"

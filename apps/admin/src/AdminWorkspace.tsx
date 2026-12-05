@@ -1,7 +1,15 @@
+import { StatusView } from "@vpn/ui/status";
+import { StatusSymbol } from "@vpn/ui/status/symbols";
+import { lookupStatus } from "@vpn/ui/status/core";
+import { supportStatus as ticketStates, supportPriority as ticketPriorities } from "@vpn/ui/status/registry/support";
+import { userStatus, staffStatus } from "@vpn/ui/status/registry/accounts";
+import { accountActivation } from "@vpn/ui/status/registry/activation";
+import { subscriptionRight } from "@vpn/ui/status/registry/subscriptions";
+import { panelInventory } from "@vpn/ui/status/registry/inventory";
 import { NotificationCenter } from "./NotificationCenter";
 import { StaffPasskeys, useStaffPasskeyData } from "./StaffPasskeys";
 import { useProductBrand } from "./config";
-import { CommandDock, SecuritySymbol, securityCount, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, type CommandDockItem, Badge, BrandMark, Button, Disclosure, CodeDisplay, Dialog, MobileSidebar, EmptyState, Icon, IconButton, InfoTip, Input, LabyrinthBackground, MobileNavigation, PageHeader, SignatureScene, StatusIndicator, Tabs, Timeline, buttonClass, type IconName } from "@vpn/ui";
+import { CommandDock, SecuritySymbol, securityCount, SupportChoice, type CommandDockItem, Badge, BrandMark, Button, Disclosure, CodeDisplay, Dialog, MobileSidebar, EmptyState, Icon, IconButton, InfoTip, Input, LabyrinthBackground, MobileNavigation, PageHeader, SignatureScene, StatusIndicator, Tabs, Timeline, buttonClass, type IconName } from "@vpn/ui";
 import { supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -12,8 +20,7 @@ import { AccessActions, CustomerCredentials, Invite, OrderActions, PlanActions, 
 import { api, ApiError, errorText } from "./api";
 import { Session, useCan, useSession, type Principal } from "./session";
 import { Dashboard, Detail, Facts, jobColumns, jobFilters, List, orderColumns, orderFilters, PlanDetail,
-  RequestState, SupportDetail, SupportTicketIdentity, SessionCards, Freshness, type Row, ticketColumns, ticketFilters, states, useAdmin, valueText, optionCaption } from "./views";
-import { subscriptionRightCaption } from "./language-presentation";
+  RequestState, SupportDetail, SupportTicketIdentity, SessionCards, Freshness, type Row, ticketColumns, ticketFilters, useAdmin, valueText } from "./views";
 
 const groups: { title: string; links: [path: string, title: string, permission: string, icon: IconName][] }[] = [
   { title: "Управление магазином", links: [["/", "Обзор", "dashboard:read", "grid"], ["/users", "Пользователи", "users:read", "users"],
@@ -269,9 +276,9 @@ function CustomerDetails({ row }: { row: Row }) {
     <section className="mz-card customer-summary" aria-label="Карточка пользователя">
       <PageHeader title={name} description={row.mztName && row.email ? String(row.email) : undefined} />
       <div className="mz-actions">
-        {typeof row.status === "string" && <StatusIndicator status={row.status}>Аккаунт · {states[row.status] ?? row.status}</StatusIndicator>}
-        {typeof row.activation === "string" && <StatusIndicator status={row.activation}>Активация · {states[row.activation] ?? row.activation}</StatusIndicator>}
-        {typeof row.right === "string" && <StatusIndicator status={row.right}>Подписка · {subscriptionRightCaption(row.right)}</StatusIndicator>}
+        {typeof row.status === "string" && <span className="admin-meta">Аккаунт · <StatusView presentation={lookupStatus(userStatus, row.status, "admin")} /></span>}
+        {typeof row.activation === "string" && <span className="admin-meta">Активация · <StatusView presentation={lookupStatus(accountActivation, row.activation, "admin")} /></span>}
+        {typeof row.right === "string" && <span className="admin-meta">Подписка · <StatusView presentation={lookupStatus(subscriptionRight, row.right, "admin")} /></span>}
       </div>
       {coverage && <div className="customer-summary__coverage">
         {days !== null && <span><strong>{days}</strong> дн. · до {valueText(coverage.endsAt)}</span>}
@@ -284,7 +291,7 @@ function CustomerDetails({ row }: { row: Row }) {
         <AccessActions row={row} section="account" />
       </section>}
       {tab === "subscription" && <>
-        <section className="mz-card panel"><h2>Подписка</h2><Facts data={row}
+        <section className="mz-card panel"><h2>Подписка</h2><Facts statusSource="/users" data={row}
           keys={["right", "coverage", "subscription", "subscriptionLinkPolicy"].filter(key => Object.hasOwn(row, key))} />
           <Link className={buttonClass("secondary")} to={`/users/${row.id}/periods`}>Периоды доступа</Link>
         </section>
@@ -322,13 +329,13 @@ function OrderDetails() {
   const finance = useCan("finance:read");
   return <Detail title="Детали заказа" path="/orders">{row => <>
     <section className="mz-card panel"><h2>Условия заказа и текущее состояние</h2>
-      <Facts data={row} keys={["id", "status", "allocated", "delivery", "revision", "snapshot", "entitlement", "owner"]} /></section>
+      <Facts statusSource="/orders" data={row} keys={["id", "status", "allocated", "delivery", "revision", "snapshot", "entitlement", "owner"]} /></section>
     <section className="mz-card panel"><h2>От оплаты до подключения</h2>
       <div className="admin-trace"><Timeline>
-        <li><h3>Попытки оплаты</h3><Facts data={row} keys={["attempts"]} />
+        <li><h3>Попытки оплаты</h3><Facts statusSource="/orders" data={row} keys={["attempts"]} />
           {finance && <Link to={"/orders/" + row.id + "/finance"}>Финансовые операции заказа</Link>}</li>
         <li><h3>Распределение денег и период</h3><Facts data={row} keys={["allocation", "period"]} /></li>
-        <li><h3>Задача выдачи</h3><Facts data={row} keys={["job"]} /></li>
+        <li><h3>Задача выдачи</h3><Facts statusSource="/orders" data={row} keys={["job"]} /></li>
         <li><h3>Наблюдения панели</h3><Facts data={row} keys={["observations"]} /></li>
       </Timeline></div>
       <Link to={"/support?orderId=" + row.id}>Обращения по заказу</Link></section>
@@ -520,7 +527,7 @@ function Inventory() {
       </div>
       <p className="admin-meta">До {state.data.pageSize} записей на запрос с паузой от {state.data.cadenceSeconds} с.</p>
       {current && <div className="admin-inventory-progress">
-        <p role="status">Проверено {checked ?? "—"}{measured ? ` из ${total}` : ""} · {valueText(current.status)}</p>
+        <p role="status">Проверено {checked ?? "—"}{measured ? ` из ${total}` : ""} · <StatusView presentation={lookupStatus(panelInventory, current.status, "admin")} mode="compact" /></p>
         <progress aria-label="Прогресс сверки" max={measured ? total : undefined} value={measured ? checked ?? undefined : undefined} />
         <Facts data={current} keys={["matched", "unbound", "conflicts", "purchasePauseUntil"]} />
         <Link to={`/operations/inventory/${current.id}`}>Посмотреть расхождения</Link>
@@ -594,7 +601,7 @@ export default function AdminWorkspace() {
       </Permit>} />
       <Route path="payments/cases" element={<Permit permission="finance:read"><List title="Проверка операций" path="/payments/cases"
         columns={["id", "kind", "status", "priority", "nextCheckAt", "updatedAt"]}
-        filters={[["status", "Статус", [{ value: "OPEN", label: "Открыта" }, { value: "INVESTIGATING", label: "На проверке" }, { value: "RESOLVED", label: "Завершена" }]]]} destination={row => "/payments/cases/" + row.id}><FinanceNavigation /></List></Permit>} />
+        filters={[["status", "Статус", ["OPEN", "INVESTIGATING", "RESOLVED"]]]} destination={row => "/payments/cases/" + row.id}><FinanceNavigation /></List></Permit>} />
       <Route path="payments/cases/:id" element={<Permit permission="finance:read">
         <Detail title="Проверка операции" path="/payments/cases">{row => <><section className="mz-card panel"><Facts data={row} statusContext="financeCase" /></section>
           <Action title="Записать результат разбора" operation="payment.case_review" permission="finance:reconcile"
@@ -607,7 +614,7 @@ export default function AdminWorkspace() {
       <Route path="jobs" element={<List title="Выдача подписок" path="/jobs" columns={jobColumns} filters={jobFilters}
         destination={row => "/jobs/" + row.id} />} />
       <Route path="jobs/:id" element={<Detail title="Задача выдачи" path="/jobs">{row => <>
-        <section className="mz-card panel"><Facts data={row} /></section>
+        <section className="mz-card panel"><Facts statusSource="/jobs" data={row} /></section>
         {row.revision !== null && row.currentRevision === row.revision && <Action title="Запросить повторную проверку"
           operation="job.requeue" permission="jobs:write" target={row.id} version={String(row.revision)} />}
       </>}</Detail>} />
@@ -621,7 +628,7 @@ export default function AdminWorkspace() {
         columns={["action", "actorId", "permission", "entityId", "reason", "commandId", "createdAt"]}
         filters={[["action", "Действие"], ["entity", "Объект"], ["actorId", "ID сотрудника"], ["entityId", "ID объекта"]]} destination={row => "/audit/" + row.id} /></Permit>} />
       <Route path="audit/:id" element={<Permit permission="audit:read"><Detail title="Запись аудита" path="/audit">
-        {row => <section className="mz-card panel"><Facts data={row} /></section>}
+        {row => <section className="mz-card panel"><Facts statusSource="/audit" data={row} /></section>}
       </Detail></Permit>} />
       <Route path="staff" element={<Permit permission="staff:read"><List title="Сотрудники" path="/staff"
         columns={["username", "role", "status", "activeSessions", "displayName", "enrollmentState", "createdAt", "lastLoginAt"]}
@@ -629,7 +636,7 @@ export default function AdminWorkspace() {
         destination={row => "/staff/" + row.id} footer={<StaffOnboarding />} /></Permit>} />
       <Route path="staff/:id" element={<Permit permission="staff:read"><Detail title="Сотрудник" path="/staff" hideTitle>{row => <>
         <PageHeader title={typeof row.username === "string" ? row.username : "Сотрудник"} description={typeof row.displayName === "string" ? row.displayName : undefined} />
-        <section className="mz-card panel"><div className="mz-actions">{valueText(row.role)}{valueText(row.status)}</div><Facts data={row} /></section><StaffActions row={row} />
+        <section className="mz-card panel"><div className="mz-actions">{valueText(row.role)}<StatusView presentation={lookupStatus(staffStatus, row.status, "admin")} /></div><Facts statusSource="/staff" data={row} /></section><StaffActions row={row} />
       </>}</Detail></Permit>} />
       <Route path="staff/:id/sessions" element={<Permit permission="staff:read">
         <Detail title="Сессии сотрудника" path="/staff">{staff => <List title="Устройства" nested path={`/staff/${staff.id}/sessions`}
@@ -712,7 +719,7 @@ function SupportRail() {
         return <li key={ticket.id}><Link to={to} state={{ returnTo, focusRow: ticket.id }}
           aria-current={pathname === to ? "page" : undefined}>
           <SupportTicketIdentity ticket={ticket} />
-          <span>{valueText(ticket.status)}</span>
+          <span><StatusView presentation={lookupStatus(ticketStates, ticket.status, "admin")} mode="compact" /></span>
           {typeof ticket.customer === "string" && ticket.customer && <small className="admin-meta">{ticket.customer}</small>}
           <small className="admin-meta">{valueText(ticket.updatedAt)}{typeof ticket.unread === "number" && ticket.unread > 0 ? ` · Новых: ${ticket.unread}` : ""}</small>
         </Link></li>;
@@ -737,16 +744,16 @@ function SupportActions({ ticket, history }: { ticket: { id: string; [key: strin
     {!replyAvailable && <p className="admin-meta">{ticket.status === "CLOSED" ? "Обращение закрыто." : "Обращение решено. Для ответа сначала откройте его снова."}</p>}
     <CommandDock label="Управление обращением" items={[
       ...(canManage && ticket.status !== "CLOSED" ? [{
-        id: "status", label: "Статус", value: typeof ticket.status === "string" ? optionCaption(ticket.status) : "—", icon: <SupportStatusSymbol status={String(ticket.status)}/>,
+        id: "status", label: "Статус", value: lookupStatus(ticketStates, ticket.status, "admin").label, icon: <StatusSymbol symbol={lookupStatus(ticketStates, ticket.status, "admin").symbol} size={20}/>,
         content: <Action key={ticket.id + ":status"} {...common} embedded title="Изменить статус" operation="support.action" permission="support:write"
-          fields={[{ name: "status", label: "Новый статус", options: statusOptions }]}
-          renderFields={pending => <SupportChoice key={String(ticket.status)} name="status" label="Новый статус" disabled={pending} options={statusOptions.map(status => ({ value: status, label: optionCaption(status), icon: <SupportStatusSymbol status={status}/> }))}/>} />
+          fields={[{ name: "status", label: "Новый статус", options: statusOptions.map(value => ({ value, label: lookupStatus(ticketStates, value, "admin").label })) }]}
+          renderFields={pending => <SupportChoice key={String(ticket.status)} name="status" label="Новый статус" disabled={pending} options={statusOptions.map(status => ({ value: status, label: lookupStatus(ticketStates, status, "admin").label, icon: <StatusSymbol symbol={lookupStatus(ticketStates, status, "admin").symbol}/> }))}/>} />
       }] : []),
       ...(canManage ? [{
-        id: "priority", label: "Приоритет", value: typeof ticket.priority === "string" ? optionCaption(ticket.priority) : "—", icon: <SupportPrioritySymbol priority={String(ticket.priority)}/>,
+        id: "priority", label: "Приоритет", value: lookupStatus(ticketPriorities, ticket.priority, "admin").label, icon: <StatusSymbol symbol={lookupStatus(ticketPriorities, ticket.priority, "admin").symbol} size={20}/>,
         content: <Action {...common} embedded title="Изменить приоритет" operation="support.action" permission="support:write"
           fields={[{ name: "priority", label: "Приоритет", options: ["LOW", "NORMAL", "HIGH", "URGENT"], value: String(ticket.priority ?? "NORMAL") }]}
-          renderFields={pending => <SupportChoice key={String(ticket.priority)} name="priority" label="Приоритет" disabled={pending} value={String(ticket.priority ?? "NORMAL")} options={["LOW", "NORMAL", "HIGH", "URGENT"].map(priority => ({ value: priority, label: optionCaption(priority), icon: <SupportPrioritySymbol priority={priority}/> }))}/>} />
+          renderFields={pending => <SupportChoice key={String(ticket.priority)} name="priority" label="Приоритет" disabled={pending} value={String(ticket.priority ?? "NORMAL")} options={["LOW", "NORMAL", "HIGH", "URGENT"].map(priority => ({ value: priority, label: lookupStatus(ticketPriorities, priority, "admin").label, icon: <StatusSymbol symbol={lookupStatus(ticketPriorities, priority, "admin").symbol}/> }))}/>} />
       }, {
         id: "operator", label: "Оператор", value: typeof ticket.assignee === "string" && ticket.assignee ? ticket.assignee : "Не назначен", icon: <Icon name="users" size={28}/>,
         content: <><RequestState state={staff}/>{staff.data && <Action key={assigned} {...common} embedded title="Назначить ответственного" operation="support.action" permission="support:write"

@@ -1,4 +1,12 @@
-import { SupportPrioritySymbol, Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, EmptyState, ErrorState, Icon, IconButton, InfoTip, Input, Select, MetricCard, PageHeader, Pagination,
+import { StatusView } from "@vpn/ui/status";
+import { lookupStatus } from "@vpn/ui/status/core";
+import { supportStatus as ticketStates, supportPriority as ticketPriorities } from "@vpn/ui/status/registry/support";
+import { financeCaseStatus as financeStates } from "@vpn/ui/status/registry/finance";
+import { sessionState } from "@vpn/ui/status/registry/security";
+import { auditOutcome } from "@vpn/ui/status/registry/audit";
+import { offerSale } from "@vpn/ui/status/registry/offers";
+import { contextualStatus, contextualCaption, nestedStatusSource } from "./status-presentation";
+import { Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, EmptyState, ErrorState, Icon, IconButton, InfoTip, Input, Select, MetricCard, PageHeader, Pagination,
   Skeleton, StatusIndicator, Timeline, TimelineEntry, Conversation, ConversationDay, ConversationMessage, ActionRail, DataListHeader, EventLog, EventLogEntry, ObservationStatus, type IconName } from "@vpn/ui";
 import { formatMinorAmount, supportCategory, supportPriority, supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -6,7 +14,7 @@ import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode }
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { inNotificationCenter } from "./NotificationCenter";
 import { api, errorText } from "./api";
-import { financeCaseStatus, reasonDescription, filterCaption, isLiteralField } from "./language-presentation";
+import { reasonDescription, filterCaption, isLiteralField } from "./language-presentation";
 import { useCan, useSession } from "./session";
 
 export type Row = Record<string, unknown> & { id: string };
@@ -114,12 +122,18 @@ export function valueText(value: unknown): ReactNode {
 export function optionCaption(value: string): string {
   return Object.hasOwn(states, value) ? states[value]! : Object.hasOwn(domainLabels, value) ? domainLabels[value]! : value;
 }
-function fieldText(key: string, value: unknown): ReactNode {
-  return typeof value === "string" && isLiteralField(key) ? value : valueText(value);
+function fieldText(key: string, value: unknown, source?: string): ReactNode {
+  if (typeof value === "string" && isLiteralField(key)) return value;
+  if (value == null) return valueText(value);
+  const presentation = contextualStatus(source, key, value);
+  if (presentation) return <StatusView presentation={presentation} mode="compact" />;
+  const nested = nestedStatusSource(source, key);
+  if (nested && Array.isArray(value)) return value.length ? <ul>{value.map((item, index) => <li key={index}>{item && typeof item === "object" && !Array.isArray(item) ? <Facts data={item as Record<string, unknown>} statusSource={nested}/> : valueText(item)}</li>)}</ul> : "—";
+  if (nested && typeof value === "object") return <Facts data={value as Record<string, unknown>} statusSource={nested}/>;
+  return valueText(value);
 }
 function FinanceCaseState({ value }: { value: unknown }) {
-  const caption = financeCaseStatus(value);
-  return caption && typeof value === "string" ? <StatusIndicator status={value} tone={value === "RESOLVED" ? "success" : "warning"}>{caption}</StatusIndicator> : valueText(value);
+  return <StatusView presentation={lookupStatus(financeStates, value, "admin")} mode="compact" />;
 }
 function ReasonCode({ value }: { value: unknown }) {
   if (typeof value !== "string" || !value) return valueText(value);
@@ -131,7 +145,7 @@ function fieldMoney(data: Record<string, unknown>, key: string): string | null {
   if (typeof data.currency !== "string" || (typeof value !== "number" && typeof value !== "string")) return null;
   return formatMinorAmount(value, data.currency);
 }
-export function Facts({ data, keys = Object.keys(data), statusContext, fieldLabels, optionLabels }: { data: Record<string, unknown>; keys?: string[]; statusContext?: "financeCase"; fieldLabels?: Record<string, string>; optionLabels?: Record<string, Record<string, string>> }) {
+export function Facts({ data, keys = Object.keys(data), statusContext, statusSource, fieldLabels, optionLabels }: { data: Record<string, unknown>; keys?: string[]; statusContext?: "financeCase"; statusSource?: string; fieldLabels?: Record<string, string>; optionLabels?: Record<string, Record<string, string>> }) {
   return <dl className="facts">{keys.map(key => {
     const value = data[key];
     const money = fieldMoney(data, key);
@@ -140,7 +154,7 @@ export function Facts({ data, keys = Object.keys(data), statusContext, fieldLabe
     return <div key={key} data-fact-wide={complex || identifier || undefined}>
       <dt>{money !== null ? "Сумма" : fieldLabels?.[key] ?? label(key)}</dt>
       <dd>{money !== null ? <span className="admin-money">{money}</span> :
-        identifier ? <Identifier value={value} /> : key === "reasonCode" ? <ReasonCode value={value} /> : key === "status" && statusContext === "financeCase" ? <FinanceCaseState value={value} /> : typeof value === "string" && Object.hasOwn(optionLabels?.[key] ?? {}, value) ? optionLabels?.[key]?.[value] : fieldText(key, value)}</dd>
+        identifier ? <Identifier value={value} /> : key === "reasonCode" ? <ReasonCode value={value} /> : key === "status" && statusContext === "financeCase" ? <FinanceCaseState value={value} /> : typeof value === "string" && Object.hasOwn(optionLabels?.[key] ?? {}, value) ? optionLabels?.[key]?.[value] : fieldText(key, value, statusSource)}</dd>
     </div>;
   })}</dl>;
 }
@@ -203,9 +217,9 @@ function AllocationCell({ value }: { value: unknown }) {
     <Facts data={data} />
   </Disclosure>;
 }
-export function Table({ rows, columns, destination, compactUsers, priority, emptyTitle, filtered = false, support = false, orderList = false }: {
+export function Table({ rows, columns, destination, compactUsers, priority, emptyTitle, filtered = false, support = false, orderList = false, statusSource }: {
   rows: Row[]; columns: string[]; destination?: (row: Row) => string; compactUsers?: boolean; priority?: string[];
-  emptyTitle?: string; filtered?: boolean; support?: boolean; orderList?: boolean;
+  emptyTitle?: string; filtered?: boolean; support?: boolean; orderList?: boolean; statusSource?: string;
 }) {
   const location = useLocation();
   const returnTo = location.pathname + location.search;
@@ -232,13 +246,13 @@ export function Table({ rows, columns, destination, compactUsers, priority, empt
         {index === 0 && destination
           ? <Link id={"row-" + row.id} state={{ returnTo, focusRow: row.id }} to={destination(row)}>{compactUsers && <Icon name="users" size={19} />}
             {compactUsers && typeof row.mztName === "string" && <b>{row.mztName}</b>}
-            {support && key === "subject" ? <SupportTicketIdentity ticket={row} /> : orderList && key === "id" ? <span className="admin-order-identity"><strong>{orderSnapshot?.name || "Заказ"}</strong><small className="admin-meta" title={row.id}>№ {row.id.slice(0, 8)}</small></span> : key === "id" ? <span className="admin-key-link" title={row.id}><CodeDisplay>{row.id}</CodeDisplay></span> : fieldText(key, value)}</Link>
-          : key === "isActive" && typeof value === "boolean" ? <StatusIndicator status={value ? "ACTIVE" : "DISABLED"} tone={value ? "success" : "neutral"}>{value ? "В продаже" : "Не в продаже"}</StatusIndicator>
+            {support && key === "subject" ? <SupportTicketIdentity ticket={row} /> : orderList && key === "id" ? <span className="admin-order-identity"><strong>{orderSnapshot?.name || "Заказ"}</strong><small className="admin-meta" title={row.id}>№ {row.id.slice(0, 8)}</small></span> : key === "id" ? <span className="admin-key-link" title={row.id}><CodeDisplay>{row.id}</CodeDisplay></span> : fieldText(key, value, statusSource)}</Link>
+          : key === "isActive" && typeof value === "boolean" ? <StatusView presentation={lookupStatus(offerSale, value ? "ACTIVE" : "INACTIVE", "admin")} mode="compact" />
           : support && key === "unread" ? (typeof value === "number" && value > 0 ? <span className="admin-ticket-unread" aria-label={`Новые события: ${value}`}>{value}</span> : null)
           : key === "allocation" ? <AllocationCell value={value} />
           : orderPrice ? <span className="admin-money">{currencyMovement(String(orderPrice.amountMinor), orderPrice.currency)}</span>
             : money !== null ? <span className="admin-money">{money}</span>
-            : isKey && typeof value === "string" ? <Identifier value={value} /> : key === "reasonCode" ? <ReasonCode value={value} /> : key === "status" && location.pathname === "/payments/cases" ? <FinanceCaseState value={value} /> : fieldText(key, value)}
+            : isKey && typeof value === "string" ? <Identifier value={value} /> : key === "reasonCode" ? <ReasonCode value={value} /> : fieldText(key, value, statusSource)}
       </td>;
     })}</tr>)}
   </DataTable></div>;
@@ -281,7 +295,6 @@ function AuditEvents({ rows }: { rows: Row[] }) {
       typeof row.actorId === "string" ? "Сотрудник № " + row.actorId.slice(0, 8) : "Сотрудник не указан";
     const day = (value: unknown) => typeof value === "string" && isDate(value) && Number.isFinite(Date.parse(value))
       ? new Date(value).toLocaleDateString("ru-RU", { dateStyle: "long" }) : "Дата неизвестна";
-    const outcome = typeof row.outcome === "string" ? ({ SUCCEEDED: "Выполнено", DENIED: "Отклонено", FAILED: "Ошибка" } as Record<string, string>)[row.outcome] : undefined;
     const entity = typeof row.entity === "string" ? ({ plan: "Тариф", staff: "Сотрудник", user: "Клиент", support: "Поддержка", admin: "Админ-панель", payment: "Платёж" } as Record<string, string>)[row.entity] ?? row.entity : null;
     return <Fragment key={row.id}>
       {(index === 0 || day(row.createdAt) !== day(rows[index - 1]?.createdAt)) && <li className="admin-audit-day"><span>{day(row.createdAt)}</span></li>}
@@ -291,7 +304,7 @@ function AuditEvents({ rows }: { rows: Row[] }) {
       actor={actor} dateTime={typeof row.createdAt === "string" ? row.createdAt : undefined}
       timeLabel={typeof row.createdAt === "string" && Number.isFinite(Date.parse(row.createdAt)) ? new Date(row.createdAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) : "—"}>
       {entity && <span>{entity}{typeof row.entityId === "string" && <> · <span title={row.entityId}>{row.entityId.slice(0, 8)}</span></>}</span>}
-      {row.outcome != null && <span>Результат: {outcome ?? "См. подробности"}</span>}
+      {row.outcome != null && <span>Результат: <StatusView presentation={lookupStatus(auditOutcome, row.outcome, "admin")} mode="compact"/></span>}
     </EventLogEntry></Fragment>;
   })}</EventLog>;
 }
@@ -355,7 +368,7 @@ export function List({ title, path, columns, filters = [], destination, children
       {filters.map(([key, title, values]) => <label key={key}>{title}{values ? <Select name={key} defaultValue={params.get(key) ?? ""}>
         <option value="">Все</option>{values.map(option => {
           const value = typeof option === "string" ? option : option.value;
-          const text = filterCaption(value, values, states[value] ?? domainLabels[value]);
+          const text = filterCaption(value, values, contextualCaption(path, key, value) ?? states[value] ?? domainLabels[value]);
           return <option key={value} value={value}>{text}</option>;
         })}
       </Select> : <Input name={key} defaultValue={params.get(key) ?? ""} />}</label>)}
@@ -375,7 +388,7 @@ export function List({ title, path, columns, filters = [], destination, children
       {filters.some(([field]) => params.has(field)) && <p className="admin-meta admin-filter-values">
         {filters.flatMap(([field, title, values]) => {
           const value = params.get(field);
-          return value ? [<span key={field}>{title} · {values ? filterCaption(value, values, states[value] ?? domainLabels[value]) : value}</span>] : [];
+          return value ? [<span key={field}>{title} · {values ? filterCaption(value, values, contextualCaption(path, field, value) ?? states[value] ?? domainLabels[value]) : value}</span>] : [];
         })}
       </p>}
       {filterForm}
@@ -384,7 +397,7 @@ export function List({ title, path, columns, filters = [], destination, children
     {data && <section className="admin-list-results" aria-label={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"}>
       <DataListHeader title={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"} count={data.items.length} />
       {renderRows && data.items.length ? renderRows(data.items) : path === "/audit" && data.items.length ? <AuditEvents rows={data.items} /> :
-        <Table rows={data.items} columns={columns} destination={destination} compactUsers={path === "/users"}
+        <Table statusSource={path} rows={data.items} columns={columns} destination={destination} compactUsers={path === "/users"}
           priority={priority ?? compactColumns[path.split("?")[0] ?? path]} emptyTitle={emptyTitle ?? listEmptyTitles[path]} support={path === "/support/cases"} orderList={path === "/orders"}
           filtered={Boolean(search) || filters.some(([field]) => Boolean(params.get(field)))} />}
       {actions?.(data.items)}
@@ -403,12 +416,11 @@ export function SessionCards({ rows, action }: { rows: Row[]; action?: (row: Row
     const device = client?.deviceType === "mobile" ? "Телефон" : client?.deviceType === "tablet" ? "Планшет" : client?.deviceType === "desktop" ? "Компьютер" : "Устройство не определено";
     const icon = client?.deviceType === "mobile" || client?.deviceType === "tablet" ? "phone" : client?.deviceType === "desktop" ? "monitor" : "key";
     const state = row.state === "ACTIVE" ? "ACTIVE" : row.state === "EXPIRED" ? "EXPIRED" : row.state === "REVOKED" ? "REVOKED" : "UNKNOWN";
-    const stateLabel = state === "ACTIVE" ? "Активный сеанс" : state === "EXPIRED" ? "Истёк" : state === "REVOKED" ? "Отозван" : "Состояние неизвестно";
     const software = [client?.browser, client?.os].filter(value => typeof value === "string" && value).join(" · ");
     return <li key={row.id} className="admin-session-card">
       <div className="admin-session-heading"><span className="admin-session-icon"><Icon name={icon} size={22} /></span>
         <div className="admin-session-identity"><strong>{device}</strong><span className="admin-meta">{software || "Браузер и ОС не определены"}</span></div>
-        <StatusIndicator status={state} tone={state === "ACTIVE" ? "success" : "neutral"}>{stateLabel}</StatusIndicator>
+        <StatusView presentation={lookupStatus(sessionState, state, "admin")} />
       </div>
       {row.current === true && <p className="admin-session-current">Текущий сеанс</p>}
       <dl className="admin-session-facts">
@@ -518,7 +530,7 @@ function RecentUsers() {
     <div className="admin-panel-title"><h2><Icon name="users" size={19} />Последние клиенты</h2>
       <Link className="admin-inline-link" to="/users">Все клиенты <Icon name="arrow" size={15} /></Link></div>
     <RequestState state={users} />
-    {users.data && !users.isError && <Table rows={users.data.items} columns={["email", "status", "createdAt"]}
+    {users.data && !users.isError && <Table statusSource="/users" rows={users.data.items} columns={["email", "status", "createdAt"]}
       destination={row => `/users/${row.id}`} compactUsers />}
   </Card>;
 }
@@ -618,7 +630,7 @@ export function PlanDetail({ actions }: { actions?: (plan: Row, rows: Row[], pub
   const query = useAdmin<Page & { plan: Row; publications?: Row[] }>(path + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));
   return <><Breadcrumbs><Link to="/plans"><Icon name="back" size={16} />К тарифам</Link></Breadcrumbs>
     <PageHeader title="История предложений" description="Действующие предложения и неизменяемые версии условий." /><RequestState state={query} />{query.data && <>
-    <section className="mz-card panel"><Facts data={query.data.plan} keys={["name", "code", "revision", "deviceLimit", "isActive"]} /></section>
+    <section className="mz-card panel"><Facts statusSource="/plans" data={query.data.plan} keys={["name", "code", "revision", "deviceLimit", "isActive"]} /></section>
     <Table rows={query.data.items} columns={["id", "version", "name", "amount", "currency", "deviceLimit", "durationMonths", "publishedAt", "withdrawnAt"]} />
     <Pagination onFirst={cursor ? () => setParams({}) : undefined}
       onNext={query.data.nextCursor ? () => setParams({ cursor: query.data!.nextCursor! }) : undefined} />
@@ -662,7 +674,7 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
           <IconButton icon="copy" label="Копировать номер обращения" onClick={() => {
             void navigator.clipboard.writeText(ticket.id).then(() => setCopied(ticket.id)).catch(() => setCopied(""));
           }} />{copied === ticket.id && <span className="admin-meta" role="status">Скопировано</span>}</div>
-        {typeof ticket.status === "string" && <StatusIndicator status={ticket.status} tone={ticket.status === "WAITING_CUSTOMER" ? "warning" : undefined} appearance="capsule">{optionCaption(ticket.status)}</StatusIndicator>}
+        {typeof ticket.status === "string" && <StatusView presentation={lookupStatus(ticketStates, ticket.status, "admin")} />}
       </div>
       <div className="admin-support-client">
         <span className="admin-support-avatar" aria-hidden="true">{customer ? Array.from(customer.trim())[0]?.toLocaleUpperCase("ru-RU") : <Icon name="users" size={22}/>}</span>
@@ -671,7 +683,7 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
       </div>
       <dl className="admin-support-primary">
         <div className="admin-support-chip"><dt className="mz-visually-hidden">Категория</dt><dd><Icon name="support" size={18}/><span>{valueText(ticket.category)}</span></dd></div>
-        <div className="admin-support-chip"><dt className="mz-visually-hidden">Приоритет</dt><dd><SupportPrioritySymbol priority={typeof ticket.priority === "string" ? ticket.priority : ""}/><span>{valueText(ticket.priority)}</span></dd></div>
+        <div className="admin-support-chip"><dt className="mz-visually-hidden">Приоритет</dt><dd><StatusView presentation={lookupStatus(ticketPriorities, ticket.priority, "admin")} /></dd></div>
       </dl>
       <Disclosure icon="receipt" label="Сведения и действия" className="admin-support-details">
         <dl className="admin-support-facts">
@@ -702,7 +714,7 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
         {pagination.has("cursor") && <Button variant="secondary" onClick={() => changePage("cursor")}>К новым сообщениям</Button>}
       </ActionRail>
       {command?.(query.data.case, query.refetch, <>{query.data.history.items.length ? <Timeline appearance="activity">{query.data.history.items.map(entry =>
-        <TimelineEntry key={entry.id} title={valueText(entry.status)} dateTime={typeof entry.createdAt === "string" ? entry.createdAt : undefined}
+        <TimelineEntry key={entry.id} title={<StatusView presentation={lookupStatus(ticketStates, entry.status, "admin")} mode="compact" />} dateTime={typeof entry.createdAt === "string" ? entry.createdAt : undefined}
           timeLabel={valueText(entry.createdAt)}>
           <p className="admin-meta">Автор: {supportActor(entry)}</p>
           {typeof entry.reason === "string" && entry.reason.trim() && <p className="admin-meta">Причина: {entry.reason}</p>}
