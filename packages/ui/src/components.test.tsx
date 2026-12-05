@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SupportHeader, SecuritySymbol, securityCount, CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, NotificationCount, PlatformSelector, SectionCapsule, BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, TimelineEntry, ActionRail, DataListHeader, EventLog, EventLogEntry, Feedback, ObservationStatus, MetricCard } from "./index";
+import { SupportHeader, SecuritySymbol, securityCount, CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, NotificationCount, PlatformSelector, SectionCapsule, BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, TimelineEntry, ActionRail, DataListHeader, EventLog, EventLogEntry, Feedback, QuietSignal, Toast, ObservationStatus, MetricCard } from "./index";
 
 describe("MZT UI semantics", () => {
   it("renders only real notification counts, preserving unknown and capped states", () => {
@@ -278,4 +278,19 @@ it("keeps compact audit actor, time, action and details", () => {
   expect(html).toContain("<strong>skr</strong>");
   expect(html.match(/<svg\b/g)).toHaveLength(1);
   expect(html).toContain("Поддержка · f5fd2b70");
+});
+
+it("shares Quiet Signal between edge feedback and bare inline confirmations", () => {
+  const edge = renderToStaticMarkup(<Feedback tone="waiting">Ожидаем подтверждения</Feedback>);
+  expect(edge).toContain('data-appearance="edge"');
+  expect(edge).toContain('data-tone="waiting"');
+  expect(edge).toContain('role="status"');
+  const bare = renderToStaticMarkup(<Toast tone="success">Сохранено</Toast>);
+  expect(bare).toContain('data-appearance="bare"');
+  expect(bare).toContain('data-tone="success"');
+  expect(bare).toContain('role="status"');
+  const danger = renderToStaticMarkup(<QuietSignal tone="danger" title="Ошибка"><button>Повторить</button></QuietSignal>);
+  expect(danger).toContain('role="alert"');
+  expect(danger).toContain("<button>Повторить</button>");
+  expect(danger.match(/<svg\b/g)).toHaveLength(1);
 });

@@ -1,3 +1,4 @@
+import { QuietSignal } from "@vpn/ui";
 import { Status, StatusView } from "@vpn/ui/status";
 import { orderState } from "@vpn/ui/status/registry/orders";
 import { moneyStatus } from "@vpn/ui/status/registry/finance";
@@ -168,7 +169,7 @@ export function PlansPage() {
   const saving = choice && basePrice ? basePrice.price.amountMinor * choice.durationMonths - choice.price.amountMinor : 0;
   return <><PageHeader title={renewal ? "Продление подписки" : "Тарифы"} description="Выберите срок подписки и количество устройств." />
     <LoadState pending={catalog.isPending} error={catalog.error} retry={catalog.refetch} />
-    {error && !choice && <p role="alert">{error}</p>}
+    {error && !choice && <QuietSignal tone="danger">{error}</QuietSignal>}
     {catalog.data?.offers.length === 0 && <EmptyState title="Доступных предложений пока нет" />}
     <div className="mzt-grid mzt-catalog">{catalog.data?.offers.map(offer => <Panel className="mzt-offer" key={offer.id}>
       <header><h2>{offer.name}</h2></header>
@@ -192,7 +193,7 @@ export function PlansPage() {
         <p className="mzt-checkout-note"><Icon name="clock" size={16} /><span>Цена, срок и лимит сохранятся до даты, указанной в созданном заказе. Способ оплаты выбирается после создания. Списания пока не будет.</span></p>
         <ProductLinks kind="legal" />
         {salesClosed && <p role="status">Покупка временно недоступна.</p>}
-        {error && <p role="alert">{error}</p>}
+        {error && <QuietSignal tone="danger">{error}</QuietSignal>}
         <div className="mz-actions mzt-checkout-actions"><Button variant="quiet" disabled={!!pending} onClick={() => setChoice(undefined)}>Отмена</Button>
           <Button loading={!!pending} disabled={salesClosed || (renewal && (!estimate.data || estimate.isError))} onClick={() => void buy(choice)}>Создать заказ</Button></div></>}
     </Dialog>
@@ -271,7 +272,7 @@ export function OrderPage() {
         {order.allowedChannels.length === 0 && <div className="mzt-notice"><Icon name="clock" size={18} /><p>Оплата сейчас недоступна.</p></div>}
         {order.canStartPayment && order.allowedChannels.map(channel =>
           <Button key={channel} disabled={pending} onClick={() => void startPayment(channel)}>{channel === "SBP" ? "СБП" : "Карта"}</Button>)}
-        {error && <p role="alert">{error}</p>}
+        {error && <QuietSignal tone="danger">{error}</QuietSignal>}
         {order.refunds.map(refund => <p key={refund.id}>Возврат {amount(refund.amountMinor, refund.currency)} · {date(refund.confirmedAt)}</p>)}
       </Panel>
       <h2 className="mzt-section-title"><Icon name="receipt" size={19} />Попытки оплаты</h2>

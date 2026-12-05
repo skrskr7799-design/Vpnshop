@@ -1,5 +1,5 @@
 import { StatusSymbol } from "./status/symbols";
-import type { StatusPresentation, StatusSymbol as EventSymbol } from "./status/core";
+import type { StatusPresentation, StatusSymbol as EventSymbol, StatusTone } from "./status/core";
 import { statusToneTokens } from "./status/tokens";
 import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentPropsWithRef, type HTMLAttributes,
   type DetailsHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
@@ -405,8 +405,20 @@ export function NotificationCount({ count, className = "" }: { count: number | "
   const label = typeof count === "number" && count > 99 ? "99+" : String(count);
   return <span key={label} className={"mz-notification-count " + className} aria-hidden="true">{label}</span>;
 }
-export function Toast({ children }: { children: ReactNode }) {
-  return <div className="mz-toast" role="status">{children}</div>;
+export type QuietSignalTone = StatusTone | "info";
+export function QuietSignal({ tone = "info", appearance = "bare", children, title, className }: {
+  tone?: QuietSignalTone; appearance?: "bare" | "edge"; children: ReactNode; title?: ReactNode; className?: string;
+}) {
+  const symbol: EventSymbol = tone === "success" ? "check" : tone === "danger" ? "cancel" :
+    tone === "attention" ? "alert" : tone === "waiting" ? "clock" : tone === "working" ? "progress" : "message";
+  return <div className={["mz-quiet-signal", className].filter(Boolean).join(" ")} data-tone={tone} data-appearance={appearance}
+    role={tone === "danger" ? "alert" : "status"}>
+    <StatusSymbol symbol={symbol} size={16} />
+    <div className="mz-quiet-signal-copy">{title && <strong>{title}</strong>}<div>{children}</div></div>
+  </div>;
+}
+export function Toast({ children, tone = "info" }: { children: ReactNode; tone?: Exclude<QuietSignalTone, "danger"> }) {
+  return <QuietSignal tone={tone} className="mz-toast">{children}</QuietSignal>;
 }
 export function LoadingIndicator({ children = "Загрузка…" }: { children?: ReactNode }) {
   return <span role="status" className="mz-loading"><span className="mz-spinner" aria-hidden="true" />{children}</span>;
@@ -439,10 +451,8 @@ export function EventLogEntry({ title, actor, timeLabel, dateTime, children, sym
     </div></li>;
 }
 /** Feedback states describe the known result, not an assumed successful external operation. */
-export function Feedback({ tone = "info", children }: { tone?: "info" | "success" | "warning" | "danger"; children: ReactNode }) {
-  return <div className="mz-feedback" data-tone={tone} role={tone === "danger" ? "alert" : "status"}>
-    <Icon name={tone === "success" ? "check" : tone === "danger" || tone === "warning" ? "warning" : "clock"} size={18} />
-    <span>{children}</span></div>;
+export function Feedback({ tone = "info", children }: { tone?: QuietSignalTone | "warning"; children: ReactNode }) {
+  return <QuietSignal tone={tone === "warning" ? "attention" : tone} appearance="edge" className="mz-feedback">{children}</QuietSignal>;
 }
 export function DataTable({ label, columns, children }: { label: string; columns: { id: string; label: ReactNode }[]; children: ReactNode }) {
   return <div className="mz-table-scroll" role="region" aria-label={label} tabIndex={0}><table>

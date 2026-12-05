@@ -1,3 +1,4 @@
+import { QuietSignal } from "@vpn/ui";
 import { Status } from "@vpn/ui/status";
 import { noticeReadState } from "@vpn/ui/status/registry/notifications";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -21,7 +22,7 @@ export function NoticesPage() {
   });
   return <>
     <PageHeader title="Уведомления" />
-    {read.isError && <p role="alert">{errorMessage(read.error)}</p>}
+    {read.isError && <QuietSignal tone="danger">{errorMessage(read.error)}</QuietSignal>}
     <PageList<Notice> path="/me/notices" empty="Пока ничего нового" emptyIcon="bell" emptyDescription="Здесь будут появляться важные уведомления о подписке и новости MZT." render={notice => <>
       <div className="mzt-panel-heading"><h2>{notice.title}</h2><time dateTime={notice.createdAt}>{date(notice.createdAt)}</time></div>
       <Status registry={noticeReadState} value={notice.readAt ? "READ" : "UNREAD"} mode="compact" />
@@ -52,6 +53,6 @@ export function NoticePreferences({ embedded = false }: { embedded?: boolean } =
       </Switch>}
       <p className={embedded ? "mzt-preference-note mz-muted" : "mz-muted"}>{embedded && <Icon name="help" size={16}/>}<span>Важные уведомления о работе аккаунта и подписки приходят независимо от этой настройки.</span></p>
       {consent.isPending && <p role="status" className="mz-muted">Сохраняем настройку…</p>}
-      {consent.isError && <p role="alert">{errorMessage(consent.error)}</p>}
+      {consent.isError && <QuietSignal tone="danger">{errorMessage(consent.error)}</QuietSignal>}
     </Surface>;
 }

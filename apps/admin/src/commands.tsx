@@ -1,3 +1,4 @@
+import { QuietSignal } from "@vpn/ui";
 import { StatusView } from "@vpn/ui/status";
 import { contextualStatus, commandStatusSource } from "./status-presentation";
 import { Disclosure, Button, Checkbox, CodeDisplay, Dialog, DialogActions, Feedback, FormField, Input, MessageComposer, PasswordInput, Select, Switch, Textarea } from "@vpn/ui";
@@ -124,7 +125,7 @@ export function Action({ title, operation, permission, target, version, fields =
   const resultStatus = result && contextualStatus(resultSource, result.result.status != null ? "status" : "state", result.result.status ?? result.result.state);
   const content = <>
     {result && <section className="admin-command-result">
-      <Feedback tone={waiting ? "warning" : "info"}>{waiting ? "Ожидаем подтверждения внешнего сервиса" :
+      <Feedback tone={waiting ? "waiting" : "info"}>{waiting ? "Ожидаем подтверждения внешнего сервиса" :
         (operation === "support.reply" || operation === "support.action") && result.result.replied === true
           ? "Ответ отправлен" : operation === "support.action" && typeof result.result.after === "string" ? "Обращение обновлено" : operation === "plan.create" && typeof result.result.id === "string" ? "Тариф создан" : "Результат получен"}</Feedback>
       {!waiting && (result.result.status != null || result.result.state != null) &&
@@ -135,7 +136,7 @@ export function Action({ title, operation, permission, target, version, fields =
         <Facts statusSource={resultSource} data={result.result} keys={Object.keys(result.result).filter(key => key !== "outcomes")} />
       </Disclosure>
     </section>}
-    {!previewOpen && error && <p role="alert">{error}</p>}
+    {!previewOpen && error && <QuietSignal tone="danger">{error}</QuietSignal>}
     {!previewOpen && saved.current ? <div className="mz-actions">
       <p className="admin-meta">Сервер пока не подтвердил исход команды.</p>
       <Button variant="secondary" loading={pending} onClick={() => policy.stepUp ? setPreviewOpen(true) : void execute()}>
@@ -163,7 +164,7 @@ export function Action({ title, operation, permission, target, version, fields =
         {prior ? <><FactComparison prior={prior} next={visibleCommand} />
           {preview.reason && <Facts data={{ reason: preview.reason }} />}</> :
           <section><h3>Изменения</h3><Facts data={{ ...visibleCommand, ...(preview.reason && { reason: preview.reason }) }} fieldLabels={Object.fromEntries(fields.map(field => [field.name, field.label]))} optionLabels={Object.fromEntries(fields.filter(field => field.options).map(field => [field.name, Object.fromEntries(field.options!.map(option => typeof option === "string" ? [option, optionCaption(option)] : [option.value, option.label]))]))} /></section>}
-        {error && <p role="alert">{error}</p>}
+        {error && <QuietSignal tone="danger">{error}</QuietSignal>}
         {conflict ? <Button variant="secondary" onClick={() => { closePreview(); void cache.invalidateQueries({ queryKey: ["admin"] }); }}>Обновить объект</Button>
           : saved.current ? <Button loading={pending} onClick={() => void execute()}>Повторить тот же запрос</Button>
           : <form onSubmit={event => void execute(preview, event)}>

@@ -1,3 +1,4 @@
+import { QuietSignal } from "@vpn/ui";
 import { Status } from "@vpn/ui/status";
 import { emailState } from "@vpn/ui/status/registry/security";
 import { NameSelection } from "../NameSelection";
@@ -136,7 +137,7 @@ export function SecurityPage() {
     <ConfirmDialog open={target !== null} title="Отозвать доступ" confirmLabel="Отозвать" busy={busy}
       onClose={() => { setTarget(null); setError(""); }} onConfirm={() => void revoke(target === "others" ? undefined : target?.id)}>
       <p>{target === "others" ? "Остальные устройства выйдут из аккаунта." : target ? deviceTitle(target) : ""}</p>
-      {error && <p role="alert">{error}</p>}
+      {error && <QuietSignal tone="danger">{error}</QuietSignal>}
     </ConfirmDialog>
   </>;
 }

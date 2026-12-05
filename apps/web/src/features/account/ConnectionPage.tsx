@@ -1,3 +1,4 @@
+import { QuietSignal } from "@vpn/ui";
 import { Status, StatusView } from "@vpn/ui/status";
 import { panelAccessStatus } from "@vpn/ui/status/registry/access";
 import { connectionPresentation } from "./status-presentation";
@@ -101,7 +102,7 @@ export function ConnectionCard({ compact = false, canChooseTariff = false }: { c
         {!compact && revealAction}
       </div>
       {compact && <>{revealAction}<div className="mzt-overview-footer">{status}{!sub && canChooseTariff && <Link className="mzt-inline-link" to="/account/plans">Выбрать тариф <Icon name="arrow" size={15}/></Link>}</div></>}
-      {message && <p role="status">{message}</p>}
+      {message && <QuietSignal tone="danger">{message}</QuietSignal>}
       {visible && <div className="mzt-private">
         <p className="mz-muted">Ссылка даёт доступ к вашей подписке. Она скроется через минуту.</p>
         <div className="mzt-private__data">
@@ -189,7 +190,7 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
     {target && <Dialog open busy={pending} title={target.label} onClose={() => { if (!pending) setTarget(undefined); }}>
       <p>{target.kind === "ROTATE" ? "Старая ссылка и выданные через неё данные перестанут работать. Импортируйте новую подписку на своих устройствах." :
         "Устройство сможет зарегистрироваться снова при следующем импорте действующей подписки."}</p>
-      {error && <p role="alert">{error}</p>}
+      {error && <QuietSignal tone="danger">{error}</QuietSignal>}
       <Button variant="danger" loading={pending} onClick={() => void submit()}>Подтвердить</Button>
     </Dialog>}
     <Button variant="secondary" aria-expanded={open} onClick={() => setOpen(!open)}>

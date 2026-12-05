@@ -1,3 +1,4 @@
+import { QuietSignal } from "@vpn/ui";
 import { Status } from "@vpn/ui/status";
 import { identityUsability } from "@vpn/ui/status/registry/security";
 import { Button, Dialog, Icon, Input, PasswordInput, Select, Toast } from "@vpn/ui";
@@ -113,10 +114,10 @@ export function LoginMethods({ embedded = false }: { embedded?: boolean } = {}) 
 
   return <section className="mzt-auth-methods" aria-labelledby="methods-title">
     <h2 id="methods-title" className={embedded ? "mz-visually-hidden" : "mzt-section-title"}><Icon name="key" size={20} />Способы входа</h2>
-    {sent && <Toast>Запрос принят. Откройте письмо в этом браузере.</Toast>}
+    {sent && <Toast tone="waiting">Запрос принят. Откройте письмо в этом браузере.</Toast>}
     <p>{user?.emailVerified ? "Почта подтверждена." : user?.email ? "Почта ожидает подтверждения." : "Адрес электронной почты не добавлен."}</p>
     {!user?.emailVerified && enabled.data?.emailAvailable === false && <p className="mz-muted">Подтверждение по почте сейчас недоступно.</p>}
-    {linked && <Toast>Способ входа подключён.</Toast>}
+    {linked && <Toast tone="success">Способ входа подключён.</Toast>}
     {(outcome || (error && !action && !emailProof)) && <p role="alert">{error || (outcome === "TELEGRAM_FRESH_PROOF_UNAVAILABLE" ? getMessageByCode(outcome) : "Подтверждение способа входа не завершилось.")}</p>}
     {methods.isPending && <p>Загружаем способы входа…</p>}
     {methods.isError && <p role="alert">Не удалось прочитать способы входа.</p>}
@@ -145,7 +146,7 @@ export function LoginMethods({ embedded = false }: { embedded?: boolean } = {}) 
     <Dialog open={action !== null} title={action ? purposeLabels[action.purpose] + " · " + labels[action.target] : ""}
       busy={busy} onClose={() => setAction(null)}>
     {action && <form className="mzt-form" onSubmit={submit}>
-      {error && <p role="alert">{error}</p>}
+      {error && <QuietSignal tone="danger">{error}</QuietSignal>}
       <label>Подтвердите вход <Select value={method} onChange={event => setMethod(event.target.value as AuthProvider)}>
         {reauthMethods.map(identity => <option key={identity.provider} value={identity.provider}>{labels[identity.provider]}</option>)}
       </Select></label>
@@ -156,7 +157,7 @@ export function LoginMethods({ embedded = false }: { embedded?: boolean } = {}) 
     <Dialog open={emailProof !== null} title={emailProof ? purposeLabels[emailProof.purpose] : ""}
       busy={busy} onClose={() => { setEmailProof(null); setError(""); }}>
       {emailProof && <form className="mzt-form" onSubmit={submitEmail}>
-        {error && <p role="alert">{error}</p>}
+        {error && <QuietSignal tone="danger">{error}</QuietSignal>}
         {emailProof.purpose === "VERIFY_EMAIL" ? <label>Электронная почта
           <Input type="email" name="email" autoComplete="email" defaultValue={user?.email ?? ""}
             readOnly={!!user?.email} required />

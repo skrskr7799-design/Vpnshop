@@ -1,3 +1,4 @@
+import { QuietSignal } from "@vpn/ui";
 import { Status } from "@vpn/ui/status";
 import { StatusSymbol } from "@vpn/ui/status/symbols";
 import { getStatus, lookupStatus } from "@vpn/ui/status/core";
@@ -85,7 +86,7 @@ export function SupportPage() {
         {orders.isError && <LoadState pending={false} error={orders.error} retry={orders.refetch} />}
         <label>Сообщение<Textarea name="message" rows={4} maxLength={2000} required /></label>
         <div className="mzt-actions"><Button type="submit" loading={pending}>Создать обращение</Button></div>
-        {error && <p role="alert">{error}</p>}
+        {error && <QuietSignal tone="danger">{error}</QuietSignal>}
       </form>
     </Dialog>
     <section className="mzt-help-list"><h2 className="mzt-section-title"><Icon name="support" size={19} />Мои обращения</h2>
@@ -169,7 +170,7 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
       {ticket.status === "CLOSED" ? <p>Обращение закрыто.</p> : ticket.status === "RESOLVED" ? <p>Поддержка отметила обращение решённым. Его можно открыть снова.</p> : <form className="mzt-form mzt-thread-form" onSubmit={event => void submit(event)}>
         <MessageComposer name="message" value={draft} onChange={setDraft} label="Сообщение" hint="Сообщение увидит поддержка MZT. Не отправляйте пароли и ссылки для подключения." sendLabel="Отправить" pending={pending} />
       </form>}
-      {error && !confirmClose && <p role="alert">{error}</p>}
+      {error && !confirmClose && <QuietSignal tone="danger">{error}</QuietSignal>}
       <CommandDock label="Обращение" items={[
         { id: "status", label: "Статус", value: supportCaption(ticket.status), icon: <StatusSymbol symbol={getStatus(supportStatus, ticket.status).symbol} size={20}/>, content: <>
           <Status registry={supportStatus} value={ticket.status} mode="detailed" />
@@ -194,7 +195,7 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
       <ConfirmDialog open={confirmClose} title="Закрыть обращение" confirmLabel="Закрыть" busy={pending}
         onClose={() => setConfirmClose(false)} onConfirm={() => void transition("close")}>
         <p>Обращение № {ticket.id.slice(0, 8)} будет закрыто. Переписка останется в истории.</p>
-        {error && <p role="alert">{error}</p>}
+        {error && <QuietSignal tone="danger">{error}</QuietSignal>}
       </ConfirmDialog>
     </section>}
   </>;
