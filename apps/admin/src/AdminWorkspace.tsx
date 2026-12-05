@@ -405,10 +405,10 @@ function OwnSessions() {
     columns={[]} renderRows={rows => <SessionCards rows={rows} action={row =>
       <Button variant="danger" disabled={busy} onClick={() => void change("/auth/sessions/" + row.id, "DELETE")}>
         {row.current ? "Завершить текущую сессию" : "Завершить сеанс"}</Button>} />}
-    footer={<><Button variant="danger" disabled={busy} onClick={() => void change("/auth/sessions/revoke-others", "POST")}>Завершить остальные сессии</Button>
-      {issue && <p role="alert">{issue}</p>}</>} />;
+    footer={<Button variant="danger" disabled={busy} onClick={() => void change("/auth/sessions/revoke-others", "POST")}>Завершить остальные сессии</Button>} />;
   return <><PageHeader title="Безопасность и сессии"/>
     <section className="mz-card panel">
+    {issue && <p role="alert">{issue}</p>}
     <CommandDock className="mz-security-dock" label="Безопасность сотрудника" openId={securityOpen} onOpenChange={setSecurityOpen} lockedOpen={setup || codes.length ? "totp" : undefined} items={[
       ...(passkeys.available ? [{ id:"passkeys", label:"Ключи доступа", value: passkeys.keys.isError ? "Нет данных" : keyCount === undefined ? "Загрузка" : securityCount(keyCount, ["ключ","ключа","ключей"]), icon:<SecuritySymbol kind="passkey" state={keyCount === undefined ? "unknown" : keyCount ? "connected" : "empty"}/>, content:<StaffPasskeys embedded/> }] : []),
       { id:"totp", label:"2FA", value: me.security.policy === "disabled" ? "Отключена" : me.security.enrolled ? "Подключена" : "Не подключена", icon:<SecuritySymbol kind="2fa" state={me.security.policy === "disabled" ? "empty" : me.security.enrolled ? "connected" : me.security.policy === "required" ? "attention" : "empty"}/>, content:<section className="mz-security-content"><h2 className="mz-visually-hidden">Двухфакторная аутентификация</h2>

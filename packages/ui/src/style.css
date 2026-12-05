@@ -865,3 +865,5 @@ html:has(.mz-mobile-sidebar[open]) { overflow: hidden; }
 .mz-security-symbol[data-security-state="empty"],.mz-security-symbol[data-security-state="unknown"] { color:var(--mz-secondary); }
 .mz-security-symbol[data-security-state="attention"] { color:var(--mz-warning); }
 .mz-security-symbol[data-security-state="revoked"] { color:var(--mz-danger); }
+
+.mz-security-content { display:grid; gap:var(--mz-space-3); }
