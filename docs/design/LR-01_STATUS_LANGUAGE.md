@@ -388,3 +388,7 @@ Baseline ec0862d: CI 47540830334 success, 576 tests (19 shared + 97 UI + 28 admi
 | `ADOPTED` | Принят | — | success | check |
 
 LR-01F1 follow-up: browser checks now verify actual enrollment in the staff table and the unread-to-read transition with semantic label, tone and SVG. The baseline test total was corrected from 566 to 576. No production code changed in this follow-up.
+
+## LR-01F2 — Mineral Royal status palette
+
+Owner approved Mineral Royal #91C7C1 after comparing Current, Titanium and Mineral variants. Baseline e8b4bd8 CI 47542942209 passed. Scope is exclusively semantic waiting tone: new dedicated --mzt-status-waiting / --mz-status-waiting token; general informational blue #9DBFE8 remains intact. Other five tones, registry codes, symbols, labels, brand geometry, API and database unchanged. Status Lab mirrors the new token. Calculated WCAG relative-luminance contrast on 13 existing solid surface tokens: 8.02–10.40:1. Automated tests protect contrast, unchanged colors and computed waiting color on both browser clients. Contrast results do not certify blended surfaces or color-vision discrimination; symbols and labels remain independent of color. Full CI and final visual review pending.

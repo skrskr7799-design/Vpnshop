@@ -411,7 +411,7 @@ try {
   await evaluate('document.querySelector(".mzt-notice-link").click()');
   await until(text("Проверка сообщения"));
   assert.equal(await evaluate('document.querySelector("main h1").textContent.trim()'), "Уведомления");
-  await until('(() => { const state = document.querySelector("main .mz-semantic-status[data-known=true][data-tone=waiting]"); return state?.querySelector(".mz-semantic-status__label")?.textContent === "Не прочитано" && Boolean(state.querySelector("svg")); })()');
+  await until('(() => { const state = document.querySelector("main .mz-semantic-status[data-known=true][data-tone=waiting]"); return state?.querySelector(".mz-semantic-status__label")?.textContent === "Не прочитано" && getComputedStyle(state).color === "rgb(145, 199, 193)" && Boolean(state.querySelector("svg")); })()');
   await click("Отметить прочитанным");
   await until('!document.querySelector(".mzt-notice-link").getAttribute("aria-label").includes("непрочитано:")');
   await until('(() => { const state = document.querySelector("main .mz-semantic-status[data-known=true][data-tone=neutral]"); return state?.querySelector(".mz-semantic-status__label")?.textContent === "Прочитано" && Boolean(state.querySelector("svg")); })()');

@@ -19,6 +19,8 @@
   --mzt-text: #DDD7E5; --mzt-text-secondary: #A59DB0; --mzt-text-muted: #A59DB0;
   --mzt-selected: #281C3A; --mzt-focus: #D9C9FF;
   --mzt-success: #57C889; --mzt-warning: #D9AD68; --mzt-danger: #E57B88; --mzt-info: #9DBFE8;
+  --mzt-status-waiting: #91C7C1;
+  --mz-status-waiting: var(--mzt-status-waiting);
   --mzt-cut-panel: 13px; --mzt-cut-stat: 13px; --mzt-cut-dialog: 16px; --mzt-cut-auth: 21px;
   --mz-base: var(--mzt-bg); --mz-rail: #131119; --mz-surface: var(--mzt-surface); --mz-raised: var(--mzt-surface-raised);
   --mz-hover: #201A2A; --mz-line: var(--mzt-border); --mz-control-border: var(--mzt-control-border);

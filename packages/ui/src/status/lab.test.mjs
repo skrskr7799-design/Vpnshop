@@ -38,3 +38,8 @@ describe("MZT Status Lab", () => {
     expect(lab).toContain('<details class="domain"');
   });
 });
+
+it("uses the approved Mineral Royal waiting token in the standalone lab", () => {
+  expect(lab).toContain("--mz-status-waiting:#91C7C1");
+  expect(lab).toContain('.mz-semantic-status[data-tone="waiting"]{color:var(--mz-status-waiting)}');
+});
