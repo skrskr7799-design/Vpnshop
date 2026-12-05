@@ -328,3 +328,7 @@ Baseline: published v2.1.2, `e981d8de72b436e139e653d447f55ae00a7a2efe`. Owner ap
 | `SUCCEEDED` | Выполнено | — | success | check |
 | `DENIED` | Отклонено | — | danger | shield |
 | `FAILED` | Ошибка | — | danger | cancel |
+
+## LR-01C — Semantic SVG and Status Lab
+
+Independent `@vpn/ui/status`, `@vpn/ui/status/style.css`, typed registry input and explicit dynamic boundary; 34 SVG geometries, 14/16/20 px compact/semantic/detailed modes. Existing MZT tokens, no animation or root import. The [standalone Status Lab](MZT_Status_Lab.html) shows all 149 entries with short copy, role overrides, tone, symbols, contextual demo screens, symbol atlas and isolated signal/capsule/monochrome and wording experiments. Detailed example uses registry description; full explanations remain in source. Native details and anchors only; no scripts or external resources. Tests check source/HTML labels, tone and SVG parity. No production consumers switched yet. CI and physical mobile review pending; experiments are proposals, approved support copy unchanged.
