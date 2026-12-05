@@ -1,6 +1,10 @@
-# MZT V5 design lock — VPNShop v2.1.1
+# MZT V5 design lock — VPNShop v2.1.2
 
 Status: **LOCKED — VP-11 / VP-12 / TX-01**. The current visual baseline is v2.1.1 candidate `59766348c07f16a95fa5f5740090f9b05c855b80` ([green CI 47360912261](https://github.com/skrskr7799-design/Vpnshop/actions/runs/47360912261)). This current section supersedes historical phase/status statements below; historical restoration evidence and selective corner-cut decisions remain intact. Production release and physical Safari acceptance are separate gates.
+
+## Precision Polish — v2.1.2 candidate
+
+Owner-approved PP-01–08 extend the baseline below without a global redesign. [Green candidate CI](https://github.com/skrskr7799-design/Vpnshop/actions/runs/47515055178) at `99b8cc9a3ee1dda89245a908a50caafb8d12cf80`: 780 viewport checks, 468 PNGs, [visual artifact](https://github.com/skrskr7799-design/Vpnshop/actions/runs/47515055178/artifacts/15931605667). The owner authorized merging after green CI; full manual screenshot review and physical Safari remain unverified. See [PP release scope](../releases/V2.1.2_PRECISION_POLISH.md). The following v2.1.1 rules remain binding except the expressly approved PP specifications.
 
 ## Current binding design system
 
