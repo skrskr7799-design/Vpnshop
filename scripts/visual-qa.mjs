@@ -194,6 +194,17 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
             !document.querySelector(".mzt-private,.mzt-qr");
         })()`), `Web PP-05 overview fits and adapts at ${width}px`);
       }
+      if (site === "admin" && screen.id === "dashboard") {
+        await until('Boolean(document.querySelector(".admin-density-customers .admin-density-customer-link"))');
+        assert.ok(await evaluate(`(() => {
+          const grid = document.querySelector(".admin-balance-kpis");
+          const cards = [...grid.children];
+          const nodes = [...document.querySelectorAll(".admin-density-task-link,.admin-density-customer-link,.admin-density-conversion a")];
+          return cards.length === 4 && (innerWidth > 550 || Math.abs(cards[0].getBoundingClientRect().top - cards[1].getBoundingClientRect().top) <= 1) &&
+            [...document.querySelectorAll(".admin-density-task,.admin-dashboard-source,.admin-density-customer,.admin-balance-kpis .mz-metric")].every(n => n.scrollWidth <= n.clientWidth + 1) &&
+            nodes.every(n => n.getBoundingClientRect().height >= 44 && n.scrollWidth <= n.clientWidth + 1);
+        })()`), `Admin Dashboard Density fits and retains accessible links at ${width}px`);
+      }
       if (site === "admin" && screen.id === "audit") {
         assert.ok(await evaluate(`(() => {
           const row = document.querySelector(".mz-event-row");

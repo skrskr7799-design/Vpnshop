@@ -116,7 +116,7 @@ const server = createServer(async (req, res) => {
     ...(admin ? ["jobs:write", "bindings:write", "access:write", "plans:write", "finance:read", "audit:read", "staff:read", "staff:write", "users:create", "users:write", "security:self", "support:write", "settings:write"] : [])];
   if (path === "/api/me") return json({ user: { id: role, username: role.toLowerCase(), email: role.toLowerCase() + "@example.invalid", role },
     security: { policy: "required", enrolled: true, requiresTotp: true, version: 3 }, permissions });
-  if (path === "/api/dashboard") return json({ asOf: now, users: block({ total: 1010, new: 18 }), subscriptions: block({ active: 82 }), orders: block({ paid: 56 }),
+  if (path === "/api/dashboard") return json({ asOf: now, range: { from: "2026-11-01T00:00:00Z", to: "2026-12-01T00:00:00Z" }, users: block({ total: 1010, new: 18, ...(admin ? { paidInWindow: 3 } : {}) }), subscriptions: block({ active: 82, panelReady: 75 }), orders: block({ paid: 56 }),
     jobs: block({ overdue: 3, errors: 1 }), payments: block({ stuck: 1, awaiting: 2 }), support: block({ open: 2 }), panel: block(null, "UNAVAILABLE"),
     worker: block(null, "STALE"), alerts: [{ kind: "jobs", reasonCode: "JOBS_OVERDUE" }], ...(admin ? { finance: block([{ currency: "RUB", captured: "100" }]) } : {}) });
   if (path === "/api/users/search" && req.method === "POST") {
@@ -399,6 +399,23 @@ try {
   assert.ok(await evaluate('Boolean(document.querySelector(".mz-observation[data-observation=UNAVAILABLE] .mz-semantic-status[data-tone=danger] svg"))'));
   assert.ok(await evaluate('document.querySelector(".admin-attention").innerText.includes("Обновлено")'));
   assert.ok(await evaluate('!document.querySelector(".admin-attention").innerText.includes("Снимок")'));
+  assert.ok(await evaluate(`(() => {
+    const task = document.querySelector(".admin-density-operations");
+    const job = task?.querySelector('a[href="/jobs?overdue=true"]');
+    const error = task?.querySelector('a[href="/jobs?status=NEEDS_REVIEW"]');
+    return job?.getBoundingClientRect().height >= 44 && error?.getBoundingClientRect().height >= 44 &&
+      Boolean(task.querySelector(".mz-semantic-status[data-tone=attention] svg")) &&
+      Boolean(task.querySelector(".mz-semantic-status[data-tone=danger] svg")) &&
+      Boolean(task.querySelector('a[href="/payments/attempts?stuck=true"]')) &&
+      Boolean(document.querySelector('.admin-density-support a[href="/support"]'));
+  })()`), "Attention groups retain links and semantic severity");
+  await until('Boolean(document.querySelector(".admin-density-customer-status .mz-semantic-status[data-tone=success] svg"))');
+  assert.ok(await evaluate(`(() => {
+    const links = [...document.querySelectorAll(".admin-density-conversion .admin-conversion a")];
+    return links.length === 2 && new URL(links[1].href).searchParams.get("paidInWindow") === "true" &&
+      Math.abs(Number(links[1].querySelector("svg rect:last-child").getAttribute("width")) - 100/6) < .001;
+  })()`), "Cohort chart uses real fixture values and keeps filtered navigation");
+
   await evaluate("document.body.tabIndex = -1; document.body.focus()");
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
@@ -821,6 +838,8 @@ try {
   await login("support@example.invalid");
   await until(text("Открытые обращения"));
   assert.equal(await evaluate(text("Движения по валюте")), false);
+  assert.equal(await evaluate('Boolean(document.querySelector(".admin-density-conversion, .admin-density-operations a[href=\'/payments/attempts?stuck=true\']"))'), false);
+
   assert.equal(await evaluate("Boolean(document.querySelector('nav a[href=\"/staff\"]'))"), false);
   await menu("Пользователи");
   await until(text(customer.email));

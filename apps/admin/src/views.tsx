@@ -1,3 +1,4 @@
+import { conversionFraction } from "./dashboard-presentation";
 import { EventLogEntry, TimelineEntry } from "@vpn/ui/events";
 import { auditEventPresentation } from "./event-presentation";
 import { metricAttention } from "@vpn/ui/status/registry/services";
@@ -454,23 +455,44 @@ export function Freshness({ source }: { source: MetricSource }) {
   </div></div></div>;
 }
 
-function DashboardMetric({ title, icon, source, field, detailField, severity, zeroLabel }: {
-  title: string; icon: IconName; source?: MetricSource<Record<string, unknown>>; field: string; detailField?: string; severity?: "warning" | "danger"; zeroLabel?: string;
+function DashboardMetric({ title, icon, source, field, detailField, severity, zeroLabel, href, horizontal = false }: {
+  title: string; icon: IconName; source?: MetricSource<Record<string, unknown>>; field: string; detailField?: string;
+  severity?: "warning" | "danger"; zeroLabel?: string; href?: string; horizontal?: boolean;
 }) {
   const value = source?.data?.[field];
-  return <MetricCard compact={Boolean(severity || zeroLabel)} label={title} icon={icon} value={source?.state === "FRESH" ? valueText(value) : "—"}>
-    {!source ? <p className="admin-meta">Нет данных</p> : source.state !== "FRESH" ? <Freshness source={source} />
-      : severity && typeof value === "number" && value > 0 ? <StatusView presentation={lookupStatus(metricAttention, severity === "danger" ? "INTERVENTION" : "ATTENTION", "admin")} mode="compact" />
-      : value === 0 && zeroLabel ? <p className="admin-meta">{zeroLabel}</p> : value == null ? <p className="admin-meta">Нет данных</p> : null}
-    {detailField && source?.state === "FRESH" && typeof source.data?.[detailField] === "number" &&
+  const fresh = source?.state === "FRESH";
+  const presentation = fresh && severity && typeof value === "number" && value > 0
+    ? lookupStatus(metricAttention, severity === "danger" ? "INTERVENTION" : "ATTENTION", "admin") : undefined;
+  const shownValue = fresh ? valueText(value) : "—";
+  const detail = !source ? <p className="admin-meta">Нет данных</p> : !fresh ? <Freshness source={source} />
+    : presentation ? <StatusView presentation={presentation} mode="compact" />
+    : value === 0 && zeroLabel ? <p className="admin-meta">{zeroLabel}</p> : value == null ? <p className="admin-meta">Нет данных</p> : null;
+  if (href) return <div className="admin-density-task" data-horizontal={horizontal || undefined} data-positive={fresh && typeof value === "number" && value > 0 || undefined}
+    data-zero={fresh && value === 0 || undefined}>
+    <Link to={href} className="admin-density-task-link">
+      <Icon name={icon} size={19} /><span className="admin-density-task-name">{title}</span>
+      <strong className="admin-density-task-value">{shownValue}</strong>
+      {horizontal && <Icon name="arrow" size={15} />}
+    </Link>
+    {detail && <div className="admin-density-task-detail">{detail}</div>}
+  </div>;
+  return <MetricCard label={title} icon={icon} value={shownValue}>
+    {detail}
+    {detailField && fresh && typeof source.data?.[detailField] === "number" &&
       <p className="admin-meta">{label(detailField)} {valueText(source.data[detailField])}</p>}
   </MetricCard>;
 }
 
-function DashboardSource({ title, source }: { title: string; source?: MetricSource }) {
-  return <section className="admin-dashboard-source"><h3>{title}</h3>
-    {source ? <><Freshness source={source} />{source.data !== null && source.state !== "UNAVAILABLE" && valueText(source.data)}</>
-      : <p className="admin-meta">Нет данных</p>}
+function DashboardSource({ title, source, icon, paired = false }: { title: string; source?: MetricSource; icon: IconName; paired?: boolean }) {
+  return <section className="admin-dashboard-source" data-paired={paired || undefined}>
+    <h3><Icon name={icon} size={17} />{title}</h3>
+    {source ? <><Freshness source={source} />
+      {source.data !== null && source.state !== "UNAVAILABLE" && <div className="admin-density-source-data">
+        {source.data && typeof source.data === "object" && !Array.isArray(source.data)
+          ? <Facts data={source.data as Record<string, unknown>} />
+          : valueText(source.data)}
+      </div>}
+      </> : <p className="admin-meta admin-density-source-data">Нет данных</p>}
   </section>;
 }
 
@@ -481,12 +503,12 @@ function DashboardServices({ dashboard }: { dashboard: DashboardData }) {
     ...(dashboard.panel ? [{ ...dashboard.panel, key: "panel" }] : []),
     ...(dashboard.worker ? [{ ...dashboard.worker, key: "worker" }] : []),
   ];
-  return <Card>
+  return <Card className="admin-density-services">
     <div className="admin-panel-title"><h2><Icon name="pulse" size={19} />Сервисы</h2>
       <Link className="admin-inline-link" to="/operations" aria-label="Все сервисы"><Icon name="arrow" size={17} /></Link></div>
     {status.isError && <RequestState state={status} />}
     {!sources.length && !status.isError && <RequestState state={status} />}
-    {sources.map(source => <DashboardSource key={source.key} title={sourceTitle[source.key] ?? source.key}
+    {sources.map(source => <DashboardSource key={source.key} title={sourceTitle[source.key] ?? source.key} icon={source.key === "panel" ? "connect" : source.key === "worker" ? "layers" : "pulse"}
       source={status.isError && source.state === "FRESH" ? { ...source, state: "STALE" } : source} />)}
     {!status.isPending && !status.isError && !sources.length && <p className="admin-meta">Наблюдений пока нет.</p>}
   </Card>;
@@ -494,12 +516,22 @@ function DashboardServices({ dashboard }: { dashboard: DashboardData }) {
 
 function RecentUsers() {
   const users = useAdmin<Page>("/users?limit=3");
-  return <Card>
+  const location = useLocation();
+  return <Card className="admin-density-recent">
     <div className="admin-panel-title"><h2><Icon name="users" size={19} />Последние клиенты</h2>
       <Link className="admin-inline-link" to="/users">Все клиенты <Icon name="arrow" size={15} /></Link></div>
     <RequestState state={users} />
-    {users.data && !users.isError && <Table statusSource="/users" rows={users.data.items} columns={["email", "status", "createdAt"]}
-      destination={row => `/users/${row.id}`} compactUsers />}
+    {users.data && !users.isError && (users.data.items.length ? <ul className="admin-density-customers">
+      {users.data.items.map(row => <li key={row.id} className="admin-density-customer">
+        <Icon name="users" size={19} />
+        <Link id={"row-" + row.id} className="admin-density-customer-link" state={{ returnTo: location.pathname + location.search, focusRow: row.id }} to={`/users/${row.id}`}>
+          {typeof row.mztName === "string" && row.mztName.trim() && <strong>{row.mztName}</strong>}
+          <span>{fieldText("email", row.email, "/users")}</span>
+        </Link>
+        <div className="admin-density-customer-status">{fieldText("status", row.status, "/users")}</div>
+        <time className="admin-density-customer-time" dateTime={typeof row.createdAt === "string" ? row.createdAt : undefined}>{valueText(row.createdAt)}</time>
+      </li>)}
+    </ul> : <EmptyState title="Записей пока нет" />)}
   </Card>;
 }
 
@@ -510,13 +542,16 @@ function RegistrationConversion({ data }: { data: DashboardData }) {
   const filters = new URLSearchParams({ registeredFrom: range.from, registeredTo: range.to });
   const converted = new URLSearchParams(filters);
   converted.set("paidInWindow", "true");
-  return <section>
+  const fraction = conversionFraction(counts.new, counts.paidInWindow);
+  return <Card className="admin-density-conversion">
     <h3>Регистрация → Оплата <InfoTip label="Как считается конверсия" text="Учитываются клиенты, зарегистрированные и оплатившие в одном периоде. Зачтённая оплата учитывается один раз на клиента." /></h3>
     <div className="admin-conversion">
-      <Link to={"/users?" + filters}><span>Зарегистрировались</span><strong>{counts.new}</strong></Link>
-      <Link to={"/users?" + converted}><span>Оплатили</span><strong>{counts.paidInWindow}</strong></Link>
+      <Link to={"/users?" + filters}><span>Зарегистрировались</span><strong>{counts.new}</strong>
+        {fraction !== null && <svg aria-hidden="true" focusable="false" viewBox="0 0 100 4" preserveAspectRatio="none"><rect width="100" height="4" rx="2" fill="var(--mz-violet)" /></svg>}</Link>
+      <Link to={"/users?" + converted}><span>Оплатили</span><strong>{counts.paidInWindow}</strong>
+        {fraction !== null && <svg aria-hidden="true" focusable="false" viewBox="0 0 100 4" preserveAspectRatio="none"><rect width="100" height="4" rx="2" fill="var(--mz-line)" />{fraction > 0 && <rect width={fraction * 100} height="4" rx="2" fill="var(--mz-violet)" />}</svg>}</Link>
     </div>
-  </section>;
+  </Card>;
 }
 
 export function Dashboard() {
@@ -536,12 +571,15 @@ export function Dashboard() {
         <div className="admin-panel-title"><h2 id="admin-attention-title"><Icon name="warning" size={19} />Требуют внимания</h2>
           <time className="admin-meta" dateTime={data.asOf}>Обновлено {valueText(data.asOf)}</time></div>
         <div className="admin-attention__cards">
-          {jobs && <>
-            <Link to="/jobs?overdue=true"><DashboardMetric title="Задержки выдачи" icon="clock" source={data.jobs} field="overdue" severity="warning" zeroLabel="Нет просроченных задач" /></Link>
-            <Link to="/jobs?status=NEEDS_REVIEW"><DashboardMetric title="Ошибки и сверка выдачи" icon="connect" source={data.jobs} field="errors" severity="danger" zeroLabel="Нет ошибок выдачи" /></Link>
-          </>}
-          {finance && <Link to="/payments/attempts?stuck=true"><DashboardMetric title="Платежи, требующие проверки" icon="receipt" source={data.payments} field="stuck" severity="warning" zeroLabel="Нет платежей, требующих проверки" /></Link>}
-          {canReadSupport && <Link to="/support"><DashboardMetric title="Открытые обращения" icon="support" source={data.support} field="open" zeroLabel="Нет открытых обращений" /></Link>}
+          {(jobs || finance) && <Card className="admin-density-operations">
+            <h3>Операционные задачи</h3>
+            {jobs && <div className="admin-density-job-pair">
+              <DashboardMetric href="/jobs?overdue=true" title="Задержки выдачи" icon="clock" source={data.jobs} field="overdue" severity="warning" zeroLabel="Нет просроченных задач" />
+              <DashboardMetric href="/jobs?status=NEEDS_REVIEW" title="Ошибки и сверка выдачи" icon="connect" source={data.jobs} field="errors" severity="danger" zeroLabel="Нет ошибок выдачи" />
+            </div>}
+            {finance && <DashboardMetric href="/payments/attempts?stuck=true" horizontal title="Платежи, требующие проверки" icon="receipt" source={data.payments} field="stuck" severity="warning" zeroLabel="Нет платежей, требующих проверки" />}
+          </Card>}
+          {canReadSupport && <Card className="admin-density-support"><DashboardMetric href="/support" horizontal title="Открытые обращения" icon="support" source={data.support} field="open" zeroLabel="Нет открытых обращений" /></Card>}
         </div>
         {data.alerts.length ? <ul className="admin-alert-list">{data.alerts.map(({ kind, reasonCode }) =>
           <li key={kind + reasonCode}><Icon name="pulse" size={16} />
@@ -561,15 +599,17 @@ export function Dashboard() {
         </MetricCard> : null}
       </div>
       <div className="admin-balance-grid admin-balance-grid--primary">
-        <Card>
-          <div className="admin-panel-title"><h2><Icon name="pulse" size={19} />Рабочие показатели</h2></div>
-          <div className="admin-workstream">
-            <DashboardSource title="Платежи" source={data.payments} />
-            <DashboardSource title="Выдача подписок" source={data.jobs} />
-          </div>
+        <div className="admin-density-work">
+          <Card>
+            <div className="admin-panel-title"><h2><Icon name="pulse" size={19} />Рабочие показатели</h2></div>
+            <div className="admin-workstream">
+              <DashboardSource title="Платежи" icon="money" source={data.payments} paired />
+              <DashboardSource title="Выдача подписок" icon="layers" source={data.jobs} paired />
+            </div>
+            {movements?.data?.length && movements.state !== "UNAVAILABLE" ? <FinanceSummary rows={movements.data} /> : null}
+          </Card>
           {finance && <RegistrationConversion data={data} />}
-          {movements?.data?.length && movements.state !== "UNAVAILABLE" ? <FinanceSummary rows={movements.data} /> : null}
-        </Card>
+        </div>
         {services && <DashboardServices dashboard={data} />}
       </div>
       <div className="admin-balance-grid admin-balance-grid--recent">
