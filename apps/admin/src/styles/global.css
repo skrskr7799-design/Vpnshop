@@ -425,7 +425,8 @@
 }
 
 /* P04-B: metadata, conversation and operator commands are separate surfaces. */
-.admin-main .mz-support-header .mz-support-heading-title { font-size:clamp(1rem,.94rem + .4vw,1.25rem); letter-spacing:-.025em; }
+.admin-support-summary-top, .admin-support-reference { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
+.admin-support-summary-top { justify-content: space-between; }
 .admin-support-facts { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,9rem),1fr)); gap: 12px; min-width: 0; }
 .admin-support-facts > div { display: grid; align-content: start; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .admin-support-facts dt { font-size: .75rem; color: var(--mz-secondary); }
@@ -514,7 +515,7 @@
 
 /* Approved restoration: compact ticket summary and opt-in allocation details. Existing card shapes stay unchanged. */
 .admin-support-summary > * + * { margin-block-start: .5rem; }
-.admin-support-primary { grid-template-columns: minmax(0,1fr); gap: 6px 12px; border-block-start:1px solid var(--mz-line); padding-block-start:8px; }
+.admin-support-primary { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px 12px; }
 .admin-support-primary .admin-support-client { grid-column: 1 / -1; }
 .admin-support-client dd { display: flex; align-items: center; flex-wrap: wrap; gap: 0 10px; }
 .admin-support-client dd > span { min-width: 0; overflow-wrap: anywhere; }
@@ -523,7 +524,7 @@
 .admin-allocation-details > summary { width: fit-content; max-width: 100%; white-space: normal; }
 .admin-allocation-details > .mz-disclosure-reveal > .mz-disclosure-content > .facts { margin-block: 6px 0; }
 @media (min-width: 820px) {
-  .admin-support-primary { grid-template-columns: minmax(0,2fr) minmax(0,1fr); align-items: start; }
+  .admin-support-primary { grid-template-columns: minmax(0,2fr) repeat(2,minmax(0,1fr)); align-items: start; }
   .admin-support-primary .admin-support-client { grid-column: auto; }
 }
 

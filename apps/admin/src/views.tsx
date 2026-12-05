@@ -1,4 +1,4 @@
-import { SupportHeader, Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, EmptyState, ErrorState, Icon, IconButton, InfoTip, Input, Select, MetricCard, PageHeader, Pagination,
+import { Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, EmptyState, ErrorState, Icon, IconButton, InfoTip, Input, Select, MetricCard, PageHeader, Pagination,
   Skeleton, StatusIndicator, Timeline, TimelineEntry, Conversation, ConversationDay, ConversationMessage, ActionRail, DataListHeader, EventLog, EventLogEntry, ObservationStatus, type IconName } from "@vpn/ui";
 import { formatMinorAmount, supportCategory, supportPriority, supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -654,22 +654,25 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
     setPagination(next);
   }
   return <><Breadcrumbs><Link to={back} state={{ focusRow: state?.focusRow }}><Icon name="back" size={16} />К обращениям</Link></Breadcrumbs>
-    {(!ticket || query.isError) && <PageHeader title="Обращение" />}<RequestState state={query} />{query.data && !query.isError && <>
+    <PageHeader title={String(query.data?.case.subject ?? "Обращение")} /><RequestState state={query} />{query.data && !query.isError && <>
     {ticket && <section className="mz-card panel admin-support-summary">
-      <SupportHeader reference={ticket.id} category={typeof ticket.category === "string" ? optionCaption(ticket.category) : "Категория не указана"}
-        subject={typeof ticket.subject === "string" && ticket.subject.trim() ? ticket.subject : "Обращение"}
-        updated={valueText(ticket.updatedAt)} status={typeof ticket.status === "string" && <StatusIndicator status={ticket.status} appearance="capsule">{optionCaption(ticket.status)}</StatusIndicator>}
-        referenceAction={<><IconButton icon="copy" label="Копировать номер обращения" onClick={() => {
-          void navigator.clipboard.writeText(ticket.id).then(() => setCopied(ticket.id)).catch(() => setCopied(""));
-        }}/>{copied === ticket.id && <span className="admin-meta" role="status">Скопировано</span>}</>}/>
+      <div className="admin-support-summary-top">
+        <div className="admin-support-reference"><span className="admin-meta" title={ticket.id}>№ {ticket.id.slice(0, 8)}</span>
+          <IconButton icon="copy" label="Копировать номер обращения" onClick={() => {
+            void navigator.clipboard.writeText(ticket.id).then(() => setCopied(ticket.id)).catch(() => setCopied(""));
+          }} />{copied === ticket.id && <span className="admin-meta" role="status">Скопировано</span>}</div>
+        {typeof ticket.status === "string" && <StatusIndicator status={ticket.status} appearance="capsule">{states[ticket.status] ?? ticket.status}</StatusIndicator>}
+      </div>
       <dl className="admin-support-facts admin-support-primary">
         <div className="admin-support-client"><dt>Клиент</dt><dd><span>{typeof ticket.customer === "string" && ticket.customer ? ticket.customer : "Не указан"}</span>
           {canReadUsers && typeof ticket.userId === "string" && <Link className="mz-navigation-link" to={"/users/" + ticket.userId}>Карточка пользователя <Icon name="arrow" size={16} /></Link>}</dd></div>
+        <div><dt>Категория</dt><dd>{valueText(ticket.category)}</dd></div>
         <div><dt>Приоритет</dt><dd>{valueText(ticket.priority)}</dd></div>
       </dl>
     <Disclosure icon="receipt" label="Сведения об обращении" className="admin-support-details">
       <dl className="admin-support-facts">
         <div><dt>Ответственный</dt><dd>{ticket.assignee ? valueText(ticket.assignee) : "Не назначен"}</dd></div>
+        <div><dt>Обновлено</dt><dd>{valueText(ticket.updatedAt)}</dd></div>
       </dl>
       {typeof ticket.orderId === "string" && <Link className="mz-navigation-link" to={"/orders/" + ticket.orderId}>Связанный заказ <Icon name="arrow" size={16} /></Link>}
       <Facts data={ticket} keys={["id", "userId", "createdAt"]} />

@@ -784,7 +784,7 @@ try {
   await clickTicket();
   await until('Boolean(document.querySelector(".admin-support-composer textarea[name=publicReply]")?.checkVisibility())');
   assert.ok(await evaluate('document.querySelector(".admin-support-primary").innerText.includes("Клиент") && document.querySelector(".admin-support-primary").innerText.includes("Приоритет")'));
-  assert.ok(await evaluate('(() => { const h = document.querySelector(".mz-support-header"); return h?.querySelector("h1").textContent === "Обращение #case-1" && h.querySelector(".mz-support-header-category").textContent === "Выдача доступа" && h.querySelector(".mz-support-header-subject").textContent === "Уточнение по выдаче доступа" && h.querySelector(".mz-support-header-updated").textContent.startsWith("Обновлено: ") && Boolean(h.querySelector(".mz-status-label")) && Boolean(h.querySelector("button[aria-label^=Копировать]")); })()'), "Admin support header retains full facts and copy action");
+  assert.ok(await evaluate('(() => { const h = document.querySelector(".admin-support-summary"); return !document.querySelector(".mz-support-header") && document.querySelector("main h1").textContent === "Уточнение по выдаче доступа" && h.querySelector(".admin-support-reference").textContent.includes("case-1") && h.querySelector(".admin-support-primary").innerText.includes("Выдача доступа") && Boolean(h.querySelector(".mz-status-label")) && Boolean(h.querySelector("button[aria-label^=Копировать]")); })()'), "Admin retains the approved PP-02 ticket summary");
   assert.equal(await evaluate('document.querySelector(".admin-support-details").open'), false);
   await click("Сведения об обращении");
   await until('document.querySelector(".admin-support-details").open');

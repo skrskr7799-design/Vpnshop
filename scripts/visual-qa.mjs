@@ -135,7 +135,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
       })`);
       assert.ok(geometry.root <= width && geometry.viewport === width, `${site} ${screen.id} overflow at ${width}: ${JSON.stringify(geometry)}`);
       assert.equal(geometry.headings, 1, `${site} ${screen.id} page heading`);
-      if (screen.id === "support-thread") {
+      if (site === "web" && screen.id === "support-thread") {
         assert.ok(await evaluate(`(() => {
           const header = document.querySelector(".mz-support-header");
           if (!header) return false;
