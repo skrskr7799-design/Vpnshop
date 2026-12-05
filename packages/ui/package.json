@@ -6,7 +6,10 @@
   "exports": {
     ".": "./src/index.tsx",
     "./passkey-error": "./src/passkey-error.ts",
-    "./style.css": "./src/style.css"
+    "./style.css": "./src/style.css",
+    "./status/core": "./src/status/core.ts",
+    "./status/tokens": "./src/status/tokens.ts",
+    "./status/registry/*": "./src/status/registry/*.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

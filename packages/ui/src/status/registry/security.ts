@@ -1,0 +1,18 @@
+import { statusEntry as entry, type StatusRegistry } from "../core";
+
+export const sessionState = {
+  ACTIVE: entry("Активен", "Сеанс активен.", "success", "monitor"),
+  EXPIRED: entry("Истёк", "Срок сеанса истёк.", "neutral", "hourglass"),
+  REVOKED: entry("Отозван", "Сеанс отозван.", "neutral", "lock"),
+} as const satisfies StatusRegistry;
+
+export const emailState = {
+  VERIFIED: entry("Подтверждена", "Владение адресом электронной почты подтверждено.", "success", "mail"),
+  UNVERIFIED: entry("Не подтверждена", "Владение адресом электронной почты ещё не подтверждено.", "attention", "mail"),
+} as const satisfies StatusRegistry;
+
+export const credentialState = {
+  ENROLLED: entry("Подключён", "Метод безопасности подключён.", "success", "key"),
+  NOT_ENROLLED: entry("Не подключён", "Метод безопасности не подключён.", "neutral", "key"),
+  REVOKED: entry("Отозван", "Ключ отозван.", "neutral", "lock"),
+} as const satisfies StatusRegistry;

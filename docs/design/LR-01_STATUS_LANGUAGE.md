@@ -1,0 +1,330 @@
+# LR-01 — MZT Status Language / v2.1.3
+
+Baseline: published v2.1.2, `e981d8de72b436e139e653d447f55ae00a7a2efe`. Owner approved Semantic SVG (variant C), centralized architecture with separate domain sets, and isolated experiments with a reversible baseline. LR-01A/B only; existing page rendering remains unchanged. Support short copy is approved; other labels are reviewable initial baseline.
+
+## Architecture and scope
+
+- 16 independently imported modules, 33 contextual registries, 149 entries (including contextual duplicates and UI-only states).
+- Ten persisted status/result enums (56 entries) plus support priority checked against Prisma; shared DTO enums checked against Zod. Local projection codes (EXPIRING, ROTATING, LINK_DISABLED, VERIFIED, etc.) are not new API values.
+- Each record carries short copy, detailed description, optional role override, tone and semantic symbol key. Explicit domain registry, typed getStatus, safe lookupStatus. Unknown never implies success.
+- Use existing MZT CSS tokens. No root runtime mega-registry, no React or runtime shared dependency in registry data. Separate package subpaths.
+- No schema, API, dependency, transition, access, business or production changes. Existing UI unchanged.
+- LR-01C: implement 14–16px SVG symbols, semantic/compact/detailed component, static no-JS Status Lab and isolated alternatives. LR-01D/E: integrate by domain, preserve filters, histories, context, accessibility and reason details. LR-01F: visual and performance checks. LR-02: compact support header and observed layout defects.
+- Open inventory follow-ups: dynamic admin command results, provider histories, discovery reason codes, raw diagnostics and generic valueText. Audit consumers before integration. Events, error codes, roles and identifiers are not automatically status enums. Keep literal user strings literal. Never infer readiness, payment failure or access from unrelated success.
+- Experiments stay in lab until approved; preserve baseline, performance budgets and existing visual lock.
+
+## Registry review
+
+### supportStatus · 5
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `OPEN` | Ожидание | Ждёт поддержки | waiting | clock |
+| `WAITING_CUSTOMER` | Нужен ответ | Ждёт клиента | attention | message |
+| `IN_PROGRESS` | В работе | — | working | progress |
+| `RESOLVED` | Решено | — | success | check |
+| `CLOSED` | Закрыто | — | neutral | lock |
+
+### supportPriority · 4
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `LOW` | Низкий | — | neutral | priorityLow |
+| `NORMAL` | Обычный | — | working | priorityNormal |
+| `HIGH` | Высокий | — | attention | priorityHigh |
+| `URGENT` | Срочный | — | danger | priorityUrgent |
+
+### orderStatus · 6
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `PENDING` | Ждёт оплаты | — | waiting | clock |
+| `PAID` | Оплачен | — | success | wallet |
+| `FULFILLED` | Выдан | — | success | check |
+| `EXPIRED` | Истёк | — | neutral | hourglass |
+| `CANCELED` | Отменён | — | neutral | cancel |
+| `REFUNDED` | Возвращён | — | waiting | refund |
+
+### orderState · 5
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `OPEN` | Открыт | — | waiting | folder |
+| `ALLOCATED` | Зачтён | — | success | check |
+| `EXPIRED` | Истёк | — | neutral | hourglass |
+| `CANCELED` | Отменён | — | neutral | cancel |
+| `LEGACY` | Архив | — | neutral | archive |
+
+### paymentStatus · 12
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `PENDING` | Ожидание | — | waiting | clock |
+| `PAID` | Оплачен | — | success | wallet |
+| `CREATED` | Создан | — | neutral | plus |
+| `SUBMITTING` | Отправка | — | working | send |
+| `AWAITING_CUSTOMER` | Ждёт оплаты | — | attention | wallet |
+| `PROCESSING` | Обработка | — | working | progress |
+| `UNKNOWN` | Уточняется | — | attention | search |
+| `SUCCEEDED` | Подтверждён | — | success | check |
+| `FAILED` | Ошибка | — | danger | cancel |
+| `EXPIRED` | Истёк | — | neutral | hourglass |
+| `CANCELED` | Отменён | — | neutral | cancel |
+| `REFUNDED` | Возвращён | — | waiting | refund |
+
+### paymentAttemptStatus · 10
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `CREATED` | Создана | — | neutral | plus |
+| `SUBMITTING` | Отправка | — | working | send |
+| `AWAITING_CUSTOMER` | Ждёт оплаты | — | attention | wallet |
+| `PROCESSING` | Обработка | — | working | progress |
+| `UNKNOWN` | Уточняется | — | attention | search |
+| `SUCCEEDED` | Подтверждена | — | success | check |
+| `FAILED` | Ошибка | — | danger | cancel |
+| `EXPIRED` | Истекла | — | neutral | hourglass |
+| `CANCELED` | Отменена | — | neutral | cancel |
+| `LEGACY` | Архив | — | neutral | archive |
+
+### refundApprovalStatus · 2
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `AWAITING_APPROVAL` | Ждёт одобрения | — | attention | clock |
+| `APPROVED_WAITING_PROVIDER` | Ждёт провайдера | — | waiting | clock |
+
+### financeCaseStatus · 3
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `OPEN` | Открыт | — | attention | folder |
+| `INVESTIGATING` | Проверка | — | attention | search |
+| `RESOLVED` | Решён | — | success | check |
+
+### moneyStatus · 8
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `WAITING` | Ждёт оплаты | — | waiting | clock |
+| `UNKNOWN` | Уточняется | — | attention | search |
+| `CAPTURE_RECORDED` | Оплачено | — | success | wallet |
+| `LATE_CAPTURE` | Поздняя оплата | — | attention | clock |
+| `REFUNDED` | Возвращено | — | waiting | refund |
+| `PARTIAL_REFUND` | Частичный возврат | — | waiting | refund |
+| `REVIEW` | Проверка | — | attention | search |
+| `LEGACY` | Архив | — | neutral | archive |
+
+### subscriptionRight · 6
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `ACTIVE` | Активна | — | success | check |
+| `HELD` | Приостановлена | — | attention | pause |
+| `SCHEDULED` | Запланирована | — | waiting | calendar |
+| `EXPIRED` | Истекла | — | neutral | hourglass |
+| `EMPTY` | Нет подписки | — | neutral | minus |
+| `LEGACY_REVIEW` | Нужна сверка | — | attention | search |
+
+### subscriptionWarning · 1
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `EXPIRING` | Скоро истечёт | — | attention | hourglass |
+
+### deliveryStatus · 7
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `NOT_REQUESTED` | Не начата | — | neutral | minus |
+| `SCHEDULED` | Запланирована | — | waiting | calendar |
+| `WAITING` | Ожидание | — | waiting | clock |
+| `READY` | Готово | — | success | link |
+| `HELD` | Приостановлено | — | attention | pause |
+| `EXPIRED` | Истекло | — | neutral | hourglass |
+| `REVIEW` | Проверка | — | attention | search |
+
+### panelAccessStatus · 5
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `QUEUED` | В очереди | — | waiting | clock |
+| `DISPATCHED` | Отправлено | — | working | send |
+| `REVIEW` | Сверка | — | attention | search |
+| `CONFIRMED` | Подтверждено | — | success | check |
+| `CANCELED` | Отменено | — | neutral | cancel |
+
+### connectionState · 9
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `EMPTY` | Нет подписки | — | neutral | minus |
+| `HELD` | Приостановлено | — | attention | pause |
+| `EXPIRED` | Истёк срок | — | neutral | hourglass |
+| `SCHEDULED` | Запланировано | — | waiting | calendar |
+| `ROTATING` | Обновление | — | working | refresh |
+| `LINK_DISABLED` | Ссылка отключена | — | neutral | lock |
+| `READY` | Готово | — | success | link |
+| `REVIEW` | Проверка | — | attention | search |
+| `NOT_READY` | Не готово | — | waiting | clock |
+
+### linkPolicy · 3
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `INHERIT` | По умолчанию | — | neutral | layers |
+| `ALLOW` | Разрешено | — | success | shield |
+| `DENY` | Запрещено | — | danger | lock |
+
+### userStatus · 2
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `ACTIVE` | Активен | — | success | user |
+| `BLOCKED` | Заблокирован | — | danger | lock |
+
+### staffStatus · 3
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `ACTIVE` | Активен | — | success | user |
+| `BLOCKED` | Заблокирован | — | danger | lock |
+| `DEACTIVATED` | Деактивирован | — | neutral | lock |
+
+### registrationState · 3
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `AWAITING_PASSWORD` | Нужен пароль | — | attention | key |
+| `AWAITING_REVIEW` | На проверке | — | waiting | user |
+| `EMAIL_CONFIRMATION` | Ждёт письма | — | waiting | mail |
+
+### accountActivation · 3
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `PENDING` | Ждёт активации | — | attention | clock |
+| `MANUAL` | Ручная | — | success | check |
+| `ACTIVE` | Активирован | — | success | check |
+
+### sessionState · 3
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `ACTIVE` | Активен | — | success | monitor |
+| `EXPIRED` | Истёк | — | neutral | hourglass |
+| `REVOKED` | Отозван | — | neutral | lock |
+
+### emailState · 2
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `VERIFIED` | Подтверждена | — | success | mail |
+| `UNVERIFIED` | Не подтверждена | — | attention | mail |
+
+### credentialState · 3
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `ENROLLED` | Подключён | — | success | key |
+| `NOT_ENROLLED` | Не подключён | — | neutral | key |
+| `REVOKED` | Отозван | — | neutral | lock |
+
+### offerPublication · 4
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `SCHEDULED` | Запланирован | — | waiting | calendar |
+| `PUBLISHED` | Опубликован | — | success | check |
+| `CANCELED` | Отменён | — | neutral | cancel |
+| `SUPERSEDED` | Заменён | — | neutral | layers |
+
+### offerSale · 2
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `ACTIVE` | В продаже | — | success | check |
+| `INACTIVE` | Не в продаже | — | neutral | archive |
+
+### fulfillmentJob · 9
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `PENDING` | В очереди | — | waiting | clock |
+| `RUNNING` | Выполняется | — | working | progress |
+| `DONE` | Завершено | — | neutral | archive |
+| `FAILED` | Ошибка | — | danger | cancel |
+| `CONFIRMED` | Подтверждено | — | success | check |
+| `RETRY_WAIT` | Ждёт повтора | — | attention | refresh |
+| `VERIFY_PENDING` | Сверка | — | attention | search |
+| `NEEDS_REVIEW` | Нужно решение | — | attention | alert |
+| `SUPERSEDED` | Заменено | — | neutral | layers |
+
+### observationState · 3
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `FRESH` | Актуально | — | success | check |
+| `STALE` | Устарело | — | attention | clock |
+| `UNAVAILABLE` | Недоступно | — | danger | unplug |
+
+### integrationConfig · 4
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `DISABLED` | Отключено | — | neutral | power |
+| `CONFIGURED_UNVERIFIED` | Не проверено | — | attention | settings |
+| `CONTRACT_BLOCKED` | Не допущено | — | danger | shield |
+| `OBLIGATIONS_WITHOUT_PROVIDER` | Есть обязательства | — | attention | alert |
+
+### featureAvailability · 3
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `ENABLED` | Включено | — | success | power |
+| `DISABLED` | Отключено | — | neutral | power |
+| `MAINTENANCE` | Обслуживание | — | attention | settings |
+
+### panelInventory · 5
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `QUEUED` | В очереди | — | waiting | clock |
+| `RUNNING` | Сканирование | — | working | progress |
+| `COMPLETED` | Завершено | — | success | check |
+| `CANCELED` | Отменено | — | neutral | cancel |
+| `FAILED` | Ошибка | — | danger | cancel |
+
+### audienceDelivery · 5
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `PENDING` | В очереди | — | waiting | clock |
+| `SENT` | Доставлено | — | success | check |
+| `CHANGED` | Данные изменены | — | attention | refresh |
+| `NO_CONSENT` | Нет согласия | — | neutral | shield |
+| `AUTHORIZATION_REVOKED` | Нет полномочий | — | danger | lock |
+
+### noticeReadState · 2
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `READ` | Прочитано | — | neutral | check |
+| `UNREAD` | Не прочитано | — | waiting | message |
+
+### audienceResult · 4
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `REVOKED` | Сеансы завершены | — | success | lock |
+| `COMPENSATED` | Начислено | — | success | check |
+| `ALREADY_COMPENSATED` | Уже начислено | — | neutral | check |
+| `INELIGIBLE` | Не подходит | — | neutral | minus |
+
+### auditOutcome · 3
+
+| Code | Label | Admin override | Tone | Symbol |
+|---|---|---|---|---|
+| `SUCCEEDED` | Выполнено | — | success | check |
+| `DENIED` | Отклонено | — | danger | shield |
+| `FAILED` | Ошибка | — | danger | cancel |
