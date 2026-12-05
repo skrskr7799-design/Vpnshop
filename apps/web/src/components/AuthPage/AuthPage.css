@@ -44,3 +44,41 @@
   display: inline-flex; align-items: center; justify-content: center; gap: .5rem; min-height: 44px;
   border: 0; background: transparent; color: var(--mz-violet); font: inherit; text-decoration: none; cursor: pointer;
 }
+
+/* PP-08: one quiet, two-position auth capsule. No extra scene or panel. */
+.auth-mode {
+  position: relative; isolation: isolate; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px; padding: 4px; margin-block-end: 20px; border-radius: 17px; background: var(--mz-focus-surface);
+}
+.auth-mode::before {
+  content: ""; position: absolute; z-index: -1; inset-block: 4px; inset-inline-start: 4px;
+  width: calc((100% - 12px) / 2); border-radius: 13px; background: var(--mz-violet); pointer-events: none;
+}
+.auth-mode[data-mode="register"]::before { transform: translateX(calc(100% + 4px)); }
+.auth-mode[data-slide][data-mode="register"]::before { animation: auth-mode-to-register 220ms var(--mz-ease) both; }
+.auth-mode[data-slide][data-mode="login"]::before { animation: auth-mode-to-login 220ms var(--mz-ease) both; }
+@keyframes auth-mode-to-register { from { transform: translateX(0); } to { transform: translateX(calc(100% + 4px)); } }
+@keyframes auth-mode-to-login { from { transform: translateX(calc(100% + 4px)); } to { transform: translateX(0); } }
+.auth-mode__item {
+  display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; min-width: 0;
+  padding: 4px; border: 0; border-radius: 13px; background: transparent; color: var(--mz-secondary);
+  font: inherit; font-size: .875rem; font-weight: 650; line-height: 1.2; text-decoration: none; white-space: nowrap;
+}
+.auth-mode__item svg { flex: none; }
+.auth-mode__item[aria-current] { color: var(--mz-on-violet); }
+.auth-mode__item:is(button,a):not(:disabled) { cursor: pointer; }
+.auth-mode__item:is(button,a):hover:not(:disabled) { color: var(--mz-text); }
+.auth-mode__item:disabled { color: var(--mz-muted); cursor: default; opacity: .65; }
+.auth-mode__item:focus-visible { outline-offset: -2px; }
+@media (max-width: 360px) {
+  .auth-mode__item { gap: 4px; padding-inline: 2px; font-size: .8125rem; }
+  .auth-mode__item svg { width: 16px; height: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .auth-mode[data-slide]::before { animation: none; }
+}
+@media (forced-colors: active) {
+  .auth-mode { border: 1px solid ButtonText; }
+  .auth-mode::before { display: none; }
+  .auth-mode__item[aria-current] { outline: 2px solid Highlight; outline-offset: -2px; color: ButtonText; }
+}

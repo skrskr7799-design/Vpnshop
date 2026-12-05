@@ -146,6 +146,19 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
             details.querySelectorAll("summary").length === 1;
         })()`), `Admin PP-04 summary fits at ${width}px (${screen.id})`);
       }
+      if (site === "web" && ["login", "passkey-login", "register", "oauth-login", "login-registration-closed"].includes(screen.id)) {
+        assert.ok(await evaluate(`(() => {
+          const capsule = document.querySelector(".auth-mode");
+          const items = [...(capsule?.querySelectorAll(".auth-mode__item") ?? [])];
+          const current = capsule?.querySelector("[aria-current=page]");
+          const bounds = capsule?.getBoundingClientRect();
+          return !!bounds && items.length === 2 && capsule.querySelectorAll("[aria-current=page]").length === 1 &&
+            current?.textContent.trim() === ${JSON.stringify(screen.id === "register" ? "Регистрация" : "Вход")} &&
+            items.every(item => { const r = item.getBoundingClientRect(); return r.left >= bounds.left && r.right <= bounds.right &&
+              r.height >= 44 && r.width >= 44 && item.scrollWidth <= item.clientWidth + 1; }) &&
+            Boolean(capsule.querySelector("button:disabled")) === ${screen.id === "login-registration-closed"};
+        })()`), `Web PP-08 auth capsule fits and exposes correct mode at ${width}px (${screen.id})`);
+      }
       if (site === "web" && screen.path === "/account/connect") {
         assert.ok(await evaluate(`(() => {
           const button=document.querySelector(".mzt-connect-other"),details=document.querySelector(".mzt-connect-details"),summary=details?.querySelector("summary");

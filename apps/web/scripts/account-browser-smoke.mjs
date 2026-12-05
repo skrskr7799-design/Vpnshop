@@ -34,6 +34,7 @@ let profileVariant = "default";
 let loginMethod = "email";
 let loginOutcome = "invalid";
 let loginRequests = 0;
+let registrationRequests = 0;
 let nameChecks = 0;
 let nameAvailability = { available: true, panel: "CHECKED" };
 let checkoutKeys = [];
@@ -115,6 +116,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/auth/refresh") return json({ error: { code: "INVALID_SESSION" } }, 401);
   if (path === "/api/auth/oauth/providers") return json({ providers: { google: oauthEnabled, telegram: oauthEnabled }, emailAvailable: mailEnabled });
   if (path === "/api/auth/register") {
+    registrationRequests++;
     req.resume();
     return json({ ok: true, emailAvailable: mailEnabled, registrationReference: "b1d28ae0-4b81-483d-809f-a38d76b7e125" });
   }
@@ -538,10 +540,29 @@ try {
   await send("Page.navigate", { url: origin + "/login" });
   await until(text("Войти в кабинет"));
   assert.equal(await evaluate('Boolean(document.querySelector("[name=password]"))'), false);
+  const authModeIs = mode => 'document.querySelector(".auth-mode")?.dataset.mode === ' + JSON.stringify(mode);
+  await until(authModeIs("login"));
   await fillAuth({ email: "synthetic@example.invalid" });
+  await click("Регистрация");
+  await until(authModeIs("register"));
+  await until('document.querySelector("[name=email]")?.value === "synthetic@example.invalid"');
+  await until('Boolean(document.querySelector("[name=confirmPassword]"))');
+  await fit();
+  await click("Вход");
+  await until(authModeIs("login"));
+  await until('document.querySelector("[name=email]")?.value === "synthetic@example.invalid" && !document.querySelector("[name=password]")');
+  assert.equal(loginRequests, 0);
+  assert.equal(registrationRequests, 0);
   await click("Продолжить");
   await until('document.activeElement.name === "password"');
   assert.equal(loginRequests, 0);
+  await fillAuth({ password: "discard-on-mode-change" });
+  await click("Регистрация");
+  await until(authModeIs("register"));
+  await click("Вход");
+  await until(authModeIs("login"));
+  await until('document.querySelector("[name=password]")?.value === ""');
+  assert.equal(registrationRequests, 0);
   await fillAuth({ password: "not-a-real-password" });
   assert.ok(await evaluate(`(() => {
     const button = document.querySelector(".auth-form button[type='submit']");
@@ -588,6 +609,11 @@ try {
   assert.ok(await evaluate("location.search === '' && Boolean(document.querySelector('[role=alert]'))"));
   assert.ok(await evaluate("[...document.querySelectorAll('.oauth__buttons a')].every(a => a.origin === location.origin && a.pathname.endsWith('/start'))"));
   oauthEnabled = false;
+  await send("Page.navigate", { url: origin + "/register" });
+  await until(authModeIs("register"));
+  await click("Вход");
+  await until("location.pathname === '/login'");
+  await until(authModeIs("login"));
   await send("Page.navigate", { url: origin + "/register" });
   await until(text("Создать аккаунт"));
   await fillAuth({ mztName: "Rom" });
@@ -816,6 +842,7 @@ try {
         { id: "security-methods", path: "/account/security", ready: "Способы входа", afterLoad: true },
         { id: "maintenance", path: "/maintenance", ready: "Техническое обслуживание", guest: true, product: "maintenance" },
         { id: "registration-closed", path: "/register", ready: "Регистрация закрыта", guest: true, product: "closed" },
+        { id: "login-registration-closed", path: "/login", ready: "Регистрация временно закрыта", guest: true, product: "closed" },
         { id: "payments-closed", path: "/account/plans", ready: "Покупка временно недоступна", product: "closed" },
         { id: "support-closed", path: "/account/support", ready: "Приём новых обращений временно прекращён", product: "closed" },
         { id: "register", path: "/register", ready: "Пароль", guest: true },

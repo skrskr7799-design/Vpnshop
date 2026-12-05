@@ -5,6 +5,7 @@ import { useProductConfig } from "../../../config";
 import { ProductLinks } from "../../../components/ProductLinks";
 import { Alert } from "../../../components/Alert/Alert";
 import { AuthPage } from "../../../components/AuthPage/AuthPage";
+import { AuthModeCapsule } from "../../../components/AuthPage/AuthModeCapsule";
 import { Button } from "../../../components/Button/Button";
 import { Icon } from "@vpn/ui";
 import { Field } from "../../../components/Field/Field";
@@ -55,7 +56,8 @@ export function RegisterPage({ initialEmail = "", onBack }: { initialEmail?: str
   </AuthPage>;
 
   return (
-    <AuthPage title="Создать аккаунт">
+    <AuthPage title="Создать аккаунт" modeControl={<AuthModeCapsule mode="register" onSwitch={onBack}
+      disabled={registration.isPending} slide={Boolean(onBack)} />}>
       {availability?.registrationMethods?.email !== false && <form
         className="auth-form"
         noValidate
@@ -92,7 +94,6 @@ export function RegisterPage({ initialEmail = "", onBack }: { initialEmail?: str
       </form>}
       <OAuthButtons registration />
       <ProductLinks kind="legal" />
-      {back}
     </AuthPage>
   );
 }

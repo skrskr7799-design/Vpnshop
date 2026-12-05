@@ -5,6 +5,7 @@ import { Link, useLocation } from "react-router";
 import { useProductConfig } from "../../../config";
 import { Alert } from "../../../components/Alert/Alert";
 import { AuthPage } from "../../../components/AuthPage/AuthPage";
+import { AuthModeCapsule } from "../../../components/AuthPage/AuthModeCapsule";
 import { Button } from "../../../components/Button/Button";
 import { Field } from "../../../components/Field/Field";
 import { OAuthButtons } from "../../../components/OAuthButtons/OAuthButtons";
@@ -39,6 +40,8 @@ export function LoginPage() {
   const passkey = useConfirmedLogin<void>(onEntry, loginWithPasskey);
   const passkeysEnabled = usePasskeyCapability().data?.enabled;
   const [stage, setStage] = useState<"email" | "password" | "register">("email");
+  const previousLoginStage = useRef<"email" | "password">("email");
+  const [capsuleSlide, setCapsuleSlide] = useState(false);
   const availability = useProductConfig().data?.availability;
   const logoutState = useLogoutState();
   const logoutPending = logoutState !== "idle";
@@ -68,23 +71,39 @@ export function LoginPage() {
       </Alert>}
   </AuthPage>;
 
+  const backToLogin = () => {
+    setCapsuleSlide(true);
+    setStage(previousLoginStage.current);
+  };
+
   if (stage === "register") return <Suspense fallback={<AuthPage title="Создать аккаунт"><p role="status">Загрузка…</p></AuthPage>}>
-    <RegisterPage initialEmail={getValues("email")} onBack={() => setStage("password")} />
+    <RegisterPage initialEmail={getValues("email")} onBack={backToLogin} />
   </Suspense>;
+
+  const openRegistration = () => {
+    if (availability?.registration === false || login.isPending || passkey.isPending || opening) return;
+    previousLoginStage.current = stage;
+    resetField("password");
+    login.reset();
+    passkey.reset();
+    setCapsuleSlide(true);
+    setStage("register");
+  };
 
   const emailFirst = readEntryMethod() === "email";
   const providers = !logoutPending && stage === "email" &&
     <OAuthButtons returnTo={returnTo === "/account" ? undefined : returnTo} placement={emailFirst ? "below" : "above"} />;
   return (
     <>{opening && <BrandOpening />}<div className="mz-entry-content" inert={opening}>
-    <AuthPage title="Войти в кабинет">
+    <AuthPage title="Войти в кабинет" modeControl={<AuthModeCapsule mode="login" onSwitch={openRegistration}
+      disabled={availability?.registration === false || login.isPending || passkey.isPending || opening} slide={capsuleSlide} />}>
       {!emailFirst && providers}
       <form className="auth-form auth-form--signin" noValidate onSubmit={event => {
         event.preventDefault();
         if (login.isPending || passkey.isPending || logoutPending) return;
         setAttempt(count => count + 1);
         if (stage === "email") {
-          void trigger("email", { shouldFocus: true }).then(valid => { if (valid) setStage("password"); });
+          void trigger("email", { shouldFocus: true }).then(valid => { if (valid) setStage(current => current === "email" ? "password" : current); });
           return;
         }
         void handleSubmit(values => login.mutate(values, {
@@ -138,12 +157,7 @@ export function LoginPage() {
       </Alert>}
       {emailFirst && providers}
       {availability?.maintenance && <p><Link to="/maintenance">Техническое обслуживание</Link></p>}
-      {availability?.registration === false ? <p>Регистрация временно закрыта.</p> :
-        stage === "password" && <p className="auth-links auth-links--register">Нет аккаунта?{" "}
-          <button type="button" className="auth-text-button" disabled={login.isPending} onClick={() => {
-            resetField("password"); login.reset(); setStage("register");
-          }}>Зарегистрироваться</button>
-        </p>}
+      {availability?.registration === false && <p>Регистрация временно закрыта.</p>}
     </AuthPage></div></>
   );
 }
