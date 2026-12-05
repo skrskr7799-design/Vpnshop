@@ -438,14 +438,6 @@ export function DataListHeader({ title, count, children }: { title: string; coun
 export function EventLog({ children }: { children: ReactNode }) {
   return <ol className="mz-event-log" aria-label="Журнал действий">{children}</ol>;
 }
-) {
-  return <li className="mz-event-row"><span className="mz-event-icon" aria-hidden="true"><StatusSymbol symbol={symbol} size={20} /></span>
-    <div className="mz-event-main">
-      <div className="mz-event-heading"><div className="mz-event-title">{title}</div><time className="mz-event-time" dateTime={dateTime}>{timeLabel}</time></div>
-      <div className="mz-event-context"><div className="mz-event-actor"><strong>{actor}</strong></div>
-        {children && <div className="mz-event-meta">{children}</div>}</div>
-    </div></li>;
-}
 /** Feedback states describe the known result, not an assumed successful external operation. */
 export function Feedback({ tone = "info", children }: { tone?: QuietSignalTone | "warning"; children: ReactNode }) {
   return <QuietSignal tone={tone === "warning" ? "attention" : tone} appearance="edge" className="mz-feedback">{children}</QuietSignal>;
@@ -501,14 +493,6 @@ export function DetailList({ items, className = "" }: { items: { label: string; 
 }
 export function Timeline({ children, appearance = "trace" }: { children: ReactNode; appearance?: "trace" | "activity" }) {
   return <ol className="mz-timeline" data-appearance={appearance}>{children}</ol>;
-}
-) {
-  return <li className="mz-activity-entry" data-tone={presentation?.tone}>
-    <span className="mz-activity-icon" aria-hidden="true" style={presentation ? { color: `var(${statusToneTokens[presentation.tone]})` } : undefined}>
-      <StatusSymbol symbol={presentation?.symbol ?? "clock"} size={20} />
-    </span>
-    <div className="mz-activity-copy"><strong>{presentation?.label ?? title}</strong>{children}</div>
-    <time dateTime={dateTime} className="mz-activity-time">{timeLabel}</time></li>;
 }
 /** Bounded native scroll area; follow incoming messages only while near the end. */
 export function Conversation({ children, appearance, scroll }: { children: ReactNode; appearance?: "private";

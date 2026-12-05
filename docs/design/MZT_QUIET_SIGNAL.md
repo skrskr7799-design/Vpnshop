@@ -5,3 +5,5 @@ Owner-approved shared feedback styling: Bare for compact inline operational feed
 ## Bundle budget correction
 
 Both LR-02B and LR-02C1 failed the unchanged 153600-byte gzip entry budget (154270 and 154398 bytes respectively). Move history-only renderers to dedicated @vpn/ui/events entry and use the already-loaded shared base Icon for Quiet Signal (minor geometric change, same semantics). No dynamic import added to the sign-in form; no budget relaxation. CI must confirm actual savings. Audit and timeline semantic SVG paths remain unchanged.
+
+Follow-up: CI 47553938525 failed TypeScript parsing because extraction stopped at the parameter type's closing brace instead of the component's closing brace. Restore both complete function declarations from 9a73eac, remove their orphaned bodies from the root module; keep the dedicated events entry and bundle budget unchanged. New CI pending.
