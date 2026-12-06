@@ -51,5 +51,16 @@ export function lookupError(registry: ErrorRegistry, code: unknown, context: Err
   const outcome = errorOutcome(context);
   if (outcome === "unknown" || typeof code !== "string" || !Object.hasOwn(registry, code)) return unknownError(context);
   const definition = registry[code];
-  return definition ? { ...definition, outcome } : unknownError(context);
+  if (!definition) return unknownError(context);
+  // A failed read has no mutation outcome to reconcile. Preserve specific
+  // availability copy for feature-level errors; project generic service errors
+  // into safe read-only recovery without changing write certainty.
+  if (context.intent === "read" && definition.kind === "availability" &&
+      (code === "INTERNAL" || code === "DRAINING" || code === "UNAVAILABLE")) {
+    return { ...definition, outcome, recovery: "retry-read",
+      title: "Не удалось загрузить данные",
+      description: code === "DRAINING" ? "Сервис обновляется. Попробуйте обновить данные позднее."
+        : "Сервис временно недоступен. Попробуйте обновить данные позднее." };
+  }
+  return { ...definition, outcome };
 }
