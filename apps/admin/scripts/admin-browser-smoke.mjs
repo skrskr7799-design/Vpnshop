@@ -690,6 +690,8 @@ try {
   await evaluate('[...document.querySelectorAll("button")].find(button => button.checkVisibility() && button.textContent === "Проверить изменения").focus()');
   await click("Проверить изменения");
   await until(text("Свежий код TOTP"));
+  await until('document.activeElement.matches("dialog[open] h2")');
+  assert.ok(await evaluate(`(() => {const d=document.querySelector("dialog[open].mz-secure-confirmation"); const panel=d?.querySelector(".mz-secure-panel"); const pass=panel?.querySelector("[name=password]"), code=panel?.querySelector("[name=code]"); return d?.classList.contains("mz-confirmation--ordinary") && d.dataset.mztGeometry==="cipher-duo" && Boolean(d.querySelector(".mz-secure-review .mz-impact-preview")) && pass?.form===code?.form && pass?.autocomplete==="current-password" && code?.autocomplete==="one-time-code" && code.pattern==="[0-9]{6}" && panel.querySelectorAll("[name=code]").length===1 && Boolean(d.querySelector("button[type=submit].mz-button--primary"));})()`), "Protected publication uses one proof form and ordinary impact");
   assert.ok(await evaluate('(() => {const d=document.querySelector("dialog[open] .mz-impact-preview[data-appearance=delta]");const row=d?.querySelector("[data-impact-field=amountMinor]");return row?.querySelector(".mz-impact-delta")?.textContent.replace(/\\s/g," ")==="-10,00 RUB" && d.querySelectorAll("[data-impact-field]").length===1;})()'));
   await evaluate('document.querySelector("dialog[open] .mz-impact-preview details > summary").click()');
   await until('document.querySelector("dialog[open] .mz-impact-preview details").open');

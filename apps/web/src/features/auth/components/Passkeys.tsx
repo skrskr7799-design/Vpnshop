@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Card, Dialog, Icon, Input, PasskeyList, PasswordInput, Select,
+import { Button, Card, Dialog, SecurePanel, Icon, Input, PasskeyList, PasswordInput, Select,
   passkeysSupported, type PasskeySummary } from "@vpn/ui";
 import { passkeyPresentation } from "@vpn/ui/passkey-error";
 import { ErrorSignal, type ErrorSignalPresentation } from "@vpn/ui/error-signal";
@@ -109,13 +109,13 @@ export function Passkeys({ embedded = false }: { embedded?: boolean } = {}) {
         {operation.kind !== "remove" && <label>Название<Input name="label" required maxLength={64}
           defaultValue={operation.kind === "rename" ? operation.key.label : ""} /></label>}
         {operation.kind === "remove" && <p>Ключ «{operation.key.label}» перестанет работать. Все сеансы аккаунта завершатся.</p>}
-        {purpose && !proof && <>
+        {purpose && !proof && <SecurePanel description="Выберите доступный способ подтверждения входа.">
           <label>Подтвердите вход<Select value={method} onChange={event => setMethod(event.target.value as Method)}>
             {methods.map(provider => <option key={provider} value={provider}>{methodLabels[provider]}</option>)}
           </Select></label>
           {method === "EMAIL" && methods.includes("EMAIL") && <label>Пароль<PasswordInput name="password" required maxLength={128} autoComplete="current-password" /></label>}
           {!methods.length && <p>Доступных способов подтверждения нет.</p>}
-        </>}
+        </SecurePanel>}
         {error && <ErrorSignal presentation={error} appearance="edge" />}
         <Button type="submit" loading={busy} disabled={!!purpose && !proof && !methods.length}
           variant={operation.kind === "remove" ? "danger" : undefined}>{operation.kind === "remove" ? "Отозвать" : "Продолжить"}</Button>

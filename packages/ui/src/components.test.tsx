@@ -1,7 +1,7 @@
 import { EventLogEntry, TimelineEntry } from "./events";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ActionPortal, IconButton, Card, Dialog, SignatureScene, SupportHeader, SecuritySymbol, securityCount, CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, NotificationCount, PlatformSelector, SectionCapsule, BrandMark, Button, ConfirmDialog, ConfirmationBridge, ImpactPreview, FinancialImpact, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, ActionRail, DataListHeader, EventLog, Feedback, QuietSignal, Toast, ObservationStatus, MetricCard } from "./index";
+import { ActionPortal, IconButton, Card, Dialog, SignatureScene, SupportHeader, SecuritySymbol, securityCount, CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, NotificationCount, PlatformSelector, SectionCapsule, BrandMark, Button, ConfirmDialog, ConfirmationBridge, ImpactPreview, FinancialImpact, SecurePanel, SecureConfirmationDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, ActionRail, DataListHeader, EventLog, Feedback, QuietSignal, Toast, ObservationStatus, MetricCard } from "./index";
 
 describe("MZT UI semantics", () => {
   it("renders only real notification counts, preserving unknown and capped states", () => {
@@ -494,5 +494,35 @@ describe("MZT Impact Preview",()=>{
   });
   it("does not render an absent financial amount as zero",()=>{
     expect(renderToStaticMarkup(<FinancialImpact label="Одобрение" amount={null}>Не является возвратом</FinancialImpact>)).toContain("Сумма не подтверждена");
+  });
+});
+
+describe("MZT Secure Confirmation",()=>{
+  it("keeps review and proof in one existing native dialog and one caller-owned form",()=>{
+    const html=renderToStaticMarkup(<SecureConfirmationDialog open title="Публикация" onClose={()=>{}} impact="ordinary">
+      <p>Текущая версия</p><form><SecurePanel><label>Пароль<input name="password" type="password" autoComplete="current-password" required/></label>
+      <label>Код<input name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" required/></label></SecurePanel>
+      <Button type="submit">Подтвердить</Button></form></SecureConfirmationDialog>);
+    expect(html.match(/<dialog\b/g)).toHaveLength(1);
+    expect(html.match(/<form\b/g)).toHaveLength(1);
+    expect(html).toContain("mz-confirmation--ordinary");
+    expect(html).toContain("mz-secure-panel");
+    expect(html).toContain('tabindex="-1"');
+    expect(html).toContain('autocomplete="current-password"');
+    expect(html).toContain('autocomplete="one-time-code"');
+    expect(html.match(/name="code"/g)).toHaveLength(1);
+    expect(html).toContain('pattern="[0-9]{6}"');
+  });
+  it("does not invent proof fields or extra controls for external authentication",()=>{
+    const html=renderToStaticMarkup(<SecurePanel description="Выберите способ входа"><select name="method"><option>Telegram</option></select></SecurePanel>);
+    expect(html).toContain("Выберите способ входа");
+    expect(html).not.toContain("<input");
+    expect(html).not.toContain("<form");
+    expect(html).not.toContain("<button");
+  });
+  it.each(["attention","critical"] as const)("separates proof from %s consequences",impact=>{
+    const html=renderToStaticMarkup(<SecureConfirmationDialog open title="Проверка" onClose={()=>{}} impact={impact}><SecurePanel>Поля</SecurePanel></SecureConfirmationDialog>);
+    expect(html).toContain("mz-confirmation--"+impact);
+    expect(html).toContain("mz-secure-panel");
   });
 });

@@ -60,3 +60,7 @@ Shared ConfirmDialog now has opt-in quiet/cipher appearances and independent Act
 ### E3 implementation note
 
 ImpactPreview presentation is shared; FactComparison remains caller adapter. Delta production pilot is plan publication only, full Table available. Split/Flow are library options pending justified placements. Baseline/context captured on prepare; financial amount uses prepared request or selected intent and exact minor units, explicitly separates intent, approval and provider execution. Missing baseline falls back to existing Facts, no inferred transition. Server policy unchanged; actual visual inspection pending.
+
+### E4 implementation note
+
+SecurePanel and SecureConfirmationDialog share existing native forms and dialog mechanism. Review, reason, target/version and proof remain together; one native TOTP field when existing policy requires it. Admin protected action impact follows reviewed payload and existing registry (financial attention), not step-up. Existing passkey and login-method proof forms use shared section without new credentials or changed redirects. No execution or authorization changes. Confirmation implementation awaits CI and visual acceptance; MF-02F owns execution/reconciliation blockers.

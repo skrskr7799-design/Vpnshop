@@ -830,6 +830,8 @@ try {
   await until('Boolean(document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Ключи]"))');
   await evaluate('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Ключи]").click()');
   await click("Добавить ключ");
+  await until('Boolean(document.querySelector("dialog[open] .mz-secure-panel [name=password]"))');
+  assert.ok(await evaluate('(() => {const d=document.querySelector("dialog[open]");const panel=d.querySelector(".mz-secure-panel");const password=panel.querySelector("[name=password]");return password.required && password.autocomplete==="current-password" && d.querySelectorAll("form").length===1 && panel.querySelectorAll("[name=code]").length===0;})()'), "Passkey enrollment retains existing proof without introducing TOTP");
   await fillAuth({ label: "Ключ Chromium", password: "synthetic-password" });
   await click("Продолжить");
   await until(text("Ключ Chromium"));

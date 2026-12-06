@@ -3,7 +3,7 @@ import type { ErrorPresentation } from "@vpn/shared/errors/core";
 import { proofError, securityError, securityReadError, type SecurityOperation } from "../security-errors";
 import { Status } from "@vpn/ui/status";
 import { identityUsability } from "@vpn/ui/status/registry/security";
-import { Button, Dialog, FormField, Icon, Input, PasswordInput, Select, Toast } from "@vpn/ui";
+import { Button, Dialog, SecurePanel, FormField, Icon, Input, PasswordInput, Select, Toast } from "@vpn/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AuthProvider } from "@vpn/shared";
 import { useState, type FormEvent } from "react";
@@ -155,10 +155,12 @@ export function LoginMethods({ embedded = false }: { embedded?: boolean } = {}) 
       busy={busy} onClose={() => setAction(null)}>
     {action && <form className="mzt-form" onSubmit={submit}>
       {error && <ErrorSignal presentation={error} appearance="edge" />}
+      <SecurePanel description="Выберите доступный способ подтверждения входа.">
       <label>Подтвердите вход <Select value={method} onChange={event => setMethod(event.target.value as AuthProvider)}>
         {reauthMethods.map(identity => <option key={identity.provider} value={identity.provider}>{labels[identity.provider]}</option>)}
       </Select></label>
       {method === "EMAIL" && <label>Текущий пароль <PasswordInput name="password" autoComplete="current-password" required /></label>}
+      </SecurePanel>
       <div className="mz-actions"><Button variant="secondary" disabled={busy} onClick={() => setAction(null)}>Отмена</Button><Button type="submit" loading={busy}>Продолжить</Button></div>
     </form>}
     </Dialog>

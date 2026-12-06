@@ -390,6 +390,26 @@ export function ConfirmationBridge({ open, title, icon, context, children, onClo
     <ConfirmationActions {...controls} onClose={onClose}/>
   </section>;
 }
+/** A presentation-only group. The existing caller owns the form, credentials and proof. */
+export function SecurePanel({ title = "Подтверждение личности", description = "Проверка полномочий", children }: {
+  title?: string; description?: string; children: ReactNode;
+}) {
+  const id=useId(), descriptionId=useId();
+  return <section className="mz-secure-panel" aria-labelledby={id} aria-describedby={description ? descriptionId : undefined}>
+    <div className="mz-secure-heading">
+      <span className="mz-secure-icon"><Icon name="shield" size={22}/></span>
+      <div><h3 id={id}>{title}</h3>{description && <p id={descriptionId}>{description}</p>}</div>
+    </div>
+    <div className="mz-secure-fields">{children}</div>
+  </section>;
+}
+/** One native dialog, not a second authentication step. Impact is visual only. */
+export function SecureConfirmationDialog({ impact = "ordinary", className = "", headerIcon = "shield", headerContext = "Защищённая операция", ...props }:
+  DialogProps & { impact?: ActionImpact }) {
+  return <Dialog {...props} geometry={props.geometry ?? "cipher-duo"} focusTitle
+    headerIcon={headerIcon} headerContext={headerContext}
+    className={["mz-confirmation mz-confirmation--cipher mz-secure-confirmation", "mz-confirmation--"+impact, className].filter(Boolean).join(" ")}/>;
+}
 export type ImpactAppearance = "table" | "delta" | "split" | "flow";
 export type ImpactRow = { key: string; label: string; prior: ReactNode; next: ReactNode; state: "changed" | "unchanged" | "unknown"; delta?: string };
 /** Pure presentation: values are supplied by the caller, never inferred from UI. */

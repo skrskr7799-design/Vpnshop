@@ -1,6 +1,6 @@
 import type { PublicKeyCredentialCreationOptionsJSON } from "@simplewebauthn/browser";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Dialog, Icon, Input, PasskeyList, PasswordInput, passkeysSupported, type PasskeySummary } from "@vpn/ui";
+import { Button, Dialog, SecurePanel, Icon, Input, PasskeyList, PasswordInput, passkeysSupported, type PasskeySummary } from "@vpn/ui";
 import { passkeyPresentation } from "@vpn/ui/passkey-error";
 import { ErrorSignal, type ErrorSignalPresentation } from "@vpn/ui/error-signal";
 import { useState, type FormEvent } from "react";
@@ -76,10 +76,10 @@ export function StaffPasskeys({ embedded = false }: { embedded?: boolean } = {})
         {operation.kind !== "remove" && <label>Название<Input name="label" required maxLength={64}
           defaultValue={operation.kind === "rename" ? operation.key.label : ""} /></label>}
         {operation.kind === "remove" && <p>Ключ «{operation.key.label}» перестанет работать. Все сеансы сотрудника завершатся.</p>}
-        {operation.kind !== "rename" && <>
+        {operation.kind !== "rename" && <SecurePanel>
           <label>Текущий пароль<PasswordInput name="password" required maxLength={128} autoComplete="current-password" /></label>
           {me.security.requiresTotp && <label>Код приложения<Input name="code" required inputMode="numeric" pattern="[0-9]{6}" autoComplete="one-time-code" /></label>}
-        </>}
+        </SecurePanel>}
         {issue && <ErrorSignal presentation={issue} appearance="edge" />}
         <Button type="submit" variant={operation.kind === "remove" ? "danger" : undefined} loading={busy}>
           {operation.kind === "remove" ? "Отозвать" : "Продолжить"}

@@ -1044,3 +1044,28 @@ html:has(.mz-mobile-sidebar[open]) { overflow: hidden; }
 @media(forced-colors:active) {
   .mz-impact-row,.mz-impact-version,.mz-financial-impact { border-color:ButtonText; background:Canvas; color:CanvasText; }
 }
+
+/* MF-02E4: the same native form, with review and proof visually separated. */
+.mz-secure-panel { display:grid; gap:12px; min-width:0; border:1px solid var(--mz-control-border); border-radius:var(--mzt-geometry-card); background:var(--mz-surface); padding:12px; }
+.mz-secure-heading { display:flex; align-items:center; gap:10px; min-width:0; padding-block-end:10px; border-block-end:1px solid var(--mz-line); }
+.mz-secure-heading > div { min-width:0; overflow-wrap:anywhere; }
+.mz-secure-heading h3 { margin:0; font-size:.92rem; font-weight:650; }
+.mz-secure-heading p { margin:3px 0 0; color:var(--mz-secondary); font-size:.75rem; }
+.mz-secure-icon { display:grid; place-items:center; flex:0 0 40px; height:40px; border-radius:var(--mzt-geometry-control); background:var(--mz-selected); color:var(--mz-violet); }
+.mz-secure-fields { display:grid; gap:12px; min-width:0; }
+.mz-secure-fields > label { display:grid; gap:5px; min-width:0; }
+.mz-secure-fields > :is(p,label) { margin:0; }
+.mz-secure-fields .mz-control { min-width:0; max-width:100%; }
+.mz-secure-fields input[autocomplete="one-time-code"] { font-variant-numeric:tabular-nums; letter-spacing:.14em; }
+.mz-secure-review { display:grid; gap:10px; min-width:0; overflow-wrap:anywhere; }
+.mz-secure-review > :is(p,h3) { margin:0; }
+.mz-secure-review > h3 { font-size:.9rem; font-weight:650; }
+.mz-secure-target { padding:10px 12px; background:var(--mz-surface); border:1px solid var(--mz-line); border-radius:var(--mzt-geometry-dense); }
+.mz-secure-target > p { margin:0; }
+@media(max-width:479px) {
+  .mz-secure-panel { padding:10px; gap:10px; }
+  .mz-secure-fields { gap:10px; }
+}
+@media(forced-colors:active) {
+  .mz-secure-panel,.mz-secure-icon,.mz-secure-target { border:1px solid ButtonText; color:CanvasText; background:Canvas; }
+}

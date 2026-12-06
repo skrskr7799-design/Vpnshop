@@ -2,7 +2,8 @@ import { ErrorSignal } from "@vpn/ui/error-signal";
 import type { ErrorPresentation } from "@vpn/shared/errors/core";
 import { StatusView } from "@vpn/ui/status";
 import { contextualStatus, commandStatusSource } from "./status-presentation";
-import { FinancialImpact, Disclosure, Button, Checkbox, CodeDisplay, Dialog, DialogActions, Feedback, FormField, Input, MessageComposer, PasswordInput, Select, Switch, Textarea } from "@vpn/ui";
+import { actionVariant, type ActionImpact } from "@vpn/ui/actions";
+import { FinancialImpact, SecurePanel, SecureConfirmationDialog, Disclosure, Button, Checkbox, CodeDisplay, DialogActions, Feedback, FormField, Input, MessageComposer, PasswordInput, Select, Switch, Textarea } from "@vpn/ui";
 import { adminCommandPolicy } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -140,6 +141,10 @@ export function Action({ title, operation, permission, target, version, fields =
     setError(null);
   }
   const prior = review?.prior;
+  // Visual severity follows the reviewed payload, not whether step-up is required.
+  const reviewedPresentation = commandPresentation(operation, preview?.command ?? payload);
+  const confirmationImpact: ActionImpact = reviewedPresentation.danger ? "critical" :
+    reviewedPresentation.impact ?? (operation === "refund.request" || operation === "refund.approve" ? "attention" : "ordinary");
   const visibleCommand = preview ? Object.fromEntries(Object.entries(preview.command).filter(([key]) => !fields.some(field => field.name === key && field.type === "password"))) : {};
   const waiting = result?.result.status === "WAITING_EXTERNAL" || result?.result.state === "WAITING_EXTERNAL";
   const resultSource = commandStatusSource(operation);
@@ -179,9 +184,11 @@ export function Action({ title, operation, permission, target, version, fields =
         <Textarea {...control} name="reason" minLength={5} maxLength={500} rows={2} required />}</FormField>}
       {!inlineReply && <Button type="submit" variant={presentation.danger && !policy.stepUp ? "danger" : "secondary"} loading={pending}>{policy.stepUp ? "Проверить изменения" : title}</Button>}
     </form>}
-    <Dialog open={previewOpen} onClose={closePreview} title={title} busy={pending} className="command-confirm">
+    <SecureConfirmationDialog open={previewOpen} onClose={closePreview} title={title} busy={pending} className="command-confirm"
+      headerIcon={reviewedPresentation.icon} impact={confirmationImpact}>
       {preview && <>
-        <p>Объект <CodeDisplay>{review?.context ?? preview.targetId}</CodeDisplay> · версия {preview.expectedVersion}</p>
+        <section className="mz-secure-review" aria-label="Проверка изменений">
+          <div className="mz-secure-target"><p>Объект <CodeDisplay>{review?.context ?? preview.targetId}</CodeDisplay> · версия {preview.expectedVersion}</p></div>
         {(operation==="refund.request" || operation==="refund.approve") && <FinancialImpact
           label={operation==="refund.request"?"Сумма намерения возврата":"Сумма одобрения возврата"}
           amount={review?.amount ?? null} context={operation==="refund.request"?"Ожидает отдельного одобрения":"Резервирование суммы"}>
@@ -191,19 +198,22 @@ export function Action({ title, operation, permission, target, version, fields =
         {prior ? <><FactComparison prior={prior} next={visibleCommand} appearance={operation==="plan.publish"?"delta":"table"} />
           {preview.reason && <Facts data={{ reason: preview.reason }} />}</> :
           <section><h3>Изменения</h3><Facts data={{ ...visibleCommand, ...(preview.reason && { reason: preview.reason }) }} fieldLabels={Object.fromEntries(fields.map(field => [field.name, field.label]))} optionLabels={Object.fromEntries(fields.filter(field => field.options).map(field => [field.name, Object.fromEntries(field.options!.map(option => typeof option === "string" ? [option, optionCaption(option)] : [option.value, option.label]))]))} /></section>}
+        </section>
         {error && <ErrorSignal presentation={error} appearance="edge" />}
         {conflict ? <Button variant="secondary" onClick={() => { closePreview(); void cache.invalidateQueries({ queryKey: ["admin"] }); }}>Обновить объект</Button>
           : saved.current ? <Button loading={pending} onClick={() => void execute()}>Повторить тот же запрос</Button>
           : <form onSubmit={event => void execute(preview, event)}>
-            <label>Служебный пароль<PasswordInput name="password" autoComplete="current-password" required /></label>
-            {needsCode && <label>Свежий код TOTP<Input name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" required /></label>}
+            <SecurePanel>
+              <label>Служебный пароль<PasswordInput name="password" autoComplete="current-password" required /></label>
+              {needsCode && <label>Свежий код TOTP<Input name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" required /></label>}
+            </SecurePanel>
             <DialogActions>
               <Button variant="secondary" disabled={pending} onClick={closePreview}>Отмена</Button>
-              <Button variant="danger" type="submit" loading={pending}>Подтвердить и выполнить</Button>
+              <Button variant={actionVariant("primary", confirmationImpact)} type="submit" loading={pending}>Подтвердить и выполнить</Button>
             </DialogActions>
           </form>}
       </>}
-    </Dialog>
+    </SecureConfirmationDialog>
   </>;
   return inlineReply ? <section className="command admin-support-composer" aria-label="Ответ клиенту">{content}</section> : embedded ? <section className="command mz-command-embedded" aria-label={title}>{content}</section> :
     <Disclosure className="command" variant="action" label={title} {...presentation} priority={priority} triggerLabel={triggerLabel} iconOnly={iconOnly} lockedOpen={retainWhileActive && active} onToggle={event => { if (!event.currentTarget.open) setResult(undefined); }}>{content}</Disclosure>;
