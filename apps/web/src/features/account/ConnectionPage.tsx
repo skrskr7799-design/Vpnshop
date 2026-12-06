@@ -279,7 +279,7 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
               choose("UNLINK_ONE","Отвязать "+(item.model || item.platform || "устройство"),item.selector);
             }}>Отвязать</Button>
           </Disclosure>}
-          {inline && target?.selector===item.selector && <ConfirmationBridge open={dialogOpen}
+          {inline && target && target.selector===item.selector && <ConfirmationBridge open={dialogOpen}
             title={target.label+"?"} icon="unlink" context="Управление VPN-доступом" impact="critical"
             confirmLabel={uncertain?"Повторить тот же запрос":"Отвязать"} busy={pending} confirmDisabled={confirmDisabled}
             onClose={close} onConfirm={()=>void submit()}>{confirmationCopy}</ConfirmationBridge>}
