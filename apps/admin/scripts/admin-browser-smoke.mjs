@@ -671,6 +671,7 @@ try {
   await fit();
   await click(plan.name);
   await until(text("История предложений"));
+  await until('document.querySelectorAll(".mz-action-rail[data-layout=disclosures] details.command").length === 2');
   assert.ok(await evaluate('(() => {const rail=document.querySelector(".mz-action-rail[data-layout=disclosures]"); return rail?.dataset.appearance==="hybrid" && rail.querySelectorAll("details.command").length===2 && rail.querySelector("[data-priority=primary]").querySelector("summary").textContent.trim()==="Опубликовать предложение";})()'));
   await click("Опубликовать предложение");
   await fill("amountMinor", "10000");
@@ -735,6 +736,8 @@ try {
   await fill("reason", "Проверка команды на стенде");
   await click("Проверить изменения");
   await until('Boolean(document.querySelector("dialog[open]")) && document.querySelector(".mz-disclosure--group").dataset.locked === "true"');
+  await evaluate('document.querySelector(".mz-disclosure--group > summary").click()');
+  assert.ok(await evaluate('document.querySelector(".mz-disclosure--group").open'), "Active group cannot collapse");
   await click("Отмена");
   await until('!document.querySelector("dialog[open]") && !document.querySelector(".mz-disclosure--group").hasAttribute("data-locked")');
   assert.ok(await evaluate('document.querySelector(".mz-disclosure--group").open'));
