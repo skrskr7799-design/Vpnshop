@@ -739,7 +739,7 @@ try {
   await fill("code", "123456");
   const beforeProtectedSubmit = stepUps;
   await click("Подтвердить и выполнить");
-  await until(text("Повторить тот же запрос"));
+  await until('Boolean(document.querySelector("dialog[open] .mz-quiet-signal[data-tone=waiting] svg")) && [...document.querySelectorAll("dialog[open] button")].some(b=>!b.disabled && b.textContent.trim()==="Повторить тот же запрос")');
   assert.ok(await evaluate('Boolean(document.querySelector("dialog[open] .mz-quiet-signal[data-tone=waiting] svg"))'), "Unconfirmed privileged command uses waiting semantics");
   await click("Повторить тот же запрос");
   await until('Boolean(document.querySelector("dialog[open] .mz-quiet-signal[data-tone=waiting]")) && [...document.querySelectorAll("dialog[open] button")].some(b=>!b.disabled && b.textContent.trim()==="Повторить тот же запрос")');

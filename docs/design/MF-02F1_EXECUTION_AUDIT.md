@@ -43,3 +43,7 @@ Same-session recovery now supports publication, draft-only update and schedule; 
 ### F3C1 reconciliation
 
 Read-only admin POST receipt lookup for three tracked tariff operations, actor/current permission scoped and exact canonical fingerprint checked. No execute/proof consumption or transient data; misses and mismatches are deliberately nonconclusive. Manual notice check can resolve matching unknown, including replay-blocked unknown; stale and in-flight entries ignored. Same-session UI only; hard reload/new-session reference discovery not implemented. Server integration and client regressions added, CI pending. F3B2 passed.
+
+## MF-02F3C1 correction and scope decision
+
+CI 47676949973 passed the server command integration suite (11 tests) but failed the Chromium admin waiting-state assertion. The smoke test now waits for both visible waiting semantics and enabled same-key retry before asserting. No production semantics changed by the test correction. User approved deferring F3C2 durable/relogin recovery; keep the existing scoped store and metadata lookup. Prioritize F4 customer Remnawave access request/receipt safety, targeted payment/financial review, F5 Inline Bridge if proven safe, F6 and G acceptance. Hard reload/cross-session remains an explicit limitation, not a release claim. No universal recovery center or new browser persistence.
