@@ -184,3 +184,7 @@ Toolchain CI 47684403227 passed typecheck, lint, geometry/action guards, build, 
 ## MF-02F6B — deferred login validation
 
 CI 47686544531 passed typecheck, lint, build, source guards, unit, API and PostgreSQL tests but entry gzip remained 154287 / 153600 bytes (1316-byte reduction; 687 bytes over). Keep the login form, OAuth links, session guards and product config eager. Move the existing shared login schema and React Hook Form Zod resolver behind first validation, with explicit fail-closed field feedback on chunk load failure. No schema, normalization, API or authentication policy changes; first email validation may now await an asset request. Added resolver tests for normalization, invalid input and chunk failure; browser smoke checks invalid email and empty password produce no login requests. Existing gzip and CLS checks unchanged. New CI must establish actual savings and regression results. No main/release changes; G acceptance remains open.
+
+## MF-02G1 — final acceptance evidence
+
+F6B CI 47687876719 passed (724 tests, 780 viewport checks, no PNG capture); web/admin entry JS 153.14/139.25 kB gzip. G1 adds actual inline pending bounds/lock regression, logs measured route JS and CLS shift sources above 0.1, requests full visual evidence via [visual-qa]. OAuth CLS 0.1026 requires investigation; ordinary login gate passed. See [acceptance evidence](MF-02G_FINAL_ACCEPTANCE.md). No production changes, no weakened checks. New CI, visual review and physical Safari pending; G remains open. Main/release unchanged.

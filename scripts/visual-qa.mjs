@@ -427,7 +427,9 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
     const median = { ...samples[1], cls: samples.map(sample => sample.cls).sort((a, b) => a - b)[1],
       cumulativeLayoutShift: samples.map(sample => sample.cumulativeLayoutShift).sort((a, b) => a - b)[1] };
     metrics.performance.push({ screen: screen.id, median, samples });
-    console.log(`${site} ${screen.id}: median LCP ${median.lcp}ms, CLS ${median.cls.toFixed(4)}, cumulative shifts ${median.cumulativeLayoutShift.toFixed(4)}`);
+    console.log(`${site} ${screen.id}: median LCP ${median.lcp}ms, CLS ${median.cls.toFixed(4)}, cumulative shifts ${median.cumulativeLayoutShift.toFixed(4)}, JS ${median.scriptEncodedBytes} bytes`);
+    // Keep evidence even for non-gating routes. Only geometry metadata, no text or credentials.
+    if (median.cls > 0.1) console.log(`${site} ${screen.id}: CLS review: ${JSON.stringify(samples.map(sample => ({cls:sample.cls,shifts:sample.layoutShifts})))}`);
   }
   await send("Emulation.setCPUThrottlingRate", { rate: 1 });
   await send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });

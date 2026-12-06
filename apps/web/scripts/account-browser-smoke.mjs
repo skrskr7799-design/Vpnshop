@@ -46,6 +46,7 @@ let logoutRequests = 0;
 let subscriptionState = "ACTIVE";
 let registeredDevices = 1;
 let managementCalls=0, managementKey, managementBody, managementAction, failManagementRead=false;
+let holdManagementResponse;
 let accessRequests = 0;
 let slowOverview = false;
 let oauthEnabled = false;
@@ -208,7 +209,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/me/subscription/management") {
     if (req.method==="POST") {
       const input=await jsonBody(req);managementCalls++;
-      if (managementCalls===1) { managementKey=req.headers["idempotency-key"];managementBody=input;return json({error:{code:"UNAVAILABLE"}},503); }
+      if (managementCalls===1) { managementKey=req.headers["idempotency-key"];managementBody=input;await holdManagementResponse;return json({error:{code:"UNAVAILABLE"}},503); }
       assert.equal(req.headers["idempotency-key"],managementKey);assert.deepEqual(input,managementBody);
       if(managementCalls===2) return json({error:{code:"PANEL_ACCESS_PENDING"}},409);
       managementAction={id:"synthetic-access-action",kind:input.kind,status:"QUEUED",createdAt:now,updatedAt:now};
@@ -539,7 +540,34 @@ try {
   await until('!document.querySelector(".mz-confirmation-bridge:not([hidden])") && document.activeElement.matches(".mzt-device-list summary")');
   assert.equal(managementCalls,0);
   await openDeviceBridge();
-  await click("Отвязать");
+  // Hold the first fixture response to inspect the actual shared pending control.
+  const actionBounds = `(() => [...document.querySelectorAll(".mz-confirmation-bridge:not([hidden]) button")].map(b => {
+    const r = b.getBoundingClientRect(); return {x:r.x,y:r.y,width:r.width,height:r.height};
+  }))()`;
+  const readyBounds = await evaluate(actionBounds);
+  assert.equal(readyBounds.length, 2);
+  assert.ok(readyBounds.every(r => r.width >= 44 && r.height >= 44));
+  let releaseManagementResponse;
+  holdManagementResponse = new Promise(resolve => { releaseManagementResponse = resolve; });
+  try {
+    await click("Отвязать");
+    await until('Boolean(document.querySelector(".mz-confirmation-bridge:not([hidden]) button[data-execution-phase=working][aria-busy=true]:disabled"))');
+    const pendingBounds = await evaluate(actionBounds);
+    assert.equal(pendingBounds.length, readyBounds.length);
+    for (const [i, bounds] of pendingBounds.entries()) for (const key of ["x","y","width","height"]) {
+      assert.ok(Math.abs(bounds[key] - readyBounds[i][key]) <= 1, `Living Action ${key} moved: ${JSON.stringify({ready:readyBounds,pending:pendingBounds})}`);
+    }
+    assert.ok(await evaluate('[...document.querySelectorAll(".mz-confirmation-bridge:not([hidden]) button")].every(b => b.disabled)'));
+    await evaluate('document.querySelector(".mz-confirmation-bridge button[data-execution-phase=working]").click()');
+    await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+    await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+    assert.ok(await evaluate('Boolean(document.querySelector(".mz-confirmation-bridge:not([hidden]) button[data-execution-phase=working]"))'));
+    await until('Boolean(document.querySelector(".mz-confirmation-bridge button[aria-label=\\\"Выполняем…\\\"]"))');
+    console.log("MZT Living Action: stable inline bounds, pending lock and Escape guard");
+  } finally {
+    releaseManagementResponse();
+    holdManagementResponse = undefined;
+  }
   await until('Boolean(document.querySelector(".mz-confirmation-bridge .mz-quiet-signal[data-tone=waiting]")) && [...document.querySelectorAll(".mz-confirmation-bridge button")].some(b=>!b.disabled && b.textContent.trim()==="Повторить тот же запрос")');
   assert.deepEqual(managementBody,{kind:"UNLINK_ONE",selector:"a".repeat(64)});
   assert.equal(managementCalls,1);
