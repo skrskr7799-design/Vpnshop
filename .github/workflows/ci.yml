@@ -116,6 +116,8 @@ jobs:
           export CHROMIUM_BIN
           test -x "$CHROMIUM_BIN"
           "$CHROMIUM_BIN" --version
+          node packages/ui/src/geometry/generate.mjs --check
+          node scripts/smoke-geometry.mjs
           for site in web admin; do
             script=account
             if [[ "$site" == admin ]]; then script=admin; fi

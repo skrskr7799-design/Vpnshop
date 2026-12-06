@@ -52,7 +52,7 @@ Current painter: shared style.css :is(.mz-cut, .mz-card, .mz-skeleton, .mz-dialo
 | shared Button, Input, Select, Textarea, Tabs | G0 control | preserve 44px minimum target and focus |
 | shared Dialog / ConfirmDialog | G0 dialog, G2 for significant confirmations | no new auth decisions; preserve native dialog, focus and backdrop |
 | SignatureScene / .mz-signature-panel | G4 panel | web/admin shared auth, preserve brand gradient and mobile sizing |
-| .mzt-rail, .sidebar, .mz-floating-rail | G0 panel candidate | preserve sticky navigation, blur and overlay; review separately before optional G2 |
+| .mzt-rail, .sidebar, .mz-floating-rail | G2 panel candidate (owner delegated choice) | floating desktop rail: two soft opposite cuts; preserve sticky navigation, blur and overlay; attached mobile drawer stays G0 |
 | mobile sidebar / .mz-drawer / .mz-section-capsule-sheet | G0 functional edge | keep viewport attachment, safe area and scroll; no automatic chamfers |
 | web subscription hero / .mzt-subscription-summary and connection hero | G2 candidate | identify hero variants vs ordinary connection/overview cards |
 | web .mzt-account-identity | G2 candidate | ordinary profile preferences, security inner panels, devices G0 |

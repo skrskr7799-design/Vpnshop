@@ -14,7 +14,9 @@
     "./status/symbols": "./src/status/symbols.tsx",
     "./status/style.css": "./src/status/status.css",
     "./events": "./src/events.tsx",
-    "./error-signal": "./src/error-signal.tsx"
+    "./error-signal": "./src/error-signal.tsx",
+    "./geometry": "./src/geometry/core.ts",
+    "./geometry/style.css": "./src/geometry/geometry.css"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
