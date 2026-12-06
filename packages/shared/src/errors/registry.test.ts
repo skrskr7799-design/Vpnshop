@@ -46,3 +46,25 @@ describe("MF-01B2 verified server cases", () => {
     expect(lookupError(adminErrors,"PANEL_ADOPTION_REVISION_BUSY",{audience:"admin",intent:"mutation",confirmedRejection:true})).toMatchObject({outcome:"rejected",tone:"waiting",recovery:"check-result"});
   });
 });
+
+describe("MF-01E3B generic service availability by intent", () => {
+  it("provides read-only recovery without implying a failed mutation", () => {
+    for (const [registry, audience] of [[accountErrors, "customer"], [adminErrors, "admin"], [authErrors, "customer"]] as const) {
+      for (const code of ["INTERNAL", "DRAINING", "UNAVAILABLE"]) {
+        if (!Object.hasOwn(registry, code)) continue;
+        const result = lookupError(registry, code, { audience, intent: "read" });
+        expect(result).toMatchObject({ title: "Не удалось загрузить данные", kind: "availability",
+          tone: "danger", recovery: "retry-read", outcome: "not-applicable" });
+        expect(result.description).not.toContain("операции");
+        expect(lookupError(registry, code, { audience, intent: "mutation" })).toMatchObject({
+          outcome: "unknown", tone: "waiting", recovery: "check-result" });
+      }
+    }
+  });
+  it("keeps specific availability explanations and maintenance context", () => {
+    expect(lookupError(accountErrors, "DEVICES_UNAVAILABLE", { audience: "customer", intent: "read" }))
+      .toMatchObject({ description: accountErrors.DEVICES_UNAVAILABLE.description, recovery: "wait" });
+    expect(lookupError(accountErrors, "DRAINING", { audience: "customer", intent: "read" }).description)
+      .toContain("Сервис обновляется");
+  });
+});
