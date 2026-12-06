@@ -1,4 +1,4 @@
-import { paymentResponseSchema,type PaymentChannel } from "@vpn/shared";
+import { paymentResponseSchema,type PaymentChannel } from "@vpn/shared/payment";
 import { accountError } from "./errors";
 import { ApiError } from "../../api/ApiError";
 

@@ -13,7 +13,10 @@
     "./errors/core": "./src/errors/core.ts",
     "./errors/auth": "./src/errors/auth.ts",
     "./errors/account": "./src/errors/account.ts",
-    "./errors/admin": "./src/errors/admin.ts"
+    "./errors/admin": "./src/errors/admin.ts",
+    "./payment": "./src/schemas/payment.ts",
+    "./support": "./src/schemas/support.ts",
+    "./money-display": "./src/money-display.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

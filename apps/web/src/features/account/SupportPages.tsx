@@ -10,7 +10,7 @@ import { useProductConfig } from "../../config";
 import { ProductLinks } from "../../components/ProductLinks";
 import { SupportHeader, CommandDock, Badge, Breadcrumbs, Button, ConfirmDialog, Dialog, Icon, PageHeader, Timeline, Conversation, ConversationDay, ConversationMessage, MessageComposer, ActionRail, Input, Select, Textarea } from "@vpn/ui";
 import type { CaseSummary, OwnerOrderSummary, Page, SupportDetail } from "@vpn/shared";
-import { supportCategory } from "@vpn/shared";
+import { supportCategory } from "@vpn/shared/support";
 import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
