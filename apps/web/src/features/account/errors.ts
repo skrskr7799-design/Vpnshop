@@ -15,9 +15,9 @@ const rejection: Partial<Record<AccountOperation, Readonly<Record<string, number
   support: { CASE_RESOLVED: 409, CASE_STATUS_CONFLICT: 409 },
 };
 
-export function accountError(error: unknown, operation: AccountOperation): ErrorPresentation {
+export function accountError(error: unknown, operation: AccountOperation, replay = false): ErrorPresentation {
   const intent = operation === "read" ? "read" : "mutation";
-  const confirmedRejection = error instanceof ApiError && Object.hasOwn(rejection[operation] ?? {}, error.code) &&
+  const confirmedRejection = !replay && error instanceof ApiError && Object.hasOwn(rejection[operation] ?? {}, error.code) &&
     rejection[operation]?.[error.code] === error.status;
   const context = { audience: "customer", intent, confirmedRejection } as const;
   const known = error instanceof ApiError && Object.hasOwn(registry, error.code);

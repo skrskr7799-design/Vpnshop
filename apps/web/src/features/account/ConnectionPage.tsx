@@ -1,10 +1,11 @@
 import { ErrorSignal } from "@vpn/ui/error-signal";
 import type { ErrorPresentation } from "@vpn/shared/errors/core";
 import { accountError } from "./errors";
+import { accessFailure, accessUnresolved, observeAccessReceipt, parseAccessReceipt, type AccessKind, type AccessReceipt } from "./access-execution";
 import { Status, StatusView } from "@vpn/ui/status";
 import { panelAccessStatus } from "@vpn/ui/status/registry/access";
 import { connectionPresentation } from "./status-presentation";
-import { Disclosure, Button, Card, CopyField, ConfirmDialog, Icon, InfoTip, PageHeader, PlatformSelector, type PlatformChoice, type IconName, buttonClass } from "@vpn/ui";
+import { Disclosure, Button, Card, CopyField, ConfirmDialog, LivingActionStatus, Icon, InfoTip, PageHeader, PlatformSelector, type PlatformChoice, type IconName, buttonClass } from "@vpn/ui";
 import qrcode from "qrcode-generator";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
@@ -154,54 +155,92 @@ function deviceIcon(platform: string | null): IconName {
 
 function RegisteredDevices({ enabled }: { enabled: boolean }) {
   const [open, setOpen] = useState(false);
-  const devices = useOwner<OwnerDevices>(enabled && open ? "/me/subscription/devices" : null, 10_000);
-  const access = useOwner<PanelAccessManagement>(enabled ? "/me/subscription/management" : null, 5_000);
-  const [target, setTarget] = useState<{ kind: "ROTATE" | "UNLINK_ONE" | "UNLINK_ALL"; label: string; selector?: string; key: string }>();
+  const [target, setTarget] = useState<{ kind: AccessKind; label: string; selector?: string; key: string }>();
+  const [dialogOpen,setDialogOpen]=useState(false);
+  const [uncertain,setUncertain]=useState(false);
+  const [retryBlocked,setRetryBlocked]=useState(false);
+  const [receipt,setReceipt]=useState<AccessReceipt>();
+  const [refreshFailed,setRefreshFailed]=useState(false);
+  const [refreshing,setRefreshing]=useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<ErrorPresentation | null>(null);
   const sending = useRef(false);
-  const active = access.data?.actions.find(action => ["QUEUED", "DISPATCHED", "REVIEW"].includes(action.status));
-  const latest = access.data?.actions[0];
-  function choose(kind: NonNullable<typeof target>["kind"], label: string, selector?: string) {
-    setError(null);
-    setTarget({ kind, label, selector, key: crypto.randomUUID() });
+  const devices = useOwner<OwnerDevices>(enabled && open ? "/me/subscription/devices" : null, 10_000);
+  const access = useOwner<PanelAccessManagement>(enabled || target || receipt ? "/me/subscription/management" : null, 5_000);
+  const observed=receipt ? observeAccessReceipt(receipt,access.data?.actions ?? []) : undefined;
+  useEffect(()=>{
+    if (observed && observed!==receipt) setReceipt(observed);
+  },[observed,receipt]);
+  const active = access.data?.actions.find(action => accessUnresolved(action));
+  const latest = observed ?? access.data?.actions[0];
+  const blocked=Boolean(active || observed && accessUnresolved(observed) || uncertain || pending || refreshFailed || access.isError);
+  function choose(kind:AccessKind,label:string,selector?:string) {
+    if (!enabled || blocked || sending.current || target) return;
+    setError(null);setUncertain(false);setRetryBlocked(false);
+    setTarget({kind,label,selector,key:crypto.randomUUID()});setDialogOpen(true);
+  }
+  function close() {
+    if (sending.current) return;
+    setDialogOpen(false);
+    if (!uncertain) {setTarget(undefined);setError(null);}
+  }
+  async function refresh() {
+    setRefreshing(true);
+    try {
+      await access.refetch({throwOnError:true});
+      if (enabled && open) await devices.refetch({throwOnError:true});
+      setRefreshFailed(false);
+    } catch {setRefreshFailed(true);}
+    finally {setRefreshing(false);}
   }
   async function submit() {
-    if (!target || sending.current) return;
-    sending.current = true; setPending(true); setError(null);
+    if (!target || sending.current || retryBlocked || !access.data?.enabled || (!uncertain && (!enabled || blocked))) return;
+    sending.current=true;setPending(true);setError(null);
     try {
-      await request("/me/subscription/management", { method: "POST", idempotencyKey: target.key,
-        body: { kind: target.kind, ...(target.selector && { selector: target.selector }) } });
-      await access.refetch();
-      setTarget(undefined);
+      const response=parseAccessReceipt(await request<unknown>("/me/subscription/management", {method:"POST",idempotencyKey:target.key,
+        body:{kind:target.kind,...(target.selector && {selector:target.selector})}}),target.kind);
+      // A valid receipt is authoritative for submission, not remote completion.
+      setReceipt(response);setUncertain(false);setRetryBlocked(false);
+      setTarget(undefined);setDialogOpen(false);
+      await refresh();
     } catch (cause) {
-      setError(accountError(cause, "management"));
-    } finally { sending.current = false; setPending(false); }
+      const failure=accessFailure(cause,uncertain);
+      setError(failure.presentation);setUncertain(!failure.release);setRetryBlocked(failure.blocked);
+    } finally {sending.current=false;setPending(false);}
   }
-  if (!enabled) return null;
+  if (!enabled && !target && !receipt) return null;
   return <Card className="mzt-panel">
     <h2 className="mzt-section-title"><Icon name="monitor" size={20} />Зарегистрированные устройства</h2>
     <p className="mz-muted">Здесь отображаются зарегистрированные устройства, а не текущие VPN-подключения.</p>
-    {access.data?.enabled && <div className="mzt-actions">
-      <Button variant="secondary" disabled={Boolean(active) || !access.data.linkAllowed || access.data.remaining === 0}
+    {enabled && access.data?.enabled && <div className="mzt-actions">
+      <Button variant="secondary" disabled={blocked || !access.data.linkAllowed || access.data.remaining === 0}
         onClick={() => choose("ROTATE", "Перевыпустить ссылку подписки")}>Перевыпустить ссылку</Button>
       <p>Доступно перевыпусков: {access.data.remaining} из 2.</p>
       <InfoTip label="Что происходит при перевыпуске" text="Старая ссылка перестанет работать. Новую нужно импортировать на своих устройствах." />
-      {latest && <div role="status"><Status registry={panelAccessStatus} value={latest.status} mode="detailed" />{latest.status === "REVIEW" && <p className="mz-muted">Обратитесь в поддержку.</p>}</div>}
     </div>}
-    {target && <ConfirmDialog open busy={pending} appearance="cipher" impact="critical" headerIcon={target.kind === "ROTATE" ? "key" : "unlink"}
-      headerContext="Управление VPN-доступом" title={target.label} confirmLabel={target.kind === "ROTATE" ? "Перевыпустить" : "Отвязать"}
-      onClose={() => { if (!pending) setTarget(undefined); }} onConfirm={() => void submit()}>
+    {latest && <div role="status"><Status registry={panelAccessStatus} value={latest.status} mode="detailed" />{latest.status === "REVIEW" && <p className="mz-muted">Обратитесь в поддержку.</p>}</div>}
+    {observed && accessUnresolved(observed) && <LivingActionStatus state={{phase:observed.status==="REVIEW"?"unknown":"external-waiting"}} appearance="bare"/>}
+    {refreshFailed && <div><p role="status" className="mz-muted">Запрос принят. Не удалось обновить данные.</p>
+      <Button variant="secondary" loading={refreshing} onClick={()=>void refresh()}>Обновить данные</Button></div>}
+    {uncertain && target && !dialogOpen && <div className="mzt-actions">
+      <LivingActionStatus state={{phase:"unknown"}} appearance="edge"/>
+      <Button variant="secondary" onClick={()=>setDialogOpen(true)}>Вернуться к операции</Button>
+    </div>}
+    {target && <ConfirmDialog open={dialogOpen} busy={pending} appearance="cipher" impact="critical" headerIcon={target.kind === "ROTATE" ? "key" : "unlink"}
+      headerContext="Управление VPN-доступом" title={target.label} confirmLabel={uncertain ? "Повторить тот же запрос" : target.kind === "ROTATE" ? "Перевыпустить" : "Отвязать"}
+      confirmDisabled={retryBlocked || !access.data?.enabled || (!uncertain && (!enabled || blocked))}
+      onClose={close} onConfirm={() => void submit()}>
       <p>{target.kind === "ROTATE" ? "Старая ссылка и выданные через неё данные перестанут работать. Импортируйте новую подписку на своих устройствах." :
         target.kind === "UNLINK_ALL" ? "Все зарегистрированные устройства будут отвязаны. Они смогут зарегистрироваться снова при следующем импорте действующей подписки." :
         "Устройство сможет зарегистрироваться снова при следующем импорте действующей подписки."}</p>
       {target.kind === "ROTATE" && access.data && <p>Доступно перевыпусков: {access.data.remaining} из 2.</p>}
       {error && <ErrorSignal presentation={error} />}
+      {retryBlocked && <p className="mz-muted">Повтор запроса заблокирован. Обратитесь в поддержку.</p>}
     </ConfirmDialog>}
-    <Button variant="secondary" aria-expanded={open} onClick={() => setOpen(!open)}>
+    {enabled && <Button variant="secondary" aria-expanded={open} onClick={() => setOpen(!open)}>
       {open ? "Скрыть устройства" : "Показать устройства"}
-    </Button>
-    {open && <>
+    </Button>}
+    {enabled && open && <>
       <LoadState pending={devices.isPending} error={devices.error} retry={devices.refetch} />
       {devices.data && <>
         <p>{devices.data.total} {devices.data.limit === null ? "зарегистрировано" : `из ${devices.data.limit}`}</p>
@@ -209,7 +248,7 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
           {Array.from({ length: devices.data.limit ?? 0 }, (_, index) => <span key={index} data-occupied={index < devices.data.total || undefined} />)}
         </div>}
         {devices.data.items.length === 0 && <p>Зарегистрированных устройств пока нет.</p>}
-        {access.data?.enabled && devices.data.total > 0 && <Button variant="danger" disabled={Boolean(active)}
+        {access.data?.enabled && devices.data.total > 0 && <Button variant="danger" disabled={blocked}
           onClick={() => choose("UNLINK_ALL", "Отвязать все устройства")}>Отвязать все устройства</Button>}
         <ul className="mzt-device-list">{devices.data.items.map((item, index) => <li key={item.selector ?? item.registeredAt + index}>
           <Icon name={deviceIcon(item.platform)} size={20} />
@@ -219,7 +258,7 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
             <small>Добавлено {date(item.registeredAt)} · Обновлено {date(item.updatedAt)}</small>
           </div>
           {access.data?.enabled && item.selector && <Disclosure variant="menu" icon="more" label="Действия с устройством">
-            <Button variant="danger" disabled={Boolean(active)} onClick={() =>
+            <Button variant="danger" disabled={blocked} onClick={() =>
               choose("UNLINK_ONE", "Отвязать " + (item.model || item.platform || "устройство"), item.selector)}>Отвязать</Button>
           </Disclosure>}
         </li>)}</ul>

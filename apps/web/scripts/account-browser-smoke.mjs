@@ -45,6 +45,7 @@ let slowLogout = false;
 let logoutRequests = 0;
 let subscriptionState = "ACTIVE";
 let registeredDevices = 1;
+let managementCalls=0, managementKey, managementBody, managementAction, failManagementRead=false;
 let accessRequests = 0;
 let slowOverview = false;
 let oauthEnabled = false;
@@ -204,7 +205,18 @@ const server = createServer(async (req, res) => {
     noticeRead = true;
     return res.writeHead(204).end();
   }
-  if (path === "/api/me/subscription/management") return json({ enabled: true, linkAllowed: true, remaining: 2, version: now, actions: [] });
+  if (path === "/api/me/subscription/management") {
+    if (req.method==="POST") {
+      const input=await jsonBody(req);managementCalls++;
+      if (managementCalls===1) { managementKey=req.headers["idempotency-key"];managementBody=input;return json({error:{code:"UNAVAILABLE"}},503); }
+      assert.equal(req.headers["idempotency-key"],managementKey);assert.deepEqual(input,managementBody);
+      if(managementCalls===2) return json({error:{code:"PANEL_ACCESS_PENDING"}},409);
+      managementAction={id:"synthetic-access-action",kind:input.kind,status:"QUEUED",createdAt:now,updatedAt:now};
+      failManagementRead=true;return json(managementAction,202);
+    }
+    if(failManagementRead) {failManagementRead=false;return json({error:{code:"UNAVAILABLE"}},503);}
+    return json({enabled:true,linkAllowed:true,remaining:2,version:now,actions:managementAction?[managementAction]:[]});
+  }
   if (path === "/api/me/subscription/devices") return json({ total: registeredDevices, limit: 3, items: registeredDevices ? [{ selector: "a".repeat(64), platform: "Android", model: "Synthetic device", registeredAt: now, updatedAt: now }] : [] });
   if (path === "/api/me/subscription/renewal") return json({ estimatedEndAt: later });
   if (path === "/api/me/subscription") {
@@ -514,6 +526,26 @@ try {
   assert.ok(await evaluate('document.querySelector("dialog[open]").innerText.includes("Все зарегистрированные устройства")'));
   await click("Отмена");
   await until('!document.querySelector("dialog[open]")');
+  await click("Отвязать все устройства");
+  await click("Отвязать");
+  await until('Boolean(document.querySelector("dialog[open] .mz-quiet-signal[data-tone=waiting]")) && [...document.querySelectorAll("dialog[open] button")].some(b=>!b.disabled && b.textContent.trim()==="Повторить тот же запрос")');
+  assert.equal(managementCalls,1);
+  await click("Отмена");
+  await until('!document.querySelector("dialog[open]") && [...document.querySelectorAll("button")].some(b=>b.disabled && b.textContent.trim()==="Перевыпустить ссылку")');
+  await click("Вернуться к операции");
+  await click("Повторить тот же запрос");
+  await until('Boolean(document.querySelector("dialog[open] .mz-quiet-signal[data-tone=waiting]")) && [...document.querySelectorAll("dialog[open] button")].some(b=>!b.disabled && b.textContent.trim()==="Повторить тот же запрос")');
+  assert.equal(managementCalls,2);
+  await click("Повторить тот же запрос");
+  await until(text("Запрос принят. Не удалось обновить данные."));
+  assert.equal(managementCalls,3);
+  assert.ok(await evaluate('!document.querySelector("dialog[open]") && Boolean(document.querySelector("[data-execution-phase=external-waiting]"))'));
+  await click("Обновить данные");
+  await until('!document.body.innerText.includes("Запрос принят. Не удалось обновить данные.")');
+  managementAction={...managementAction,status:"CONFIRMED",updatedAt:new Date().toISOString()};
+  await until('document.body.innerText.includes("Результат операции подтверждён.") && !document.querySelector("[data-execution-phase=external-waiting]")');
+  assert.equal(managementCalls,3);
+  managementAction=undefined;
   assert.ok(await evaluate('!/(панел|remnawave|админ)/i.test(document.querySelector("main").innerText)'), "Device management reveals no internal panel wording");
   await fit();
   await click("Скрыть устройства");
