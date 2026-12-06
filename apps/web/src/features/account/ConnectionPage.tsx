@@ -4,7 +4,7 @@ import { accountError } from "./errors";
 import { Status, StatusView } from "@vpn/ui/status";
 import { panelAccessStatus } from "@vpn/ui/status/registry/access";
 import { connectionPresentation } from "./status-presentation";
-import { Disclosure, Button, Card, CopyField, Dialog, Icon, InfoTip, PageHeader, PlatformSelector, type PlatformChoice, type IconName, buttonClass } from "@vpn/ui";
+import { Disclosure, Button, Card, CopyField, ConfirmDialog, Icon, InfoTip, PageHeader, PlatformSelector, type PlatformChoice, type IconName, buttonClass } from "@vpn/ui";
 import qrcode from "qrcode-generator";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
@@ -189,12 +189,15 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
       <InfoTip label="Что происходит при перевыпуске" text="Старая ссылка перестанет работать. Новую нужно импортировать на своих устройствах." />
       {latest && <div role="status"><Status registry={panelAccessStatus} value={latest.status} mode="detailed" />{latest.status === "REVIEW" && <p className="mz-muted">Обратитесь в поддержку.</p>}</div>}
     </div>}
-    {target && <Dialog open busy={pending} title={target.label} onClose={() => { if (!pending) setTarget(undefined); }}>
+    {target && <ConfirmDialog open busy={pending} appearance="cipher" impact="critical" headerIcon={target.kind === "ROTATE" ? "key" : "unlink"}
+      headerContext="Управление VPN-доступом" title={target.label} confirmLabel={target.kind === "ROTATE" ? "Перевыпустить" : "Отвязать"}
+      onClose={() => { if (!pending) setTarget(undefined); }} onConfirm={() => void submit()}>
       <p>{target.kind === "ROTATE" ? "Старая ссылка и выданные через неё данные перестанут работать. Импортируйте новую подписку на своих устройствах." :
+        target.kind === "UNLINK_ALL" ? "Все зарегистрированные устройства будут отвязаны. Они смогут зарегистрироваться снова при следующем импорте действующей подписки." :
         "Устройство сможет зарегистрироваться снова при следующем импорте действующей подписки."}</p>
+      {target.kind === "ROTATE" && access.data && <p>Доступно перевыпусков: {access.data.remaining} из 2.</p>}
       {error && <ErrorSignal presentation={error} />}
-      <Button variant="danger" loading={pending} onClick={() => void submit()}>Подтвердить</Button>
-    </Dialog>}
+    </ConfirmDialog>}
     <Button variant="secondary" aria-expanded={open} onClick={() => setOpen(!open)}>
       {open ? "Скрыть устройства" : "Показать устройства"}
     </Button>

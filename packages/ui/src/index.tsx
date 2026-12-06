@@ -303,8 +303,8 @@ export function MobileNavigation({ label, expanded, onMore, children }: {
     {onMore && <button className="mz-mobile-nav-more" type="button" aria-expanded={expanded} onClick={onMore}><Icon name="more" size={19} />Ещё</button>}
   </nav>;
 }
-type DialogProps = { open: boolean; title: string; onClose: () => void; children: ReactNode; busy?: boolean; className?: string; dismissOnBackdrop?: boolean; focusTitle?: boolean; geometry?: GeometryFamily };
-export function Dialog({ open, title, onClose, children, busy, className = "", dismissOnBackdrop = false, focusTitle = false, geometry = "rounded" }: DialogProps) {
+type DialogProps = { open: boolean; title: string; onClose: () => void; children: ReactNode; busy?: boolean; className?: string; dismissOnBackdrop?: boolean; focusTitle?: boolean; geometry?: GeometryFamily; headerIcon?: IconName; headerContext?: ReactNode };
+export function Dialog({ open, title, onClose, children, busy, className = "", dismissOnBackdrop = false, focusTitle = false, geometry = "rounded", headerIcon, headerContext }: DialogProps) {
   const id = useId();
   const ref = useRef<HTMLDialogElement>(null);
   const outsideStart = useRef(false);
@@ -334,18 +334,61 @@ export function Dialog({ open, title, onClose, children, busy, className = "", d
       if (dismissOnBackdrop && outsideStart.current && outsideEnd && !busy) onClose();
       outsideStart.current = false;
     }}>
-    {open && <div className="mz-dialog-body"><header className="mz-dialog-header"><h2 id={id} tabIndex={focusTitle ? -1 : undefined}>{title}</h2>
+    {open && <div className="mz-dialog-body"><header className="mz-dialog-header">{headerIcon || headerContext ? <div className="mz-confirmation-heading">
+      {headerIcon && <span className="mz-confirmation-icon"><Icon name={headerIcon} size={22}/></span>}
+      <div className="mz-confirmation-heading-copy"><h2 id={id} tabIndex={focusTitle ? -1 : undefined}>{title}</h2>
+        {headerContext && <div className="mz-confirmation-context">{headerContext}</div>}</div>
+      </div> : <h2 id={id} tabIndex={focusTitle ? -1 : undefined}>{title}</h2>}
       <IconButton icon="close" label="Закрыть" disabled={busy} onClick={onClose} /></header>{children}</div>}
   </dialog>;
 }
 export function DialogActions({ children }: { children: ReactNode }) {
   return <div className="mz-actions mz-dialog-actions">{children}</div>;
 }
-export function ConfirmDialog({ confirmLabel, onConfirm, busy, ...props }: DialogProps & { confirmLabel: string; onConfirm: () => void }) {
-  return <Dialog geometry="cipher-duo" {...props} busy={busy}>{props.children}<DialogActions>
-    <Button variant="secondary" disabled={busy} onClick={props.onClose}>Отмена</Button>
-    <Button variant="danger" loading={busy} onClick={onConfirm}>{confirmLabel}</Button>
-  </DialogActions></Dialog>;
+type ConfirmationControls = { confirmLabel: string; onConfirm: () => void; busy?: boolean; impact?: ActionImpact; cancelLabel?: string; confirmDisabled?: boolean };
+function ConfirmationActions({ confirmLabel, onConfirm, busy, impact = "critical", cancelLabel = "Отмена", onClose, confirmDisabled }: ConfirmationControls & { onClose: () => void }) {
+  return <DialogActions>
+    <Button variant="secondary" disabled={busy} onClick={onClose}>{cancelLabel}</Button>
+    <Button variant={actionVariant("primary", impact)} disabled={confirmDisabled} loading={busy} onClick={onConfirm}>{confirmLabel}</Button>
+  </DialogActions>;
+}
+/** Appearance is independent of the operation's authorization and execution policy. */
+export function ConfirmDialog({ confirmLabel, onConfirm, busy, impact = "critical", appearance = "legacy", cancelLabel, confirmDisabled, ...props }:
+  DialogProps & ConfirmationControls & { appearance?: "legacy" | "quiet" | "cipher" }) {
+  return <Dialog geometry={appearance === "quiet" ? "rounded" : "cipher-duo"} focusTitle={appearance !== "legacy"}
+    {...props} className={[props.className, appearance !== "legacy" && "mz-confirmation mz-confirmation--" + appearance,
+      appearance !== "legacy" && "mz-confirmation--" + impact].filter(Boolean).join(" ")} busy={busy}>
+    {props.children}<ConfirmationActions confirmLabel={confirmLabel} onConfirm={onConfirm} busy={busy} impact={impact}
+      cancelLabel={cancelLabel} confirmDisabled={confirmDisabled} onClose={props.onClose}/>
+  </Dialog>;
+}
+/** Controlled inline presentation. Caller owns the stable target, key, outcome and open lifetime. */
+export function ConfirmationBridge({ open, title, icon, context, children, onClose, ...controls }:
+  ConfirmationControls & { open: boolean; title: string; icon?: IconName; context?: ReactNode; children: ReactNode; onClose: () => void }) {
+  const id = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.activeElement;
+    heading.current?.focus({ preventScroll: true });
+    return () => { if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true }); };
+  }, [open]);
+  const impact = controls.impact ?? "critical";
+  return <section hidden={!open} aria-labelledby={id} aria-busy={controls.busy || undefined}
+    className={"mz-confirmation mz-confirmation-bridge mz-confirmation--" + impact}
+    onKeyDown={event => {
+      if (event.key !== "Escape" || event.defaultPrevented || controls.busy ||
+          (event.target instanceof Element && event.target.closest("dialog"))) return;
+      event.preventDefault(); event.stopPropagation(); onClose();
+    }}>
+    <div className="mz-confirmation-heading">
+      {icon && <span className="mz-confirmation-icon"><Icon name={icon} size={20}/></span>}
+      <div className="mz-confirmation-heading-copy"><h3 id={id} ref={heading} tabIndex={-1}>{title}</h3>
+        {context && <div className="mz-confirmation-context">{context}</div>}</div>
+    </div>
+    <div className="mz-confirmation-copy">{children}</div>
+    <ConfirmationActions {...controls} onClose={onClose}/>
+  </section>;
 }
 export function Drawer(props: DialogProps) {
   return <Dialog {...props} geometry="rounded" className="mz-drawer" />;

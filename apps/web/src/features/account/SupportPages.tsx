@@ -195,9 +195,10 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
         </ActionRail>
       </> },
       ]} />
-      <ConfirmDialog open={confirmClose} title="Закрыть обращение" confirmLabel="Закрыть" busy={pending}
+      <ConfirmDialog open={confirmClose} appearance="quiet" impact="ordinary" headerIcon="archive" headerContext={"№ " + ticket.id.slice(0, 8)}
+        title="Закрыть обращение?" confirmLabel="Закрыть" busy={pending}
         onClose={() => setConfirmClose(false)} onConfirm={() => void transition("close")}>
-        <p>Обращение № {ticket.id.slice(0, 8)} будет закрыто. Переписка останется в истории.</p>
+        <p>Обращение будет закрыто. Переписка останется в истории.</p>
         {error && <ErrorSignal presentation={error} />}
       </ConfirmDialog>
     </section>}

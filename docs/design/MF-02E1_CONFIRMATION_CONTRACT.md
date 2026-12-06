@@ -52,3 +52,7 @@ Targeted source inspection of shared Dialog/ConfirmDialog/DialogActions, web Sup
 ## Delivery gates
 
 E2: extend existing confirmation presentation contract, migrate ordinary support confirmation first; add critical device-management modal styling without altering execution or retry. Inline Bridge foundation and tests; device pilot conditional on prerequisite above. E3: shared comparison presentation, Delta/Table first, then Split/Flow only where justified, financial phase context. E4: Secure Panel integration and protected confirmation audit; preserve all actual step-up behavior. F: Living Action, explicit outcome phases, key/reconciliation and navigation lifetime design with server-contract tests. G: CI, visual screenshot inspection, physical Safari/mobile, keyboard/focus and performance acceptance. No main/release/production action authorized.
+
+### E2 implementation note
+
+Shared ConfirmDialog now has opt-in quiet/cipher appearances and independent ActionImpact. Legacy behavior remains default. Quiet support close and cipher device/session dialogs migrated with explicit labels and native title focus. ConfirmationBridge is controlled, nonmodal and mounted while hidden; caller must own and protect active/unknown state and key. Device unlink remains modal until MF-02F recovery prerequisites; no forced production inline pilot. No execution semantics changed.

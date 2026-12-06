@@ -976,3 +976,24 @@ html:has(.mz-mobile-sidebar[open]) { overflow: hidden; }
   .mz-disclosure--action[data-action-variant="attention"] > .mz-disclosure-trigger { background: Canvas; color: ButtonText; border-color: ButtonText; }
   .mz-disclosure[data-icon-only="true"][open] > .mz-disclosure-trigger { outline: 1px solid Highlight; }
 }
+
+/* MF-02E2: confirmation presentation reuses the native dialog and Action Hierarchy. */
+.mz-confirmation { --mz-confirm-accent: var(--mz-violet); --mz-confirm-icon-bg: var(--mz-selected); --mz-confirm-border: var(--mz-line); }
+.mz-confirmation--attention { --mz-confirm-accent: var(--mz-warning); --mz-confirm-icon-bg: var(--mz-warning-bg); --mz-confirm-border: var(--mz-action-attention-border); }
+.mz-confirmation--critical { --mz-confirm-accent: var(--mz-danger); --mz-confirm-icon-bg: var(--mz-danger-bg); --mz-confirm-border: var(--mz-action-critical-border); }
+.mz-confirmation--cipher { --mz-outline: var(--mz-confirm-border); }
+.mz-confirmation-heading { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
+.mz-confirmation-heading-copy { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.mz-confirmation-heading-copy :is(h2,h3) { margin: 0; }
+.mz-confirmation-heading-copy h3 { font-size: .95rem; }
+.mz-confirmation-icon { display: grid; place-items: center; flex: 0 0 44px; height: 44px; border-radius: var(--mzt-geometry-control); color: var(--mz-confirm-accent, var(--mz-violet)); background: var(--mz-confirm-icon-bg, var(--mz-selected)); }
+.mz-confirmation-context { font-size: .75rem; color: var(--mz-secondary); overflow-wrap: anywhere; }
+.mz-confirmation-bridge { display: grid; gap: 12px; min-width: 0; padding: 12px; border: 1px solid var(--mz-confirm-border); border-radius: var(--mzt-geometry-control); background: var(--mz-surface); }
+.mz-confirmation-bridge[hidden] { display: none !important; }
+.mz-confirmation-copy { min-width: 0; overflow-wrap: anywhere; }
+.mz-confirmation-copy > :first-child { margin-block-start: 0; }
+.mz-confirmation-copy > :last-child { margin-block-end: 0; }
+.mz-confirmation .mz-dialog-actions > .mz-button:last-child { flex: 1 1 auto; }
+@media (forced-colors: active) {
+  .mz-confirmation-icon, .mz-confirmation-bridge { border: 1px solid ButtonText; color: CanvasText; background: Canvas; }
+}

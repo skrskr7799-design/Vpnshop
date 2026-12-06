@@ -1,7 +1,7 @@
 import { EventLogEntry, TimelineEntry } from "./events";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ActionPortal, IconButton, Card, Dialog, SignatureScene, SupportHeader, SecuritySymbol, securityCount, CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, NotificationCount, PlatformSelector, SectionCapsule, BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, ActionRail, DataListHeader, EventLog, Feedback, QuietSignal, Toast, ObservationStatus, MetricCard } from "./index";
+import { ActionPortal, IconButton, Card, Dialog, SignatureScene, SupportHeader, SecuritySymbol, securityCount, CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, NotificationCount, PlatformSelector, SectionCapsule, BrandMark, Button, ConfirmDialog, ConfirmationBridge, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, ActionRail, DataListHeader, EventLog, Feedback, QuietSignal, Toast, ObservationStatus, MetricCard } from "./index";
 
 describe("MZT UI semantics", () => {
   it("renders only real notification counts, preserving unknown and capped states", () => {
@@ -435,5 +435,40 @@ describe("Compact action disclosure", () => {
     const html = renderToStaticMarkup(<Disclosure variant="action" label="Отозвать" danger priority="primary"/>);
     expect(html).toContain('data-action-variant="danger"');
     expect(html).toContain('data-danger="true"');
+  });
+});
+
+describe("MZT confirmation presentation", () => {
+  const callbacks = {onClose:()=>{},onConfirm:()=>{},confirmLabel:"Выполнить"};
+  it("keeps the legacy dangerous cipher default", () => {
+    const html=renderToStaticMarkup(<ConfirmDialog open title="Проверка" {...callbacks}>Описание</ConfirmDialog>);
+    expect(html).toContain('data-mzt-geometry="cipher-duo"');
+    expect(html).toContain("mz-button--danger");
+    expect(html).not.toContain("mz-confirmation--quiet");
+  });
+  it("uses Quiet Focus with a safe initial focus target and ordinary primary action", () => {
+    const html=renderToStaticMarkup(<ConfirmDialog open appearance="quiet" impact="ordinary" title="Закрыть обращение?" headerIcon="archive" headerContext="№ 123" {...callbacks}>История сохраняется</ConfirmDialog>);
+    expect(html).toContain("mz-confirmation--quiet");
+    expect(html).toContain('data-mzt-geometry="rounded"');
+    expect(html).toContain('tabindex="-1"');
+    expect(html).toContain("mz-confirmation-icon");
+    expect(html).toContain("№ 123");
+    expect(html).toContain("mz-button--primary");
+    expect(html).not.toContain("mz-button--danger");
+  });
+  it("separates cipher geometry, attention impact and disabled confirm", () => {
+    const html=renderToStaticMarkup(<ConfirmDialog open appearance="cipher" impact="attention" title="Отмена публикации" confirmDisabled {...callbacks}>Описание</ConfirmDialog>);
+    expect(html).toContain('data-mzt-geometry="cipher-duo"');
+    expect(html).toContain("mz-button--attention");
+    expect(html).toContain('disabled=""');
+  });
+  it("keeps the bridge controlled, named and nonmodal; busy blocks both actions", () => {
+    const html=renderToStaticMarkup(<ConfirmationBridge open title="Локальное действие" icon="unlink" busy {...callbacks}>Последствия</ConfirmationBridge>);
+    expect(html).toContain("mz-confirmation-bridge");
+    expect(html).toContain("aria-labelledby");
+    expect(html).toContain('aria-busy="true"');
+    expect(html.match(/disabled=""/g)).toHaveLength(2);
+    expect(html).not.toContain("<dialog");
+    expect(renderToStaticMarkup(<ConfirmationBridge open={false} title="Локальное действие" {...callbacks}><input name="draft"/></ConfirmationBridge>)).toContain('hidden=""');
   });
 });
