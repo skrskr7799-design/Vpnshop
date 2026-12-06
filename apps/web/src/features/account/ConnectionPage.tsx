@@ -1,4 +1,6 @@
-import { QuietSignal } from "@vpn/ui";
+import { ErrorSignal } from "@vpn/ui/error-signal";
+import type { ErrorPresentation } from "@vpn/shared/errors/core";
+import { accountError } from "./errors";
 import { Status, StatusView } from "@vpn/ui/status";
 import { panelAccessStatus } from "@vpn/ui/status/registry/access";
 import { connectionPresentation } from "./status-presentation";
@@ -9,7 +11,7 @@ import { Link } from "react-router";
 import { useProductConfig } from "../../config";
 import type { OwnerDevices, OwnerSubscription, PanelAccessManagement } from "@vpn/shared";
 import { request } from "../../api/client";
-import { deviceCountText, date, displayDelivery, errorMessage, LoadState, useOwner } from "./account";
+import { deviceCountText, date, displayDelivery, LoadState, useOwner } from "./account";
 
 export function makeQr(value: string) {
   const qr = qrcode(0, "M");
@@ -41,7 +43,7 @@ export function ConnectionCard({ compact = false, canChooseTariff = false }: { c
   const rotationPending = access.data?.actions.some(action => action.kind === "ROTATE" && ["QUEUED", "DISPATCHED", "REVIEW"].includes(action.status));
   const [revealed, setRevealed] = useState<{ id: string; url: string; qr: ReturnType<typeof makeQr> } | null>(null);
   const [pending, setPending] = useState(false);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState<ErrorPresentation | null>(null);
   const requestRef = useRef<AbortController>(null);
   const revealButton = useRef<HTMLButtonElement>(null);
   const delivery = sub ? displayDelivery(sub) : null;
@@ -65,7 +67,7 @@ export function ConnectionCard({ compact = false, canChooseTariff = false }: { c
     if (!periodId || !ready || requestRef.current) return;
     const controller = new AbortController();
     requestRef.current = controller;
-    setPending(true); setMessage("");
+    setPending(true); setMessage(null);
     try {
       const { subscriptionUrl: url } = await request<{ subscriptionUrl: string }>("/me/subscription/access", { method: "POST", body: {}, signal: controller.signal });
       if (new URL(url).protocol !== "https:") throw new Error();
@@ -74,7 +76,7 @@ export function ConnectionCard({ compact = false, canChooseTariff = false }: { c
     } catch (err) {
       if (controller.signal.aborted) return;
       setRevealed(null);
-      setMessage(errorMessage(err));
+      setMessage(accountError(err, "read"));
       await query.refetch();
     } finally { requestRef.current = null; setPending(false); }
   }
@@ -102,7 +104,7 @@ export function ConnectionCard({ compact = false, canChooseTariff = false }: { c
         {!compact && revealAction}
       </div>
       {compact && <>{revealAction}<div className="mzt-overview-footer">{status}{!sub && canChooseTariff && <Link className="mzt-inline-link" to="/account/plans">Выбрать тариф <Icon name="arrow" size={15}/></Link>}</div></>}
-      {message && <QuietSignal tone="danger">{message}</QuietSignal>}
+      {message && <ErrorSignal presentation={message} />}
       {visible && <div className="mzt-private">
         <p className="mz-muted">Ссылка даёт доступ к вашей подписке. Она скроется через минуту.</p>
         <div className="mzt-private__data">
@@ -156,24 +158,24 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
   const access = useOwner<PanelAccessManagement>(enabled ? "/me/subscription/management" : null, 5_000);
   const [target, setTarget] = useState<{ kind: "ROTATE" | "UNLINK_ONE" | "UNLINK_ALL"; label: string; selector?: string; key: string }>();
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<ErrorPresentation | null>(null);
   const sending = useRef(false);
   const active = access.data?.actions.find(action => ["QUEUED", "DISPATCHED", "REVIEW"].includes(action.status));
   const latest = access.data?.actions[0];
   function choose(kind: NonNullable<typeof target>["kind"], label: string, selector?: string) {
-    setError("");
+    setError(null);
     setTarget({ kind, label, selector, key: crypto.randomUUID() });
   }
   async function submit() {
     if (!target || sending.current) return;
-    sending.current = true; setPending(true); setError("");
+    sending.current = true; setPending(true); setError(null);
     try {
       await request("/me/subscription/management", { method: "POST", idempotencyKey: target.key,
         body: { kind: target.kind, ...(target.selector && { selector: target.selector }) } });
       await access.refetch();
       setTarget(undefined);
     } catch (cause) {
-      setError(errorMessage(cause));
+      setError(accountError(cause, "management"));
     } finally { sending.current = false; setPending(false); }
   }
   if (!enabled) return null;
@@ -190,7 +192,7 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
     {target && <Dialog open busy={pending} title={target.label} onClose={() => { if (!pending) setTarget(undefined); }}>
       <p>{target.kind === "ROTATE" ? "Старая ссылка и выданные через неё данные перестанут работать. Импортируйте новую подписку на своих устройствах." :
         "Устройство сможет зарегистрироваться снова при следующем импорте действующей подписки."}</p>
-      {error && <QuietSignal tone="danger">{error}</QuietSignal>}
+      {error && <ErrorSignal presentation={error} />}
       <Button variant="danger" loading={pending} onClick={() => void submit()}>Подтвердить</Button>
     </Dialog>}
     <Button variant="secondary" aria-expanded={open} onClick={() => setOpen(!open)}>

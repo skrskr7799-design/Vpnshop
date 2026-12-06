@@ -4,11 +4,12 @@ import { useProductConfig } from "../../config";
 import { ProductLinks } from "../../components/ProductLinks";
 import { formatMinorAmount, type OwnerSubscription } from "@vpn/shared";
 import { skipToken, useQuery } from "@tanstack/react-query";
-import { BrandMark, Button, MobileSidebar, ErrorState, Icon, IconButton, LabyrinthBackground, MobileNavigation, NotificationCount, PageHeaderAside, Skeleton, type IconName } from "@vpn/ui";
+import { BrandMark, Button, MobileSidebar, Icon, IconButton, LabyrinthBackground, MobileNavigation, NotificationCount, PageHeaderAside, Skeleton, type IconName } from "@vpn/ui";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { request } from "../../api/client";
-import { ApiError } from "../../api/ApiError";
+import { accountError } from "./errors";
+import { ErrorSignal } from "@vpn/ui/error-signal";
 import { useLogout, useMe } from "../auth/queries";
 import "@vpn/ui/status/style.css";
 import "./account.css";
@@ -28,37 +29,6 @@ export const date = (value: string | null | undefined) => value
 export function amount(minor: number | string, currency: string) {
   return formatMinorAmount(minor, currency, "symbol") ?? `${minor} ${currency} (мин. ед.)`;
 }
-
-const errors: Record<string, string> = {
-  MAINTENANCE_MODE: "Магазин на техническом обслуживании.",
-  PROVISIONING_UNAVAILABLE: "Подключение новых подписок временно недоступно.",
-  SUPPORT_DISABLED: "Приём новых обращений временно прекращён.",
-  OFFER_CHANGED: "Предложение изменилось. Проверьте актуальную цену и выберите тариф снова.",
-  OFFER_UNAVAILABLE: "Предложение больше недоступно. Выберите другой тариф.",
-  PANEL_RECONCILIATION_ACTIVE: "Покупки временно недоступны. Повторите позже. Уже принятые платежи обрабатываются.",
-  PAYMENTS_DISABLED: "Оплата пока недоступна.", REAUTH_REQUIRED: "Подтвердите вход повторно.",
-  PANEL_ACCESS_WRITES_DISABLED: "Изменение данных подключения сейчас недоступно.",
-  PANEL_ACCESS_PENDING: "Дождитесь сверки предыдущей операции.",
-  PANEL_ROTATION_PENDING: "Новая ссылка появится после сверки операции.",
-  PANEL_ROTATION_LIMIT: "Самостоятельные перевыпуски исчерпаны. Обратитесь в поддержку.",
-  DEVICES_UNAVAILABLE: "Список устройств временно недоступен. Повторите позже.",
-  SUBSCRIPTION_LINK_DISABLED: "Получение ссылки отключено. Обратитесь в поддержку.",
-  ACCESS_HELD: "Доступ приостановлен.", ACCESS_EXPIRED: "Действующий период отсутствует.",
-  ACCESS_NOT_READY: "Выдача ещё не подтверждена. Попробуйте позже.",
-  PANEL_UNAVAILABLE: "Подключение временно недоступно. Попробуйте позже.",
-  RETRY_REQUIRED: "Сессия обновилась. Подтвердите действие ещё раз.",
-  ORDER_CLOSED: "Окно оплаты заказа закрылось.", ATTEMPT_IN_PROGRESS: "По заказу уже есть платёжная попытка.",
-  LEGACY_ACCESS_UNVERIFIED: "Данные прежней подписки требуют сверки. Обратитесь в поддержку.",
-  IDEMPOTENCY_CONFLICT: "Запрос уже связан с другим действием. Обновите данные и проверьте результат.",
-  VALIDATION_ERROR: "Проверьте введённые данные.",
-  CASE_RESOLVED: "Обращение завершено. Обновите страницу, чтобы увидеть доступные действия.",
-  CASE_STATUS_CONFLICT: "Статус изменился. Обновите обращение и повторите действие.",
-};
-export const errorMessage = (error: unknown) => error instanceof ApiError ?
-  (Object.hasOwn(errors, error.code) ? errors[error.code] : undefined) ?? (error.status === 429 ? "Слишком много запросов. Подождите перед повтором." :
-    error.status === 404 ? "Запись недоступна." : error.status === 403 ? "Действие запрещено." :
-    error.status === 401 ? "Войдите снова." : "Действие не завершилось. Попробуйте позже.")
-  : "Связь прервалась. Проверьте соединение.";
 
 export { deviceCountText } from "./language";
 
@@ -137,6 +107,6 @@ export function AccountShell() {
 
 export function LoadState({ pending, error, retry }: { pending: boolean; error: unknown; retry: () => unknown }) {
   if (pending) return <Skeleton />;
-  if (error) return <ErrorState message={errorMessage(error)} retry={retry} />;
+  if (error) return <ErrorSignal presentation={accountError(error, "read")} appearance="block"><Button variant="secondary" onClick={() => void retry()}><Icon name="refresh" size={16} />Обновить</Button></ErrorSignal>;
   return null;
 }

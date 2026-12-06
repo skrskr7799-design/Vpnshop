@@ -342,7 +342,8 @@ try {
   await click("Выбрать");
   await until(text("Создать заказ"));
   await click("Создать заказ");
-  await until(text("Действие не завершилось"));
+  await until(text("Результат не подтверждён"));
+  assert.ok(await evaluate('Boolean(document.querySelector("dialog[open] .mz-quiet-signal[data-tone=waiting] svg"))'), "Unknown checkout outcome is not shown as confirmed failure");
   await click("Создать заказ");
   await until(text("Оплата сейчас недоступна"));
   // The order money projection and the individual payment attempt are independent fixtures.
@@ -729,7 +730,7 @@ try {
   await until(text("Активная подписка"));
   await until(text("Последние заказы"));
   slowOverview = false;
-  for (const [state, expected] of [["EMPTY", "Нет подписки"], ["HELD", "Доступ приостановлен"], ["SCHEDULED", "Подписка запланирована"], ["EXPIRED", "Подписка истекла"], ["WAITING", "Готовим подключение"], ["EXPIRING", "Подписка скоро истечёт"], ["ERROR", "Действие не завершилось"]]) {
+  for (const [state, expected] of [["EMPTY", "Нет подписки"], ["HELD", "Доступ приостановлен"], ["SCHEDULED", "Подписка запланирована"], ["EXPIRED", "Подписка истекла"], ["WAITING", "Готовим подключение"], ["EXPIRING", "Подписка скоро истечёт"], ["ERROR", "Не удалось загрузить данные"]]) {
     subscriptionState = state;
     await send("Page.navigate", { url: origin + "/account" });
     await until(text(expected));

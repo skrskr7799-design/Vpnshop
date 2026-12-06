@@ -13,7 +13,8 @@
     "./status": "./src/status/Status.tsx",
     "./status/symbols": "./src/status/symbols.tsx",
     "./status/style.css": "./src/status/status.css",
-    "./events": "./src/events.tsx"
+    "./events": "./src/events.tsx",
+    "./error-signal": "./src/error-signal.tsx"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

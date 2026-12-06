@@ -1,10 +1,11 @@
-import { QuietSignal } from "@vpn/ui";
+import { ErrorSignal } from "@vpn/ui/error-signal";
+import { accountError } from "./errors";
 import { Status } from "@vpn/ui/status";
 import { noticeReadState } from "@vpn/ui/status/registry/notifications";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, Card, Icon, PageHeader, Switch } from "@vpn/ui";
 import { request } from "../../api/client";
-import { date, errorMessage, LoadState, useOwner } from "./account";
+import { date, LoadState, useOwner } from "./account";
 import { PageList } from "./CommercePages";
 
 type Notice = { id: string; title: string; body: string; createdAt: string; readAt: string | null; marketing?: boolean };
@@ -22,7 +23,7 @@ export function NoticesPage() {
   });
   return <>
     <PageHeader title="Уведомления" />
-    {read.isError && <QuietSignal tone="danger">{errorMessage(read.error)}</QuietSignal>}
+    {read.isError && <ErrorSignal presentation={accountError(read.error, "notice")} />}
     <PageList<Notice> path="/me/notices" empty="Пока ничего нового" emptyIcon="bell" emptyDescription="Здесь будут появляться важные уведомления о подписке и новости MZT." render={notice => <>
       <div className="mzt-panel-heading"><h2>{notice.title}</h2><time dateTime={notice.createdAt}>{date(notice.createdAt)}</time></div>
       <Status registry={noticeReadState} value={notice.readAt ? "READ" : "UNREAD"} mode="compact" />
@@ -53,6 +54,6 @@ export function NoticePreferences({ embedded = false }: { embedded?: boolean } =
       </Switch>}
       <p className={embedded ? "mzt-preference-note mz-muted" : "mz-muted"}>{embedded && <Icon name="help" size={16}/>}<span>Важные уведомления о работе аккаунта и подписки приходят независимо от этой настройки.</span></p>
       {consent.isPending && <p role="status" className="mz-muted">Сохраняем настройку…</p>}
-      {consent.isError && <QuietSignal tone="danger">{errorMessage(consent.error)}</QuietSignal>}
+      {consent.isError && <ErrorSignal presentation={accountError(consent.error, "notice")} />}
     </Surface>;
 }

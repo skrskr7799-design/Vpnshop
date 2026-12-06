@@ -1,5 +1,7 @@
 import { TimelineEntry } from "@vpn/ui/events";
-import { QuietSignal } from "@vpn/ui";
+import { ErrorSignal } from "@vpn/ui/error-signal";
+import type { ErrorPresentation } from "@vpn/shared/errors/core";
+import { accountError } from "./errors";
 import { Status } from "@vpn/ui/status";
 import { StatusSymbol } from "@vpn/ui/status/symbols";
 import { getStatus, lookupStatus } from "@vpn/ui/status/core";
@@ -13,7 +15,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { request } from "../../api/client";
-import { date, errorMessage, LoadState, useOwner } from "./account";
+import { date, LoadState, useOwner } from "./account";
 import { PageList } from "./CommercePages";
 import { supportCaption } from "./language";
 
@@ -32,12 +34,12 @@ function useSend() {
   const intent = useRef<{ fingerprint: string; key: string } | null>(null);
   const busy = useRef(false);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<ErrorPresentation | null>(null);
   async function send<T>(url: string, body: object): Promise<T | undefined> {
     if (busy.current) return;
     busy.current = true;
     setPending(true);
-    setError("");
+    setError(null);
     const fingerprint = JSON.stringify([url, body]);
     if (intent.current?.fingerprint !== fingerprint) intent.current = { fingerprint, key: crypto.randomUUID() };
     try {
@@ -45,7 +47,7 @@ function useSend() {
       intent.current = null;
       return result;
     } catch (error) {
-      setError(errorMessage(error));
+      setError(accountError(error, "support"));
     } finally {
       busy.current = false;
       setPending(false);
@@ -87,7 +89,7 @@ export function SupportPage() {
         {orders.isError && <LoadState pending={false} error={orders.error} retry={orders.refetch} />}
         <label>Сообщение<Textarea name="message" rows={4} maxLength={2000} required /></label>
         <div className="mzt-actions"><Button type="submit" loading={pending}>Создать обращение</Button></div>
-        {error && <QuietSignal tone="danger">{error}</QuietSignal>}
+        {error && <ErrorSignal presentation={error} />}
       </form>
     </Dialog>
     <section className="mzt-help-list"><h2 className="mzt-section-title"><Icon name="support" size={19} />Мои обращения</h2>
@@ -171,7 +173,7 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
       {ticket.status === "CLOSED" ? <p>Обращение закрыто.</p> : ticket.status === "RESOLVED" ? <p>Поддержка отметила обращение решённым. Его можно открыть снова.</p> : <form className="mzt-form mzt-thread-form" onSubmit={event => void submit(event)}>
         <MessageComposer name="message" value={draft} onChange={setDraft} label="Сообщение" hint="Сообщение увидит поддержка MZT. Не отправляйте пароли и ссылки для подключения." sendLabel="Отправить" pending={pending} />
       </form>}
-      {error && !confirmClose && <QuietSignal tone="danger">{error}</QuietSignal>}
+      {error && !confirmClose && <ErrorSignal presentation={error} />}
       <CommandDock label="Обращение" items={[
         { id: "status", label: "Статус", value: supportCaption(ticket.status), icon: <StatusSymbol symbol={getStatus(supportStatus, ticket.status).symbol} size={20}/>, content: <>
           <Status registry={supportStatus} value={ticket.status} mode="detailed" />
@@ -196,7 +198,7 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
       <ConfirmDialog open={confirmClose} title="Закрыть обращение" confirmLabel="Закрыть" busy={pending}
         onClose={() => setConfirmClose(false)} onConfirm={() => void transition("close")}>
         <p>Обращение № {ticket.id.slice(0, 8)} будет закрыто. Переписка останется в истории.</p>
-        {error && <QuietSignal tone="danger">{error}</QuietSignal>}
+        {error && <ErrorSignal presentation={error} />}
       </ConfirmDialog>
     </section>}
   </>;

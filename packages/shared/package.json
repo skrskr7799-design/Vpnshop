@@ -11,7 +11,8 @@
     "./constants": "./src/constants.ts",
     "./mzt-name": "./src/schemas/mzt-name.ts",
     "./errors/core": "./src/errors/core.ts",
-    "./errors/auth": "./src/errors/auth.ts"
+    "./errors/auth": "./src/errors/auth.ts",
+    "./errors/account": "./src/errors/account.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
