@@ -25,3 +25,7 @@ Keep Quiet Signal Bare/Edge and current MZT tokens. Field: short error below fie
 ## MF-01B1 — approved field motion and contextual baseline
 
 Field shake stays centralized in existing FormFeedback (mounted once in both applications), existing 280 ms animation and reduced-motion guards. Keep native validation and focus, no inferred invalid field for form-level errors. Repeated invalid submissions and updated associated error text can replay the same animation. Existing alert motion retained for compatibility; later MF-01E separates announcement from visual presentation. Three isolated baseline registries cover 113 prior entries (99 codes); original wording retained for review. Known definitions cannot override unknown mutation outcome without explicit operation evidence. Registry is not yet imported into runtime. Full API and browser error inventory, 17 sampled gaps, context-specific recovery review and actual UI adapter migration remain MF-01B2–E. No package exports, dependencies, APIs or main changes. CI pending.
+
+## MF-01B2
+
+[Expanded error coverage](MF-01B2_ERROR_COVERAGE.md): 172 contextual entries, 141 distinct codes. B1 CI passed. No production adapters wired yet; full AST inventory and browser/validation review remain. New CI pending.

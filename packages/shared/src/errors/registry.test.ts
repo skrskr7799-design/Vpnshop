@@ -4,9 +4,9 @@ import { accountErrors } from "./account";
 import { adminErrors } from "./admin";
 import { lookupError } from "./core";
 describe("contextual error registry baseline", () => {
-  it("preserves all 113 existing definitions across 99 distinct codes", () => {
-    expect([authErrors, accountErrors, adminErrors].map(x => Object.keys(x).length)).toEqual([33,26,54]);
-    expect(new Set([authErrors,accountErrors,adminErrors].flatMap(x => Object.keys(x))).size).toBe(99);
+  it("tracks expanded contextual definitions", () => {
+    expect([authErrors, accountErrors, adminErrors].map(x => Object.keys(x).length)).toEqual([45,40,87]);
+    expect(new Set([authErrors,accountErrors,adminErrors].flatMap(x => Object.keys(x))).size).toBe(141);
   });
   it("retains customer and admin credential wording", () => {
     expect(authErrors.INVALID_CREDENTIALS.description).toBe("Неверная почта или пароль.");
@@ -23,5 +23,26 @@ describe("contextual error registry baseline", () => {
   });
   it("never interprets prototype keys or another context's code as known", () => {
     for (const code of ["__proto__","constructor","REFUND_LIMIT",null]) expect(lookupError(authErrors,code,{audience:"customer",intent:"authentication"}).kind).toBe("unknown");
+  });
+});
+
+describe("MF-01B2 verified server cases", () => {
+  it("keeps audience-specific copy and prevents internal vocabulary in public registries", () => {
+    expect(authErrors.LAST_LOGIN_METHOD.tone).toBe("neutral");
+    expect(authErrors.SESSION_CHANGED.recovery).toBe("reauthenticate");
+    expect(adminErrors.INVITE_INVALID.recovery).toBe("restart");
+    expect(adminErrors.PANEL_INVENTORY_FINISHED.recovery).toBe("refresh");
+    expect(adminErrors.INVALID_RANGE.recovery).toBe("correct-input");
+    expect(accountErrors.CHANNEL_UNAVAILABLE.description).toContain("способ оплаты");
+    for (const registry of [authErrors, accountErrors]) {
+      expect(Object.hasOwn(registry,"PANEL_ADOPTION_ACTOR_REVOKED")).toBe(false);
+      expect(Object.hasOwn(registry,"HOLD_PROOF_REQUIRED")).toBe(false);
+    }
+  });
+  it("does not claim that a payment or command was rejected without evidence", () => {
+    for (const code of ["CHANNEL_UNAVAILABLE","NOT_FOUND","RATE_LIMIT_EXCEEDED","SESSION_CHANGED"]) {
+      expect(lookupError(accountErrors,code,{audience:"customer",intent:"mutation"})).toMatchObject({outcome:"unknown",tone:"waiting",recovery:"check-result"});
+    }
+    expect(lookupError(adminErrors,"PANEL_ADOPTION_REVISION_BUSY",{audience:"admin",intent:"mutation",confirmedRejection:true})).toMatchObject({outcome:"rejected",tone:"waiting",recovery:"check-result"});
   });
 });
