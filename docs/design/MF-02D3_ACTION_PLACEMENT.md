@@ -43,3 +43,11 @@ Targeted review of actual AdminWorkspace, actions, views, Audiences, Notificatio
 2. Owner review of customer subscription and staff grouping mockups in actual context (existing capsule above content). Consider whether ordinary disclosure grouping suffices before selecting Portal. Keep explicit actions that are already clear; choose few pilots, no global migration.
 3. Before overlay/sheet implementation: define active-command ownership, no lost drafts/keys/one-time results, close/open and focus restoration, scroll and resize, no nested modal conflicts. Existing navigation overflow sheet stays independent.
 4. Then E/F shared confirmations and execution; retain server policy, no UI-side authorization, no retry changes until separate protocol review.
+
+## Design Preservation / Evidence of improvement
+
+Owner decision: preserve a previously approved design by default, but replace it when a new solution demonstrably improves the whole screen. Neither old nor new has priority merely because of age. Compare the same data, roles, viewport and tasks: discoverability, navigation clarity, density, number of steps, accessible focus, responsive behavior, current/unknown outcomes and design coherence. A green CI is necessary but not visual acceptance. Record the rationale, retain a reversible migration, and require screen-specific visual acceptance before broad adoption. No duplication of capsule navigation or command policy.
+
+### D3B pilot
+
+Subscription local entry groups only link policy, shortening and device limit. Keep extension, compensation, hold/release, reconciliation and binding review visible. Preserve capsule and existing role and eligibility conditions. Use shared ActionPortal with original CommandDock panels, no nested modal layer. Existing active command locks outer entry and internal switch; existing route/tab lifetime and replay limitations remain. This is a reversible pilot pending visual acceptance, not a mandate for staff or plans.

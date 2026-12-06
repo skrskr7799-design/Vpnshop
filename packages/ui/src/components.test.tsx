@@ -1,7 +1,7 @@
 import { EventLogEntry, TimelineEntry } from "./events";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { IconButton, Card, Dialog, SignatureScene, SupportHeader, SecuritySymbol, securityCount, CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, NotificationCount, PlatformSelector, SectionCapsule, BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, ActionRail, DataListHeader, EventLog, Feedback, QuietSignal, Toast, ObservationStatus, MetricCard } from "./index";
+import { ActionPortal, IconButton, Card, Dialog, SignatureScene, SupportHeader, SecuritySymbol, securityCount, CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, NotificationCount, PlatformSelector, SectionCapsule, BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, ActionRail, DataListHeader, EventLog, Feedback, QuietSignal, Toast, ObservationStatus, MetricCard } from "./index";
 
 describe("MZT UI semantics", () => {
   it("renders only real notification counts, preserving unknown and capped states", () => {
@@ -360,5 +360,27 @@ describe("MZT Action Portal", () => {
     const html = renderToStaticMarkup(<CommandDock label="Действия" appearance="portal" items={items} lockedOpen="access"/>);
     expect(html.match(/disabled=""/g)).toHaveLength(4);
     expect(renderToStaticMarkup(<CommandDock label="Действия" items={items}/>)).toContain('data-appearance="rail"');
+  });
+});
+
+describe("Local Action Portal entry", () => {
+  const items = [{id:"a",label:"Первое",icon:<span/>,content:<input name="draft"/>},{id:"b",label:"Второе",icon:<span/>,content:<p>Второй результат</p>}];
+  it("collapses the entry without unmounting drafts and never renders an empty entry", () => {
+    const html = renderToStaticMarkup(<ActionPortal label="Дополнительные действия" items={items}/>);
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('class="mz-action-portal-body" hidden=""');
+    expect(html).toContain('name="draft"');
+    expect(renderToStaticMarkup(<ActionPortal label="Действия" items={[]}/>)).toBe("");
+  });
+  it("does not add a redundant outer trigger for a single action", () => {
+    const html = renderToStaticMarkup(<ActionPortal label="Действия" items={items.slice(0,1)}/>);
+    expect(html).not.toContain("mz-action-portal-trigger");
+    expect(html).not.toContain('class="mz-action-portal-body" hidden=""');
+  });
+  it("keeps an active operation visible and prevents switching or closing its panel", () => {
+    const html = renderToStaticMarkup(<ActionPortal label="Действия" items={items} lockedOpen="a"/>);
+    expect(html).not.toContain('class="mz-action-portal-body" hidden=""');
+    expect(html.match(/disabled=""/g)).toHaveLength(5);
+    expect(html).toContain('aria-expanded="true"');
   });
 });

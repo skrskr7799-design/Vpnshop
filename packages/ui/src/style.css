@@ -926,3 +926,16 @@ html:has(.mz-mobile-sidebar[open]) { overflow: hidden; }
   .mz-command-dock[data-appearance="portal"] .mz-command-dock-trigger[aria-expanded="true"] { outline: 1px solid Highlight; }
   .mz-command-portal-icon { border: 1px solid ButtonText; }
 }
+
+/* Local Portal entry: never an extra navigation capsule or overlay. */
+.mz-action-portal { display: grid; gap: 8px; min-width: 0; }
+.mz-action-portal-trigger { width: 100%; justify-content: flex-start; text-align: start; min-width: 0; }
+.mz-action-portal-trigger > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mz-action-portal-trigger > svg:last-child { transition: transform var(--mz-fast) var(--mz-ease); }
+.mz-action-portal-trigger[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
+.mz-action-portal-body { min-width: 0; }
+.mz-action-portal-body[hidden] { display: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .mz-action-portal-trigger > svg:last-child, .mz-command-portal-chevron { transition: none; }
+}
+:root[data-mzt-reduce-motion] :is(.mz-action-portal-trigger > svg:last-child, .mz-command-portal-chevron) { transition: none; }

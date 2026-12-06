@@ -3,9 +3,9 @@ import { lookupStatus } from "@vpn/ui/status/core";
 import { panelAccessStatus } from "@vpn/ui/status/registry/access";
 import { permissionPresentation } from "./status-presentation";
 import { MZT_RESERVED_NAMES } from "@vpn/shared";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { OwnerDevices, PanelAccessManagement } from "@vpn/shared";
-import { Button, CodeDisplay, Disclosure, FormField, Input, Tabs, type IconName } from "@vpn/ui";
+import { ActionPortal, Button, CodeDisplay, Disclosure, FormField, Icon, Input, Tabs, type CommandDockItem, type IconName } from "@vpn/ui";
 import { createDraftPlanCode } from "./plan-code";
 import { describeWarningSeconds } from "./operations-presentation";
 import { Link } from "react-router";
@@ -151,12 +151,6 @@ export function AccessActions({ row, section }: { row: Row; section: "account" |
       permission="users:write" target={row.id} version={String(row.version)} payload={{ status: row.status === "BLOCKED" ? "ACTIVE" : "BLOCKED" }} />
   </>;
   return <>
-    {typeof row.subscriptionLinkPolicy === "string" && <Action title="Изменить доступ к ссылке подписки"
-      operation="user.subscription_link_policy" permission="access:write" target={row.id} version={String(row.version)}
-      fields={[{ name: "policy", label: "Политика", options: [
-        { value: "INHERIT", label: "Наследовать настройку магазина" },
-        { value: "ALLOW", label: "Разрешить получение" }, { value: "DENY", label: "Запретить получение" },
-      ], value: row.subscriptionLinkPolicy }]} />}
     <Action title="Удержать VPN-доступ" operation="user.hold" permission="access:write" target={row.id} version={revision}
       fields={[{ name: "kind", label: "Основание", options: [{ value: "ADMIN", label: "Решение администратора" }, { value: "FRAUD", label: "Подозрение на мошенничество" }, { value: "SERVICE_CONFLICT", label: "Конфликт обслуживания" }] }]} />
     {subscription?.holds.filter(hold => !hold.releasedAt && String(hold.source ?? "").startsWith("staff:")).map(hold =>
@@ -174,17 +168,44 @@ export function AccessActions({ row, section }: { row: Row; section: "account" |
     {subscription?.canChange && subscription.binding?.remoteUserId && <>
       <Action title="Продлить подписку" operation="subscription.change" permission="subscription:adjust" target={row.id} version={revision}
         context={subscriptionChangeContext(row)} payload={{ kind: "EXTEND" }} fields={[{ name: "expiresAt", label: "Новая дата окончания", type: "datetime-local" }]} />
-      <Action title="Сократить подписку" operation="subscription.change" permission="subscription:adjust" target={row.id} version={revision}
-        context={subscriptionChangeContext(row)} payload={{ kind: "SHORTEN" }} fields={[{ name: "expiresAt", label: "Новая дата окончания", type: "datetime-local" }]} />
-      <Action title="Изменить лимит устройств" operation="subscription.change" permission="subscription:adjust" target={row.id} version={revision}
-        context={subscriptionChangeContext(row)} payload={{ kind: "DEVICES" }} fields={[{ name: "deviceLimit", label: "Новый лимит", type: "number" }]} />
     </>}
+    <SubscriptionAdditionalActions row={row} revision={revision} canChange={Boolean(subscription?.canChange && subscription.binding?.remoteUserId)} />
     {Boolean(revision) && <Action title="Компенсировать время инцидента" operation="subscription.compensate"
       permission="subscription:adjust" target={row.id} version={revision} fields={[
         { name: "incidentId", label: "ID инцидента" }, { name: "affectedPeriodId", label: "ID затронутого периода" },
         { name: "durationSeconds", type: "number", label: "Длительность в секундах" },
       ]} />}
   </>;
+}
+
+// Keep the existing command instances, permission checks and execution policy.
+function SubscriptionAdditionalActions({ row, revision, canChange }: { row: Row; revision: number; canChange: boolean }) {
+  const canAccess = useCan("access:write");
+  const canAdjust = useCan("subscription:adjust");
+  const [activeIds, setActiveIds] = useState<string[]>([]);
+  const activity = useMemo(() => Object.fromEntries(["link", "shorten", "devices"].map(id => [id, (active: boolean) => {
+    setActiveIds(previous => active === previous.includes(id) ? previous : active ? [...previous, id] : previous.filter(value => value !== id));
+  }])), []);
+  const items: CommandDockItem[] = [];
+  if (canAdjust && canChange) {
+    items.push({ id: "devices", label: "Изменить лимит устройств", group: "Параметры подписки", icon: <Icon name="monitor"/>,
+      content: <Action embedded title="Изменить лимит устройств" operation="subscription.change" permission="subscription:adjust"
+        target={row.id} version={revision} context={subscriptionChangeContext(row)} payload={{ kind: "DEVICES" }}
+        fields={[{ name: "deviceLimit", label: "Новый лимит", type: "number" }]} onActivityChange={activity.devices} /> });
+    items.push({ id: "shorten", label: "Сократить подписку", group: "Параметры подписки", impact: "critical", icon: <Icon name="minus"/>,
+      content: <Action embedded title="Сократить подписку" operation="subscription.change" permission="subscription:adjust"
+        target={row.id} version={revision} context={subscriptionChangeContext(row)} payload={{ kind: "SHORTEN" }}
+        fields={[{ name: "expiresAt", label: "Новая дата окончания", type: "datetime-local" }]} onActivityChange={activity.shorten} /> });
+  }
+  if (canAccess && typeof row.subscriptionLinkPolicy === "string") {
+    items.push({ id: "link", label: "Изменить доступ к ссылке подписки", group: "Управление доступом", icon: <Icon name="key"/>,
+      content: <Action embedded title="Изменить доступ к ссылке подписки" operation="user.subscription_link_policy" permission="access:write"
+        target={row.id} version={String(row.version)} fields={[{ name: "policy", label: "Политика", options: [
+          { value: "INHERIT", label: "Наследовать настройку магазина" }, { value: "ALLOW", label: "Разрешить получение" },
+          { value: "DENY", label: "Запретить получение" },
+        ], value: row.subscriptionLinkPolicy }]} onActivityChange={activity.link} /> });
+  }
+  return <ActionPortal label="Дополнительные действия" items={items} lockedOpen={activeIds.find(id => items.some(item => item.id === id))} />;
 }
 
 export function OrderActions({ row }: { row: Row }) {

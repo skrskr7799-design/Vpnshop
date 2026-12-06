@@ -26,3 +26,7 @@ Support ticket docks use in-flow Portal rows on mobile and desktop; no overlay o
 ### D3A correction: design preservation
 
 D2 support pilot withdrawn following owner review. Original rail restored in both apps; Portal remains opt-in library capability. Existing Tabs/SectionCapsule, PlatformSelector, auth capsule and security CommandDock remain distinct and unchanged. [Placement map](MF-02D3_ACTION_PLACEMENT.md) governs further migration; no new production placement before screen-specific review. D2 pilot description above is historical, not current behavior.
+
+## Design Preservation / Evidence of improvement
+
+Owner decision: preserve a previously approved design by default, but replace it when a new solution demonstrably improves the whole screen. Neither old nor new has priority merely because of age. Compare the same data, roles, viewport and tasks: discoverability, navigation clarity, density, number of steps, accessible focus, responsive behavior, current/unknown outcomes and design coherence. A green CI is necessary but not visual acceptance. Record the rationale, retain a reversible migration, and require screen-specific visual acceptance before broad adoption. No duplication of capsule navigation or command policy.

@@ -60,6 +60,38 @@ export function CommandDock({ items, label, openId, onOpenChange, lockedOpen, cl
   </section>;
 }
 
+/** Local, optional action entry. Keep the dock mounted while collapsed; no second modal. */
+export function ActionPortal({ label, items, lockedOpen }: {
+  label: string; items: readonly CommandDockItem[]; lockedOpen?: string;
+}) {
+  const id = useId();
+  const [expanded, setExpanded] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  if (!items.length) return null;
+  const open = expanded || !!lockedOpen || items.length === 1;
+  function close() {
+    if (lockedOpen || items.length < 2) return;
+    setExpanded(false);
+    trigger.current?.focus();
+  }
+  return <section className="mz-action-portal" aria-label={label}
+    onKeyDown={event => {
+      if (event.key !== "Escape" || event.defaultPrevented || !open || lockedOpen || items.length < 2 ||
+          (event.target instanceof Element && event.target.closest("dialog"))) return;
+      event.stopPropagation();
+      close();
+    }}>
+    {items.length > 1 && <button ref={trigger} type="button" className="mz-button mz-button--secondary mz-action-portal-trigger"
+      aria-expanded={open} aria-controls={id} disabled={!!lockedOpen}
+      onClick={() => open ? close() : setExpanded(true)}>
+      <Icon name="more" size={18}/><span>{label}</span><Icon name="chevronDown" size={16}/>
+    </button>}
+    <div id={id} className="mz-action-portal-body" hidden={!open}>
+      <CommandDock label={label} appearance="portal" items={items} lockedOpen={lockedOpen}/>
+    </div>
+  </section>;
+}
+
 /** Geometry from MZT Command Dock V2; colors are the locked MZT tokens. */
 export function SupportStatusSymbol({ status }: { status: string }) {
   return <svg className="mz-command-symbol" data-status={status} viewBox="0 0 48 48" fill="none" aria-hidden="true" focusable="false">

@@ -19,6 +19,7 @@ let signedIn = false;
 let role = "OWNER";
 let capturingScreens = false;
 let customerRight = "ACTIVE";
+let customerPortalFixture = false;
 let panelDisabled = false;
 let commandCalls = 0;
 let audiencePreviewCalls = 0;
@@ -113,7 +114,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/auth/logout") { signedIn = false; return res.writeHead(204).end(); }
   const admin = role === "OWNER";
   const permissions = ["dashboard:read", "users:read", "orders:read", "plans:read", "support:read", "support:reply", "ops:read", "jobs:read",
-    ...(admin ? ["jobs:write", "bindings:write", "access:write", "plans:write", "finance:read", "audit:read", "staff:read", "staff:write", "users:create", "users:write", "security:self", "support:write", "settings:write"] : [])];
+    ...(admin ? ["jobs:write", "bindings:write", "access:write", "plans:write", "finance:read", "audit:read", "staff:read", "staff:write", "users:create", "users:write", "security:self", "support:write", "settings:write", "subscription:adjust"] : [])];
   if (path === "/api/me") return json({ user: { id: role, username: role.toLowerCase(), email: role.toLowerCase() + "@example.invalid", role },
     security: { policy: "required", enrolled: true, requiresTotp: true, version: 3 }, permissions });
   if (path === "/api/dashboard") return json({ asOf: now, range: { from: "2026-11-01T00:00:00Z", to: "2026-12-01T00:00:00Z" }, users: block({ total: 1010, new: 18, ...(admin ? { paidInWindow: 3 } : {}) }), subscriptions: block({ active: 82, panelReady: 75 }), orders: block({ paid: 56 }),
@@ -174,7 +175,8 @@ const server = createServer(async (req, res) => {
     actions: [{ id: "panel-action-fixture", kind: "ROTATE", status: "REVIEW", createdAt: now, updatedAt: now }] });
   if (path === "/api/users/id-customer") return json({ ...customer, right: customerRight,
     coverage: customerRight === "EMPTY" ? null : { endsAt: new Date(Date.parse(now) + 20 * 86_400_000).toISOString(), deviceLimit: 5, delivery: "READY" },
-    subscription: capturingScreens ? { id: "fixture-subscription", revision: 2, binding: { status: "CONFIRMED" }, holds: [] } : null, version: now,
+    subscription: customerPortalFixture ? { id: "fixture-subscription", revision: 2, canChange: true, binding: { status: "CONFIRMED", remoteUserId: "remote-fixture" }, holds: [] } : capturingScreens ? { id: "fixture-subscription", revision: 2, binding: { status: "CONFIRMED" }, holds: [] } : null, version: now,
+    ...(customerPortalFixture && { subscriptionLinkPolicy: "INHERIT" }),
     identities: [{ provider: "EMAIL" }, { provider: "TELEGRAM" }],
     ...(admin && { access: { hasPassword: true, mailAvailable: false, emailResetEligible: false } }) });
   if (path === "/api/users/id-customer/periods") return json(pages([{ id: "period-fixture-001", orderId: order.id, serial: 1,
@@ -567,6 +569,7 @@ try {
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 });
   await until("Boolean(document.activeElement.closest('.admin-search-results'))");
+  customerPortalFixture = true;
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
   await until("Boolean(document.querySelector('.admin-customer'))");
@@ -588,6 +591,28 @@ try {
   assert.ok(await evaluate('Boolean(document.querySelector(".mz-section-capsule-rail > [data-current=true]"))'));
   await evaluate('document.querySelector(\'.mz-section-capsule-rail button[aria-label="Обзор"]\').click()');
   await until('location.hash === "" && document.querySelector(".mz-section-capsule-caption").textContent === "Обзор"');
+  await evaluate('document.querySelector(\'.mz-section-capsule-rail button[aria-label="Подписка"]\').click()');
+  await until('location.hash === "#subscription" && Boolean(document.querySelector(".mz-action-portal-trigger"))');
+  assert.ok(await evaluate('document.querySelector(".mz-action-portal-body").hidden && [...document.querySelectorAll("summary")].some(e=>e.textContent.trim()==="Продлить подписку" && e.checkVisibility())'));
+  await click("Дополнительные действия");
+  await until('document.querySelectorAll(".mz-action-portal .mz-command-dock-trigger").length === 3 && !document.querySelector(".mz-action-portal-body").hidden');
+  await evaluate('document.querySelector(".mz-action-portal .mz-command-dock-trigger[aria-label=\\"Изменить лимит устройств\\"]").click()');
+  await until('Boolean(document.querySelector(".mz-action-portal .mz-command-dock-panel:not([hidden]) input[name=deviceLimit]"))');
+  await evaluate('(() => {const form = document.querySelector(".mz-action-portal .mz-command-dock-panel:not([hidden]) form"); form.elements.deviceLimit.value="7"; form.elements.reason.value="Проверка интерфейса";})()');
+  await click("Дополнительные действия");
+  await until('document.querySelector(".mz-action-portal-body").hidden');
+  await click("Дополнительные действия");
+  await until('document.querySelector(".mz-action-portal .mz-command-dock-panel:not([hidden]) input[name=deviceLimit]").value === "7"');
+  await click("Проверить изменения");
+  await until('Boolean(document.querySelector(".mz-action-portal dialog[open]")) && document.querySelector(".mz-action-portal-trigger").disabled');
+  await click("Отмена");
+  await until('!document.querySelector(".mz-action-portal dialog[open]") && !document.querySelector(".mz-action-portal-trigger").disabled');
+  await evaluate('document.querySelector(".mz-action-portal .mz-command-dock-panel:not([hidden]) button[aria-label=Свернуть]").click()');
+  await until('document.activeElement.matches(".mz-action-portal .mz-command-dock-trigger[aria-label=\\"Изменить лимит устройств\\"]")');
+  await click("Дополнительные действия");
+  await evaluate('document.querySelector(\'.mz-section-capsule-rail button[aria-label="Обзор"]\').click()');
+  await until('location.hash === "" && document.querySelector(".mz-section-capsule-caption").textContent === "Обзор"');
+  customerPortalFixture = false;
   await send("Emulation.setDeviceMetricsOverride", { width: 1024, height: 800, deviceScaleFactor: 1, mobile: false });
   await until('document.querySelector(".admin-customer .mz-tabs").checkVisibility()');
   assert.equal(await evaluate("document.querySelectorAll('[role=tablist] [role=tab]').length"), 7);
