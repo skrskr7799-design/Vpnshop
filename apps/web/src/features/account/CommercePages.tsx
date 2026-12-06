@@ -1,6 +1,5 @@
 import { ErrorSignal } from "@vpn/ui/error-signal";
 import type { ErrorPresentation } from "@vpn/shared/errors/core";
-import { accountError } from "./errors";
 import { checkoutOrderId, paymentReceipt, commerceFailure } from "./commerce-execution";
 import { useQueryClient } from "@tanstack/react-query";
 import { Status, StatusView } from "@vpn/ui/status";
