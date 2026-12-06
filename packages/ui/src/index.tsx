@@ -1,3 +1,4 @@
+import { geometryAttributes, type GeometryFamily, type GeometrySize } from "./geometry/core";
 import type { StatusTone } from "./status/core";
 import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentPropsWithRef, type HTMLAttributes,
   type DetailsHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
@@ -181,8 +182,8 @@ export function StatusIndicator({ status, tone = statusTone(status), appearance 
 }) {
   return <Badge tone={tone} appearance={appearance}><span className="mz-status-dot" aria-hidden="true" /><span className="mz-status-label">{children}</span></Badge>;
 }
-export function Card({ className = "", ...props }: HTMLAttributes<HTMLElement>) {
-  return <section {...props} className={"mz-card " + className} />;
+export function Card({ className = "", geometry = "rounded", geometrySize = "card", ...props }: HTMLAttributes<HTMLElement> & { geometry?: GeometryFamily; geometrySize?: GeometrySize }) {
+  return <section {...props} {...geometryAttributes(geometry, geometrySize)} className={"mz-card " + className} />;
 }
 export function MetricCard({ label, value, icon, children, compact = false }: { label: string; value: ReactNode; icon?: IconName; children?: ReactNode; compact?: boolean }) {
   return <Card className={"mz-metric" + (compact ? " mz-metric--compact" : "")}>{icon && <span className="mz-metric-icon"><Icon name={icon} /></span>}
@@ -207,7 +208,7 @@ export function SignatureScene({ brand, children, mainId }: { brand: ReactNode; 
     <LabyrinthBackground scene="login" />
     {mainId && <a className="mz-skip" href={`#${mainId}`}>Перейти к форме</a>}
     <div className="mz-signature-brand">{brand}</div>
-    <main id={mainId} className="mz-signature-panel mz-cut mz-cut--auth" tabIndex={mainId ? -1 : undefined}>
+    <main id={mainId} className="mz-signature-panel" {...geometryAttributes("cipher-quad", "panel")} tabIndex={mainId ? -1 : undefined}>
       {children}
     </main>
   </div>;
@@ -290,8 +291,8 @@ export function MobileNavigation({ label, expanded, onMore, children }: {
     {onMore && <button className="mz-mobile-nav-more" type="button" aria-expanded={expanded} onClick={onMore}><Icon name="more" size={19} />Ещё</button>}
   </nav>;
 }
-type DialogProps = { open: boolean; title: string; onClose: () => void; children: ReactNode; busy?: boolean; className?: string; dismissOnBackdrop?: boolean; focusTitle?: boolean };
-export function Dialog({ open, title, onClose, children, busy, className = "", dismissOnBackdrop = false, focusTitle = false }: DialogProps) {
+type DialogProps = { open: boolean; title: string; onClose: () => void; children: ReactNode; busy?: boolean; className?: string; dismissOnBackdrop?: boolean; focusTitle?: boolean; geometry?: GeometryFamily };
+export function Dialog({ open, title, onClose, children, busy, className = "", dismissOnBackdrop = false, focusTitle = false, geometry = "rounded" }: DialogProps) {
   const id = useId();
   const ref = useRef<HTMLDialogElement>(null);
   const outsideStart = useRef(false);
@@ -306,7 +307,7 @@ export function Dialog({ open, title, onClose, children, busy, className = "", d
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
     };
   }, [open, focusTitle]);
-  return <dialog ref={ref} className={"mz-dialog " + className} aria-labelledby={id} aria-busy={busy || undefined}
+  return <dialog ref={ref} {...geometryAttributes(geometry, "dialog")} className={"mz-dialog " + className} aria-labelledby={id} aria-busy={busy || undefined}
     onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}
     onPointerDown={event => {
       const bounds = event.currentTarget.getBoundingClientRect();
@@ -329,13 +330,13 @@ export function DialogActions({ children }: { children: ReactNode }) {
   return <div className="mz-actions mz-dialog-actions">{children}</div>;
 }
 export function ConfirmDialog({ confirmLabel, onConfirm, busy, ...props }: DialogProps & { confirmLabel: string; onConfirm: () => void }) {
-  return <Dialog {...props} busy={busy}>{props.children}<DialogActions>
+  return <Dialog geometry="cipher-duo" {...props} busy={busy}>{props.children}<DialogActions>
     <Button variant="secondary" disabled={busy} onClick={props.onClose}>Отмена</Button>
     <Button variant="danger" loading={busy} onClick={onConfirm}>{confirmLabel}</Button>
   </DialogActions></Dialog>;
 }
 export function Drawer(props: DialogProps) {
-  return <Dialog {...props} className="mz-drawer" />;
+  return <Dialog {...props} geometry="rounded" className="mz-drawer" />;
 }
 /** Mobile-only navigation. Desktop rails remain independent and unchanged. */
 export function MobileSidebar({ open, onClose, ...props }: DialogProps) {
@@ -348,7 +349,7 @@ export function MobileSidebar({ open, onClose, ...props }: DialogProps) {
     return () => desktop.removeEventListener("change", closeOnDesktop);
   }, [open, onClose]);
   return <Dialog {...props} open={open} onClose={onClose} dismissOnBackdrop focusTitle
-    className="mz-drawer mz-mobile-sidebar mz-cut" />;
+    geometry="rounded" className="mz-drawer mz-mobile-sidebar" />;
 }
 export function Tooltip({ text, children }: { text: string; children: (id: string) => ReactNode }) {
   const id = useId();
@@ -423,7 +424,7 @@ export function LoadingIndicator({ children = "Загрузка…" }: { childre
   return <span role="status" className="mz-loading"><span className="mz-spinner" aria-hidden="true" />{children}</span>;
 }
 export function Skeleton() {
-  return <div className="mz-skeleton mz-state"><LoadingIndicator /></div>;
+  return <div className="mz-skeleton mz-state" {...geometryAttributes()}><LoadingIndicator /></div>;
 }
 export function EmptyState({ title, children, icon = "layers" }: { title: string; children?: ReactNode; icon?: IconName }) {
   return <Card className="mz-empty mz-state"><span className="mz-state-icon"><Icon name={icon} size={22} /></span><div className="mz-state-copy"><h2>{title}</h2>{children}</div></Card>;

@@ -1,7 +1,7 @@
 import { EventLogEntry, TimelineEntry } from "./events";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SupportHeader, SecuritySymbol, securityCount, CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, NotificationCount, PlatformSelector, SectionCapsule, BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, ActionRail, DataListHeader, EventLog, Feedback, QuietSignal, Toast, ObservationStatus, MetricCard } from "./index";
+import { Card, Dialog, SignatureScene, SupportHeader, SecuritySymbol, securityCount, CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, NotificationCount, PlatformSelector, SectionCapsule, BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, ActionRail, DataListHeader, EventLog, Feedback, QuietSignal, Toast, ObservationStatus, MetricCard } from "./index";
 
 describe("MZT UI semantics", () => {
   it("renders only real notification counts, preserving unknown and capped states", () => {
@@ -294,4 +294,17 @@ it("shares Quiet Signal between edge feedback and bare inline confirmations", ()
   expect(danger).toContain('role="alert"');
   expect(danger).toContain("<button>Повторить</button>");
   expect(danger.match(/<svg\b/g)).toHaveLength(1);
+});
+
+ describe("MZT geometry integration", () => {
+  it("uses rounded cards by default and permits explicit signature surfaces", () => {
+    expect(renderToStaticMarkup(<Card>Карточка</Card>)).toContain('data-mzt-geometry="rounded"');
+    expect(renderToStaticMarkup(<Card geometry="cipher-duo" geometrySize="panel">Панель</Card>)).toContain('data-mzt-geometry="cipher-duo"');
+    expect(renderToStaticMarkup(<Card geometry="cipher-quad" geometrySize="dense">Строка</Card>)).toContain('data-mzt-geometry="rounded"');
+  });
+  it("separates routine dialogs from confirmations and signature scene", () => {
+    expect(renderToStaticMarkup(<Dialog open={false} title="Настройки" onClose={()=>{}}>Параметры</Dialog>)).toContain('data-mzt-geometry="rounded"');
+    expect(renderToStaticMarkup(<ConfirmDialog open={false} title="Подтверждение" confirmLabel="Выполнить" onClose={()=>{}} onConfirm={()=>{}}>Проверка</ConfirmDialog>)).toContain('data-mzt-geometry="cipher-duo"');
+    expect(renderToStaticMarkup(<SignatureScene brand={<span>MZT</span>}>Вход</SignatureScene>)).toContain('data-mzt-geometry="cipher-quad"');
+  });
 });

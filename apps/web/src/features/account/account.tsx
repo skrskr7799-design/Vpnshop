@@ -1,3 +1,4 @@
+import { geometryAttributes } from "@vpn/ui/geometry";
 import { AuthPage } from "../../components/AuthPage/AuthPage";
 import { NameSelection } from "../auth/NameSelection";
 import { useProductConfig } from "../../config";
@@ -76,7 +77,7 @@ export function AccountShell() {
   return <div className="mzt-account">
     <LabyrinthBackground />
     <a className="mz-skip" href="#account-main">Перейти к содержимому</a>
-    <aside className="mzt-rail mz-cut mz-floating-rail"><div className="mzt-rail__brand"><Link to="/account" className="mz-brand-home"><BrandMark variant="wordmark" /></Link><p className="mzt-product-brand">Личный кабинет</p></div>{links()}<div className="mzt-rail-exit"><p title={data?.mztName ?? data?.email ?? undefined}>{data?.mztName ?? data?.email}</p>{exit}</div></aside>
+    <aside className="mzt-rail mz-floating-rail" {...geometryAttributes("cipher-duo", "panel")}><div className="mzt-rail__brand"><Link to="/account" className="mz-brand-home"><BrandMark variant="wordmark" /></Link><p className="mzt-product-brand">Личный кабинет</p></div>{links()}<div className="mzt-rail-exit"><p title={data?.mztName ?? data?.email ?? undefined}>{data?.mztName ?? data?.email}</p>{exit}</div></aside>
     <div className="mzt-workspace">
       <header className="mzt-top mz-mobile-topbar">
         <div className="mzt-top__mobile"><IconButton className="mz-shell-control mz-mobile-menu" icon="menu" label="Открыть меню" aria-expanded={menu} onClick={() => setMenu(true)} />

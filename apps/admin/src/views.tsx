@@ -1,3 +1,4 @@
+import { geometryAttributes } from "@vpn/ui/geometry";
 import { conversionFraction } from "./dashboard-presentation";
 import { EventLogEntry, TimelineEntry } from "@vpn/ui/events";
 import { auditEventPresentation } from "./event-presentation";
@@ -678,7 +679,7 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
   }
   return <><Breadcrumbs><Link to={back} state={{ focusRow: state?.focusRow }}><Icon name="back" size={16} />К обращениям</Link></Breadcrumbs>
     <PageHeader title={String(query.data?.case.subject ?? "Обращение")} /><RequestState state={query} />{query.data && !query.isError && <>
-    {ticket && <section className="mz-card panel admin-support-summary">
+    {ticket && <section className="mz-card panel admin-support-summary" {...geometryAttributes("cipher-duo", "panel")}>
       <div className="admin-support-summary-top">
         <div className="admin-support-reference"><span className="admin-meta" title={ticket.id}>№ {ticket.id.slice(0, 8)}</span>
           <IconButton icon="copy" label="Копировать номер обращения" onClick={() => {

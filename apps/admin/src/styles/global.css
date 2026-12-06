@@ -171,7 +171,7 @@
 .admin-balance-kpis { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; }
 .admin-dashboard .admin-balance-kpis .mz-metric {
   padding: 13px 14px; gap: 11px;
-  --mz-outline: linear-gradient(130deg, #79609c, #4d3c62 54%, #685284);
+  --mz-outline: var(--mzt-border-accent);
 }
 .admin-balance-kpis .mz-metric-body { gap: 3px; }
 .admin-balance-kpis .mz-metric-icon { width: 32px; height: 32px; }
@@ -270,7 +270,7 @@
 .admin-attention__cards > a:hover h2 { color: var(--mz-violet); }
 .admin-attention__cards .mz-card { height: 100%; }
 .customer-summary {
-  display: grid; gap: 12px; margin-block-end: 14px; --mz-cut-size: 21px;
+  display: grid; gap: 12px; margin-block-end: 14px; --mzt-geometry-fallback-outline: var(--mzt-border-accent);
   --mz-fill: radial-gradient(ellipse at 90% 0%, #2B213B, transparent 60%), linear-gradient(125deg, #211B2A, #16141D);
   --mz-outline: linear-gradient(135deg, #8A73AB, #4B3D60 35%, #352B44 70%, #61507B);
 }

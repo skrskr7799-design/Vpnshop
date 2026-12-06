@@ -101,7 +101,7 @@
 .mzt-dashboard .mz-card, .mzt-connection { padding: clamp(12px, 1.45vw, 20px); }
 .mzt-content .mzt-subscription-summary {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, .55fr); align-items: center;
-  gap: clamp(12px, 3vw, 32px); padding: clamp(18px, 4vw, 42px); --mz-cut-size: 21px;
+  gap: clamp(12px, 3vw, 32px); padding: clamp(18px, 4vw, 42px); --mzt-geometry-fallback-outline: var(--mzt-border-accent);
   --mz-fill: radial-gradient(ellipse at 83% 40%, #2B213B, transparent 66%), linear-gradient(125deg, #211B2A, #16141D);
   --mz-outline: linear-gradient(135deg, #8A73AB, #4B3D60 35%, #352B44 70%, #61507B);
 }

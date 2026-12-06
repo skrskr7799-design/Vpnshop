@@ -1,3 +1,4 @@
+import { geometryAttributes } from "@vpn/ui/geometry";
 import { ErrorSignal } from "@vpn/ui/error-signal";
 import type { ErrorPresentation } from "@vpn/shared/errors/core";
 import { securityError } from "../security-errors";
@@ -76,7 +77,7 @@ export function SecurityPage() {
   }
   return <>
     <PageHeader title="Профиль" />
-    <section className="mz-card mzt-panel mzt-account-identity" aria-labelledby="account-identity-title">
+    <section className="mz-card mzt-panel mzt-account-identity" {...geometryAttributes("cipher-duo", "panel")} aria-labelledby="account-identity-title">
       <h2 className="mzt-section-title" id="account-identity-title"><Icon name="users" size={20}/>Аккаунт</h2>
       <div className="mzt-profile-identity mzt-account-name">
         <span className="mzt-profile-icon mzt-account-avatar">

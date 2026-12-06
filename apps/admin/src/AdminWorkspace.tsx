@@ -1,3 +1,4 @@
+import { geometryAttributes } from "@vpn/ui/geometry";
 import { serviceConfiguration, secondFactorPresentation } from "./status-presentation";
 import { StatusView } from "@vpn/ui/status";
 import { StatusSymbol } from "@vpn/ui/status/symbols";
@@ -181,7 +182,7 @@ function Shell() {
   </SignatureScene> : <div className="shell">
     <LabyrinthBackground scene="admin" />
     <a className="skip" href="#main">Перейти к содержимому</a>
-    <aside className="sidebar mz-cut mz-floating-rail"><div className="admin-brand"><Link to="/" className="mz-brand-home"><BrandMark variant="wordmark" /></Link><span className="admin-product-brand">Управление</span></div>{navigation()}{profile}</aside>
+    <aside className="sidebar mz-floating-rail" {...geometryAttributes("cipher-duo", "panel")}><div className="admin-brand"><Link to="/" className="mz-brand-home"><BrandMark variant="wordmark" /></Link><span className="admin-product-brand">Управление</span></div>{navigation()}{profile}</aside>
     <div className="body"><header className="admin-topbar mz-mobile-topbar">
       <div className="admin-topbar__mobile"><IconButton className="mz-shell-control mz-mobile-menu" icon="menu" label="Открыть меню" aria-expanded={menu} onClick={() => setMenu(true)} />
         <Link to="/" className="mz-brand-home"><BrandMark /></Link></div>
@@ -275,7 +276,7 @@ function CustomerDetails({ row }: { row: Row }) {
   const setTab = (value: string) => navigate({ pathname: location.pathname, search: location.search, hash: value === "overview" ? "" : "#" + value },
     { replace: true, state: location.state, preventScrollReset: true });
   return <article className="admin-customer">
-    <section className="mz-card customer-summary" aria-label="Карточка пользователя">
+    <section className="mz-card customer-summary" {...geometryAttributes("cipher-duo", "panel")} aria-label="Карточка пользователя">
       <PageHeader title={name} description={row.mztName && row.email ? String(row.email) : undefined} />
       <div className="mz-actions">
         {typeof row.status === "string" && <span className="admin-meta">Аккаунт · <StatusView presentation={lookupStatus(userStatus, row.status, "admin")} /></span>}

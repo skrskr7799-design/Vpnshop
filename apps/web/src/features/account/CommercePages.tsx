@@ -75,7 +75,7 @@ function SubscriptionHero({ summary, orders = [], onSubscription = false }: {
       ? onSubscription ? { path: "/account/connect", label: "Перейти к подключению" }
         : { path: "/account/subscription", label: "Управлять подпиской" }
       : { path: "/account/plans", label: "Выбрать тариф" };
-  return <Card className="mzt-subscription-summary">
+  return <Card className="mzt-subscription-summary" geometry="cipher-duo" geometrySize="panel">
     <div className="mzt-subscription-summary__detail">
       <StatusView presentation={subscriptionHeroStatus(sub?.rightStatus, delivery, expiring, pendingOrder?.moneyStatus)} />
       <h2>{headline}</h2>
