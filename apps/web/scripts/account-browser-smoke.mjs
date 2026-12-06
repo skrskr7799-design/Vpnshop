@@ -556,6 +556,9 @@ try {
   assert.ok(await evaluate('!/(панел|remnawave|админ)/i.test(document.querySelector("main").innerText)'), "Device management reveals no internal panel wording");
   await fit();
   await click("Скрыть устройства");
+  // Route remount resets local QR disclosure; only the submitted access attempt survives.
+  await click("Подключить другое устройство");
+  await until(text("Показать ссылку и QR"));
   await click("Показать ссылку и QR");
   await until('Boolean(document.querySelector("svg.mzt-qr path"))');
   await fit();
