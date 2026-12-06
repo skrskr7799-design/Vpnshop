@@ -1,10 +1,11 @@
-import { BrandMark, Button, CodeDisplay, Icon, Input, PasswordInput, passkeysSupported, BrandOpening, playEntry, SignatureScene } from "@vpn/ui";
-import { passkeyError } from "@vpn/ui/passkey-error";
+import { BrandMark, Button, CodeDisplay, FormField, Icon, Input, PasswordInput, passkeysSupported, BrandOpening, playEntry, SignatureScene } from "@vpn/ui";
+import { passkeyPresentation } from "@vpn/ui/passkey-error";
+import { ErrorSignal, type ErrorSignalPresentation } from "@vpn/ui/error-signal";
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router";
 import { staffPasskeyLogin, useStaffPasskeyCapability } from "./staff-passkeys";
-import { api, errorText } from "./api";
+import { api, adminError } from "./api";
 
 export type Principal = {
   sessionId?: string;
@@ -23,7 +24,8 @@ export function Login({ invitation = false }: { invitation?: boolean }) {
   const [stage, setStage] = useState<{ step: string; token: string; secret?: string }>();
   const [recoveryCodes, setCodes] = useState<string[]>([]);
   const [attempt, setAttempt] = useState(0);
-  const [issue, setIssue] = useState("");
+  const [issue, setIssue] = useState<ErrorSignalPresentation | null>(null);
+  const [passwordMismatch, setPasswordMismatch] = useState(false);
   const [pending, setPending] = useState(false);
   const [recover, setRecover] = useState(false);
   const [opening, setOpening] = useState(false);
@@ -55,7 +57,7 @@ export function Login({ invitation = false }: { invitation?: boolean }) {
     event.preventDefault();
     if (pending) return;
     const fields = new FormData(event.currentTarget);
-    setAttempt(count => count + 1); setPending(true); setIssue("");
+    setAttempt(count => count + 1); setPending(true); setIssue(null); setPasswordMismatch(false);
     try {
       if (invitation) {
         await api("/auth/invitations/accept", { method: "POST", body: { token: fields.get("token"), username: fields.get("username"), password: fields.get("password") } });
@@ -65,7 +67,7 @@ export function Login({ invitation = false }: { invitation?: boolean }) {
           method: "POST", body: { username: fields.get("username"), password: fields.get("password") },
         }));
       } else if (stage.step === "change_password") {
-        if (fields.get("password") !== fields.get("confirm")) { setIssue("Пароли не совпадают."); return; }
+        if (fields.get("password") !== fields.get("confirm")) { setPasswordMismatch(true); return; }
         await advance(await api("/auth/password/change-temporary", {
           method: "POST", body: { stageToken: stage.token, password: fields.get("password") },
         }));
@@ -78,14 +80,14 @@ export function Login({ invitation = false }: { invitation?: boolean }) {
         if (result.recoveryCodes?.length) setCodes(result.recoveryCodes);
         else await entered();
       }
-    } catch (error) { setIssue(errorText(error)); }
+    } catch (error) { setIssue(adminError(error, invitation || stage?.step === "change_password" ? "security" : "authentication")); }
     finally { setPending(false); }
   }
   async function passkey() {
     if (pending) return;
-    setPending(true); setIssue("");
+    setPending(true); setIssue(null);
     try { await advance(await staffPasskeyLogin()); }
-    catch (error) { setIssue(passkeyError(error, errorText)); }
+    catch (error) { setIssue(passkeyPresentation(error, "authentication", value => adminError(value, "authentication"))); }
     finally { setPending(false); }
   }
   const changing = stage?.step === "change_password";
@@ -94,11 +96,11 @@ export function Login({ invitation = false }: { invitation?: boolean }) {
     <h1>{invitation ? "Приглашение" : changing ? "Задайте новый пароль" : stage ? "Подтвердите вход" : "Вход"}</h1>
     {!stage && !recoveryCodes.length && <p className="login__context">{invitation ?
       "Используйте код, полученный от администратора." : "Используйте имя пользователя своей служебной учётной записи."}</p>}
-    {issue && <p className="mz-error" key={attempt} role="alert">{issue}</p>}
+    {issue && <ErrorSignal key={attempt} presentation={issue} />}
     {recoveryCodes.length > 0 ? <><h2>Резервные коды</h2>
       <p>Сохраните коды отдельно от пароля. Они показаны один раз.</p>
       <ul className="codes">{recoveryCodes.map(code => <li key={code}><CodeDisplay>{code}</CodeDisplay></li>)}</ul>
-      <Button onClick={() => { setCodes([]); void entered().catch(error => setIssue(errorText(error))); }}>Коды сохранены</Button>
+      <Button onClick={() => { setCodes([]); void entered().catch(error => setIssue(adminError(error, "authentication"))); }}>Коды сохранены</Button>
     </> : <form onSubmit={event => void submit(event)} key={stage?.token ?? "login"}>
       {invitation && <label>Код приглашения<Input name="token" required autoComplete="off" /></label>}
       {!stage && <label>Имя пользователя<span className="mz-input-icon"><Icon name="users" size={19} />
@@ -106,14 +108,14 @@ export function Login({ invitation = false }: { invitation?: boolean }) {
           autoComplete="username" autoCapitalize="none" spellCheck={false} /></span></label>}
       {(!stage || changing) && <label>{changing ? "Новый пароль" : "Пароль"}<PasswordInput name="password" required minLength={changing || invitation ? 12 : undefined} maxLength={128}
           autoComplete={invitation || changing ? "new-password" : "current-password"} /></label>}
-      {changing && <label>Повторите пароль<PasswordInput name="confirm" required minLength={12} maxLength={128} autoComplete="new-password" /></label>}
+      {changing && <FormField label="Повторите пароль" error={passwordMismatch ? "Пароли не совпадают." : undefined}>{control => <PasswordInput {...control} name="confirm" required minLength={12} maxLength={128} autoComplete="new-password" onChange={() => setPasswordMismatch(false)} />}</FormField>}
       {stage?.secret && <p>Добавьте ключ в приложение-аутентификатор. <CodeDisplay>{stage.secret}</CodeDisplay></p>}
       {stage && !changing && <label>{recover ? "Резервный код" : "Код приложения"}<Input name="code" required autoComplete="one-time-code"
         inputMode={recover ? "text" : "numeric"} pattern={recover ? undefined : "[0-9]{6}"} /></label>}
       <Button type="submit" loading={pending}>{changing ? "Сменить пароль" : stage ? "Подтвердить" : invitation ? "Активировать" : "Продолжить"}</Button>
       {stage && <div className="actions">
         {!stage.secret && !changing && <Button variant="secondary" onClick={() => setRecover(!recover)}>{recover ? "Код приложения" : "Использовать резервный код"}</Button>}
-        <Button variant="quiet" onClick={() => { setStage(undefined); setRecover(false); }}>Начать заново</Button>
+        <Button variant="quiet" onClick={() => { setStage(undefined); setRecover(false); setPasswordMismatch(false); setIssue(null); }}>Начать заново</Button>
       </div>}
     </form>}
     {passkeysEnabled && !invitation && !stage && !recoveryCodes.length &&

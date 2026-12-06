@@ -18,7 +18,8 @@ import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigat
 import { Audiences } from "./Audiences";
 import { Action } from "./commands";
 import { AccessActions, CustomerCredentials, Invite, OrderActions, PlanActions, PlanCreate, Settings, StaffActions, StaffCreate, UserCreate } from "./actions";
-import { api, ApiError, errorText } from "./api";
+import { api, ApiError, adminError } from "./api";
+import { ErrorSignal, type ErrorSignalPresentation } from "@vpn/ui/error-signal";
 import { Session, useCan, useSession, type Principal } from "./session";
 import { Dashboard, Detail, Facts, jobColumns, jobFilters, List, orderColumns, orderFilters, PlanDetail,
   RequestState, SupportDetail, SupportTicketIdentity, SessionCards, Freshness, type Row, ticketColumns, ticketFilters, useAdmin, valueText } from "./views";
@@ -52,7 +53,7 @@ function CustomerSearch() {
   const [term, setTerm] = useState("");
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState<CustomerSearchResult>();
-  const [error, setError] = useState("");
+  const [error, setError] = useState<ErrorSignalPresentation | null>(null);
   const request = useRef<AbortController>(null);
   const input = useRef<HTMLInputElement>(null);
   const location = useLocation();
@@ -78,7 +79,7 @@ function CustomerSearch() {
   function close() {
     request.current?.abort();
     request.current = null;
-    setOpen(false); setTerm(""); setPending(false); setResult(undefined); setError("");
+    setOpen(false); setTerm(""); setPending(false); setResult(undefined); setError(null);
   }
 
   async function search(event: FormEvent<HTMLFormElement>) {
@@ -87,14 +88,14 @@ function CustomerSearch() {
     if (query.length < 2 || request.current) return;
     const controller = new AbortController();
     request.current = controller;
-    setPending(true); setResult(undefined); setError("");
+    setPending(true); setResult(undefined); setError(null);
     try {
       const response = await api<CustomerSearchResult>("/users/search", {
         method: "POST", body: { query }, signal: controller.signal,
       });
       if (!controller.signal.aborted) setResult(response);
     } catch (err) {
-      if (!controller.signal.aborted) setError(errorText(err));
+      if (!controller.signal.aborted) setError(adminError(err, "read"));
     } finally {
       if (request.current === controller) { request.current = null; setPending(false); }
     }
@@ -120,7 +121,7 @@ function CustomerSearch() {
           autoComplete="off" maxLength={160} minLength={2} required />
         <Button type="submit" disabled={term.trim().length < 2} loading={pending}><Icon name="search" size={18} />Найти</Button>
       </form>
-      {error && <p role="alert">{error}</p>}
+      {error && <ErrorSignal presentation={error} />}
       {result && <div aria-live="polite">
         {!result.items.length && <p>Клиенты не найдены.</p>}
         {result.truncated && <p>Показаны первые результаты. Уточните запрос по идентификатору.</p>}
@@ -384,28 +385,28 @@ function OwnSessions() {
   const [securityOpen, setSecurityOpen] = useState<string | null>("sessions");
   const passkeys = useStaffPasskeyData();
   const keyCount = passkeys.keys.isSuccess ? passkeys.keys.data.items.length : undefined;
-  const [issue, setIssue] = useState("");
+  const [issue, setIssue] = useState<ErrorSignalPresentation | null>(null);
   const [busy, setBusy] = useState(false);
   const [setup, setSetup] = useState<{ token: string; secret: string }>();
   const [codes, setCodes] = useState<string[]>([]);
   const cache = useQueryClient();
   const me = useSession()!;
   async function change(path: string, method: "POST" | "DELETE") {
-    setIssue(""); setBusy(true);
+    setIssue(null); setBusy(true);
     try { await api(path, { method }); await cache.invalidateQueries(); }
-    catch (error) { setIssue(errorText(error)); }
+    catch (error) { setIssue(adminError(error, "security")); }
     finally { setBusy(false); }
   }
   async function confirm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!setup || busy) return;
     const code = new FormData(event.currentTarget).get("code");
-    setIssue(""); setBusy(true);
+    setIssue(null); setBusy(true);
     try {
       const result = await api<{ recoveryCodes: string[] }>("/auth/2fa/enroll/confirm",
         { method: "POST", body: { stageToken: setup.token, code } });
       setSetup(undefined); setCodes(result.recoveryCodes); await cache.invalidateQueries();
-    } catch (error) { setIssue(errorText(error)); }
+    } catch (error) { setIssue(adminError(error, "security")); }
     finally { setBusy(false); }
   }
   const policies = { required: "Обязательна", optional: "По выбору", disabled: "Отключена" };
@@ -416,7 +417,7 @@ function OwnSessions() {
     footer={<Button variant="danger" disabled={busy} onClick={() => void change("/auth/sessions/revoke-others", "POST")}>Завершить остальные сессии</Button>} />;
   return <><PageHeader title="Безопасность и сессии"/>
     <section className="mz-card panel">
-    {issue && <p role="alert">{issue}</p>}
+    {issue && <ErrorSignal presentation={issue} appearance="edge" />}
     <CommandDock className="mz-security-dock" label="Безопасность сотрудника" openId={securityOpen} onOpenChange={setSecurityOpen} lockedOpen={setup || codes.length ? "totp" : undefined} items={[
       ...(passkeys.available ? [{ id:"passkeys", label:"Ключи доступа", value: passkeys.keys.isError ? "Нет данных" : keyCount === undefined ? "Загрузка" : securityCount(keyCount, ["ключ","ключа","ключей"]), icon:<SecuritySymbol kind="passkey" state={keyCount === undefined ? "unknown" : keyCount ? "connected" : "empty"}/>, content:<StaffPasskeys embedded/> }] : []),
       { id:"totp", label:"2FA", value: me.security.policy === "disabled" ? "Отключена" : me.security.enrolled ? "Подключена" : "Не подключена", icon:<SecuritySymbol kind="2fa" state={me.security.policy === "disabled" ? "empty" : me.security.enrolled ? "connected" : me.security.policy === "required" ? "attention" : "empty"}/>, content:<section className="mz-security-content"><h2 className="mz-visually-hidden">Двухфакторная аутентификация</h2>

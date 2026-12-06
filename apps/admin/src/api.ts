@@ -21,7 +21,7 @@ export async function api<T>(path: string, options: {
 }
 
 const registry: ErrorRegistry = adminErrors;
-export type AdminErrorIntent = "read" | "authentication" | "step-up" | "command";
+export type AdminErrorIntent = "read" | "authentication" | "step-up" | "command" | "security";
 
 /** Reviewed explicit rejections from the command transaction. Never infer
  * success/failure from the HTTP status class. On replay, earlier outcome
@@ -35,14 +35,14 @@ const commandRejections: Readonly<Record<string, number>> = {
 export function adminError(error: unknown, intent: AdminErrorIntent, replay = false): ErrorPresentation {
   const context = {
     audience: "admin",
-    intent: intent === "command" ? "mutation" : intent === "read" ? "read" : "authentication",
+    intent: intent === "command" || intent === "security" ? "mutation" : intent === "read" ? "read" : "authentication",
     confirmedRejection: intent === "command" && !replay && error instanceof ApiError &&
       Object.hasOwn(commandRejections, error.code) && commandRejections[error.code] === error.status,
   } as const;
   const known = error instanceof ApiError && Object.hasOwn(registry, error.code);
   const result = known ? lookupError(registry, error.code, context) : unknownError(context);
   if (result.outcome === "unknown") return {
-    ...result, description: "Проверьте журнал действий и состояние объекта перед новой командой.",
+    ...result, description: intent === "security" ? "Проверьте состояние доступа и настройки безопасности перед повторным действием." : "Проверьте журнал действий и состояние объекта перед новой командой.",
   };
   if (intent === "step-up" && error instanceof ApiError && error.code === "INVALID_CREDENTIALS") return {
     ...result, title: "Требуется подтверждение", description: "Проверьте служебный пароль.",

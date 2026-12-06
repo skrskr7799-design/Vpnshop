@@ -368,9 +368,9 @@ try {
     await fill("code", "000000");
     await click("Подтвердить");
     await until(text("Код неверен или уже использован"));
-    assert.ok(await evaluate(`[...document.querySelectorAll('[role="alert"]')].some(node =>
-      node.textContent.includes("Код неверен или уже использован") && getComputedStyle(node).color === "rgb(206, 157, 169)")`),
-      "Staff sign-in error uses the shared muted palette");
+    assert.ok(await evaluate(`[...document.querySelectorAll('.mz-quiet-signal[data-tone="attention"][role="alert"]')].some(node =>
+      node.textContent.includes("Код неверен или уже использован") && getComputedStyle(node.querySelector("svg")).color === "rgb(217, 173, 104)")`),
+      "Staff sign-in error uses shared attention semantics");
     assert.equal(await evaluate(text("Админ-панель MZT")), false);
     await fill("code", "123456");
     await click("Подтвердить");

@@ -1,11 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Card, Dialog, Icon, Input, PasskeyList, PasswordInput, Select,
   passkeysSupported, type PasskeySummary } from "@vpn/ui";
-import { passkeyError } from "@vpn/ui/passkey-error";
+import { passkeyPresentation } from "@vpn/ui/passkey-error";
+import { ErrorSignal, type ErrorSignalPresentation } from "@vpn/ui/error-signal";
+import { unknownError } from "@vpn/shared/errors/core";
+import { accountError } from "../../account/errors";
 import { useState, type FormEvent } from "react";
 import { request } from "../../../api/client";
 import { publishSessionEvent } from "../api";
-import { getErrorMessage } from "../errors";
 import { passkeysPath, registerPasskey, usePasskeyCapability } from "../passkeys";
 import { clearAccountCache, useMe } from "../queries";
 
@@ -33,7 +35,7 @@ export function Passkeys({ embedded = false }: { embedded?: boolean } = {}) {
   const [operation, setOperation] = useState<Operation | null>(null);
   const [method, setMethod] = useState<Method>("EMAIL");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<ErrorSignalPresentation | null>(null);
   if (!available) return null;
   const methods = (["EMAIL", "GOOGLE", "TELEGRAM"] as const).filter(provider => identities.data?.identities.some(entry => entry.provider === provider && entry.usable));
   const supported = passkeysSupported();
@@ -42,7 +44,7 @@ export function Passkeys({ embedded = false }: { embedded?: boolean } = {}) {
   const proof = proofs.data?.confirmations.find(item => item.purpose === expected && item.target === "EMAIL");
 
   function open(next: Operation) {
-    setError("");
+    setError(null);
     setOperation(next);
     setMethod(methods[0] ?? "EMAIL");
   }
@@ -53,7 +55,7 @@ export function Passkeys({ embedded = false }: { embedded?: boolean } = {}) {
     const fields = new FormData(event.currentTarget);
     const label = String(fields.get("label") ?? "").trim();
     setBusy(true);
-    setError("");
+    setError(null);
     try {
       if (operation.kind === "rename") {
         await request(passkeysPath + "/" + operation.key.id, { method: "PATCH", body: { label } });
@@ -75,7 +77,7 @@ export function Passkeys({ embedded = false }: { embedded?: boolean } = {}) {
       }
       setOperation(null);
       await keys.refetch();
-    } catch (cause) { setError(passkeyError(cause, getErrorMessage)); }
+    } catch (cause) { setError(passkeyPresentation(cause, "mutation", () => ({ ...unknownError({ audience: "customer", intent: "mutation" }), description: "Проверьте список ключей доступа и состояние сеанса перед повторным действием." }))); }
     finally {
       setBusy(false);
       void proofs.refetch();
@@ -86,7 +88,7 @@ export function Passkeys({ embedded = false }: { embedded?: boolean } = {}) {
   return <Surface className={embedded ? "mz-security-content" : "mzt-panel"}>
     <h2 className={embedded ? "mz-visually-hidden" : "mzt-section-title"}><Icon name="key" size={20} />Ключи доступа</h2>
     {keys.isPending && <p role="status">Загружаем ключи…</p>}
-    {keys.isError && <p role="alert">{passkeyError(keys.error, getErrorMessage)} <Button variant="quiet" onClick={() => void keys.refetch()}>Повторить</Button></p>}
+    {keys.isError && <ErrorSignal presentation={passkeyPresentation(keys.error, "read", value => accountError(value, "read"))} appearance="block"><Button variant="quiet" onClick={() => void keys.refetch()}>Повторить</Button></ErrorSignal>}
     {keys.data && !keys.isError && <PasskeyList items={keys.data.items} onRename={key => open({ kind: "rename", key })}
       onRemove={key => open({ kind: "remove", key })} />}
     <Button variant="secondary" disabled={!supported || !methods.length} onClick={() => open({ kind: "add" })}>Добавить ключ</Button>
@@ -107,7 +109,7 @@ export function Passkeys({ embedded = false }: { embedded?: boolean } = {}) {
           {method === "EMAIL" && methods.includes("EMAIL") && <label>Пароль<PasswordInput name="password" required maxLength={128} autoComplete="current-password" /></label>}
           {!methods.length && <p>Доступных способов подтверждения нет.</p>}
         </>}
-        {error && <p role="alert">{error}</p>}
+        {error && <ErrorSignal presentation={error} appearance="edge" />}
         <Button type="submit" loading={busy} disabled={!!purpose && !proof && !methods.length}
           variant={operation.kind === "remove" ? "danger" : undefined}>{operation.kind === "remove" ? "Отозвать" : "Продолжить"}</Button>
       </form>}
