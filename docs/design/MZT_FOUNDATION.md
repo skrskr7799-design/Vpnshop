@@ -29,3 +29,7 @@ Field shake stays centralized in existing FormFeedback (mounted once in both app
 ## MF-01B2
 
 [Expanded error coverage](MF-01B2_ERROR_COVERAGE.md): 172 contextual entries, 141 distinct codes. B1 CI passed. No production adapters wired yet; full AST inventory and browser/validation review remain. New CI pending.
+
+## MF-01B3 — source inventory guard
+
+B2 CI 47609605454 passed. New AST scanner uses existing TypeScript dev dependency, traverses API, web and admin production TS/TSX files, extracts direct AppError/ApiError constructors, error envelopes and OAuth toWeb error properties, handles conditional/nullish branches and reports unresolved expressions. A JSON artifact records locations and inherited gaps; CI fails for a new uncovered literal site (path + kind + code, not line) compared to immutable B2 baseline, including removed registry definitions. Uses full checkout history already configured in CI. Existing gaps and dynamic expressions are reported, not incorrectly treated as covered or made hard failures before review. Union coverage is a first-pass inventory, not proof of correct audience/call-site mapping; aliases, wrappers, dynamic sources, framework errors, browser exceptions and validation issues still require explicit review. No raw dynamic expressions or request values included. No runtime adapter or dependency changes. Next: inspect actual artifact, resolve inherited gaps and proceed with MF-01C. CI pending.

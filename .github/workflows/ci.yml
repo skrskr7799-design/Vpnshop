@@ -84,6 +84,17 @@ jobs:
       - name: Unit tests
         run: pnpm test:unit
 
+      - name: MZT error source inventory
+        run: pnpm --filter @vpn/shared exec node src/errors/audit-runner.mjs "$RUNNER_TEMP/mzt-error-audit.json"
+
+      - name: Upload error inventory
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: mzt-error-audit-${{ github.sha }}
+          path: ${{ runner.temp }}/mzt-error-audit.json
+          if-no-files-found: warn
+
       - name: API contract tests
         run: pnpm test:contract
 
