@@ -356,7 +356,7 @@ try {
   await click("Создать заказ");
   await until(text("Результат не подтверждён"));
   assert.ok(await evaluate('Boolean(document.querySelector("dialog[open] .mz-quiet-signal[data-tone=waiting] svg"))'), "Unknown checkout outcome is not shown as confirmed failure");
-  await click("Создать заказ");
+  await click("Повторить тот же запрос");
   await until(text("Оплата сейчас недоступна"));
   // The order money projection and the individual payment attempt are independent fixtures.
   await until(`(() => {

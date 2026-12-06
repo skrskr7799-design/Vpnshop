@@ -1,6 +1,8 @@
 import { ErrorSignal } from "@vpn/ui/error-signal";
 import type { ErrorPresentation } from "@vpn/shared/errors/core";
 import { accountError } from "./errors";
+import { checkoutOrderId, paymentReceipt, commerceFailure } from "./commerce-execution";
+import { useQueryClient } from "@tanstack/react-query";
 import { Status, StatusView } from "@vpn/ui/status";
 import { orderState } from "@vpn/ui/status/registry/orders";
 import { moneyStatus } from "@vpn/ui/status/registry/finance";
@@ -11,7 +13,7 @@ import { useMe } from "../auth/queries";
 import { useProductConfig } from "../../config";
 import { ProductLinks } from "../../components/ProductLinks";
 import { Disclosure, Badge, Breadcrumbs, Button, Card, Dialog, EmptyState, Icon, InfoTip, PageHeader, Pagination,
-  SubscriptionChronograph, Timeline, buttonClass, type IconName } from "@vpn/ui";
+  SubscriptionChronograph, Timeline, LivingActionButton, LivingActionStatus, buttonClass, type IconName } from "@vpn/ui";
 import type { Offer, OwnerDevices, OwnerOrderDetail, OwnerOrderSummary, OwnerPayment, OwnerPeriod, OwnerSubscription, Page, PaymentChannel, RenewalPreview } from "@vpn/shared";
 import { useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
@@ -142,25 +144,30 @@ export function PlansPage() {
     ? "/me/subscription/renewal?" + new URLSearchParams({ offerVersionId: choice.id }) : null);
   const [error, setError] = useState<ErrorPresentation | null>(null);
   const keys = useRef(new Map<string, string>());
+  const [unresolved,setUnresolved]=useState<Offer>();
+  const [checkoutBlocked,setCheckoutBlocked]=useState(false);
   const inFlight = useRef(false);
   async function buy(offer: Offer) {
-    if (inFlight.current) return;
+    if (inFlight.current || checkoutBlocked || unresolved && unresolved.id!==offer.id) return;
     inFlight.current = true;
+    const replay=unresolved?.id===offer.id;
     const key = keys.current.get(offer.id) ?? crypto.randomUUID();
     keys.current.set(offer.id, key);
     setPending(offer.id); setError(null);
     try {
-      const order = await request<{ orderId: string }>("/orders", {
+      const orderId = checkoutOrderId(await request<unknown>("/orders", {
         method: "POST", body: { offerVersionId: offer.id }, idempotencyKey: key,
-      });
-      navigate(`/account/orders/${order.orderId}`);
+      }));
+      setUnresolved(undefined);setCheckoutBlocked(false);
+      navigate(`/account/orders/${encodeURIComponent(orderId)}`);
     } catch (err) {
-      if (err instanceof ApiError && err.code === "MZT_PURCHASE_NAME_REQUIRED") {
+      if (!replay && err instanceof ApiError && err.code === "MZT_PURCHASE_NAME_REQUIRED") {
         navigate("/account/security?purchaseName=1");
         return;
       }
-      setError(accountError(err, "checkout"));
-      if (err instanceof ApiError && ["OFFER_CHANGED", "OFFER_UNAVAILABLE"].includes(err.code)) {
+      const failure=commerceFailure(err,"checkout",replay);
+      setError(failure.presentation);setUnresolved(failure.unknown?offer:undefined);setCheckoutBlocked(failure.blocked);
+      if (!failure.unknown && err instanceof ApiError && ["OFFER_CHANGED", "OFFER_UNAVAILABLE"].includes(err.code)) {
         setChoice(undefined);
         await catalog.refetch();
       }
@@ -172,13 +179,14 @@ export function PlansPage() {
   return <><PageHeader title={renewal ? "Продление подписки" : "Тарифы"} description="Выберите срок подписки и количество устройств." />
     <LoadState pending={catalog.isPending} error={catalog.error} retry={catalog.refetch} />
     {error && !choice && <ErrorSignal presentation={error} />}
+    {unresolved && !choice && <div className="mzt-actions"><Button variant="secondary" onClick={()=>setChoice(unresolved)}>Вернуться к заказу</Button></div>}
     {catalog.data?.offers.length === 0 && <EmptyState title="Доступных предложений пока нет" />}
     <div className="mzt-grid mzt-catalog">{catalog.data?.offers.map(offer => <Panel className="mzt-offer" key={offer.id}>
       <header><h2>{offer.name}</h2></header>
       <p className="mzt-price">{amount(offer.price.amountMinor, offer.price.currency)}</p>
       <p className="mz-muted">{offer.durationMonths} мес. · до {deviceCountText(offer.deviceLimit)}</p>
       {salesClosed ? <p className="mz-muted">Покупка временно недоступна</p> :
-        <Button variant="secondary" block onClick={() => { setError(null); setChoice(offer); }}>Выбрать</Button>}
+        <Button variant="secondary" block disabled={Boolean(unresolved && unresolved.id!==offer.id)} onClick={() => { if(!unresolved)setError(null); setChoice(unresolved ?? offer); }}>Выбрать</Button>}
     </Panel>)}</div>
     <Dialog className="mzt-checkout-dialog" open={!!choice} title="Проверьте условия" busy={pending !== null} onClose={() => setChoice(undefined)}>
       {choice && <><h3>{choice.name}</h3><dl className="mzt-detail">
@@ -196,8 +204,9 @@ export function PlansPage() {
         <ProductLinks kind="legal" />
         {salesClosed && <p role="status">Покупка временно недоступна.</p>}
         {error && <ErrorSignal presentation={error} />}
+        {checkoutBlocked && <p className="mz-muted">Повтор запроса заблокирован. Проверьте список заказов и обратитесь в поддержку.</p>}
         <div className="mz-actions mzt-checkout-actions"><Button variant="quiet" disabled={!!pending} onClick={() => setChoice(undefined)}>Отмена</Button>
-          <Button loading={!!pending} disabled={salesClosed || (renewal && (!estimate.data || estimate.isError))} onClick={() => void buy(choice)}>Создать заказ</Button></div></>}
+          <LivingActionButton working={!!pending} disabled={checkoutBlocked || salesClosed || (renewal && (!estimate.data || estimate.isError))} onClick={() => void buy(choice)} label={unresolved?"Повторить тот же запрос":"Создать заказ"} /></div></>}
     </Dialog>
   </>;
 }
@@ -239,28 +248,54 @@ export function OrdersPage() {
 
 export function OrderPage() {
   const { id } = useParams();
-  const path = `/orders/${encodeURIComponent(id ?? "")}`;
+  return <OrderDetail key={id} id={id ?? ""}/>;
+}
+function OrderDetail({id}:{id:string}) {
+  const path = `/orders/${encodeURIComponent(id)}`;
+  const cache=useQueryClient();
+  const {data:customer}=useMe();
   const query = useOwner<OwnerOrderDetail>(path);
   const order = query.data;
   const [error, setError] = useState<ErrorPresentation | null>(null);
   const [pending, setPending] = useState(false);
   const key = useRef(new Map<string, string>());
+  const sending=useRef(false);
+  const [unknownChannel,setUnknownChannel]=useState<PaymentChannel>();
+  const [paymentBlocked,setPaymentBlocked]=useState(false);
+  const [receipt,setReceipt]=useState<ReturnType<typeof paymentReceipt>["attempt"]>();
+  const [refreshFailed,setRefreshFailed]=useState(false);
   const [needsName, setNeedsName] = useState(false);
-  async function startPayment(channel: PaymentChannel) {
-    const idempotencyKey = key.current.get(channel) ?? crypto.randomUUID();
-    key.current.set(channel, idempotencyKey);
-    setPending(true); setError(null); setNeedsName(false);
+  async function refreshPayment(){
     try {
-      const result = await request<{ nextAction: { type: "WAIT" } | { type: "REDIRECT"; url: string } }>(path + "/payments", {
-        method: "POST", body: { channel }, idempotencyKey,
-      });
-      if (result.nextAction.type === "REDIRECT") window.location.assign(result.nextAction.url);
-      else await query.refetch();
-    } catch (err) {
-      if (err instanceof ApiError && err.code === "MZT_PURCHASE_NAME_REQUIRED") setNeedsName(true);
-      else setError(accountError(err, "payment"));
-    }
-    finally { setPending(false); }
+      await query.refetch({throwOnError:true});
+      await cache.invalidateQueries({queryKey:["owner",customer?.id,customer?.sessionId,path+"/payments"]},{throwOnError:true});
+      setRefreshFailed(false);
+    } catch {setRefreshFailed(true);}
+  }
+  async function startPayment(channel: PaymentChannel) {
+    if(sending.current || paymentBlocked || refreshFailed || unknownChannel && unknownChannel!==channel ||
+      !order?.canStartPayment || !order.allowedChannels.includes(channel))return;
+    sending.current=true;
+    const replay=unknownChannel===channel;
+    const idempotencyKey=key.current.get(channel) ?? crypto.randomUUID();
+    key.current.set(channel,idempotencyKey);
+    setPending(true);setError(null);setNeedsName(false);
+    try {
+      const result=paymentReceipt(await request<unknown>(path+"/payments",{
+        method:"POST",body:{channel},idempotencyKey,
+      }),channel);
+      setReceipt(result.attempt);setUnknownChannel(undefined);setPaymentBlocked(false);
+      if(result.nextAction.type==="REDIRECT") {
+        try {window.location.assign(result.nextAction.url);}
+        catch {setRefreshFailed(true);}
+      } else await refreshPayment();
+    } catch(err) {
+      if(!replay && err instanceof ApiError && err.code==="MZT_PURCHASE_NAME_REQUIRED")setNeedsName(true);
+      else {
+        const failure=commerceFailure(err,"payment",replay);
+        setUnknownChannel(failure.unknown?channel:undefined);setPaymentBlocked(failure.blocked);setError(failure.presentation);
+      }
+    } finally {sending.current=false;setPending(false);}
   }
   return <><Breadcrumbs><Link to="/account/orders"><Icon name="back" size={16} />Все заказы</Link></Breadcrumbs>
     <PageHeader title="Заказ" description="Условия предложения, оплата и состояние выдачи." />
@@ -268,6 +303,11 @@ export function OrderPage() {
       title: "Требуется имя", description: "Перед оплатой выберите имя." }}>
       <Link to="/account/security?purchaseName=1">Перейти в профиль</Link>
     </ErrorSignal>}
+    {error && <ErrorSignal presentation={error}/>}
+    {paymentBlocked && <p className="mz-muted">Повтор запроса заблокирован. Обратитесь в поддержку.</p>}
+    {receipt && <LivingActionStatus state={{phase:"acknowledged",refresh:refreshFailed?"failed":"current"}}/>}
+    {receipt && <p>Ответ по платёжной попытке: <Status registry={paymentAttemptStatus} value={receipt.status}/></p>}
+    {refreshFailed && <Button variant="secondary" disabled={pending} onClick={()=>void refreshPayment()}>Обновить данные оплаты</Button>}
     <LoadState pending={query.isPending} error={query.error} retry={query.refetch} />
     {order && !query.isError && <>
       <Panel><div className="mzt-feature-row"><div><h2>{titleOf(order.snapshot)}</h2><p className="mz-muted">{order.snapshot.durationMonths} мес. · до {deviceCountText(order.snapshot.deviceLimit)}</p></div>
@@ -276,8 +316,7 @@ export function OrderPage() {
         <div className="mz-actions"><Link className={buttonClass("secondary")} to={`/account/support?orderId=${order.id}`}><Icon name="support" size={17} />Помощь с заказом</Link></div>
         {order.allowedChannels.length === 0 && <div className="mzt-notice"><Icon name="clock" size={18} /><p>Оплата сейчас недоступна.</p></div>}
         {order.canStartPayment && order.allowedChannels.map(channel =>
-          <Button key={channel} disabled={pending} onClick={() => void startPayment(channel)}>{channel === "SBP" ? "СБП" : "Карта"}</Button>)}
-        {error && <ErrorSignal presentation={error} />}
+          <LivingActionButton key={channel} working={pending} disabled={paymentBlocked || refreshFailed || Boolean(unknownChannel && unknownChannel!==channel)} onClick={()=>void startPayment(channel)} label={unknownChannel===channel?"Повторить тот же запрос":channel==="SBP"?"СБП":"Карта"}/>)}
         {order.refunds.map(refund => <p key={refund.id}>Возврат {amount(refund.amountMinor, refund.currency)} · {date(refund.confirmedAt)}</p>)}
       </Panel>
       <h2 className="mzt-section-title"><Icon name="receipt" size={19} />Попытки оплаты</h2>
