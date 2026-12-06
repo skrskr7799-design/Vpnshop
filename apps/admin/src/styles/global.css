@@ -47,7 +47,7 @@
 .admin-main button:disabled, .login button:disabled { color: var(--muted); cursor: default; }
 .actions, .admin-main .filters { display: flex; align-items: end; flex-wrap: wrap; gap: .6rem; }
 .actions a { display: inline-flex; align-items: center; min-height: 44px; }
-.admin-main .filters { padding: .8rem 1rem; --mz-outline: var(--mz-line); --mz-fill: var(--mz-rail); }
+.admin-main .filters { padding: .8rem 1rem; border: 1px solid var(--mz-line); background: var(--mz-rail); border-radius: var(--mzt-geometry-card); }
 .filters label { flex: 1 1 11rem; max-width: min(100%,25rem); }
 .panel { --mz-outline: color-mix(in srgb, var(--mzt-border-accent) 68%, var(--mz-line));
   padding: clamp(.92rem, 1.7vw, 1.35rem); min-width: 0; }
@@ -61,8 +61,8 @@
 .table-scroll table { min-width: 32rem; font-size: .84375rem; }
 .table-scroll th { min-width: 6.5rem; }
 .table-scroll td { max-width: 22rem; overflow-wrap: anywhere; }
-.table-scroll--records { --mz-outline: var(--mz-line); --mz-fill: var(--mz-rail); padding: 8px; }
-.table-scroll--records .mz-table-scroll { border: 0; border-radius: 4px; background: var(--mz-surface); }
+.table-scroll--records { border: 1px solid var(--mz-line); background: var(--mz-rail); border-radius: var(--mzt-geometry-dense); padding: 8px; }
+.table-scroll--records .mz-table-scroll { border: 0; border-radius: var(--mzt-geometry-dense); background: var(--mz-surface); }
 .table-scroll--records .mz-table-scroll:focus-visible { outline-offset: 2px; }
 .table-scroll--records thead th { color: var(--mz-secondary); }
 .table-scroll--records tbody tr:nth-child(even) td { background: #13111b; }
@@ -260,7 +260,7 @@
 .admin-rail-profile .mz-button { justify-content: start; flex-basis: 100%; padding-inline: 0; }
 .admin-search-trigger kbd {
   font: inherit; font-size: .72rem; color: var(--mz-secondary); background: var(--mz-rail);
-  border: 1px solid var(--mz-line); border-radius: 4px; padding: 2px 5px;
+  border: 1px solid var(--mz-line); border-radius: var(--mzt-geometry-dense); padding: 2px 5px;
 }
 .admin-command-palette form { margin-block-end: 12px; }
 .admin-command-palette .admin-search-results a:focus-visible { background: var(--mz-selected); }
@@ -316,7 +316,7 @@
 .admin-inventory-progress progress { width: min(100%, 30rem); accent-color: var(--mz-violet); }
 .admin-support-list { list-style: none; display: grid; gap: 4px; padding: 0; margin: 0; }
 .admin-support-list a {
-  display: grid; gap: 5px; padding: 9px 10px; min-height: 44px; border-radius: 8px;
+  display: grid; gap: 5px; padding: 9px 10px; min-height: 44px; border-radius: var(--mzt-geometry-dense);
   border: 1px solid transparent; color: var(--mz-text); text-decoration: none; overflow-wrap: break-word;
 }
 .admin-support-list a:hover, .admin-support-list a[aria-current] { background: var(--mz-selected); border-color: var(--mz-line); }
@@ -384,8 +384,8 @@
 /* Mobile collection rows must read as one entity, not alternating cell backgrounds. */
 @media (max-width: 819px) {
   .admin-table-responsive { padding: 0; background: transparent; min-width: 0; }
-  .admin-table-responsive.mz-cut::before, .admin-table-responsive.mz-cut::after { display: none; }
-  .admin-table-responsive .mz-table-scroll { border: 1px solid var(--mz-line); border-radius: 8px; }
+  .admin-table-responsive.table-scroll--records { border: 0; }
+  .admin-table-responsive .mz-table-scroll { border: 1px solid var(--mz-line); border-radius: var(--mzt-geometry-dense); }
   .admin-table-responsive tbody tr { padding: 10px 12px; gap: 6px 12px; background: var(--mz-surface); }
   .admin-table-responsive tbody tr td { padding: 2px 0; background: transparent; }
   .admin-table-responsive tbody tr:focus-within { background: var(--mz-hover); }
@@ -400,7 +400,7 @@
 .admin-source-freshness .mz-observation { width: 100%; }
 .admin-workstream .admin-dashboard-source { border-block: 0; border-block-start: 1px solid var(--mz-line); }
 .admin-conversion { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin-block: 8px; }
-.admin-conversion > a { display: grid; gap: 5px; min-width: 0; min-height: 44px; padding: 10px; border: 1px solid var(--mz-line); border-radius: 8px; background: var(--mz-rail); text-decoration: none; }
+.admin-conversion > a { display: grid; gap: 5px; min-width: 0; min-height: 44px; padding: 10px; border: 1px solid var(--mz-line); border-radius: var(--mzt-geometry-dense); background: var(--mz-rail); text-decoration: none; }
 .admin-conversion > a span { color: var(--mz-secondary); font-size: .78rem; overflow-wrap: anywhere; }
 .admin-conversion > a strong { color: var(--mz-text); font-size: 1.4rem; }
 .admin-conversion > a:hover { border-color: var(--mz-violet); }
@@ -443,7 +443,7 @@
 .admin-ticket-identity { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .admin-ticket-identity > strong { font-weight: 650; color: var(--mz-text); }
 .admin-ticket-identity > small { font-size: .72rem; font-weight: 450; }
-.admin-ticket-unread { display: inline-grid; place-items: center; justify-self: start; inline-size: max-content; min-inline-size: 22px; min-block-size: 22px; border-radius: 6px; padding-inline: 5px; color: var(--mz-violet-hover); background: var(--mz-selected); font-size: .75rem; font-variant-numeric: tabular-nums; }
+.admin-ticket-unread { display: inline-grid; place-items: center; justify-self: start; inline-size: max-content; min-inline-size: 22px; min-block-size: 22px; border-radius: var(--mzt-geometry-chip); padding-inline: 5px; color: var(--mz-violet-hover); background: var(--mz-selected); font-size: .75rem; font-variant-numeric: tabular-nums; }
 .admin-support-list a .admin-ticket-identity { gap: 3px; }
 @media (max-width: 819px) {
   .admin-ticket-table td[data-column="subject"] { grid-column: 1 / -1; }
@@ -457,8 +457,8 @@
 .admin-attention__cards .mz-metric-body { min-width: 0; gap: 3px; }
 .admin-attention__cards .mz-metric-value { font-size: clamp(1.35rem,1.2rem + .55vw,1.7rem); }
 .admin-attention__cards .mz-metric-body > .admin-meta { font-size: .75rem; }
-.admin-customer-list-nav { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 4px; background: var(--mz-rail); border: 1px solid var(--mz-line); border-radius: 10px; width: fit-content; max-width: 100%; }
-.admin-customer-list-nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 7px 12px; border-radius: 7px; color: var(--mz-secondary); text-decoration: none; font-size: .85rem; }
+.admin-customer-list-nav { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 4px; background: var(--mz-rail); border: 1px solid var(--mz-line); border-radius: var(--mzt-geometry-dense); width: fit-content; max-width: 100%; }
+.admin-customer-list-nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 7px 12px; border-radius: var(--mzt-geometry-dense); color: var(--mz-secondary); text-decoration: none; font-size: .85rem; }
 .admin-customer-list-nav a[aria-current="page"] { background: var(--mz-selected); color: var(--mz-on-selected); }
 .admin-customer-list-nav a:hover { color: var(--mz-violet-hover); }
 .admin-manual-registration { border-block-start: 1px solid var(--mz-line); padding-block-start: 16px; display: grid; gap: 8px; max-width: 44rem; }
@@ -487,9 +487,9 @@
 /* P05-D: quiet audit ledger and compact device cards from server classifications. */
 .admin-audit-day { list-style: none; padding: 7px 2px 5px; font-size: .75rem; color: var(--mz-secondary); border-block-end: 1px solid var(--mz-line); }
 .admin-session-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fit,minmax(min(100%,22rem),1fr)); }
-.admin-session-card { border: 1px solid var(--mz-line); background: var(--mz-surface); border-radius: 10px; padding: 12px; display: grid; align-content: start; gap: 10px; min-width: 0; }
+.admin-session-card { border: 1px solid var(--mz-line); background: var(--mz-surface); border-radius: var(--mzt-geometry-card); padding: 12px; display: grid; align-content: start; gap: 10px; min-width: 0; }
 .admin-session-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.admin-session-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; background: var(--mz-rail); color: var(--mz-violet); flex: none; }
+.admin-session-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--mzt-geometry-dense); background: var(--mz-rail); color: var(--mz-violet); flex: none; }
 .admin-session-identity { display: grid; gap: 3px; flex: 1 1 9rem; min-width: 0; overflow-wrap: anywhere; }
 .admin-session-current { margin: 0; color: var(--mz-violet-hover); font-size: .8rem; }
 .admin-session-facts { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,9rem),1fr)); gap: 8px; margin: 0; }
@@ -526,7 +526,7 @@
 .admin-support-client-identity strong { font-size:1.05rem; line-height:1.3; overflow-wrap:anywhere; }
 .admin-support-profile { flex:none; display:inline-flex; align-items:center; min-height:44px; min-width:44px; gap:4px; white-space:nowrap; font-size:.8rem; }
 .admin-support-primary { display:flex; flex-wrap:wrap; align-items:center; gap:7px; min-width:0; }
-.admin-support-chip { min-width:0; max-width:100%; border:1px solid #443b51; border-radius:var(--mz-radius); padding:7px 9px; font-size:.83rem; }
+.admin-support-chip { min-width:0; max-width:100%; border:1px solid #443b51; border-radius:var(--mzt-geometry-chip); padding:7px 9px; font-size:.83rem; }
 .admin-support-chip dd { display:flex; gap:6px; align-items:center; min-width:0; }
 .admin-support-chip dd > span { min-width:0; overflow-wrap:anywhere; }
 .admin-support-chip dd > svg { flex:none; color:var(--mz-violet); }
@@ -573,7 +573,7 @@
   position: absolute; inset-block-start: -3px; inset-inline-end: -4px;
   min-width: 19px; padding: 1px 3px; text-align: center; pointer-events: none;
   font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums;
-  border-radius: 7px; border: 1px solid var(--mz-line); color: var(--mz-text); background: var(--mz-raised);
+  border-radius: var(--mzt-geometry-dense); border: 1px solid var(--mz-line); color: var(--mz-text); background: var(--mz-raised);
 }
 .admin-notification-trigger[data-stale] .admin-notification-badge { color: var(--mz-muted); }
 .mz-dialog.admin-notification-panel {

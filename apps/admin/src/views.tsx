@@ -216,7 +216,7 @@ export function Table({ rows, columns, destination, compactUsers, priority, empt
   const [expanded, setExpanded] = useState(false);
   if (!rows.length) return <EmptyState title={filtered ? "Ничего не найдено" : emptyTitle ?? "Записей пока нет"}>
     {filtered && <p className="admin-meta">Попробуйте изменить условия поиска или фильтры.</p>}</EmptyState>;
-  return <div className={(compactUsers ? "table-scroll admin-compact-users" : "mz-cut table-scroll table-scroll--records")
+  return <div className={(compactUsers ? "table-scroll admin-compact-users" : "table-scroll table-scroll--records")
     + " admin-table-responsive" + (support ? " admin-ticket-table" : "")} data-all-columns={expanded || undefined}>
     {priority && columns.some((key, index) => index !== 0 && !priority.includes(key)) && <Button className="admin-table-expand" variant="quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
       <Icon name="layers" size={16} />{expanded ? "Краткий вид" : "Все поля"}
@@ -327,7 +327,7 @@ export function List({ title, path, columns, filters = [], destination, children
     const frame = requestAnimationFrame(() => document.getElementById("row-" + state.focusRow)?.focus({ preventScroll: path === "/users" }));
     return () => cancelAnimationFrame(frame);
   }, [state?.focusRow, data, location.key, location.pathname, path]);
-  const filterForm = filters.length > 0 && <form key={filters.map(([key]) => params.get(key)).join("|")} className="mz-cut filters" aria-label="Фильтры списка"
+  const filterForm = filters.length > 0 && <form key={filters.map(([key]) => params.get(key)).join("|")} className="filters" aria-label="Фильтры списка"
       onSubmit={event => {
         event.preventDefault();
         lookup.current?.abort();
@@ -346,7 +346,7 @@ export function List({ title, path, columns, filters = [], destination, children
       <Button type="submit" variant="secondary">Применить фильтры</Button>
     </form>;
   return <div className="admin-list-layout">{!hideHeading && (nested ? <h2>{title}</h2> : <PageHeader title={title} />)}{children}
-    {(path === "/users" || path === "/orders") && <form className="mz-cut filters admin-record-search" aria-label="Поиск записи" onSubmit={event => void find(event)}>
+    {(path === "/users" || path === "/orders") && <form className="filters admin-record-search" aria-label="Поиск записи" onSubmit={event => void find(event)}>
       <label>Искать по<Select name="kind"><option value="ORDER">{path === "/users" ? "ID клиента" : "ID заказа"}</option>
         {path === "/users" && <option value="EMAIL">Подтверждённая почта</option>}
         {path === "/orders" && finance && <><option value="MERCHANT_REFERENCE">Идентификатор платежа у продавца</option><option value="TRANSACTION">Ключ финансовой операции</option></>}

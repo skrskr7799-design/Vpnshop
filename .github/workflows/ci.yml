@@ -77,6 +77,9 @@ jobs:
       - name: Lint workspace
         run: pnpm lint
 
+      - name: MZT geometry source guard
+        run: node scripts/audit-geometry.mjs
+
       - name: Build workspace
         id: build
         run: pnpm build

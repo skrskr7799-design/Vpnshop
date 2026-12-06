@@ -134,6 +134,12 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
           (x.offsetHeight < 44 || x.offsetWidth < 44)).map(x => x.textContent.trim())
       })`);
       assert.ok(geometry.root <= width && geometry.viewport === width, `${site} ${screen.id} overflow at ${width}: ${JSON.stringify(geometry)}`);
+      assert.ok(await evaluate(`(() => {
+        const cut = [...document.querySelectorAll('[data-mzt-geometry="cipher-duo"],[data-mzt-geometry="cipher-quad"]')].filter(e=>e.checkVisibility());
+        return cut.every(e => getComputedStyle(e).clipPath === "none" &&
+          (!CSS.supports("clip-path", "shape(evenodd from 0 0, line to 100% 0, line to 100% 100%, close, move to 10px 10px, line to 20px 10px, line to 20px 20px, close)") ||
+            (getComputedStyle(e,"::before").clipPath.startsWith("shape(") && getComputedStyle(e,"::after").clipPath.startsWith("shape("))));
+      })()`), `${site} ${screen.id} signature paint does not clip content at ${width}px`);
       assert.equal(geometry.headings, 1, `${site} ${screen.id} page heading`);
       if (site === "admin" && ["support-thread","support-details-open"].includes(screen.id)) {
         assert.ok(await evaluate(`(() => {

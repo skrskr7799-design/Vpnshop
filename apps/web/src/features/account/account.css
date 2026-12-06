@@ -57,7 +57,7 @@
 .mzt-order-row > strong { font-size: 1.15rem; }
 .mzt-private { display: grid; gap: 1rem; margin-top: 1rem; max-width: 44rem; min-width: 0; padding-block-start: 1rem; border-block-start: 1px solid var(--mz-line); }
 .mzt-private__data { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
-.mzt-qr { display: block; width: min(100%, 11rem); height: auto; border-radius: .25rem; }
+.mzt-qr { display: block; width: min(100%, 11rem); height: auto; border-radius: var(--mzt-geometry-qr); }
 .mzt-steps { padding-inline-start: 1.5rem; color: var(--mz-secondary); }
 .mzt-steps li { padding: .3rem 0 .3rem .35rem; }
 .mzt-help-grid, .mzt-security-grid, .mzt-help-list, .mzt-auth-methods { display: grid; gap: .85rem; align-content: start; }
@@ -118,9 +118,9 @@
 .mzt-content .mzt-panel-heading h2 { display: flex; gap: 8px; align-items: center; font-size: .97rem; }
 .mzt-connection__row {
   display: grid; grid-template-columns: 36px minmax(0,1fr) auto; gap: 10px; align-items: center; min-width: 0;
-  margin-block-start: 11px; padding: 8px; border: 1px solid var(--mz-line); border-radius: 5px;
+  margin-block-start: 11px; padding: 8px; border: 1px solid var(--mz-line); border-radius: var(--mzt-geometry-dense);
 }
-.mzt-connection__icon { display: grid; place-items: center; height: 36px; background: #20172d; border-radius: 5px; color: var(--mz-violet-hover); }
+.mzt-connection__icon { display: grid; place-items: center; height: 36px; background: #20172d; border-radius: var(--mzt-geometry-dense); color: var(--mz-violet-hover); }
 .mzt-connection__name { font-weight: 580; }
 .mzt-connection__row .mz-muted { font-size: .81rem; }
 .mzt-connection__row .mz-button { font-size: .82rem; }
@@ -173,7 +173,7 @@
 .mzt-top__right { display: flex; align-items: center; justify-self: end; margin-inline-start: auto; gap: .55rem; min-width: 0; }
 .mzt-notice-link { position: relative; display: grid; place-items: center; width: 44px; height: 44px; flex: none; color: var(--mz-violet-hover); }
 .mzt-notice-link span { position: absolute; inset: 0 0 auto auto; min-width: 1.2rem; text-align: center; padding-inline: 2px;
-  border-radius: .4rem; background: var(--mz-raised); color: var(--mz-text); font-size: .7rem; }
+  border-radius: var(--mzt-geometry-chip); background: var(--mz-raised); color: var(--mz-text); font-size: .7rem; }
 .mzt-notice-text { white-space: pre-wrap; overflow-wrap: anywhere; margin-block: .75rem; }
 
 .mzt-thread-form { max-width: none; }
@@ -192,7 +192,7 @@
 @media (max-width: 600px) { dialog.mzt-checkout-dialog[open] { animation-duration: 280ms; } }
 
 .mzt-device-limit { display: flex; gap: 4px; max-width: 16rem; }
-.mzt-device-limit span { height: 5px; flex: 1; border-radius: 2px; background: var(--mz-line); }
+.mzt-device-limit span { height: 5px; flex: 1; border-radius: var(--mzt-geometry-marker); background: var(--mz-line); }
 .mzt-device-limit span[data-occupied] { background: var(--mz-violet); }
 
 .mzt-rail-exit p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -270,11 +270,11 @@
 
 /* Identity and login sessions: compact cards and separate preferences. */
 .mzt-profile-identity, .mzt-device-heading { display: grid; grid-template-columns: 40px minmax(0,1fr); align-items: start; gap: 12px; }
-.mzt-profile-icon { display: grid; place-items: center; inline-size: 40px; block-size: 40px; border-radius: 9px; background: var(--mz-selected); color: var(--mz-violet); }
+.mzt-profile-icon { display: grid; place-items: center; inline-size: 40px; block-size: 40px; border-radius: var(--mzt-geometry-dense); background: var(--mz-selected); color: var(--mz-violet); }
 .mzt-profile-identity > div, .mzt-device-heading > div { min-width: 0; display: grid; justify-items: start; gap: 4px; overflow-wrap: anywhere; }
 .mzt-profile-identity .mz-muted, .mzt-device-heading .mz-muted { font-size: .8rem; }
 .mzt-session-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,19rem),1fr)); list-style: none; margin: 0; padding: 0; gap: 10px; }
-.mzt-device-card { background: var(--mz-rail); border: 1px solid var(--mz-line); border-radius: 9px; padding: 12px; min-width: 0; display: grid; grid-template-columns: minmax(0,1fr); gap: 10px; align-content: start; }
+.mzt-device-card { background: var(--mz-rail); border: 1px solid var(--mz-line); border-radius: var(--mzt-geometry-card); padding: 12px; min-width: 0; display: grid; grid-template-columns: minmax(0,1fr); gap: 10px; align-content: start; }
 .mzt-device-facts { display: grid; gap: 7px; font-size: .8rem; }
 .mzt-device-facts > div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 8px; min-width: 0; }
 .mzt-device-facts dt { color: var(--mz-secondary); }
@@ -286,11 +286,11 @@
 .mzt-pref-copy > .mz-muted { font-size: .76rem; }
 
 /* P04 customer support: compact list and distinct conversation/composer surfaces. */
-.mzt-compact-list { list-style: none; display: grid; margin: 0; padding: 4px 12px; min-width: 0; background: var(--mz-surface); border: 1px solid var(--mz-line); border-radius: 10px; }
+.mzt-compact-list { list-style: none; display: grid; margin: 0; padding: 4px 12px; min-width: 0; background: var(--mz-surface); border: 1px solid var(--mz-line); border-radius: var(--mzt-geometry-dense); }
 .mzt-compact-list > li + li { border-block-start: 1px solid var(--mz-line); }
 .mzt-support-row { display: grid; grid-template-columns: 34px minmax(0,1fr) auto; align-items: start; gap: 10px; padding: 12px 0; min-height: 44px; color: var(--mz-text); text-decoration: none; }
 .mzt-support-row:hover strong { color: var(--mz-violet-hover); text-decoration: underline; }
-.mzt-support-row-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; background: var(--mz-selected); color: var(--mz-violet-hover); }
+.mzt-support-row-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: var(--mzt-geometry-dense); background: var(--mz-selected); color: var(--mz-violet-hover); }
 .mzt-support-row-main { display: grid; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
 .mzt-support-row-main > .mz-muted, .mzt-support-meta { font-size: .78rem; color: var(--mz-secondary); }
 .mzt-support-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; overflow-wrap: anywhere; }
