@@ -720,7 +720,7 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
           timeLabel={typeof message.createdAt === "string" && isDate(message.createdAt) ? new Date(message.createdAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) : "—"} text={String(message.text)} />
       </Fragment>)}
     </Conversation>
-      <ActionRail label="Навигация по переписке">
+      <ActionRail label="Навигация по переписке" appearance="unified">
         {query.data.messages.nextCursor && <Button variant="secondary" onClick={() => changePage("cursor", query.data!.messages.nextCursor!)}>Ранее</Button>}
         {pagination.has("cursor") && <Button variant="secondary" onClick={() => changePage("cursor")}>К новым сообщениям</Button>}
       </ActionRail>
@@ -730,7 +730,7 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
           <p className="admin-meta">Автор: {supportActor(entry)}</p>
           {typeof entry.reason === "string" && entry.reason.trim() && <p className="admin-meta">Причина: {entry.reason}</p>}
         </TimelineEntry>)}</Timeline> : <p className="admin-meta">Изменений статуса пока нет.</p>}
-      <ActionRail label="Навигация по истории">
+      <ActionRail label="Навигация по истории" appearance="unified">
         {pagination.has("historyCursor") && <Button variant="quiet" onClick={() => changePage("historyCursor")}>Последние изменения</Button>}
         {query.data.history.nextCursor && <Button variant="quiet" onClick={() => changePage("historyCursor", query.data!.history.nextCursor!)}>Ранние статусы</Button>}
       </ActionRail>

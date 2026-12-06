@@ -29,6 +29,7 @@
   --mz-violet: var(--mzt-accent); --mz-violet-hover: var(--mzt-accent-hover); --mz-violet-pressed: var(--mzt-accent-pressed); --mz-on-violet: var(--mzt-on-accent);
   --mz-focus: var(--mzt-focus); --mz-selected: var(--mzt-selected); --mz-on-selected: #E2D6FF;
   --mz-success: var(--mzt-success); --mz-warning: var(--mzt-warning); --mz-danger: var(--mzt-danger); --mz-form-error: #CE9DA9; --mz-info: var(--mzt-info);
+  --mz-action-attention-border: #66543A; --mz-action-critical-border: #684650;
   --mz-danger-bg: #352029; --mz-success-bg: #152821; --mz-warning-bg: #292218; --mz-info-bg: #182430;
   --mz-space-1: 4px; --mz-space-2: 8px; --mz-space-3: 12px; --mz-space-4: 16px; --mz-space-5: 24px;
   --mz-space-6: 32px; --mz-space-7: 48px; --mz-space-8: 64px;
@@ -87,7 +88,8 @@ button:focus-visible, .mz-button:focus-visible { outline: none; box-shadow: inse
 .mz-button--primary:hover { background: var(--mz-violet-hover); border-color: var(--mz-violet-hover); color: var(--mz-on-violet); }
 .mz-button--primary:active { background: var(--mz-violet-pressed); }
 .mz-button--quiet { border-color: transparent; background: transparent; }
-.mz-button--danger { background: var(--mz-danger-bg); color: var(--mz-danger); }
+.mz-button--attention { background: var(--mz-warning-bg); color: var(--mz-warning); border-color: var(--mz-action-attention-border); }
+.mz-button--danger { background: var(--mz-danger-bg); color: var(--mz-danger); border-color: var(--mz-action-critical-border); }
 .mz-button:disabled { cursor: default; color: var(--mz-muted); background: var(--mz-raised); border-color: var(--mz-line); }
 .mz-button--block { width: 100%; }
 .mz-icon-button { padding: .55rem; width: 44px; flex: none; }
@@ -474,6 +476,7 @@ html[data-mzt-reduce-motion] .mz-brand-opening { display: none; }
 .mz-disclosure[data-danger="true"] > .mz-disclosure-trigger .mz-disclosure-icon { color: var(--mz-danger); }
 .mz-disclosure[data-danger="true"] > .mz-disclosure-trigger:hover { border-color: var(--mz-danger); }
 .mz-disclosure--menu > .mz-disclosure-trigger { width: 44px; justify-content: center; padding: 0; }
+.mz-button--attention:hover:not(:disabled) { color: var(--mz-warning); background: var(--mz-warning-bg); border-color: var(--mz-warning); }
 .mz-button--danger:hover:not(:disabled) { color: var(--mz-danger); background: var(--mz-danger-bg); border-color: var(--mz-danger); }
 @media (prefers-reduced-motion: reduce) {
   .mz-disclosure > .mz-disclosure-trigger, .mz-disclosure-chevron { transition: none; }
@@ -609,7 +612,17 @@ html[data-mzt-reduce-motion] .mz-brand-opening { display: none; }
   .mz-message-composer, .mz-message-composer .mz-composer-input, .mz-breadcrumbs a, .mz-navigation-link { transition: none; }
 }
 .mz-action-rail { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
-.mz-action-rail > .mz-icon-button { min-inline-size: 44px; min-block-size: 44px; border-radius: var(--mz-soft-active-radius); }
+.mz-action-rail > .mz-icon-button { min-inline-size: 44px; min-block-size: 44px; border-radius: var(--mzt-geometry-control); }
+.mz-action-rail[data-appearance="unified"] { width: fit-content; max-width: 100%; padding: 4px; border: 1px solid var(--mz-line); border-radius: var(--mzt-geometry-card); background: var(--mz-raised); }
+.mz-action-rail[data-appearance="unified"] > .mz-button--quiet:not(:disabled) { border-color: transparent; background: transparent; }
+.mz-action-rail[data-appearance="unified"] > .mz-button--quiet:hover:not(:disabled) { background: var(--mz-hover); }
+.mz-action-rail[data-appearance="hybrid"] { gap: 8px; }
+.mz-action-rail[data-appearance="hybrid"] > .mz-button--primary:not(.mz-icon-button) { flex: 1 1 auto; min-width: 44px; }
+.mz-action-rail[data-appearance="hybrid"] > .mz-icon-button { background: var(--mz-raised); border-color: var(--mz-line); }
+.mz-action-rail[data-appearance="hybrid"] > .mz-icon-button:hover:not(:disabled) { background: var(--mz-hover); border-color: var(--mz-control-border); }
+@media (forced-colors: active) {
+  .mz-action-rail[data-appearance="unified"], .mz-action-rail[data-appearance="unified"] > .mz-button, .mz-action-rail[data-appearance="hybrid"] > .mz-button { border-color: ButtonText; }
+}
 @media (max-width: 479px) {
   .mz-timeline[data-appearance="activity"] > .mz-activity-entry { grid-template-columns: 28px minmax(0, 1fr) minmax(0,auto); gap: 6px; }
   .mz-activity-icon { inline-size: 28px; block-size: 28px; }

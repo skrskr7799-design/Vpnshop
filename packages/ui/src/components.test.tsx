@@ -1,7 +1,7 @@
 import { EventLogEntry, TimelineEntry } from "./events";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Card, Dialog, SignatureScene, SupportHeader, SecuritySymbol, securityCount, CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, NotificationCount, PlatformSelector, SectionCapsule, BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, ActionRail, DataListHeader, EventLog, Feedback, QuietSignal, Toast, ObservationStatus, MetricCard } from "./index";
+import { IconButton, Card, Dialog, SignatureScene, SupportHeader, SecuritySymbol, securityCount, CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, NotificationCount, PlatformSelector, SectionCapsule, BrandMark, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, ActionRail, DataListHeader, EventLog, Feedback, QuietSignal, Toast, ObservationStatus, MetricCard } from "./index";
 
 describe("MZT UI semantics", () => {
   it("renders only real notification counts, preserving unknown and capped states", () => {
@@ -306,5 +306,33 @@ it("shares Quiet Signal between edge feedback and bare inline confirmations", ()
     expect(renderToStaticMarkup(<Dialog open={false} title="Настройки" onClose={()=>{}}>Параметры</Dialog>)).toContain('data-mzt-geometry="rounded"');
     expect(renderToStaticMarkup(<ConfirmDialog open={false} title="Подтверждение" confirmLabel="Выполнить" onClose={()=>{}} onConfirm={()=>{}}>Проверка</ConfirmDialog>)).toContain('data-mzt-geometry="cipher-duo"');
     expect(renderToStaticMarkup(<SignatureScene brand={<span>MZT</span>}>Вход</SignatureScene>)).toContain('data-mzt-geometry="cipher-quad"');
+  });
+});
+
+describe("MZT Action Hierarchy and Cluster", () => {
+  it("renders an explicit attention action without adding authorization behavior", () => {
+    const html = renderToStaticMarkup(<Button variant="attention">Приостановить</Button>);
+    expect(html).toContain("mz-button--attention");
+    expect(html).toContain('type="button"');
+    expect(html).not.toContain("disabled");
+  });
+  it("preserves native submit and loading semantics for critical actions", () => {
+    const html = renderToStaticMarkup(<Button variant="danger" type="submit" loading>Отозвать</Button>);
+    expect(html).toContain('type="submit"');
+    expect(html).toContain("mz-button--danger");
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain('disabled=""');
+  });
+  it("keeps icon actions named and cluster groups distinct from selection widgets", () => {
+    const html = renderToStaticMarkup(<ActionRail label="Инструменты" appearance="unified"><IconButton icon="copy" label="Копировать" /><IconButton icon="unlink" label="Отвязать" variant="danger" disabled /></ActionRail>);
+    expect(html).toContain('role="group"');
+    expect(html).toContain('data-appearance="unified"');
+    expect(html).toContain('aria-label="Копировать"');
+    expect(html).toContain('aria-label="Отвязать"');
+    expect(html).toContain("mz-button--danger");
+    expect(html).not.toContain("aria-selected");
+  });
+  it("keeps individual clusters as the compatibility default", () => {
+    expect(renderToStaticMarkup(<ActionRail label="Действия"><Button>Продолжить</Button></ActionRail>)).toContain('data-appearance="individual"');
   });
 });

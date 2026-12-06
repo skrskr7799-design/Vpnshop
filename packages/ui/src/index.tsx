@@ -1,5 +1,7 @@
 import { geometryAttributes, type GeometryFamily, type GeometrySize } from "./geometry/core";
 import type { StatusTone } from "./status/core";
+import type { ActionVariant, ActionCluster } from "./actions/core";
+export type { ActionVariant, ActionCluster } from "./actions/core";
 import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentPropsWithRef, type HTMLAttributes,
   type DetailsHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { Icon, type IconName } from "./icons";
@@ -14,18 +16,18 @@ export { LabyrinthBackground, SubscriptionChronograph } from "./maze";
 export { BrandMark, BrandOpening, playEntry } from "./brand";
 
 type Tone = "neutral" | "success" | "warning" | "danger" | "info" | "accent";
-export function buttonClass(kind = "primary", block = false) {
+export function buttonClass(kind: ActionVariant = "primary", block = false) {
   return ["mz-button", "mz-button--" + kind, block && "mz-button--block"].filter(Boolean).join(" ");
 }
 export function Button({ variant = "primary", block, loading, disabled, type = "button", className = "", children, ...props }:
-  ComponentPropsWithRef<"button"> & { variant?: "primary" | "secondary" | "quiet" | "danger"; block?: boolean; loading?: boolean }) {
+  ComponentPropsWithRef<"button"> & { variant?: ActionVariant; block?: boolean; loading?: boolean }) {
   return <button {...props} type={type} className={buttonClass(variant, block) + " " + className}
     disabled={disabled || loading} aria-busy={loading || undefined}>
     {loading && <span className="mz-spinner" aria-hidden="true" />}{children}
   </button>;
 }
-export function IconButton({ icon, label, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string }) {
-  return <Button variant="quiet" {...props} className={"mz-icon-button " + (props.className ?? "")} aria-label={label}><Icon name={icon} /></Button>;
+export function IconButton({ icon, label, variant = "quiet", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string; variant?: ActionVariant }) {
+  return <Button variant={variant} {...props} className={"mz-icon-button " + (props.className ?? "")} aria-label={label}><Icon name={icon} /></Button>;
 }
 /** Native disclosure preserves keyboard, toggle and expanded state semantics. */
 export function Disclosure({ label, icon, variant = "info", danger = false, className = "", children, ...props }:
@@ -575,8 +577,8 @@ export function ConversationMessage({ author, sender, outgoing, dateTime, timeLa
     <div className="mz-message-meta"><strong>{sender}</strong><time dateTime={dateTime}>{timeLabel}</time></div>
     <p className="mz-message-text">{text}</p></li>;
 }
-export function ActionRail({ label, children }: { label: string; children: ReactNode }) {
-  return <div role="group" aria-label={label} className="mz-action-rail">{children}</div>;
+export function ActionRail({ label, children, appearance = "individual" }: { label: string; children: ReactNode; appearance?: ActionCluster }) {
+  return <div role="group" aria-label={label} className="mz-action-rail" data-appearance={appearance}>{children}</div>;
 }
 export function CodeDisplay({ children }: { children: ReactNode }) {
   return <code className="mz-code">{children}</code>;

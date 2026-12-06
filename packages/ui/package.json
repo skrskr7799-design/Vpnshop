@@ -16,7 +16,8 @@
     "./events": "./src/events.tsx",
     "./error-signal": "./src/error-signal.tsx",
     "./geometry": "./src/geometry/core.ts",
-    "./geometry/style.css": "./src/geometry/geometry.css"
+    "./geometry/style.css": "./src/geometry/geometry.css",
+    "./actions": "./src/actions/core.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

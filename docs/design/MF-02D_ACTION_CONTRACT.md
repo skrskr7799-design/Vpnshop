@@ -1,0 +1,20 @@
+# MF-02D — MZT Action & Confirmation design contract
+
+Owner approved all six concepts after geometry C2: Hierarchy, Cluster, Portal, Confirmation Bridge, Impact Preview and Living Action. C2 CI 47639589423 passed. No main/production/release change authorized.
+
+## Hierarchy and cluster (D1)
+Separate visual priority (primary / secondary / quiet) from impact (ordinary / attention / critical). Critical maps to existing danger variant; attention is new. This mapping is presentation only; existing button labels, native type, disabled/loading behavior, auth, idempotency and confirmation policies remain unchanged. Do not infer policy from variant or color. Quiet and secondary remain legitimate alternatives. Never use color alone: explicit verbs and named icon buttons. No high-saturation full red fills. Preserve MZT palette and geometry, 44px minimum target, 12px control radius, existing motion/reduced-motion and forced colors.
+
+ActionRail gets three appearances, individual default, unified (one neutral frame, independent native controls) and hybrid (one main action plus compact utilities). Not a tablist, radio group or pressed-selection widget; no persistent fake selection. Wrap without clipping, preserve DOM and focus order. Do not group destructive actions without explicit labels. D1 pilots unified rails in web/admin support pagination only; hybrid API available but not migrated until actual use case reviewed.
+
+## Portal (D2)
+Extend existing CommandDock and disclosure primitives, not a competing menu system. Preserve mounted hidden content, controlled/uncontrolled open state, lock while active, Escape and focus restoration, role checks at existing callers. Design grouped action rows with icon, verb, optional description, impact and continuation affordance only where it leads to another surface. Review desktop anchor/mobile sheet before implementation; do not turn disclosure into ARIA menu without matching keyboard behavior. No new action permissions.
+
+## Confirmation Bridge and Impact Preview (E)
+Inline confirmation only for explicitly reviewed bounded operations, not as a shortcut around server step-up or authorization. Full dialog for financial, high-impact, protected and multi-object operations. Native submit, cancel, busy, focus and Escape behavior. Impact Preview extends existing FactComparison where useful, current vs proposed, actual target, version, units and server-confirmed consequences. Unavailable information stays unknown. Never expose passwords, proof or one-time outputs in preview. One-shot confirmation/re-auth behavior remains governed by server. No automatic retries.
+
+## Living Action (F)
+Presentation phases: ready, pending, acknowledged, rejected, unknown, external-waiting where supported. Distinguish acknowledgement from completed effect, partial result, refresh failure, external waiting. Never infer success from elapsed time or a resolved transport alone. Keep button size stable, preserve accessible names, announce outcome once, respect reduced motion; unknown uses Mineral Royal and check-result advice. Reconciliation/idempotency protocol issue from MF-01 requires separate evidence and tests before policy change. No visual-state-based retry or authorization.
+
+## Acceptance
+Both apps, all approved variants, keyboard/focus/disabled/loading, touch targets, forced colors, reduced motion, 320–1920px responsive checks, existing bundle budgets, no dependencies, screenshot review and physical Safari acceptance. D1 does not complete Portal, Confirmation or Execution. Existing command presentation remains authoritative for its current visual flags until reviewed migration. Atelier icon replacement remains separate.

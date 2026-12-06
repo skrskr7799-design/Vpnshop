@@ -156,7 +156,7 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
       <SupportHeader reference={ticket.id} category={categoryCaption(ticket.category)} subject={ticket.subject || categoryCaption(ticket.category)}
         updated={date(ticket.updatedAt)} status={<Status registry={supportStatus} value={ticket.status} />}/>
       <div className="mzt-support-chat">
-        {(cursor || query.data?.messages.nextCursor) && <ActionRail label="Навигация по переписке">
+        {(cursor || query.data?.messages.nextCursor) && <ActionRail label="Навигация по переписке" appearance="unified">
           {cursor && <Button variant="quiet" onClick={() => setCursor(undefined)}>Новые сообщения</Button>}
           {query.data?.messages.nextCursor && <Button variant="quiet" onClick={() => setCursor(query.data!.messages.nextCursor!)}>Ранние сообщения</Button>}
         </ActionRail>}
@@ -189,7 +189,7 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
         {query.data?.history.items.length === 0 && <p className="mz-muted">Изменений статуса пока нет.</p>}
         <Timeline appearance="activity">{query.data?.history.items.map(entry =>
           <TimelineEntry key={entry.id} presentation={lookupStatus(supportStatus, entry.status)} dateTime={entry.createdAt} timeLabel={date(entry.createdAt)} />)}</Timeline>
-        <ActionRail label="Навигация по истории">
+        <ActionRail label="Навигация по истории" appearance="unified">
           {historyCursor && <Button variant="secondary" onClick={() => setHistoryCursor(undefined)}>Последние изменения</Button>}
           {query.data?.history.nextCursor && <Button variant="secondary" onClick={() => setHistoryCursor(query.data!.history.nextCursor!)}>Ранние изменения</Button>}
         </ActionRail>
