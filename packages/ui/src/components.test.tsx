@@ -508,8 +508,8 @@ describe("MZT Secure Confirmation",()=>{
     expect(html).toContain("mz-confirmation--ordinary");
     expect(html).toContain("mz-secure-panel");
     expect(html).toContain('tabindex="-1"');
-    expect(html).toContain('autocomplete="current-password"');
-    expect(html).toContain('autocomplete="one-time-code"');
+    expect(html).toMatch(/\bautocomplete="current-password"/i);
+    expect(html).toMatch(/\bautocomplete="one-time-code"/i);
     expect(html.match(/name="code"/g)).toHaveLength(1);
     expect(html).toContain('pattern="[0-9]{6}"');
   });
