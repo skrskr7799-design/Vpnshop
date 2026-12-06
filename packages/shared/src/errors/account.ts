@@ -1,0 +1,31 @@
+import type { ErrorRegistry } from "./core";
+
+/** Context-specific baseline copy; only load this registry in its owning surface. */
+export const accountErrors = {
+  MAINTENANCE_MODE: { kind: "availability", tone: "danger", recovery: "wait", title: "Временно недоступно", description: "Магазин на техническом обслуживании." },
+  PROVISIONING_UNAVAILABLE: { kind: "availability", tone: "danger", recovery: "wait", title: "Временно недоступно", description: "Подключение новых подписок временно недоступно." },
+  SUPPORT_DISABLED: { kind: "restriction", tone: "neutral", recovery: "contact-support", title: "Действие недоступно", description: "Приём новых обращений временно прекращён." },
+  OFFER_CHANGED: { kind: "conflict", tone: "attention", recovery: "refresh", title: "Условия изменились", description: "Предложение изменилось. Проверьте актуальную цену и выберите тариф снова." },
+  OFFER_UNAVAILABLE: { kind: "conflict", tone: "attention", recovery: "refresh", title: "Условия изменились", description: "Предложение больше недоступно. Выберите другой тариф." },
+  PANEL_RECONCILIATION_ACTIVE: { kind: "conflict", tone: "waiting", recovery: "check-result", title: "Требуется проверка", description: "Покупки временно недоступны. Повторите позже. Уже принятые платежи обрабатываются." },
+  PAYMENTS_DISABLED: { kind: "availability", tone: "danger", recovery: "wait", title: "Временно недоступно", description: "Оплата пока недоступна." },
+  REAUTH_REQUIRED: { kind: "authentication", tone: "working", recovery: "reauthenticate", title: "Требуется подтверждение", description: "Подтвердите вход повторно." },
+  PANEL_ACCESS_WRITES_DISABLED: { kind: "availability", tone: "danger", recovery: "wait", title: "Временно недоступно", description: "Изменение данных подключения сейчас недоступно." },
+  PANEL_ACCESS_PENDING: { kind: "conflict", tone: "waiting", recovery: "check-result", title: "Требуется проверка", description: "Дождитесь сверки предыдущей операции." },
+  PANEL_ROTATION_PENDING: { kind: "conflict", tone: "waiting", recovery: "check-result", title: "Требуется проверка", description: "Новая ссылка появится после сверки операции." },
+  PANEL_ROTATION_LIMIT: { kind: "restriction", tone: "neutral", recovery: "contact-support", title: "Действие недоступно", description: "Самостоятельные перевыпуски исчерпаны. Обратитесь в поддержку." },
+  DEVICES_UNAVAILABLE: { kind: "availability", tone: "danger", recovery: "wait", title: "Временно недоступно", description: "Список устройств временно недоступен. Повторите позже." },
+  SUBSCRIPTION_LINK_DISABLED: { kind: "restriction", tone: "neutral", recovery: "contact-support", title: "Действие недоступно", description: "Получение ссылки отключено. Обратитесь в поддержку." },
+  ACCESS_HELD: { kind: "restriction", tone: "neutral", recovery: "contact-support", title: "Действие недоступно", description: "Доступ приостановлен." },
+  ACCESS_EXPIRED: { kind: "restriction", tone: "neutral", recovery: "contact-support", title: "Действие недоступно", description: "Действующий период отсутствует." },
+  ACCESS_NOT_READY: { kind: "conflict", tone: "waiting", recovery: "check-result", title: "Требуется проверка", description: "Выдача ещё не подтверждена. Попробуйте позже." },
+  PANEL_UNAVAILABLE: { kind: "availability", tone: "danger", recovery: "wait", title: "Временно недоступно", description: "Подключение временно недоступно. Попробуйте позже." },
+  RETRY_REQUIRED: { kind: "authentication", tone: "working", recovery: "reauthenticate", title: "Требуется подтверждение", description: "Сессия обновилась. Подтвердите действие ещё раз." },
+  ORDER_CLOSED: { kind: "conflict", tone: "attention", recovery: "refresh", title: "Условия изменились", description: "Окно оплаты заказа закрылось." },
+  ATTEMPT_IN_PROGRESS: { kind: "conflict", tone: "waiting", recovery: "check-result", title: "Требуется проверка", description: "По заказу уже есть платёжная попытка." },
+  LEGACY_ACCESS_UNVERIFIED: { kind: "conflict", tone: "waiting", recovery: "check-result", title: "Требуется проверка", description: "Данные прежней подписки требуют сверки. Обратитесь в поддержку." },
+  IDEMPOTENCY_CONFLICT: { kind: "conflict", tone: "attention", recovery: "refresh", title: "Условия изменились", description: "Запрос уже связан с другим действием. Обновите данные и проверьте результат." },
+  VALIDATION_ERROR: { kind: "validation", tone: "attention", recovery: "correct-input", title: "Проверьте данные", description: "Проверьте введённые данные." },
+  CASE_RESOLVED: { kind: "conflict", tone: "attention", recovery: "refresh", title: "Условия изменились", description: "Обращение завершено. Обновите страницу, чтобы увидеть доступные действия." },
+  CASE_STATUS_CONFLICT: { kind: "conflict", tone: "attention", recovery: "refresh", title: "Условия изменились", description: "Статус изменился. Обновите обращение и повторите действие." },
+} as const satisfies ErrorRegistry;

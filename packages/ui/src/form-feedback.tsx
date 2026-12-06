@@ -49,10 +49,20 @@ export function FormFeedback() {
       if (!frame) frame = requestAnimationFrame(flush);
     }
 
+    // A field can stay aria-invalid while its error text changes. Reuse the
+    // existing animation, but only for a control explicitly linked to the alert.
+    function queueFieldForAlert(alert: Element | null) {
+      if (!alert?.id || !alert.matches('[role="alert"]')) return;
+      const field = alert.closest(".mz-field");
+      field?.querySelectorAll<HTMLElement>('[aria-invalid="true"][aria-describedby]').forEach(control => {
+        if (control.getAttribute("aria-describedby")?.split(/\s+/).includes(alert.id)) queue(control);
+      });
+    }
+
     function collect(node: Node) {
       if (!(node instanceof Element)) return;
-      if (node.matches(errorSelector)) queue(node);
-      node.querySelectorAll(errorSelector).forEach(queue);
+      if (node.matches(errorSelector)) { queue(node); queueFieldForAlert(node); }
+      node.querySelectorAll(errorSelector).forEach(element => { queue(element); queueFieldForAlert(element); });
     }
 
     const observer = new MutationObserver(records => {
@@ -61,7 +71,9 @@ export function FormFeedback() {
           if (record.target instanceof Element && record.target.matches(errorSelector)) queue(record.target);
         } else {
           const parent = record.target instanceof Element ? record.target : record.target.parentElement;
-          queue(parent?.closest('[role="alert"]') ?? null);
+          const alert = parent?.closest('[role="alert"]') ?? null;
+          queue(alert);
+          queueFieldForAlert(alert);
           record.addedNodes.forEach(collect);
           // React may remove an error node before animationend fires.
           record.removedNodes.forEach(node => {

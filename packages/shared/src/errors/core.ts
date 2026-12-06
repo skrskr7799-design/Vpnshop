@@ -42,3 +42,14 @@ export function unknownError(context: ErrorContext): ErrorPresentation {
     description: "Обновите данные и проверьте условия операции.",
   };
 }
+
+/** Definitions describe meaning, not proof that a mutation had no side effects. */
+export type ErrorDefinition = Readonly<ErrorCopy & { kind: ErrorKind; tone: ErrorTone; recovery: ErrorRecovery }>;
+export type ErrorRegistry = Readonly<Record<string, ErrorDefinition>>;
+export function lookupError(registry: ErrorRegistry, code: unknown, context: ErrorContext): ErrorPresentation {
+  // Even a familiar code cannot prove the outcome of a write without operation-specific evidence.
+  const outcome = errorOutcome(context);
+  if (outcome === "unknown" || typeof code !== "string" || !Object.hasOwn(registry, code)) return unknownError(context);
+  const definition = registry[code];
+  return definition ? { ...definition, outcome } : unknownError(context);
+}
