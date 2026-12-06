@@ -13,6 +13,8 @@ import { useCan, useSession } from "./session";
 import { FactComparison, Facts, optionCaption, valueText } from "./views";
 import { commandPresentation } from "./command-presentation";
 import { financialPreviewAmount } from "./impact-presentation";
+import { usePublicationRecovery } from "./publication-recovery";
+import type { SavedCommand } from "./publication-recovery-store";
 
 export type Field = {
   name: string; label: string; type?: "number" | "email" | "textarea" | "checkbox" | "password" | "datetime-local";
@@ -33,24 +35,43 @@ export function Action({ title, operation, permission, target, version, fields =
   const presentation = commandPresentation(operation, payload);
   const needsCode = useSession()?.security?.requiresTotp ?? true;
   const cache = useQueryClient();
-  const [preview, setPreview] = useState<Preview>();
+  const [localPreview, setPreview] = useState<Preview>();
+  const {store,entry}=usePublicationRecovery(allowed && operation==="plan.publish" && typeof target==="string" && !after ? target : undefined);
+  const retained=entry && entry.phase!=="acknowledged" ? entry.attempt : undefined;
+  const preview=localPreview ?? (retained ? {targetId:retained.targetId,command:retained.envelope.command,expectedVersion:retained.envelope.expectedVersion,reason:retained.envelope.reason} : undefined);
   const [review, setReview] = useState<{ prior?: Record<string, unknown>; context?: string; amount?: string | null }>();
   const [previewOpen, setPreviewOpen] = useState(false);
-  const [result, setResult] = useState<Result>();
-  const [error, setError] = useState<ErrorPresentation | null>(null);
+  const [localResult, setResult] = useState<Result>();
+  const result=localResult ?? (entry?.phase==="acknowledged" ? entry.receipt : undefined);
+  const [localError, setError] = useState<ErrorPresentation | null>(null);
+  const error=localError ?? (entry?.phase==="unknown" ? entry.error : null);
   const [conflict, setConflict] = useState(false);
-  const [retryBlocked, setRetryBlocked] = useState(false);
-  const [pending, setPending] = useState(false);
+  const [localRetryBlocked, setRetryBlocked] = useState(false);
+  const retryBlocked=localRetryBlocked || entry?.phase==="unknown" && entry.retryBlocked;
+  const [localPending, setPending] = useState(false);
+  const pending=localPending || entry?.phase==="sending";
   const [replyDraft, setReplyDraft] = useState("");
   const sending = useRef(false);
-  const saved = useRef<{ targetId: string; key: string; envelope: Envelope } | null>(null);
-  const active = pending || previewOpen || saved.current !== null;
+  const saved = useRef<SavedCommand | null>(null);
+  const mounted=useRef(false);
+  useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
+  const getSaved=()=>{
+    if (!store || typeof target!=="string") return saved.current;
+    const current=store.getSnapshot().get(target);
+    return current && current.phase!=="acknowledged" ? current.attempt : null;
+  };
+  const outstanding=Boolean(retained || saved.current);
+  const active = pending || previewOpen || outstanding;
   useEffect(() => { onActivityChange?.(active); }, [active, onActivityChange]);
   useEffect(() => () => onActivityChange?.(false), [onActivityChange]);
+  useEffect(()=>{
+    if (entry?.phase==="acknowledged") { setPreviewOpen(false); setPreview(undefined); setReview(undefined); setError(null); }
+  },[entry?.phase]);
   if (!allowed) return null;
   function prepare(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (sending.current || saved.current) return;
+    if (sending.current || getSaved() || (store && !store.isActive())) return;
+    if (store && typeof target==="string") store.dismiss(target);
     const values = new FormData(event.currentTarget);
     const command = { ...payload };
     for (const field of fields) {
@@ -86,15 +107,17 @@ export function Action({ title, operation, permission, target, version, fields =
   }
   async function execute(prepared = preview, event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
-    if (!prepared || sending.current || retryBlocked) return;
+    if (!prepared || sending.current || retryBlocked || (store && !store.isActive())) return;
+    if (store && typeof target==="string" && store.getSnapshot().get(target)?.phase==="sending") return;
     sending.current = true;
     setPending(true);
     setError(null);
-    const replay = saved.current !== null;
+    let attempt=getSaved();
+    const replay = attempt !== null;
     let sent = false;
     let acknowledged = false;
     try {
-      if (!saved.current) {
+      if (!attempt) {
         const { targetId, ...envelope } = prepared;
         if (policy.stepUp) {
           if (!event) return;
@@ -102,17 +125,28 @@ export function Action({ title, operation, permission, target, version, fields =
           const { confirmationId } = await api<{ confirmationId: string }>("/auth/step-up", {
             method: "POST", body: { ...prepared, operation, permission, password: values.get("password"), ...(needsCode && { code: values.get("code") }) },
           });
-          saved.current = { targetId, key: crypto.randomUUID(), envelope: { ...envelope, confirmationId } };
+          if (store && (!mounted.current || !store.isActive())) return;
+          attempt = { targetId, key: crypto.randomUUID(), envelope: { ...envelope, confirmationId } };
         } else {
-          saved.current = { targetId, key: crypto.randomUUID(), envelope };
+          attempt = { targetId, key: crypto.randomUUID(), envelope };
         }
       }
-      const { targetId, key, envelope } = saved.current;
+      if (store) {
+        if (!store.claim(attempt)) return;
+        const claimed=store.getSnapshot().get(attempt.targetId);
+        if (claimed?.phase!=="sending") return;
+        attempt=claimed.attempt;
+      } else saved.current=attempt;
+      const { targetId, key, envelope } = attempt;
       sent = true;
       const response = parseCommandReceipt(await api<unknown>(`/commands/${operation}/${encodeURIComponent(targetId)}`, {
         method: "POST", key, body: envelope,
       }), targetId);
       acknowledged = true;
+      if (store) {
+        store.settle(targetId,key,{phase:"acknowledged",receipt:response});
+        if (!store.isActive()) return;
+      }
       saved.current = null;
       setPreview(undefined);
       setReview(undefined);
@@ -129,6 +163,7 @@ export function Action({ title, operation, permission, target, version, fields =
           title: "Команда подтверждена", description: "Не удалось обновить данные после выполнения. Обновите объект, не создавая новую команду." });
       } else {
         const failure = commandFailure(cause, sent, replay);
+        if (store && sent && attempt) store.settle(attempt.targetId,attempt.key,failure.releaseKey ? {phase:"rejected"} : {phase:"unknown",error:failure.presentation,retryBlocked:failure.retryBlocked});
         if (failure.releaseKey) saved.current = null;
         setConflict(failure.conflict);
         setRetryBlocked(failure.retryBlocked);
@@ -141,7 +176,7 @@ export function Action({ title, operation, permission, target, version, fields =
   }
   function closePreview() {
     setPreviewOpen(false);
-    if (saved.current) return;
+    if (getSaved()) return;
     setPreview(undefined);
       setReview(undefined);
     setConflict(false);
@@ -170,7 +205,7 @@ export function Action({ title, operation, permission, target, version, fields =
       </Disclosure>
     </section>}
     {!previewOpen && error && <ErrorSignal presentation={error} appearance="edge" />}
-    {!previewOpen && saved.current ? <div className="mz-actions">
+    {!previewOpen && outstanding ? <div className="mz-actions">
       <p className="admin-meta">Сервер пока не подтвердил исход команды.</p>
       {retryBlocked && <p className="admin-meta">Обнаружено несовпадение ключа запроса. Проверьте журнал действий; новый запрос не создаётся.</p>}
       <Button variant="secondary" loading={pending} disabled={retryBlocked && !policy.stepUp} onClick={() => policy.stepUp ? setPreviewOpen(true) : void execute()}>
@@ -209,7 +244,7 @@ export function Action({ title, operation, permission, target, version, fields =
         </section>
         {error && <ErrorSignal presentation={error} appearance="edge" />}
         {conflict ? <Button variant="secondary" onClick={() => { closePreview(); void cache.invalidateQueries({ queryKey: ["admin"] }); }}>Обновить объект</Button>
-          : saved.current ? <>
+          : outstanding ? <>
             {retryBlocked && <p className="admin-meta">Обнаружено несовпадение ключа запроса. Проверьте журнал действий; новый запрос не создаётся.</p>}
             <Button loading={pending} disabled={retryBlocked} onClick={() => void execute()}>Повторить тот же запрос</Button>
           </>
@@ -227,5 +262,5 @@ export function Action({ title, operation, permission, target, version, fields =
     </SecureConfirmationDialog>
   </>;
   return inlineReply ? <section className="command admin-support-composer" aria-label="Ответ клиенту">{content}</section> : embedded ? <section className="command mz-command-embedded" aria-label={title}>{content}</section> :
-    <Disclosure className="command" variant="action" label={title} {...presentation} priority={priority} triggerLabel={triggerLabel} iconOnly={iconOnly} lockedOpen={retainWhileActive && active} onToggle={event => { if (!event.currentTarget.open) setResult(undefined); }}>{content}</Disclosure>;
+    <Disclosure className="command" variant="action" label={title} {...presentation} priority={priority} triggerLabel={triggerLabel} iconOnly={iconOnly} open={entry ? true : undefined} lockedOpen={retainWhileActive && active} onToggle={event => { if (!event.currentTarget.open) { setResult(undefined); if (store && typeof target==="string") store.dismiss(target); } }}>{content}</Disclosure>;
 }

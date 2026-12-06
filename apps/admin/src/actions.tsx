@@ -10,6 +10,7 @@ import { createDraftPlanCode } from "./plan-code";
 import { describeWarningSeconds } from "./operations-presentation";
 import { Link } from "react-router";
 import { Action } from "./commands";
+import { usePublicationRecovery } from "./publication-recovery";
 import { useCan, useSession } from "./session";
 import { RequestState, Table, useAdmin, type Page, type Row } from "./views";
 
@@ -58,6 +59,7 @@ export function PlanCreate() {
 }
 export function PlanActions({ plan, versions, publications, section }: { plan: Row; versions: Row[]; publications: Row[]; section: "publication" | "management" }) {
   const allowed = useCan("plans:write");
+  const {entry:publication}=usePublicationRecovery(allowed ? plan.id : undefined);
   const version = String(plan.revision);
   const pending = publications.find(row => row.status === "SCHEDULED");
   const fields = [
@@ -68,7 +70,7 @@ export function PlanActions({ plan, versions, publications, section }: { plan: R
     { name: "deviceLimit", label: "Лимит устройств", type: "number" as const, value: Number(plan.deviceLimit) },
   ];
   if (section === "publication") return allowed ? <ActionRail label="Основные действия тарифа" appearance="hybrid" layout="disclosures">
-    {plan.isActive ? <Action priority="primary" retainWhileActive triggerLabel="Опубликовать" title="Опубликовать предложение" operation="plan.publish" permission="plans:write" target={plan.id} version={version}
+    {plan.isActive || publication ? <Action key={plan.id} priority="primary" retainWhileActive triggerLabel="Опубликовать" title="Опубликовать предложение" operation="plan.publish" permission="plans:write" target={plan.id} version={version}
       baseline={body => {
         const offer = versions.find(row => !row.withdrawnAt && row.currency === body.currency && Number(row.durationMonths) === Number(body.durationMonths));
         return offer && { name: offer.name, durationMonths: offer.durationMonths, amountMinor: offer.amount, currency: offer.currency, deviceLimit: offer.deviceLimit };

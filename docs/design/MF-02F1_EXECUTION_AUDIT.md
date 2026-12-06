@@ -31,3 +31,7 @@ ExecutionState and executionPresentation are evidence-driven presentation only. 
 ### F3A implementation note
 
 Receipt shape and target validation now precede acknowledgement. No generic 4xx key release; only existing reviewed first-attempt rejections. Later 403/409 and malformed successful response keep the original key, and idempotency conflict blocks retry rather than minting a new key. Protected close/reopen keeps the local attempt; actual navigation/remount is not fixed. Query refresh failure remains orthogonal to acknowledgement, and callback receives original receipt once. Browser mock sequence and unit tests added; no changes to server protocol or browser persistence. F3B must handle principal/session-scoped lifetime and read-only reconciliation design; lost transient tokens cannot be reconstructed. F2 CI passed.
+
+### F3B1 pilot
+
+Plan publication only, scoped in-memory store under authenticated provider, explicit navigation notice, immutable original envelope and manual same-key retry. No durable browser storage or new endpoint. Scope change/logout clears state rather than exposing it to another actor. Pending claim prevents concurrent same-target send; acknowledged entry retains only receipt metadata. Restored review shows original proposed data (not recomputed baseline). Other commands remain local. Cross-session recovery and one-time outputs require separate reviewed server contract. F3A CI passed; pilot CI and manual visual acceptance pending.

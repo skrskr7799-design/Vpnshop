@@ -18,6 +18,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { Audiences } from "./Audiences";
 import { Action } from "./commands";
+import { PublicationRecoveryProvider, PublicationRecoveryNotice, recoveryScope, usePublicationRecoveryStore } from "./publication-recovery";
 import { AccessActions, CustomerCredentials, Invite, OrderActions, PlanActions, PlanCreate, Settings, StaffActions, StaffCreate, UserCreate } from "./actions";
 import { api, ApiError, adminError } from "./api";
 import { ErrorSignal, type ErrorSignalPresentation } from "@vpn/ui/error-signal";
@@ -44,7 +45,9 @@ function Guard() {
   if (me.isPending || me.isError) return <SignatureScene brand={<BrandMark />}>
     <div className="admin-signin"><h1>Администрирование</h1><RequestState state={me} /></div>
   </SignatureScene>;
-  return me.data ? <Session.Provider value={me.data}><Shell key={me.data.user.id} /></Session.Provider> : <Navigate to="/login" replace />;
+  if (!me.data) return <Navigate to="/login" replace />;
+  const scope=recoveryScope(me.data);
+  return <Session.Provider value={me.data}>{scope ? <PublicationRecoveryProvider key={scope}><Shell /></PublicationRecoveryProvider> : <Shell key={me.data.user.id} />}</Session.Provider>;
 }
 
 type CustomerSearchResult = { items: { id: string; email: string | null; displayName: string | null }[]; truncated: boolean };
@@ -140,6 +143,7 @@ function CustomerSearch() {
 
 function Shell() {
   const session = useSession()!;
+  const recovery=usePublicationRecoveryStore();
   const brand = useProductBrand();
   const cache = useQueryClient();
   const navigate = useNavigate();
@@ -157,6 +161,7 @@ function Shell() {
     document.title = active + " — " + brand;
   }, [active, location.pathname, brand]);
   async function logout() {
+    recovery?.close();
     hide(true); setError("");
     await cache.cancelQueries({ queryKey: ["admin"] });
     cache.removeQueries({ queryKey: ["admin"] });
@@ -193,7 +198,7 @@ function Shell() {
         setMenu(false);
         requestAnimationFrame(() => main.current?.focus({ preventScroll: true }));
       })}{profile}</MobileSidebar>
-      <main id="main" className="admin-main" ref={main} tabIndex={-1}><Outlet /></main></div>
+      <main id="main" className="admin-main" ref={main} tabIndex={-1}><PublicationRecoveryNotice /><Outlet /></main></div>
     <MobileNavigation label="Быстрые разделы админки" expanded={menu} onMore={() => setMenu(true)}>
       {quickLinks.map(([path, title, , icon]) => <NavLink end={path === "/"} key={path} to={path} aria-label={title}>
         <Icon name={icon} size={19} />{path === "/users" ? "Клиенты" : title}
