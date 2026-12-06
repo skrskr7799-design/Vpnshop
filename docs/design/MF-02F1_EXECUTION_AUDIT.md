@@ -35,3 +35,7 @@ Receipt shape and target validation now precede acknowledgement. No generic 4xx 
 ### F3B1 pilot
 
 Plan publication only, scoped in-memory store under authenticated provider, explicit navigation notice, immutable original envelope and manual same-key retry. No durable browser storage or new endpoint. Scope change/logout clears state rather than exposing it to another actor. Pending claim prevents concurrent same-target send; acknowledged entry retains only receipt metadata. Restored review shows original proposed data (not recomputed baseline). Other commands remain local. Cross-session recovery and one-time outputs require separate reviewed server contract. F3A CI passed; pilot CI and manual visual acceptance pending.
+
+### F3B2 expansion
+
+Same-session recovery now supports publication, draft-only update and schedule; operation-qualified claim/settle and payload allowlists, one tracked unresolved attempt per target, UI blocks other tariff commands on that target while unresolved. Not a cross-tab/global lock. Activation, cancellation, retirement, callbacks, credentials and transient-output commands excluded. Schedule recovery remains accessible if eligibility changes. Browser draft recovery and store tests added; schedule browser and session/reload server reconciliation remain open. F3B1 CI passed.

@@ -59,7 +59,9 @@ export function PlanCreate() {
 }
 export function PlanActions({ plan, versions, publications, section }: { plan: Row; versions: Row[]; publications: Row[]; section: "publication" | "management" }) {
   const allowed = useCan("plans:write");
-  const {entry:publication}=usePublicationRecovery(allowed ? plan.id : undefined);
+  const {entry:recovery}=usePublicationRecovery(allowed ? plan.id : undefined);
+  const publication=recovery?.operation==="plan.publish" ? recovery : undefined;
+  const schedule=recovery?.operation==="plan.schedule" ? recovery : undefined;
   const version = String(plan.revision);
   const pending = publications.find(row => row.status === "SCHEDULED");
   const fields = [
@@ -77,7 +79,7 @@ export function PlanActions({ plan, versions, publications, section }: { plan: R
       }} fields={fields} />
       : <Action priority="primary" retainWhileActive title="Активировать тариф для новых публикаций" operation="plan.update" permission="plans:write"
         target={plan.id} version={version} payload={{ isActive: true }} />}
-    <Action retainWhileActive iconOnly title="Обновить черновик тарифа" operation="plan.update" permission="plans:write" target={plan.id} version={version}
+    <Action key={"draft-"+plan.id} retainWhileActive iconOnly title="Обновить черновик тарифа" operation="plan.update" permission="plans:write" target={plan.id} version={version}
       fields={[{ name: "name", label: "Название", value: String(plan.name) },
         { name: "deviceLimit", label: "Лимит устройств", type: "number", value: Number(plan.deviceLimit) }]} />
   </ActionRail> : null;
@@ -86,7 +88,7 @@ export function PlanActions({ plan, versions, publications, section }: { plan: R
       <h2>Расписание публикаций</h2>
       <p>Дата и время вводятся в часовом поясе устройства. Если тариф изменится, запланированная версия не заменит новые условия.</p>
       {publications.length > 0 && <Table statusSource="/plans/publications" rows={publications} columns={["status", "dueAt", "name", "amountMinor", "currency", "durationMonths"]} />}
-      {Boolean(plan.isActive) && !pending && <Action retainWhileActive title="Запланировать публикацию" operation="plan.schedule" permission="plans:write"
+      {(Boolean(plan.isActive) && !pending || schedule && schedule.phase!=="acknowledged") && <Action key={"schedule-"+plan.id} retainWhileActive title="Запланировать публикацию" operation="plan.schedule" permission="plans:write"
         target={plan.id} version={version} fields={[...fields, { name: "dueAt", label: "Дата и время", type: "datetime-local" }]} />}
       {pending && <Action retainWhileActive title="Отменить запланированную публикацию" operation="plan.cancel_schedule" permission="plans:write"
         target={plan.id} version={version} payload={{ publicationId: pending.id }} context={String(pending.name)} />}

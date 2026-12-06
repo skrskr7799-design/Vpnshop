@@ -24,6 +24,7 @@ let customerPortalFixture = false;
 let subscriptionAdjustmentGranted = true;
 let panelDisabled = false;
 let commandCalls = 0;
+let draftCalls=0, draftKey, draftBody;
 let audiencePreviewCalls = 0;
 let audienceApplyCalls = 0;
 const audiencePreviewId = "fixture-preview";
@@ -272,6 +273,14 @@ const server = createServer(async (req, res) => {
       if (operation === "user.create") assert.deepEqual(Object.keys(input.command), ["email"]);
       visitedStaffOperations.push(operation);
       return receipt({ commandId: operation + "-saved", result: { id: "fixture-committed" } });
+    }
+    if (operation === "plan.update" && !Object.hasOwn(input.command,"isActive")) {
+      assert.equal(input.confirmationId,undefined);
+      assert.equal(input.reason,undefined);
+      draftCalls++;
+      if (draftCalls===1) { draftKey=req.headers["idempotency-key"];draftBody=input;return json({error:{code:"UNAVAILABLE"}},503); }
+      assert.equal(req.headers["idempotency-key"],draftKey);assert.deepEqual(input,draftBody);
+      return receipt({commandId:"draft-saved",result:{id:plan.id,version:2}});
     }
     commandCalls++;
     if (commandCalls === 1) {
@@ -731,7 +740,7 @@ try {
   await send("Input.dispatchKeyEvent", {type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
   await until('!document.querySelector("dialog[open]")');
   await menu("Обзор");
-  await until('location.pathname === "/" && Boolean(document.querySelector("section[aria-label=\\"Восстановление публикаций\\"]"))');
+  await until('location.pathname === "/" && Boolean(document.querySelector("section[aria-label=\\"Восстановление операций с тарифами\\"]"))');
   await click("Вернуться к публикации");
   await until(text("История предложений"));
   await click("Вернуться к попытке");
@@ -744,6 +753,22 @@ try {
   assert.equal(commandCalls, 4);
   assert.equal(stepUps,beforeProtectedSubmit+1);
   assert.equal(commandBody.command.amountMinor, 10000);
+  await click("Скрыть подтверждение");
+  const beforeDraft=stepUps;
+  await evaluate(`(() => {const summary=document.querySelector(${JSON.stringify(draftTrigger)});if(!summary.parentElement.open) summary.click();})()`);
+  await until('Boolean(document.querySelector("details[data-icon-only=true][open] input[name=name]")?.checkVisibility())');
+  await evaluate('document.querySelector("details[data-icon-only=true][open] input[name=name]").value="MZT Draft";document.querySelector("details[data-icon-only=true][open] button[type=submit]").click()');
+  await until('Boolean(document.querySelector("details[data-icon-only=true][open] .mz-quiet-signal[data-tone=waiting]"))');
+  assert.equal(draftCalls,1);
+  await menu("Обзор");
+  await until('location.pathname === "/" && document.body.innerText.includes("Редактирование черновика")');
+  await click("Вернуться к черновику");
+  await until(text("История предложений"));
+  await until('Boolean(document.querySelector("details[data-icon-only=true][open]")) && document.body.innerText.includes("MZT Draft")');
+  await click("Повторить тот же запрос");
+  await verifyCommandResult("draft-saved");
+  assert.equal(draftCalls,2);assert.equal(stepUps,beforeDraft);
+  await click("Скрыть подтверждение");
   async function confirmIdentity(withReason = true) {
     if (withReason) await fill("reason", "Проверка команды на стенде");
     await click("Проверить изменения");

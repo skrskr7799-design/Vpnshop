@@ -26,12 +26,13 @@ export function PublicationRecoveryNotice() {
   const store=usePublicationRecoveryStore();
   const entries=useSyncExternalStore(store?.subscribe ?? noopSubscribe,store?.getSnapshot ?? empty,empty);
   if (!store || entries.size===0) return null;
-  return <section className="mz-card panel" aria-label="Восстановление публикаций">
-    <h2>Восстановление публикаций</h2>
+  return <section className="mz-card panel" aria-label="Восстановление операций с тарифами">
+    <h2>Восстановление операций с тарифами</h2>
     {[...entries].map(([target,entry])=><div key={target}>
+      <p className="admin-meta">{entry.operation==="plan.publish"?"Публикация предложения":entry.operation==="plan.schedule"?"Планирование публикации":"Редактирование черновика"} · {target}</p>
       <LivingActionStatus state={entry.phase==="acknowledged" ? {phase:"acknowledged",refresh:entry.refreshFailed?"failed":"current"} : {phase:entry.phase==="sending"?"working":"unknown"}} appearance="bare"/>
       <div className="mz-actions">
-        <Link to={"/plans/"+encodeURIComponent(target)}>Вернуться к публикации</Link>
+        <Link to={"/plans/"+encodeURIComponent(target)}>{entry.operation==="plan.publish"?"Вернуться к публикации":entry.operation==="plan.schedule"?"Вернуться к расписанию":"Вернуться к черновику"}</Link>
         {entry.phase==="acknowledged" && <Button variant="quiet" onClick={()=>store.dismiss(target)}>Скрыть подтверждение</Button>}
       </div>
       {entry.phase==="unknown" && entry.retryBlocked && <p className="admin-meta">Повтор заблокирован. Проверьте журнал действий.</p>}

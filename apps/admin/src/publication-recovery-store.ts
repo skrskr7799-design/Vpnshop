@@ -3,14 +3,22 @@ import type { CommandReceipt } from "./command-recovery";
 export type CommandBody = Record<string, string | number | boolean | null>;
 export type CommandEnvelope = { command: CommandBody; expectedVersion: string; reason?: string; confirmationId?: string };
 export type SavedCommand = { targetId: string; key: string; envelope: CommandEnvelope };
+export type RecoveryOperation = "plan.publish" | "plan.update" | "plan.schedule";
+export function recoveryOperation(operation:string, payload:CommandBody, hasAfter:boolean): RecoveryOperation | undefined {
+  if (hasAfter) return undefined;
+  if (operation==="plan.publish" || operation==="plan.schedule") return operation;
+  if (operation==="plan.update" && !Object.hasOwn(payload,"isActive")) return operation;
+}
+const publicationFields=["name","durationMonths","currency","amountMinor","deviceLimit"];
+const allowedFields: Record<RecoveryOperation,readonly string[]>={"plan.publish":publicationFields,"plan.schedule":[...publicationFields,"dueAt"],"plan.update":["name","deviceLimit"]};
 export type PublicationEntry =
-  | { phase: "sending"; attempt: SavedCommand }
-  | { phase: "unknown"; attempt: SavedCommand; error: ErrorPresentation; retryBlocked: boolean }
-  | { phase: "acknowledged"; receipt: CommandReceipt; refreshFailed?: true };
+  | { operation: RecoveryOperation; phase: "sending"; attempt: SavedCommand }
+  | { operation: RecoveryOperation; phase: "unknown"; attempt: SavedCommand; error: ErrorPresentation; retryBlocked: boolean }
+  | { operation: RecoveryOperation; phase: "acknowledged"; receipt: CommandReceipt; refreshFailed?: true };
 export type PublicationSnapshot = ReadonlyMap<string, PublicationEntry>;
 export const emptyPublications: PublicationSnapshot = new Map();
 
-/** Only the plan.publish pilot. No browser storage, credentials or transient
+/** Reviewed tariff commands only. No browser storage, credentials or transient
  * outputs. A store belongs to one mounted principal/session boundary. */
 export class PublicationRecoveryStore {
   private snapshot: PublicationSnapshot = emptyPublications;
@@ -28,34 +36,39 @@ export class PublicationRecoveryStore {
     this.snapshot=next; this.emit();
   }
   /** Claim before send. A concurrent mount cannot claim an in-flight attempt. */
-  claim(attempt: SavedCommand): boolean {
-    if (!this.active) return false;
+  claim(attempt: SavedCommand, operation: RecoveryOperation): boolean {
+    if (!this.active || !Object.hasOwn(allowedFields,operation)) return false;
     const current=this.snapshot.get(attempt.targetId);
     if (current?.phase==="sending" || current?.phase==="acknowledged") return false;
     if (current?.phase==="unknown") {
-      if (current.retryBlocked || current.attempt.key!==attempt.key) return false;
+      if (current.operation!==operation || current.retryBlocked || current.attempt.key!==attempt.key) return false;
       // Reuse the stored immutable envelope, not caller-supplied replacement data.
-      this.write(attempt.targetId,{phase:"sending",attempt:current.attempt});
+      this.write(attempt.targetId,{operation,phase:"sending",attempt:current.attempt});
     } else {
       // Explicitly restrict the pilot to the known publication payload.
-      if (Object.keys(attempt.envelope.command).some(key=>!["name","durationMonths","currency","amountMinor","deviceLimit"].includes(key))) return false;
+      if (Object.keys(attempt.envelope.command).some(key=>!allowedFields[operation].includes(key))) return false;
       const frozen=structuredClone(attempt);
       Object.freeze(frozen.envelope.command); Object.freeze(frozen.envelope); Object.freeze(frozen);
-      this.write(attempt.targetId,{phase:"sending",attempt:frozen});
+      this.write(attempt.targetId,{operation,phase:"sending",attempt:frozen});
     }
     return true;
   }
-  settle(target: string, key: string, outcome: { phase:"unknown"; error:ErrorPresentation; retryBlocked:boolean } | {phase:"rejected"} | {phase:"acknowledged"; receipt:CommandReceipt}) {
+  settle(target: string, key: string, operation: RecoveryOperation, outcome: { phase:"unknown"; error:ErrorPresentation; retryBlocked:boolean } | {phase:"rejected"} | {phase:"acknowledged"; receipt:CommandReceipt}) {
     const current=this.snapshot.get(target);
-    if (!this.active || current?.phase!=="sending" || current.attempt.key!==key) return;
+    if (!this.active || current?.phase!=="sending" || current.operation!==operation || current.attempt.key!==key) return;
     if (outcome.phase==="rejected") this.write(target);
-    else if (outcome.phase==="unknown") this.write(target,{...outcome,attempt:current.attempt});
+    else if (outcome.phase==="unknown") this.write(target,{...outcome,operation,attempt:current.attempt});
     // Only the non-secret receipt metadata is retained after navigation.
-    else this.write(target,{phase:"acknowledged",receipt:{commandId:outcome.receipt.commandId,targetId:target,status:"SUCCEEDED",result:{}}});
+    else this.write(target,{operation,phase:"acknowledged",receipt:{commandId:outcome.receipt.commandId,targetId:target,status:"SUCCEEDED",result:{}}});
   }
   markRefreshFailed(target:string, commandId:string) {
     const current=this.snapshot.get(target);
     if (this.active && current?.phase==="acknowledged" && current.receipt.commandId===commandId) this.write(target,{...current,refreshFailed:true});
+  }
+  /** Other tariff forms must not start while this target has an unresolved command. */
+  blocks(target:string, operation?:RecoveryOperation) {
+    const entry=this.snapshot.get(target);
+    return Boolean(entry && entry.phase!=="acknowledged" && entry.operation!==operation);
   }
   dismiss(target: string) {
     if (this.snapshot.get(target)?.phase==="acknowledged") this.write(target);
