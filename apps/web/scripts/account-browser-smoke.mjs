@@ -540,10 +540,11 @@ try {
   await until(text("Запрос принят. Не удалось обновить данные."));
   assert.equal(managementCalls,3);
   assert.ok(await evaluate('!document.querySelector("dialog[open]") && Boolean(document.querySelector("[data-execution-phase=external-waiting]"))'));
-  await click("Обновить данные");
-  await until('!document.body.innerText.includes("Запрос принят. Не удалось обновить данные.")');
+  // A later explicit refresh sees the authoritative remote confirmation; do not
+  // race the five-second polling interval against the smoke timeout.
   managementAction={...managementAction,status:"CONFIRMED",updatedAt:new Date().toISOString()};
-  await until('document.body.innerText.includes("Результат операции подтверждён.") && !document.querySelector("[data-execution-phase=external-waiting]")');
+  await click("Обновить данные");
+  await until('!document.body.innerText.includes("Запрос принят. Не удалось обновить данные.") && document.body.innerText.includes("Результат операции подтверждён.") && !document.querySelector("[data-execution-phase=external-waiting]")');
   assert.equal(managementCalls,3);
   managementAction=undefined;
   assert.ok(await evaluate('!/(панел|remnawave|админ)/i.test(document.querySelector("main").innerText)'), "Device management reveals no internal panel wording");
