@@ -41,5 +41,7 @@ if (!destination) throw new Error("Pass a report output path");
 mkdirSync(dirname(resolve(destination)), { recursive: true });
 writeFileSync(destination, JSON.stringify(report, null, 2) + "\n");
 console.log("MZT error audit: " + JSON.stringify({files: report.files, literalSites: report.literalSites, literalCodes: report.literalCodes.length, inheritedOrNewGaps: report.gaps.length, newGaps: report.newGaps.length, dynamicSites: report.dynamic.length}));
+for (const gap of result.gaps) console.log("Unregistered literal site: " + gap.path + ":" + gap.line + " " + gap.kind + " " + gap.code);
+for (const site of result.dynamic) console.log("Unresolved dynamic site: " + site.path + ":" + site.line + " " + site.kind);
 for (const gap of result.newGaps) console.error("New unregistered error: " + gap.path + ":" + gap.line + " " + gap.kind + " " + gap.code);
 if (result.newGaps.length) process.exitCode = 1;

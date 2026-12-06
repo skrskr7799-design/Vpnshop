@@ -11,7 +11,7 @@ import { Field } from "../../../components/Field/Field";
 import { OAuthButtons } from "../../../components/OAuthButtons/OAuthButtons";
 import { useConsumedSearchParam } from "../../../hooks/useConsumedSearchParam";
 import { PasswordField } from "../../../components/Field/PasswordField";
-import { getErrorMessage, getMessageByCode } from "../errors";
+import { ApiError } from "../../../api/ApiError";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useConfirmedLogin, useLogin, useLogout, useLogoutState } from "../queries";
 import { getRedirectTarget } from "../redirect";
@@ -21,9 +21,13 @@ import { playEntry, readEntryMethod } from "../entry";
 
 const RegisterPage = lazy(() => import("./RegisterPage").then(m => ({ default: m.RegisterPage })));
 
-const PasskeyIssue = lazy(() => import("@vpn/ui/passkey-error").then(
-  ({ passkeyError }) => ({ default: ({ error }: { error: unknown }) => passkeyError(error, getErrorMessage) }),
-  () => ({ default: ({ error }: { error: unknown }) => getErrorMessage(error) }),
+const LoginIssue = lazy(() => import("../components/LoginIssue").then(
+  m => ({ default: m.LoginIssue }),
+  () => ({ default: () => <Alert variant="error">Не удалось загрузить подробности. Проверьте состояние входа.</Alert> }),
+));
+const PasskeyIssue = lazy(() => import("../components/LoginIssue").then(
+  m => ({ default: m.PasskeyIssue }),
+  () => ({ default: () => <Alert variant="error">Не удалось подтвердить вход. Проверьте его состояние.</Alert> }),
 ));
 
 export function LoginPage() {
@@ -112,8 +116,8 @@ export function LoginPage() {
           },
         }))(event);
       }}>
-        {login.isError && <p className="auth-signin-error" key={attempt} role="alert">{getErrorMessage(login.error)}</p>}
-        {!login.isError && oauthError && <Alert variant="error">{getMessageByCode(oauthError)}</Alert>}
+        {login.isError && <Suspense fallback={<p role="status">Загрузка подробностей…</p>}><LoginIssue key={attempt} error={login.error} /></Suspense>}
+        {!login.isError && oauthError && <Suspense fallback={<p role="status">Загрузка подробностей…</p>}><LoginIssue code={oauthError} /></Suspense>}
         <Field
           label="Электронная почта"
           icon="mail"
@@ -140,7 +144,7 @@ export function LoginPage() {
           {...register("password")}
         />
         <div className="auth-recovery"><Link to="/forgot-password">Забыли пароль?</Link></div>
-        {login.isError && getErrorMessage(login.error) === getMessageByCode("ACTIVATION_PENDING") &&
+        {login.isError && login.error instanceof ApiError && login.error.code === "ACTIVATION_PENDING" &&
           <Link to="/activation">Подтверждение и активация</Link>}
         </>}
         <Button type="submit" disabled={logoutPending} loading={login.isPending}>
@@ -152,9 +156,7 @@ export function LoginPage() {
         <Icon name="key" size={17} />Войти с ключом доступа
       </Button>}
       {passkeysEnabled && !passkeysSupported() && <p className="mz-muted">Браузер не поддерживает вход с ключом доступа.</p>}
-      {passkey.isError && <Alert variant="error">
-        <Suspense fallback={getErrorMessage(passkey.error)}><PasskeyIssue error={passkey.error} /></Suspense>
-      </Alert>}
+      {passkey.isError && <Suspense fallback={<p role="status">Загрузка подробностей…</p>}><PasskeyIssue error={passkey.error} /></Suspense>}
       {emailFirst && providers}
       {availability?.maintenance && <p><Link to="/maintenance">Техническое обслуживание</Link></p>}
       {availability?.registration === false && <p>Регистрация временно закрыта.</p>}

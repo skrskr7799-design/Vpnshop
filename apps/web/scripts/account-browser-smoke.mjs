@@ -584,6 +584,7 @@ try {
   })()`));
   await click("Войти");
   await until(text("Неверная почта или пароль"));
+  assert.ok(await evaluate('Boolean(document.querySelector(".mz-quiet-signal[data-tone=attention][data-appearance=bare][role=alert] svg"))'), "Credential rejection has semantic bare feedback");
   assert.equal(await evaluate('Boolean(document.querySelector(".mz-brand-opening"))'), false);
   loginOutcome = "unconfirmed";
   await click("Войти");
@@ -623,6 +624,7 @@ try {
     return icons.length === 2 && icons.every(icon => icon.complete && icon.naturalWidth > 0 &&
       new URL(icon.src).origin === location.origin && new URL(icon.src).pathname.endsWith(".svg"));
   })()`);
+  await until('Boolean(document.querySelector(".mz-quiet-signal[data-tone=neutral][data-appearance=edge][role=alert] svg"))');
   assert.ok(await evaluate("location.search === '' && Boolean(document.querySelector('[role=alert]'))"));
   assert.ok(await evaluate("[...document.querySelectorAll('.oauth__buttons a')].every(a => a.origin === location.origin && a.pathname.endsWith('/start'))"));
   oauthEnabled = false;

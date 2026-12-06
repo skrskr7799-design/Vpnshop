@@ -404,13 +404,14 @@ export function NotificationCount({ count, className = "" }: { count: number | "
   return <span key={label} className={"mz-notification-count " + className} aria-hidden="true">{label}</span>;
 }
 export type QuietSignalTone = StatusTone | "info";
-export function QuietSignal({ tone = "info", appearance = "bare", children, title, className }: {
+export function QuietSignal({ tone = "info", appearance = "bare", children, title, className, icon, announce }: {
   tone?: QuietSignalTone; appearance?: "bare" | "edge"; children: ReactNode; title?: ReactNode; className?: string;
+  icon?: IconName; announce?: "alert" | "status";
 }) {
-  const symbol: IconName = tone === "success" ? "check" : tone === "danger" || tone === "attention" ? "warning" :
-    tone === "waiting" ? "clock" : tone === "working" ? "refresh" : "support";
+  const symbol: IconName = icon ?? (tone === "success" ? "check" : tone === "danger" || tone === "attention" ? "warning" :
+    tone === "waiting" ? "clock" : tone === "working" ? "refresh" : "support");
   return <div className={["mz-quiet-signal", className].filter(Boolean).join(" ")} data-tone={tone} data-appearance={appearance}
-    role={tone === "danger" ? "alert" : "status"}>
+    role={announce ?? (tone === "danger" ? "alert" : "status")}>
     <Icon name={symbol} size={16} />
     <div className="mz-quiet-signal-copy">{title && <strong>{title}</strong>}<div>{children}</div></div>
   </div>;
