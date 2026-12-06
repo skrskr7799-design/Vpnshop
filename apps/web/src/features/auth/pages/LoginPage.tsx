@@ -1,5 +1,5 @@
-import { zodResolver } from "@hookform/resolvers/zod";
-import { loginSchema, type LoginInput } from "@vpn/shared/auth";
+import type { LoginInput } from "@vpn/shared/auth";
+import { deferredLoginResolver } from "../login-validation";
 import { useForm } from "react-hook-form";
 import { Link, useLocation } from "react-router";
 import { useProductConfig } from "../../../config";
@@ -62,7 +62,7 @@ export function LoginPage() {
     resetField,
     setFocus,
     formState: { errors },
-  } = useForm<LoginInput>({ resolver: zodResolver(loginSchema), defaultValues: { email: "", password: "" } });
+  } = useForm<LoginInput>({ resolver: deferredLoginResolver, defaultValues: { email: "", password: "" } });
 
   useEffect(() => {
     if (stage === "password") setFocus("password");

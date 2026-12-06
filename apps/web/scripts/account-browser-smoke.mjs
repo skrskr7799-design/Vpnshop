@@ -635,6 +635,11 @@ try {
   assert.equal(await evaluate('Boolean(document.querySelector("[name=password]"))'), false);
   const authModeIs = mode => 'document.querySelector(".auth-mode")?.dataset.mode === ' + JSON.stringify(mode);
   await until(authModeIs("login"));
+  await fillAuth({ email: "invalid-email" });
+  await click("Продолжить");
+  await until('document.querySelector("[name=email]")?.getAttribute("aria-invalid") === "true"');
+  assert.equal(await evaluate('Boolean(document.querySelector("[name=password]"))'), false);
+  assert.equal(loginRequests, 0);
   await fillAuth({ email: "synthetic@example.invalid" });
   await click("Регистрация");
   await until(authModeIs("register"));
@@ -648,6 +653,8 @@ try {
   assert.equal(registrationRequests, 0);
   await click("Продолжить");
   await until('document.activeElement.name === "password"');
+  await click("Войти");
+  await until('document.querySelector("[name=password]")?.getAttribute("aria-invalid") === "true"');
   assert.equal(loginRequests, 0);
   await fillAuth({ password: "discard-on-mode-change" });
   await click("Регистрация");
