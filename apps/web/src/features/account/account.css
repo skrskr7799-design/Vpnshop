@@ -387,3 +387,8 @@
 .mzt-connect-details .mz-disclosure-label small { color:var(--mz-secondary); font-size:.8rem; font-weight:400; line-height:1.4; }
 .mzt-connect-details .mz-disclosure-chevron { color:var(--mz-violet); }
 @media(forced-colors:active) { .mzt-connect-action-footer .mzt-connect-other,.mzt-connect-details > .mz-disclosure-trigger { border-color:ButtonText; color:ButtonText; } }
+
+/* MF-02F5: inline confirmation owns the full device row, not the menu column. */
+.mzt-device-list li > .mz-confirmation-bridge { grid-column:1 / -1; width:100%; box-sizing:border-box; }
+.mzt-device-list li > div { min-width:0; overflow-wrap:anywhere; }
+.mzt-device-list .mz-confirmation-bridge .mz-dialog-actions { flex-wrap:wrap; }

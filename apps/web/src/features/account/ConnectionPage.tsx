@@ -7,7 +7,7 @@ import type { AccessTarget } from "./access-recovery-store";
 import { Status, StatusView } from "@vpn/ui/status";
 import { panelAccessStatus } from "@vpn/ui/status/registry/access";
 import { connectionPresentation } from "./status-presentation";
-import { Disclosure, Button, Card, CopyField, ConfirmDialog, LivingActionStatus, Icon, InfoTip, PageHeader, PlatformSelector, type PlatformChoice, type IconName, buttonClass } from "@vpn/ui";
+import { Disclosure, Button, Card, CopyField, ConfirmDialog, ConfirmationBridge, LivingActionStatus, Icon, InfoTip, PageHeader, PlatformSelector, type PlatformChoice, type IconName, buttonClass } from "@vpn/ui";
 import qrcode from "qrcode-generator";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
@@ -159,6 +159,7 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
   const [open,setOpen]=useState(false);
   const [draft,setDraft]=useState<AccessTarget>();
   const [dialogOpen,setDialogOpen]=useState(false);
+  const [inlinePreferred,setInlinePreferred]=useState(false);
   const [localError,setError]=useState<ErrorPresentation|null>(null);
   const {store,state}=useAccessRecovery();
   const {attempt,receipt:observed,refreshFailed,refreshing}=state;
@@ -173,13 +174,21 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
   const active=access.data?.actions.find(accessUnresolved);
   const latest=observed ?? access.data?.actions[0];
   const blocked=Boolean(active || observed && accessUnresolved(observed) || uncertain || pending || refreshFailed || access.isError);
+  const matchingDevice=target?.kind==="UNLINK_ONE" && Boolean(target.selector) &&
+    enabled && open && !devices.isError && devices.data?.items.some(item=>item.selector===target.selector);
+  const inline=Boolean(inlinePreferred && matchingDevice);
+  const confirmDisabled=Boolean(retryBlocked || !access.data?.enabled ||
+    (!uncertain && (!enabled || blocked || target?.kind==="UNLINK_ONE" && !matchingDevice)));
+  useEffect(()=>{
+    if(inlinePreferred && !matchingDevice)setInlinePreferred(false);
+  },[inlinePreferred,matchingDevice]);
   function choose(kind:AccessKind,label:string,selector?:string){
     if(!store.isActive() || !enabled || blocked || target || store.getSnapshot().attempt)return;
-    setError(null);setDraft({kind,label,selector,key:crypto.randomUUID()});setDialogOpen(true);
+    setError(null);setDraft({kind,label,selector,key:crypto.randomUUID()});setInlinePreferred(kind==="UNLINK_ONE");setDialogOpen(true);
   }
   function close(){
     if(store.getSnapshot().attempt?.phase==="sending")return;
-    setDialogOpen(false);setDraft(undefined);setError(null);
+    setDialogOpen(false);setInlinePreferred(false);setDraft(undefined);setError(null);
   }
   async function refresh(id:string,alreadyStarted=false){
     if(!alreadyStarted && !store.beginRefresh(id))return;
@@ -192,7 +201,7 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
     } catch {store.finishRefresh(id,true);}
   }
   async function submit(){
-    if(!target || retryBlocked || !access.data?.enabled || (!uncertain && (!enabled || blocked)))return;
+    if(!target || confirmDisabled)return;
     const claim=store.claim(target);
     if(!claim)return;
     setError(null);
@@ -201,7 +210,7 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
       const response=parseAccessReceipt(await request<unknown>("/me/subscription/management",{method:"POST",idempotencyKey:original.key,
         body:{kind:original.kind,...(original.selector && {selector:original.selector})}}),original.kind);
       if(!store.acknowledge(claim,response))return;
-      setDraft(undefined);setDialogOpen(false);
+      setDraft(undefined);setDialogOpen(false);setInlinePreferred(false);
       await refresh(response.id,true);
     } catch(cause){
       const failure=accessFailure(cause,uncertain);
@@ -209,6 +218,16 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
       if(store.isActive() && failure.release)setError(failure.presentation);
     }
   }
+  const confirmationCopy=target && <>
+    <p>{target.kind==="ROTATE" ? "Старая ссылка и выданные через неё данные перестанут работать. Импортируйте новую подписку на своих устройствах." :
+      target.kind==="UNLINK_ALL" ? "Все зарегистрированные устройства будут отвязаны. Они смогут зарегистрироваться снова при следующем импорте действующей подписки." :
+      "Устройство сможет зарегистрироваться снова при следующем импорте действующей подписки."}</p>
+    {target.kind==="ROTATE" && access.data && <p>Доступно перевыпусков: {access.data.remaining} из 2.</p>}
+    {target.kind==="UNLINK_ONE" && !matchingDevice && !uncertain && !attempt &&
+      <p className="mz-muted">Устройство больше не отображается в списке. Закройте подтверждение и обновите данные.</p>}
+    {error && <ErrorSignal presentation={error}/>}
+    {retryBlocked && <p className="mz-muted">Повтор запроса заблокирован. Обратитесь в поддержку.</p>}
+  </>;
   if(!enabled && !target && !observed)return null;
   return <Card className="mzt-panel">
     <h2 className="mzt-section-title"><Icon name="monitor" size={20} />Зарегистрированные устройства</h2>
@@ -226,20 +245,14 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
     {attempt?.phase==="sending" && !dialogOpen && <LivingActionStatus state={{phase:"working"}} appearance="edge"/>}
     {uncertain && target && !dialogOpen && <div className="mzt-actions">
       <LivingActionStatus state={{phase:"unknown"}} appearance="edge"/>
-      <Button variant="secondary" onClick={()=>setDialogOpen(true)}>Вернуться к операции</Button>
+      <Button variant="secondary" onClick={()=>{setInlinePreferred(false);setDialogOpen(true)}}>Вернуться к операции</Button>
     </div>}
-    {target && <ConfirmDialog open={dialogOpen} busy={pending} appearance="cipher" impact="critical" headerIcon={target.kind === "ROTATE" ? "key" : "unlink"}
-      headerContext="Управление VPN-доступом" title={target.label} confirmLabel={uncertain ? "Повторить тот же запрос" : target.kind === "ROTATE" ? "Перевыпустить" : "Отвязать"}
-      confirmDisabled={retryBlocked || !access.data?.enabled || (!uncertain && (!enabled || blocked))}
-      onClose={close} onConfirm={() => void submit()}>
-      <p>{target.kind === "ROTATE" ? "Старая ссылка и выданные через неё данные перестанут работать. Импортируйте новую подписку на своих устройствах." :
-        target.kind === "UNLINK_ALL" ? "Все зарегистрированные устройства будут отвязаны. Они смогут зарегистрироваться снова при следующем импорте действующей подписки." :
-        "Устройство сможет зарегистрироваться снова при следующем импорте действующей подписки."}</p>
-      {target.kind === "ROTATE" && access.data && <p>Доступно перевыпусков: {access.data.remaining} из 2.</p>}
-      {error && <ErrorSignal presentation={error} />}
-      {retryBlocked && <p className="mz-muted">Повтор запроса заблокирован. Обратитесь в поддержку.</p>}
+    {target && !inline && <ConfirmDialog open={dialogOpen} busy={pending} appearance="cipher" impact="critical" headerIcon={target.kind==="ROTATE"?"key":"unlink"}
+      headerContext="Управление VPN-доступом" title={target.label} confirmLabel={uncertain?"Повторить тот же запрос":target.kind==="ROTATE"?"Перевыпустить":"Отвязать"}
+      confirmDisabled={confirmDisabled} onClose={close} onConfirm={()=>void submit()}>
+      {confirmationCopy}
     </ConfirmDialog>}
-    {enabled && <Button variant="secondary" aria-expanded={open} onClick={() => setOpen(!open)}>
+    {enabled && <Button variant="secondary" aria-expanded={open} disabled={inline && dialogOpen} onClick={() => setOpen(!open)}>
       {open ? "Скрыть устройства" : "Показать устройства"}
     </Button>}
     {enabled && open && <>
@@ -260,9 +273,16 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
             <small>Добавлено {date(item.registeredAt)} · Обновлено {date(item.updatedAt)}</small>
           </div>
           {access.data?.enabled && item.selector && <Disclosure variant="menu" icon="more" label="Действия с устройством">
-            <Button variant="danger" disabled={blocked} onClick={() =>
-              choose("UNLINK_ONE", "Отвязать " + (item.model || item.platform || "устройство"), item.selector)}>Отвязать</Button>
+            <Button variant="danger" disabled={blocked || Boolean(target)} onClick={event=>{
+              const menu=event.currentTarget.closest("details");
+              if(menu){menu.open=false;menu.querySelector("summary")?.focus({preventScroll:true});}
+              choose("UNLINK_ONE","Отвязать "+(item.model || item.platform || "устройство"),item.selector);
+            }}>Отвязать</Button>
           </Disclosure>}
+          {inline && target?.selector===item.selector && <ConfirmationBridge open={dialogOpen}
+            title={target.label+"?"} icon="unlink" context="Управление VPN-доступом" impact="critical"
+            confirmLabel={uncertain?"Повторить тот же запрос":"Отвязать"} busy={pending} confirmDisabled={confirmDisabled}
+            onClose={close} onConfirm={()=>void submit()}>{confirmationCopy}</ConfirmationBridge>}
         </li>)}</ul>
         {devices.data.items.length < devices.data.total && <p>Показаны доступные записи списка.</p>}
       </>}

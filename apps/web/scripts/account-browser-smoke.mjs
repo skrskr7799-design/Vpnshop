@@ -526,17 +526,34 @@ try {
   assert.ok(await evaluate('document.querySelector("dialog[open]").innerText.includes("Все зарегистрированные устройства")'));
   await click("Отмена");
   await until('!document.querySelector("dialog[open]")');
-  await click("Отвязать все устройства");
+  const openDeviceBridge=async()=>{
+    await evaluate('document.querySelector(".mzt-device-list summary").click()');
+    await click("Отвязать");
+    await until('Boolean(document.querySelector(".mzt-device-list li > .mz-confirmation-bridge:not([hidden])")) && !document.querySelector("dialog[open]")');
+    await until('document.activeElement.matches(".mz-confirmation-bridge h3")');
+    assert.ok(await evaluate('(()=>{const bridge=document.querySelector(".mzt-device-list .mz-confirmation-bridge");const row=bridge.closest("li").getBoundingClientRect();const box=bridge.getBoundingClientRect();return box.width<=row.width+1 && box.width>=row.width-1 && bridge.innerText.includes("Synthetic device") && bridge.innerText.includes("снова");})()'));
+  };
+  await openDeviceBridge();
+  await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+  await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+  await until('!document.querySelector(".mz-confirmation-bridge:not([hidden])") && document.activeElement.matches(".mzt-device-list summary")');
+  assert.equal(managementCalls,0);
+  await openDeviceBridge();
   await click("Отвязать");
-  await until('Boolean(document.querySelector("dialog[open] .mz-quiet-signal[data-tone=waiting]")) && [...document.querySelectorAll("dialog[open] button")].some(b=>!b.disabled && b.textContent.trim()==="Повторить тот же запрос")');
+  await until('Boolean(document.querySelector(".mz-confirmation-bridge .mz-quiet-signal[data-tone=waiting]")) && [...document.querySelectorAll(".mz-confirmation-bridge button")].some(b=>!b.disabled && b.textContent.trim()==="Повторить тот же запрос")');
+  assert.deepEqual(managementBody,{kind:"UNLINK_ONE",selector:"a".repeat(64)});
   assert.equal(managementCalls,1);
   await click("Отмена");
   await until('!document.querySelector("dialog[open]") && [...document.querySelectorAll("button")].some(b=>b.disabled && b.textContent.trim()==="Перевыпустить ссылку")');
+  registeredDevices=0; // The original row may disappear before the outcome is known.
   await menu("Обзор");
   await until('location.pathname==="/account" && Boolean(document.querySelector("section[aria-label=\\"Операция с VPN-доступом\\"] [data-execution-phase=unknown]"))');
   await click("Вернуться к подключению");
   await until('location.pathname==="/account/connect" && [...document.querySelectorAll("button")].some(b=>b.disabled && b.textContent.trim()==="Перевыпустить ссылку")');
+  await click("Показать устройства");
+  await until(text("Зарегистрированных устройств пока нет."));
   await click("Вернуться к операции");
+  await until('Boolean(document.querySelector("dialog[open]")) && !document.querySelector(".mz-confirmation-bridge:not([hidden])")');
   await click("Повторить тот же запрос");
   await until('Boolean(document.querySelector("dialog[open] .mz-quiet-signal[data-tone=waiting]")) && [...document.querySelectorAll("dialog[open] button")].some(b=>!b.disabled && b.textContent.trim()==="Повторить тот же запрос")');
   assert.equal(managementCalls,2);
@@ -551,6 +568,8 @@ try {
   await until('!document.body.innerText.includes("Запрос принят. Не удалось обновить данные.") && document.body.innerText.includes("Результат операции подтверждён.") && !document.querySelector("[data-execution-phase=external-waiting]")');
   assert.equal(managementCalls,3);
   managementAction=undefined;
+  registeredDevices=1;
+  await click("Скрыть устройства");
   await click("Показать устройства");
   await until(text("Synthetic device"));
   assert.ok(await evaluate('!/(панел|remnawave|админ)/i.test(document.querySelector("main").innerText)'), "Device management reveals no internal panel wording");
