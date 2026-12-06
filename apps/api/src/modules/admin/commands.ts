@@ -161,6 +161,38 @@ export function registerCommandProtocol(app: FastifyInstance, commands: Commands
     const { operation, target } = z.object({ operation: z.string().max(80), target: z.string().min(1).max(200) }).parse(req.params);
     return execute(req, operation, target);
   });
+  // Read-only reconciliation of the reviewed tariff commands. POST keeps the
+  // original fingerprint inputs out of URLs and retains the admin Origin check.
+  // No execution, proof consumption, or receipt/audit creation on this path.
+  app.post("/command-receipts/:operation/:target", { preHandler: requireAdmin("plans:write"),
+    config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async req => {
+    const { operation, target } = z.object({ operation: z.string().max(80), target: z.string().min(1).max(200) }).parse(req.params);
+    if (!["plan.publish","plan.schedule","plan.update"].includes(operation)) throw new AppError(404, "NOT_FOUND");
+    const entry = read(operation);
+    const actor = adminOf(req);
+    const input = z.strictObject(envelope).parse(req.body);
+    const command = entry.parse(input.command);
+    // Only routine name/device-limit draft changes, not activation or other operations.
+    if (operation === "plan.update" && (typeof command !== "object" || command === null ||
+      Object.keys(command).some(key => !["name","deviceLimit"].includes(key)))) throw new AppError(404, "NOT_FOUND");
+    if (adminCommandPolicy(operation, command).reason) reason.parse(input.reason);
+    const fingerprintValue = commandFingerprint(operation, entry.permission, target, { ...input, command });
+    const keyHash = sha256(checkoutKeySchema.parse(req.headers["idempotency-key"]));
+    return prisma.$transaction(async db => {
+      // Use the same lock order and current-session/permission check as execution.
+      await lockStaffWrites(db);
+      await lockActor(db, actor, entry.permission);
+      const row = await db.adminCommand.findUnique({
+        where: { actorId_operation_targetId_keyHash: {actorId:actor.userId,operation,targetId:target,keyHash} },
+        select: { id:true, fingerprint:true, permission:true },
+      });
+      // Absence and mismatch deliberately have the same nonconclusive response.
+      if (!row || row.fingerprint !== fingerprintValue || row.permission !== entry.permission)
+        return {status:"NOT_CONFIRMED"};
+      return {status:"SUCCEEDED",commandId:row.id,targetId:target,operation};
+    });
+  });
+
   app.get("/commands/:id", { preHandler: requireAdmin() }, async req => {
     const { id } = z.object({ id: z.uuid() }).parse(req.params);
     const actor = adminOf(req);

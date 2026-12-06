@@ -61,6 +61,15 @@ export class PublicationRecoveryStore {
     // Only the non-secret receipt metadata is retained after navigation.
     else this.write(target,{operation,phase:"acknowledged",receipt:{commandId:outcome.receipt.commandId,targetId:target,status:"SUCCEEDED",result:{}}});
   }
+  /** A matching read can resolve an unknown, even if replay is blocked.
+   * Ignore stale checks after disposal, a different operation/key, or a new send. */
+  confirmLookup(target:string, key:string, operation:RecoveryOperation, receipt:CommandReceipt): boolean {
+    const current=this.snapshot.get(target);
+    if (!this.active || current?.phase!=="unknown" || current.operation!==operation ||
+      current.attempt.key!==key || receipt.targetId!==target || receipt.status!=="SUCCEEDED") return false;
+    this.write(target,{operation,phase:"acknowledged",receipt:{commandId:receipt.commandId,targetId:target,status:"SUCCEEDED",result:{}}});
+    return true;
+  }
   markRefreshFailed(target:string, commandId:string) {
     const current=this.snapshot.get(target);
     if (this.active && current?.phase==="acknowledged" && current.receipt.commandId===commandId) this.write(target,{...current,refreshFailed:true});

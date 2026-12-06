@@ -39,3 +39,7 @@ Plan publication only, scoped in-memory store under authenticated provider, expl
 ### F3B2 expansion
 
 Same-session recovery now supports publication, draft-only update and schedule; operation-qualified claim/settle and payload allowlists, one tracked unresolved attempt per target, UI blocks other tariff commands on that target while unresolved. Not a cross-tab/global lock. Activation, cancellation, retirement, callbacks, credentials and transient-output commands excluded. Schedule recovery remains accessible if eligibility changes. Browser draft recovery and store tests added; schedule browser and session/reload server reconciliation remain open. F3B1 CI passed.
+
+### F3C1 reconciliation
+
+Read-only admin POST receipt lookup for three tracked tariff operations, actor/current permission scoped and exact canonical fingerprint checked. No execute/proof consumption or transient data; misses and mismatches are deliberately nonconclusive. Manual notice check can resolve matching unknown, including replay-blocked unknown; stale and in-flight entries ignored. Same-session UI only; hard reload/new-session reference discovery not implemented. Server integration and client regressions added, CI pending. F3B2 passed.

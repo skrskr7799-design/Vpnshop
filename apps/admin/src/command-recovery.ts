@@ -40,3 +40,13 @@ export function commandFailure(error: unknown, sent: boolean, replay: boolean) {
     retryBlocked: sent && error instanceof ApiError && error.code === "IDEMPOTENCY_CONFLICT",
   };
 }
+
+/** Metadata-only lookup, never a domain execution result or a transient token. */
+export function parseReconciliation(value:unknown, target:string, operation:string): CommandReceipt | null {
+  if (!record(value)) throw new Error("Invalid reconciliation receipt");
+  if (value.status==="NOT_CONFIRMED" && Object.keys(value).length===1) return null;
+  if (value.status!=="SUCCEEDED" || value.targetId!==target || value.operation!==operation ||
+      !nonempty(value.commandId) || Object.keys(value).some(key=>!["status","targetId","operation","commandId"].includes(key)))
+    throw new Error("Invalid reconciliation receipt");
+  return {status:"SUCCEEDED",targetId:target,commandId:value.commandId,result:{}};
+}

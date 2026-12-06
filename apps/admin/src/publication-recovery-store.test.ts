@@ -80,3 +80,18 @@ describe("reviewed tariff command expansion",()=>{
     expect(store.claim(scheduled,"plan.schedule")).toBe(true);
   });
 });
+
+it("a metadata check resolves only its matching unknown and cannot override a send or another key",()=>{
+  const store=new PublicationRecoveryStore(), attempt=make();
+  const receipt={commandId:"receipt",status:"SUCCEEDED" as const,targetId:"plan",result:{}};
+  store.claim(attempt,"plan.publish");
+  expect(store.confirmLookup("plan","A","plan.publish",receipt)).toBe(false);
+  store.settle("plan","A","plan.publish",{phase:"unknown",error,retryBlocked:true});
+  expect(store.confirmLookup("plan","B","plan.publish",receipt)).toBe(false);
+  expect(store.confirmLookup("plan","A","plan.update",receipt)).toBe(false);
+  expect(store.confirmLookup("plan","A","plan.publish",{...receipt,targetId:"other"})).toBe(false);
+  expect(store.confirmLookup("plan","A","plan.publish",receipt)).toBe(true);
+  expect(store.getSnapshot().get("plan")).toMatchObject({phase:"acknowledged",receipt});
+  store.close();
+  expect(store.confirmLookup("plan","A","plan.publish",receipt)).toBe(false);
+});

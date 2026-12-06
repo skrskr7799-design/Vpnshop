@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./api";
-import { commandFailure, parseCommandReceipt } from "./command-recovery";
+import { commandFailure, parseCommandReceipt, parseReconciliation } from "./command-recovery";
 const receipt={commandId:"existing-receipt",status:"SUCCEEDED",targetId:"plan-1",result:{id:"offer-1"}};
 
 describe("administrative command recovery",()=>{
@@ -40,4 +40,13 @@ describe("administrative command recovery",()=>{
       releaseKey:false,conflict:false,retryBlocked:false,presentation:{outcome:"not-applicable"},
     });
   });
+});
+
+it("accepts only exact metadata and never interprets missing receipt as rejection",()=>{
+  const metadata={status:"SUCCEEDED",targetId:"plan-1",operation:"plan.publish",commandId:"receipt"};
+  expect(parseReconciliation(metadata,"plan-1","plan.publish")).toEqual({status:"SUCCEEDED",targetId:"plan-1",commandId:"receipt",result:{}});
+  expect(parseReconciliation({status:"NOT_CONFIRMED"},"plan-1","plan.publish")).toBeNull();
+  for(const bad of [null,{}, {...metadata,operation:"plan.update"},{...metadata,targetId:"other"},{...metadata,commandId:""},
+    {...metadata,invitationToken:"secret"},{...metadata,result:{}},{status:"NOT_CONFIRMED",commandId:"unexpected"}])
+    expect(()=>parseReconciliation(bad,"plan-1","plan.publish")).toThrow("Invalid reconciliation receipt");
 });

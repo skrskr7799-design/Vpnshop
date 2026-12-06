@@ -217,3 +217,41 @@ it("protects the only available OWNER when the other OWNER is locked out", async
   expect(reply.json().error.code).toBe("LAST_OWNER");
   expect((await first.get("/api/me")).statusCode).toBe(200);
 });
+
+it("reconciles only a matching actor, operation, target, key and fingerprint without re-execution", async () => {
+  const plan=await prisma.plan.create({data:bodyOf});
+  const key=randomUUID();
+  const prepared=await prepareCommand(alice.sessionToken,"plan.publish",plan.id,0,offer);
+  const {confirmationId,...body}=prepared;
+  const lookup=(staff:EnrolledAdmin, payload:object=body, requestKey=key, target=plan.id, operation="plan.publish") =>
+    app.inject({method:"POST",url:`/api/command-receipts/${operation}/${encodeURIComponent(target)}`,
+      headers:{origin:env.ADMIN_ORIGIN,"idempotency-key":requestKey},cookies:{vpn_admin:staff.sessionToken},payload});
+  expect((await lookup(alice)).json()).toEqual({status:"NOT_CONFIRMED"});
+  expect(await prisma.adminCommand.count()).toBe(0);
+  expect((await prisma.adminConfirmation.findUniqueOrThrow({where:{id:confirmationId}})).consumedAt).toBeNull();
+  const committed=await send(alice,"plan.publish",plan.id,prepared,key);
+  expect(committed.statusCode).toBe(200);
+  const audits=await prisma.auditLog.count({where:{action:"plan.publish"}});
+  await prisma.adminConfirmation.update({where:{id:confirmationId},data:{expiresAt:new Date(Date.now()-1000)}});
+  const matched=await lookup(alice);
+  expect(matched.statusCode).toBe(200);
+  expect(matched.headers["cache-control"]).toBe("no-store");
+  expect(matched.json()).toEqual({status:"SUCCEEDED",commandId:committed.json().commandId,targetId:plan.id,operation:"plan.publish"});
+  for(const miss of [await lookup(bob),await lookup(alice,{...body,command:{...offer,name:"Different"}}),
+    await lookup(alice,body,randomUUID()),await lookup(alice,body,key,randomUUID())])
+    expect(miss.json()).toEqual({status:"NOT_CONFIRMED"});
+  expect((await lookup(alice,prepared)).statusCode).toBe(400);
+  expect((await lookup(alice,body,key,plan.id,"staff.invite")).statusCode).toBe(404);
+  expect((await lookup(alice,{expectedVersion:"1",command:{isActive:true}},key,plan.id,"plan.update")).statusCode).toBe(404);
+  expect(await prisma.offerVersion.count()).toBe(1);
+  expect(await prisma.adminCommand.count()).toBe(1);
+  expect(await prisma.auditLog.count({where:{action:"plan.publish"}})).toBe(audits);
+  expect((await app.inject({method:"POST",url:`/api/command-receipts/plan.publish/${plan.id}`,
+    headers:{origin:"https://wrong.invalid","idempotency-key":key},cookies:{vpn_admin:alice.sessionToken},payload:body})).statusCode).toBe(403);
+  await prisma.user.update({where:{id:alice.userId},data:{role:"SUPPORT"}});
+  const denied=await lookup(alice);
+  expect([401,403]).toContain(denied.statusCode);
+  expect(denied.json()).not.toHaveProperty("commandId");
+  await prisma.adminSession.updateMany({where:{userId:alice.userId},data:{revokedAt:new Date()}});
+  expect((await lookup(alice)).statusCode).toBe(401);
+});

@@ -25,6 +25,7 @@ let subscriptionAdjustmentGranted = true;
 let panelDisabled = false;
 let commandCalls = 0;
 let draftCalls=0, draftKey, draftBody;
+let receiptChecks=0;
 let audiencePreviewCalls = 0;
 let audienceApplyCalls = 0;
 const audiencePreviewId = "fixture-preview";
@@ -204,6 +205,15 @@ const server = createServer(async (req, res) => {
     stepUps++;
     if (input.code !== "123456" || !permissions.includes(input.permission) || !admin) return json({ error: { code: "FORBIDDEN" } }, 403);
     return json({ confirmationId: "confirmation-test" });
+  }
+  if (path === "/api/command-receipts/plan.update/fixture-plan") {
+    receiptChecks++;
+    assert.equal(req.method,"POST");
+    assert.equal(req.headers["idempotency-key"],draftKey);
+    assert.deepEqual(input,draftBody);
+    assert.equal(input.confirmationId,undefined);
+    if(receiptChecks===1) return json({status:"NOT_CONFIRMED"});
+    return json({status:"SUCCEEDED",targetId:plan.id,operation:"plan.update",commandId:"draft-saved"});
   }
   if (path.startsWith("/api/commands/")) {
     const operation = path.split("/")[3];
@@ -765,9 +775,12 @@ try {
   await click("Вернуться к черновику");
   await until(text("История предложений"));
   await until('Boolean(document.querySelector("details[data-icon-only=true][open]")) && document.body.innerText.includes("MZT Draft")');
-  await click("Повторить тот же запрос");
+  await click("Проверить результат");
+  await until(text("Подтверждение пока не найдено. Исходный запрос сохранён."));
+  assert.equal(draftCalls,1);assert.equal(receiptChecks,1);
+  await click("Проверить результат");
   await verifyCommandResult("draft-saved");
-  assert.equal(draftCalls,2);assert.equal(stepUps,beforeDraft);
+  assert.equal(draftCalls,1);assert.equal(receiptChecks,2);assert.equal(stepUps,beforeDraft);
   await click("Скрыть подтверждение");
   async function confirmIdentity(withReason = true) {
     if (withReason) await fill("reason", "Проверка команды на стенде");

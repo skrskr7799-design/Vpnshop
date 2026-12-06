@@ -70,7 +70,7 @@ export function Action({ title, operation, permission, target, version, fields =
   useEffect(() => { onActivityChange?.(active); }, [active, onActivityChange]);
   useEffect(() => () => onActivityChange?.(false), [onActivityChange]);
   useEffect(()=>{
-    if (entry?.phase==="acknowledged") { setPreviewOpen(false); setPreview(undefined); setReview(undefined); setError(null); }
+    if (entry?.phase==="acknowledged") { setPreviewOpen(false); setPreview(undefined); setReview(undefined); setError(null); setRetryBlocked(false); setConflict(false); }
   },[entry?.phase]);
   if (!allowed) return null;
   function prepare(event: FormEvent<HTMLFormElement>) {

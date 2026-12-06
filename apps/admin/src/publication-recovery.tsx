@@ -1,7 +1,10 @@
 import { createContext, useContext, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Link } from "react-router";
 import { Button, LivingActionStatus } from "@vpn/ui";
-import { PublicationRecoveryStore, emptyPublications } from "./publication-recovery-store";
+import { useQueryClient } from "@tanstack/react-query";
+import { api } from "./api";
+import { parseReconciliation } from "./command-recovery";
+import { PublicationRecoveryStore, emptyPublications, type PublicationEntry } from "./publication-recovery-store";
 import type { Principal } from "./session";
 
 const RecoveryContext=createContext<PublicationRecoveryStore | null>(null);
@@ -22,6 +25,31 @@ export function usePublicationRecovery(target?:string) {
   const entries=useSyncExternalStore(store?.subscribe ?? noopSubscribe,store?.getSnapshot ?? empty,empty);
   return {store,entry:target ? entries.get(target) : undefined};
 }
+function ReceiptCheck({store,target,entry}:{store:PublicationRecoveryStore;target:string;entry:Extract<PublicationEntry,{phase:"unknown"}>}) {
+  const cache=useQueryClient();
+  const [checking,setChecking]=useState(false);
+  const [message,setMessage]=useState("");
+  async function check() {
+    if (checking || !store.isActive() || store.getSnapshot().get(target)!==entry) return;
+    setChecking(true);setMessage("");
+    const {key,envelope}=entry.attempt;
+    try {
+      const {command,expectedVersion,reason}=envelope;
+      const receipt=parseReconciliation(await api<unknown>("/command-receipts/"+entry.operation+"/"+encodeURIComponent(target),
+        {method:"POST",key,body:{command,expectedVersion,reason}}),target,entry.operation);
+      if (receipt) {
+        if (store.confirmLookup(target,key,entry.operation,receipt)) {
+          try { await cache.invalidateQueries({queryKey:["admin"]},{throwOnError:true}); }
+          catch { store.markRefreshFailed(target,receipt.commandId); }
+        }
+      } else if (store.getSnapshot().get(target)===entry) setMessage("Подтверждение пока не найдено. Исходный запрос сохранён.");
+    } catch {
+      if (store.getSnapshot().get(target)===entry) setMessage("Не удалось проверить результат. Исходный запрос сохранён.");
+    } finally { setChecking(false); }
+  }
+  return <><Button variant="secondary" loading={checking} onClick={()=>void check()}>Проверить результат</Button>
+    {message && <p className="admin-meta" role="status">{message}</p>}</>;
+}
 export function PublicationRecoveryNotice() {
   const store=usePublicationRecoveryStore();
   const entries=useSyncExternalStore(store?.subscribe ?? noopSubscribe,store?.getSnapshot ?? empty,empty);
@@ -33,6 +61,7 @@ export function PublicationRecoveryNotice() {
       <LivingActionStatus state={entry.phase==="acknowledged" ? {phase:"acknowledged",refresh:entry.refreshFailed?"failed":"current"} : {phase:entry.phase==="sending"?"working":"unknown"}} appearance="bare"/>
       <div className="mz-actions">
         <Link to={"/plans/"+encodeURIComponent(target)}>{entry.operation==="plan.publish"?"Вернуться к публикации":entry.operation==="plan.schedule"?"Вернуться к расписанию":"Вернуться к черновику"}</Link>
+        {entry.phase==="unknown" && <ReceiptCheck key={entry.attempt.key} store={store} target={target} entry={entry}/>}
         {entry.phase==="acknowledged" && <Button variant="quiet" onClick={()=>store.dismiss(target)}>Скрыть подтверждение</Button>}
       </div>
       {entry.phase==="unknown" && entry.retryBlocked && <p className="admin-meta">Повтор заблокирован. Проверьте журнал действий.</p>}
