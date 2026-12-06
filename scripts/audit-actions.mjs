@@ -21,7 +21,7 @@ async function scan(dir) {
     files++;
     const count=[...source.matchAll(/<button\b/g)].length;
     if(count) raw.set(path,count);
-    buttons += [...source.matchAll(/<(?:Button|IconButton)\b/g)].length;
+    buttons += [...source.matchAll(/<(?:Button|IconButton|LivingActionButton)\b/g)].length;
     disclosures += [...source.matchAll(/<Disclosure\b/g)].length;
     rails += [...source.matchAll(/<ActionRail\b/g)].length;
     if(path.startsWith("apps/admin/")) {

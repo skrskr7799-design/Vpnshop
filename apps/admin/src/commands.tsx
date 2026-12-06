@@ -218,8 +218,8 @@ export function Action({ title, operation, permission, target, version, fields =
       <p className="admin-meta">Сервер пока не подтвердил исход команды.</p>
       {retained && !policy.stepUp && <Facts data={{...retained.envelope.command,expectedVersion:retained.envelope.expectedVersion}} />}
       {retryBlocked && <p className="admin-meta">Обнаружено несовпадение ключа запроса. Проверьте журнал действий; новый запрос не создаётся.</p>}
-      <Button variant="secondary" loading={pending} disabled={retryBlocked && !policy.stepUp} onClick={() => policy.stepUp ? setPreviewOpen(true) : void execute()}>
-        {policy.stepUp ? "Вернуться к попытке" : "Повторить тот же запрос"}</Button>
+      <LivingActionButton variant="secondary" working={pending} disabled={retryBlocked && !policy.stepUp} onClick={() => policy.stepUp ? setPreviewOpen(true) : void execute()}
+        label={policy.stepUp ? "Вернуться к попытке" : "Повторить тот же запрос"}/>
     </div> : <form onSubmit={prepare}>
       {inlineReply && <MessageComposer name="publicReply" value={replyDraft} onChange={setReplyDraft}
         label="Ответ клиенту" hint="Сообщение увидит клиент." sendLabel={title} pending={pending} />}
@@ -235,7 +235,7 @@ export function Action({ title, operation, permission, target, version, fields =
       </FormField>)}
       {policy.reason && <FormField label="Причина изменения" hint="Укажите причину для журнала действий.">{control =>
         <Textarea {...control} name="reason" minLength={5} maxLength={500} rows={2} required />}</FormField>}
-      {!inlineReply && <Button type="submit" variant={presentation.danger && !policy.stepUp ? "danger" : "secondary"} loading={pending}>{policy.stepUp ? "Проверить изменения" : title}</Button>}
+      {!inlineReply && <LivingActionButton type="submit" variant={presentation.danger && !policy.stepUp ? "danger" : "secondary"} working={pending} label={policy.stepUp ? "Проверить изменения" : title}/>}
     </form>}
     <SecureConfirmationDialog open={previewOpen} onClose={closePreview} title={title} busy={pending} className="command-confirm"
       headerIcon={reviewedPresentation.icon} impact={confirmationImpact}>
@@ -256,7 +256,7 @@ export function Action({ title, operation, permission, target, version, fields =
         {blockedByOther ? <p className="admin-meta">Сначала проверьте результат другой операции с этим тарифом.</p> : conflict ? <Button variant="secondary" onClick={() => { closePreview(); void cache.invalidateQueries({ queryKey: ["admin"] }); }}>Обновить объект</Button>
           : outstanding ? <>
             {retryBlocked && <p className="admin-meta">Обнаружено несовпадение ключа запроса. Проверьте журнал действий; новый запрос не создаётся.</p>}
-            <Button loading={pending} disabled={retryBlocked} onClick={() => void execute()}>Повторить тот же запрос</Button>
+            <LivingActionButton working={pending} disabled={retryBlocked} onClick={() => void execute()} label="Повторить тот же запрос"/>
           </>
           : <form onSubmit={event => void execute(preview, event)}>
             <SecurePanel>

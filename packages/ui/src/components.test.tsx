@@ -53,6 +53,9 @@ describe("MZT UI semantics", () => {
     expect(html).toContain('aria-busy="true"');
     expect(html.match(/disabled=""/g)).toHaveLength(3);
     expect(html).toContain("Выполнить");
+    expect(html).toContain('data-ready-label="Выполнить"');
+    expect(html).toContain('data-execution-phase="working"');
+    expect(html).toContain('aria-label="Выполняем…"');
   });
   it("announces loading and errors without changing empty state semantics", () => {
     expect(renderToStaticMarkup(<Skeleton />)).toContain('role="status"');
@@ -468,6 +471,8 @@ describe("MZT confirmation presentation", () => {
     expect(html).toContain("aria-labelledby");
     expect(html).toContain('aria-busy="true"');
     expect(html.match(/disabled=""/g)).toHaveLength(2);
+    expect(html).toContain('data-execution-phase="working"');
+    expect(html).toContain('aria-label="Выполняем…"');
     expect(html).not.toContain("<dialog");
     expect(renderToStaticMarkup(<ConfirmationBridge open={false} title="Локальное действие" {...callbacks}><input name="draft"/></ConfirmationBridge>)).toContain('hidden=""');
   });

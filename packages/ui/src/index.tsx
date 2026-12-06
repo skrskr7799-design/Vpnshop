@@ -368,7 +368,7 @@ type ConfirmationControls = { confirmLabel: string; onConfirm: () => void; busy?
 function ConfirmationActions({ confirmLabel, onConfirm, busy, impact = "critical", cancelLabel = "Отмена", onClose, confirmDisabled }: ConfirmationControls & { onClose: () => void }) {
   return <DialogActions>
     <Button variant="secondary" disabled={busy} onClick={onClose}>{cancelLabel}</Button>
-    <Button variant={actionVariant("primary", impact)} disabled={confirmDisabled} loading={busy} onClick={onConfirm}>{confirmLabel}</Button>
+    <LivingActionButton variant={actionVariant("primary", impact)} disabled={confirmDisabled} working={busy} onClick={onConfirm} label={confirmLabel}/>
   </DialogActions>;
 }
 /** Appearance is independent of the operation's authorization and execution policy. */
