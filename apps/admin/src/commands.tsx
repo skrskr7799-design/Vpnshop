@@ -21,9 +21,9 @@ type Envelope = {
 };
 type Preview = Omit<Envelope, "confirmationId"> & { targetId: string };
 export type Result = { commandId: string; result: Record<string, unknown>; invitationToken?: string; stageToken?: string };
-export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, after, context, inlineReply = false, embedded = false, renderFields, onActivityChange }: {
+export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, after, context, inlineReply = false, embedded = false, renderFields, onActivityChange, retainWhileActive = false, priority }: {
   title: string; operation: string; permission: string; target: string | ((body: Command) => string);
-  version: string | number; fields?: Field[]; payload?: Command; baseline?: (command: Command) => Record<string, unknown> | undefined; after?: (response: Result, command: Command) => unknown; context?: string; inlineReply?: boolean; embedded?: boolean; renderFields?: (pending: boolean) => ReactNode; onActivityChange?: (active: boolean) => void;
+  version: string | number; fields?: Field[]; payload?: Command; baseline?: (command: Command) => Record<string, unknown> | undefined; after?: (response: Result, command: Command) => unknown; context?: string; inlineReply?: boolean; embedded?: boolean; renderFields?: (pending: boolean) => ReactNode; onActivityChange?: (active: boolean) => void; retainWhileActive?: boolean; priority?: "primary" | "secondary";
 }) {
   const allowed = useCan(permission);
   const policy = adminCommandPolicy(operation, payload);
@@ -190,5 +190,5 @@ export function Action({ title, operation, permission, target, version, fields =
     </Dialog>
   </>;
   return inlineReply ? <section className="command admin-support-composer" aria-label="Ответ клиенту">{content}</section> : embedded ? <section className="command mz-command-embedded" aria-label={title}>{content}</section> :
-    <Disclosure className="command" variant="action" label={title} {...presentation} onToggle={event => { if (!event.currentTarget.open) setResult(undefined); }}>{content}</Disclosure>;
+    <Disclosure className="command" variant="action" label={title} {...presentation} priority={priority} lockedOpen={retainWhileActive && active} onToggle={event => { if (!event.currentTarget.open) setResult(undefined); }}>{content}</Disclosure>;
 }

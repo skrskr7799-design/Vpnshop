@@ -671,6 +671,7 @@ try {
   await fit();
   await click(plan.name);
   await until(text("История предложений"));
+  assert.ok(await evaluate('(() => {const rail=document.querySelector(".mz-action-rail[data-layout=disclosures]"); return rail?.dataset.appearance==="hybrid" && rail.querySelectorAll("details.command").length===2 && rail.querySelector("[data-priority=primary]").querySelector("summary").textContent.trim()==="Опубликовать предложение";})()'));
   await click("Опубликовать предложение");
   await fill("amountMinor", "10000");
   await fill("reason", "Проверка команды на стенде");
@@ -723,8 +724,20 @@ try {
   await confirmIdentity(false);
   await verifyCommandResult("staff.create-saved");
   await click(staff.username);
+  await until('document.querySelectorAll(".mz-disclosure--group").length === 4');
+  assert.ok(await evaluate('(() => { const groups=[...document.querySelectorAll(".mz-disclosure--group")]; return groups.every(g=>!g.open) && groups[3].querySelector(".mz-disclosure-label").textContent==="Техническая информация"; })()'));
+  await evaluate('document.querySelectorAll(".mz-disclosure--group")[3].querySelector("summary").click()');
+  await until('document.querySelectorAll(".mz-disclosure--group")[3].open');
+  assert.ok(await evaluate('document.querySelectorAll(".mz-disclosure--group")[3].innerText.includes("staff-001")'));
+  await evaluate('document.querySelectorAll(".mz-disclosure--group")[0].querySelector("summary").click()');
   await click("Изменить роль и завершить сессии");
   await fill("role", "SUPPORT");
+  await fill("reason", "Проверка команды на стенде");
+  await click("Проверить изменения");
+  await until('Boolean(document.querySelector("dialog[open]")) && document.querySelector(".mz-disclosure--group").dataset.locked === "true"');
+  await click("Отмена");
+  await until('!document.querySelector("dialog[open]") && !document.querySelector(".mz-disclosure--group").hasAttribute("data-locked")');
+  assert.ok(await evaluate('document.querySelector(".mz-disclosure--group").open'));
   await confirmIdentity();
   await verifyCommandResult("staff.role-saved");
   await fit();

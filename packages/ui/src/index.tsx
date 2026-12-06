@@ -30,12 +30,20 @@ export function IconButton({ icon, label, variant = "quiet", ...props }: ButtonH
   return <Button variant={variant} {...props} className={"mz-icon-button " + (props.className ?? "")} aria-label={label}><Icon name={icon} /></Button>;
 }
 /** Native disclosure preserves keyboard, toggle and expanded state semantics. */
-export function Disclosure({ label, icon, variant = "info", danger = false, className = "", children, ...props }:
-  DetailsHTMLAttributes<HTMLDetailsElement> & { label: string; icon?: IconName; variant?: "info" | "action" | "menu" | "compact"; danger?: boolean }) {
-  return <details {...props} className={`mz-disclosure mz-disclosure--${variant} ${className}`} data-danger={danger || undefined}>
-    <summary className="mz-disclosure-trigger" aria-label={variant === "menu" ? label : undefined}>
-      {(icon || variant === "menu") && <span className="mz-disclosure-icon"><Icon name={icon ?? "more"} size={18} /></span>}
-      {variant !== "menu" && <span className="mz-disclosure-label">{label}</span>}
+export function Disclosure({ label, icon, variant = "info", danger = false, description, lockedOpen = false, priority, className = "", children, onToggle, ...props }:
+  DetailsHTMLAttributes<HTMLDetailsElement> & { label: string; icon?: IconName; variant?: "info" | "action" | "menu" | "compact" | "group"; danger?: boolean; description?: string; lockedOpen?: boolean; priority?: "primary" | "secondary" }) {
+  return <details {...props} className={`mz-disclosure mz-disclosure--${variant} ${className}`} data-danger={danger || undefined}
+    data-priority={priority} data-locked={lockedOpen || undefined} onToggle={event => {
+      if (event.target !== event.currentTarget) return;
+      if (lockedOpen && !event.currentTarget.open) { event.currentTarget.open = true; return; }
+      onToggle?.(event);
+    }}>
+    <summary className="mz-disclosure-trigger" aria-label={variant === "menu" ? label : undefined}
+      aria-disabled={lockedOpen || undefined} onClick={event => { if (lockedOpen) event.preventDefault(); }}>
+      {(icon || variant === "menu") && <span className="mz-disclosure-icon"><Icon name={icon ?? "more"} size={variant === "group" ? 22 : 18} /></span>}
+      {variant === "group" ? <span className="mz-disclosure-group-copy"><span className="mz-disclosure-label">{label}</span>
+        {description && <span className="mz-disclosure-description">{description}</span>}</span>
+        : variant !== "menu" && <span className="mz-disclosure-label">{label}</span>}
       {variant !== "menu" && <span className="mz-disclosure-chevron"><Icon name="chevronDown" size={16} /></span>}
     </summary>
     <div className="mz-disclosure-reveal"><div className="mz-disclosure-content">{children}</div></div>
@@ -577,8 +585,8 @@ export function ConversationMessage({ author, sender, outgoing, dateTime, timeLa
     <div className="mz-message-meta"><strong>{sender}</strong><time dateTime={dateTime}>{timeLabel}</time></div>
     <p className="mz-message-text">{text}</p></li>;
 }
-export function ActionRail({ label, children, appearance = "individual" }: { label: string; children: ReactNode; appearance?: ActionCluster }) {
-  return <div role="group" aria-label={label} className="mz-action-rail" data-appearance={appearance}>{children}</div>;
+export function ActionRail({ label, children, appearance = "individual", layout }: { label: string; children: ReactNode; appearance?: ActionCluster; layout?: "disclosures" }) {
+  return <div role="group" aria-label={label} className="mz-action-rail" data-appearance={appearance} data-layout={layout}>{children}</div>;
 }
 export function CodeDisplay({ children }: { children: ReactNode }) {
   return <code className="mz-code">{children}</code>;

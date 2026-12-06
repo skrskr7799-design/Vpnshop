@@ -374,6 +374,14 @@ function ForId({ render }: { render: (id: string) => ReactNode }) {
   const { id } = useParams();
   return render(encodeURIComponent(id ?? ""));
 }
+// Keep operational information visible; retain every remaining DTO field in technical details.
+const staffProfileFields = ["username", "displayName", "email", "enrollmentState", "activeSessions", "lastLoginAt", "temporaryUntil"];
+function StaffProfile({ row }: { row: Row }) {
+  return <section className="mz-card panel" {...geometryAttributes("cipher-duo", "panel")}>
+    <div className="mz-actions">{valueText(row.role)}<StatusView presentation={lookupStatus(staffStatus, row.status, "admin")} /></div>
+    <Facts statusSource="/staff" data={row} keys={staffProfileFields.filter(key => Object.hasOwn(row,key))} />
+  </section>;
+}
 function StaffOnboarding() {
   const allowed = useCan("staff:write");
   if (!allowed) return null;
@@ -619,7 +627,7 @@ export default function AdminWorkspace() {
       </>}</Detail>} />
       <Route path="plans" element={<List title="Тарифы" path="/plans" columns={["name", "deviceLimit", "isActive", "code", "revision"]}
         filters={[["active", "В продаже", ["true", "false"]]]} destination={row => "/plans/" + row.id}><PlanCreate /></List>} />
-      <Route path="plans/:id" element={<PlanDetail actions={(plan, versions, publications) => <PlanActions plan={plan} versions={versions} publications={publications} />} />} />
+      <Route path="plans/:id" element={<PlanDetail actions={(plan, versions, publications, section) => <PlanActions plan={plan} versions={versions} publications={publications} section={section} />} />} />
       <Route path="support" element={<SupportQueue />}>
         <Route path=":id" element={<SupportDetail command={(ticket, _refresh, history) => <SupportActions key={ticket.id} ticket={ticket} history={history} />} />} />
       </Route>
@@ -635,7 +643,10 @@ export default function AdminWorkspace() {
         destination={row => "/staff/" + row.id} footer={<StaffOnboarding />} /></Permit>} />
       <Route path="staff/:id" element={<Permit permission="staff:read"><Detail title="Сотрудник" path="/staff" hideTitle>{row => <>
         <PageHeader title={typeof row.username === "string" ? row.username : "Сотрудник"} description={typeof row.displayName === "string" ? row.displayName : undefined} />
-        <section className="mz-card panel"><div className="mz-actions">{valueText(row.role)}<StatusView presentation={lookupStatus(staffStatus, row.status, "admin")} /></div><Facts statusSource="/staff" data={row} /></section><StaffActions row={row} />
+        <StaffProfile row={row} /><StaffActions key={row.id} row={row} />
+        <Disclosure variant="group" icon="terminal" label="Техническая информация" description="Идентификаторы и служебные данные">
+          <Facts statusSource="/staff" data={row} keys={Object.keys(row).filter(key => !staffProfileFields.includes(key) && key !== "role" && key !== "status")} />
+        </Disclosure>
       </>}</Detail></Permit>} />
       <Route path="staff/:id/sessions" element={<Permit permission="staff:read">
         <Detail title="Сессии сотрудника" path="/staff">{staff => <List title="Устройства" nested path={`/staff/${staff.id}/sessions`}

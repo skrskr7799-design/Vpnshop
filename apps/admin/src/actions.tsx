@@ -5,7 +5,7 @@ import { permissionPresentation } from "./status-presentation";
 import { MZT_RESERVED_NAMES } from "@vpn/shared";
 import { useMemo, useState } from "react";
 import type { OwnerDevices, PanelAccessManagement } from "@vpn/shared";
-import { ActionPortal, Button, CodeDisplay, Disclosure, FormField, Icon, Input, Tabs, type CommandDockItem, type IconName } from "@vpn/ui";
+import { ActionPortal, ActionRail, Button, CodeDisplay, Disclosure, FormField, Icon, Input, Tabs, type CommandDockItem, type IconName } from "@vpn/ui";
 import { createDraftPlanCode } from "./plan-code";
 import { describeWarningSeconds } from "./operations-presentation";
 import { Link } from "react-router";
@@ -56,7 +56,8 @@ export function PlanCreate() {
       </div>
     </div>} />;
 }
-export function PlanActions({ plan, versions, publications }: { plan: Row; versions: Row[]; publications: Row[] }) {
+export function PlanActions({ plan, versions, publications, section }: { plan: Row; versions: Row[]; publications: Row[]; section: "publication" | "management" }) {
+  const allowed = useCan("plans:write");
   const version = String(plan.revision);
   const pending = publications.find(row => row.status === "SCHEDULED");
   const fields = [
@@ -66,30 +67,34 @@ export function PlanActions({ plan, versions, publications }: { plan: Row; versi
     { name: "amountMinor", label: "Сумма в минимальных единицах", type: "number" as const },
     { name: "deviceLimit", label: "Лимит устройств", type: "number" as const, value: Number(plan.deviceLimit) },
   ];
-  return <>
-    <Action title="Обновить черновик тарифа" operation="plan.update" permission="plans:write" target={plan.id} version={version}
-      fields={[{ name: "name", label: "Название", value: String(plan.name) },
-        { name: "deviceLimit", label: "Лимит устройств", type: "number", value: Number(plan.deviceLimit) }]} />
-    {plan.isActive ? <Action title="Опубликовать предложение" operation="plan.publish" permission="plans:write" target={plan.id} version={version}
+  if (section === "publication") return allowed ? <ActionRail label="Основные действия тарифа" appearance="hybrid" layout="disclosures">
+    {plan.isActive ? <Action priority="primary" retainWhileActive title="Опубликовать предложение" operation="plan.publish" permission="plans:write" target={plan.id} version={version}
       baseline={body => {
         const offer = versions.find(row => !row.withdrawnAt && row.currency === body.currency && Number(row.durationMonths) === Number(body.durationMonths));
         return offer && { name: offer.name, durationMonths: offer.durationMonths, amountMinor: offer.amount, currency: offer.currency, deviceLimit: offer.deviceLimit };
-      }}
-      fields={fields} />
-      : <Action title="Активировать тариф для новых публикаций" operation="plan.update" permission="plans:write"
+      }} fields={fields} />
+      : <Action priority="primary" retainWhileActive title="Активировать тариф для новых публикаций" operation="plan.update" permission="plans:write"
         target={plan.id} version={version} payload={{ isActive: true }} />}
+    <Action retainWhileActive title="Обновить черновик тарифа" operation="plan.update" permission="plans:write" target={plan.id} version={version}
+      fields={[{ name: "name", label: "Название", value: String(plan.name) },
+        { name: "deviceLimit", label: "Лимит устройств", type: "number", value: Number(plan.deviceLimit) }]} />
+  </ActionRail> : null;
+  return <>
     <section className="mz-card panel">
       <h2>Расписание публикаций</h2>
       <p>Дата и время вводятся в часовом поясе устройства. Если тариф изменится, запланированная версия не заменит новые условия.</p>
       {publications.length > 0 && <Table statusSource="/plans/publications" rows={publications} columns={["status", "dueAt", "name", "amountMinor", "currency", "durationMonths"]} />}
-      {Boolean(plan.isActive) && !pending && <Action title="Запланировать публикацию" operation="plan.schedule" permission="plans:write"
+      {Boolean(plan.isActive) && !pending && <Action retainWhileActive title="Запланировать публикацию" operation="plan.schedule" permission="plans:write"
         target={plan.id} version={version} fields={[...fields, { name: "dueAt", label: "Дата и время", type: "datetime-local" }]} />}
-      {pending && <Action title="Отменить запланированную публикацию" operation="plan.cancel_schedule" permission="plans:write"
+      {pending && <Action retainWhileActive title="Отменить запланированную публикацию" operation="plan.cancel_schedule" permission="plans:write"
         target={plan.id} version={version} payload={{ publicationId: pending.id }} context={String(pending.name)} />}
     </section>
-    {versions.filter(row => !row.withdrawnAt).map(row => <Action key={row.id} title={`Снять предложение · ${row.currency} · ${row.durationMonths} мес.`}
+    {allowed && (versions.some(row => !row.withdrawnAt) || Boolean(plan.isActive)) && <section className="mz-card panel">
+      <h2>Управление продажами</h2>
+      {versions.filter(row => !row.withdrawnAt).map(row => <Action retainWhileActive key={row.id} title={`Снять предложение · ${row.currency} · ${row.durationMonths} мес.`}
       operation="plan.retire_offer" permission="plans:write" target={plan.id} version={version} payload={{ offerId: row.id }} />)}
-    {Boolean(plan.isActive) && <Action title="Снять все предложения тарифа" operation="plan.retire" permission="plans:write" target={plan.id} version={version} />}
+    {Boolean(plan.isActive) && <Action retainWhileActive title="Снять все предложения тарифа" operation="plan.retire" permission="plans:write" target={plan.id} version={version} />}
+    </section>}
   </>;
 }
 function PanelAccessActions({ row }: { row: Row }) {
@@ -280,33 +285,46 @@ export function StaffActions({ row }: { row: Row }) {
   const version = String(row.version);
   const current = useSession()!.user.id;
   const context = String(row.username ?? row.id);
-  const identity = { permission: "staff:write", target: row.id, version, context };
+  const identity = { permission: "staff:write", target: row.id, version, context, retainWhileActive: true };
+  const allowed = useCan("staff:write");
   const mutable = row.version !== null && row.status !== "DEACTIVATED";
+  const other = row.id !== current && mutable;
+  const [activeIds, setActiveIds] = useState<string[]>([]);
+  const activity = useMemo(() => Object.fromEntries(["profile","role","password","totp","request","sessions","status","deactivate"].map(id => [id, (active: boolean) => {
+    setActiveIds(previous => active === previous.includes(id) ? previous : active ? [...previous,id] : previous.filter(value => value !== id));
+  }])), []);
+  const locked = (...ids: string[]) => ids.some(id => activeIds.includes(id));
   return <>
-    {mutable && <Action {...identity} title="Изменить профиль сотрудника и завершить сессии" operation="staff.profile"
-      fields={[
-        { name: "username", label: "Имя пользователя", value: context },
-        { name: "displayName", label: "Отображаемое имя", value: String(row.displayName ?? ""), required: false, clearable: true },
-        { name: "contactEmail", label: "Контактная почта", type: "email", value: String(row.email ?? ""), required: false, clearable: true },
-      ]} />}
-    {row.id !== current && mutable && <>
-      <Action {...identity} title="Изменить роль и завершить сессии" operation="staff.role"
-        fields={[{ name: "role", label: "Роль", options: ["SUPPORT", "ADMIN", "OWNER"], value: String(row.role) }]} />
-      <Action {...identity} title={row.status === "BLOCKED" ? "Разблокировать сотрудника" : "Заблокировать сотрудника и завершить сессии"}
-        operation="staff.status" payload={{ status: row.status === "BLOCKED" ? "ACTIVE" : "BLOCKED" }} />
-      <Action {...identity} title="Деактивировать сотрудника и завершить сессии" operation="staff.status" payload={{ status: "DEACTIVATED" }} />
-      <Action {...identity} title="Назначить временный пароль и завершить сессии" operation="staff.password.reset"
-        fields={[{ name: "temporaryPassword", label: "Временный пароль (действует 24 часа)", type: "password" }]} />
-      <Action {...identity} title="Сбросить TOTP и завершить сессии" operation="staff.totp.reset" />
-      <Action {...identity} title="Запросить сброс TOTP с вторым подтверждением" operation="staff.totp.request"
-        fields={[{ name: "recoveryCaseId", label: "ID подтверждённого дела восстановления" }]} />
-      <Action {...identity} title="Завершить все сессии сотрудника" operation="staff.sessions.revoke" />
-    </>}
     <div className="actions"><Link to={`/staff/${row.id}/sessions`}>Сессии сотрудника</Link>
       <Link to={`/audit?entityId=${row.id}`}>История действий</Link></div>
     {(row.resets as Row[] | undefined)?.filter(reset => !reset.approvedBy && reset.actorId !== current && row.id !== current).map(reset =>
       <Action key={reset.id} {...identity} title={"Одобрить сброс TOTP · " + reset.id.slice(0, 8)} operation="staff.totp.approve"
         payload={{ requestId: reset.id }} />)}
+    {allowed && mutable && <Disclosure variant="group" label="Учётная запись" description="Профиль и роль" icon="users" lockedOpen={locked("profile","role")}>
+      <Action {...identity} title="Изменить профиль сотрудника и завершить сессии" operation="staff.profile" onActivityChange={activity.profile}
+        fields={[
+          { name: "username", label: "Имя пользователя", value: context },
+          { name: "displayName", label: "Отображаемое имя", value: String(row.displayName ?? ""), required: false, clearable: true },
+          { name: "contactEmail", label: "Контактная почта", type: "email", value: String(row.email ?? ""), required: false, clearable: true },
+        ]} />
+      {other && <Action {...identity} title="Изменить роль и завершить сессии" operation="staff.role" onActivityChange={activity.role}
+        fields={[{ name: "role", label: "Роль", options: ["SUPPORT", "ADMIN", "OWNER"], value: String(row.role) }]} />}
+    </Disclosure>}
+    {allowed && other && <>
+      <Disclosure variant="group" label="Авторизация" description="Пароль и двухфакторная защита" icon="key" lockedOpen={locked("password","totp","request")}>
+        <Action {...identity} title="Назначить временный пароль и завершить сессии" operation="staff.password.reset" onActivityChange={activity.password}
+          fields={[{ name: "temporaryPassword", label: "Временный пароль (действует 24 часа)", type: "password" }]} />
+        <Action {...identity} title="Сбросить TOTP и завершить сессии" operation="staff.totp.reset" onActivityChange={activity.totp} />
+        <Action {...identity} title="Запросить сброс TOTP с вторым подтверждением" operation="staff.totp.request" onActivityChange={activity.request}
+          fields={[{ name: "recoveryCaseId", label: "ID подтверждённого дела восстановления" }]} />
+      </Disclosure>
+      <Disclosure variant="group" label="Контроль доступа" description="Состояние аккаунта и сеансы" icon="shield" lockedOpen={locked("sessions","status","deactivate")}>
+        <Action {...identity} title="Завершить все сессии сотрудника" operation="staff.sessions.revoke" onActivityChange={activity.sessions} />
+        <Action {...identity} title={row.status === "BLOCKED" ? "Разблокировать сотрудника" : "Заблокировать сотрудника и завершить сессии"}
+          operation="staff.status" payload={{ status: row.status === "BLOCKED" ? "ACTIVE" : "BLOCKED" }} onActivityChange={activity.status} />
+        <Action {...identity} title="Деактивировать сотрудника и завершить сессии" operation="staff.status" payload={{ status: "DEACTIVATED" }} onActivityChange={activity.deactivate} />
+      </Disclosure>
+    </>}
   </>;
 }
 export function Settings({ integrations }: { integrations?: Record<string, unknown> }) {

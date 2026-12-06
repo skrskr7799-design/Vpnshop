@@ -384,3 +384,26 @@ describe("Local Action Portal entry", () => {
     expect(html).toContain('aria-expanded="true"');
   });
 });
+
+describe("MZT grouped disclosure and publication cluster", () => {
+  it("extends native disclosure with a description and retains its mounted content", () => {
+    const html = renderToStaticMarkup(<Disclosure variant="group" label="Учётная запись" description="Профиль и роль" icon="users"><input name="draft"/></Disclosure>);
+    expect(html).toContain("mz-disclosure--group");
+    expect(html).toContain("mz-disclosure-description");
+    expect(html).toContain("Профиль и роль");
+    expect(html).toContain('name="draft"');
+    expect(html).not.toContain('aria-disabled="true"');
+  });
+  it("marks a locked group and keeps critical semantics separate from priority", () => {
+    const html = renderToStaticMarkup(<Disclosure variant="group" label="Авторизация" lockedOpen open><Disclosure variant="action" label="Сбросить TOTP" danger priority="primary">Действие</Disclosure></Disclosure>);
+    expect(html).toContain('data-locked="true"');
+    expect(html).toContain('aria-disabled="true"');
+    expect(html).toContain('data-danger="true"');
+    expect(html).toContain('data-priority="primary"');
+  });
+  it("supports disclosure forms within the existing hybrid rail", () => {
+    const html = renderToStaticMarkup(<ActionRail label="Публикация" appearance="hybrid" layout="disclosures"><Disclosure variant="action" label="Опубликовать" priority="primary">Форма</Disclosure></ActionRail>);
+    expect(html).toContain('data-appearance="hybrid"');
+    expect(html).toContain('data-layout="disclosures"');
+  });
+});

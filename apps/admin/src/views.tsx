@@ -633,7 +633,7 @@ export function Detail({ title, path, children, hideTitle = false }: {
   return <><Breadcrumbs><Link to={back} state={{ focusRow: state?.focusRow }}><Icon name="back" size={16} />К списку</Link></Breadcrumbs>
     {!hideTitle && <PageHeader title={title} />}<RequestState state={query} />{query.data && !query.isError && children(query.data, query.refetch)}</>;
 }
-export function PlanDetail({ actions }: { actions?: (plan: Row, rows: Row[], publications: Row[]) => ReactNode }) {
+export function PlanDetail({ actions }: { actions?: (plan: Row, rows: Row[], publications: Row[], section: "publication" | "management") => ReactNode }) {
   const { id } = useParams();
   const [params, setParams] = useSearchParams();
   const cursor = params.get("cursor");
@@ -641,11 +641,12 @@ export function PlanDetail({ actions }: { actions?: (plan: Row, rows: Row[], pub
   const query = useAdmin<Page & { plan: Row; publications?: Row[] }>(path + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));
   return <><Breadcrumbs><Link to="/plans"><Icon name="back" size={16} />К тарифам</Link></Breadcrumbs>
     <PageHeader title="История предложений" description="Действующие предложения и неизменяемые версии условий." /><RequestState state={query} />{query.data && <>
-    <section className="mz-card panel"><Facts statusSource="/plans" data={query.data.plan} keys={["name", "code", "revision", "deviceLimit", "isActive"]} /></section>
+    <section className="mz-card panel" {...geometryAttributes("cipher-duo", "panel")}><Facts statusSource="/plans" data={query.data.plan} keys={["name", "code", "revision", "deviceLimit", "isActive"]} /></section>
+    {actions?.(query.data.plan, query.data.items, query.data.publications ?? [], "publication")}
     <Table rows={query.data.items} columns={["id", "version", "name", "amount", "currency", "deviceLimit", "durationMonths", "publishedAt", "withdrawnAt"]} />
     <Pagination onFirst={cursor ? () => setParams({}) : undefined}
       onNext={query.data.nextCursor ? () => setParams({ cursor: query.data!.nextCursor! }) : undefined} />
-    {actions?.(query.data.plan, query.data.items, query.data.publications ?? [])}
+    {actions?.(query.data.plan, query.data.items, query.data.publications ?? [], "management")}
   </>}</>;
 }
 

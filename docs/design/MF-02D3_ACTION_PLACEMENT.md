@@ -51,3 +51,7 @@ Owner decision: preserve a previously approved design by default, but replace it
 ### D3B pilot
 
 Subscription local entry groups only link policy, shortening and device limit. Keep extension, compensation, hold/release, reconciliation and binding review visible. Preserve capsule and existing role and eligibility conditions. Use shared ActionPortal with original CommandDock panels, no nested modal layer. Existing active command locks outer entry and internal switch; existing route/tab lifetime and replay limitations remain. This is a reversible pilot pending visual acceptance, not a mandate for staff or plans.
+
+### D3C implementation
+
+Staff uses three independent native Disclosure groups (account, authentication, access) plus technical read-only group. Existing role/state/permission constraints preserved; pending approval commands and links stay visible. No Portal here. Plan publication/activation and draft editing use hybrid rail with full text native disclosures; history stays intact, schedule and sales management separate. No extra menu for one offer retirement. Review real screenshots before wider adoption. Lock only scopes active command disclosure and group, not navigation or server policy.
