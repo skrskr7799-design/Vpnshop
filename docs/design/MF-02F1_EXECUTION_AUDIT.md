@@ -27,3 +27,7 @@ F6 final coverage/guard; G actual screenshot inspection, physical Safari/mobile 
 ### F2 implementation note
 
 ExecutionState and executionPresentation are evidence-driven presentation only. Acknowledged neutral, external/unknown waiting, verified success, and refresh warning separate. LivingActionButton is used in protected admin confirmation only; LivingActionStatus is a noninteractive library surface awaiting F3/F4. No new retry decision or server behavior. Actual busy layout and visual acceptance remain open. F1 and E4 fix CI passed.
+
+### F3A implementation note
+
+Receipt shape and target validation now precede acknowledgement. No generic 4xx key release; only existing reviewed first-attempt rejections. Later 403/409 and malformed successful response keep the original key, and idempotency conflict blocks retry rather than minting a new key. Protected close/reopen keeps the local attempt; actual navigation/remount is not fixed. Query refresh failure remains orthogonal to acknowledgement, and callback receives original receipt once. Browser mock sequence and unit tests added; no changes to server protocol or browser persistence. F3B must handle principal/session-scoped lifetime and read-only reconciliation design; lost transient tokens cannot be reconstructed. F2 CI passed.

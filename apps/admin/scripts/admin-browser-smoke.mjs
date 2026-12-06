@@ -206,6 +206,7 @@ const server = createServer(async (req, res) => {
   }
   if (path.startsWith("/api/commands/")) {
     const operation = path.split("/")[3];
+    const receipt = body => json({status:"SUCCEEDED",targetId:decodeURIComponent(path.split("/")[4]),...body});
     if (operation === "audience.preview") {
       assert.equal(role, "OWNER");
       assert.equal(input.expectedVersion, "0");
@@ -213,7 +214,7 @@ const server = createServer(async (req, res) => {
       assert.equal(decodeURIComponent(path.split("/")[4]), "all");
       assert.deepEqual(input.command, { kind: "MARKETING", title: "Fixture notice", body: "Fixture message" });
       audienceEffect = input.command; audiencePreviewCalls++;
-      return json({ commandId: "audience-preview-command", result: { id: audiencePreviewId, count: 1 } });
+      return receipt({ commandId: "audience-preview-command", result: { id: audiencePreviewId, count: 1 } });
     }
     if (operation === "audience.apply") {
       assert.equal(role, "OWNER");
@@ -223,7 +224,7 @@ const server = createServer(async (req, res) => {
       assert.equal(decodeURIComponent(path.split("/")[4]), audiencePreviewId);
       assert.deepEqual(input.command, audienceEffect);
       audienceApplyCalls++;
-      return json({ commandId: "audience-apply-command", result: { id: audiencePreviewId, outcomes: [{ id: customer.id, status: "NO_CONSENT" }] } });
+      return receipt({ commandId: "audience-apply-command", result: { id: audiencePreviewId, outcomes: [{ id: customer.id, status: "NO_CONSENT" }] } });
     }
     if (operation === "plan.create") {
       assert.equal(role, "OWNER");
@@ -249,7 +250,7 @@ const server = createServer(async (req, res) => {
       }
       assert.equal(req.headers["idempotency-key"], retryPlanKey);
       assert.deepEqual(input, retryPlanBody);
-      return json({ commandId: "plan.create-saved", result: { id: "new-plan", version: 1 } });
+      return receipt({ commandId: "plan.create-saved", result: { id: "new-plan", version: 1 } });
     }
     if (operation === "support.reply" || operation === "support.action") {
       assert.equal(input.confirmationId, undefined);
@@ -262,7 +263,7 @@ const server = createServer(async (req, res) => {
         assert.deepEqual(Object.keys(input.command), ["status"]);
         ticket.status = input.command.status;
       }
-      return json({ commandId: operation + "-saved", result: { replied: operation === "support.reply", after: ticket.status } });
+      return receipt({ commandId: operation + "-saved", result: { replied: operation === "support.reply", after: ticket.status } });
     }
     if (["staff.create", "user.create", "user.activate", "staff.role", "support.reply", "user.password.set"].includes(operation)) {
       if (["staff.role", "staff.create", "user.password.set"].includes(operation)) assert.equal(input.confirmationId, "confirmation-test");
@@ -270,7 +271,7 @@ const server = createServer(async (req, res) => {
       if (operation !== "staff.role") assert.equal(input.reason, undefined);
       if (operation === "user.create") assert.deepEqual(Object.keys(input.command), ["email"]);
       visitedStaffOperations.push(operation);
-      return json({ commandId: operation + "-saved", result: { id: "fixture-committed" } });
+      return receipt({ commandId: operation + "-saved", result: { id: "fixture-committed" } });
     }
     commandCalls++;
     if (commandCalls === 1) {
@@ -280,7 +281,11 @@ const server = createServer(async (req, res) => {
     }
     assert.equal(req.headers["idempotency-key"], commandKey);
     assert.deepEqual(input, commandBody);
-    return json({ commandId: "persisted-command", result: { id: "offer-1" } });
+    // The first write is considered committed but its response was lost. A later
+    // permission rejection and malformed 2xx must not free the original key.
+    if (commandCalls === 2) return json({error:{code:"STEP_UP_REQUIRED"}},403);
+    if (commandCalls === 3) return json({status:"SUCCEEDED",targetId:decodeURIComponent(path.split("/")[4]),result:null});
+    return receipt({ commandId: "persisted-command", result: { id: "offer-1" } });
   }
   return json({ error: { code: "NOT_FOUND" } }, 404);
 });
@@ -713,12 +718,27 @@ try {
   await until(text("Свежий код TOTP"));
   await fill("password", fixtureSignInPassword);
   await fill("code", "123456");
+  const beforeProtectedSubmit = stepUps;
   await click("Подтвердить и выполнить");
   await until(text("Повторить тот же запрос"));
   assert.ok(await evaluate('Boolean(document.querySelector("dialog[open] .mz-quiet-signal[data-tone=waiting] svg"))'), "Unconfirmed privileged command uses waiting semantics");
   await click("Повторить тот же запрос");
-  await verifyCommandResult("persisted-command");
+  await until('Boolean(document.querySelector("dialog[open] .mz-quiet-signal[data-tone=waiting]")) && [...document.querySelectorAll("dialog[open] button")].some(b=>!b.disabled && b.textContent.trim()==="Повторить тот же запрос")');
   assert.equal(commandCalls, 2);
+  assert.equal(await evaluate('Boolean(document.querySelector("dialog[open] [name=password]"))'),false);
+  // Closing the review does not create a new command or discard its key.
+  await send("Input.dispatchKeyEvent", {type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+  await send("Input.dispatchKeyEvent", {type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+  await until('!document.querySelector("dialog[open]")');
+  await click("Вернуться к попытке");
+  await click("Повторить тот же запрос");
+  await until('Boolean(document.querySelector("dialog[open] .mz-quiet-signal[data-tone=waiting]")) && [...document.querySelectorAll("dialog[open] button")].some(b=>!b.disabled && b.textContent.trim()==="Повторить тот же запрос")');
+  assert.equal(commandCalls, 3);
+  assert.equal(await evaluate('Boolean(document.querySelector("dialog[open] [name=password]"))'),false);
+  await click("Повторить тот же запрос");
+  await verifyCommandResult("persisted-command");
+  assert.equal(commandCalls, 4);
+  assert.equal(stepUps,beforeProtectedSubmit+1);
   assert.equal(commandBody.command.amountMinor, 10000);
   async function confirmIdentity(withReason = true) {
     if (withReason) await fill("reason", "Проверка команды на стенде");

@@ -3,11 +3,12 @@ import type { ErrorPresentation } from "@vpn/shared/errors/core";
 import { StatusView } from "@vpn/ui/status";
 import { contextualStatus, commandStatusSource } from "./status-presentation";
 import { actionVariant, type ActionImpact } from "@vpn/ui/actions";
-import { LivingActionButton, FinancialImpact, SecurePanel, SecureConfirmationDialog, Disclosure, Button, Checkbox, CodeDisplay, DialogActions, Feedback, FormField, Input, MessageComposer, PasswordInput, Select, Switch, Textarea } from "@vpn/ui";
+import { LivingActionButton, LivingActionStatus, FinancialImpact, SecurePanel, SecureConfirmationDialog, Disclosure, Button, Checkbox, CodeDisplay, DialogActions, Feedback, FormField, Input, MessageComposer, PasswordInput, Select, Switch, Textarea } from "@vpn/ui";
 import { adminCommandPolicy } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { api, ApiError, adminError } from "./api";
+import { api } from "./api";
+import { commandFailure, parseCommandReceipt, type CommandReceipt } from "./command-recovery";
 import { useCan, useSession } from "./session";
 import { FactComparison, Facts, optionCaption, valueText } from "./views";
 import { commandPresentation } from "./command-presentation";
@@ -22,7 +23,7 @@ type Envelope = {
   command: Command; expectedVersion: string; reason?: string; confirmationId?: string;
 };
 type Preview = Omit<Envelope, "confirmationId"> & { targetId: string };
-export type Result = { commandId: string; result: Record<string, unknown>; invitationToken?: string; stageToken?: string };
+export type Result = CommandReceipt;
 export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, financialFacts, after, context, inlineReply = false, embedded = false, renderFields, onActivityChange, retainWhileActive = false, priority, triggerLabel, iconOnly = false }: {
   title: string; operation: string; permission: string; target: string | ((body: Command) => string);
   version: string | number; fields?: Field[]; payload?: Command; baseline?: (command: Command) => Record<string, unknown> | undefined; financialFacts?: { amountMinor: unknown; currency: unknown }; after?: (response: Result, command: Command) => unknown; context?: string; inlineReply?: boolean; embedded?: boolean; renderFields?: (pending: boolean) => ReactNode; onActivityChange?: (active: boolean) => void; retainWhileActive?: boolean; priority?: "primary" | "secondary"; triggerLabel?: string; iconOnly?: boolean;
@@ -38,6 +39,7 @@ export function Action({ title, operation, permission, target, version, fields =
   const [result, setResult] = useState<Result>();
   const [error, setError] = useState<ErrorPresentation | null>(null);
   const [conflict, setConflict] = useState(false);
+  const [retryBlocked, setRetryBlocked] = useState(false);
   const [pending, setPending] = useState(false);
   const [replyDraft, setReplyDraft] = useState("");
   const sending = useRef(false);
@@ -48,7 +50,7 @@ export function Action({ title, operation, permission, target, version, fields =
   if (!allowed) return null;
   function prepare(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (sending.current) return;
+    if (sending.current || saved.current) return;
     const values = new FormData(event.currentTarget);
     const command = { ...payload };
     for (const field of fields) {
@@ -78,12 +80,13 @@ export function Action({ title, operation, permission, target, version, fields =
     setResult(undefined);
     setError(null);
     setConflict(false);
+    setRetryBlocked(false);
     if (policy.stepUp) setPreviewOpen(true);
     else void execute(prepared);
   }
   async function execute(prepared = preview, event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
-    if (!prepared || sending.current) return;
+    if (!prepared || sending.current || retryBlocked) return;
     sending.current = true;
     setPending(true);
     setError(null);
@@ -106,9 +109,9 @@ export function Action({ title, operation, permission, target, version, fields =
       }
       const { targetId, key, envelope } = saved.current;
       sent = true;
-      const response = await api<Result>(`/commands/${operation}/${encodeURIComponent(targetId)}`, {
+      const response = parseCommandReceipt(await api<unknown>(`/commands/${operation}/${encodeURIComponent(targetId)}`, {
         method: "POST", key, body: envelope,
-      });
+      }), targetId);
       acknowledged = true;
       saved.current = null;
       setPreview(undefined);
@@ -116,16 +119,20 @@ export function Action({ title, operation, permission, target, version, fields =
       setPreviewOpen(false);
       setResult(response);
       if (inlineReply && response.result.replied === true) setReplyDraft("");
-      await cache.invalidateQueries({ queryKey: ["admin"] });
-      await after?.(response, envelope.command);
+      // The committed receipt remains authoritative even if refreshing the UI fails.
+      // Still deliver the one-time response to the existing caller exactly once.
+      try { await cache.invalidateQueries({ queryKey: ["admin"] }, { throwOnError: true }); }
+      finally { await after?.(response, envelope.command); }
     } catch (cause) {
       if (acknowledged) {
         setError({ kind: "availability", tone: "attention", recovery: "refresh", outcome: "not-applicable",
           title: "Команда подтверждена", description: "Не удалось обновить данные после выполнения. Обновите объект, не создавая новую команду." });
       } else {
-        if (cause instanceof ApiError && [400, 401, 403, 404, 409].includes(cause.status)) saved.current = null;
-        setConflict(cause instanceof ApiError && ["VERSION_CONFLICT", "CASE_CHANGED", "STALE_REVISION"].includes(cause.code));
-        setError(adminError(cause, sent ? "command" : "step-up", replay));
+        const failure = commandFailure(cause, sent, replay);
+        if (failure.releaseKey) saved.current = null;
+        setConflict(failure.conflict);
+        setRetryBlocked(failure.retryBlocked);
+        setError(failure.presentation);
       }
     } finally {
       sending.current = false;
@@ -138,6 +145,7 @@ export function Action({ title, operation, permission, target, version, fields =
     setPreview(undefined);
       setReview(undefined);
     setConflict(false);
+    setRetryBlocked(false);
     setError(null);
   }
   const prior = review?.prior;
@@ -151,9 +159,8 @@ export function Action({ title, operation, permission, target, version, fields =
   const resultStatus = result && contextualStatus(resultSource, result.result.status != null ? "status" : "state", result.result.status ?? result.result.state);
   const content = <>
     {result && <section className="admin-command-result">
-      <Feedback tone={waiting ? "waiting" : "info"}>{waiting ? "Ожидаем подтверждения внешнего сервиса" :
-        (operation === "support.reply" || operation === "support.action") && result.result.replied === true
-          ? "Ответ отправлен" : operation === "support.action" && typeof result.result.after === "string" ? "Обращение обновлено" : operation === "plan.create" && typeof result.result.id === "string" ? "Тариф создан" : "Результат получен"}</Feedback>
+      {waiting ? <LivingActionStatus state={{phase:"external-waiting"}} appearance="bare" /> : <Feedback tone="info">{(operation === "support.reply" || operation === "support.action") && result.result.replied === true
+          ? "Ответ отправлен" : operation === "support.action" && typeof result.result.after === "string" ? "Обращение обновлено" : operation === "plan.create" && typeof result.result.id === "string" ? "Тариф создан" : "Результат получен"}</Feedback>}
       {!waiting && (result.result.status != null || result.result.state != null) &&
         <p className="admin-meta">Состояние: {resultStatus ? <StatusView presentation={resultStatus} /> : valueText(result.result.status ?? result.result.state)}</p>}
       {result.invitationToken && <p>Одноразовый код для защищённой передачи <CodeDisplay>{result.invitationToken}</CodeDisplay></p>}
@@ -165,7 +172,8 @@ export function Action({ title, operation, permission, target, version, fields =
     {!previewOpen && error && <ErrorSignal presentation={error} appearance="edge" />}
     {!previewOpen && saved.current ? <div className="mz-actions">
       <p className="admin-meta">Сервер пока не подтвердил исход команды.</p>
-      <Button variant="secondary" loading={pending} onClick={() => policy.stepUp ? setPreviewOpen(true) : void execute()}>
+      {retryBlocked && <p className="admin-meta">Обнаружено несовпадение ключа запроса. Проверьте журнал действий; новый запрос не создаётся.</p>}
+      <Button variant="secondary" loading={pending} disabled={retryBlocked && !policy.stepUp} onClick={() => policy.stepUp ? setPreviewOpen(true) : void execute()}>
         {policy.stepUp ? "Вернуться к попытке" : "Повторить тот же запрос"}</Button>
     </div> : <form onSubmit={prepare}>
       {inlineReply && <MessageComposer name="publicReply" value={replyDraft} onChange={setReplyDraft}
@@ -201,7 +209,10 @@ export function Action({ title, operation, permission, target, version, fields =
         </section>
         {error && <ErrorSignal presentation={error} appearance="edge" />}
         {conflict ? <Button variant="secondary" onClick={() => { closePreview(); void cache.invalidateQueries({ queryKey: ["admin"] }); }}>Обновить объект</Button>
-          : saved.current ? <Button loading={pending} onClick={() => void execute()}>Повторить тот же запрос</Button>
+          : saved.current ? <>
+            {retryBlocked && <p className="admin-meta">Обнаружено несовпадение ключа запроса. Проверьте журнал действий; новый запрос не создаётся.</p>}
+            <Button loading={pending} disabled={retryBlocked} onClick={() => void execute()}>Повторить тот же запрос</Button>
+          </>
           : <form onSubmit={event => void execute(preview, event)}>
             <SecurePanel>
               <label>Служебный пароль<PasswordInput name="password" autoComplete="current-password" required /></label>
