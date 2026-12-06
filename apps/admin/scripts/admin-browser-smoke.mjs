@@ -20,6 +20,8 @@ let role = "OWNER";
 let capturingScreens = false;
 let customerRight = "ACTIVE";
 let customerPortalFixture = false;
+// Granted for the subscription Portal scenario; explicitly revoked for the audience isolation scenario.
+let subscriptionAdjustmentGranted = true;
 let panelDisabled = false;
 let commandCalls = 0;
 let audiencePreviewCalls = 0;
@@ -114,7 +116,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/auth/logout") { signedIn = false; return res.writeHead(204).end(); }
   const admin = role === "OWNER";
   const permissions = ["dashboard:read", "users:read", "orders:read", "plans:read", "support:read", "support:reply", "ops:read", "jobs:read",
-    ...(admin ? ["jobs:write", "bindings:write", "access:write", "plans:write", "finance:read", "audit:read", "staff:read", "staff:write", "users:create", "users:write", "security:self", "support:write", "settings:write", "subscription:adjust"] : [])];
+    ...(admin ? ["jobs:write", "bindings:write", "access:write", "plans:write", "finance:read", "audit:read", "staff:read", "staff:write", "users:create", "users:write", "security:self", "support:write", "settings:write", ...(subscriptionAdjustmentGranted ? ["subscription:adjust"] : [])] : [])];
   if (path === "/api/me") return json({ user: { id: role, username: role.toLowerCase(), email: role.toLowerCase() + "@example.invalid", role },
     security: { policy: "required", enrolled: true, requiresTotp: true, version: 3 }, permissions });
   if (path === "/api/dashboard") return json({ asOf: now, range: { from: "2026-11-01T00:00:00Z", to: "2026-12-01T00:00:00Z" }, users: block({ total: 1010, new: 18, ...(admin ? { paidInWindow: 3 } : {}) }), subscriptions: block({ active: 82, panelReady: 75 }), orders: block({ paid: 56 }),
@@ -772,8 +774,18 @@ try {
   assert.deepEqual(visitedStaffOperations, ["staff.create", "staff.role", "user.create", "user.activate", "user.password.set", "revoke-others"]);
   await menu("Аудитории");
   await until(text("Сохранённые сегменты"));
+  // Positive control: the earlier Portal fixture legitimately granted subscription adjustment.
+  await until('Boolean(document.querySelector("select option[value=COMPENSATE]"))');
   assert.equal(await evaluate(text("Предпросмотр сообщения")), false);
+  // Restore the original restricted audience principal and reload, so the cached /me
+  // cannot accidentally carry the Portal permission into the negative authorization test.
+  subscriptionAdjustmentGranted = false;
+  await send("Page.navigate", { url: origin + "/segments" });
+  await until(text("Сохранённые сегменты"));
+  await until('Boolean(document.querySelector("select option[value=NOTICE]"))');
+  assert.equal(await evaluate('Boolean(document.querySelector("select option[value=COMPENSATE]"))'), false);
   assert.equal(await evaluate(text("Начислить дни")), false);
+  assert.equal(await evaluate(text("Предпросмотр сообщения")), false);
   await evaluate(`(() => {
     const select = [...document.querySelectorAll("select")].find(node => [...node.options].some(option => option.value === "NOTICE"));
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(select, "NOTICE");
