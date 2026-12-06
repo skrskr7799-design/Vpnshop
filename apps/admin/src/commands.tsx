@@ -3,7 +3,7 @@ import type { ErrorPresentation } from "@vpn/shared/errors/core";
 import { StatusView } from "@vpn/ui/status";
 import { contextualStatus, commandStatusSource } from "./status-presentation";
 import { actionVariant, type ActionImpact } from "@vpn/ui/actions";
-import { FinancialImpact, SecurePanel, SecureConfirmationDialog, Disclosure, Button, Checkbox, CodeDisplay, DialogActions, Feedback, FormField, Input, MessageComposer, PasswordInput, Select, Switch, Textarea } from "@vpn/ui";
+import { LivingActionButton, FinancialImpact, SecurePanel, SecureConfirmationDialog, Disclosure, Button, Checkbox, CodeDisplay, DialogActions, Feedback, FormField, Input, MessageComposer, PasswordInput, Select, Switch, Textarea } from "@vpn/ui";
 import { adminCommandPolicy } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -209,7 +209,7 @@ export function Action({ title, operation, permission, target, version, fields =
             </SecurePanel>
             <DialogActions>
               <Button variant="secondary" disabled={pending} onClick={closePreview}>Отмена</Button>
-              <Button variant={actionVariant("primary", confirmationImpact)} type="submit" loading={pending}>Подтвердить и выполнить</Button>
+              <LivingActionButton variant={actionVariant("primary", confirmationImpact)} type="submit" working={pending} label="Подтвердить и выполнить" />
             </DialogActions>
           </form>}
       </>}

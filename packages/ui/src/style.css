@@ -1069,3 +1069,19 @@ html:has(.mz-mobile-sidebar[open]) { overflow: hidden; }
 @media(forced-colors:active) {
   .mz-secure-panel,.mz-secure-icon,.mz-secure-target { border:1px solid ButtonText; color:CanvasText; background:Canvas; }
 }
+
+/* MF-02F2: reserve both label sizes, including wrapped lines, in one native button.
+   The pseudo-elements are nonvisible sizing content; aria-label is the active label. */
+.mz-button.mz-living-action { display:inline-grid; grid-template-columns:1em minmax(0,auto) 1em; grid-template-rows:auto; align-items:center; min-height:48px; }
+.mz-living-action::before,.mz-living-action::after,.mz-living-action-label { grid-area:1 / 2; min-width:0; overflow-wrap:anywhere; }
+.mz-living-action::before,.mz-living-action::after { visibility:hidden; pointer-events:none; white-space:normal; }
+.mz-living-action::before { content:attr(data-ready-label); }
+.mz-living-action::after { content:attr(data-working-label); }
+.mz-living-action > .mz-spinner { grid-area:1 / 1; }
+.mz-button.mz-living-action[data-execution-phase="working"]:disabled { color:var(--mz-violet); background:var(--mz-selected); border-color:var(--mz-control-border); }
+.mz-living-action-status { display:grid; gap:8px; min-width:0; }
+@media(prefers-reduced-motion:reduce) { .mz-living-action > .mz-spinner { animation:none; } }
+[data-mzt-reduce-motion] .mz-living-action > .mz-spinner { animation:none; }
+@media(forced-colors:active) {
+  .mz-button.mz-living-action[data-execution-phase="working"]:disabled { color:GrayText; background:Canvas; border-color:GrayText; }
+}

@@ -1,7 +1,7 @@
 import { geometryAttributes, type GeometryFamily, type GeometrySize } from "./geometry/core";
 import type { StatusTone } from "./status/core";
-import { actionVariant, type ActionVariant, type ActionCluster, type ActionImpact } from "./actions/core";
-export type { ActionVariant, ActionCluster } from "./actions/core";
+import { actionVariant, executionPresentation, type ExecutionState, type ActionVariant, type ActionCluster, type ActionImpact } from "./actions/core";
+export type { ActionVariant, ActionCluster, ExecutionState, ExecutionPhase } from "./actions/core";
 import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentPropsWithRef, type HTMLAttributes,
   type DetailsHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { Icon, type IconName } from "./icons";
@@ -25,6 +25,25 @@ export function Button({ variant = "primary", block, loading, disabled, type = "
     disabled={disabled || loading} aria-busy={loading || undefined}>
     {loading && <span className="mz-spinner" aria-hidden="true" />}{children}
   </button>;
+}
+/** Keeps the existing Button submit/disabled/loading behavior. Reserves both label sizes in CSS. */
+export function LivingActionButton({ label, workingLabel = "Выполняем…", working = false, className = "", ...props }:
+  Omit<ComponentPropsWithRef<"button">, "children" | "aria-label"> & { label: string; workingLabel?: string; working?: boolean; variant?: ActionVariant; block?: boolean }) {
+  const visible = working ? workingLabel : label;
+  return <Button {...props} className={"mz-living-action " + className} loading={working} aria-label={visible}
+    data-execution-phase={working?"working":"ready"} data-ready-label={label} data-working-label={workingLabel}>
+    <span className="mz-living-action-label">{visible}</span>
+  </Button>;
+}
+/** Noninteractive state presentation. Recovery controls and their eligibility stay with the caller. */
+export function LivingActionStatus({ state, appearance = "edge" }: { state: ExecutionState; appearance?: "bare" | "edge" }) {
+  const presentation=executionPresentation(state);
+  return <div className="mz-living-action-status" data-execution-phase={state.phase}>
+    <QuietSignal tone={presentation.tone} appearance={appearance} title={presentation.title} announce="status">{presentation.description}</QuietSignal>
+    {presentation.refreshWarning && <QuietSignal tone={presentation.refreshWarning.tone} appearance={appearance} title={presentation.refreshWarning.title} announce="status">
+      {presentation.refreshWarning.description}
+    </QuietSignal>}
+  </div>;
 }
 export function IconButton({ icon, label, variant = "quiet", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string; variant?: ActionVariant }) {
   return <Button variant={variant} {...props} className={"mz-icon-button " + (props.className ?? "")} aria-label={label}><Icon name={icon} /></Button>;

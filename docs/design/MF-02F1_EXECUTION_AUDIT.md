@@ -23,3 +23,7 @@ F3 admin reconciliation: review protocol changes before implementation, explicit
 F4 external access: enqueue acknowledgement/receipt ID vs verified outcome, same-key recovery, active queue/review, closure/navigation, refresh failure, capability disabled, budget and selector matching; include checkout/payment/support targeted review, no universal mutation retry.
 F5 Inline Bridge only after F4 proves safe recovery; keep bulk, rotate, protected and financial dialogs. Preserve target and focus, cannot conceal unresolved request.
 F6 final coverage/guard; G actual screenshot inspection, physical Safari/mobile and full CI. Main/release/production untouched. This F1 is a focused audit and proposed gates, not completed fixes or a claim of comprehensive safety.
+
+### F2 implementation note
+
+ExecutionState and executionPresentation are evidence-driven presentation only. Acknowledged neutral, external/unknown waiting, verified success, and refresh warning separate. LivingActionButton is used in protected admin confirmation only; LivingActionStatus is a noninteractive library surface awaiting F3/F4. No new retry decision or server behavior. Actual busy layout and visual acceptance remain open. F1 and E4 fix CI passed.

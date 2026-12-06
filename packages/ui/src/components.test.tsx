@@ -1,7 +1,7 @@
 import { EventLogEntry, TimelineEntry } from "./events";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ActionPortal, IconButton, Card, Dialog, SignatureScene, SupportHeader, SecuritySymbol, securityCount, CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, NotificationCount, PlatformSelector, SectionCapsule, BrandMark, Button, ConfirmDialog, ConfirmationBridge, ImpactPreview, FinancialImpact, SecurePanel, SecureConfirmationDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, ActionRail, DataListHeader, EventLog, Feedback, QuietSignal, Toast, ObservationStatus, MetricCard } from "./index";
+import { ActionPortal, IconButton, Card, Dialog, SignatureScene, SupportHeader, SecuritySymbol, securityCount, CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, NotificationCount, PlatformSelector, SectionCapsule, BrandMark, Button, LivingActionButton, LivingActionStatus, ConfirmDialog, ConfirmationBridge, ImpactPreview, FinancialImpact, SecurePanel, SecureConfirmationDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, ActionRail, DataListHeader, EventLog, Feedback, QuietSignal, Toast, ObservationStatus, MetricCard } from "./index";
 
 describe("MZT UI semantics", () => {
   it("renders only real notification counts, preserving unknown and capped states", () => {
@@ -524,5 +524,41 @@ describe("MZT Secure Confirmation",()=>{
     const html=renderToStaticMarkup(<SecureConfirmationDialog open title="Проверка" onClose={()=>{}} impact={impact}><SecurePanel>Поля</SecurePanel></SecureConfirmationDialog>);
     expect(html).toContain("mz-confirmation--"+impact);
     expect(html).toContain("mz-secure-panel");
+  });
+});
+
+describe("MZT Living Action foundation",()=>{
+  it("keeps a native submit with both reserved labels and only active accessible text",()=>{
+    const html=renderToStaticMarkup(<LivingActionButton type="submit" variant="danger" label="Подтвердить и выполнить"/>);
+    expect(html).toContain('type="submit"');
+    expect(html).toContain("mz-button--danger");
+    expect(html).toContain('data-execution-phase="ready"');
+    expect(html).toContain('aria-label="Подтвердить и выполнить"');
+    expect(html).toContain('data-working-label="Выполняем…"');
+    expect(html).not.toContain('disabled=""');
+  });
+  it("uses the existing native busy lock and spinner without changing sizing labels",()=>{
+    const html=renderToStaticMarkup(<LivingActionButton type="submit" working label="Подтвердить и выполнить"/>);
+    expect(html).toContain('data-execution-phase="working"');
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain('disabled=""');
+    expect(html).toContain('aria-label="Выполняем…"');
+    expect(html).toContain('data-ready-label="Подтвердить и выполнить"');
+    expect(html).toContain("mz-spinner");
+  });
+  it("does not offer automatic or unauthorized retry controls for unknown outcomes",()=>{
+    const html=renderToStaticMarkup(<LivingActionStatus state={{phase:"unknown"}}/>);
+    expect(html).toContain('data-tone="waiting"');
+    expect(html).toContain('role="status"');
+    expect(html).toContain("Проверьте результат");
+    expect(html).not.toContain("<button");
+  });
+  it("keeps acknowledgement and refresh failure independently visible",()=>{
+    const html=renderToStaticMarkup(<LivingActionStatus state={{phase:"acknowledged",refresh:"failed"}}/>);
+    expect(html).toContain("Запрос принят");
+    expect(html).toContain("Не удалось обновить данные");
+    expect(html).toContain('data-tone="neutral"');
+    expect(html).toContain('data-tone="attention"');
+    expect(html).not.toContain('data-tone="success"');
   });
 });
