@@ -3,6 +3,7 @@ import { readFileSync, readdirSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { scanErrorSites, registryCodes, compareCoverage } from "./audit-scanner.mjs";
+import { classifyAudit } from "./audit-classification.mjs";
 
 const root = fileURLToPath(new URL("../../../../", import.meta.url));
 const baseline = "e6af8c975895c7c360d3e6a2a6be7371bab24dd5";
@@ -27,6 +28,7 @@ const priorRegistry = catalog(baselineRead);
 const known = new Set(Object.values(registry).flat());
 const oldKnown = new Set(Object.values(priorRegistry).flat());
 const result = compareCoverage(current, old, known, oldKnown);
+const classification = classifyAudit(result.gaps, result.dynamic);
 const report = {
   baseline,
   files: currentPaths.length,
@@ -35,6 +37,7 @@ const report = {
   registryCounts: Object.fromEntries(Object.entries(registry).map(([domain, codes]) => [domain,codes.length])),
   uniqueRegistryCodes: known.size,
   ...result,
+  ...classification,
 };
 const destination = process.argv[2];
 if (!destination) throw new Error("Pass a report output path");
@@ -44,4 +47,6 @@ console.log("MZT error audit: " + JSON.stringify({files: report.files, literalSi
 for (const gap of result.gaps) console.log("Unregistered literal site: " + gap.path + ":" + gap.line + " " + gap.kind + " " + gap.code);
 for (const site of result.dynamic) console.log("Unresolved dynamic site: " + site.path + ":" + site.line + " " + site.kind);
 for (const gap of result.newGaps) console.error("New unregistered error: " + gap.path + ":" + gap.line + " " + gap.kind + " " + gap.code);
-if (result.newGaps.length) process.exitCode = 1;
+console.log("MZT error classification: " + JSON.stringify({ excluded: classification.excluded.length, unclassified: classification.unclassified.length, unclassifiedDynamic: classification.unclassifiedDynamic.length }));
+for (const site of [...classification.unclassified, ...classification.unclassifiedDynamic]) console.error("Unclassified error site: " + site.path + ":" + site.line + " " + site.kind + " " + (site.code ?? "dynamic"));
+if (result.newGaps.length || classification.unclassified.length || classification.unclassifiedDynamic.length) process.exitCode = 1;

@@ -3,7 +3,8 @@ import { useForm } from "react-hook-form";
 import { Link } from "react-router";
 import { useProductConfig } from "../../../config";
 import { ProductLinks } from "../../../components/ProductLinks";
-import { Alert } from "../../../components/Alert/Alert";
+import { ErrorSignal } from "@vpn/ui/error-signal";
+import { entryError } from "../entry-errors";
 import { AuthPage } from "../../../components/AuthPage/AuthPage";
 import { AuthModeCapsule } from "../../../components/AuthPage/AuthModeCapsule";
 import { Button } from "../../../components/Button/Button";
@@ -12,7 +13,7 @@ import { Field } from "../../../components/Field/Field";
 import { PasswordField } from "../../../components/Field/PasswordField";
 import { OAuthButtons } from "../../../components/OAuthButtons/OAuthButtons";
 import { NameField } from "../NameSelection";
-import { getErrorMessage } from "../errors";
+
 import { useRegister } from "../queries";
 import { registerFormSchema, type RegisterForm } from "../schemas";
 
@@ -63,7 +64,7 @@ export function RegisterPage({ initialEmail = "", onBack }: { initialEmail?: str
         noValidate
         onSubmit={handleSubmit(({ email, password, name }) => registration.mutate({ email, password, name }))}
       >
-        {registration.isError && <Alert variant="error">{getErrorMessage(registration.error)}</Alert>}
+        {registration.isError && <ErrorSignal presentation={entryError(registration.error, "register")} appearance="edge" />}
         <Field
           label="Электронная почта"
           type="email"

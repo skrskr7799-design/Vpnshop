@@ -89,4 +89,10 @@ export const adminErrors = {
   UNAUTHENTICATED: { kind: "authentication", tone: "working", recovery: "reauthenticate", title: "Требуется вход", description: "Сеанс завершён. Войдите снова." },
   MZT_NAME_TAKEN: { kind: "validation", tone: "attention", recovery: "correct-input", title: "Проверьте данные", description: "Имя уже занято. Проверьте данные клиента." },
   PANEL_ACCESS_WRITES_DISABLED: { kind: "restriction", tone: "neutral", recovery: "none", title: "Действие недоступно", description: "Изменение данных подключения отключено в настройках." },
+  BAD_REQUEST: { kind: "validation", tone: "attention", recovery: "correct-input", title: "Проверьте данные", description: "Запрос не удалось обработать. Проверьте введённые данные." },
+  INTERNAL: { kind: "availability", tone: "danger", recovery: "wait", title: "Временно недоступно", description: "Сервис временно недоступен. Проверьте состояние операции." },
+  DRAINING: { kind: "availability", tone: "danger", recovery: "wait", title: "Временно недоступно", description: "Сервис обновляется. Проверьте состояние операции позднее." },
+  UNAVAILABLE: { kind: "availability", tone: "danger", recovery: "wait", title: "Временно недоступно", description: "Сервис временно недоступен. Проверьте состояние операции." },
+  INVALID_CURSOR: { kind: "conflict", tone: "attention", recovery: "refresh", title: "Список изменился", description: "Вернитесь к началу списка и обновите данные." },
+  LEASED: { kind: "conflict", tone: "waiting", recovery: "check-result", title: "Операция обрабатывается", description: "Другая задача уже обрабатывает эту подписку. Проверьте результат перед продолжением." },
 } as const satisfies ErrorRegistry;

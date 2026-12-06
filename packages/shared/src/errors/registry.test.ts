@@ -5,8 +5,8 @@ import { adminErrors } from "./admin";
 import { lookupError } from "./core";
 describe("contextual error registry baseline", () => {
   it("tracks expanded contextual definitions", () => {
-    expect([authErrors, accountErrors, adminErrors].map(x => Object.keys(x).length)).toEqual([45,40,87]);
-    expect(new Set([authErrors,accountErrors,adminErrors].flatMap(x => Object.keys(x))).size).toBe(141);
+    expect([authErrors, accountErrors, adminErrors].map(x => Object.keys(x).length)).toEqual([49,46,93]);
+    expect(new Set([authErrors,accountErrors,adminErrors].flatMap(x => Object.keys(x))).size).toBe(149);
   });
   it("retains customer and admin credential wording", () => {
     expect(authErrors.INVALID_CREDENTIALS.description).toBe("Неверная почта или пароль.");

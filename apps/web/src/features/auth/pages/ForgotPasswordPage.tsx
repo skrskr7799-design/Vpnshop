@@ -2,12 +2,13 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { forgotPasswordSchema, type ForgotPasswordInput } from "@vpn/shared/auth";
 import { useForm } from "react-hook-form";
 import { Link } from "react-router";
-import { Alert } from "../../../components/Alert/Alert";
+import { ErrorSignal } from "@vpn/ui/error-signal";
+import { entryError } from "../entry-errors";
 import { AuthPage } from "../../../components/AuthPage/AuthPage";
 import { Button } from "../../../components/Button/Button";
 import { ButtonLink } from "../../../components/Button/ButtonLink";
 import { Field } from "../../../components/Field/Field";
-import { getErrorMessage } from "../errors";
+
 import { useAuthCapabilities } from "../oauth";
 import { useForgotPassword } from "../queries";
 
@@ -41,7 +42,7 @@ export function ForgotPasswordPage() {
   return (
     <AuthPage title="Сброс пароля" lead="Укажите email, и мы отправим ссылку для создания нового пароля.">
       <form className="auth-form" noValidate onSubmit={handleSubmit((values) => forgot.mutate(values))}>
-        {forgot.isError && <Alert variant="error">{getErrorMessage(forgot.error)}</Alert>}
+        {forgot.isError && <ErrorSignal presentation={entryError(forgot.error, "forgot")} appearance="edge" />}
         <Field
           label="Электронная почта"
           type="email"

@@ -1,12 +1,13 @@
 import { useMutation } from "@tanstack/react-query";
 import type { FormEvent } from "react";
 import { Link } from "react-router";
-import { Alert } from "../../../components/Alert/Alert";
+import { ErrorSignal } from "@vpn/ui/error-signal";
+import { entryError } from "../entry-errors";
 import { AuthPage } from "../../../components/AuthPage/AuthPage";
 import { Button } from "../../../components/Button/Button";
 import { Field } from "../../../components/Field/Field";
 import { authApi } from "../api";
-import { getErrorMessage } from "../errors";
+
 import { useAuthCapabilities } from "../oauth";
 
 export function ActivationPage() {
@@ -24,7 +25,7 @@ export function ActivationPage() {
     {unavailable ? <p>Автоматические письма сейчас недоступны. Обратитесь к оператору для ручной активации.</p> :
       <form className="auth-form" onSubmit={submit}>
         {resend.isSuccess && <p role="status">Если аккаунт существует и адрес ожидает подтверждения, письмо поставлено в очередь.</p>}
-        {resend.isError && <Alert variant="error">{getErrorMessage(resend.error)}</Alert>}
+        {resend.isError && <ErrorSignal presentation={entryError(resend.error, "activation")} appearance="edge" />}
         <Field label="Электронная почта" type="email" name="email" autoComplete="email" required />
         <Button type="submit" loading={resend.isPending}>Повторить запрос подтверждения</Button>
       </form>}

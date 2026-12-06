@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
-import { ApiError } from "../../../api/ApiError";
+import { ErrorSignal } from "@vpn/ui/error-signal";
+import { entryError } from "../entry-errors";
 import { useConsumedSearchParam } from "../../../hooks/useConsumedSearchParam";
 import { AuthPage } from "../../../components/AuthPage/AuthPage";
 import { ButtonLink } from "../../../components/Button/ButtonLink";
@@ -27,14 +28,12 @@ export function VerifyEmailPage() {
   }
 
   if (isError || !token) {
+    const presentation = token ? entryError(error, "verify") : null;
     return (
-      <AuthPage
-        title="Ссылка не работает"
-        lead={error instanceof ApiError && ["UNAUTHENTICATED", "VERIFICATION_SESSION_REQUIRED"].includes(error.code)
-          ? "Для добавления адреса откройте ссылку в браузере, где запросили подтверждение. При необходимости запросите новую ссылку в кабинете."
-          : "Ссылка недействительна или устарела. Повторите запрос подтверждения."}
-      >
-        <ButtonLink to="/activation">Запросить подтверждение</ButtonLink>
+      <AuthPage title={presentation?.title ?? "Ссылка не работает"}>
+        {presentation ? <ErrorSignal presentation={presentation} appearance="edge" /> : <p>Ссылка отсутствует. Запросите новую.</p>}
+        {presentation?.outcome === "unknown" ? <ButtonLink to="/login">Проверить состояние входа</ButtonLink> :
+          <ButtonLink to="/activation">Запросить подтверждение</ButtonLink>}
       </AuthPage>
     );
   }

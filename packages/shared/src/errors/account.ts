@@ -42,4 +42,10 @@ export const accountErrors = {
   RATE_LIMIT_EXCEEDED: { kind: "restriction", tone: "attention", recovery: "wait", title: "Слишком много попыток", description: "Подождите перед следующим запросом." },
   UNAUTHENTICATED: { kind: "authentication", tone: "working", recovery: "reauthenticate", title: "Требуется вход", description: "Войдите снова, чтобы продолжить." },
   ACCOUNT_BLOCKED: { kind: "restriction", tone: "neutral", recovery: "none", title: "Действие недоступно", description: "Аккаунт заблокирован. Обратитесь в поддержку." },
+  BAD_REQUEST: { kind: "validation", tone: "attention", recovery: "correct-input", title: "Проверьте данные", description: "Запрос не удалось обработать. Проверьте введённые данные." },
+  INTERNAL: { kind: "availability", tone: "danger", recovery: "wait", title: "Временно недоступно", description: "Сервис временно недоступен. Проверьте состояние операции." },
+  DRAINING: { kind: "availability", tone: "danger", recovery: "wait", title: "Временно недоступно", description: "Сервис обновляется. Проверьте состояние операции позднее." },
+  UNKNOWN: { kind: "unknown", tone: "attention", recovery: "refresh", title: "Не удалось получить данные", description: "Обновите данные и проверьте состояние." },
+  INVALID_CURSOR: { kind: "conflict", tone: "attention", recovery: "refresh", title: "Список изменился", description: "Вернитесь к началу списка и обновите данные." },
+  INVALID_PAYMENT_REDIRECT: { kind: "uncertain", tone: "waiting", recovery: "check-result", title: "Требуется проверка", description: "Не удалось получить безопасную ссылку оплаты. Проверьте заказ перед повторной оплатой." },
 } as const satisfies ErrorRegistry;

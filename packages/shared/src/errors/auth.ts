@@ -47,4 +47,8 @@ export const authErrors = {
   NOT_FOUND: { kind: "restriction", tone: "neutral", recovery: "refresh", title: "Запись недоступна", description: "Запись недоступна. Обновите страницу." },
   FORBIDDEN: { kind: "restriction", tone: "neutral", recovery: "none", title: "Действие недоступно", description: "Действие недоступно для этого аккаунта." },
   MZT_NAME_REQUIRED: { kind: "validation", tone: "attention", recovery: "correct-input", title: "Проверьте данные", description: "Выберите имя для своего аккаунта." },
+  BAD_REQUEST: { kind: "validation", tone: "attention", recovery: "correct-input", title: "Проверьте данные", description: "Запрос не удалось обработать. Проверьте введённые данные." },
+  INTERNAL: { kind: "availability", tone: "danger", recovery: "wait", title: "Временно недоступно", description: "Сервис временно недоступен. Проверьте состояние операции." },
+  DRAINING: { kind: "availability", tone: "danger", recovery: "wait", title: "Временно недоступно", description: "Сервис обновляется. Проверьте состояние операции позднее." },
+  UNKNOWN: { kind: "unknown", tone: "attention", recovery: "refresh", title: "Не удалось получить данные", description: "Обновите данные и проверьте состояние." },
 } as const satisfies ErrorRegistry;
