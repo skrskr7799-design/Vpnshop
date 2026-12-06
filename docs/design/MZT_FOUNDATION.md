@@ -9,7 +9,7 @@ Base: published v2.1.3 `d631d03b0c0b4c43f9e80910e49be4b13bf851f9`. Work branch `
 | MF-01C | Migrate auth and customer adapters, preserving session boundaries, raw response contracts and field validation |
 | MF-01D | Migrate admin and command/confirmation outcomes, preserve authorization, idempotency and version checks |
 | MF-01E | Shared presentation modes and regression tests; release gate, bundle budgets, physical mobile review |
-| MF-02 | Action & Confirmation presentation (not server authorization) |
+| MF-02 | Geometry, Action & Confirmation (shared presentation; separate execution/reconciliation review, not UI authorization) |
 | MF-03 | Format System (dates, time zone, durations, units, pluralization; preserve money exactness) |
 | MF-04 | Identity & Record, compact list patterns |
 | MF-05 | Field, Empty & Loading; remaining diagnostics and icon audit |
@@ -61,3 +61,7 @@ E1 CI 47620352037 success. Registration, activation/resend, forgotten/reset pass
 ## MF-01E3B — final presentation pass
 
 CI 47628577246 at 99b9174 passed: 640 tests, 780 viewport checks, zero unclassified literal/dynamic sites, eight documented exclusions. No screenshots captured in that run. Generic service read errors now give read recovery, uncertain writes still require checking results. Final focused audit: notification read failures and receipt writes, unavailable session gate, purchase-name prerequisite, shared block geometry and Field Motion. Notification receipt failure is conservative; acknowledged writes with refresh failure do not imply failure. Field shake stays 280 ms, targets native controls only, keeps linked-message updates and repeated invalid submit, honors both motion preferences; ARIA announcements do not shake whole panels. Native validation and focus unchanged. Browser assertion added; final CI with visual evidence requested. No new dependencies, no backend/authorization changes, no main changes. Remaining acceptance: review actual screenshots and physical mobile Safari; static audit is not exhaustive dataflow. Replay-key protocol: server checks permissions, actor and fingerprint before returning prior result; same key can reconcile a committed transaction, but a later 4xx does not prove the first write failed. Existing key clearing on 4xx after ambiguous response remains a separate protocol follow-up (requires explicit reconciliation and tests, including role/session changes, step-up expiry and one-time outputs). Do not claim this is resolved by presentation centralization. MF-02 requires owner design discussion before implementation.
+
+## MF-02A — approved geometry direction and migration map
+
+Owner approved Adaptive Geometry D + Soft Cipher, G0/G2/G4 only; no single chamfer. See [MF-02A geometry audit and contract](MF-02A_GEOMETRY_CONTRACT.md) for token targets, existing painter, migration candidates, B–G order and acceptance gates. MF-01 final CI 47630480891 passed; physical visual review and separate replay protocol issue remain open. This pass is documentation-only; no runtime or style changes. Targeted TSX review is not exhaustive AST inventory. Exact cut dimensions and implementation technique require B-stage browser evidence.
