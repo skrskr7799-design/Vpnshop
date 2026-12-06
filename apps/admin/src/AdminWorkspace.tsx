@@ -741,24 +741,24 @@ function SupportActions({ ticket, history }: { ticket: { id: string; [key: strin
       operation={canReply ? "support.reply" : "support.action"} permission={canReply ? "support:reply" : "support:write"}
       fields={[{ name: "publicReply", label: "Ответ клиенту", type: "textarea", hint: "Сообщение увидит клиент." }]} />}
     {!replyAvailable && <p className="admin-meta">{ticket.status === "CLOSED" ? "Обращение закрыто." : "Обращение решено. Для ответа сначала откройте его снова."}</p>}
-    <CommandDock label="Управление обращением" appearance="portal" items={[
+    <CommandDock label="Управление обращением" items={[
       ...(canManage && ticket.status !== "CLOSED" ? [{
-        id: "status", label: "Статус", group: "Управление", description: "Изменить состояние обращения", value: lookupStatus(ticketStates, ticket.status, "admin").label, icon: <StatusSymbol symbol={lookupStatus(ticketStates, ticket.status, "admin").symbol} size={20}/>,
+        id: "status", label: "Статус", value: lookupStatus(ticketStates, ticket.status, "admin").label, icon: <StatusSymbol symbol={lookupStatus(ticketStates, ticket.status, "admin").symbol} size={20}/>,
         content: <Action key={ticket.id + ":status"} {...common} embedded title="Изменить статус" operation="support.action" permission="support:write"
           fields={[{ name: "status", label: "Новый статус", options: statusOptions.map(value => ({ value, label: lookupStatus(ticketStates, value, "admin").label })) }]}
           renderFields={pending => <SupportChoice key={String(ticket.status)} name="status" label="Новый статус" disabled={pending} options={statusOptions.map(status => ({ value: status, label: lookupStatus(ticketStates, status, "admin").label, icon: <StatusSymbol symbol={lookupStatus(ticketStates, status, "admin").symbol}/> }))}/>} />
       }] : []),
       ...(canManage ? [{
-        id: "priority", label: "Приоритет", group: "Управление", description: "Изменить срочность обработки", value: lookupStatus(ticketPriorities, ticket.priority, "admin").label, icon: <StatusSymbol symbol={lookupStatus(ticketPriorities, ticket.priority, "admin").symbol} size={20}/>,
+        id: "priority", label: "Приоритет", value: lookupStatus(ticketPriorities, ticket.priority, "admin").label, icon: <StatusSymbol symbol={lookupStatus(ticketPriorities, ticket.priority, "admin").symbol} size={20}/>,
         content: <Action {...common} embedded title="Изменить приоритет" operation="support.action" permission="support:write"
           fields={[{ name: "priority", label: "Приоритет", options: ["LOW", "NORMAL", "HIGH", "URGENT"], value: String(ticket.priority ?? "NORMAL") }]}
           renderFields={pending => <SupportChoice key={String(ticket.priority)} name="priority" label="Приоритет" disabled={pending} value={String(ticket.priority ?? "NORMAL")} options={["LOW", "NORMAL", "HIGH", "URGENT"].map(priority => ({ value: priority, label: lookupStatus(ticketPriorities, priority, "admin").label, icon: <StatusSymbol symbol={lookupStatus(ticketPriorities, priority, "admin").symbol}/> }))}/>} />
       }, {
-        id: "operator", label: "Оператор", group: "Управление", description: "Назначить ответственного", value: typeof ticket.assignee === "string" && ticket.assignee ? ticket.assignee : "Не назначен", icon: <Icon name="users" size={28}/>,
+        id: "operator", label: "Оператор", value: typeof ticket.assignee === "string" && ticket.assignee ? ticket.assignee : "Не назначен", icon: <Icon name="users" size={28}/>,
         content: <><RequestState state={staff}/>{staff.data && <Action key={assigned} {...common} embedded title="Назначить ответственного" operation="support.action" permission="support:write"
           fields={[{ name: "assigneeId", label: "Ответственный", options, required: false, clearable: true, value: assigned }]} />}</>
       }] : []),
-      { id: "history", label: "История", group: "Информация", description: "Журнал изменений обращения", icon: <Icon name="clock" size={28}/>, content: history },
+      { id: "history", label: "История", icon: <Icon name="clock" size={28}/>, content: history },
     ] satisfies CommandDockItem[]} />
   </>;
 }

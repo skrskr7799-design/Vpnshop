@@ -22,3 +22,7 @@ Both apps, all approved variants, keyboard/focus/disabled/loading, touch targets
 ### D2 pilot scope
 
 Support ticket docks use in-flow Portal rows on mobile and desktop; no overlay or mobile modal yet. This intentionally preserves existing form and nested-dialog behavior. Security stays rail. D3 reviews more call sites, including customer management, and any anchored/sheet variant; do not replace navigation tabs with action rows or expose unavailable operations. Portal impact colors are presentation metadata, not permission or confirmation policy.
+
+### D3A correction: design preservation
+
+D2 support pilot withdrawn following owner review. Original rail restored in both apps; Portal remains opt-in library capability. Existing Tabs/SectionCapsule, PlatformSelector, auth capsule and security CommandDock remain distinct and unchanged. [Placement map](MF-02D3_ACTION_PLACEMENT.md) governs further migration; no new production placement before screen-specific review. D2 pilot description above is historical, not current behavior.

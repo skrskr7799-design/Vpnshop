@@ -174,18 +174,18 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
         <MessageComposer name="message" value={draft} onChange={setDraft} label="Сообщение" hint="Сообщение увидит поддержка MZT. Не отправляйте пароли и ссылки для подключения." sendLabel="Отправить" pending={pending} />
       </form>}
       {error && !confirmClose && <ErrorSignal presentation={error} />}
-      <CommandDock label="Обращение" appearance="portal" items={[
-        { id: "status", label: "Статус", group: "Управление", description: "Состояние и действия с обращением", value: supportCaption(ticket.status), icon: <StatusSymbol symbol={getStatus(supportStatus, ticket.status).symbol} size={20}/>, content: <>
+      <CommandDock label="Обращение" items={[
+        { id: "status", label: "Статус", value: supportCaption(ticket.status), icon: <StatusSymbol symbol={getStatus(supportStatus, ticket.status).symbol} size={20}/>, content: <>
           <Status registry={supportStatus} value={ticket.status} mode="detailed" />
           {ticket.status !== "CLOSED" && <ActionRail label="Действия с обращением">
         {ticket.status === "RESOLVED" && <Button variant="secondary" loading={pending} onClick={() => void transition("reopen")}><Icon name="refresh" size={16} />Открыть снова</Button>}
         <Button variant="quiet" disabled={pending} onClick={() => setConfirmClose(true)}><Icon name="check" size={16} />Закрыть обращение</Button>
       </ActionRail>}</> },
-        { id: "details", label: "Сведения", group: "Информация", description: "Категория и связанный заказ", value: categoryCaption(ticket.category), icon: <Icon name="receipt" size={28}/>, content: <>
+        { id: "details", label: "Сведения", value: categoryCaption(ticket.category), icon: <Icon name="receipt" size={28}/>, content: <>
           <p>{categoryCaption(ticket.category)}</p><p className="mz-muted">Обновлено: {date(ticket.updatedAt)}</p>
           {ticket.orderId && <Link className="mz-navigation-link" to={`/account/orders/${ticket.orderId}`}>Связанный заказ <Icon name="arrow" size={16} /></Link>}
         </> },
-        { id: "history", label: "История", group: "Информация", description: "Изменения статуса", icon: <Icon name="clock" size={28}/>, content: <>
+        { id: "history", label: "История", icon: <Icon name="clock" size={28}/>, content: <>
         {query.data?.history.items.length === 0 && <p className="mz-muted">Изменений статуса пока нет.</p>}
         <Timeline appearance="activity">{query.data?.history.items.map(entry =>
           <TimelineEntry key={entry.id} presentation={lookupStatus(supportStatus, entry.status)} dateTime={entry.createdAt} timeLabel={date(entry.createdAt)} />)}</Timeline>
