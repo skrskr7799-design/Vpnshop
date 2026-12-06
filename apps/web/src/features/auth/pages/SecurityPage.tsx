@@ -1,4 +1,6 @@
-import { QuietSignal } from "@vpn/ui";
+import { ErrorSignal } from "@vpn/ui/error-signal";
+import type { ErrorPresentation } from "@vpn/shared/errors/core";
+import { securityError } from "../security-errors";
 import { Status } from "@vpn/ui/status";
 import { emailState } from "@vpn/ui/status/registry/security";
 import { NameSelection } from "../NameSelection";
@@ -54,7 +56,7 @@ export function SecurityPage() {
   const usableCount = methods.isSuccess ? methods.data.identities.filter(identity => identity.usable).length : undefined;
   const keyCount = passkeys.keys.isSuccess ? passkeys.keys.data.items.length : undefined;
   const logout = useLogout();
-  const [error, setError] = useState("");
+  const [error, setError] = useState<ErrorPresentation | null>(null);
   const [target, setTarget] = useState<Device | "others" | null>(null);
   const [busy, setBusy] = useState(false);
   const devices = useQuery({
@@ -62,14 +64,14 @@ export function SecurityPage() {
     queryFn: ({ signal }) => request<{ sessions: Device[] }>("/auth/sessions", { signal }),
   });
   async function revoke(id?: string) {
-    setError("");
+    setError(null);
     setBusy(true);
     try {
       if (id) await request(`/auth/sessions/${id}`, { method: "DELETE" });
       else await request("/auth/sessions/revoke-others", { method: "POST" });
       await devices.refetch();
       setTarget(null);
-    } catch { setError("Сервер не подтвердил отзыв. Обновите список и повторите действие."); }
+    } catch (cause) { setError(securityError(cause, "sessions")); }
     finally { setBusy(false); }
   }
   return <>
@@ -116,9 +118,9 @@ export function SecurityPage() {
           <div><dt>Последняя активность</dt><dd><time dateTime={device.lastSeenAt}>{sessionDate(device.lastSeenAt)}</time></dd></div>
         </dl>
         <div className="mzt-device-action">{device.current ? <Button variant="quiet" onClick={() => logout.mutate()}><Icon name="out" size={16} />Выйти с этого устройства</Button> :
-          <Button variant="quiet" onClick={() => { setError(""); setTarget(device); }}><Icon name="out" size={16} />Завершить сеанс</Button>}</div>
+          <Button variant="quiet" onClick={() => { setError(null); setTarget(device); }}><Icon name="out" size={16} />Завершить сеанс</Button>}</div>
       </li>)}</ul>}
-      {!devices.isError && (devices.data?.sessions.length ?? 0) > 1 && <Button variant="danger" onClick={() => { setError(""); setTarget("others"); }}>Завершить остальные сеансы</Button>}
+      {!devices.isError && (devices.data?.sessions.length ?? 0) > 1 && <Button variant="danger" onClick={() => { setError(null); setTarget("others"); }}>Завершить остальные сеансы</Button>}
       <p className="mz-muted mzt-device-note">Тип устройства определяется приблизительно. Сеть показана в сокращённом виде по данным сеанса.</p>
     </section> },
       ]}/>
@@ -135,9 +137,9 @@ export function SecurityPage() {
       <NoticePreferences embedded/>
     </Card>
     <ConfirmDialog open={target !== null} title="Отозвать доступ" confirmLabel="Отозвать" busy={busy}
-      onClose={() => { setTarget(null); setError(""); }} onConfirm={() => void revoke(target === "others" ? undefined : target?.id)}>
+      onClose={() => { setTarget(null); setError(null); }} onConfirm={() => void revoke(target === "others" ? undefined : target?.id)}>
       <p>{target === "others" ? "Остальные устройства выйдут из аккаунта." : target ? deviceTitle(target) : ""}</p>
-      {error && <QuietSignal tone="danger">{error}</QuietSignal>}
+      {error && <ErrorSignal presentation={error} appearance="edge" />}
     </ConfirmDialog>
   </>;
 }

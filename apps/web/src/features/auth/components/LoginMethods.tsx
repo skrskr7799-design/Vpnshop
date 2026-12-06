@@ -1,13 +1,15 @@
-import { QuietSignal } from "@vpn/ui";
+import { ErrorSignal } from "@vpn/ui/error-signal";
+import type { ErrorPresentation } from "@vpn/shared/errors/core";
+import { proofError, securityError, securityReadError, type SecurityOperation } from "../security-errors";
 import { Status } from "@vpn/ui/status";
 import { identityUsability } from "@vpn/ui/status/registry/security";
-import { Button, Dialog, Icon, Input, PasswordInput, Select, Toast } from "@vpn/ui";
+import { Button, Dialog, FormField, Icon, Input, PasswordInput, Select, Toast } from "@vpn/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AuthProvider } from "@vpn/shared";
 import { useState, type FormEvent } from "react";
 import { request } from "../../../api/client";
 import { useConsumedSearchParam } from "../../../hooks/useConsumedSearchParam";
-import { getErrorMessage, getMessageByCode } from "../errors";
+import { getAuthPresentationByCode } from "../errors";
 import { publishSessionEvent } from "../api";
 import { useAuthCapabilities } from "../oauth";
 import { clearAccountCache, useMe } from "../queries";
@@ -37,7 +39,8 @@ export function LoginMethods({ embedded = false }: { embedded?: boolean } = {}) 
   const [emailProof, setEmailProof] = useState<Proof | null>(null);
   const [sent, setSent] = useState(false);
   const [method, setMethod] = useState<AuthProvider>("EMAIL");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<ErrorPresentation | null>(null);
+  const [passwordMismatch, setPasswordMismatch] = useState(false);
   const [busy, setBusy] = useState(false);
   const outcome = useConsumedSearchParam("error");
   const linked = useConsumedSearchParam("linked");
@@ -61,11 +64,11 @@ export function LoginMethods({ embedded = false }: { embedded?: boolean } = {}) 
     }
   }
 
-  async function execute(command: () => Promise<void>) {
+  async function execute(command: () => Promise<void>, operation: SecurityOperation = "identity") {
     setBusy(true);
-    setError("");
+    setError(null);
     try { await command(); }
-    catch (error) { setError(getErrorMessage(error)); }
+    catch (error) { setError(securityError(error, operation)); }
     finally { setBusy(false); }
   }
 
@@ -75,17 +78,21 @@ export function LoginMethods({ embedded = false }: { embedded?: boolean } = {}) 
     const password = data.get("password");
     void execute(async () => {
       if (!action) return;
-      const result = await request<{ confirmationId?: string; authorizeUrl?: string }>("/auth/oauth/reauth", {
-        method: "POST", body: { ...action, method, ...(method === "EMAIL" && { password }) },
-      });
+      let result;
+      try {
+        result = await request<{ confirmationId?: string; authorizeUrl?: string }>("/auth/oauth/reauth", {
+          method: "POST", body: { ...action, method, ...(method === "EMAIL" && { password }) },
+        });
+      } catch (cause) { setError(proofError(cause)); return; }
       if (result.authorizeUrl) window.location.assign(result.authorizeUrl);
       else if (result.confirmationId) await apply({ ...action, id: result.confirmationId });
     });
   }
 
   function beginEmail(purpose: "VERIFY_EMAIL" | "SET_PASSWORD") {
-    setError("");
+    setError(null);
     setSent(false);
+    setPasswordMismatch(false);
     setAction({ target: "EMAIL", purpose });
     setMethod(usable[0]?.provider ?? "EMAIL");
   }
@@ -94,6 +101,7 @@ export function LoginMethods({ embedded = false }: { embedded?: boolean } = {}) 
     event.preventDefault();
     if (!emailProof || busy) return;
     const form = new FormData(event.currentTarget);
+    setPasswordMismatch(false);
     void execute(async () => {
       const confirmationId = emailProof.id;
       if (emailProof.purpose === "VERIFY_EMAIL") {
@@ -103,13 +111,13 @@ export function LoginMethods({ embedded = false }: { embedded?: boolean } = {}) 
         await proofs.refetch();
       } else {
         const password = form.get("newPassword");
-        if (password !== form.get("confirmPassword")) { setError("Пароли не совпадают."); return; }
+        if (password !== form.get("confirmPassword")) { setPasswordMismatch(true); return; }
         await request("/auth/email/password", { method: "POST", body: { confirmationId, password } });
         clearAccountCache(cache);
         publishSessionEvent("logout-confirmed");
         window.location.assign("/login");
       }
-    });
+    }, emailProof.purpose === "VERIFY_EMAIL" ? "email" : "password");
   }
 
   return <section className="mzt-auth-methods" aria-labelledby="methods-title">
@@ -118,9 +126,9 @@ export function LoginMethods({ embedded = false }: { embedded?: boolean } = {}) 
     <p>{user?.emailVerified ? "Почта подтверждена." : user?.email ? "Почта ожидает подтверждения." : "Адрес электронной почты не добавлен."}</p>
     {!user?.emailVerified && enabled.data?.emailAvailable === false && <p className="mz-muted">Подтверждение по почте сейчас недоступно.</p>}
     {linked && <Toast tone="success">Способ входа подключён.</Toast>}
-    {(outcome || (error && !action && !emailProof)) && <p role="alert">{error || (outcome === "TELEGRAM_FRESH_PROOF_UNAVAILABLE" ? getMessageByCode(outcome) : "Подтверждение способа входа не завершилось.")}</p>}
+    {(outcome || (error && !action && !emailProof)) && <ErrorSignal presentation={error ?? (outcome === "TELEGRAM_FRESH_PROOF_UNAVAILABLE" ? getAuthPresentationByCode(outcome) : { kind: "uncertain", tone: "waiting", title: "Результат не подтверждён", description: "Проверьте подключённые способы входа." })} />}
     {methods.isPending && <p>Загружаем способы входа…</p>}
-    {methods.isError && <p role="alert">Не удалось прочитать способы входа.</p>}
+    {methods.isError && <ErrorSignal presentation={securityReadError(methods.error)} appearance="block"><Button variant="quiet" onClick={() => void methods.refetch()}>Обновить</Button></ErrorSignal>}
     <ul className="login-methods__list">
       {methods.data?.identities.map(identity => <li className="login-methods__row" key={identity.provider}>
         <div><strong>{labels[identity.provider]}</strong>
@@ -146,7 +154,7 @@ export function LoginMethods({ embedded = false }: { embedded?: boolean } = {}) 
     <Dialog open={action !== null} title={action ? purposeLabels[action.purpose] + " · " + labels[action.target] : ""}
       busy={busy} onClose={() => setAction(null)}>
     {action && <form className="mzt-form" onSubmit={submit}>
-      {error && <QuietSignal tone="danger">{error}</QuietSignal>}
+      {error && <ErrorSignal presentation={error} appearance="edge" />}
       <label>Подтвердите вход <Select value={method} onChange={event => setMethod(event.target.value as AuthProvider)}>
         {reauthMethods.map(identity => <option key={identity.provider} value={identity.provider}>{labels[identity.provider]}</option>)}
       </Select></label>
@@ -155,16 +163,16 @@ export function LoginMethods({ embedded = false }: { embedded?: boolean } = {}) 
     </form>}
     </Dialog>
     <Dialog open={emailProof !== null} title={emailProof ? purposeLabels[emailProof.purpose] : ""}
-      busy={busy} onClose={() => { setEmailProof(null); setError(""); }}>
+      busy={busy} onClose={() => { setEmailProof(null); setError(null); setPasswordMismatch(false); }}>
       {emailProof && <form className="mzt-form" onSubmit={submitEmail}>
-        {error && <QuietSignal tone="danger">{error}</QuietSignal>}
+        {error && <ErrorSignal presentation={error} appearance="edge" />}
         {emailProof.purpose === "VERIFY_EMAIL" ? <label>Электронная почта
           <Input type="email" name="email" autoComplete="email" defaultValue={user?.email ?? ""}
             readOnly={!!user?.email} required />
         </label> : <>
           <p>После сохранения пароля потребуется войти заново на всех устройствах.</p>
           <label>Новый пароль<PasswordInput name="newPassword" autoComplete="new-password" minLength={12} maxLength={128} required /></label>
-          <label>Повторите пароль<PasswordInput name="confirmPassword" autoComplete="new-password" minLength={12} maxLength={128} required /></label>
+          <FormField label="Повторите пароль" error={passwordMismatch ? "Пароли не совпадают." : undefined}>{control => <PasswordInput {...control} name="confirmPassword" autoComplete="new-password" minLength={12} maxLength={128} required onChange={() => setPasswordMismatch(false)} />}</FormField>
         </>}
         <Button type="submit" loading={busy}>{emailProof.purpose === "VERIFY_EMAIL" ? "Запросить письмо" : "Сохранить пароль"}</Button>
       </form>}

@@ -3,7 +3,8 @@ import { Button, Card, Dialog, Icon, Input, PasskeyList, PasswordInput, Select,
   passkeysSupported, type PasskeySummary } from "@vpn/ui";
 import { passkeyPresentation } from "@vpn/ui/passkey-error";
 import { ErrorSignal, type ErrorSignalPresentation } from "@vpn/ui/error-signal";
-import { unknownError } from "@vpn/shared/errors/core";
+import { getAuthPresentation } from "../errors";
+import { proofError, securityError } from "../security-errors";
 import { accountError } from "../../account/errors";
 import { useState, type FormEvent } from "react";
 import { request } from "../../../api/client";
@@ -60,13 +61,19 @@ export function Passkeys({ embedded = false }: { embedded?: boolean } = {}) {
       if (operation.kind === "rename") {
         await request(passkeysPath + "/" + operation.key.id, { method: "PATCH", body: { label } });
       } else {
-        const result = proof ? { confirmationId: proof.id } : await request<{ confirmationId?: string; authorizeUrl?: string }>("/auth/oauth/reauth", {
-          method: "POST", body: { target: "EMAIL", method, purpose, ...(operation.kind === "remove" && { keyId: operation.key.id }),
-            ...(method === "EMAIL" && { password: fields.get("password") }) },
-        });
+        let result: { confirmationId?: string; authorizeUrl?: string };
+        try {
+          result = proof ? { confirmationId: proof.id } : await request("/auth/oauth/reauth", {
+            method: "POST", body: { target: "EMAIL", method, purpose, ...(operation.kind === "remove" && { keyId: operation.key.id }),
+              ...(method === "EMAIL" && { password: fields.get("password") }) },
+          });
+        } catch (cause) { setError(proofError(cause)); return; }
         if (result.authorizeUrl) { window.location.assign(result.authorizeUrl); return; }
         if (!result.confirmationId) throw new Error("Missing proof");
-        if (operation.kind === "add") await registerPasskey(label, result.confirmationId);
+        if (operation.kind === "add") {
+          const registration = await registerPasskey(label, result.confirmationId);
+          if (!registration.completed) { setError(passkeyPresentation(registration.error, "ceremony", getAuthPresentation)); return; }
+        }
         else {
           await request(passkeysPath + "/" + operation.key.id, { method: "DELETE", body: { confirmationId: result.confirmationId } });
           clearAccountCache(cache);
@@ -77,7 +84,7 @@ export function Passkeys({ embedded = false }: { embedded?: boolean } = {}) {
       }
       setOperation(null);
       await keys.refetch();
-    } catch (cause) { setError(passkeyPresentation(cause, "mutation", () => ({ ...unknownError({ audience: "customer", intent: "mutation" }), description: "Проверьте список ключей доступа и состояние сеанса перед повторным действием." }))); }
+    } catch (cause) { setError(securityError(cause, "passkeys")); }
     finally {
       setBusy(false);
       void proofs.refetch();

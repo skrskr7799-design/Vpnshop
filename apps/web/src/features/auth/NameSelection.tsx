@@ -4,7 +4,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { request } from "../../api/client";
 import { Button } from "../../components/Button/Button";
 import { Field } from "../../components/Field/Field";
-import { getErrorMessage } from "./errors";
+import { ErrorSignal } from "@vpn/ui/error-signal";
+import { securityError, securityReadError } from "./security-errors";
 import { Icon } from "@vpn/ui";
 import { useMe } from "./queries";
 
@@ -22,7 +23,7 @@ export function NameField({ value, onChange, error, signedIn = false }: { value:
         const status = available ? "Имя доступно" : "Имя уже занято";
         setResult({ name: value, status });
       }).catch(error => {
-        if (!controller.signal.aborted) setResult({ name: value, status: getErrorMessage(error) });
+        if (!controller.signal.aborted) setResult({ name: value, status: securityReadError(error).description });
       });
     }, 850);
     return () => { clearTimeout(timer); controller.abort(); };
@@ -44,7 +45,7 @@ export function NameSelection({ children }: { children?: ReactNode }) {
   });
   return <form className="auth-form" onSubmit={event => { event.preventDefault(); if (!save.isPending) save.mutate(); }}>
     <NameField value={name} onChange={setName} signedIn />
-    {save.isError && <p role="alert">{getErrorMessage(save.error)}</p>}
+    {save.isError && <ErrorSignal presentation={securityError(save.error, "name")} />}
     <Button type="submit" loading={save.isPending} disabled={!mztNameSchema.safeParse(name).success}>Сохранить имя</Button>
     {children}
   </form>;
