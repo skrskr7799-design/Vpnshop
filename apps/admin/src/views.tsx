@@ -11,14 +11,16 @@ import { sessionState } from "@vpn/ui/status/registry/security";
 import { auditOutcome } from "@vpn/ui/status/registry/audit";
 import { offerSale } from "@vpn/ui/status/registry/offers";
 import { contextualStatus, contextualCaption, nestedStatusSource } from "./status-presentation";
-import { Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, EmptyState, ErrorState, Icon, IconButton, InfoTip, Input, Select, MetricCard, PageHeader, Pagination,
+import { Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, EmptyState, Icon, IconButton, InfoTip, Input, Select, MetricCard, PageHeader, Pagination,
   Skeleton, Timeline, Conversation, ConversationDay, ConversationMessage, ActionRail, DataListHeader, EventLog, type IconName } from "@vpn/ui";
 import { formatMinorAmount, supportCategory, supportPriority, supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { inNotificationCenter } from "./NotificationCenter";
-import { api, errorText } from "./api";
+import { api, adminError } from "./api";
+import { ErrorSignal } from "@vpn/ui/error-signal";
+import type { ErrorPresentation } from "@vpn/shared/errors/core";
 import { reasonDescription, filterCaption, isLiteralField } from "./language-presentation";
 import { useCan, useSession } from "./session";
 
@@ -32,7 +34,7 @@ export function useAdmin<T>(path: string, polling?: number) {
 
 export function RequestState({ state }: { state: { isPending: boolean; error: unknown; refetch: () => unknown } }) {
   if (state.isPending) return <Skeleton />;
-  return state.error ? <ErrorState message={errorText(state.error)} retry={state.refetch} /> : null;
+  return state.error ? <ErrorSignal presentation={adminError(state.error, "read")} appearance="block"><Button variant="secondary" onClick={() => void state.refetch()}><Icon name="refresh" size={16} />Обновить</Button></ErrorSignal> : null;
 }
 const labels: Record<string, string> = {
   publicReply: "Ответ клиенту", incidentId: "Идентификатор инцидента", days: "Количество дней", affectedPeriodId: "Затронутый период",
@@ -299,7 +301,7 @@ export function List({ title, path, columns, filters = [], destination, children
   const location = useLocation();
   const state = location.state as { focusRow?: string } | null;
   useEffect(() => () => lookup.current?.abort(), [path]);
-  const [searchError, setSearchError] = useState("");
+  const [searchError, setSearchError] = useState<ErrorPresentation | null>(null);
   async function find(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -309,12 +311,12 @@ export function List({ title, path, columns, filters = [], destination, children
     const controller = new AbortController();
     lookup.current = controller;
     setFinding(true);
-    setSearchError("");
+    setSearchError(null);
     try {
       const result = await api<Page>(path + "/search", { method: "POST", signal: controller.signal, body: path === "/users"
         ? kind === "EMAIL" ? { verifiedEmail: term } : { userId: term } : { kind, value: term } });
       if (!controller.signal.aborted) setSearch(result);
-    } catch (error) { if (!controller.signal.aborted) setSearchError(errorText(error)); }
+    } catch (error) { if (!controller.signal.aborted) setSearchError(adminError(error, "read")); }
     finally { if (!controller.signal.aborted) setFinding(false); }
   }
   const finance = useCan("finance:read");
@@ -349,7 +351,7 @@ export function List({ title, path, columns, filters = [], destination, children
         {path === "/orders" && finance && <><option value="MERCHANT_REFERENCE">Идентификатор платежа у продавца</option><option value="TRANSACTION">Ключ финансовой операции</option></>}
       </Select></label><label>Точное совпадение<Input name="term" placeholder={path === "/users" ? "Полный ID или адрес почты" : "Полный идентификатор"} required /></label><Button type="submit" loading={finding}>Найти</Button>
       {search && <Button className="admin-search-reset" variant="secondary" onClick={() => setSearch(undefined)}>Вернуться к списку</Button>}
-      {searchError && <p role="alert">{searchError}</p>}
+      {searchError && <ErrorSignal presentation={searchError} />}
       <p className="admin-meta">{path === "/users" ? "Поиск по полному ID или подтверждённой почте. Частичное совпадение не используется." : "Введите точное значение выбранного идентификатора."}</p>
     </form>}
     {filterForm && <Disclosure className="admin-users-filter" open={path !== "/users" && matchMedia("(min-width: 820px)").matches || undefined} icon="filter" label={filters.some(([field]) => params.has(field)) ? "Фильтры · применены" : "Фильтры"}>

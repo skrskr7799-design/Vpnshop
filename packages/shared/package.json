@@ -12,7 +12,8 @@
     "./mzt-name": "./src/schemas/mzt-name.ts",
     "./errors/core": "./src/errors/core.ts",
     "./errors/auth": "./src/errors/auth.ts",
-    "./errors/account": "./src/errors/account.ts"
+    "./errors/account": "./src/errors/account.ts",
+    "./errors/admin": "./src/errors/admin.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

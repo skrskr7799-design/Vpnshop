@@ -628,11 +628,14 @@ try {
   const beforePlanCreate = stepUps;
   await submitRoutine("Создать тариф");
   await until(text("Этот код тарифа уже занят"));
+  assert.ok(await evaluate('Boolean(document.querySelector(".mz-quiet-signal[data-tone=attention][role=alert] svg"))'), "Known plan rejection uses semantic attention feedback");
   assert.equal(await evaluate('document.querySelector(".admin-plan-draft input[name=name]").value'), "Тариф 東京");
   await click("Использовать автоматический код");
   assert.equal(await evaluate('document.querySelector(".admin-plan-draft input[name=code]").value'), automatic);
   await submitRoutine("Создать тариф");
   await until(text("Повторить тот же запрос"));
+  await until(text("Результат не подтверждён"));
+  assert.ok(await evaluate('Boolean(document.querySelector(".mz-quiet-signal[data-tone=waiting][role=alert] svg"))'), "Unconfirmed routine command uses waiting semantics");
   await click("Повторить тот же запрос");
   await verifyCommandResult("plan.create-saved");
   await until('document.querySelector(".admin-plan-draft input[name=name]")?.value === ""');
@@ -671,6 +674,7 @@ try {
   await fill("code", "123456");
   await click("Подтвердить и выполнить");
   await until(text("Повторить тот же запрос"));
+  assert.ok(await evaluate('Boolean(document.querySelector("dialog[open] .mz-quiet-signal[data-tone=waiting] svg"))'), "Unconfirmed privileged command uses waiting semantics");
   await click("Повторить тот же запрос");
   await verifyCommandResult("persisted-command");
   assert.equal(commandCalls, 2);

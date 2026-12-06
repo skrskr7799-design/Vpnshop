@@ -1,11 +1,12 @@
-import { QuietSignal } from "@vpn/ui";
+import { ErrorSignal } from "@vpn/ui/error-signal";
+import type { ErrorPresentation } from "@vpn/shared/errors/core";
 import { StatusView } from "@vpn/ui/status";
 import { contextualStatus, commandStatusSource } from "./status-presentation";
 import { Disclosure, Button, Checkbox, CodeDisplay, Dialog, DialogActions, Feedback, FormField, Input, MessageComposer, PasswordInput, Select, Switch, Textarea } from "@vpn/ui";
 import { adminCommandPolicy } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { api, ApiError, errorText } from "./api";
+import { api, ApiError, adminError } from "./api";
 import { useCan, useSession } from "./session";
 import { FactComparison, Facts, optionCaption, valueText } from "./views";
 import { commandPresentation } from "./command-presentation";
@@ -32,7 +33,7 @@ export function Action({ title, operation, permission, target, version, fields =
   const [preview, setPreview] = useState<Preview>();
   const [previewOpen, setPreviewOpen] = useState(false);
   const [result, setResult] = useState<Result>();
-  const [error, setError] = useState("");
+  const [error, setError] = useState<ErrorPresentation | null>(null);
   const [conflict, setConflict] = useState(false);
   const [pending, setPending] = useState(false);
   const [replyDraft, setReplyDraft] = useState("");
@@ -59,14 +60,14 @@ export function Action({ title, operation, permission, target, version, fields =
       if (control instanceof HTMLInputElement) control.value = "";
     }
     if (inlineReply && !command.publicReply) {
-      setError("Введите текст ответа.");
+      setError({ kind: "validation", tone: "attention", recovery: "correct-input", outcome: "not-applicable", title: "Проверьте данные", description: "Введите текст ответа." });
       return;
     }
     const prepared = { targetId: typeof target === "function" ? target(command) : target,
       command, expectedVersion: String(version), ...(policy.reason && { reason: String(values.get("reason") ?? "").trim() }) };
     setPreview(prepared);
     setResult(undefined);
-    setError("");
+    setError(null);
     setConflict(false);
     if (policy.stepUp) setPreviewOpen(true);
     else void execute(prepared);
@@ -76,7 +77,10 @@ export function Action({ title, operation, permission, target, version, fields =
     if (!prepared || sending.current) return;
     sending.current = true;
     setPending(true);
-    setError("");
+    setError(null);
+    const replay = saved.current !== null;
+    let sent = false;
+    let acknowledged = false;
     try {
       if (!saved.current) {
         const { targetId, ...envelope } = prepared;
@@ -92,9 +96,11 @@ export function Action({ title, operation, permission, target, version, fields =
         }
       }
       const { targetId, key, envelope } = saved.current;
+      sent = true;
       const response = await api<Result>(`/commands/${operation}/${encodeURIComponent(targetId)}`, {
         method: "POST", key, body: envelope,
       });
+      acknowledged = true;
       saved.current = null;
       setPreview(undefined);
       setPreviewOpen(false);
@@ -103,9 +109,14 @@ export function Action({ title, operation, permission, target, version, fields =
       await cache.invalidateQueries({ queryKey: ["admin"] });
       await after?.(response, envelope.command);
     } catch (cause) {
-      if (cause instanceof ApiError && [400, 401, 403, 404, 409].includes(cause.status)) saved.current = null;
-      setConflict(cause instanceof ApiError && ["VERSION_CONFLICT", "CASE_CHANGED", "STALE_REVISION"].includes(cause.code));
-      setError(errorText(cause));
+      if (acknowledged) {
+        setError({ kind: "availability", tone: "attention", recovery: "refresh", outcome: "not-applicable",
+          title: "Команда подтверждена", description: "Не удалось обновить данные после выполнения. Обновите объект, не создавая новую команду." });
+      } else {
+        if (cause instanceof ApiError && [400, 401, 403, 404, 409].includes(cause.status)) saved.current = null;
+        setConflict(cause instanceof ApiError && ["VERSION_CONFLICT", "CASE_CHANGED", "STALE_REVISION"].includes(cause.code));
+        setError(adminError(cause, sent ? "command" : "step-up", replay));
+      }
     } finally {
       sending.current = false;
       setPending(false);
@@ -116,7 +127,7 @@ export function Action({ title, operation, permission, target, version, fields =
     if (saved.current) return;
     setPreview(undefined);
     setConflict(false);
-    setError("");
+    setError(null);
   }
   const prior = preview ? baseline?.(preview.command) : undefined;
   const visibleCommand = preview ? Object.fromEntries(Object.entries(preview.command).filter(([key]) => !fields.some(field => field.name === key && field.type === "password"))) : {};
@@ -136,7 +147,7 @@ export function Action({ title, operation, permission, target, version, fields =
         <Facts statusSource={resultSource} data={result.result} keys={Object.keys(result.result).filter(key => key !== "outcomes")} />
       </Disclosure>
     </section>}
-    {!previewOpen && error && <QuietSignal tone="danger">{error}</QuietSignal>}
+    {!previewOpen && error && <ErrorSignal presentation={error} appearance="edge" />}
     {!previewOpen && saved.current ? <div className="mz-actions">
       <p className="admin-meta">Сервер пока не подтвердил исход команды.</p>
       <Button variant="secondary" loading={pending} onClick={() => policy.stepUp ? setPreviewOpen(true) : void execute()}>
@@ -164,7 +175,7 @@ export function Action({ title, operation, permission, target, version, fields =
         {prior ? <><FactComparison prior={prior} next={visibleCommand} />
           {preview.reason && <Facts data={{ reason: preview.reason }} />}</> :
           <section><h3>Изменения</h3><Facts data={{ ...visibleCommand, ...(preview.reason && { reason: preview.reason }) }} fieldLabels={Object.fromEntries(fields.map(field => [field.name, field.label]))} optionLabels={Object.fromEntries(fields.filter(field => field.options).map(field => [field.name, Object.fromEntries(field.options!.map(option => typeof option === "string" ? [option, optionCaption(option)] : [option.value, option.label]))]))} /></section>}
-        {error && <QuietSignal tone="danger">{error}</QuietSignal>}
+        {error && <ErrorSignal presentation={error} appearance="edge" />}
         {conflict ? <Button variant="secondary" onClick={() => { closePreview(); void cache.invalidateQueries({ queryKey: ["admin"] }); }}>Обновить объект</Button>
           : saved.current ? <Button loading={pending} onClick={() => void execute()}>Повторить тот же запрос</Button>
           : <form onSubmit={event => void execute(preview, event)}>
