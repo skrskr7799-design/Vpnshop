@@ -29,7 +29,7 @@ export function PublicationRecoveryNotice() {
   return <section className="mz-card panel" aria-label="Восстановление публикаций">
     <h2>Восстановление публикаций</h2>
     {[...entries].map(([target,entry])=><div key={target}>
-      <LivingActionStatus state={{phase:entry.phase==="sending"?"working":entry.phase}} appearance="bare"/>
+      <LivingActionStatus state={entry.phase==="acknowledged" ? {phase:"acknowledged",refresh:entry.refreshFailed?"failed":"current"} : {phase:entry.phase==="sending"?"working":"unknown"}} appearance="bare"/>
       <div className="mz-actions">
         <Link to={"/plans/"+encodeURIComponent(target)}>Вернуться к публикации</Link>
         {entry.phase==="acknowledged" && <Button variant="quiet" onClick={()=>store.dismiss(target)}>Скрыть подтверждение</Button>}

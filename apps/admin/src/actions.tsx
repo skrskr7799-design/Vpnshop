@@ -70,7 +70,7 @@ export function PlanActions({ plan, versions, publications, section }: { plan: R
     { name: "deviceLimit", label: "Лимит устройств", type: "number" as const, value: Number(plan.deviceLimit) },
   ];
   if (section === "publication") return allowed ? <ActionRail label="Основные действия тарифа" appearance="hybrid" layout="disclosures">
-    {plan.isActive || publication ? <Action key={plan.id} priority="primary" retainWhileActive triggerLabel="Опубликовать" title="Опубликовать предложение" operation="plan.publish" permission="plans:write" target={plan.id} version={version}
+    {plan.isActive || publication && publication.phase!=="acknowledged" ? <Action key={plan.id} priority="primary" retainWhileActive triggerLabel="Опубликовать" title="Опубликовать предложение" operation="plan.publish" permission="plans:write" target={plan.id} version={version}
       baseline={body => {
         const offer = versions.find(row => !row.withdrawnAt && row.currency === body.currency && Number(row.durationMonths) === Number(body.durationMonths));
         return offer && { name: offer.name, durationMonths: offer.durationMonths, amountMinor: offer.amount, currency: offer.currency, deviceLimit: offer.deviceLimit };

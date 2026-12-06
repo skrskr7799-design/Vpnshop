@@ -35,6 +35,10 @@ describe("session-scoped publication recovery",()=>{
     store.settle("plan","A",{phase:"acknowledged",receipt:{commandId:"receipt",status:"SUCCEEDED",targetId:"plan",result:{secret:"hidden"},invitationToken:"token"}});
     expect(store.getSnapshot().get("plan")).toEqual({phase:"acknowledged",receipt:{commandId:"receipt",status:"SUCCEEDED",targetId:"plan",result:{}}});
     expect(store.claim(make("B"))).toBe(false);
+    store.markRefreshFailed("plan","other");
+    expect(store.getSnapshot().get("plan")).not.toHaveProperty("refreshFailed");
+    store.markRefreshFailed("plan","receipt");
+    expect(store.getSnapshot().get("plan")).toMatchObject({phase:"acknowledged",refreshFailed:true});
     store.dismiss("plan");expect(store.claim(make("B"))).toBe(true);
   });
   it("rejects payloads outside the reviewed publication pilot",()=>{

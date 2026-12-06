@@ -116,6 +116,7 @@ export function Action({ title, operation, permission, target, version, fields =
     const replay = attempt !== null;
     let sent = false;
     let acknowledged = false;
+    let receiptId: string | undefined;
     try {
       if (!attempt) {
         const { targetId, ...envelope } = prepared;
@@ -143,6 +144,7 @@ export function Action({ title, operation, permission, target, version, fields =
         method: "POST", key, body: envelope,
       }), targetId);
       acknowledged = true;
+      receiptId=response.commandId;
       if (store) {
         store.settle(targetId,key,{phase:"acknowledged",receipt:response});
         if (!store.isActive()) return;
@@ -159,6 +161,7 @@ export function Action({ title, operation, permission, target, version, fields =
       finally { await after?.(response, envelope.command); }
     } catch (cause) {
       if (acknowledged) {
+        if (store && attempt && receiptId) store.markRefreshFailed(attempt.targetId,receiptId);
         setError({ kind: "availability", tone: "attention", recovery: "refresh", outcome: "not-applicable",
           title: "Команда подтверждена", description: "Не удалось обновить данные после выполнения. Обновите объект, не создавая новую команду." });
       } else {

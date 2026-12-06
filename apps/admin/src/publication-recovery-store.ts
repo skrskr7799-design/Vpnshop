@@ -6,7 +6,7 @@ export type SavedCommand = { targetId: string; key: string; envelope: CommandEnv
 export type PublicationEntry =
   | { phase: "sending"; attempt: SavedCommand }
   | { phase: "unknown"; attempt: SavedCommand; error: ErrorPresentation; retryBlocked: boolean }
-  | { phase: "acknowledged"; receipt: CommandReceipt };
+  | { phase: "acknowledged"; receipt: CommandReceipt; refreshFailed?: true };
 export type PublicationSnapshot = ReadonlyMap<string, PublicationEntry>;
 export const emptyPublications: PublicationSnapshot = new Map();
 
@@ -52,6 +52,10 @@ export class PublicationRecoveryStore {
     else if (outcome.phase==="unknown") this.write(target,{...outcome,attempt:current.attempt});
     // Only the non-secret receipt metadata is retained after navigation.
     else this.write(target,{phase:"acknowledged",receipt:{commandId:outcome.receipt.commandId,targetId:target,status:"SUCCEEDED",result:{}}});
+  }
+  markRefreshFailed(target:string, commandId:string) {
+    const current=this.snapshot.get(target);
+    if (this.active && current?.phase==="acknowledged" && current.receipt.commandId===commandId) this.write(target,{...current,refreshFailed:true});
   }
   dismiss(target: string) {
     if (this.snapshot.get(target)?.phase==="acknowledged") this.write(target);
