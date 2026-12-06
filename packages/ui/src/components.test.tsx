@@ -407,3 +407,33 @@ describe("MZT grouped disclosure and publication cluster", () => {
     expect(html).toContain('data-layout="disclosures"');
   });
 });
+
+describe("Compact action disclosure", () => {
+  it("shortens only the visible label and keeps the full form mounted", () => {
+    const html = renderToStaticMarkup(<Disclosure variant="action" label="Опубликовать предложение" triggerLabel="Опубликовать" priority="primary" icon="check"><p>Форма публикации</p></Disclosure>);
+    expect(html).toContain('data-action-variant="primary"');
+    expect(html).toContain('>Опубликовать</span>');
+    expect(html).not.toContain('>Опубликовать предложение</span>');
+    expect(html).toContain("Форма публикации");
+  });
+  it("provides a named icon-only disclosure, not a new button or menu", () => {
+    const html = renderToStaticMarkup(<Disclosure variant="action" label="Обновить черновик тарифа" icon="edit" iconOnly><input name="draft"/></Disclosure>);
+    expect(html).toContain('data-icon-only="true"');
+    expect(html).toContain('aria-label="Обновить черновик тарифа"');
+    expect(html).toContain('title="Обновить черновик тарифа"');
+    expect(html).not.toContain('mz-disclosure-label');
+    expect(html).not.toContain('mz-disclosure-chevron');
+    expect(html).toContain('name="draft"');
+  });
+  it("never creates an unnamed icon-only trigger when the icon is absent", () => {
+    const html = renderToStaticMarkup(<Disclosure variant="action" label="Изменить" iconOnly>Форма</Disclosure>);
+    expect(html).not.toContain('data-icon-only');
+    expect(html).toContain('>Изменить</span>');
+  });
+  it("maps impact separately from priority and preserves legacy danger", () => {
+    expect(renderToStaticMarkup(<Disclosure variant="action" label="Запросить сброс" impact="attention" priority="primary"/>)).toContain('data-action-variant="attention"');
+    const html = renderToStaticMarkup(<Disclosure variant="action" label="Отозвать" danger priority="primary"/>);
+    expect(html).toContain('data-action-variant="danger"');
+    expect(html).toContain('data-danger="true"');
+  });
+});

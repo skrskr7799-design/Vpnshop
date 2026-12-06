@@ -21,9 +21,9 @@ type Envelope = {
 };
 type Preview = Omit<Envelope, "confirmationId"> & { targetId: string };
 export type Result = { commandId: string; result: Record<string, unknown>; invitationToken?: string; stageToken?: string };
-export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, after, context, inlineReply = false, embedded = false, renderFields, onActivityChange, retainWhileActive = false, priority }: {
+export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, after, context, inlineReply = false, embedded = false, renderFields, onActivityChange, retainWhileActive = false, priority, triggerLabel, iconOnly = false }: {
   title: string; operation: string; permission: string; target: string | ((body: Command) => string);
-  version: string | number; fields?: Field[]; payload?: Command; baseline?: (command: Command) => Record<string, unknown> | undefined; after?: (response: Result, command: Command) => unknown; context?: string; inlineReply?: boolean; embedded?: boolean; renderFields?: (pending: boolean) => ReactNode; onActivityChange?: (active: boolean) => void; retainWhileActive?: boolean; priority?: "primary" | "secondary";
+  version: string | number; fields?: Field[]; payload?: Command; baseline?: (command: Command) => Record<string, unknown> | undefined; after?: (response: Result, command: Command) => unknown; context?: string; inlineReply?: boolean; embedded?: boolean; renderFields?: (pending: boolean) => ReactNode; onActivityChange?: (active: boolean) => void; retainWhileActive?: boolean; priority?: "primary" | "secondary"; triggerLabel?: string; iconOnly?: boolean;
 }) {
   const allowed = useCan(permission);
   const policy = adminCommandPolicy(operation, payload);
@@ -190,5 +190,5 @@ export function Action({ title, operation, permission, target, version, fields =
     </Dialog>
   </>;
   return inlineReply ? <section className="command admin-support-composer" aria-label="Ответ клиенту">{content}</section> : embedded ? <section className="command mz-command-embedded" aria-label={title}>{content}</section> :
-    <Disclosure className="command" variant="action" label={title} {...presentation} priority={priority} lockedOpen={retainWhileActive && active} onToggle={event => { if (!event.currentTarget.open) setResult(undefined); }}>{content}</Disclosure>;
+    <Disclosure className="command" variant="action" label={title} {...presentation} priority={priority} triggerLabel={triggerLabel} iconOnly={iconOnly} lockedOpen={retainWhileActive && active} onToggle={event => { if (!event.currentTarget.open) setResult(undefined); }}>{content}</Disclosure>;
 }

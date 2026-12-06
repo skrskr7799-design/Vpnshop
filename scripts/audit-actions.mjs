@@ -1,0 +1,41 @@
+// Narrow lexical inventory; not a TypeScript dataflow or accessibility audit.
+import assert from "node:assert/strict";
+import { readdir, readFile } from "node:fs/promises";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+const root = fileURLToPath(new URL("../", import.meta.url));
+const exceptions = new Map([
+  ["apps/web/src/components/AuthPage/AuthModeCapsule.tsx", 1],
+  ["apps/web/src/features/auth/pages/LoginPage.tsx", 1],
+  ["apps/web/src/features/auth/pages/RegisterPage.tsx", 1],
+]);
+const raw = new Map(), literals = new Set(), dynamic = [];
+let files = 0, buttons = 0, disclosures = 0, rails = 0;
+async function scan(dir) {
+  for (const entry of await readdir(dir,{withFileTypes:true})) {
+    const absolute=join(dir,entry.name);
+    if (entry.isDirectory()) { await scan(absolute); continue; }
+    if (!/\.tsx$/.test(entry.name) || /\.test\./.test(entry.name)) continue;
+    const path=relative(root,absolute).replaceAll("\\","/");
+    const source=await readFile(absolute,"utf8");
+    files++;
+    const count=[...source.matchAll(/<button\b/g)].length;
+    if(count) raw.set(path,count);
+    buttons += [...source.matchAll(/<(?:Button|IconButton)\b/g)].length;
+    disclosures += [...source.matchAll(/<Disclosure\b/g)].length;
+    rails += [...source.matchAll(/<ActionRail\b/g)].length;
+    if(path.startsWith("apps/admin/")) {
+      for(const match of source.matchAll(/\boperation="([^"]+)"/g)) literals.add(match[1]);
+      for(const match of source.matchAll(/\boperation=\{([^}\n]+)\}/g)) dynamic.push(path+":"+match[1]);
+    }
+  }
+}
+for(const dir of ["apps/admin/src","apps/web/src"]) await scan(join(root,dir));
+const registry=await readFile(join(root,"apps/admin/src/command-presentation.ts"),"utf8");
+const known=new Set([...registry.matchAll(/"([a-z][a-z_.]+)":\s*"[a-zA-Z]+"/g)].map(m=>m[1]));
+for(const match of registry.matchAll(/operation\s*===\s*"([^"]+)"/g)) known.add(match[1]);
+assert.deepEqual([...raw].sort(),[...exceptions].sort(),"Review native buttons; preserve approved auth navigation exceptions");
+assert.deepEqual([...literals].filter(op=>!known.has(op)),[],"Review presentation for new command operations");
+assert.deepEqual(dynamic.sort(),['apps/admin/src/AdminWorkspace.tsx:canReply ? "support.reply" : "support.action"'],"Review dynamic command presentation");
+for(const op of ["support.reply","support.action"]) assert.ok(known.has(op));
+console.log("MZT action inventory:",{files,buttons,disclosures,rails,nativeExceptions:[...raw],literalOperations:literals.size,dynamicSites:dynamic.length});

@@ -1,4 +1,5 @@
 import type { IconName } from "@vpn/ui";
+import type { ActionImpact } from "@vpn/ui/actions";
 
 // Presentation only: authorization and confirmation remain governed by adminCommandPolicy.
 const icons: Readonly<Partial<Record<string, IconName>>> = {
@@ -75,7 +76,8 @@ const disruptive = new Set([
   "staff.session.revoke",
   "segment.archive"
 ]);
-export function commandPresentation(operation: string, payload: Readonly<Record<string, unknown>> = {}): { icon: IconName; danger: boolean } {
+export function commandPresentation(operation: string, payload: Readonly<Record<string, unknown>> = {}): { icon: IconName; danger: boolean; impact?: ActionImpact } {
+  if (operation === "staff.totp.request") return { icon: "shield", danger: false, impact: "attention" };
   if (operation === "user.account_status" || operation === "staff.status") {
     return payload.status === "ACTIVE" ? { icon: "unlock", danger: false } : { icon: "lock", danger: true };
   }

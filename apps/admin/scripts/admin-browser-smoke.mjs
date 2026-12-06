@@ -672,8 +672,14 @@ try {
   await click(plan.name);
   await until(text("История предложений"));
   await until('document.querySelectorAll(".mz-action-rail[data-layout=disclosures] details.command").length === 2');
-  assert.ok(await evaluate('(() => {const rail=document.querySelector(".mz-action-rail[data-layout=disclosures]"); return rail?.dataset.appearance==="hybrid" && rail.querySelectorAll("details.command").length===2 && rail.querySelector("[data-priority=primary]").querySelector("summary").textContent.trim()==="Опубликовать предложение";})()'));
-  await click("Опубликовать предложение");
+  assert.ok(await evaluate('(() => {const rail=document.querySelector(".mz-action-rail[data-layout=disclosures]"); return rail?.dataset.appearance==="hybrid" && rail.querySelectorAll("details.command").length===2 && rail.querySelector("[data-priority=primary]").querySelector("summary").textContent.trim()==="Опубликовать";})()'));
+  const draftTrigger = '.mz-action-rail[data-layout=disclosures] details[data-icon-only=true] > summary';
+  assert.ok(await evaluate(`(() => {const e=document.querySelector(${JSON.stringify(draftTrigger)});return e?.getAttribute("aria-label")==="Обновить черновик тарифа" && e.textContent.trim()==="" && e.getBoundingClientRect().width>=44 && e.getBoundingClientRect().height>=44;})()`));
+  await evaluate(`document.querySelector(${JSON.stringify(draftTrigger)}).click()`);
+  await until('Boolean(document.querySelector(".mz-action-rail details[data-icon-only=true][open] input[name=name]")?.checkVisibility())');
+  assert.ok(await evaluate('(() => {const rail=document.querySelector(".mz-action-rail[data-layout=disclosures]"),draft=rail.querySelector("[data-icon-only=true]"); return draft.getBoundingClientRect().width >= rail.getBoundingClientRect().width-2;})()'));
+  await evaluate(`document.querySelector(${JSON.stringify(draftTrigger)}).click()`);
+  await click("Опубликовать");
   await fill("amountMinor", "10000");
   await fill("reason", "Проверка команды на стенде");
   assert.ok(await evaluate(`(() => { const control = [...document.querySelectorAll('input[name="amountMinor"]')].find(node => node.checkVisibility());
@@ -1020,7 +1026,7 @@ try {
           await until("Boolean(document.querySelector('input[type=datetime-local]'))");
           return;
         }
-        await click("Опубликовать предложение");
+        await click("Опубликовать");
         await fill("amountMinor", "10000");
         await fill("reason", "Локальная визуальная проверка");
         await click("Проверить изменения");

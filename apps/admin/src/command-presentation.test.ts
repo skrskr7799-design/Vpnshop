@@ -16,3 +16,8 @@ describe("administrative command presentation", () => {
     expect(commandPresentation(operation, payload)).toEqual({ icon, danger });
   });
 });
+
+it("distinguishes a request for second approval from an immediate disruptive reset", () => {
+  expect(commandPresentation("staff.totp.request")).toEqual({icon:"shield",danger:false,impact:"attention"});
+  expect(commandPresentation("staff.totp.reset")).toEqual({icon:"shield",danger:true});
+});

@@ -1,6 +1,6 @@
 import { geometryAttributes, type GeometryFamily, type GeometrySize } from "./geometry/core";
 import type { StatusTone } from "./status/core";
-import type { ActionVariant, ActionCluster } from "./actions/core";
+import { actionVariant, type ActionVariant, type ActionCluster, type ActionImpact } from "./actions/core";
 export type { ActionVariant, ActionCluster } from "./actions/core";
 import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentPropsWithRef, type HTMLAttributes,
   type DetailsHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
@@ -30,21 +30,23 @@ export function IconButton({ icon, label, variant = "quiet", ...props }: ButtonH
   return <Button variant={variant} {...props} className={"mz-icon-button " + (props.className ?? "")} aria-label={label}><Icon name={icon} /></Button>;
 }
 /** Native disclosure preserves keyboard, toggle and expanded state semantics. */
-export function Disclosure({ label, icon, variant = "info", danger = false, description, lockedOpen = false, priority, className = "", children, onToggle, ...props }:
-  DetailsHTMLAttributes<HTMLDetailsElement> & { label: string; icon?: IconName; variant?: "info" | "action" | "menu" | "compact" | "group"; danger?: boolean; description?: string; lockedOpen?: boolean; priority?: "primary" | "secondary" }) {
-  return <details {...props} className={`mz-disclosure mz-disclosure--${variant} ${className}`} data-danger={danger || undefined}
-    data-priority={priority} data-locked={lockedOpen || undefined} onToggle={event => {
+export function Disclosure({ label, icon, variant = "info", danger = false, description, lockedOpen = false, priority, impact, iconOnly = false, triggerLabel, className = "", children, onToggle, ...props }:
+  DetailsHTMLAttributes<HTMLDetailsElement> & { label: string; icon?: IconName; variant?: "info" | "action" | "menu" | "compact" | "group"; danger?: boolean; description?: string; lockedOpen?: boolean; priority?: "primary" | "secondary"; impact?: ActionImpact; iconOnly?: boolean; triggerLabel?: string }) {
+  const compactIcon = variant === "action" && iconOnly && Boolean(icon);
+  const actionAppearance = variant === "action" ? actionVariant(priority ?? "secondary", danger ? "critical" : impact) : undefined;
+  return <details {...props} className={`mz-disclosure mz-disclosure--${variant} ${className}`} data-danger={danger || actionAppearance === "danger" || undefined}
+    data-priority={priority} data-action-variant={actionAppearance} data-icon-only={compactIcon || undefined} data-locked={lockedOpen || undefined} onToggle={event => {
       if (event.target !== event.currentTarget) return;
       if (lockedOpen && !event.currentTarget.open) { event.currentTarget.open = true; return; }
       onToggle?.(event);
     }}>
-    <summary className="mz-disclosure-trigger" aria-label={variant === "menu" ? label : undefined}
+    <summary className="mz-disclosure-trigger" aria-label={variant === "menu" || compactIcon ? label : undefined} title={compactIcon ? label : undefined}
       aria-disabled={lockedOpen || undefined} onClick={event => { if (lockedOpen) event.preventDefault(); }}>
       {(icon || variant === "menu") && <span className="mz-disclosure-icon"><Icon name={icon ?? "more"} size={variant === "group" ? 22 : 18} /></span>}
       {variant === "group" ? <span className="mz-disclosure-group-copy"><span className="mz-disclosure-label">{label}</span>
         {description && <span className="mz-disclosure-description">{description}</span>}</span>
-        : variant !== "menu" && <span className="mz-disclosure-label">{label}</span>}
-      {variant !== "menu" && <span className="mz-disclosure-chevron"><Icon name="chevronDown" size={16} /></span>}
+        : variant !== "menu" && !compactIcon && <span className="mz-disclosure-label">{triggerLabel ?? label}</span>}
+      {variant !== "menu" && !compactIcon && <span className="mz-disclosure-chevron"><Icon name="chevronDown" size={16} /></span>}
     </summary>
     <div className="mz-disclosure-reveal"><div className="mz-disclosure-content">{children}</div></div>
   </details>;

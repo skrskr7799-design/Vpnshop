@@ -80,6 +80,9 @@ jobs:
       - name: MZT geometry source guard
         run: node scripts/audit-geometry.mjs
 
+      - name: MZT action source guard
+        run: node scripts/audit-actions.mjs
+
       - name: Build workspace
         id: build
         run: pnpm build

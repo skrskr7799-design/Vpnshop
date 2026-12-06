@@ -55,3 +55,7 @@ Subscription local entry groups only link policy, shortening and device limit. K
 ### D3C implementation
 
 Staff uses three independent native Disclosure groups (account, authentication, access) plus technical read-only group. Existing role/state/permission constraints preserved; pending approval commands and links stay visible. No Portal here. Plan publication/activation and draft editing use hybrid rail with full text native disclosures; history stays intact, schedule and sales management separate. No extra menu for one offer retirement. Review real screenshots before wider adoption. Lock only scopes active command disclosure and group, not navigation or server policy.
+
+### D3D refinement
+
+Owner explicitly selected short “Опубликовать” and icon-only edit in the tariff Hybrid Cluster. Full edit label retained as accessible name and native tooltip, full publication command title retained in dialog. 48px trigger, full-width forms, existing history/schedule/sales preserved. All other approved placement decisions unchanged; no blanket migration. Shared source guard records intentional native auth button exceptions and administrative operation presentation coverage.
