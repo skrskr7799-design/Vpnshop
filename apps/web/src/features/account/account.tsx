@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { request } from "../../api/client";
 import { accountError } from "./errors";
+import { AccessRecoveryProvider, AccessRecoveryNotice } from "./access-recovery";
 import { ErrorSignal } from "@vpn/ui/error-signal";
 import { useLogout, useMe } from "../auth/queries";
 import "@vpn/ui/status/style.css";
@@ -93,7 +94,10 @@ export function AccountShell() {
       <main id="account-main" className="mzt-content" ref={main} tabIndex={-1}>
         {product?.availability.maintenance && <p><Link to="/maintenance">Техническое обслуживание</Link></p>}
         <PageHeaderAside.Provider value={<span className="mzt-heading-notice">{notice}</span>}>
-          <Outlet key={data?.sessionId} />
+          <AccessRecoveryProvider key={JSON.stringify([data?.id,data?.sessionId])} enabled={Boolean(data?.id && data?.sessionId)}>
+            <AccessRecoveryNotice />
+            <Outlet key={data?.sessionId} />
+          </AccessRecoveryProvider>
         </PageHeaderAside.Provider>
         <footer><ProductLinks kind="legal" /></footer>
       </main>

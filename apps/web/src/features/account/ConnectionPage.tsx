@@ -1,7 +1,9 @@
 import { ErrorSignal } from "@vpn/ui/error-signal";
 import type { ErrorPresentation } from "@vpn/shared/errors/core";
 import { accountError } from "./errors";
-import { accessFailure, accessUnresolved, observeAccessReceipt, parseAccessReceipt, type AccessKind, type AccessReceipt } from "./access-execution";
+import { accessFailure, accessUnresolved, parseAccessReceipt, type AccessKind } from "./access-execution";
+import { useAccessRecovery } from "./access-recovery";
+import type { AccessTarget } from "./access-recovery-store";
 import { Status, StatusView } from "@vpn/ui/status";
 import { panelAccessStatus } from "@vpn/ui/status/registry/access";
 import { connectionPresentation } from "./status-presentation";
@@ -154,61 +156,60 @@ function deviceIcon(platform: string | null): IconName {
 }
 
 function RegisteredDevices({ enabled }: { enabled: boolean }) {
-  const [open, setOpen] = useState(false);
-  const [target, setTarget] = useState<{ kind: AccessKind; label: string; selector?: string; key: string }>();
+  const [open,setOpen]=useState(false);
+  const [draft,setDraft]=useState<AccessTarget>();
   const [dialogOpen,setDialogOpen]=useState(false);
-  const [uncertain,setUncertain]=useState(false);
-  const [retryBlocked,setRetryBlocked]=useState(false);
-  const [receipt,setReceipt]=useState<AccessReceipt>();
-  const [refreshFailed,setRefreshFailed]=useState(false);
-  const [refreshing,setRefreshing]=useState(false);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<ErrorPresentation | null>(null);
-  const sending = useRef(false);
-  const devices = useOwner<OwnerDevices>(enabled && open ? "/me/subscription/devices" : null, 10_000);
-  const access = useOwner<PanelAccessManagement>(enabled || target || receipt ? "/me/subscription/management" : null, 5_000);
-  const observed=receipt ? observeAccessReceipt(receipt,access.data?.actions ?? []) : undefined;
-  useEffect(()=>{
-    if (observed && observed!==receipt) setReceipt(observed);
-  },[observed,receipt]);
-  const active = access.data?.actions.find(action => accessUnresolved(action));
-  const latest = observed ?? access.data?.actions[0];
+  const [localError,setError]=useState<ErrorPresentation|null>(null);
+  const {store,state}=useAccessRecovery();
+  const {attempt,receipt:observed,refreshFailed,refreshing}=state;
+  const target=attempt?.target ?? draft;
+  const uncertain=attempt?.phase==="unknown";
+  const retryBlocked=attempt?.phase==="unknown" && attempt.retryBlocked;
+  const pending=attempt?.phase==="sending" || Boolean(refreshing);
+  const error=attempt?.phase==="unknown"?attempt.error:localError;
+  const devices=useOwner<OwnerDevices>(enabled && open?"/me/subscription/devices":null,10_000);
+  const access=useOwner<PanelAccessManagement>(enabled || target || observed?"/me/subscription/management":null,5_000);
+  useEffect(()=>{if(access.data)store.observe(access.data.actions);},[store,access.data]);
+  const active=access.data?.actions.find(accessUnresolved);
+  const latest=observed ?? access.data?.actions[0];
   const blocked=Boolean(active || observed && accessUnresolved(observed) || uncertain || pending || refreshFailed || access.isError);
-  function choose(kind:AccessKind,label:string,selector?:string) {
-    if (!enabled || blocked || sending.current || target) return;
-    setError(null);setUncertain(false);setRetryBlocked(false);
-    setTarget({kind,label,selector,key:crypto.randomUUID()});setDialogOpen(true);
+  function choose(kind:AccessKind,label:string,selector?:string){
+    if(!store.isActive() || !enabled || blocked || target || store.getSnapshot().attempt)return;
+    setError(null);setDraft({kind,label,selector,key:crypto.randomUUID()});setDialogOpen(true);
   }
-  function close() {
-    if (sending.current) return;
-    setDialogOpen(false);
-    if (!uncertain) {setTarget(undefined);setError(null);}
+  function close(){
+    if(store.getSnapshot().attempt?.phase==="sending")return;
+    setDialogOpen(false);setDraft(undefined);setError(null);
   }
-  async function refresh() {
-    setRefreshing(true);
+  async function refresh(id:string,alreadyStarted=false){
+    if(!alreadyStarted && !store.beginRefresh(id))return;
     try {
-      await access.refetch({throwOnError:true});
-      if (enabled && open) await devices.refetch({throwOnError:true});
-      setRefreshFailed(false);
-    } catch {setRefreshFailed(true);}
-    finally {setRefreshing(false);}
+      const updated=await access.refetch({throwOnError:true});
+      if(!store.isActive())return;
+      if(updated.data)store.observe(updated.data.actions);
+      if(enabled && open)await devices.refetch({throwOnError:true});
+      store.finishRefresh(id,false);
+    } catch {store.finishRefresh(id,true);}
   }
-  async function submit() {
-    if (!target || sending.current || retryBlocked || !access.data?.enabled || (!uncertain && (!enabled || blocked))) return;
-    sending.current=true;setPending(true);setError(null);
+  async function submit(){
+    if(!target || retryBlocked || !access.data?.enabled || (!uncertain && (!enabled || blocked)))return;
+    const claim=store.claim(target);
+    if(!claim)return;
+    setError(null);
     try {
-      const response=parseAccessReceipt(await request<unknown>("/me/subscription/management", {method:"POST",idempotencyKey:target.key,
-        body:{kind:target.kind,...(target.selector && {selector:target.selector})}}),target.kind);
-      // A valid receipt is authoritative for submission, not remote completion.
-      setReceipt(response);setUncertain(false);setRetryBlocked(false);
-      setTarget(undefined);setDialogOpen(false);
-      await refresh();
-    } catch (cause) {
+      const original=claim.target;
+      const response=parseAccessReceipt(await request<unknown>("/me/subscription/management",{method:"POST",idempotencyKey:original.key,
+        body:{kind:original.kind,...(original.selector && {selector:original.selector})}}),original.kind);
+      if(!store.acknowledge(claim,response))return;
+      setDraft(undefined);setDialogOpen(false);
+      await refresh(response.id,true);
+    } catch(cause){
       const failure=accessFailure(cause,uncertain);
-      setError(failure.presentation);setUncertain(!failure.release);setRetryBlocked(failure.blocked);
-    } finally {sending.current=false;setPending(false);}
+      store.fail(claim,failure);
+      if(store.isActive() && failure.release)setError(failure.presentation);
+    }
   }
-  if (!enabled && !target && !receipt) return null;
+  if(!enabled && !target && !observed)return null;
   return <Card className="mzt-panel">
     <h2 className="mzt-section-title"><Icon name="monitor" size={20} />Зарегистрированные устройства</h2>
     <p className="mz-muted">Здесь отображаются зарегистрированные устройства, а не текущие VPN-подключения.</p>
@@ -221,7 +222,8 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
     {latest && <div role="status"><Status registry={panelAccessStatus} value={latest.status} mode="detailed" />{latest.status === "REVIEW" && <p className="mz-muted">Обратитесь в поддержку.</p>}</div>}
     {observed && accessUnresolved(observed) && <LivingActionStatus state={{phase:observed.status==="REVIEW"?"unknown":"external-waiting"}} appearance="bare"/>}
     {refreshFailed && <div><p role="status" className="mz-muted">Запрос принят. Не удалось обновить данные.</p>
-      <Button variant="secondary" loading={refreshing} onClick={()=>void refresh()}>Обновить данные</Button></div>}
+      <Button variant="secondary" loading={refreshing} onClick={()=>{if(observed)void refresh(observed.id)}}>Обновить данные</Button></div>}
+    {attempt?.phase==="sending" && !dialogOpen && <LivingActionStatus state={{phase:"working"}} appearance="edge"/>}
     {uncertain && target && !dialogOpen && <div className="mzt-actions">
       <LivingActionStatus state={{phase:"unknown"}} appearance="edge"/>
       <Button variant="secondary" onClick={()=>setDialogOpen(true)}>Вернуться к операции</Button>

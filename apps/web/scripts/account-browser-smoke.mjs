@@ -532,6 +532,10 @@ try {
   assert.equal(managementCalls,1);
   await click("Отмена");
   await until('!document.querySelector("dialog[open]") && [...document.querySelectorAll("button")].some(b=>b.disabled && b.textContent.trim()==="Перевыпустить ссылку")');
+  await menu("Обзор");
+  await until('location.pathname==="/account" && Boolean(document.querySelector("section[aria-label=\\"Операция с VPN-доступом\\"] [data-execution-phase=unknown]"))');
+  await click("Вернуться к подключению");
+  await until('location.pathname==="/account/connect" && [...document.querySelectorAll("button")].some(b=>b.disabled && b.textContent.trim()==="Перевыпустить ссылку")');
   await click("Вернуться к операции");
   await click("Повторить тот же запрос");
   await until('Boolean(document.querySelector("dialog[open] .mz-quiet-signal[data-tone=waiting]")) && [...document.querySelectorAll("dialog[open] button")].some(b=>!b.disabled && b.textContent.trim()==="Повторить тот же запрос")');
@@ -547,6 +551,8 @@ try {
   await until('!document.body.innerText.includes("Запрос принят. Не удалось обновить данные.") && document.body.innerText.includes("Результат операции подтверждён.") && !document.querySelector("[data-execution-phase=external-waiting]")');
   assert.equal(managementCalls,3);
   managementAction=undefined;
+  await click("Показать устройства");
+  await until(text("Synthetic device"));
   assert.ok(await evaluate('!/(панел|remnawave|админ)/i.test(document.querySelector("main").innerText)'), "Device management reveals no internal panel wording");
   await fit();
   await click("Скрыть устройства");
