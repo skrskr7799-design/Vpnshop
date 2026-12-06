@@ -1,11 +1,12 @@
 import { useEffect } from "react";
 
-const errorSelector = '[role="alert"], [aria-invalid="true"]';
+const fieldSelector = 'input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"]';
+const errorSelector = fieldSelector + ', [role="alert"]';
 const shakeClass = "mz-form-shake";
 
 /**
- * One feedback boundary for each application. React validation, server error
- * messages and native browser validation share the same restrained motion.
+ * One feedback boundary for each application. React and native field validation
+ * share the same restrained motion. Announcement roles alone never animate.
  * Does not intercept submissions, change errors, move focus or validate fields.
  */
 export function FormFeedback() {
@@ -44,7 +45,7 @@ export function FormFeedback() {
     }
 
     function queue(element: Element | null) {
-      if (!(element instanceof HTMLElement) || !root!.contains(element)) return;
+      if (!(element instanceof HTMLElement) || !element.matches("input,select,textarea") || !root!.contains(element)) return;
       pending.add(element);
       if (!frame) frame = requestAnimationFrame(flush);
     }
@@ -54,7 +55,7 @@ export function FormFeedback() {
     function queueFieldForAlert(alert: Element | null) {
       if (!alert?.id || !alert.matches('[role="alert"]')) return;
       const field = alert.closest(".mz-field");
-      field?.querySelectorAll<HTMLElement>('[aria-invalid="true"][aria-describedby]').forEach(control => {
+      field?.querySelectorAll<HTMLElement>(fieldSelector).forEach(control => {
         if (control.getAttribute("aria-describedby")?.split(/\s+/).includes(alert.id)) queue(control);
       });
     }
@@ -68,11 +69,10 @@ export function FormFeedback() {
     const observer = new MutationObserver(records => {
       for (const record of records) {
         if (record.type === "attributes") {
-          if (record.target instanceof Element && record.target.matches(errorSelector)) queue(record.target);
+          if (record.target instanceof Element && record.target.matches(errorSelector)) { queue(record.target); queueFieldForAlert(record.target); }
         } else {
           const parent = record.target instanceof Element ? record.target : record.target.parentElement;
           const alert = parent?.closest('[role="alert"]') ?? null;
-          queue(alert);
           queueFieldForAlert(alert);
           record.addedNodes.forEach(collect);
           // React may remove an error node before animationend fires.
@@ -87,7 +87,7 @@ export function FormFeedback() {
     });
     observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true,
       attributeFilter: ["aria-invalid", "role"] });
-    root.querySelectorAll(errorSelector).forEach(queue);
+    root.querySelectorAll(errorSelector).forEach(element => { queue(element); queueFieldForAlert(element); });
 
     function invalid(event: Event) {
       // Native validation: leave the browser's validation message and focus intact.
@@ -96,7 +96,7 @@ export function FormFeedback() {
     function submit(event: Event) {
       // Repeated client validation may leave identical React error markup in place.
       if (event.target instanceof HTMLFormElement) {
-        event.target.querySelectorAll('[aria-invalid="true"]').forEach(queue);
+        event.target.querySelectorAll(fieldSelector).forEach(queue);
       }
     }
     function finish(event: AnimationEvent) {

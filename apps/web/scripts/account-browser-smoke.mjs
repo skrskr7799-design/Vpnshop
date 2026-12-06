@@ -689,6 +689,7 @@ try {
   await click("Создать аккаунт");
   await until("window.__mztFeedbackEvents.includes('confirmPassword')");
   assert.ok(await evaluate("!window.__mztFeedbackEvents.includes('password')"), "Valid password field does not shake");
+  assert.ok(await evaluate("window.__mztFeedbackEvents.every(value => value === 'confirmPassword')"), "Only the invalid field shakes, not its announcement");
   await until("!document.querySelector('[name=confirmPassword]').classList.contains('mz-form-shake')");
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   await fillAuth({ confirmPassword: password });

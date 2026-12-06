@@ -4,7 +4,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Dialog, EmptyState, Icon, IconButton, NotificationCount, Skeleton } from "@vpn/ui";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { api, ApiError, errorText } from "./api";
+import { api, ApiError, adminError } from "./api";
+import { ErrorSignal } from "@vpn/ui/error-signal";
+import { unknownError, type ErrorPresentation } from "@vpn/shared/errors/core";
 import { useSession } from "./session";
 
 type Entry = { id: string; kind: string; createdAt: string; reference: string; destination: string; priority?: string;
@@ -32,7 +34,7 @@ export function NotificationCenter() {
   const [open, setOpen] = useState(false);
   const [cursor, setCursor] = useState<string>();
   const [busy, setBusy] = useState<string>();
-  const [issue, setIssue] = useState("");
+  const [issue, setIssue] = useState<ErrorPresentation | null>(null);
   const anchor = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const trigger = anchor.current;
@@ -65,19 +67,26 @@ export function NotificationCenter() {
 
   async function mark(row: Entry) {
     setBusy(row.id);
-    setIssue("");
+    setIssue(null);
+    let acknowledged = false;
     try {
       await api("/notifications/read", { method: "POST", body: { id: row.id } });
+      acknowledged = true;
       await cache.invalidateQueries({ predicate: query => inNotificationCenter(query.queryKey) ||
         String(query.queryKey.at(-1)).startsWith("/support/cases") });
-    } catch (error) { setIssue(errorText(error)); }
+    } catch {
+      setIssue(acknowledged ? { kind: "availability", tone: "attention", recovery: "refresh", outcome: "not-applicable",
+        title: "Отметка сохранена", description: "Не удалось обновить список уведомлений. Обновите данные." }
+        : { ...unknownError({ audience: "admin", intent: "mutation" }),
+          description: "Обновите список уведомлений и проверьте отметку о прочтении." });
+    }
     finally { setBusy(undefined); }
   }
 
   function close() {
     setOpen(false);
     setCursor(undefined);
-    setIssue("");
+    setIssue(null);
   }
 
   return <div className="admin-notification-center" ref={anchor}>
@@ -89,9 +98,12 @@ export function NotificationCenter() {
     <Dialog open={open} title="Уведомления" className="admin-notification-panel" dismissOnBackdrop onClose={close}>
       <p className="admin-meta" aria-live="polite">{caption}</p>
       {page.isPending && <Skeleton />}
-      {(stale || page.isError) && <p role="status">{page.data ? "Показаны последние доступные данные." : "Не удалось загрузить уведомления."}
-        <Button variant="quiet" onClick={() => void page.refetch()}>Повторить</Button></p>}
-      {issue && <p role="alert">{issue}</p>}
+      {(stale || page.isError) && (page.data ? <p role="status">Показаны последние доступные данные.
+        <Button variant="quiet" onClick={() => void (page.isError ? page : latest).refetch()}>Повторить</Button></p>
+        : <ErrorSignal presentation={adminError(page.error ?? latest.error, "read")} appearance="edge">
+          <Button variant="quiet" onClick={() => void (page.isError ? page : latest).refetch()}>Повторить</Button>
+        </ErrorSignal>)}
+      {issue && <ErrorSignal presentation={issue} appearance="edge" />}
       {page.data && !page.data.supportAcceptingNew && <p className="admin-meta">Приём новых обращений отключён. История поддержки доступна.</p>}
       {page.data && !page.data.items.length && <EmptyState title="Непрочитанных событий нет" icon="bell" />}
       {[true, false].map(currentDay => {

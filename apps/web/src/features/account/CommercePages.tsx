@@ -264,7 +264,10 @@ export function OrderPage() {
   }
   return <><Breadcrumbs><Link to="/account/orders"><Icon name="back" size={16} />Все заказы</Link></Breadcrumbs>
     <PageHeader title="Заказ" description="Условия предложения, оплата и состояние выдачи." />
-    {needsName && <p role="alert">Перед оплатой выберите имя. <Link to="/account/security?purchaseName=1">Перейти в профиль</Link></p>}
+    {needsName && <ErrorSignal appearance="edge" presentation={{ kind: "validation", tone: "attention",
+      title: "Требуется имя", description: "Перед оплатой выберите имя." }}>
+      <Link to="/account/security?purchaseName=1">Перейти в профиль</Link>
+    </ErrorSignal>}
     <LoadState pending={query.isPending} error={query.error} retry={query.refetch} />
     {order && !query.isError && <>
       <Panel><div className="mzt-feature-row"><div><h2>{titleOf(order.snapshot)}</h2><p className="mz-muted">{order.snapshot.durationMonths} мес. · до {deviceCountText(order.snapshot.deviceLimit)}</p></div>

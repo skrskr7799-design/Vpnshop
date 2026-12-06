@@ -1,4 +1,5 @@
 import { Button } from "../Button/Button";
+import { ErrorSignal } from "@vpn/ui/error-signal";
 import { Spinner } from "../Spinner/Spinner";
 import "./PageStatus.css";
 
@@ -15,10 +16,10 @@ export function PageStatus(props: PageStatusProps) {
   }
   return (
     <div className="page-status page-status--error">
-      <p>Не удалось связаться с сервером. Проверьте интернет и повторите.</p>
-      <Button block={false} variant="secondary" onClick={props.onRetry}>
-        Повторить
-      </Button>
+      <ErrorSignal appearance="block" presentation={{ kind: "availability", tone: "danger",
+        title: "Не удалось проверить сеанс", description: "Не удалось связаться с сервером. Проверьте соединение и повторите." }}>
+        <Button block={false} variant="secondary" onClick={props.onRetry}>Повторить</Button>
+      </ErrorSignal>
     </div>
   );
 }

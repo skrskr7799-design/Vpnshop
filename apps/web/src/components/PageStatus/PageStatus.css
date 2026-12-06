@@ -12,8 +12,10 @@
 
 .page-status--error {
   font-size: 1rem;
-  text-align: center;
+  text-align: start;
 }
+
+.page-status--error > .mz-error-state { width: min(100%, 420px); }
 
 /* GuestOnly is already inside the signature scene. Do not create a second
    viewport-height box inside the centered authentication panel. The initial

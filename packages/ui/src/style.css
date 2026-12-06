@@ -209,7 +209,7 @@ textarea.mz-control { resize: vertical; }
 .mz-empty, .mz-error-state { display: grid; gap: .75rem; justify-items: start; }
 .mz-empty svg { color: var(--mz-violet); }
 .mz-empty h2 { font-size: 1.1rem; }
-.mz-error-state { background: #241c25; border-radius: var(--mz-radius); color: var(--mz-form-error); padding: 1rem; }
+.mz-error-state { background: var(--mz-raised); border-radius: var(--mz-radius); color: var(--mz-text); padding: 1rem; }
 .mz-toast { font-size: .875rem; }
 .mz-table-scroll { max-width: 100%; overflow: auto; border: 1px solid var(--mz-line); border-radius: var(--mz-card-radius); }
 .mz-table-scroll table { width: 100%; border-collapse: collapse; text-align: start; }
@@ -535,7 +535,11 @@ html[data-mzt-reduce-motion] .mz-brand-opening { display: none; }
 .mz-state-icon { display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--mz-line); border-radius: var(--mz-radius); background: var(--mz-rail); }
 .mz-state-copy { min-width: 0; overflow-wrap: anywhere; display: grid; gap: 8px; justify-items: start; }
 .mz-error-state.mz-state { border: 1px solid var(--mz-line); }
-.mz-error-state .mz-state-icon { color: var(--mz-form-error); }
+.mz-error-state .mz-state-icon { color: var(--mz-danger); }
+/* The shared blocking signal uses its own grid; legacy state geometry must not override it. */
+.mz-quiet-signal.mz-error-state.mz-state { grid-template-columns: 32px minmax(0, 1fr); gap: 12px; padding: 16px; }
+.mz-quiet-signal.mz-error-state > svg { width: 24px; height: 24px; justify-self: center; }
+.mz-quiet-signal.mz-error-state .mz-quiet-signal-copy { width: 100%; }
 .mz-skeleton.mz-state { display: grid; align-content: center; }
 @media (max-width: 479px) {
   .mz-dialog-header { gap: 8px; }
