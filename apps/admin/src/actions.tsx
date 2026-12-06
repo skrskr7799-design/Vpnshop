@@ -231,7 +231,7 @@ function Refunds({ row }: { row: Row }) {
     {query.data && <Table statusSource="refund-intent" rows={query.data.items} columns={["id", "status", "amountMinor", "currency", "expiresAt"]} />}
     {query.data?.items.filter(refund => refund.status === "AWAITING_APPROVAL" && refund.initiatorId !== actor).map(refund =>
       <Action key={refund.id} title={"Одобрить возврат · " + refund.id.slice(0, 8)} operation="refund.approve"
-        permission="finance:refund" target={row.id} version={version} payload={{ refundId: refund.id }} />)}
+        permission="finance:refund" target={row.id} version={version} payload={{ refundId: refund.id }} financialFacts={{amountMinor:refund.amountMinor,currency:refund.currency}} />)}
     <Action title="Зарезервировать возврат" operation="refund.request" permission="finance:refund" target={row.id} version={version}
       fields={[{ name: "captureId", label: "ID подтверждённого поступления" }, { name: "amountMinor", label: "Сумма в минимальных единицах" },
         { name: "currency", label: "Валюта", options: ["RUB", "USD", "XTR"] }]} />

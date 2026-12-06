@@ -117,19 +117,7 @@
   .filters label { flex-basis: 100%; max-width: 100%; }
   .facts > div { grid-template-columns: minmax(0,1fr); gap: .08rem; }
 }
-.command-comparison { width: 100%; table-layout: fixed; border-collapse: collapse; text-align: start; font-size: .85rem; }
-.command-comparison :is(th,td) { text-align: start; vertical-align: top; padding: 7px 6px; overflow-wrap: anywhere; min-width: 0; border-block-end: 1px solid var(--mz-line); }
-.command-comparison thead th { color: var(--mz-secondary); font-size: .78rem; font-weight: 620; }
-.command-comparison tbody th { color: var(--mz-muted); font-size: .8rem; font-weight: 550; }
-.command-comparison tbody td:last-child { color: var(--mz-text); background: var(--mz-rail); }
-.command-comparison tbody td { font-variant-numeric: tabular-nums; }
-.command-comparison .command-comparison-field { width: 30%; }
 @media (max-width: 479px) {
-  .command-comparison, .command-comparison :is(thead,tbody) { display: block; }
-  .command-comparison tr { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 8px; }
-  .command-comparison .command-comparison-field { grid-column: 1 / -1; width: 1px; height: 1px; position: absolute; clip-path: inset(50%); overflow: hidden; padding: 0; }
-  .command-comparison tbody th { grid-column: 1 / -1; padding: 5px 2px 0; border: 0; }
-  .command-comparison tbody td { padding: 3px 5px 6px; }
   .command-confirm .mz-dialog-body { padding: 12px; }
   .command-confirm .mz-dialog-body > * + * { margin-block-start: 8px; }
   .command-confirm form { gap: 8px; }

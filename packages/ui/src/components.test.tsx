@@ -1,7 +1,7 @@
 import { EventLogEntry, TimelineEntry } from "./events";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ActionPortal, IconButton, Card, Dialog, SignatureScene, SupportHeader, SecuritySymbol, securityCount, CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, NotificationCount, PlatformSelector, SectionCapsule, BrandMark, Button, ConfirmDialog, ConfirmationBridge, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, ActionRail, DataListHeader, EventLog, Feedback, QuietSignal, Toast, ObservationStatus, MetricCard } from "./index";
+import { ActionPortal, IconButton, Card, Dialog, SignatureScene, SupportHeader, SecuritySymbol, securityCount, CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, NotificationCount, PlatformSelector, SectionCapsule, BrandMark, Button, ConfirmDialog, ConfirmationBridge, ImpactPreview, FinancialImpact, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, ActionRail, DataListHeader, EventLog, Feedback, QuietSignal, Toast, ObservationStatus, MetricCard } from "./index";
 
 describe("MZT UI semantics", () => {
   it("renders only real notification counts, preserving unknown and capped states", () => {
@@ -470,5 +470,29 @@ describe("MZT confirmation presentation", () => {
     expect(html.match(/disabled=""/g)).toHaveLength(2);
     expect(html).not.toContain("<dialog");
     expect(renderToStaticMarkup(<ConfirmationBridge open={false} title="Локальное действие" {...callbacks}><input name="draft"/></ConfirmationBridge>)).toContain('hidden=""');
+  });
+});
+
+describe("MZT Impact Preview",()=>{
+  const rows=[{key:"amountMinor",label:"Сумма",prior:"110,00 RUB",next:"100,00 RUB",state:"changed" as const,delta:"-10,00 RUB"},
+    {key:"name",label:"Название",prior:"Premium",next:"Premium",state:"unchanged" as const},
+    {key:"other",label:"Данные",prior:"Не указано",next:"Нет значения",state:"unknown" as const}];
+  it("shows differences, unknowns and complete accessible table without inventing change",()=>{
+    const html=renderToStaticMarkup(<ImpactPreview appearance="delta" rows={rows}/>);
+    expect(html).toContain('data-impact-field="amountMinor"');
+    expect(html).not.toContain('data-impact-field="name"');
+    expect(html).toContain('data-comparison-field="name"');
+    expect(html).toContain("-10,00 RUB");
+    expect(html).toContain("Изменение нельзя точно сравнить");
+    expect(html).toContain("Все параметры");
+  });
+  it.each(["table","split","flow"] as const)("retains both values in %s",appearance=>{
+    const html=renderToStaticMarkup(<ImpactPreview appearance={appearance} rows={rows}/>);
+    expect(html).toContain("110,00 RUB");expect(html).toContain("100,00 RUB");
+    expect(html).toContain("Не указано");expect(html).toContain("Нет значения");
+    expect(html).toContain('data-appearance="'+appearance+'"');
+  });
+  it("does not render an absent financial amount as zero",()=>{
+    expect(renderToStaticMarkup(<FinancialImpact label="Одобрение" amount={null}>Не является возвратом</FinancialImpact>)).toContain("Сумма не подтверждена");
   });
 });

@@ -690,6 +690,9 @@ try {
   await evaluate('[...document.querySelectorAll("button")].find(button => button.checkVisibility() && button.textContent === "Проверить изменения").focus()');
   await click("Проверить изменения");
   await until(text("Свежий код TOTP"));
+  assert.ok(await evaluate('(() => {const d=document.querySelector("dialog[open] .mz-impact-preview[data-appearance=delta]");const row=d?.querySelector("[data-impact-field=amountMinor]");return row?.querySelector(".mz-impact-delta")?.textContent.replace(/\\s/g," ")==="-10,00 RUB" && d.querySelectorAll("[data-impact-field]").length===1;})()'));
+  await evaluate('document.querySelector("dialog[open] .mz-impact-preview details > summary").click()');
+  await until('document.querySelector("dialog[open] .mz-impact-preview details").open');
   assert.ok(await evaluate(`(() => {
     const dialog = document.querySelector("dialog[open]");
     const table = dialog?.querySelector(".command-comparison");

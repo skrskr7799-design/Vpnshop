@@ -1,3 +1,4 @@
+import { compareImpact, impactValueKind } from "./impact-presentation";
 import { geometryAttributes } from "@vpn/ui/geometry";
 import { conversionFraction } from "./dashboard-presentation";
 import { EventLogEntry, TimelineEntry } from "@vpn/ui/events";
@@ -13,7 +14,7 @@ import { auditOutcome } from "@vpn/ui/status/registry/audit";
 import { offerSale } from "@vpn/ui/status/registry/offers";
 import { contextualStatus, contextualCaption, nestedStatusSource } from "./status-presentation";
 import { Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, EmptyState, Icon, IconButton, InfoTip, Input, Select, MetricCard, PageHeader, Pagination,
-  Skeleton, Timeline, Conversation, ConversationDay, ConversationMessage, ActionRail, DataListHeader, EventLog, type IconName } from "@vpn/ui";
+  Skeleton, Timeline, Conversation, ConversationDay, ConversationMessage, ActionRail, DataListHeader, EventLog, ImpactPreview, type ImpactAppearance, type IconName } from "@vpn/ui";
 import { formatMinorAmount, supportCategory, supportPriority, supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -149,17 +150,16 @@ export function Facts({ data, keys = Object.keys(data), statusContext, statusSou
   })}</dl>;
 }
 /** Compare corresponding fields without changing the command or the source snapshot. */
-export function FactComparison({ prior, next }: { prior: Record<string, unknown>; next: Record<string, unknown> }) {
+export function FactComparison({ prior, next, appearance = "table" }: { prior: Record<string, unknown>; next: Record<string, unknown>; appearance?: ImpactAppearance }) {
   const keys = [...new Set([...Object.keys(prior), ...Object.keys(next)])];
-  const display = (data: Record<string, unknown>, key: string) => fieldMoney(data, key) ?? fieldText(key, data[key]);
-  return <table className="command-comparison" role="table" aria-label="Сравнение версий">
-    <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader" className="command-comparison-field">Параметр</th>
-      <th scope="col" role="columnheader">Текущая версия</th><th scope="col" role="columnheader">Новая версия</th></tr></thead>
-    <tbody role="rowgroup">{keys.map(key => <tr key={key} role="row" data-comparison-field={key}>
-      <th scope="row" role="rowheader">{fieldMoney(prior, key) !== null && fieldMoney(next, key) !== null ? "Сумма" : label(key)}</th>
-      <td role="cell">{display(prior, key)}</td><td role="cell">{display(next, key)}</td>
-    </tr>)}</tbody>
-  </table>;
+  const display = (data: Record<string, unknown>, key: string) => {
+    const kind=impactValueKind(data,key);
+    return kind==="missing" ? "Не указано" : kind==="null" ? "Нет значения" : fieldMoney(data,key) ?? fieldText(key,data[key]);
+  };
+  return <ImpactPreview appearance={appearance} rows={keys.map(key=>({
+    key, label:fieldMoney(prior,key)!==null && fieldMoney(next,key)!==null ? "Сумма" : label(key),
+    prior:display(prior,key), next:display(next,key), ...compareImpact(prior,next,key),
+  }))}/>;
 }
 const compactColumns: Record<string, string[]> = {
   "/users": ["email", "status", "activation"], "/orders": ["id", "orderPrice", "status", "delivery", "createdAt"],

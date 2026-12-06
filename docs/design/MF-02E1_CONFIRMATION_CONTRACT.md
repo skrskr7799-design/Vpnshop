@@ -56,3 +56,7 @@ E2: extend existing confirmation presentation contract, migrate ordinary support
 ### E2 implementation note
 
 Shared ConfirmDialog now has opt-in quiet/cipher appearances and independent ActionImpact. Legacy behavior remains default. Quiet support close and cipher device/session dialogs migrated with explicit labels and native title focus. ConfirmationBridge is controlled, nonmodal and mounted while hidden; caller must own and protect active/unknown state and key. Device unlink remains modal until MF-02F recovery prerequisites; no forced production inline pilot. No execution semantics changed.
+
+### E3 implementation note
+
+ImpactPreview presentation is shared; FactComparison remains caller adapter. Delta production pilot is plan publication only, full Table available. Split/Flow are library options pending justified placements. Baseline/context captured on prepare; financial amount uses prepared request or selected intent and exact minor units, explicitly separates intent, approval and provider execution. Missing baseline falls back to existing Facts, no inferred transition. Server policy unchanged; actual visual inspection pending.

@@ -2,7 +2,7 @@ import { ErrorSignal } from "@vpn/ui/error-signal";
 import type { ErrorPresentation } from "@vpn/shared/errors/core";
 import { StatusView } from "@vpn/ui/status";
 import { contextualStatus, commandStatusSource } from "./status-presentation";
-import { Disclosure, Button, Checkbox, CodeDisplay, Dialog, DialogActions, Feedback, FormField, Input, MessageComposer, PasswordInput, Select, Switch, Textarea } from "@vpn/ui";
+import { FinancialImpact, Disclosure, Button, Checkbox, CodeDisplay, Dialog, DialogActions, Feedback, FormField, Input, MessageComposer, PasswordInput, Select, Switch, Textarea } from "@vpn/ui";
 import { adminCommandPolicy } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -10,6 +10,7 @@ import { api, ApiError, adminError } from "./api";
 import { useCan, useSession } from "./session";
 import { FactComparison, Facts, optionCaption, valueText } from "./views";
 import { commandPresentation } from "./command-presentation";
+import { financialPreviewAmount } from "./impact-presentation";
 
 export type Field = {
   name: string; label: string; type?: "number" | "email" | "textarea" | "checkbox" | "password" | "datetime-local";
@@ -21,9 +22,9 @@ type Envelope = {
 };
 type Preview = Omit<Envelope, "confirmationId"> & { targetId: string };
 export type Result = { commandId: string; result: Record<string, unknown>; invitationToken?: string; stageToken?: string };
-export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, after, context, inlineReply = false, embedded = false, renderFields, onActivityChange, retainWhileActive = false, priority, triggerLabel, iconOnly = false }: {
+export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, financialFacts, after, context, inlineReply = false, embedded = false, renderFields, onActivityChange, retainWhileActive = false, priority, triggerLabel, iconOnly = false }: {
   title: string; operation: string; permission: string; target: string | ((body: Command) => string);
-  version: string | number; fields?: Field[]; payload?: Command; baseline?: (command: Command) => Record<string, unknown> | undefined; after?: (response: Result, command: Command) => unknown; context?: string; inlineReply?: boolean; embedded?: boolean; renderFields?: (pending: boolean) => ReactNode; onActivityChange?: (active: boolean) => void; retainWhileActive?: boolean; priority?: "primary" | "secondary"; triggerLabel?: string; iconOnly?: boolean;
+  version: string | number; fields?: Field[]; payload?: Command; baseline?: (command: Command) => Record<string, unknown> | undefined; financialFacts?: { amountMinor: unknown; currency: unknown }; after?: (response: Result, command: Command) => unknown; context?: string; inlineReply?: boolean; embedded?: boolean; renderFields?: (pending: boolean) => ReactNode; onActivityChange?: (active: boolean) => void; retainWhileActive?: boolean; priority?: "primary" | "secondary"; triggerLabel?: string; iconOnly?: boolean;
 }) {
   const allowed = useCan(permission);
   const policy = adminCommandPolicy(operation, payload);
@@ -31,6 +32,7 @@ export function Action({ title, operation, permission, target, version, fields =
   const needsCode = useSession()?.security?.requiresTotp ?? true;
   const cache = useQueryClient();
   const [preview, setPreview] = useState<Preview>();
+  const [review, setReview] = useState<{ prior?: Record<string, unknown>; context?: string; amount?: string | null }>();
   const [previewOpen, setPreviewOpen] = useState(false);
   const [result, setResult] = useState<Result>();
   const [error, setError] = useState<ErrorPresentation | null>(null);
@@ -65,6 +67,12 @@ export function Action({ title, operation, permission, target, version, fields =
     }
     const prepared = { targetId: typeof target === "function" ? target(command) : target,
       command, expectedVersion: String(version), ...(policy.reason && { reason: String(values.get("reason") ?? "").trim() }) };
+    // Freeze display facts together with the already immutable command envelope. Never send review metadata.
+    const before = policy.stepUp ? baseline?.(command) : undefined;
+    const safeBefore = before && Object.fromEntries(Object.entries(before).filter(([key]) => !fields.some(field=>field.name===key && field.type==="password")));
+    setReview(policy.stepUp ? { prior:safeBefore ? structuredClone(safeBefore) : undefined, context,
+      amount:operation==="refund.request" ? financialPreviewAmount(command.amountMinor,command.currency) :
+        operation==="refund.approve" ? financialPreviewAmount(financialFacts?.amountMinor,financialFacts?.currency) : undefined } : undefined);
     setPreview(prepared);
     setResult(undefined);
     setError(null);
@@ -103,6 +111,7 @@ export function Action({ title, operation, permission, target, version, fields =
       acknowledged = true;
       saved.current = null;
       setPreview(undefined);
+      setReview(undefined);
       setPreviewOpen(false);
       setResult(response);
       if (inlineReply && response.result.replied === true) setReplyDraft("");
@@ -126,10 +135,11 @@ export function Action({ title, operation, permission, target, version, fields =
     setPreviewOpen(false);
     if (saved.current) return;
     setPreview(undefined);
+      setReview(undefined);
     setConflict(false);
     setError(null);
   }
-  const prior = preview ? baseline?.(preview.command) : undefined;
+  const prior = review?.prior;
   const visibleCommand = preview ? Object.fromEntries(Object.entries(preview.command).filter(([key]) => !fields.some(field => field.name === key && field.type === "password"))) : {};
   const waiting = result?.result.status === "WAITING_EXTERNAL" || result?.result.state === "WAITING_EXTERNAL";
   const resultSource = commandStatusSource(operation);
@@ -171,8 +181,14 @@ export function Action({ title, operation, permission, target, version, fields =
     </form>}
     <Dialog open={previewOpen} onClose={closePreview} title={title} busy={pending} className="command-confirm">
       {preview && <>
-        <p>Объект <CodeDisplay>{context ?? preview.targetId}</CodeDisplay> · версия {preview.expectedVersion}</p>
-        {prior ? <><FactComparison prior={prior} next={visibleCommand} />
+        <p>Объект <CodeDisplay>{review?.context ?? preview.targetId}</CodeDisplay> · версия {preview.expectedVersion}</p>
+        {(operation==="refund.request" || operation==="refund.approve") && <FinancialImpact
+          label={operation==="refund.request"?"Сумма намерения возврата":"Сумма одобрения возврата"}
+          amount={review?.amount ?? null} context={operation==="refund.request"?"Ожидает отдельного одобрения":"Резервирование суммы"}>
+          {operation==="refund.request"?"Будет создано намерение возврата, требующее одобрения другим сотрудником.":"Одобрение резервирует сумму, но не означает возврат средств клиенту."}
+          {" "}Исполнение платёжным провайдером закрыто до приёмки интеграции.
+        </FinancialImpact>}
+        {prior ? <><FactComparison prior={prior} next={visibleCommand} appearance={operation==="plan.publish"?"delta":"table"} />
           {preview.reason && <Facts data={{ reason: preview.reason }} />}</> :
           <section><h3>Изменения</h3><Facts data={{ ...visibleCommand, ...(preview.reason && { reason: preview.reason }) }} fieldLabels={Object.fromEntries(fields.map(field => [field.name, field.label]))} optionLabels={Object.fromEntries(fields.filter(field => field.options).map(field => [field.name, Object.fromEntries(field.options!.map(option => typeof option === "string" ? [option, optionCaption(option)] : [option.value, option.label]))]))} /></section>}
         {error && <ErrorSignal presentation={error} appearance="edge" />}

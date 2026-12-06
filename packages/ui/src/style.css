@@ -997,3 +997,50 @@ html:has(.mz-mobile-sidebar[open]) { overflow: hidden; }
 @media (forced-colors: active) {
   .mz-confirmation-icon, .mz-confirmation-bridge { border: 1px solid ButtonText; color: CanvasText; background: Canvas; }
 }
+
+/* MF-02E3: common comparison surfaces; existing responsive table preserved. */
+.command-comparison { width: 100%; table-layout: fixed; border-collapse: collapse; text-align: start; font-size: .85rem; }
+.command-comparison :is(th,td) { text-align: start; vertical-align: top; padding: 7px 6px; overflow-wrap: anywhere; min-width: 0; border-block-end: 1px solid var(--mz-line); }
+.command-comparison thead th { color: var(--mz-secondary); font-size: .78rem; font-weight: 620; }
+.command-comparison tbody th { color: var(--mz-muted); font-size: .8rem; font-weight: 550; }
+.command-comparison tbody td:last-child { color: var(--mz-text); background: var(--mz-rail); }
+.command-comparison tbody td { font-variant-numeric: tabular-nums; }
+.command-comparison .command-comparison-field { width: 30%; }
+@media (max-width: 479px) {
+  .command-comparison, .command-comparison :is(thead,tbody) { display: block; }
+  .command-comparison tr { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 8px; }
+  .command-comparison .command-comparison-field { grid-column: 1 / -1; width: 1px; height: 1px; position: absolute; clip-path: inset(50%); overflow: hidden; padding: 0; }
+  .command-comparison tbody th { grid-column: 1 / -1; padding: 5px 2px 0; border: 0; }
+  .command-comparison tbody td { padding: 3px 5px 6px; }
+}
+
+.mz-impact-preview,.mz-impact-list { display:grid; gap:8px; min-width:0; }
+.mz-impact-list:empty { display:none; }
+.mz-impact-row,.mz-impact-version,.mz-financial-impact { display:grid; gap:10px; min-width:0; padding:12px; border:1px solid var(--mz-line); border-radius:var(--mzt-geometry-card); background:var(--mz-surface); overflow-wrap:anywhere; }
+.mz-impact-row-heading { display:flex; align-items:baseline; justify-content:space-between; gap:8px; flex-wrap:wrap; font-size:.85rem; }
+.mz-impact-delta { color:var(--mz-violet); font-variant-numeric:tabular-nums; }
+.mz-impact-values { display:grid; grid-template-columns:minmax(0,1fr) 18px minmax(0,1fr); align-items:center; gap:8px; }
+.mz-impact-values > div { min-width:0; display:grid; gap:4px; font-variant-numeric:tabular-nums; }
+.mz-impact-values > div > span,.mz-impact-note,.mz-impact-version dt,.mz-financial-heading p { color:var(--mz-secondary); font-size:.75rem; margin:0; }
+.mz-impact-values > div:first-child > div { color:var(--mz-secondary); }
+.mz-impact-values > div:last-child > div { color:var(--mz-text); font-weight:600; }
+.mz-impact-values > svg,.mz-impact-flow-arrow { color:var(--mz-violet); }
+.mz-impact-row[data-comparison-state="unknown"] .mz-impact-note { color:var(--mz-warning); }
+.mz-impact-versions { display:grid; grid-template-columns:minmax(0,1fr) 20px minmax(0,1fr); gap:8px; align-items:center; }
+.mz-impact-version[data-side="next"] { border-color:var(--mz-control-border); }
+.mz-impact-version h3,.mz-financial-heading h3 { font-size:.9rem; margin:0; }
+.mz-impact-version dl { display:grid; gap:8px; margin:0; }
+.mz-impact-version dd { margin:3px 0 0; }
+.mz-impact-preview[data-appearance="flow"] .mz-impact-versions { grid-template-columns:minmax(0,1fr); }
+.mz-impact-preview[data-appearance="flow"] .mz-impact-flow-arrow { justify-self:center; transform:rotate(90deg); }
+.mz-financial-heading { display:flex; gap:10px; align-items:center; min-width:0; }
+.mz-financial-heading > svg { color:var(--mz-violet); flex:none; }
+.mz-financial-amount { font-size:clamp(1.2rem,5vw,1.8rem); font-weight:650; font-variant-numeric:tabular-nums; }
+.mz-financial-note { color:var(--mz-warning); font-size:.85rem; }
+@media(max-width:360px) {
+  .mz-impact-preview[data-appearance="split"] .mz-impact-versions { grid-template-columns:minmax(0,1fr); }
+  .mz-impact-preview[data-appearance="split"] .mz-impact-flow-arrow { justify-self:center; transform:rotate(90deg); }
+}
+@media(forced-colors:active) {
+  .mz-impact-row,.mz-impact-version,.mz-financial-impact { border-color:ButtonText; background:Canvas; color:CanvasText; }
+}
