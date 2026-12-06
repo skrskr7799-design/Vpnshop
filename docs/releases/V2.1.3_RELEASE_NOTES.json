@@ -1,0 +1,11 @@
+{
+  "changes": "Live Refinement LR-01/LR-02A–D: 37 контекстных реестров, 159 определений и 34 общих SVG; Mineral Royal для ожидания; компактная мобильная поддержка, Event Signature и журнал действий, Quiet Signal, Dashboard Density с реальными когортными показателями.",
+  "settings": "Новых или изменённых параметров нет.",
+  "secrets": "Новых обязательных секретов нет.",
+  "compatibility": "Относительно v2.1.2 (e981d8de72b436e139e653d447f55ae00a7a2efe) не изменены исходники API, схема PostgreSQL, миграции, lockfile, deployment и бизнес-правила. Изменён экспорт пакета UI, поэтому состав пересборки определяет штатный fingerprint planner. Toolchain CI 47556736535 на 2d7ed7d55a64ab5e3b649439e476da20979e6bfd: 605 тестов, 780 проверок адаптивности, 468 PNG. Независимая mixed-version Core/Edge совместимость не подтверждена. Финальный SHA и образы проверяет защищённый release workflow.",
+  "coordination": "coordinated",
+  "update": "Проверить зашифрованную восстанавливаемую резервную копию. Выполнить sudo vpnshop update v2.1.3 --dry-run и проверить план. Single: sudo vpnshop update v2.1.3 --attest. Split: изолировать ingress и writers, обновить Core, затем Edge; проверить readiness и HTTPS до восстановления трафика.",
+  "downtime": "Новых миграций нет; пересогласование контейнеров может кратковременно прервать доступ. Split требует согласованного окна. Фактический downtime production не измерялся.",
+  "rollback": "Предыдущий релиз v2.1.2. Штатный rollback только при идентичных checksum применённых миграций и идентичном образе БД. Split rollback требует явного согласования порядка; независимый откат не подтверждён. При несовместимости — forward fix или отдельно согласованное восстановление.",
+  "known_issues": "Физический Safari, ручной просмотр полного визуального архива, реальные Passkey и live-интеграции остаются отдельными проверками. Operational Signal и Data Signature отложены. Действуют Bookworm, supply-chain и runtime/recovery gates; выпуск только штатным защищённым workflow."
+}
