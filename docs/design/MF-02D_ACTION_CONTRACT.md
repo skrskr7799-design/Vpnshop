@@ -18,3 +18,7 @@ Presentation phases: ready, pending, acknowledged, rejected, unknown, external-w
 
 ## Acceptance
 Both apps, all approved variants, keyboard/focus/disabled/loading, touch targets, forced colors, reduced motion, 320–1920px responsive checks, existing bundle budgets, no dependencies, screenshot review and physical Safari acceptance. D1 does not complete Portal, Confirmation or Execution. Existing command presentation remains authoritative for its current visual flags until reviewed migration. Atelier icon replacement remains separate.
+
+### D2 pilot scope
+
+Support ticket docks use in-flow Portal rows on mobile and desktop; no overlay or mobile modal yet. This intentionally preserves existing form and nested-dialog behavior. Security stays rail. D3 reviews more call sites, including customer management, and any anchored/sheet variant; do not replace navigation tabs with action rows or expose unavailable operations. Portal impact colors are presentation metadata, not permission or confirmation policy.

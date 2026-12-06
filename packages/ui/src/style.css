@@ -900,3 +900,29 @@ html:has(.mz-mobile-sidebar[open]) { overflow: hidden; }
 .mz-support-header-status .mz-badge { max-width:100%; }
 .mz-support-header-updated { font-size:.78rem; line-height:1.4; color:var(--mz-secondary); }
 .mz-support-header .mz-support-header-subject { font-size:clamp(1.12rem,1rem + .5vw,1.4rem); font-weight:650; line-height:1.35; margin-block-start:2px; overflow-wrap:anywhere; }
+
+/* MF-02D2: Action Portal is a disclosure appearance of CommandDock, not a menu or new command engine. */
+.mz-command-dock[data-appearance="portal"] { padding: 8px; border-radius: var(--mzt-geometry-card); }
+.mz-command-portal-list, .mz-command-portal-group { display: grid; min-width: 0; gap: 4px; }
+.mz-command-portal-group + .mz-command-portal-group { border-block-start: 1px solid var(--mz-line); padding-block-start: 8px; margin-block-start: 4px; }
+.mz-command-portal-caption { margin: 4px 8px; color: var(--mz-secondary); font-size: .6875rem; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; overflow-wrap: anywhere; }
+.mz-command-dock[data-appearance="portal"] .mz-command-dock-trigger { display: grid; grid-template-columns: 40px minmax(0,1fr) 20px; align-items: center; justify-content: stretch; min-height: 56px; width: 100%; text-align: start; padding: 6px 8px; gap: 10px; border-radius: var(--mzt-geometry-control); }
+.mz-command-dock[data-appearance="portal"] .mz-command-dock-trigger::after { content: none; }
+.mz-command-dock[data-appearance="portal"] .mz-command-dock-trigger:hover:not(:disabled) { background: var(--mz-hover); }
+.mz-command-dock[data-appearance="portal"] .mz-command-dock-trigger[aria-expanded="true"] { background: var(--mz-focus-surface); }
+.mz-command-portal-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--mzt-geometry-dense); background: var(--mz-selected); color: var(--mz-violet); }
+.mz-command-portal-icon > svg { width: 22px; height: 22px; }
+.mz-command-portal-copy { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.mz-command-portal-copy .mz-command-dock-label { font-size: .875rem; }
+.mz-command-portal-copy .mz-command-dock-value { font-size: .75rem; }
+.mz-command-portal-description { color: var(--mz-secondary); font-size: .75rem; line-height: 1.35; }
+.mz-command-portal-chevron { display: grid; place-items: center; color: var(--mz-secondary); transition: transform var(--mz-fast) var(--mz-ease); }
+.mz-command-dock-trigger[aria-expanded="true"] .mz-command-portal-chevron { transform: rotate(180deg); }
+.mz-command-dock-trigger[data-impact="attention"] .mz-command-portal-icon { color: var(--mz-warning); background: var(--mz-warning-bg); }
+.mz-command-dock-trigger[data-impact="critical"] .mz-command-portal-icon { color: var(--mz-danger); background: var(--mz-danger-bg); }
+.mz-command-dock-trigger:disabled .mz-command-portal-icon { color: var(--mz-secondary); background: var(--mz-raised); }
+.mz-command-dock[data-appearance="portal"] .mz-command-dock-panel { padding: 10px 8px; }
+@media (forced-colors: active) {
+  .mz-command-dock[data-appearance="portal"] .mz-command-dock-trigger[aria-expanded="true"] { outline: 1px solid Highlight; }
+  .mz-command-portal-icon { border: 1px solid ButtonText; }
+}

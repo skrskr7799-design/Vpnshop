@@ -140,6 +140,11 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
           (!CSS.supports("clip-path", "shape(evenodd from 0 0, line to 100% 0, line to 100% 100%, close, move to 10px 10px, line to 20px 10px, line to 20px 20px, close)") ||
             (getComputedStyle(e,"::before").clipPath.startsWith("shape(") && getComputedStyle(e,"::after").clipPath.startsWith("shape("))));
       })()`), `${site} ${screen.id} signature paint does not clip content at ${width}px`);
+      assert.ok(await evaluate(`(() => {
+        const rows = [...document.querySelectorAll('.mz-command-dock[data-appearance="portal"] .mz-command-dock-trigger')].filter(e=>e.checkVisibility());
+        return rows.every(e=>e.offsetHeight>=44 && e.offsetWidth>=44 && e.scrollWidth<=e.clientWidth+1 &&
+          e.getAttribute("aria-controls") && document.getElementById(e.getAttribute("aria-controls")) && e.getAttribute("aria-label"));
+      })()`), `${site} ${screen.id} portal target size and disclosure references at ${width}px`);
       assert.equal(geometry.headings, 1, `${site} ${screen.id} page heading`);
       if (site === "admin" && ["support-thread","support-details-open"].includes(screen.id)) {
         assert.ok(await evaluate(`(() => {

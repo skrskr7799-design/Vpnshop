@@ -821,6 +821,7 @@ try {
   await until('(() => { const d = document.querySelector(".admin-support-details"); const s = d.innerText; return ["Обновлено","Создано","ID обращения","ID пользователя","case-1","id-customer","Email · p•••@example.invalid","Google подключён"].every(v => s.includes(v)) && d.querySelectorAll("summary").length === 1; })()');
   await click("Сведения и действия");
   await until('document.querySelectorAll(".mz-command-dock-trigger").length === 4');
+  assert.ok(await evaluate('document.querySelectorAll(".mz-command-dock[data-appearance=portal] .mz-command-portal-group").length === 2'));
   assert.equal(await evaluate('document.querySelectorAll(".mz-command-dock-panel:not([hidden])").length'), 0);
   await evaluate('document.querySelector(".mz-command-dock-trigger[aria-label^=Приоритет]").click()');
   await until('Boolean(document.querySelector(".mz-command-dock-panel:not([hidden]) input[name=priority][value=HIGH]:checked"))');
@@ -834,6 +835,7 @@ try {
   await until(text("Изменений статуса пока нет."));
   await evaluate('document.querySelector(".mz-command-dock-panel:not([hidden]) button[aria-label=Свернуть]").click()');
   await until('document.querySelectorAll(".mz-command-dock-panel:not([hidden])").length === 0');
+  assert.ok(await evaluate('document.activeElement.matches(".mz-command-dock-trigger[aria-label=История]")'));
   await fillReply("Ответ оператора с правом управления");
   await click("Ответить");
   await verifyCommandResult("support.reply-saved");

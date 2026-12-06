@@ -396,6 +396,9 @@ try {
   assert.equal(await evaluate('document.querySelectorAll(".mz-command-dock-panel:not([hidden])").length'), 0);
   await evaluate('document.querySelector(".mz-command-dock-trigger[aria-label^=Сведения]").click()');
   await until(text("Связанный заказ"));
+  assert.ok(await evaluate('Boolean(document.querySelector(".mz-command-dock[data-appearance=portal] .mz-command-portal-group"))'));
+  await evaluate('(() => { const panel = document.querySelector(".mz-command-dock-panel:not([hidden])"); const close = panel.querySelector("button[aria-label=Свернуть]"); close.focus(); close.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true})); })()');
+  await until('document.querySelectorAll(".mz-command-dock-panel:not([hidden])").length === 0 && document.activeElement.matches(".mz-command-dock-trigger[aria-label^=Сведения]")');
   await evaluate('document.querySelector(".mz-command-dock-trigger[aria-label^=Статус]").click()');
   await until('document.querySelectorAll(".mz-command-dock-panel:not([hidden])").length === 1');
   await click("Закрыть обращение");

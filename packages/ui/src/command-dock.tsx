@@ -1,10 +1,11 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { Icon } from "./icons";
+import type { ActionImpact } from "./actions/core";
 
-export type CommandDockItem = { id: string; label: string; value?: string; icon: ReactNode; content: ReactNode };
+export type CommandDockItem = { id: string; label: string; value?: string; icon: ReactNode; content: ReactNode; group?: string; description?: string; impact?: ActionImpact };
 /** Local disclosures, not route tabs. Keep hidden bodies mounted so a retry or draft is not lost on switching. */
-export function CommandDock({ items, label, openId, onOpenChange, lockedOpen, className = "" }: {
-  items: readonly CommandDockItem[]; label: string; openId?: string | null; onOpenChange?: (id: string | null) => void; lockedOpen?: string; className?: string;
+export function CommandDock({ items, label, openId, onOpenChange, lockedOpen, className = "", appearance = "rail" }: {
+  items: readonly CommandDockItem[]; label: string; openId?: string | null; onOpenChange?: (id: string | null) => void; lockedOpen?: string; className?: string; appearance?: "rail" | "portal";
 }) {
   const prefix = useId();
   const [internal, setInternal] = useState<string | null>(null);
@@ -12,18 +13,44 @@ export function CommandDock({ items, label, openId, onOpenChange, lockedOpen, cl
   function setActive(id: string | null) { if (lockedOpen) return; if (openId === undefined) setInternal(id); onOpenChange?.(id); }
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   function close(id: string) { if (lockedOpen) return; setActive(null); buttons.current.get(id)?.focus(); }
-  return <section className={["mz-command-dock", className].filter(Boolean).join(" ")} aria-label={label}>
-    <div className="mz-command-dock-rail" style={{ gridTemplateColumns: `repeat(${Math.max(1, items.length)}, minmax(0, 1fr))` }}>
-      {items.map(item => <button key={item.id} ref={node => { if (node) buttons.current.set(item.id, node); else buttons.current.delete(item.id); }}
-        className="mz-command-dock-trigger" type="button" id={prefix + "-" + item.id}
-        aria-expanded={active === item.id} aria-controls={prefix + "-panel-" + item.id}
-        aria-label={item.label + (item.value ? ": " + item.value : "")}
-        disabled={!!lockedOpen}
-        onClick={() => setActive(active === item.id ? null : item.id)}>
-        {item.icon}<span className="mz-command-dock-label">{item.label}</span>
-        {item.value && <span className="mz-command-dock-value">{item.value}</span>}
-      </button>)}
-    </div>
+  const portal = appearance === "portal";
+  // Keep original order. Consecutive groups share one visible heading; never reorder commands.
+  const groups: { label?: string; items: CommandDockItem[] }[] = [];
+  for (const item of items) {
+    const previous = groups.at(-1);
+    if (previous && previous.label === item.group) previous.items.push(item);
+    else groups.push({ label: item.group, items: [item] });
+  }
+  function trigger(item: CommandDockItem) {
+    return <button key={item.id} ref={node => { if (node) buttons.current.set(item.id, node); else buttons.current.delete(item.id); }}
+      className="mz-command-dock-trigger" type="button" id={prefix + "-" + item.id}
+      aria-expanded={active === item.id} aria-controls={prefix + "-panel-" + item.id}
+      aria-label={item.label + (item.value ? ": " + item.value : "")}
+      aria-describedby={portal && item.description ? prefix + "-description-" + item.id : undefined}
+      data-impact={portal ? item.impact ?? "ordinary" : undefined}
+      disabled={!!lockedOpen}
+      onClick={() => setActive(active === item.id ? null : item.id)}>
+      {portal ? <>
+        <span className="mz-command-portal-icon" aria-hidden="true">{item.icon}</span>
+        <span className="mz-command-portal-copy">
+          <span className="mz-command-dock-label">{item.label}</span>
+          {item.value && <span className="mz-command-dock-value">{item.value}</span>}
+          {item.description && <span className="mz-command-portal-description" id={prefix + "-description-" + item.id}>{item.description}</span>}
+        </span>
+        <span className="mz-command-portal-chevron"><Icon name="chevronDown" size={16}/></span>
+      </> : <>{item.icon}<span className="mz-command-dock-label">{item.label}</span>
+        {item.value && <span className="mz-command-dock-value">{item.value}</span>}</>}
+    </button>;
+  }
+  return <section className={["mz-command-dock", className].filter(Boolean).join(" ")} aria-label={label} data-appearance={appearance}>
+    {portal ? <div className="mz-command-portal-list">
+      {groups.map((group,index) => <div className="mz-command-portal-group" role={group.label ? "group" : undefined} aria-label={group.label} key={index}>
+        {group.label && <p className="mz-command-portal-caption" aria-hidden="true">{group.label}</p>}
+        {group.items.map(trigger)}
+      </div>)}
+    </div> : <div className="mz-command-dock-rail" style={{ gridTemplateColumns: `repeat(${Math.max(1, items.length)}, minmax(0, 1fr))` }}>
+      {items.map(trigger)}
+    </div>}
     {items.map(item => <div key={item.id} className="mz-command-dock-panel" id={prefix + "-panel-" + item.id}
       role="region" aria-labelledby={prefix + "-" + item.id} hidden={active !== item.id}
       onKeyDown={event => { if (event.key === "Escape" && !event.defaultPrevented && !(event.target instanceof Element && event.target.closest("dialog"))) { event.stopPropagation(); close(item.id); } }}>

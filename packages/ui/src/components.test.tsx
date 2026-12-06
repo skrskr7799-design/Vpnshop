@@ -336,3 +336,29 @@ describe("MZT Action Hierarchy and Cluster", () => {
     expect(renderToStaticMarkup(<ActionRail label="Действия"><Button>Продолжить</Button></ActionRail>)).toContain('data-appearance="individual"');
   });
 });
+
+describe("MZT Action Portal", () => {
+  const items = [
+    { id:"edit", label:"Профиль", group:"Основные", description:"Редактирование данных", icon:<span/>, content:<p>Черновик профиля</p> },
+    { id:"access", label:"Отозвать доступ", group:"Безопасность", impact:"critical" as const, icon:<span/>, content:<p>Подтверждение доступа</p> },
+  ];
+  it("uses disclosure semantics and keeps hidden panels mounted", () => {
+    const html = renderToStaticMarkup(<CommandDock label="Действия" appearance="portal" items={items} openId="edit"/>);
+    expect(html).toContain('data-appearance="portal"');
+    expect(html).toContain('role="group" aria-label="Основные"');
+    expect(html).toContain('aria-describedby=');
+    expect(html).toContain("Редактирование данных");
+    expect(html).toContain('data-impact="critical"');
+    expect(html).toContain('aria-expanded="true"');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('hidden=""');
+    expect(html).toContain("Подтверждение доступа");
+    expect(html).not.toContain('role="menu"');
+    expect(html).not.toContain('role="tablist"');
+  });
+  it("retains lock and the original rail default", () => {
+    const html = renderToStaticMarkup(<CommandDock label="Действия" appearance="portal" items={items} lockedOpen="access"/>);
+    expect(html.match(/disabled=""/g)).toHaveLength(4);
+    expect(renderToStaticMarkup(<CommandDock label="Действия" items={items}/>)).toContain('data-appearance="rail"');
+  });
+});
