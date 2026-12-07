@@ -39,8 +39,8 @@ function Confirmation({ preview, onResult, onActivityChange, active }: { preview
       <p className="admin-meta">Перед выполнением сервер повторно проверит состав аудитории и применимость операции.</p>
       <a className="mz-button" href={`/api/segments/preview/${preview.id}/export`}>Скачать CSV</a>
       {preview.count > query.data.recipients.length && <p>В таблице первые {query.data.recipients.length} получателей. Полный список доступен в CSV.</p>}
-      <Table rows={query.data.recipients} columns={compensation ? ["id", "status"] : ["id"]} />
-      {preview.count === 0 && <p role="status">Нет получателей. Измените аудиторию или параметры операции.</p>}
+      <Table rows={query.data.recipients} emptyConfirmed={!query.isError && !query.isPending && preview.count > 0} emptyTitle="В полученном списке нет записей" columns={compensation ? ["id", "status"] : ["id"]} />
+      {preview.count === 0 && !query.isPending && !query.isError && <p role="status">Нет получателей. Измените аудиторию или параметры операции.</p>}
       {preview.count > 0 && (!compensation || canAdjust) && <Action title={action} operation="audience.apply" permission="users:write" onActivityChange={onActivityChange}
         target={preview.id} version={preview.version} payload={preview.command} context={`Получателей: ${preview.count}`}
         after={response => onResult((response.result.outcomes ?? []) as Row[], response.result.campaign ? preview.id : undefined)} />}
@@ -56,7 +56,7 @@ function CampaignResults({ id }: { id: string }) {
     <RequestState state={query} />
     {query.data && <>
       <p>{query.data.completedAt ? "Завершена" : "В обработке"} · {query.data.processed} из {query.data.total}</p>
-      <Table statusSource="audience-notice" rows={query.data.items} columns={["id", "status"]} />
+      <Table statusSource="audience-notice" rows={query.data.items} emptyConfirmed={!query.isPending && !query.isError} paginated={Boolean(after)} emptyTitle="Результатов обработки пока нет" columns={["id", "status"]} />
       <div className="mz-actions">
         {after && <Button variant="secondary" onClick={() => setAfter(undefined)}>К началу списка</Button>}
         {query.data.next && <Button variant="secondary" onClick={() => setAfter(query.data?.next ?? undefined)}>Далее</Button>}
@@ -141,7 +141,7 @@ export function Audiences() {
       setOperation("");
     }} />}
     {outcomes && <Card className="panel"><h2>Результаты по клиентам</h2><p>Обработано: {outcomes.length}</p>
-      <Table statusSource={outcomeSource} rows={outcomes} columns={["id", "status"]} />
+      <Table statusSource={outcomeSource} rows={outcomes} emptyConfirmed emptyTitle="Результатов обработки нет" columns={["id", "status"]} />
     </Card>}
     {(campaigns.data?.items.length ?? 0) > 0 && <Card className="panel"><h2>Последние рассылки</h2>
       <FormField label="Кампания">{control => <Select {...control} value={campaign ?? ""} onChange={event => setCampaign(event.target.value || undefined)}>

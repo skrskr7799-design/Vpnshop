@@ -2,7 +2,8 @@ import { adminTime, adminDayKey } from "./format-presentation";
 import { Status } from "@vpn/ui/status";
 import { supportPriority } from "@vpn/ui/status/registry/support";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Dialog, EmptyState, Icon, IconButton, NotificationCount, Skeleton } from "@vpn/ui";
+import { Button, Dialog, Icon, IconButton, NotificationCount, Skeleton } from "@vpn/ui";
+import { EmptyState } from "@vpn/ui/empty";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { api, ApiError, adminError } from "./api";
@@ -106,7 +107,7 @@ export function NotificationCenter() {
         </ErrorSignal>)}
       {issue && <ErrorSignal presentation={issue} appearance="edge" />}
       {page.data && !page.data.supportAcceptingNew && <p className="admin-meta">Приём новых обращений отключён. История поддержки доступна.</p>}
-      {page.data && !page.data.items.length && <EmptyState title="Непрочитанных событий нет" icon="bell" />}
+      {page.data && !page.isPending && !page.isError && !stale && !page.data.items.length && <EmptyState kind={cursor ? "search" : "quiet"} density="compact" title={cursor ? "На этой странице событий нет" : "Непрочитанных событий нет"} icon="bell" />}
       {[true, false].map(currentDay => {
         const rows = page.data?.items.filter(row => (today !== null && adminDayKey(row.createdAt) === today) === currentDay) ?? [];
         return rows.length > 0 && <section className="admin-notification-group" key={String(currentDay)}>

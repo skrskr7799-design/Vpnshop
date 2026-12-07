@@ -16,7 +16,7 @@ import { sessionState, sessionContext } from "@vpn/ui/status/registry/security";
 import { auditOutcome } from "@vpn/ui/status/registry/audit";
 import { offerSale } from "@vpn/ui/status/registry/offers";
 import { contextualStatus, contextualCaption, nestedStatusSource } from "./status-presentation";
-import { Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, EmptyState, FormField, Icon, IconButton, InfoTip, Input, Select, MetricCard, PageHeader, Pagination,
+import { Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, FormField, Icon, IconButton, InfoTip, Input, Select, MetricCard, PageHeader, Pagination,
   Skeleton, Timeline, Conversation, ConversationDay, ConversationMessage, ActionRail, DataListHeader, EventLog, ImpactPreview, type ImpactAppearance, type IconName } from "@vpn/ui";
 import { formatMinorAmount, supportCategory, supportPriority, supportStatus } from "@vpn/shared";
 import { EmptyState as SemanticEmptyState } from "@vpn/ui/empty";
@@ -210,8 +210,7 @@ export function Table({ rows, columns, destination, compactUsers, priority, empt
   if (!rows.length) {
     const title = paginated ? "На этой странице записей нет" : filtered ? "Ничего не найдено" : emptyTitle ?? "Записей пока нет";
     const description = filtered && !paginated ? <p className="admin-meta">Попробуйте изменить условия поиска или фильтры.</p> : undefined;
-    return emptyConfirmed ? <SemanticEmptyState kind={filtered || paginated ? "search" : "quiet"} title={title}>{description}</SemanticEmptyState> :
-      <EmptyState title={title}>{description}</EmptyState>;
+    return emptyConfirmed ? <SemanticEmptyState kind={filtered || paginated ? "search" : "quiet"} title={title}>{description}</SemanticEmptyState> : null;
   }
   return <div className={(compactUsers ? "table-scroll admin-compact-users" : "table-scroll table-scroll--records")
     + " admin-table-responsive" + (support ? " admin-ticket-table" : "")} data-all-columns={expanded || undefined}>

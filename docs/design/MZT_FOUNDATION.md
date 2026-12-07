@@ -352,3 +352,7 @@ CI 47825149408: all non-browser gates passed; web entry JS gzip 154263 bytes exc
 ## MF-05C2B — semantic table, search and compact states
 
 C2A CI 47827036465 passed all gates. Vite web entry gzip 153.56 kB, admin 139.70 kB; tight budget retained. Explicit confirmed empty evidence and pagination wording for reviewed admin table owners; pending/error no empty result, nonempty cached rows preserved. Compact dashboard observations/recent users, restricted journal and owner devices. Existing access checks and protected support layout untouched. New Chromium fixtures: exact search no-match vs error, 320/360/390/768/1280 geometry, successful observation absence. Dedicated lazy module remains. Main, backend and performance limits untouched; C3 acceptance pending.
+
+## MF-05C3 — Empty acceptance and Loading proposal
+
+C2B CI 47829576947 green; geometry 138 files/122 declarations/0 violations, Vite entry gzip web 153.54 kB/admin 139.70 kB. Complete audience and notification empty evidence, suppress unconfirmed empty Table fallback; existing special empty text/404/support composition preserved. Add compact five-width and pending/error catalog tests, lazy boundary guard, expand lexical census to semantic aliases and loading sites. New CI required before final Empty acceptance. MF-05D design proposal only, awaiting owner review; no runtime loading changes. Main/backend/protected assets unchanged.

@@ -457,6 +457,14 @@ try {
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
   await until("document.activeElement.className === 'skip'");
   emptyObservations = true;
+  await send("Page.navigate", { url: origin + "/" });
+  await until('Boolean(document.querySelector(".admin-density-services [data-empty-kind=observation][data-empty-density=compact]"))');
+  for (const width of [320, 360, 390, 768, 1280]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 820 });
+    await fit();
+    assert.ok(await evaluate('(() => { const state = document.querySelector(".admin-density-services [data-empty-kind=observation]"); const icon = state.querySelector(".mz-state-icon"); const a = icon.getBoundingClientRect(), r = state.getBoundingClientRect(); return a.width === 36 && a.height === 36 && a.left >= r.left && a.right <= r.right && getComputedStyle(state).borderTopLeftRadius === "8px"; })()'), "Compact Empty geometry at " + width);
+  }
+  await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   await send("Page.navigate", { url: origin + "/operations" });
   await until('Boolean(document.querySelector(".admin-service-section [data-empty-kind=observation] .mz-empty-art"))');
   assert.ok(await evaluate('document.querySelector(".admin-service-section [data-empty-kind=observation]").textContent.includes("Нет данных для оценки.")'));

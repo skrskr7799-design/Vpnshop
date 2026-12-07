@@ -4,7 +4,7 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
-const tags = /<(input|select|textarea|Input|Select|Textarea|Field|PasswordField|PasswordInput|FormField|LivingInput|PrecisionInput|Checkbox|Switch|MessageComposer|EmptyState|Skeleton|LoadingIndicator|ErrorState)\b/g;
+const tags = /<(input|select|textarea|Input|Select|Textarea|Field|PasswordField|PasswordInput|FormField|LivingInput|PrecisionInput|Checkbox|Switch|MessageComposer|EmptyState|SemanticEmptyState|Skeleton|LoadingIndicator|ErrorState|PageStatus|Spinner|LoadState|RequestState)\b/g;
 const files = [], rawControls = [], implicitLabels = [];
 async function scan(dir) {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -33,7 +33,10 @@ implicitLabels.sort((a,b) => a.path.localeCompare(b.path) || a.line-b.line);
 for (const entry of ["apps/web/src/main.tsx","apps/admin/src/main.tsx"]) {
   const source = await readFile(join(root,entry),"utf8");
   assert.ok(source.includes('import "@vpn/ui/fields/style.css";'), entry+" must load shared field CSS");
+  assert.ok(!source.includes("@vpn/ui/empty"), entry+" must not eagerly import rich Empty System");
 }
+const barrel = await readFile(join(root,"packages/ui/src/index.tsx"),"utf8");
+assert.ok(!barrel.includes('from "./empty-state"'), "Rich Empty System must remain outside the eager barrel");
 const totals = {};
 for (const {counts} of files) for (const [tag,count] of Object.entries(counts)) totals[tag] = (totals[tag] ?? 0) + count;
 const report = { scope: "literal JSX tags in non-test TS/TSX; raw and implicit sites are review inventory, not automatic defects", files: files.length, totals, sources: files, rawControls, implicitLabels };
