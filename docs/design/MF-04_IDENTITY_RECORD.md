@@ -47,3 +47,7 @@ The existing capsule navigation is explicitly immutable without owner approval, 
 ### Administrative integration F2
 
 Staff detail embeds the same Matte Identity in its existing G2 host with actual name, PageHeader, role and semantic staff status. Preserve all authorized facts and technical disclosure. Admin login sessions keep their distinct composition and privacy rules, use shared RecordFacts and audience-specific neutral current context, never infer VPN connectivity. All migrated short command references are presentation only; complete IDs remain in command keys and payloads. Do not redesign protected capsule, support, brand or chronograph.
+
+### Administrative integration F3 and coverage boundaries
+
+Operations and settings use shared balanced RecordFacts for availability, integration configuration, naming rules, saved registration permissions and warning thresholds. Retain existing layout classes, semantic adapters, conditional provider hints, stale/unknown states, commands and all settings capsule behavior. A shared record system does not require replacing comparison tables, audit streams, compact notification drawer or the protected support composition. Only the two approved support description lists remain local in the reviewed administrative adapters. Extend source guards and test both disabled/unavailable service observations independently of integration configuration. Settings capsule is now additionally fingerprinted; do not alter it without approval.

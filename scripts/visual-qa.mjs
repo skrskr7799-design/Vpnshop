@@ -323,7 +323,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         assert.equal(record.price, screen.id==="orders-long"?"1 249 990,00 ₽":"100,00 ₽", context);
         assert.equal(record.state, screen.id==="orders-long"?"Частичный возврат":"Ждёт оплаты", context);
       }
-      if ((site === "web" && ["order","orders-long","subscription","security"].includes(screen.id)) || (site === "admin" && ["user-details","staff-details","staff-sessions","security"].includes(screen.id))) {
+      if ((site === "web" && ["order","orders-long","subscription","security"].includes(screen.id)) || (site === "admin" && ["user-details","staff-details","staff-sessions","security","operations","operations-unavailable"].includes(screen.id))) {
         const facts = await evaluate(`(() => {
           const lists=[...document.querySelectorAll("main dl.mz-record-facts")].filter(e=>e.getBoundingClientRect().width>0&&e.getBoundingClientRect().height>0&&e.checkVisibility());
           const failures=[];
@@ -431,6 +431,19 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
           {labels:["Последняя активность","Истекает","Сеть при входе"],current:"Текущий сеанс",network:true,raw:false,fits:true},
           {labels:["Последняя активность","Истекает"],current:null,network:false,raw:false,fits:true}
         ],`MZT admin session facts at ${width}px (${screen.id}): ${JSON.stringify(sessions)}`);
+      }
+      if (site === "admin" && ["operations","operations-unavailable"].includes(screen.id)) {
+        const configuration=await evaluate(`(() => {
+          const lists=[...document.querySelectorAll("dl.mz-record-facts.admin-service-facts")];
+          return lists.map(list=>[...list.querySelectorAll(":scope > .mz-record-fact")].map(row=>{
+            const status=row.querySelector(".mz-semantic-status");
+            return [row.querySelector("dt").textContent,status?.querySelector(".mz-semantic-status__label")?.textContent,status?.dataset.tone,status?.dataset.known];
+          }));
+        })()`);
+        assert.deepEqual(configuration,[
+          [["Регистрация","Включено","success","true"],["Приём платежей","Отключено","neutral","true"],["Поддержка","Включено","success","true"],["Режим обслуживания","Отключено","neutral","true"]],
+          [["Remnawave",screen.id==="operations"?"Отключено":"Не проверено",screen.id==="operations"?"neutral":"attention","true"],["Почтовая отправка","Отключено","neutral","true"],["Telegram","Не проверено","attention","true"],["Google","Отключено","neutral","true"],["Platega","Не допущено","danger","true"]]
+        ],`MZT service facts at ${width}px (${screen.id}): ${JSON.stringify(configuration)}`);
       }
       if (site === "web" && screen.id === "order" && width === 320) {
         assert.ok(await evaluate(`(() => {

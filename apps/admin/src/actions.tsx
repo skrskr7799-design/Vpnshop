@@ -1,4 +1,4 @@
-import { DeviceRecord, RecordList, deviceRecordIcon, shortReference } from "@vpn/ui/records";
+import { DeviceRecord, RecordList, RecordFacts, deviceRecordIcon, shortReference } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
 import { adminTime, adminNumber } from "./format-presentation";
 import { StatusView } from "@vpn/ui/status";
@@ -353,24 +353,24 @@ function SettingsDetail({ integrations }: { integrations?: Record<string, unknow
     {query.data && !query.isError && <Tabs capsule label="Категории настроек" items={categories} value={category} onChange={setCategory}>
       {category === "identity" &&
       <section><h3>Идентификаторы пользователей</h3>
-        <dl className="admin-settings-facts">
-          <div><dt>Формат</dt><dd>3–24 латинские буквы, цифры или подчёркивания</dd></div>
-          <div><dt>Уникальность</dt><dd>Без учёта регистра</dd></div>
-          <div><dt>Изменение</dt><dd>После закрепления имя изменить нельзя</dd></div>
-          <div><dt>Префикс новых профилей</dt><dd><code>MZT_</code> · существующие профили сохраняют имя</dd></div>
-        </dl>
+        <RecordFacts density="balanced" className="admin-settings-facts" items={[
+          {key:"format",label:"Формат",value:"3–24 латинские буквы, цифры или подчёркивания"},
+          {key:"unique",label:"Уникальность",value:"Без учёта регистра"},
+          {key:"immutable",label:"Изменение",value:"После закрепления имя изменить нельзя"},
+          {key:"prefix",label:"Префикс новых профилей",value:<><code>MZT_</code> · существующие профили сохраняют имя</>},
+        ]}/>
         <Disclosure variant="compact" className="admin-source-diagnostic" label="Зарезервированные имена"><p>{MZT_RESERVED_NAMES.join(", ")} и префикс <code>MZT_</code>.</p></Disclosure>
       </section>}
       {category === "access" && <section><h3>Регистрация и авторизация</h3>
         <p>Правила относятся к созданию аккаунтов. Вход существующих клиентов сохраняется. Заявки по email подтверждает оператор.</p>
         <p className="admin-meta">Разрешение регистрации не включает провайдера, отключённого на VPS.</p>
-        <dl className="admin-settings-facts">{([
+        <RecordFacts density="balanced" className="admin-settings-facts" items={([
           ["registrationEnabled", "Новые аккаунты", null], ["emailRegistrationEnabled", "Email", "smtp"],
           ["telegramRegistrationEnabled", "Telegram", "telegram"], ["googleRegistrationEnabled", "Google", "google"],
-        ] as const).map(([key, label, provider]) => <div key={key}><dt>{label}</dt><dd>
+        ] as const).map(([key, label, provider]) => ({key,label,value:<>
           <StatusView presentation={permissionPresentation(query.data?.[key])} />
           {provider && <small className="admin-meta">{provider === "smtp" ? "Почта: " : "Конфигурация: "}{integrations?.[provider] === "DISABLED" ? "отключена" : integrations?.[provider] === "CONFIGURED_UNVERIFIED" ? "настроена, не проверена" : "нет данных"}</small>}
-        </dd></div>)}</dl>
+        </>}))}/>
         <Action title="Изменить правила регистрации" operation="settings.registration" permission="settings:write"
           target="default" version={String(query.data.version)} fields={[
             { name: "registrationEnabled", label: "Разрешить новые регистрации", type: "checkbox", booleanControl: "switch", value: String(query.data.registrationEnabled !== false) },
@@ -387,10 +387,10 @@ function SettingsDetail({ integrations }: { integrations?: Record<string, unknow
           value: String(query.data.subscriptionLinkAllowed === true) }]} /></section>}
       {category === "operations" && <section><h3>Пороги предупреждений</h3>
         <p>Определяют, когда задержка выдачи или платежа требует внимания. Не меняют интервалы повторов и срок подписки.</p>
-        <dl className="admin-settings-facts">
-          <div><dt>Выдача подписки</dt><dd>{describeWarningSeconds(query.data.fulfillmentLagWarnSeconds)}</dd></div>
-          <div><dt>Проверка платежа</dt><dd>{describeWarningSeconds(query.data.paymentLagWarnSeconds)}</dd></div>
-        </dl>
+        <RecordFacts density="balanced" className="admin-settings-facts" items={[
+          {key:"fulfillment",label:"Выдача подписки",value:describeWarningSeconds(query.data.fulfillmentLagWarnSeconds),numeric:true},
+          {key:"payment",label:"Проверка платежа",value:describeWarningSeconds(query.data.paymentLagWarnSeconds),numeric:true},
+        ]}/>
         <Action title="Изменить пороги" operation="settings.update" permission="settings:write" target="default" version={String(query.data.version)}
           fields={[{ name: "fulfillmentLagWarnSeconds", label: "Задержка выдачи (сек)", type: "number", value: Number(query.data.fulfillmentLagWarnSeconds), min: 30, max: 86400, hint: "30–86 400 секунд. 900 секунд = 15 минут." },
             { name: "paymentLagWarnSeconds", label: "Задержка платежа (сек)", type: "number", value: Number(query.data.paymentLagWarnSeconds), min: 30, max: 86400, hint: "30–86 400 секунд. Точные секунды сохраняются." }]} /></section>}

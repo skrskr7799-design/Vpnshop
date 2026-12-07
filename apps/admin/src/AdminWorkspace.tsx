@@ -1,4 +1,4 @@
-import { Identity, shortReference } from "@vpn/ui/records";
+import { Identity, RecordFacts, shortReference } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
 import { adminTime, adminNumber, adminTimeContext } from "./format-presentation";
 import { parseDisplayInstant } from "@vpn/shared/format/temporal";
@@ -512,15 +512,15 @@ function Operations() {
       </section>
       {product && <section className="mz-card panel admin-service-section"><h2>Доступность магазина</h2>
         <p className="admin-meta">Фактические разрешения продукта по данным сервера. Это не результаты проверок провайдеров.</p>
-        <dl className="admin-service-facts">{availabilityFields.map(([key, label]) => <div key={key}>
-          <dt>{label}</dt><dd><ConfigurationStatus value={configuration?.[key]} kind={key === "maintenance" ? "maintenance" : "feature"} /></dd>
-        </div>)}</dl>
+        <RecordFacts density="balanced" className="admin-service-facts" items={availabilityFields.map(([key, label]) => ({
+          key, label, value:<ConfigurationStatus value={configuration?.[key]} kind={key === "maintenance" ? "maintenance" : "feature"}/>
+        }))}/>
       </section>}
       {product && <section className="mz-card panel admin-service-section"><h2>Конфигурация интеграций</h2>
         <p className="admin-meta">Интеграции настраиваются на VPS. Наличие конфигурации не гарантирует доступность сервиса.</p>
-        <dl className="admin-service-facts">{integrationFields.map(([key, label]) => <div key={key}>
-          <dt>{label}</dt><dd><ConfigurationStatus value={configuration?.[key]} kind="integration" /></dd>
-        </div>)}</dl>
+        <RecordFacts density="balanced" className="admin-service-facts" items={integrationFields.map(([key, label]) => ({
+          key, label, value:<ConfigurationStatus value={configuration?.[key]} kind="integration"/>
+        }))}/>
         <Disclosure variant="compact" className="admin-source-diagnostic" label="Технические сведения"><Facts data={product} /></Disclosure>
       </section>}
       {canManageAccess && typeof service.data.panelAccessReview === "number" && <section className="mz-card panel admin-service-section">

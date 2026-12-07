@@ -463,6 +463,8 @@ try {
   assert.ok(await evaluate(text("Конфигурация интеграций")));
   assert.ok(await evaluate(text("Доступность магазина")));
   await until(text("Изменить правила регистрации"));
+  assert.deepEqual(await evaluate(`(() => [...document.querySelectorAll("dl.mz-record-facts.admin-settings-facts > .mz-record-fact > dt")].map(n=>n.textContent))()`),
+    ["Новые аккаунты","Email","Telegram","Google"],"Shared registration facts retain saved policy rows");
   const registrationSummary = await evaluate('document.querySelector(".admin-settings-facts").innerText');
   await click("Изменить правила регистрации");
   await until('Boolean(document.querySelector("input[name=registrationEnabled]")?.checkVisibility())');
@@ -550,6 +552,8 @@ try {
   assert.ok(await evaluate('getComputedStyle(document.querySelector(".admin-settings [role=tabpanel]")).animationName === "mz-content-reveal"'));
   // The display contract deliberately uses nonbreaking number/unit pairs.
   await until(text("15\u00a0мин · 900\u00a0сек"));
+  assert.deepEqual(await evaluate(`(() => [...document.querySelectorAll("dl.mz-record-facts.admin-settings-facts > .mz-record-fact")].map(row=>[row.querySelector("dt").textContent,row.querySelector("dd").textContent]))()`),
+    [["Выдача подписки","15\u00a0мин · 900\u00a0сек"],["Проверка платежа","15\u00a0мин · 900\u00a0сек"]],"Exact threshold facts retain original seconds and duration");
   await click("Изменить пороги");
   assert.ok(await evaluate('document.querySelector("input[name=fulfillmentLagWarnSeconds]").min === "30" && document.querySelector("input[name=paymentLagWarnSeconds]").max === "86400"'));
   await fit();

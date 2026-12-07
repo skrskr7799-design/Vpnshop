@@ -45,6 +45,12 @@ assert.ok(workspace.includes('role={valueText(row.role)} status={<StatusView pre
 assert.ok(admin.includes('<RecordFacts density="compact" className="admin-session-facts"') && admin.includes('lookupStatus(sessionContext, "CURRENT", "admin")'),"Admin session context and facts must use shared primitives");
 assert.ok(admin.includes('state === "ACTIVE" && typeof network?.prefix === "string" && network.prefix ?') && admin.includes('state === "ACTIVE" && !row.revokedAt && action?.(row)'),"Session privacy and action availability must remain independent of presentation");
 for(const [name,source] of [["workspace",workspace],["actions",actions],["views",admin]])assert.doesNotMatch(source,/\.slice\(0, 8\)/,name+" must use shared shortReference");
+assert.ok((workspace.match(/<RecordFacts density="balanced" className="admin-service-facts"/g)??[]).length===2,"Service configuration facts must use shared structure");
+assert.ok((actions.match(/<RecordFacts density="balanced" className="admin-settings-facts"/g)??[]).length===3,"Settings facts must use shared structure");
+assert.doesNotMatch(workspace,/<dl\b/,"Workspace must use shared Facts");
+assert.doesNotMatch(actions,/<dl\b/,"Settings/actions must use shared Facts");
+const remainingAdminFacts=[...admin.matchAll(/<dl className="([^"]+)"/g)].map(match=>match[1]);
+assert.deepEqual(remainingAdminFacts,["admin-support-primary","admin-support-facts"],"Only owner-approved support composition retains local description lists");
 // Owner-protected capsule: approved E2 (906786d) source, independently compared with F1.
 const capsuleUI=await read("packages/ui/src/index.tsx");
 function protectedSlice(source,start,end) {
@@ -57,8 +63,9 @@ const capsuleSections=[
   protectedSlice(workspace,"const customerTabs:","function UserDetails()"),
   protectedSlice(workspace,"  const tabs = customerTabs.filter",'  return <article className="admin-customer">'),
   workspace.split("\n").find(line=>line.includes('<Tabs capsule label="Разделы карточки пользователя"')),
+  protectedSlice(actions,"  const categories: { value: string; label: string; icon: IconName }[] = [",'      {category === "identity"'),
 ];
-const capsuleExpected=[{"length":5714,"hash":"3cf9504434f42241"},{"length":556,"hash":"9b7cf5f176450578"},{"length":416,"hash":"1a54a7577bd7f844"},{"length":99,"hash":"ee45abb3c6417725"}];
+const capsuleExpected=[{"length":5714,"hash":"3cf9504434f42241"},{"length":556,"hash":"9b7cf5f176450578"},{"length":416,"hash":"1a54a7577bd7f844"},{"length":99,"hash":"ee45abb3c6417725"},{"length":601,"hash":"b3c98c08c1dca7a9"}];
 for(const [i,source] of capsuleSections.entries()){
   assert.ok(source,"Protected capsule source missing");
   let hash=14695981039346656037n;
@@ -66,4 +73,4 @@ for(const [i,source] of capsuleSections.entries()){
   assert.deepEqual({length:source.length,hash:hash.toString(16)},capsuleExpected[i],"Protected capsule implementation/configuration changed; owner approval required (section "+i+")");
 }
 // Foundation CSS including capsule styles already has an exact blob guard in audit-format.
-console.log("MZT record guard: shared records, protected device command and four capsule source sections verified");
+console.log("MZT record guard: shared records, protected device command and five capsule source sections and admin Facts coverage verified");
