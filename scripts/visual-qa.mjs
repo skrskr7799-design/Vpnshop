@@ -364,6 +364,32 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         assert.deepEqual(period,{reference:"period-smoke",status:"Текущий период",labels:["Последняя проверка","Следующее изменение"],fits:true,hasOrderLink:false},
           `MZT subscription record and connection facts at ${width}px: ${JSON.stringify(period)}`);
       }
+      if (site === "web" && ["checkout","checkout-multi"].includes(screen.id)) {
+        const result=await evaluate(`(() => {
+          const list=document.querySelector("dialog[open] dl.mz-record-facts");
+          if(!list)return null;
+          const rows=[...list.querySelectorAll(":scope > .mz-record-fact")];
+          return {pairs:rows.map(row=>[row.querySelector("dt").textContent,row.querySelector("dd").textContent.replace(/\\s/g," ")]),
+            fits:rows.every(row=>{const a=row.querySelector("dt"),b=row.querySelector("dd"),r=row.getBoundingClientRect(),x=a.getBoundingClientRect(),y=b.getBoundingClientRect();return x.right<=y.left+1&&x.left>=r.left-1&&y.right<=r.right+1&&a.scrollWidth<=a.clientWidth+1&&b.scrollWidth<=b.clientWidth+1;})};
+        })()`);
+        const expected=screen.id==="checkout-multi"?[["Итого","270,00 ₽"],["Срок","3 мес."],["В среднем за месяц","≈ 90,00 ₽"],["Устройства","До 5"]]:[["Итого","100,00 ₽"],["Срок","1 мес."],["Устройства","До 3"]];
+        assert.deepEqual(result,{pairs:expected,fits:true},`MZT checkout facts at ${width}px (${screen.id}): ${JSON.stringify(result)}`);
+      }
+      if (site === "web" && ["notices","notices-unread"].includes(screen.id)) {
+        const result=await evaluate(`(() => {
+          const card=document.querySelector("main .mz-record-list .mz-record-card");
+          if(!card)return null;
+          const body=card.querySelector(".mz-record-body"),footer=card.querySelector(".mz-record-footer"),button=footer?.querySelector("button");
+          const rect=card.getBoundingClientRect(),b=body?.getBoundingClientRect(),f=footer?.getBoundingClientRect(),hit=button?.getBoundingClientRect();
+          return {text:body?.textContent,state:card.querySelector(".mz-record-status .mz-semantic-status__label")?.textContent,
+            instant:card.querySelector("time")?.dateTime?.length>0,layout:footer?.dataset.layout??null,
+            fits:!!b&&b.left>=rect.left-1&&b.right<=rect.right+1&&body.scrollWidth<=body.clientWidth+1&&card.scrollWidth<=card.clientWidth+1&&(!f||f.top>=b.bottom-1),
+            hit:button?hit.width>=44&&hit.height>=44:null,hasValue:!!card.querySelector(".mz-record-value")};
+        })()`);
+        const unread=screen.id==="notices-unread";
+        assert.deepEqual(result,{text:"Проверка сообщения",state:unread?"Не прочитано":"Прочитано",instant:true,layout:unread?"action":null,fits:true,hit:unread?true:null,hasValue:false},
+          `MZT notice record at ${width}px (${screen.id}): ${JSON.stringify(result)}`);
+      }
       if (site === "web" && screen.id === "order" && width === 320) {
         assert.ok(await evaluate(`(() => {
           const states = [...document.querySelectorAll(".mz-record-facts .mz-semantic-status")];

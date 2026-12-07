@@ -193,14 +193,14 @@ export function PlansPage() {
         <Button variant="secondary" block disabled={Boolean(unresolved && unresolved.id!==offer.id)} onClick={() => { if(!unresolved)setError(null); setChoice(unresolved ?? offer); }}>Выбрать</Button>}
     </Panel>)}</div>
     <Dialog className="mzt-checkout-dialog" open={!!choice} title="Проверьте условия" busy={pending !== null} onClose={() => setChoice(undefined)}>
-      {choice && <><h3>{choice.name}</h3><dl className="mzt-detail">
-        <dt>Итого</dt><dd><strong>{amount(choice.price.amountMinor, choice.price.currency)}</strong></dd>
-        <dt>Срок</dt><dd>{formatDuration(choice.durationMonths, "month", "compact") ?? "—"}</dd>
-        {choice.durationMonths > 1 && <><dt>В среднем за месяц</dt><dd>≈ {amount(
-          Math.round(choice.price.amountMinor / choice.durationMonths), choice.price.currency)}</dd></>}
-        {saving > 0 && <><dt>Экономия против помесячной оплаты</dt><dd>{amount(saving, choice.price.currency)}</dd></>}
-        <dt>Устройства</dt><dd>До {formatInteger(choice.deviceLimit) ?? "—"}</dd>
-      </dl>
+      {choice && <><h3>{choice.name}</h3><RecordFacts density="balanced" items={[
+        {key:"total",label:"Итого",value:<strong>{amount(choice.price.amountMinor, choice.price.currency)}</strong>,numeric:true},
+        {key:"duration",label:"Срок",value:formatDuration(choice.durationMonths, "month", "compact") ?? "—"},
+        ...(choice.durationMonths > 1 ? [{key:"monthly",label:"В среднем за месяц",value:"≈ "+amount(
+          Math.round(choice.price.amountMinor / choice.durationMonths), choice.price.currency),numeric:true}] : []),
+        ...(saving > 0 ? [{key:"saving",label:"Экономия против помесячной оплаты",value:amount(saving, choice.price.currency),numeric:true}] : []),
+        {key:"devices",label:"Устройства",value:"До "+(formatInteger(choice.deviceLimit) ?? "—"),numeric:true},
+      ]}/>
         {renewal && <><LoadState pending={estimate.isPending} error={estimate.error} retry={estimate.refetch} />
           {estimate.data && !estimate.isError && <p>Предварительная дата окончания: {date(estimate.data.estimatedEndAt)}.
             Фактический срок определяется после подтверждения оплаты.</p>}</>}

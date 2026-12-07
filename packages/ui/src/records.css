@@ -114,3 +114,10 @@
 @media (max-width: 430px) {
   :where(.mz-record-fact:not([data-fact-wide])) { grid-template-columns: minmax(0,.68fr) minmax(0,1.32fr); }
 }
+
+/* Optional full-width record body and single-slot footer. No phantom columns. */
+.mz-record-body { min-inline-size: 0; max-inline-size: 100%; overflow-wrap: anywhere; }
+.mz-record-body > :first-child { margin-block-start: 0; }
+.mz-record-body > :last-child { margin-block-end: 0; }
+.mz-record-footer[data-layout="value"], .mz-record-footer[data-layout="action"] { grid-template-columns: minmax(0,1fr); }
+.mz-record-footer[data-layout="action"] .mz-record-action > :is(a,button) { white-space: normal; }

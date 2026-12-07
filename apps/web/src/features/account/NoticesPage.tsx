@@ -1,3 +1,5 @@
+import { RecordCard } from "@vpn/ui/records";
+import "@vpn/ui/records/style.css";
 import { ErrorSignal } from "@vpn/ui/error-signal";
 import { accountError } from "./errors";
 import { Status } from "@vpn/ui/status";
@@ -24,16 +26,16 @@ export function NoticesPage() {
   return <>
     <PageHeader title="Уведомления" />
     {read.isError && <ErrorSignal presentation={accountError(read.error, "notice")} />}
-    <PageList<Notice> path="/me/notices" empty="Пока ничего нового" emptyIcon="bell" emptyDescription="Здесь будут появляться важные уведомления о подписке и новости MZT." render={notice => <>
-      <div className="mzt-panel-heading"><h2>{notice.title}</h2><time dateTime={notice.createdAt}>{date(notice.createdAt)}</time></div>
-      <Status registry={noticeReadState} value={notice.readAt ? "READ" : "UNREAD"} mode="compact" />
-      {notice.marketing && <p className="mz-muted">Новости и предложения</p>}
-      <p className="mzt-notice-text">{notice.body}</p>
-      {!notice.readAt && <Button variant="secondary" disabled={read.isPending}
-        loading={read.isPending && read.variables === notice.id} onClick={() => read.mutate(notice.id)}>
-        <Icon name="check" size={17} />Отметить прочитанным
-      </Button>}
-    </>} />
+    <PageList<Notice> path="/me/notices" records empty="Пока ничего нового" emptyIcon="bell" emptyDescription="Здесь будут появляться важные уведомления о подписке и новости MZT." render={notice =>
+      <RecordCard density="balanced" reference={<time dateTime={notice.createdAt}>{date(notice.createdAt)}</time>}
+        status={<Status registry={noticeReadState} value={notice.readAt ? "READ" : "UNREAD"} mode="compact"/>}
+        title={notice.title} icon="bell" meta={notice.marketing ? "Новости и предложения" : undefined}
+        body={<p className="mzt-notice-text">{notice.body}</p>}
+        action={!notice.readAt ? <Button variant="secondary" disabled={read.isPending}
+          loading={read.isPending && read.variables === notice.id} onClick={() => read.mutate(notice.id)}>
+          <Icon name="check" size={17} />Отметить прочитанным
+        </Button> : undefined}
+      />} />
   </>;
 }
 

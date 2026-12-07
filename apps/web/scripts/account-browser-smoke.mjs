@@ -349,6 +349,7 @@ try {
   await click("Выбрать");
   await until(text("Создать заказ"));
   await fit();
+  assert.deepEqual(await evaluate(`(() => [...document.querySelectorAll("dialog[open] .mz-record-facts > .mz-record-fact")].map(row=>[row.querySelector("dt").textContent,row.querySelector("dd").textContent.replace(/\\s/g," ")]))()`), [["Итого","100,00 ₽"],["Срок","1 мес."],["Устройства","До 3"]], "Checkout uses exact shared facts without invented savings");
   await send("Accessibility.enable");
   const { nodes } = await send("Accessibility.getFullAXTree");
   assert.ok(nodes.some(node => node.role?.value === "dialog" && node.name?.value === "Проверьте условия"));
@@ -444,7 +445,7 @@ try {
   await evaluate('document.querySelector(".mzt-notice-link").click()');
   await until(text("Проверка сообщения"));
   assert.ok(await evaluate(`(() => {
-    const record = document.querySelector("main .mzt-panel-heading time");
+    const record = document.querySelector("main .mz-record-card .mz-record-id time");
     const raw = ${JSON.stringify(now)};
     const expected = new Intl.DateTimeFormat("ru-RU", {dateStyle:"medium", timeStyle:"short", timeZone:"Asia/Irkutsk"}).format(new Date(raw));
     return record?.dateTime === raw && record.textContent === expected && Intl.DateTimeFormat().resolvedOptions().timeZone === "Asia/Irkutsk";
@@ -452,9 +453,11 @@ try {
   await send("Emulation.setTimezoneOverride", { timezoneId: "" });
   assert.equal(await evaluate('document.querySelector("main h1").textContent.trim()'), "Уведомления");
   await until('(() => { const state = document.querySelector("main .mz-semantic-status[data-known=true][data-tone=waiting]"); return state?.querySelector(".mz-semantic-status__label")?.textContent === "Не прочитано" && getComputedStyle(state).color === "rgb(145, 199, 193)" && Boolean(state.querySelector("svg")); })()');
+  assert.ok(await evaluate('Boolean(document.querySelector("main .mz-record-card .mz-record-body .mzt-notice-text")?.textContent==="Проверка сообщения" && document.querySelector("main .mz-record-footer[data-layout=action] button") && !document.querySelector("main .mz-record-footer .mz-record-value"))'), "Unread notification uses shared full body and action-only footer");
   await click("Отметить прочитанным");
   await until('!document.querySelector(".mzt-notice-link").getAttribute("aria-label").includes("непрочитано:")');
   await until('(() => { const state = document.querySelector("main .mz-semantic-status[data-known=true][data-tone=neutral]"); return state?.querySelector(".mz-semantic-status__label")?.textContent === "Прочитано" && Boolean(state.querySelector("svg")); })()');
+  assert.equal(await evaluate('Boolean(document.querySelector("main .mz-record-card .mz-record-footer"))'), false, "Read notification has no empty footer");
   await fit();
   await menu("Профиль");
   await until(text("Safari · iOS"));
@@ -1007,8 +1010,14 @@ try {
         registeredDevices = screen.devices ?? 1;
         longOrderRecord = screen.id === "orders-long";
         if (screen.id === "support") ticket.unread = 1;
+        if (screen.id === "notices" || screen.id === "notices-unread") noticeRead = screen.id === "notices";
       },
       afterLoad: async screen => {
+        if (screen.id === "checkout-multi") {
+          await until(`(() => {const card=[...document.querySelectorAll(".mzt-offer")].find(n=>n.querySelector("h2")?.textContent===${JSON.stringify("MZT · 3 месяца")});const button=card?.querySelector("button");if(!button?.checkVisibility()||button.disabled)return false;button.click();return true;})()`);
+          await until('Boolean(document.querySelector("dialog[open] .mz-record-facts"))');
+          return;
+        }
         if (screen.id === "subscription") {
           await until(`(() => {const summary=[...document.querySelectorAll("main details > summary")].find(n=>n.textContent.trim()==="Подробности подключения");if(!summary?.checkVisibility())return false;if(!summary.parentElement.open)summary.click();return summary.parentElement.open;})()`);
           await until(`(() => {const facts=[...document.querySelectorAll("main details[open] .mz-record-facts")].find(n=>n.textContent.includes("Последняя проверка"));return !!facts?.checkVisibility() && facts.getBoundingClientRect().height>0 && !facts.closest("details").getAnimations({subtree:true}).some(a=>a.playState==="running"||a.pending) && !!document.querySelector(".mz-record-list .mz-record-card");})()`);
@@ -1083,6 +1092,7 @@ try {
         { id: "subscription-scheduled", path: "/account", ready: "Подписка запланирована", subscription: "SCHEDULED" },
         { id: "plans", path: "/account/plans", ready: offer.name },
         { id: "checkout", path: "/account/plans", ready: offer.name, afterLoad: true },
+        { id: "checkout-multi", path: "/account/plans", ready: "MZT · 3 месяца", afterLoad: true },
         { id: "order", path: "/account/orders/order-smoke", ready: "Попытки оплаты" },
         { id: "orders", path: "/account/orders", ready: offer.name },
         { id: "orders-long", path: "/account/orders", ready: longOrderName, afterLoad: true },
@@ -1090,6 +1100,7 @@ try {
         { id: "connection", path: "/account/connect", ready: "Выберите платформу", afterLoad: true },
         { id: "connection-actions-open", path: "/account/connect", ready: "Выберите платформу", afterLoad: true },
         { id: "notices", path: "/account/notices", ready: "Сервисное обновление" },
+        { id: "notices-unread", path: "/account/notices", ready: "Сервисное обновление" },
         { id: "support", path: "/account/support", ready: "Мои обращения" },
         { id: "support-thread", path: "/account/support/case-smoke", ready: "Можно уточнить?" },
         { id: "security", path: "/account/security", ready: "Safari · iOS" },

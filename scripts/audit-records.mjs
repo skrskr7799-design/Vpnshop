@@ -2,10 +2,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 const read = path => readFile(new URL("../"+path, import.meta.url), "utf8");
-const [css,tokens,records,connection,profile,admin,foundation,commerce,webSmoke,adminSmoke,visualQa,support] = await Promise.all([
+const [css,tokens,records,connection,profile,admin,foundation,commerce,webSmoke,adminSmoke,visualQa,support,notices] = await Promise.all([
   "packages/ui/src/records.css","packages/ui/src/record-tokens.css","packages/ui/src/records.tsx",
   "apps/web/src/features/account/ConnectionPage.tsx","apps/web/src/features/auth/pages/SecurityPage.tsx","apps/admin/src/views.tsx","packages/ui/src/style.css","apps/web/src/features/account/CommercePages.tsx",
-  "apps/web/scripts/account-browser-smoke.mjs","apps/admin/scripts/admin-browser-smoke.mjs","scripts/visual-qa.mjs","apps/web/src/features/account/SupportPages.tsx"
+  "apps/web/scripts/account-browser-smoke.mjs","apps/admin/scripts/admin-browser-smoke.mjs","scripts/visual-qa.mjs","apps/web/src/features/account/SupportPages.tsx","apps/web/src/features/account/NoticesPage.tsx"
 ].map(read));
 assert.doesNotMatch(css, /#[\da-f]{3,8}\b|\b(?:rgb|hsl)a?\(/i, "Use shared record tokens rather than local colors");
 assert.doesNotMatch(tokens, /#[\da-f]{3,8}\b|\b(?:rgb|hsl)a?\(/i, "Record roles must reuse Foundation colors");
@@ -35,4 +35,7 @@ assert.ok(commerce.includes('<PageList<OwnerPeriod> path="/me/subscription/perio
 assert.ok(profile.includes('<RecordFacts density="compact" className="mzt-device-facts"') && profile.includes('registry={sessionContext}'),"Session facts and context must be shared");
 assert.doesNotMatch(support,/\.slice\(0, 8\)/,"Support references must use shared shortReference");
 assert.ok(support.includes("shortReference(ticket.id)"),"Support reference integration");
+assert.ok(commerce.includes('<RecordFacts density="balanced" items={[') && !commerce.includes('<dl className="mzt-detail"'),"Checkout must use shared Facts");
+assert.ok(notices.includes('<PageList<Notice> path="/me/notices" records') && notices.includes('registry={noticeReadState}') && notices.includes('<RecordCard'),"Notices must use shared Record and status");
+assert.doesNotMatch(webSmoke,/main \.mzt-panel-heading time/,"Notification smoke must target migrated reference");
 console.log("MZT record guard: shared tokens, typed status, client/admin imports, Record, Density, Facts & client integration verified");

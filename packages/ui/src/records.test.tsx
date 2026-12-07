@@ -120,3 +120,22 @@ describe("MZT Record Facts", () => {
     expect(html).toContain('<dt><span>Счётчик</span></dt><dd>0</dd>');
   });
 });
+
+describe("MZT Record optional body and footer", () => {
+  it("renders full-width message before the actual action without an invented amount", () => {
+    const html=renderToStaticMarkup(<RecordCard reference="Дата" title="Уведомление" body={<p>Первая строка{"\n"}Вторая строка</p>}
+      action={<button type="button">Прочитано</button>}/>);
+    expect(html).toContain('data-layout="action"');
+    expect(html).not.toContain('class="mz-record-value"');
+    expect(html).toContain("Первая строка\nВторая строка");
+    expect(html.indexOf('class="mz-record-body"')).toBeLessThan(html.indexOf('class="mz-record-footer"'));
+  });
+  it("keeps zero in a value-only footer and omits absent actions", () => {
+    const html=renderToStaticMarkup(<RecordCard reference="ID" title="Период" value={0}/>);
+    expect(html).toContain('data-layout="value"');
+    expect(html).toContain('class="mz-record-value">0</div>');
+    expect(html).not.toContain('class="mz-record-action"');
+    const read=renderToStaticMarkup(<RecordCard reference="Дата" title="Уведомление" body="Текст"/>);
+    expect(read).not.toContain("mz-record-footer");
+  });
+});

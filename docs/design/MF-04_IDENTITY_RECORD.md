@@ -31,3 +31,7 @@ RecordFacts receives ordered keyed label/value pairs with optional icon, numeric
 ### Client integration
 
 Subscription periods use balanced Record with original date range, device limit, optional actual order link, adjustments and literal full reference. Current-period and current-session markers are neutral typed context, never a transport/entitlement status. Login sessions are distinct from registered VPN devices; retain their actual fields, privacy, termination flow and existing approved layout. Support uses shared shortReference without visual redesign. Connection facts are presented via shared RecordFacts. Continue targeted integration without touching the protected SubscriptionHero.
+
+### Client checkout and notices
+
+Checkout uses shared ordered facts; exact total, duration, conditional approximate monthly cost, conditional saving and device limit retain existing calculations and conditions. Do not change checkout command or renewal semantics. Notices use the shared Record with optional full-width message body before action, existing time/status/marketing labels and no synthetic value. Single value/action footers use the full available width; no empty slots, read notices omit footer. Preserve compact dashboard composition and approved support/nav. Legacy client compatibility styles remain in protected CSS until final audit.
