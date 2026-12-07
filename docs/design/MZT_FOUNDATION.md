@@ -372,3 +372,7 @@ CI 47841431628 passed all non-browser gates; admin smoke missed synthetic visibi
 ## MF-05D accepted / MF-05E1 Diagnostics
 
 CI 47844101195 passed all gates (500 unit tests, stable refresh lifecycle, permission-gated metrics, geometry 0 violations, web/admin entry gzip 153.55/139.69 kB). MF-05D accepted automatically. E1 narrow display projection for operations/service facts and reviewed reason registry, no backend changes, no new checks or invented metrics. E2 acceptance and remaining diagnostics inventory next.
+
+## MF-05E2 — Diagnostics acceptance candidate
+
+E1 CI 47847090321 green (503 unit tests, 0 geometry violations, entry gzip 153.55/139.69 kB). E2 review actual server reason codes for jobs/payment attempts, suppress unreviewed values, constrain observation DOM attributes, hide cached Operations snapshot on 401/403, safe typed technical/configuration facts. Browser fixture checks known codes, unknown reasons, synthetic secret exclusion from DOM, observation time, opened disclosures at five widths. No backend, protected assets, main or release changes. CI pending before MF-05F.

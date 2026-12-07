@@ -3,7 +3,7 @@ import { productDiagnosticFacts, reviewedReason, serviceDiagnosticFacts } from "
 
 describe("diagnostic display boundary", () => {
   it("keeps only reviewed reason codes, never arbitrary error strings or prototype keys", () => {
-    expect(reviewedReason("PANEL_DISABLED")).toBe("PANEL_DISABLED");
+    for (const code of ["PANEL_DISABLED", "DETAIL_REDACTED", "CREATE_OUTCOME_UNKNOWN", "LOOKUP_IDENTITY_MISMATCH", "PANEL_PROFILE_DRIFT", "REVISION_CHANGED", "OPERATOR_VERIFY"]) expect(reviewedReason(code)).toBe(code);
     for (const value of ["UNKNOWN_REASON", "TOKEN_SECRET", "https://internal.invalid/token", "constructor", "__proto__", null, {}]) expect(reviewedReason(value)).toBeUndefined();
   });
   it("projects current service contract, not arbitrary provider data", () => {

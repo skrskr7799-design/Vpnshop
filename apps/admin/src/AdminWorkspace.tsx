@@ -498,19 +498,21 @@ function Operations() {
   const canInvestigate = useCan("jobs:write");
   const canManageAccess = useCan("access:write");
   const service = useAdmin<OperationsStatus>("/operations/status", 30_000);
-  const product = service.data?.product;
-  const configuration = service.isError ? undefined : product;
+  const denied = service.error instanceof ApiError && (service.error.status === 401 || service.error.status === 403);
+  const snapshot = denied ? undefined : service.data;
+  const product = snapshot?.product;
   const diagnosticProduct = productDiagnosticFacts(product);
+  const configuration = service.isError ? undefined : diagnosticProduct;
   return <><PageHeader title="Сервисы" description="Состояние фоновых процессов и внешних зависимостей." />
     <RequestState state={service} layout="compact-records" label="Получаем состояние сервисов…" />
-    {service.data && <><p className="admin-meta"><time dateTime={service.data.asOf}>Обновлено {adminTime(service.data.asOf)}</time>{service.isError && " · Последние известные данные"}</p>
+    {snapshot && <><p className="admin-meta"><time dateTime={snapshot.asOf}>Обновлено {adminTime(snapshot.asOf)}</time>{service.isError && " · Последние известные данные"}</p>
       <section className="mz-card panel admin-service-section"><h2>Состояние сервисов</h2>
         <p className="admin-meta">Результаты проверок, а не настройки установки.</p>
-        {!service.isError && !service.isPending && !service.data.services.length && <SemanticEmptyState kind="observation" title="Наблюдений пока нет"><p className="admin-meta">Нет данных для оценки.</p></SemanticEmptyState>}
-        <div className="admin-service-grid">{service.data.services.map(source => { const facts = serviceDiagnosticFacts(source.key, source.data); return <section className="admin-service-item" key={source.key}>
+        {!service.isError && !service.isPending && !snapshot.services.length && <SemanticEmptyState kind="observation" title="Наблюдений пока нет"><p className="admin-meta">Нет данных для оценки.</p></SemanticEmptyState>}
+        <div className="admin-service-grid">{snapshot.services.map(source => { const facts = serviceDiagnosticFacts(source.key, source.data); return <section className="admin-service-item" key={source.key}>
           <div className="dashboard-source-heading"><h3>{serviceTitle[source.key] ?? "Другой сервис"}</h3></div>
           <Freshness source={service.isError && source.state === "FRESH" ? { ...source, state: "STALE" } : source} />
-          {Object.keys(facts).length > 0 && <Disclosure variant="compact" className="admin-source-diagnostic" label="Данные проверки"><Facts data={facts} /></Disclosure>}
+          {Object.keys(facts).length > 0 && <Disclosure variant="compact" className="admin-source-diagnostic" label="Данные проверки"><Facts data={facts} fieldLabels={{ version: "Версия панели", ready: "Готовность обработчика" }} /></Disclosure>}
         </section>; })}</div>
         {canInvestigate && <Link className={buttonClass("secondary")} to="/operations/inventory">Сверка с Remnawave</Link>}
       </section>
@@ -527,10 +529,10 @@ function Operations() {
         }))}/>
         {Object.keys(diagnosticProduct).length > 0 && <Disclosure variant="compact" className="admin-source-diagnostic" label="Технические сведения"><Facts data={diagnosticProduct} /></Disclosure>}
       </section>}
-      {canManageAccess && typeof service.data.panelAccessReview === "number" && <section className="mz-card panel admin-service-section">
+      {canManageAccess && typeof snapshot.panelAccessReview === "number" && <section className="mz-card panel admin-service-section">
         <h2>Управление подключениями</h2>
         <p className="admin-meta">Перевыпуск меняет ссылку доступа, отвязка освобождает зарегистрированные устройства.</p>
-        <div className="admin-service-review"><span>Операции, требующие проверки</span><strong>{service.isError ? "—" : service.data.panelAccessReview}</strong></div>
+        <div className="admin-service-review"><span>Операции, требующие проверки</span><strong>{service.isError ? "—" : snapshot.panelAccessReview}</strong></div>
         <Link className={buttonClass("secondary")} to="/operations/panel-access">История операций подключения</Link>
       </section>}
     </>}

@@ -451,9 +451,10 @@ const sourceTitle: Record<string, string> = { panel: "Remnawave", worker: "Об�
 
 export function Freshness({ source }: { source: MetricSource }) {
   const code = reviewedReason(source.reasonCode);
-  return <div className="admin-source-freshness"><div className="mz-observation" data-observation={source.reasonCode === "PANEL_DISABLED" ? "disabled" : source.state}>
+  const state = ["FRESH", "STALE", "UNAVAILABLE"].includes(source.state) ? source.state : "unknown";
+  return <div className="admin-source-freshness"><div className="mz-observation" data-observation={code === "PANEL_DISABLED" ? "disabled" : state}>
     <StatusView presentation={observationPresentation(source.state, source.reasonCode)} mode="compact" />
-    {source.observedAt && <time dateTime={source.observedAt} className="mz-observation-time">Проверено {adminTime(source.observedAt)}</time>}
+    {source.observedAt && adminTime(source.observedAt) !== "—" && <time dateTime={source.observedAt} className="mz-observation-time">Проверено {adminTime(source.observedAt)}</time>}
     <div className="mz-observation-detail">
     {source.reasonCode && <><p>{code ? reasonDescription(code) : "Причина не распознана"}</p>
       {code && <Disclosure variant="compact" className="admin-source-diagnostic" label="Подробности"><CodeDisplay>{code}</CodeDisplay></Disclosure>}</>}

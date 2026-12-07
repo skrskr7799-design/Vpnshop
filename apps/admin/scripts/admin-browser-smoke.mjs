@@ -25,6 +25,7 @@ let customerPortalFixture = false;
 let subscriptionAdjustmentGranted = true;
 let panelDisabled = false;
 let emptyObservations = false;
+let diagnosticFixture = false;
 let failedExactSearch = false;
 let holdUsersRefresh = false;
 let usersRefreshStatus = 200;
@@ -170,6 +171,12 @@ const server = createServer(async (req, res) => {
   if (path === "/api/subscriptions") return json(pages([{ id: "subscription-fixture-001", userId: customer.id, revision: 3,
     panelBinding: null, _count: { periods: 1 }, nextBoundaryAt: now }]));
   if (path === "/api/config") return json({ version: 1, product: { brandName: "Компания «Магазин связи»" } });
+  if (path === "/api/operations/status" && diagnosticFixture) return json({ asOf: now,
+    product: { registration: false, payments: false, support: true, maintenance: false, remnawave: "CONFIGURED_UNVERIFIED", runtimeConfigVersion: 17, privateToken: "MZT_DIAG_SECRET_FIXTURE" },
+    services: [
+      { key: "panel", state: "STALE", observedAt: now, reasonCode: "PANEL_PROBE_FAILED", data: { version: "2.7.4", token: "MZT_DIAG_SECRET_FIXTURE" } },
+      { key: "worker", state: "UNAVAILABLE", observedAt: null, reasonCode: "MZT_DIAG_SECRET_FIXTURE", data: { ready: false, nested: { secret: "MZT_DIAG_SECRET_FIXTURE" } } },
+    ], alerts: [] });
   if (path === "/api/operations/status") return json({ asOf: now, ...(admin && { panelAccessReview: 1 }),
     product: { registration: true, payments: false, support: true, maintenance: false, remnawave: panelDisabled ? "DISABLED" : "CONFIGURED_UNVERIFIED", smtp: "DISABLED", telegram: "CONFIGURED_UNVERIFIED", google: "DISABLED", platega: "CONTRACT_BLOCKED" }, services: emptyObservations ? [] : [
     { key: "worker", state: "STALE", observedAt: now, data: null, reasonCode: "WORKER_STALE" },
@@ -493,6 +500,23 @@ try {
   assert.ok(await evaluate('document.querySelector(".admin-service-section [data-empty-kind=observation]").textContent.includes("Нет данных для оценки.")'));
   await fit();
   emptyObservations = false;
+  diagnosticFixture = true;
+  await send("Page.navigate", { url: origin + "/operations" });
+  await until('Boolean(document.querySelector(".admin-service-grid [data-observation=STALE]") && document.querySelector(".admin-service-grid [data-observation=UNAVAILABLE]"))');
+  await until('document.querySelectorAll(".admin-service-grid details.admin-source-diagnostic").length === 3');
+  assert.ok(await evaluate('!document.documentElement.outerHTML.includes("MZT_DIAG_SECRET_FIXTURE")'), "Unreviewed diagnostic values are absent even from hidden DOM");
+  await evaluate('[...document.querySelectorAll(".admin-service-grid details.admin-source-diagnostic, .admin-service-section details.admin-source-diagnostic")].forEach(node => { node.open = true; })');
+  await until(text("2.7.4"));
+  assert.ok(await evaluate('document.querySelector(".admin-service-grid").innerText.includes("Причина не распознана") && document.querySelector(".admin-service-grid").innerText.includes("PANEL_PROBE_FAILED") && document.querySelector(".admin-service-grid").innerText.includes("Готовность обработчика")'));
+  assert.ok(await evaluate('!document.documentElement.outerHTML.includes("MZT_DIAG_SECRET_FIXTURE") && [...document.querySelectorAll(".admin-service-grid .mz-observation-time")].length === 1'), "Only real observations have timestamps; unknown codes never appear in DOM");
+  for (const width of [320, 360, 390, 768, 1280]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 820 });
+    await fit();
+    assert.ok(await evaluate('(() => { const nodes = [...document.querySelectorAll(".admin-service-section details.admin-source-diagnostic[open]")]; return nodes.length >= 3 && nodes.every(node => { const r = node.getBoundingClientRect(); return r.width > 0 && r.left >= -1 && r.right <= innerWidth + 1; }); })()'), "Open diagnostic disclosures fit " + width);
+  }
+  await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
+  diagnosticFixture = false;
+  console.log("MZT Diagnostics: reviewed codes, typed facts, hidden DOM redaction, observation time and five widths");
   await send("Page.navigate", { url: origin + "/" });
   await until(text("Админ-панель MZT"));
   panelDisabled = true;

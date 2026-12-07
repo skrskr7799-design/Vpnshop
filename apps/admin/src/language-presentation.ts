@@ -7,6 +7,22 @@ export const diagnosticReasons: Readonly<Record<string, string>> = {
   WORKER_STALE: "Нет свежего отчёта обработчика", WORKER_NOT_READY: "Обработчик не готов",
   JOBS_OVERDUE: "Есть просроченные задачи выдачи", PAYMENTS_STUCK: "Есть платежи на сверке",
   STALE_REVISION: "Относится к прошлой ревизии", VERSION_CONFLICT: "Данные изменились",
+  DETAIL_REDACTED: "Технические подробности скрыты",
+  PROVIDER_REJECTED: "Провайдер отклонил создание платежа", CREATE_OUTCOME_UNKNOWN: "Результат создания платежа неизвестен",
+  EXTERNAL_ID_CONFLICT: "Конфликт идентификатора платежа", LOOKUP_DEADLINE: "Истёк срок сверки платежа",
+  UNKNOWN_EXTERNAL_PAYMENT: "Платёж не найден при сверке", LOOKUP_IDENTITY_MISMATCH: "Данные платежа не совпадают",
+  LOOKUP_UNAVAILABLE: "Сверка платежа недоступна", CAPTURE_DISCOVERED_BY_LOOKUP: "Поступление обнаружено при сверке",
+  INVALID_TARGET_PROFILE: "Некорректный целевой профиль", PANEL_IDENTITY_CONFLICT: "Конфликт привязки профиля",
+  BOUND_USER_MISSING: "Связанный профиль не найден", PANEL_BINDING_CHANGED: "Привязка профиля изменилась",
+  ATTEMPT_BUDGET_EXHAUSTED: "Исчерпаны попытки обработки", PANEL_INSTALLATION_CONFLICT: "Конфликт экземпляра панели",
+  STAGING_SQUAD_UNAPPROVED: "Группа панели не подтверждена", PANEL_ACCESS_WRITES_DISABLED: "Изменения доступа на панели отключены",
+  PANEL_EXISTING_PROFILE_REVIEW: "Требуется проверка существующего профиля", PANEL_PROFILE_DRIFT: "Обнаружено расхождение профиля",
+  PANEL_EXTENSION_RETAINED: "Сохранено продление на панели", PANEL_LIMITED: "Профиль ограничен на панели",
+  MANUAL_DISABLE_REVIEW: "Требуется проверка ручного отключения", PROFILE_MISMATCH_BEFORE_ENABLE: "Профиль не совпадает перед включением",
+  REVISION_CHANGED: "Ревизия изменилась", LATE_WRITE_RECHECK: "Требуется повторная проверка записи", OPERATOR_VERIFY: "Проверка запрошена оператором",
+  LEASE_DEADLINE: "Недостаточно времени в аренде задачи", SYNC_INTERRUPTED: "Синхронизация прервана",
+  PANEL_CONTACT_CONFLICT: "Конфликт контактов профиля", PANEL_EXTENSION_OBSERVED: "Обнаружено продление на панели",
+  PANEL_EXPIRED_EXTENSION_OBSERVED: "Обнаружено продление истёкшего профиля", MATCHED: "Профиль соответствует условиям",
 };
 export function financeCaseStatus(value: unknown): string | undefined {
   const presentation = lookupStatus(financeRegistry, value, "admin");
