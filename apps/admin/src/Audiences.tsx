@@ -33,7 +33,7 @@ function Confirmation({ preview, onResult, onActivityChange, active }: { preview
     {notification && <><p className="admin-meta">{preview.command.kind === "MARKETING" ? "Маркетинговое уведомление · только с согласием" : "Сервисное уведомление"}</p><h3>{typeof preview.command.title === "string" ? preview.command.title : "—"}</h3><p className="admin-audience-message">{typeof preview.command.body === "string" ? preview.command.body : "—"}</p></>}
     {compensation && <p>Дней: {valueText(preview.command.days)} · Инцидент: {typeof preview.command.incidentId === "string" ? preview.command.incidentId : "—"}. Начисление только подходящим оплаченным периодам.</p>}
     {preview.command.kind === "REVOKE_SESSIONS" && <p>Клиентам потребуется повторный вход в кабинет. Подписка и VPN-доступ не изменяются.</p>}
-    <RequestState state={query} />
+    <RequestState state={query} label="Получаем список получателей…" />
     {query.data && (!query.isError || active) && <>
       <p>Подтверждение доступно до {adminTime(query.data.expiresAt, "audit")}.</p>
       <p className="admin-meta">Перед выполнением сервер повторно проверит состав аудитории и применимость операции.</p>
@@ -53,7 +53,7 @@ function CampaignResults({ id }: { id: string }) {
   const query = useAdmin<{ items: Row[]; total: number; processed: number; completedAt: string | null; next: string | null }>(
     "/segments/campaign/" + id + (after ? "?after=" + encodeURIComponent(after) : ""), 4000);
   return <Card className="panel"><h2>Результаты рассылки</h2>
-    <RequestState state={query} />
+    <RequestState state={query} layout="compact-records" label="Получаем результаты рассылки…" />
     {query.data && <>
       <p>{query.data.completedAt ? "Завершена" : "В обработке"} · {query.data.processed} из {query.data.total}</p>
       <Table statusSource="audience-notice" rows={query.data.items} emptyConfirmed={!query.isPending && !query.isError} paginated={Boolean(after)} emptyTitle="Результатов обработки пока нет" columns={["id", "status"]} />

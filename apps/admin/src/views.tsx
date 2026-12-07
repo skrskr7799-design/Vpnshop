@@ -26,7 +26,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { inNotificationCenter } from "./NotificationCenter";
-import { api, adminError } from "./api";
+import { api, adminError, ApiError } from "./api";
 import { ErrorSignal } from "@vpn/ui/error-signal";
 import type { ErrorPresentation } from "@vpn/shared/errors/core";
 import { reasonDescription, filterCaption, isLiteralField } from "./language-presentation";
@@ -319,8 +319,11 @@ export function List({ title, path, columns, filters = [], destination, children
     finally { if (!controller.signal.aborted) setFinding(false); }
   }
   const finance = useCan("finance:read");
-  const data = search ?? query.data;
-  const emptyConfirmed = !finding && !searchError && (Boolean(search) || (!query.isPending && !query.isError));
+  // A denied read is not a transient outage: do not expose cached list rows after explicit denial.
+  const denied = query.error instanceof ApiError && (query.error.status === 401 || query.error.status === 403);
+  const data = denied ? undefined : search ?? query.data;
+  const staleList = !search && query.isError && !denied && Boolean(data?.items.length);
+  const emptyConfirmed = !denied && !finding && !searchError && (Boolean(search) || (!query.isPending && !query.isError));
   useEffect(() => {
     if (!state?.focusRow || !data || (path === "/users" && location.pathname !== "/users")) return;
     const frame = requestAnimationFrame(() => document.getElementById("row-" + state.focusRow)?.focus({ preventScroll: path === "/users" }));
@@ -364,14 +367,15 @@ export function List({ title, path, columns, filters = [], destination, children
       </p>}
       {filterForm}
     </Disclosure>}
-    {!search && <RequestState state={query} layout="records" label="Загружаем список…" />}
+    {(!search || denied) && <RequestState state={query} layout="records" label="Загружаем список…" />}
     {data && (data.items.length > 0 || emptyConfirmed) && <section className="admin-list-results" aria-label={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"}>
       <DataListHeader title={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"} count={data.items.length} formatCount={adminNumber}>{!search && <LivingRefresh active={query.isFetching && !query.isError && !query.isPending} />}</DataListHeader>
+      {staleList && <p className="mz-load-stale-list" role="status">Показаны последние доступные данные.</p>}
       {renderRows && data.items.length ? renderRows(data.items) : path === "/audit" && data.items.length ? <AuditEvents rows={data.items} /> :
         <Table statusSource={path} rows={data.items} columns={columns} destination={destination} compactUsers={path === "/users"}
           priority={priority ?? compactColumns[path.split("?")[0] ?? path]} emptyTitle={emptyTitle ?? listEmptyTitles[path]} support={path === "/support/cases"} orderList={path === "/orders"}
           filtered={Boolean(search) || filters.some(([field]) => Boolean(params.get(field)))} paginated={!search && params.has("cursor")} emptyConfirmed={emptyConfirmed} />}
-      {actions?.(data.items)}
+      {!staleList && actions?.(data.items)}
       {!search && <Pagination
         onFirst={params.has("cursor") ? () => { const next = new URLSearchParams(params); next.delete("cursor"); setParams(next); } : undefined}
         onNext={data.nextCursor ? () => { const next = new URLSearchParams(params); next.set("cursor", data.nextCursor!); setParams(next); } : undefined} />}
@@ -640,7 +644,7 @@ export function PlanDetail({ actions }: { actions?: (plan: Row, rows: Row[], pub
   const path = "/plans/" + encodeURIComponent(id ?? "") + "/versions";
   const query = useAdmin<Page & { plan: Row; publications?: Row[] }>(path + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));
   return <><Breadcrumbs><Link to="/plans"><Icon name="back" size={16} />К тарифам</Link></Breadcrumbs>
-    <PageHeader title="История предложений" description="Действующие предложения и неизменяемые версии условий." /><RequestState state={query} />{query.data && <>
+    <PageHeader title="История предложений" description="Действующие предложения и неизменяемые версии условий." /><RequestState state={query} layout="detail" label="Загружаем историю предложений…" />{query.data && <>
     <section className="mz-card panel" {...geometryAttributes("cipher-duo", "panel")}><Facts statusSource="/plans" data={query.data.plan} keys={["name", "code", "revision", "deviceLimit", "isActive"]} /></section>
     {actions?.(query.data.plan, query.data.items, query.data.publications ?? [], "publication")}
     {(query.data.items.length > 0 || (!query.isError && !query.isPending)) && <Table rows={query.data.items} paginated={Boolean(cursor)} emptyConfirmed={!query.isError && !query.isPending} columns={["id", "version", "name", "amount", "currency", "deviceLimit", "durationMonths", "publishedAt", "withdrawnAt"]} />}
@@ -679,7 +683,7 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
     setPagination(next);
   }
   return <><Breadcrumbs><Link to={back} state={{ focusRow: state?.focusRow }}><Icon name="back" size={16} />К обращениям</Link></Breadcrumbs>
-    <PageHeader title={String(query.data?.case.subject ?? "Обращение")} /><RequestState state={query} />{query.data && !query.isError && <>
+    <PageHeader title={String(query.data?.case.subject ?? "Обращение")} /><RequestState state={query} label="Загружаем обращение…" />{query.data && !query.isError && <>
     {ticket && <section className="mz-card panel admin-support-summary" {...geometryAttributes("cipher-duo", "panel")}>
       <div className="admin-support-summary-top">
         <div className="admin-support-reference"><span className="admin-meta" title={ticket.id}>№ {shortReference(ticket.id)}</span>

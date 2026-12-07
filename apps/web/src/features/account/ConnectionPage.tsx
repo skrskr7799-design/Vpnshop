@@ -93,7 +93,7 @@ export function ConnectionCard({ compact = false, canChooseTariff = false }: { c
     <Icon name="qr" size={17}/>Показать ссылку и QR
   </Button>;
   return <>
-    {!compact && <LoadState pending={query.isPending} error={query.error} retry={query.refetch} />}
+    {!compact && <LoadState pending={query.isPending} error={query.error} retry={query.refetch} layout="detail" label="Загружаем сведения о подключении…" />}
     {query.data && !query.isError && <Card className={compact ? "mzt-connection mzt-overview-connection" : "mzt-connection"}>
       <div className="mzt-connection-heading"><h2><Icon name="key" size={20} />Данные для подключения</h2>
         {!compact && status}</div>
@@ -254,7 +254,7 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
       {open ? "Скрыть устройства" : "Показать устройства"}
     </Button>}
     {enabled && open && <>
-      <LoadState pending={devices.isPending} error={devices.error} retry={devices.refetch} />
+      <LoadState pending={devices.isPending} error={devices.error} retry={devices.refetch} layout="compact-records" label="Получаем зарегистрированные устройства…" />
       {devices.data && <>
         <p>{devices.data.total} {devices.data.limit === null ? "зарегистрировано" : `из ${devices.data.limit}`}</p>
         {Boolean(devices.data.limit && devices.data.limit <= 12) && <div className="mzt-device-limit" aria-hidden="true">

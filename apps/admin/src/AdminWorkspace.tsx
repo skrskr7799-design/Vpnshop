@@ -500,7 +500,7 @@ function Operations() {
   const product = service.data?.product;
   const configuration = service.isError ? undefined : product;
   return <><PageHeader title="Сервисы" description="Состояние фоновых процессов и внешних зависимостей." />
-    <RequestState state={service} />
+    <RequestState state={service} layout="compact-records" label="Получаем состояние сервисов…" />
     {service.data && <><p className="admin-meta"><time dateTime={service.data.asOf}>Обновлено {adminTime(service.data.asOf)}</time>{service.isError && " · Последние известные данные"}</p>
       <section className="mz-card panel admin-service-section"><h2>Состояние сервисов</h2>
         <p className="admin-meta">Результаты проверок, а не настройки установки.</p>
@@ -546,7 +546,7 @@ function Inventory() {
   const total = current?.expectedTotal == null ? null : Number(current.expectedTotal);
   const measured = total !== null && Number.isInteger(total) && total > 0 && checked !== null && checked <= total;
   return <><PageHeader title="Сверка с Remnawave" description="Чтение профилей и поиск расхождений в привязках. Применение изменений выполняется отдельно." />
-    <RequestState state={state} />
+    <RequestState state={state} label="Получаем состояние сверки…" />
     {state.data && <section className="mz-card panel">
       <div className="admin-panel-title"><h2>Текущий процесс</h2>
         <InfoTip label="Как считаются расхождения" text="Сверка сравнивает полученную страницу профилей с локальными привязками. Подтверждение контактов и конфликтов выполняется отдельно." />

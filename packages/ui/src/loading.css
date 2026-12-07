@@ -10,6 +10,8 @@
 .mz-refresh-current { color: var(--mz-status-waiting); }
 .mz-refresh-current .mz-load-trace { color: currentColor; width: 16px; height: 16px; }
 .mz-refresh-reserve { visibility: hidden; }
+.mz-refresh-current, .mz-refresh-reserve { overflow-wrap: anywhere; }
+.mz-load-stale-list { color: var(--mz-secondary); font-size: .75rem; margin-block: var(--mz-space-1) var(--mz-space-2); }
 .mz-refresh-reserve .mz-load-trace { animation: none; width: 16px; height: 16px; }
 .mz-skeleton.mz-structural-load {
   position: relative; display: block; min-height: 0; min-width: 0; padding: 0; border: 0; background: transparent;
@@ -34,7 +36,10 @@
 .mz-load-fact .mz-load-bar { width: 36%; }
 .mz-load-subscription { grid-template-columns: minmax(0,1fr) minmax(140px,.55fr); align-items: center; gap: clamp(12px,3vw,32px); }
 .mz-load-subscription .mz-load-lines { gap: var(--mz-space-3); }
-.mz-load-clock { width: min(100%, 180px); aspect-ratio: 1; justify-self: center; color: var(--mz-control-border); }
+.mz-load-subscription { padding: clamp(18px,4vw,42px); }
+.mz-load-subscription .mz-load-clock { max-width: 100%; }
+.mz-load-subscription .mz-load-bar[data-load-bar="value"] { height: clamp(24px,3vw,38px); }
+.mz-load-clock { display: block; width: min(100%, 180px); height: auto; aspect-ratio: 1; justify-self: center; color: var(--mz-control-border); }
 .mz-load-metrics { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; }
 .mz-load-metric { min-height: 104px; }
 .mz-load-metric-label { color: var(--mz-muted); font-size: .84rem; overflow-wrap: anywhere; }
@@ -42,7 +47,7 @@
 @media (max-width: 550px) {
   .mz-load-metrics { grid-template-columns: minmax(0,1fr); gap: 8px; }
   .mz-load-metric { min-height: 76px; }
-  .mz-load-subscription { grid-template-columns: minmax(0,1fr); }
+  .mz-load-subscription { grid-template-columns: minmax(0,1fr); gap: var(--mz-space-2); padding: var(--mz-space-4); }
   .mz-load-clock { grid-row: 1; width: min(42%,132px); }
 }
 @media (prefers-reduced-motion: reduce) { .mz-load-trace, .mz-load-bar { animation: none; } }

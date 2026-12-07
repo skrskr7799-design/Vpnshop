@@ -195,7 +195,7 @@ const server = createServer(async (req, res) => {
     createdAt: now, lastSeenAt: now, expiresAt: later, client: { deviceType: "mobile", browser: "Safari", os: "iOS" },
     network: { prefix: "203.0.113.0/24", source: "session_issue_or_refresh", approximateCity: null } }] });
   if (path === "/api/plans") {
-    if (slowCatalog) await delay(1500);
+    for (let i = 0; slowCatalog && i < 200; i++) await delay(50);
     if (failCatalog) return json({ error: { code: "INTERNAL" } }, 503);
     return json({ offers: emptyCatalog ? [] : process.env.MZT_VISUAL_DIR ? visualOffers : [offer], asOf: now });
   }
@@ -240,7 +240,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/me/subscription/devices") return json({ total: registeredDevices, limit: 3, items: registeredDevices ? [{ selector: "a".repeat(64), platform: "Android", model: "Synthetic device", registeredAt: now, updatedAt: now }] : [] });
   if (path === "/api/me/subscription/renewal") return json({ estimatedEndAt: later });
   if (path === "/api/me/subscription") {
-    if (slowOverview) await delay(850);
+    for (let i = 0; slowOverview && i < 200; i++) await delay(50);
     if (subscriptionState === "ERROR") return json({ error: { code: "INTERNAL" } }, 503);
     const active = ["ACTIVE", "EXPIRING", "WAITING"].includes(subscriptionState);
     const end = subscriptionState === "EXPIRING" ? soon : later;
@@ -928,8 +928,18 @@ try {
   await send("Page.navigate", { url: origin + "/account/plans" });
   await until('Boolean(document.querySelector("[data-load-layout=catalog]"))');
   assert.ok(await evaluate('!document.querySelector("[data-empty-kind]") && document.querySelectorAll("[data-load-layout=catalog] [role=status]").length === 1 && document.querySelector("[data-load-layout=catalog] .mz-load-content").getAttribute("aria-hidden") === "true" && !document.querySelector("[data-load-layout=catalog] button")'), "Pending catalog shows decorative structure, no false empty or controls");
-  await until('Boolean(document.querySelector(".mz-empty[data-empty-kind=quiet] .mz-empty-art"))');
+  for (const width of [320, 360, 390, 768, 1280]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 820 });
+    await fit();
+    assert.ok(await evaluate(`(() => { const cards = [...document.querySelectorAll("[data-load-layout=catalog] .mz-load-offer")]; return cards.length === 3 && cards.every(card => { const r = card.getBoundingClientRect(), button = card.querySelector("[data-load-bar=button]").getBoundingClientRect(); return r.width > 0 && r.left >= -1 && r.right <= innerWidth + 1 && button.height === 44 && button.left >= r.left && button.right <= r.right && getComputedStyle(card).borderTopLeftRadius === "14px"; }); })()`), "Catalog skeleton fits " + width);
+  }
+  await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  await until('[...document.querySelectorAll("[data-load-layout=catalog] .mz-load-bar")].every(node => getComputedStyle(node).animationName === "none")');
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+  await until('[...document.querySelectorAll("[data-load-layout=catalog] .mz-load-bar")].some(node => getComputedStyle(node).animationName === "mz-load-breathe")');
   slowCatalog = false;
+  await until('Boolean(document.querySelector(".mz-empty[data-empty-kind=quiet] .mz-empty-art"))');
   assert.ok(await evaluate('Boolean(document.querySelector(".mz-empty[data-empty-kind=quiet] h2")?.textContent === "Доступных предложений пока нет" && document.querySelector(".mz-empty[data-empty-kind=quiet] .mz-empty-art").getAttribute("aria-hidden") === "true")'));
   await fit();
   failCatalog = true;
@@ -949,9 +959,16 @@ try {
   await until('Boolean(document.querySelector("main [data-load-layout=subscription] .mz-load-clock"))');
   assert.ok(await evaluate('!document.querySelector("[data-load-layout=subscription] .mz-chronograph")'), "Subscription placeholder never mounts live chronograph");
   assert.equal(await evaluate(text("Последние заказы")), false);
+  for (const width of [320, 360, 390, 768, 1280]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 820 });
+    await fit();
+    assert.ok(await evaluate(`(() => { const card = document.querySelector("[data-load-layout=subscription] .mz-load-subscription"), r = card.getBoundingClientRect(), clock = card.querySelector(".mz-load-clock").getBoundingClientRect(), line = card.querySelector(".mz-load-lines").getBoundingClientRect(); return Math.abs(clock.width - clock.height) < 1 && clock.width > 0 && clock.left >= r.left && clock.right <= r.right && line.left >= r.left && line.right <= r.right && getComputedStyle(card).borderTopLeftRadius === "14px"; })()`), "Subscription skeleton fits " + width);
+  }
+  await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
+  slowOverview = false;
   await until(text("Активная подписка"));
   await until(text("Последние заказы"));
-  slowOverview = false;
+  assert.ok(await evaluate('!document.querySelector("[data-load-layout=subscription]") && Boolean(document.querySelector(".mz-chronograph"))'), "Only real subscription data mounts live chronograph");
   for (const [state, expected] of [["EMPTY", "Нет подписки"], ["HELD", "Доступ приостановлен"], ["SCHEDULED", "Подписка запланирована"], ["EXPIRED", "Подписка истекла"], ["WAITING", "Готовим подключение"], ["EXPIRING", "Подписка скоро истечёт"], ["ERROR", "Не удалось загрузить данные"]]) {
     subscriptionState = state;
     await send("Page.navigate", { url: origin + "/account" });

@@ -26,6 +26,8 @@ let subscriptionAdjustmentGranted = true;
 let panelDisabled = false;
 let emptyObservations = false;
 let failedExactSearch = false;
+let holdUsersRefresh = false;
+let usersRefreshStatus = 200;
 let commandCalls = 0;
 let draftCalls=0, draftKey, draftBody;
 let receiptChecks=0;
@@ -133,6 +135,10 @@ const server = createServer(async (req, res) => {
     return json({ ...pages(input.query === "synthetic@example.invalid" || input.userId === customer.id ? [customer] : []), truncated: false });
   }
   if (path === "/api/users") {
+    if (searchParams.get("status") === "ACTIVE" && !searchParams.has("cursor")) {
+      for (let i = 0; holdUsersRefresh && i < 200; i++) await delay(50);
+      if (usersRefreshStatus !== 200) return json({ error: { code: usersRefreshStatus === 403 ? "FORBIDDEN" : "INTERNAL" } }, usersRefreshStatus);
+    }
     if (!process.env.MZT_VISUAL_DIR) return json(pages([customer]));
     const start = Number(searchParams.get("cursor") ?? 0);
     const limit = Number(searchParams.get("limit") ?? 25);
@@ -649,6 +655,38 @@ try {
   failedExactSearch = false;
   await click("Вернуться к списку");
   await until(text(customer.email));
+  await until('Boolean(document.querySelector(".admin-list-results [data-refresh-active=false]") && document.getElementById("row-id-customer"))');
+  const readRefreshGeometry = () => evaluate(`(() => { const slot = document.querySelector(".admin-list-results .mz-living-refresh").getBoundingClientRect(); const row = document.getElementById("row-id-customer").getBoundingClientRect(); return { slot: [slot.x,slot.y,slot.width,slot.height], row: [row.x,row.y,row.width,row.height] }; })()`);
+  const triggerFocusRefresh = () => evaluate(`(() => {
+    // Use the browser visibility event that TanStack Query listens to, not a synthetic application loading flag.
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+    document.dispatchEvent(new Event("visibilitychange"));
+    delete document.visibilityState;
+  })()`);
+  const idleGeometry = await readRefreshGeometry();
+  holdUsersRefresh = true;
+  await triggerFocusRefresh();
+  await until('Boolean(document.querySelector(".admin-list-results [data-refresh-active=true]"))');
+  assert.ok(await evaluate('Boolean(document.getElementById("row-id-customer") && !document.querySelector("[data-load-layout=records]"))'), "Background read preserves rows instead of replacing with skeleton");
+  const activeGeometry = await readRefreshGeometry();
+  for (const key of ["slot", "row"]) assert.ok(idleGeometry[key].every((value, i) => Math.abs(value - activeGeometry[key][i]) < 1), "Refresh does not move " + key + ": " + JSON.stringify({idleGeometry, activeGeometry}));
+  holdUsersRefresh = false;
+  await until('Boolean(document.querySelector(".admin-list-results [data-refresh-active=false]"))');
+  usersRefreshStatus = 503;
+  await triggerFocusRefresh();
+  await until('Boolean(document.querySelector(".admin-list-results .mz-load-stale-list") && document.getElementById("row-id-customer"))');
+  assert.ok(await evaluate('!document.querySelector(".admin-list-results [data-refresh-active=true]")'), "Transient read failure labels retained data instead of announcing refresh");
+  usersRefreshStatus = 403;
+  await triggerFocusRefresh();
+  await until('!document.querySelector(".admin-list-results")');
+  assert.ok(await evaluate('!document.getElementById("row-id-customer")'), "Explicit permission denial hides cached list rows");
+  usersRefreshStatus = 200;
+  await triggerFocusRefresh();
+  await until('Boolean(document.getElementById("row-id-customer") && document.querySelector(".admin-list-results [data-refresh-active=false]"))');
+  assert.ok(await evaluate('!document.querySelector(".admin-list-results .mz-load-stale-list")'), "Successful read restores fresh list");
+  console.log("MZT Living Refresh: real background read, stable row/slot, transient failure, denied read, recovery");
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "k", code: "KeyK", modifiers: 2, windowsVirtualKeyCode: 75 });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "k", code: "KeyK", modifiers: 2, windowsVirtualKeyCode: 75 });
   await until(text("Поиск клиентов"));

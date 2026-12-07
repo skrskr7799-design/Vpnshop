@@ -2,8 +2,9 @@ import { adminTime, adminDayKey } from "./format-presentation";
 import { Status } from "@vpn/ui/status";
 import { supportPriority } from "@vpn/ui/status/registry/support";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Dialog, Icon, IconButton, NotificationCount, Skeleton } from "@vpn/ui";
+import { Button, Dialog, Icon, IconButton, NotificationCount } from "@vpn/ui";
 import { EmptyState } from "@vpn/ui/empty";
+import { StructuralSkeleton } from "@vpn/ui/loading";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { api, ApiError, adminError } from "./api";
@@ -98,8 +99,8 @@ export function NotificationCenter() {
       <NotificationCount count={stale && count === undefined ? "!" : count} className="admin-notification-badge" />
     </div>
     <Dialog open={open} title="Уведомления" className="admin-notification-panel" dismissOnBackdrop onClose={close}>
-      <p className="admin-meta" aria-live="polite">{caption}</p>
-      {page.isPending && <Skeleton />}
+      <p className="admin-meta" aria-live={page.isPending ? undefined : "polite"}>{caption}</p>
+      {page.isPending && <StructuralSkeleton layout="compact-records" label="Загружаем уведомления…" />}
       {(stale || page.isError) && (page.data ? <p role="status">Показаны последние доступные данные.
         <Button variant="quiet" onClick={() => void (page.isError ? page : latest).refetch()}>Повторить</Button></p>
         : <ErrorSignal presentation={adminError(page.error ?? latest.error, "read")} appearance="edge">

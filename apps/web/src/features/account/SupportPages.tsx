@@ -153,7 +153,7 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
     await query.refetch();
   }
   return <><Breadcrumbs><Link to="/account/support"><Icon name="back" size={16} />Все обращения</Link></Breadcrumbs>{(!ticket || query.isError) && <PageHeader title="Обращение" />}
-    <LoadState pending={query.isPending} error={query.error} retry={query.refetch} />
+    <LoadState pending={query.isPending} error={query.error} retry={query.refetch} label="Загружаем обращение…" />
     {ticket && !query.isError && <section className="mz-card mzt-panel mzt-support-thread">
       <SupportHeader reference={ticket.id} category={categoryCaption(ticket.category)} subject={ticket.subject || categoryCaption(ticket.category)}
         updated={date(ticket.updatedAt)} status={<Status registry={supportStatus} value={ticket.status} />}/>
