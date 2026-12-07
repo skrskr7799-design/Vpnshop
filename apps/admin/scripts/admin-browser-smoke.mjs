@@ -557,6 +557,27 @@ try {
   await click("Изменить пороги");
   assert.ok(await evaluate('document.querySelector("input[name=fulfillmentLagWarnSeconds]").min === "30" && document.querySelector("input[name=paymentLagWarnSeconds]").max === "86400"'));
   assert.ok(await evaluate(`["fulfillmentLagWarnSeconds","paymentLagWarnSeconds"].every(name => { const input = document.querySelector("input[name=" + name + "]"); const unit = input?.closest(".mz-precision-input")?.querySelector(".mz-precision-unit"); return Boolean(unit && unit.textContent === "сек" && input.type === "number" && input.value === "900" && input.getAttribute("aria-describedby").split(/\\s+/).includes(unit.id) && getComputedStyle(input).borderTopLeftRadius === "12px"); })`), "Threshold precision fields keep exact seconds, native values, linked units and central geometry");
+  const precisionWidths = [320, 360, 390, 768, 1280];
+  for (const width of precisionWidths) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 820 });
+    await fit();
+    const result = await evaluate(`["fulfillmentLagWarnSeconds","paymentLagWarnSeconds"].map(name => {
+      const input = document.querySelector("input[name=" + name + "]");
+      const host = input.closest(".mz-precision-input");
+      const unit = host.querySelector(".mz-precision-unit");
+      const icon = host.querySelector(".mz-precision-icon");
+      const a = input.getBoundingClientRect(), b = unit.getBoundingClientRect(), c = icon.getBoundingClientRect();
+      const style = getComputedStyle(input);
+      return { name, height: a.height, radius: style.borderTopLeftRadius,
+        content: a.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+        contained: b.left >= a.left && b.right <= a.right + 1 && c.left >= a.left && c.right <= a.right + 1 &&
+          b.top >= a.top - 1 && b.bottom <= a.bottom + 1 && c.right < b.left,
+        visible: a.width > 0 && b.width > 0, value: input.value, type: input.type };
+    })`);
+    assert.ok(result.every(r => r.height >= 44 && r.radius === "12px" && r.content > 0 && r.contained && r.visible && r.value === "900" && r.type === "number"), "Precision at " + width + "px: " + JSON.stringify(result));
+  }
+  console.log("MZT Precision Field: five responsive widths, native values and contained leading/trailing slots");
+  await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   await fit();
   await evaluate(`document.querySelector(".mz-mobile-nav a[href='/users']").click()`);
   await until(text(customer.email));

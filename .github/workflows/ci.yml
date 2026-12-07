@@ -84,6 +84,14 @@ jobs:
         run: node scripts/audit-actions.mjs
       - name: MZT record source guard
         run: node scripts/audit-records.mjs
+      - name: MZT field and state source inventory
+        run: node scripts/audit-fields.mjs "$RUNNER_TEMP/mzt-field-audit.json"
+      - name: Upload field inventory
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: mzt-field-audit-${{ github.sha }}
+          path: ${{ runner.temp }}/mzt-field-audit.json
+          if-no-files-found: error
       - name: MZT format source inventory and chronograph guard
         run: node scripts/audit-format.mjs "$RUNNER_TEMP/mzt-format-audit.json"
       - name: Upload format inventory

@@ -84,7 +84,7 @@ export function PlanActions({ plan, versions, publications, section }: { plan: R
         target={plan.id} version={version} payload={{ isActive: true }} />}
     <Action key={"draft-"+plan.id} retainWhileActive iconOnly title="Обновить черновик тарифа" operation="plan.update" permission="plans:write" target={plan.id} version={version}
       fields={[{ name: "name", label: "Название", value: String(plan.name) },
-        { name: "deviceLimit", label: "Лимит устройств", type: "number", value: Number(plan.deviceLimit) }]} />
+        { name: "deviceLimit", label: "Лимит устройств", type: "number", value: Number(plan.deviceLimit), precision: { unit: "шт.", icon: "monitor" } }]} />
   </ActionRail> : null;
   return <>
     <section className="mz-card panel">
@@ -187,7 +187,7 @@ export function AccessActions({ row, section }: { row: Row; section: "account" |
     {Boolean(revision) && <Action title="Компенсировать время инцидента" operation="subscription.compensate"
       permission="subscription:adjust" target={row.id} version={revision} fields={[
         { name: "incidentId", label: "ID инцидента" }, { name: "affectedPeriodId", label: "ID затронутого периода" },
-        { name: "durationSeconds", type: "number", label: "Длительность в секундах" },
+        { name: "durationSeconds", type: "number", label: "Длительность в секундах", precision: { unit: "сек", icon: "clock" } },
       ]} />}
   </>;
 }
@@ -205,7 +205,7 @@ function SubscriptionAdditionalActions({ row, revision, canChange }: { row: Row;
     items.push({ id: "devices", label: "Изменить лимит устройств", group: "Параметры подписки", icon: <Icon name="monitor"/>,
       content: <Action embedded title="Изменить лимит устройств" operation="subscription.change" permission="subscription:adjust"
         target={row.id} version={revision} context={subscriptionChangeContext(row)} payload={{ kind: "DEVICES" }}
-        fields={[{ name: "deviceLimit", label: "Новый лимит", type: "number" }]} onActivityChange={activity.devices} /> });
+        fields={[{ name: "deviceLimit", label: "Новый лимит", type: "number", precision: { unit: "шт.", icon: "monitor" } }]} onActivityChange={activity.devices} /> });
     items.push({ id: "shorten", label: "Сократить подписку", group: "Параметры подписки", impact: "critical", icon: <Icon name="minus"/>,
       content: <Action embedded title="Сократить подписку" operation="subscription.change" permission="subscription:adjust"
         target={row.id} version={revision} context={subscriptionChangeContext(row)} payload={{ kind: "SHORTEN" }}
