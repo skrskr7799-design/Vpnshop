@@ -4,6 +4,7 @@ import { FormFeedback } from "@vpn/ui";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "@vpn/ui/style.css";
+import "@vpn/ui/fields/style.css";
 import "@vpn/ui/status/style.css";
 import "./styles/global.css";
 

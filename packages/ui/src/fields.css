@@ -1,0 +1,13 @@
+/* MF-05: opt-in field states and native precision composition. Geometry stays in G0. */
+.mz-field[data-field-reserve-note="true"] > p { min-block-size: 2lh; overflow-wrap: anywhere; }
+.mz-field[data-field-feedback="checking"] > .mz-field-note { color: var(--mz-status-waiting); }
+.mz-field[data-field-feedback="confirmed"] > .mz-field-note { color: var(--mz-success); }
+.mz-field[data-field-feedback="unavailable"] > .mz-field-note { color: var(--mz-warning); }
+.mz-precision-input { position: relative; display: block; min-width: 0; max-width: 100%; }
+.mz-precision-input > .mz-control { padding-inline-end: 5.5rem; font-variant-numeric: tabular-nums; }
+.mz-precision-input[data-leading-icon="true"] > .mz-control { padding-inline-start: 2.7rem; }
+.mz-precision-icon, .mz-precision-unit { position: absolute; inset-block: 0; display: flex; align-items: center; pointer-events: none; }
+.mz-precision-icon { inset-inline-start: .8rem; color: var(--mz-violet); }
+.mz-precision-unit { inset-inline-end: .75rem; color: var(--mz-secondary); font-size: .8125rem; }
+.mz-precision-unit { align-self: center; max-inline-size: 4.25rem; min-inline-size: 2rem; padding-inline-start: .55rem; border-inline-start: 1px solid var(--mz-line); block-size: fit-content; overflow-wrap: anywhere; }
+@media (forced-colors: active) { .mz-field > .mz-field-note, .mz-precision-unit, .mz-precision-icon { color: CanvasText; } }

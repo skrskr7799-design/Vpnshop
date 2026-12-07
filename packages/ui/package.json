@@ -7,6 +7,7 @@
     ".": "./src/index.tsx",
     "./passkey-error": "./src/passkey-error.ts",
     "./style.css": "./src/style.css",
+    "./fields/style.css": "./src/fields.css",
     "./status/core": "./src/status/core.ts",
     "./status/tokens": "./src/status/tokens.ts",
     "./status/registry/*": "./src/status/registry/*.ts",
