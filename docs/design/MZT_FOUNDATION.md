@@ -364,3 +364,7 @@ C3 CI 47832069244 green. Owner approved Quiet Load, Structural Skeleton and Livi
 ## MF-05D2B — loading refinement and read lifecycle
 
 D1/D2A CI 47837606931 passed; web 153.54 kB/admin 139.70 kB entry gzip; 0 geometry violations. Contextual loading expanded to connection/device/service/notification/campaign/plan screens; support local label without layout change. Align subscription skeleton padding and square outline; no protected file changes. Admin list retention explicitly marks stale nonempty data, suppresses list-level actions on failed reads, hides cache on 401/403. Chromium fixtures for responsive catalog/subscription placeholders, reduced motion, actual refresh lifecycle and stable slot/row geometry. CI pending; D3 final acceptance next.
+
+## MF-05D2B correction / D3A
+
+CI 47841431628 passed all non-browser gates; admin smoke missed synthetic visibilitychange refresh. Add explicit compact manual refresh action (44px native icon button, disabled while fetching) to ordinary admin list headers and use actual user-triggered read in regression. Keep existing automatic refresh behavior. Require HTTP request counts, active/idle geometry, 503 retention, 403 suppression, recovery. Add metric skeleton owner five-width and support role finance-placeholder checks. Protected assets, main, backend and budgets unchanged. CI pending.

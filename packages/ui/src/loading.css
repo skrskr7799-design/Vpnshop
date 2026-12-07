@@ -5,7 +5,9 @@
 }
 .mz-load-trace { flex: none; width: 18px; height: 18px; color: var(--mz-violet); animation: mz-quiet-rotate 1.6s linear infinite; }
 @keyframes mz-quiet-rotate { to { transform: rotate(360deg); } }
-.mz-living-refresh { display: inline-grid; min-width: 0; max-width: 100%; }
+.mz-living-refresh { display: inline-grid; min-width: 0; max-width: 100%; align-self: center; }
+.mz-list-refresh-tools { display: flex; align-items: center; justify-content: flex-end; gap: var(--mz-space-2); min-width: 0; max-width: 100%; }
+.mz-list-refresh-tools .mz-icon-button { flex: none; width: 44px; min-width: 44px; min-height: 44px; }
 .mz-refresh-current, .mz-refresh-reserve { grid-area: 1 / 1; font-size: .75rem; }
 .mz-refresh-current { color: var(--mz-status-waiting); }
 .mz-refresh-current .mz-load-trace { color: currentColor; width: 16px; height: 16px; }

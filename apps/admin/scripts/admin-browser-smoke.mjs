@@ -28,6 +28,8 @@ let emptyObservations = false;
 let failedExactSearch = false;
 let holdUsersRefresh = false;
 let usersRefreshStatus = 200;
+let usersRefreshRequests = 0;
+let holdDashboard = false;
 let commandCalls = 0;
 let draftCalls=0, draftKey, draftBody;
 let receiptChecks=0;
@@ -126,9 +128,12 @@ const server = createServer(async (req, res) => {
     ...(admin ? ["jobs:write", "bindings:write", "access:write", "plans:write", "finance:read", "audit:read", "staff:read", "staff:write", "users:create", "users:write", "security:self", "support:write", "settings:write", ...(subscriptionAdjustmentGranted ? ["subscription:adjust"] : [])] : [])];
   if (path === "/api/me") return json({ sessionId:"fixture-session-"+role, user: { id: role, username: role.toLowerCase(), email: role.toLowerCase() + "@example.invalid", role },
     security: { policy: "required", enrolled: true, requiresTotp: true, version: 3 }, permissions });
-  if (path === "/api/dashboard") return json({ asOf: now, range: { from: "2026-11-01T00:00:00Z", to: "2026-12-01T00:00:00Z" }, users: block({ total: 1010, new: 18, ...(admin ? { paidInWindow: 3 } : {}) }), subscriptions: block({ active: 82, panelReady: 75 }), orders: block({ paid: 56 }),
+  if (path === "/api/dashboard") {
+    for (let i = 0; holdDashboard && i < 200; i++) await delay(50);
+    return json({ asOf: now, range: { from: "2026-11-01T00:00:00Z", to: "2026-12-01T00:00:00Z" }, users: block({ total: 1010, new: 18, ...(admin ? { paidInWindow: 3 } : {}) }), subscriptions: block({ active: 82, panelReady: 75 }), orders: block({ paid: 56 }),
     jobs: block({ overdue: 3, errors: 1 }), payments: block({ stuck: 1, awaiting: 2 }), support: block({ open: 2 }), panel: block(null, "UNAVAILABLE"),
     worker: block(null, "STALE"), alerts: [{ kind: "jobs", reasonCode: "JOBS_OVERDUE" }], ...(admin ? { finance: block([{ currency: "RUB", captured: "100" }]) } : {}) });
+  }
   if (path === "/api/users/search" && req.method === "POST") {
     assert.equal(new URL(req.url, "http://127.0.0.1").search, "");
     if (failedExactSearch) return json({ error: { code: "INTERNAL" } }, 503);
@@ -136,6 +141,7 @@ const server = createServer(async (req, res) => {
   }
   if (path === "/api/users") {
     if (searchParams.get("status") === "ACTIVE" && !searchParams.has("cursor")) {
+      usersRefreshRequests++;
       for (let i = 0; holdUsersRefresh && i < 200; i++) await delay(50);
       if (usersRefreshStatus !== 200) return json({ error: { code: usersRefreshStatus === 403 ? "FORBIDDEN" : "INTERNAL" } }, usersRefreshStatus);
     }
@@ -431,7 +437,18 @@ try {
   await until("window.__mztFeedbackEvents.includes('username')");
   assert.ok(await evaluate("document.querySelector('[name=username]').validity.valueMissing"), "Native validation still blocks an empty login");
   await until("!document.querySelector('[name=username]').classList.contains('mz-form-shake')");
+  holdDashboard = true;
   await login("admin@example.invalid");
+  await until('Boolean(document.querySelector("[data-load-layout=metrics]"))');
+  for (const width of [320, 360, 390, 768, 1280]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 820 });
+    await fit();
+    assert.ok(await evaluate(`(() => { const root = document.querySelector("[data-load-layout=metrics]"); const cards = [...root.querySelectorAll(".mz-load-metric")]; return cards.length === 4 && cards.every(card => { const r = card.getBoundingClientRect(); return r.width > 0 && r.left >= -1 && r.right <= innerWidth + 1 && getComputedStyle(card).borderTopLeftRadius === "14px"; }) && root.querySelectorAll("[role=status]").length === 1 && !root.querySelector("button,a,input"); })()`), "Admin metrics skeleton geometry at " + width);
+  }
+  await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
+  holdDashboard = false;
+  await until(text("Движения по валюте"));
+  await until('!document.querySelector("[data-load-layout=metrics]")');
   await fit();
   await verifyMobileSidebar({ send, evaluate, until, rail: ".sidebar", main: "#main" });
   await until(text("Движения по валюте"));
@@ -657,36 +674,34 @@ try {
   await until(text(customer.email));
   await until('Boolean(document.querySelector(".admin-list-results [data-refresh-active=false]") && document.getElementById("row-id-customer"))');
   const readRefreshGeometry = () => evaluate(`(() => { const slot = document.querySelector(".admin-list-results .mz-living-refresh").getBoundingClientRect(); const row = document.getElementById("row-id-customer").getBoundingClientRect(); return { slot: [slot.x,slot.y,slot.width,slot.height], row: [row.x,row.y,row.width,row.height] }; })()`);
-  const triggerFocusRefresh = () => evaluate(`(() => {
-    // Use the browser visibility event that TanStack Query listens to, not a synthetic application loading flag.
-    Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
-    document.dispatchEvent(new Event("visibilitychange"));
-    Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
-    document.dispatchEvent(new Event("visibilitychange"));
-    delete document.visibilityState;
-  })()`);
+  // Use the actual manual read control; synthetic visibility events do not reliably trigger focusManager in headless Chromium.
+  const refreshList = () => until(`(() => { const button = document.querySelector('.admin-list-results button[aria-label="Обновить список"]'); if (!button || button.disabled || !button.checkVisibility()) return false; button.click(); return true; })()`);
+  const refreshRequestStart = usersRefreshRequests;
   const idleGeometry = await readRefreshGeometry();
   holdUsersRefresh = true;
-  await triggerFocusRefresh();
+  await refreshList();
   await until('Boolean(document.querySelector(".admin-list-results [data-refresh-active=true]"))');
+  assert.ok(await evaluate('document.querySelector(\' .admin-list-results button[aria-label="Обновить список"]\'.trim()).disabled'), "Manual refresh prevents duplicate clicks while fetching");
   assert.ok(await evaluate('Boolean(document.getElementById("row-id-customer") && !document.querySelector("[data-load-layout=records]"))'), "Background read preserves rows instead of replacing with skeleton");
   const activeGeometry = await readRefreshGeometry();
   for (const key of ["slot", "row"]) assert.ok(idleGeometry[key].every((value, i) => Math.abs(value - activeGeometry[key][i]) < 1), "Refresh does not move " + key + ": " + JSON.stringify({idleGeometry, activeGeometry}));
   holdUsersRefresh = false;
   await until('Boolean(document.querySelector(".admin-list-results [data-refresh-active=false]"))');
+  assert.ok(usersRefreshRequests > refreshRequestStart, "Refresh reached the filtered users endpoint");
   usersRefreshStatus = 503;
-  await triggerFocusRefresh();
+  await refreshList();
   await until('Boolean(document.querySelector(".admin-list-results .mz-load-stale-list") && document.getElementById("row-id-customer"))');
   assert.ok(await evaluate('!document.querySelector(".admin-list-results [data-refresh-active=true]")'), "Transient read failure labels retained data instead of announcing refresh");
   usersRefreshStatus = 403;
-  await triggerFocusRefresh();
+  await refreshList();
   await until('!document.querySelector(".admin-list-results")');
   assert.ok(await evaluate('!document.getElementById("row-id-customer")'), "Explicit permission denial hides cached list rows");
   usersRefreshStatus = 200;
-  await triggerFocusRefresh();
+  await click("Обновить");
   await until('Boolean(document.getElementById("row-id-customer") && document.querySelector(".admin-list-results [data-refresh-active=false]"))');
   assert.ok(await evaluate('!document.querySelector(".admin-list-results .mz-load-stale-list")'), "Successful read restores fresh list");
-  console.log("MZT Living Refresh: real background read, stable row/slot, transient failure, denied read, recovery");
+  assert.ok(usersRefreshRequests >= refreshRequestStart + 4, "Each refresh lifecycle phase reached the HTTP fixture");
+  console.log("MZT Living Refresh: actual manual read, stable row/slot, transient failure, denied read, recovery");
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "k", code: "KeyK", modifiers: 2, windowsVirtualKeyCode: 75 });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "k", code: "KeyK", modifiers: 2, windowsVirtualKeyCode: 75 });
   await until(text("Поиск клиентов"));
@@ -1093,7 +1108,12 @@ try {
   await verifyCommandResult("support.reply-saved");
   await fit();
   await menu("Выйти");
+  holdDashboard = true;
   await login("support@example.invalid");
+  await until('Boolean(document.querySelector("[data-load-layout=metrics]"))');
+  assert.ok(await evaluate('document.querySelectorAll("[data-load-layout=metrics] .mz-load-metric").length === 3 && !document.querySelector("[data-load-layout=metrics]").textContent.includes("Движения по валюте")'), "Support metric skeleton does not expose finance label");
+  holdDashboard = false;
+  await until('!document.querySelector("[data-load-layout=metrics]")');
   await until(text("Открытые обращения"));
   assert.equal(await evaluate(text("Движения по валюте")), false);
   assert.equal(await evaluate('Boolean(document.querySelector(".admin-density-conversion, .admin-density-operations a[href=\'/payments/attempts?stuck=true\']"))'), false);

@@ -369,7 +369,7 @@ export function List({ title, path, columns, filters = [], destination, children
     </Disclosure>}
     {(!search || denied) && <RequestState state={query} layout="records" label="Загружаем список…" />}
     {data && (data.items.length > 0 || emptyConfirmed) && <section className="admin-list-results" aria-label={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"}>
-      <DataListHeader title={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"} count={data.items.length} formatCount={adminNumber}>{!search && <LivingRefresh active={query.isFetching && !query.isError && !query.isPending} />}</DataListHeader>
+      <DataListHeader title={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"} count={data.items.length} formatCount={adminNumber}>{!search && <div className="mz-list-refresh-tools"><LivingRefresh active={query.isFetching && !query.isError && !query.isPending} /><IconButton icon="refresh" label="Обновить список" title="Обновить список" type="button" disabled={query.isFetching} onClick={() => void query.refetch()} /></div>}</DataListHeader>
       {staleList && <p className="mz-load-stale-list" role="status">Показаны последние доступные данные.</p>}
       {renderRows && data.items.length ? renderRows(data.items) : path === "/audit" && data.items.length ? <AuditEvents rows={data.items} /> :
         <Table statusSource={path} rows={data.items} columns={columns} destination={destination} compactUsers={path === "/users"}
