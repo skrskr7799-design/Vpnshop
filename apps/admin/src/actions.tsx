@@ -1,4 +1,4 @@
-import { DeviceRecord, RecordList, deviceRecordIcon } from "@vpn/ui/records";
+import { DeviceRecord, RecordList, deviceRecordIcon, shortReference } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
 import { adminTime, adminNumber } from "./format-presentation";
 import { StatusView } from "@vpn/ui/status";
@@ -168,7 +168,7 @@ export function AccessActions({ row, section }: { row: Row; section: "account" |
     <Action title="Удержать VPN-доступ" operation="user.hold" permission="access:write" target={row.id} version={revision}
       fields={[{ name: "kind", label: "Основание", options: [{ value: "ADMIN", label: "Решение администратора" }, { value: "FRAUD", label: "Подозрение на мошенничество" }, { value: "SERVICE_CONFLICT", label: "Конфликт обслуживания" }] }]} />
     {subscription?.holds.filter(hold => !hold.releasedAt && String(hold.source ?? "").startsWith("staff:")).map(hold =>
-      <Action key={hold.id} title={"Снять удержание · " + hold.id.slice(0, 8)} operation="user.release_hold"
+      <Action key={hold.id} title={"Снять удержание · " + shortReference(hold.id)} operation="user.release_hold"
         permission="access:write" target={row.id} version={revision} payload={{ holdId: hold.id }} />)}
     {Boolean(revision) && <Action title="Сверить актуальное назначение" operation="user.reconcile_access" permission="jobs:write"
       target={row.id} version={revision} />}
@@ -239,7 +239,7 @@ function Refunds({ row }: { row: Row }) {
     <RequestState state={query} />
     {query.data && <Table statusSource="refund-intent" rows={query.data.items} columns={["id", "status", "amountMinor", "currency", "expiresAt"]} />}
     {query.data?.items.filter(refund => refund.status === "AWAITING_APPROVAL" && refund.initiatorId !== actor).map(refund =>
-      <Action key={refund.id} title={"Одобрить возврат · " + refund.id.slice(0, 8)} operation="refund.approve"
+      <Action key={refund.id} title={"Одобрить возврат · " + shortReference(refund.id)} operation="refund.approve"
         permission="finance:refund" target={row.id} version={version} payload={{ refundId: refund.id }} financialFacts={{amountMinor:refund.amountMinor,currency:refund.currency}} />)}
     <Action title="Зарезервировать возврат" operation="refund.request" permission="finance:refund" target={row.id} version={version}
       fields={[{ name: "captureId", label: "ID подтверждённого поступления" }, { name: "amountMinor", label: "Сумма в минимальных единицах" },
@@ -307,7 +307,7 @@ export function StaffActions({ row }: { row: Row }) {
     <div className="actions"><Link to={`/staff/${row.id}/sessions`}>Сессии сотрудника</Link>
       <Link to={`/audit?entityId=${row.id}`}>История действий</Link></div>
     {(row.resets as Row[] | undefined)?.filter(reset => !reset.approvedBy && reset.actorId !== current && row.id !== current).map(reset =>
-      <Action key={reset.id} {...identity} title={"Одобрить сброс TOTP · " + reset.id.slice(0, 8)} operation="staff.totp.approve"
+      <Action key={reset.id} {...identity} title={"Одобрить сброс TOTP · " + shortReference(reset.id)} operation="staff.totp.approve"
         payload={{ requestId: reset.id }} />)}
     {allowed && mutable && <Disclosure variant="group" label="Учётная запись" description="Профиль и роль" icon="users" lockedOpen={locked("profile","role")}>
       <Action {...identity} title="Изменить профиль сотрудника и завершить сессии" operation="staff.profile" onActivityChange={activity.profile}

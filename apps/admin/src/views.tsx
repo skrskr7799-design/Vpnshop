@@ -12,7 +12,7 @@ import { StatusView } from "@vpn/ui/status";
 import { lookupStatus } from "@vpn/ui/status/core";
 import { supportStatus as ticketStates, supportPriority as ticketPriorities } from "@vpn/ui/status/registry/support";
 import { financeCaseStatus as financeStates } from "@vpn/ui/status/registry/finance";
-import { sessionState } from "@vpn/ui/status/registry/security";
+import { sessionState, sessionContext } from "@vpn/ui/status/registry/security";
 import { auditOutcome } from "@vpn/ui/status/registry/audit";
 import { offerSale } from "@vpn/ui/status/registry/offers";
 import { contextualStatus, contextualCaption, nestedStatusSource } from "./status-presentation";
@@ -385,13 +385,13 @@ export function SessionCards({ rows, action }: { rows: Row[]; action?: (row: Row
         <div className="admin-session-identity"><strong>{device}</strong><span className="admin-meta">{software || "Браузер и ОС не определены"}</span></div>
         <StatusView presentation={lookupStatus(sessionState, state, "admin")} />
       </div>
-      {row.current === true && <p className="admin-session-current">Текущий сеанс</p>}
-      <dl className="admin-session-facts">
-        <div><dt>Последняя активность</dt><dd>{adminTime(row.lastSeenAt, "audit")}</dd></div>
-        <div><dt>Истекает</dt><dd>{adminTime(row.expiresAt, "audit")}</dd></div>
-        {state === "ACTIVE" && typeof network?.prefix === "string" && network.prefix && <div><dt>{network.source === "login" ? "Сеть при входе" : "Сеть при выдаче или обновлении сеанса"}</dt><dd>{network.prefix}</dd></div>}
-        {row.loginMethod != null && <div><dt>Способ входа</dt><dd>{valueText(row.loginMethod)}</dd></div>}
-      </dl>
+      {row.current === true && <p className="admin-session-current"><StatusView presentation={lookupStatus(sessionContext, "CURRENT", "admin")} mode="compact"/></p>}
+      <RecordFacts density="compact" className="admin-session-facts" items={[
+        {key:"seen",label:"Последняя активность",value:adminTime(row.lastSeenAt, "audit"),wide:true},
+        {key:"expires",label:"Истекает",value:adminTime(row.expiresAt, "audit"),wide:true},
+        ...(state === "ACTIVE" && typeof network?.prefix === "string" && network.prefix ? [{key:"network",label:network.source === "login" ? "Сеть при входе" : "Сеть при выдаче или обновлении сеанса",value:network.prefix,wide:true}] : []),
+        ...(row.loginMethod != null ? [{key:"method",label:"Способ входа",value:valueText(row.loginMethod),wide:true}] : []),
+      ]}/>
       <Disclosure label="Сведения о сеансе" icon="receipt"><Facts data={row} keys={["id", "createdAt", "revokedAt", "idleExpiresAt"].filter(key => Object.hasOwn(row, key))} /></Disclosure>
       {state === "ACTIVE" && !row.revokedAt && action?.(row)}
     </li>;

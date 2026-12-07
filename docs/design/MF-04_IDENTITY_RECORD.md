@@ -43,3 +43,7 @@ Customer details embed shared signature Identity around existing PageHeader, no 
 ### Owner-protected capsule
 
 The existing capsule navigation is explicitly immutable without owner approval, including geometry, styling, animation, overflow, keyboard behavior, selection and routing. Record Guard fingerprints the approved Tabs/SectionCapsule implementation, customer tab definitions, selection/hash wiring and invocation against E2 906786d; shared style.css is already blob-protected. The F1 administrative device form may expand across its record content but must not modify capsule or unrelated forms.
+
+### Administrative integration F2
+
+Staff detail embeds the same Matte Identity in its existing G2 host with actual name, PageHeader, role and semantic staff status. Preserve all authorized facts and technical disclosure. Admin login sessions keep their distinct composition and privacy rules, use shared RecordFacts and audience-specific neutral current context, never infer VPN connectivity. All migrated short command references are presentation only; complete IDs remain in command keys and payloads. Do not redesign protected capsule, support, brand or chronograph.

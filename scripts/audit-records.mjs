@@ -41,6 +41,10 @@ assert.doesNotMatch(webSmoke,/main \.mzt-panel-heading time/,"Notification smoke
 assert.ok(workspace.includes('<Identity appearance="signature" embedded') && workspace.includes('heading={<PageHeader title={name}'),"Admin client header uses shared Identity and preserves PageHeader");
 assert.ok(connection.includes('deviceRecordIcon(item.platform)') && actions.includes('deviceRecordIcon(device.platform)') && !connection.includes('function deviceIcon('),"Both apps share platform glyph selection");
 assert.ok(actions.includes('<DeviceRecord') && actions.includes('status={query.isError ? "STALE" : "REGISTERED"}') && actions.includes('action={!blocked && device.selector ? <Action title="Отвязать устройство" iconOnly operation="user.panel_access.request"') && actions.includes('permission="access:write" target={row.id} version={version} payload={{ kind: "UNLINK_ONE", selector: device.selector }}'),"Admin device record preserves blocked/selector/command authorization");
+assert.ok(workspace.includes('role={valueText(row.role)} status={<StatusView presentation={lookupStatus(staffStatus, row.status, "admin")}/>}') && workspace.includes('<StaffProfile row={row} />'),"Staff Identity must use actual role and semantic status");
+assert.ok(admin.includes('<RecordFacts density="compact" className="admin-session-facts"') && admin.includes('lookupStatus(sessionContext, "CURRENT", "admin")'),"Admin session context and facts must use shared primitives");
+assert.ok(admin.includes('state === "ACTIVE" && typeof network?.prefix === "string" && network.prefix ?') && admin.includes('state === "ACTIVE" && !row.revokedAt && action?.(row)'),"Session privacy and action availability must remain independent of presentation");
+for(const [name,source] of [["workspace",workspace],["actions",actions],["views",admin]])assert.doesNotMatch(source,/\.slice\(0, 8\)/,name+" must use shared shortReference");
 // Owner-protected capsule: approved E2 (906786d) source, independently compared with F1.
 const capsuleUI=await read("packages/ui/src/index.tsx");
 function protectedSlice(source,start,end) {

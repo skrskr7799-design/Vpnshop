@@ -37,6 +37,13 @@ describe("MZT semantic status", () => {
 });
 
 describe("MZT record context is not connectivity", () => {
+  it("preserves distinct customer and administrative wording for current session context", () => {
+    expect(lookupStatus(sessionContext,"CURRENT","customer").label).toBe("Текущее устройство");
+    const admin=lookupStatus(sessionContext,"CURRENT","admin");
+    expect(admin.label).toBe("Текущий сеанс");
+    expect(admin.tone).toBe("neutral");
+    expect(admin.known).toBe(true);
+  });
   it("uses neutral typed current markers for periods and authenticated sessions", () => {
     for(const [registry,label] of [[subscriptionPeriodContext,"Текущий период"],[sessionContext,"Текущее устройство"]] as const){
       const state=lookupStatus(registry,"CURRENT");

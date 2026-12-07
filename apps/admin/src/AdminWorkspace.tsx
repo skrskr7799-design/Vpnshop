@@ -1,4 +1,4 @@
-import { Identity } from "@vpn/ui/records";
+import { Identity, shortReference } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
 import { adminTime, adminNumber, adminTimeContext } from "./format-presentation";
 import { parseDisplayInstant } from "@vpn/shared/format/temporal";
@@ -391,8 +391,11 @@ function ForId({ render }: { render: (id: string) => ReactNode }) {
 // Keep operational information visible; retain every remaining DTO field in technical details.
 const staffProfileFields = ["username", "displayName", "email", "enrollmentState", "activeSessions", "lastLoginAt", "temporaryUntil"];
 function StaffProfile({ row }: { row: Row }) {
+  const name = typeof row.username === "string" ? row.username : null;
   return <section className="mz-card panel" {...geometryAttributes("cipher-duo", "panel")}>
-    <div className="mz-actions">{valueText(row.role)}<StatusView presentation={lookupStatus(staffStatus, row.status, "admin")} /></div>
+    <Identity appearance="signature" embedded name={name}
+      heading={<PageHeader title={name ?? "Сотрудник"} description={typeof row.displayName === "string" ? row.displayName : undefined}/>}
+      role={valueText(row.role)} status={<StatusView presentation={lookupStatus(staffStatus, row.status, "admin")}/>}/>
     <Facts statusSource="/staff" data={row} keys={staffProfileFields.filter(key => Object.hasOwn(row,key))} />
   </section>;
 }
@@ -562,10 +565,10 @@ function Inventory() {
     <List title="История сверок" path="/operations/inventory" nested polling={5_000} listTitle="Запуски сверки" emptyTitle="Сверок пока нет" columns={["status", "offset", "expectedTotal", "matched", "unbound", "conflicts", "purchasePauseUntil", "errorCode", "createdAt"]}
       destination={row => `/operations/inventory/${row.id}`}
       actions={rows => rows.map(row => <section key={row.id}>
-        {row.adoptionAvailable === true && <Action title={"Применить подтверждаемые совпадения · " + row.id.slice(0, 8)}
+        {row.adoptionAvailable === true && <Action title={"Применить подтверждаемые совпадения · " + shortReference(row.id)}
           operation="inventory.apply_candidates" permission="bindings:write" target={row.id} version={0}
           context="Каждый профиль проверяется отдельно. Записи с конфликтом остаются на ручной сверке." />}
-        {Number(row.adoptionQueued) > 0 && <Action title={"Остановить применение · " + row.id.slice(0, 8)}
+        {Number(row.adoptionQueued) > 0 && <Action title={"Остановить применение · " + shortReference(row.id)}
           operation="inventory.cancel_adoption" permission="bindings:write" target={row.id} version={0}
           context={`В очереди ${String(row.adoptionQueued)}. Уже принятые профили сохранятся.`} />}
       </section>)} />
@@ -656,7 +659,6 @@ export default function AdminWorkspace() {
         filters={[["q", "Имя пользователя"], ["role", "Роль", ["OWNER", "ADMIN", "SUPPORT"]], ["status", "Статус", ["ACTIVE", "BLOCKED", "DEACTIVATED"]]]}
         destination={row => "/staff/" + row.id} footer={<StaffOnboarding />} /></Permit>} />
       <Route path="staff/:id" element={<Permit permission="staff:read"><Detail title="Сотрудник" path="/staff" hideTitle>{row => <>
-        <PageHeader title={typeof row.username === "string" ? row.username : "Сотрудник"} description={typeof row.displayName === "string" ? row.displayName : undefined} />
         <StaffProfile row={row} /><StaffActions key={row.id} row={row} />
         <Disclosure variant="group" icon="terminal" label="Техническая информация" description="Идентификаторы и служебные данные">
           <Facts statusSource="/staff" data={row} keys={Object.keys(row).filter(key => !staffProfileFields.includes(key) && key !== "role" && key !== "status")} />
@@ -665,7 +667,7 @@ export default function AdminWorkspace() {
       <Route path="staff/:id/sessions" element={<Permit permission="staff:read">
         <Detail title="Сессии сотрудника" path="/staff">{staff => <List title="Устройства" nested path={`/staff/${staff.id}/sessions`}
           columns={[]} listTitle="Сеансы сотрудника" emptyTitle="Сеансов пока нет" renderRows={rows => <SessionCards rows={rows} action={row =>
-            <Action key={row.id} title={"Отозвать сеанс · " + row.id.slice(0, 8)} operation="staff.session.revoke"
+            <Action key={row.id} title={"Отозвать сеанс · " + shortReference(row.id)} operation="staff.session.revoke"
               permission="staff:write" version={String(staff.version)} target={staff.id} payload={{ sessionId: row.id }} />} />} />}
         </Detail></Permit>} />
       <Route path="security" element={<OwnSessions />} />
@@ -680,7 +682,7 @@ export default function AdminWorkspace() {
             return <section key={row.id}>
               {preview && <Facts data={{ panelExpiresAt: preview.panelExpiresAt, paidEndsAt: preview.paidEndsAt,
                 localEndAt: preview.localEndAt, resultEndsAt: preview.resultEndsAt, deviceLimit: preview.deviceLimit }} />}
-              <Action title={(row.code === "PANEL_CONTACT_LOCAL_SUBSCRIPTION" || preview ? "Перепроверить конфликт" : "Принять профиль") + " · " + row.id.slice(0, 8)}
+              <Action title={(row.code === "PANEL_CONTACT_LOCAL_SUBSCRIPTION" || preview ? "Перепроверить конфликт" : "Принять профиль") + " · " + shortReference(row.id)}
                 operation="inventory.adopt_candidate" permission="bindings:write" target={row.id} version={0}
                 context="Worker заново сверит подтверждённые контакты и уникальность." />
               {preview?.resolvable && <Action title="Подтвердить принятие с сохранением прав" operation="inventory.adopt_candidate"

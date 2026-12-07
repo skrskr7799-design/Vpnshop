@@ -323,7 +323,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         assert.equal(record.price, screen.id==="orders-long"?"1 249 990,00 ₽":"100,00 ₽", context);
         assert.equal(record.state, screen.id==="orders-long"?"Частичный возврат":"Ждёт оплаты", context);
       }
-      if ((site === "web" && ["order","orders-long","subscription","security"].includes(screen.id)) || (site === "admin" && screen.id === "user-details")) {
+      if ((site === "web" && ["order","orders-long","subscription","security"].includes(screen.id)) || (site === "admin" && ["user-details","staff-details","staff-sessions","security"].includes(screen.id))) {
         const facts = await evaluate(`(() => {
           const lists=[...document.querySelectorAll("main dl.mz-record-facts")].filter(e=>e.getBoundingClientRect().width>0&&e.getBoundingClientRect().height>0&&e.checkVisibility());
           const failures=[];
@@ -407,6 +407,30 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
             {name:"Windows",geometry:"cipher-duo",state:"Зарегистрировано",action:false,form:false,fit:true,dates:true}
           ],`MZT admin Graphite records at ${width}px (${screen.id}): ${JSON.stringify(devices)}`);
         }
+      }
+      if (site === "admin" && screen.id === "staff-details") {
+        const identity=await evaluate(`(() => {
+          const identity=document.querySelector("main .mz-record-identity[data-appearance=signature]");
+          const avatar=identity?.querySelector(".mz-record-avatar");
+          return {embedded:identity?.dataset.embedded==="true",host:identity?.parentElement.dataset.mztGeometry,inner:identity?.hasAttribute("data-mzt-geometry"),
+            avatar:avatar?.textContent,heading:identity?.querySelector("h1")?.textContent,role:!!identity?.querySelector(".mz-record-role")?.textContent,
+            state:identity?.querySelector(".mz-semantic-status[data-tone=success] .mz-semantic-status__label")?.textContent,
+            fits:!!identity&&identity.scrollWidth<=identity.clientWidth+1};
+        })()`);
+        assert.deepEqual(identity,{embedded:true,host:"cipher-duo",inner:false,avatar:"T",heading:"team-operator",role:true,state:"Активен",fits:true},`MZT staff Identity at ${width}px: ${JSON.stringify(identity)}`);
+      }
+      if (site === "admin" && ["staff-sessions","security"].includes(screen.id)) {
+        const sessions=await evaluate(`(() => [...document.querySelectorAll(".admin-session-card")].map(card=>{
+          const list=card.querySelector("dl.mz-record-facts.admin-session-facts");
+          return {labels:[...(list?.querySelectorAll(":scope > .mz-record-fact > dt")??[])].map(n=>n.textContent),
+            current:card.querySelector(".admin-session-current .mz-semantic-status[data-tone=neutral] .mz-semantic-status__label")?.textContent??null,
+            network:card.textContent.includes("192.0.2.0/24"),raw:card.textContent.includes("Raw fixture UA must not render"),
+            fits:!!list&&list.scrollWidth<=list.clientWidth+1&&card.scrollWidth<=card.clientWidth+1};
+        }))()`);
+        assert.deepEqual(sessions,[
+          {labels:["Последняя активность","Истекает","Сеть при входе"],current:"Текущий сеанс",network:true,raw:false,fits:true},
+          {labels:["Последняя активность","Истекает"],current:null,network:false,raw:false,fits:true}
+        ],`MZT admin session facts at ${width}px (${screen.id}): ${JSON.stringify(sessions)}`);
       }
       if (site === "web" && screen.id === "order" && width === 320) {
         assert.ok(await evaluate(`(() => {

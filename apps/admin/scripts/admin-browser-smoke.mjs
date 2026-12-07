@@ -850,6 +850,14 @@ try {
   await until(text("Safari · iOS"));
   assert.ok(await evaluate(text("192.0.2.0/24")));
   assert.ok(await evaluate(text("Текущий сеанс")));
+  assert.deepEqual(await evaluate(`(() => [...document.querySelectorAll(".admin-session-card")].map(card=>({
+    labels:[...card.querySelectorAll("dl.mz-record-facts.admin-session-facts > .mz-record-fact > dt")].map(n=>n.textContent),
+    current:card.querySelector(".admin-session-current .mz-semantic-status[data-tone=neutral] .mz-semantic-status__label")?.textContent??null,
+    network:card.textContent.includes("192.0.2.0/24")
+  })))()`),[
+    {labels:["Последняя активность","Истекает","Сеть при входе"],current:"Текущий сеанс",network:true},
+    {labels:["Последняя активность","Истекает"],current:null,network:false}
+  ],"Shared session facts preserve current marker and active-only network disclosure");
   assert.equal(await evaluate(text("Raw fixture UA must not render")), false);
   assert.equal(await evaluate('document.querySelectorAll(".admin-session-card > button").length'), 1);
   await fit();

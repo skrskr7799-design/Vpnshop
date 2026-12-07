@@ -30,5 +30,7 @@ export const identityUsability = {
 
 /** Current authenticated session context, not VPN device registration. */
 export const sessionContext = {
-  CURRENT: entry("Текущее устройство", "Это сеанс, из которого открыт личный кабинет. Не состояние VPN-подключения.", "neutral", "monitor"),
+  CURRENT: entry("Текущее устройство", "Это сеанс, из которого открыт личный кабинет. Не состояние VPN-подключения.", "neutral", "monitor", {
+    label: "Текущий сеанс", description: "Сеанс отмечен сервером как текущий. Не состояние VPN-подключения.",
+  }),
 } as const satisfies StatusRegistry;
