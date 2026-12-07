@@ -549,22 +549,50 @@ try {
   assert.equal(managementCalls,0);
   await openDeviceBridge();
   // Hold the first fixture response to inspect the actual shared pending control.
-  const actionBounds = `(() => [...document.querySelectorAll(".mz-confirmation-bridge:not([hidden]) button")].map(b => {
-    const r = b.getBoundingClientRect(); return {x:r.x,y:r.y,width:r.width,height:r.height};
-  }))()`;
-  const readyBounds = await evaluate(actionBounds);
+  // The bridge is below the fold after several modal/disclosure operations.
+  // Measure a visible, settled ready state, not an intermediate scroll/font frame.
+  const actionBounds = `(() => {
+    const bridge = document.querySelector(".mz-confirmation-bridge:not([hidden])");
+    const rect = e => {const r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};};
+    return {scrollX,scrollY,viewportHeight:innerHeight,bridge:rect(bridge),
+      buttons:[...bridge.querySelectorAll("button")].map(rect)};
+  })()`;
+  await until('document.fonts.status === "loaded"');
+  await evaluate('document.querySelector(".mz-confirmation-bridge:not([hidden]) .mz-dialog-actions").scrollIntoView({block:"center",behavior:"instant"})');
+  await until('(() => [...document.querySelectorAll(".mz-confirmation-bridge:not([hidden]) button")].every(b => {const r=b.getBoundingClientRect();return r.top>=0 && r.bottom<=innerHeight && r.width>=44 && r.height>=44;}))()');
+  let readySample = await evaluate(actionBounds), consecutive = 0;
+  for (let i=0; i<40 && consecutive<5; i++) {
+    await delay(50);
+    const sample = await evaluate(actionBounds);
+    consecutive = JSON.stringify(sample) === JSON.stringify(readySample) ? consecutive+1 : 0;
+    readySample = sample;
+  }
+  assert.equal(consecutive,5,"Ready bridge geometry must settle before measuring pending");
+  const readyBounds = readySample.buttons;
   assert.equal(readyBounds.length, 2);
-  assert.ok(readyBounds.every(r => r.width >= 44 && r.height >= 44));
+  assert.ok(readyBounds.every(r => r.width >= 44 && r.height >= 44 && r.y >= 0 && r.y + r.height <= readySample.viewportHeight));
   let releaseManagementResponse;
   holdManagementResponse = new Promise(resolve => { releaseManagementResponse = resolve; });
   try {
     await click("Отвязать");
     await until('Boolean(document.querySelector(".mz-confirmation-bridge:not([hidden]) button[data-execution-phase=working][aria-busy=true]:disabled"))');
-    const pendingBounds = await evaluate(actionBounds);
+    const pendingSample = await evaluate(actionBounds);
+    const pendingBounds = pendingSample.buttons;
     assert.equal(pendingBounds.length, readyBounds.length);
+    const geometryEvidence = JSON.stringify({ready:readySample,pending:pendingSample});
     for (const [i, bounds] of pendingBounds.entries()) for (const key of ["x","y","width","height"]) {
-      assert.ok(Math.abs(bounds[key] - readyBounds[i][key]) <= 1, `Living Action ${key} moved: ${JSON.stringify({ready:readyBounds,pending:pendingBounds})}`);
+      assert.ok(Math.abs(bounds[key] - readyBounds[i][key]) <= 1, `Living Action ${key} moved: ${geometryEvidence}`);
     }
+    // Also guard the document position independently of viewport scrolling.
+    for (const [i, bounds] of pendingBounds.entries()) {
+      assert.ok(Math.abs(bounds.y + pendingSample.scrollY - readyBounds[i].y - readySample.scrollY) <= 1,
+        `Living Action document y moved: ${geometryEvidence}`);
+      assert.ok(Math.abs(bounds.x + pendingSample.scrollX - readyBounds[i].x - readySample.scrollX) <= 1,
+        `Living Action document x moved: ${geometryEvidence}`);
+    }
+    for (let i=0;i<100 && managementCalls===0;i++) await delay(20);
+    assert.equal(managementCalls,1,"First fixture request must actually be held while pending");
+    console.log("MZT Living Action geometry:",geometryEvidence);
     assert.ok(await evaluate('[...document.querySelectorAll(".mz-confirmation-bridge:not([hidden]) button")].every(b => b.disabled)'));
     await evaluate('document.querySelector(".mz-confirmation-bridge button[data-execution-phase=working]").click()');
     await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});

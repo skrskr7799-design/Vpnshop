@@ -40,3 +40,5 @@ Use narrow subpaths: @vpn/shared/format/number (formatInteger, exact integer par
 ## MF-03C1 migration map
 
 Account date adapter → record role (local); chat → day/clock and stable local day key; security session records → audit role (seconds, local); device count → shared grammar; tariff duration → compact month; checkout limit → exact integer and average explicitly approximate. Existing money API unchanged. Protected SubscriptionHero function retained byte-for-byte, no asset/style or countdown changes. Shared passkey and other shared components deferred to E. Verify browser local timezone and untouched ISO attribute. New CI required.
+
+C1a: browser gate caught a common vertical shift of both pending confirmation controls in an offscreen measurement. Settle visible ready geometry and retain strict 1px gate with additional document/scroll evidence; no runtime change. See foundation log. CI pending.
