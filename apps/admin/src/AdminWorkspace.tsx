@@ -1,3 +1,5 @@
+import { Identity } from "@vpn/ui/records";
+import "@vpn/ui/records/style.css";
 import { adminTime, adminNumber, adminTimeContext } from "./format-presentation";
 import { parseDisplayInstant } from "@vpn/shared/format/temporal";
 import { geometryAttributes } from "@vpn/ui/geometry";
@@ -288,7 +290,8 @@ function CustomerDetails({ row }: { row: Row }) {
     { replace: true, state: location.state, preventScrollReset: true });
   return <article className="admin-customer">
     <section className="mz-card customer-summary" {...geometryAttributes("cipher-duo", "panel")} aria-label="Карточка пользователя">
-      <PageHeader title={name} description={row.mztName && row.email ? String(row.email) : undefined} />
+      <Identity appearance="signature" embedded name={typeof (row.mztName ?? row.displayName ?? row.email) === "string" ? name : null}
+        heading={<PageHeader title={name} description={row.mztName && row.email ? String(row.email) : undefined} />}/>
       <div className="mz-actions">
         {typeof row.status === "string" && <span className="admin-meta">Аккаунт · <StatusView presentation={lookupStatus(userStatus, row.status, "admin")} /></span>}
         {typeof row.activation === "string" && <span className="admin-meta">Активация · <StatusView presentation={lookupStatus(accountActivation, row.activation, "admin")} /></span>}

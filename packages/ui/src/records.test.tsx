@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Identity, DeviceRecord, RecordReference, RecordCard, RecordList, RecordFacts, identityInitial, shortReference, type RecordDensity } from "./records";
+import { Identity, DeviceRecord, RecordReference, RecordCard, RecordList, RecordFacts, identityInitial, shortReference, deviceRecordIcon, type RecordDensity } from "./records";
 import { IconButton } from "./index";
 import { Status } from "./status/Status";
 import { moneyStatus } from "./status/registry/finance";
@@ -137,5 +137,19 @@ describe("MZT Record optional body and footer", () => {
     expect(html).not.toContain('class="mz-record-action"');
     const read=renderToStaticMarkup(<RecordCard reference="Дата" title="Уведомление" body="Текст"/>);
     expect(read).not.toContain("mz-record-footer");
+  });
+});
+
+describe("MZT shared administrative identity and device glyph", () => {
+  it("retains a caller-owned accessible heading without duplicating its name or geometry", () => {
+    const html=renderToStaticMarkup(<Identity appearance="signature" embedded name="Roman" heading={<header><h1 tabIndex={-1}>Roman</h1><p>Контакт</p></header>}/>);
+    expect(html).toContain('<h1 tabindex="-1">Roman</h1>');
+    expect(html.match(/Roman/g)).toHaveLength(1);
+    expect(html).toContain("Контакт");
+    expect(html).not.toContain("cipher-duo");
+    expect(html).toContain('aria-hidden="true">R');
+  });
+  it("uses identical platform glyph mapping in both applications, including unknown", () => {
+    expect(["Android","iOS","Android TV","macOS","Windows",null,"Other"].map(deviceRecordIcon)).toEqual(["phone","phone","tv","laptop","laptop","monitor","monitor"]);
   });
 });

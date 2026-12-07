@@ -1,3 +1,5 @@
+import { DeviceRecord, RecordList, deviceRecordIcon } from "@vpn/ui/records";
+import "@vpn/ui/records/style.css";
 import { adminTime, adminNumber } from "./format-presentation";
 import { StatusView } from "@vpn/ui/status";
 import { lookupStatus } from "@vpn/ui/status/core";
@@ -133,12 +135,14 @@ function PanelDeviceActions({ row, version, blocked }: { row: Row; version: stri
     {query.data && <p>Зарегистрировано устройств: {adminNumber(query.data.total)}</p>}
     {!blocked && Boolean(query.data?.total) && <Action title="Отвязать все устройства" operation="user.panel_access.request"
       permission="access:write" target={row.id} version={version} payload={{ kind: "UNLINK_ALL" }} context={context} />}
-    {query.data?.items.map((device, index) => <div key={device.selector ?? device.registeredAt + index}>
-      <p>{device.model || device.platform || "Устройство"} · {adminTime(device.registeredAt, "date")}</p>
-      {!blocked && device.selector && <Action title="Отвязать устройство" operation="user.panel_access.request"
-        permission="access:write" target={row.id} version={version} payload={{ kind: "UNLINK_ONE", selector: device.selector }}
-        context={context + " · " + (device.model || device.platform || "Устройство")} />}
-    </div>)}
+    {query.data && <RecordList>{query.data.items.map((device, index) => <li key={device.selector ?? device.registeredAt + index}>
+      <DeviceRecord name={device.model || device.platform || "Модель не указана"} icon={deviceRecordIcon(device.platform)}
+        platform={device.model ? device.platform : null} registered={adminTime(device.registeredAt, "record")} updated={adminTime(device.updatedAt, "record")}
+        status={query.isError ? "STALE" : "REGISTERED"}
+        action={!blocked && device.selector ? <Action title="Отвязать устройство" iconOnly operation="user.panel_access.request"
+          permission="access:write" target={row.id} version={version} payload={{ kind: "UNLINK_ONE", selector: device.selector }}
+          context={context + " · " + (device.model || device.platform || "Устройство")} /> : undefined}/>
+    </li>)}</RecordList>}
   </>;
 }
 

@@ -121,3 +121,10 @@
 .mz-record-body > :last-child { margin-block-end: 0; }
 .mz-record-footer[data-layout="value"], .mz-record-footer[data-layout="action"] { grid-template-columns: minmax(0,1fr); }
 .mz-record-footer[data-layout="action"] .mz-record-action > :is(a,button) { white-space: normal; }
+
+/* A native administrative disclosure keeps its compact icon trigger when closed;
+   its existing reason/proof form must never be squeezed into the icon column. */
+.mz-device-record-action > details { min-inline-size: 0; max-inline-size: 100%; }
+.mz-device-record-action > details > summary { margin-inline-start: auto; }
+.mz-device-record:has(> .mz-device-record-action > details[open]) > .mz-device-record-action { grid-column: 1 / -1; justify-items: stretch; }
+.mz-device-record-action > details[open] { inline-size: 100%; }

@@ -2,10 +2,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 const read = path => readFile(new URL("../"+path, import.meta.url), "utf8");
-const [css,tokens,records,connection,profile,admin,foundation,commerce,webSmoke,adminSmoke,visualQa,support,notices] = await Promise.all([
+const [css,tokens,records,connection,profile,admin,foundation,commerce,webSmoke,adminSmoke,visualQa,support,notices,workspace,actions] = await Promise.all([
   "packages/ui/src/records.css","packages/ui/src/record-tokens.css","packages/ui/src/records.tsx",
   "apps/web/src/features/account/ConnectionPage.tsx","apps/web/src/features/auth/pages/SecurityPage.tsx","apps/admin/src/views.tsx","packages/ui/src/style.css","apps/web/src/features/account/CommercePages.tsx",
-  "apps/web/scripts/account-browser-smoke.mjs","apps/admin/scripts/admin-browser-smoke.mjs","scripts/visual-qa.mjs","apps/web/src/features/account/SupportPages.tsx","apps/web/src/features/account/NoticesPage.tsx"
+  "apps/web/scripts/account-browser-smoke.mjs","apps/admin/scripts/admin-browser-smoke.mjs","scripts/visual-qa.mjs","apps/web/src/features/account/SupportPages.tsx","apps/web/src/features/account/NoticesPage.tsx","apps/admin/src/AdminWorkspace.tsx","apps/admin/src/actions.tsx"
 ].map(read));
 assert.doesNotMatch(css, /#[\da-f]{3,8}\b|\b(?:rgb|hsl)a?\(/i, "Use shared record tokens rather than local colors");
 assert.doesNotMatch(tokens, /#[\da-f]{3,8}\b|\b(?:rgb|hsl)a?\(/i, "Record roles must reuse Foundation colors");
@@ -38,4 +38,7 @@ assert.ok(support.includes("shortReference(ticket.id)"),"Support reference integ
 assert.ok(commerce.includes('<RecordFacts density="balanced" items={[') && !commerce.includes('<dl className="mzt-detail"'),"Checkout must use shared Facts");
 assert.ok(notices.includes('<PageList<Notice> path="/me/notices" records') && notices.includes('registry={noticeReadState}') && notices.includes('<RecordCard'),"Notices must use shared Record and status");
 assert.doesNotMatch(webSmoke,/main \.mzt-panel-heading time/,"Notification smoke must target migrated reference");
-console.log("MZT record guard: shared tokens, typed status, client/admin imports, Record, Density, Facts & client integration verified");
+assert.ok(workspace.includes('<Identity appearance="signature" embedded') && workspace.includes('heading={<PageHeader title={name}'),"Admin client header uses shared Identity and preserves PageHeader");
+assert.ok(connection.includes('deviceRecordIcon(item.platform)') && actions.includes('deviceRecordIcon(device.platform)') && !connection.includes('function deviceIcon('),"Both apps share platform glyph selection");
+assert.ok(actions.includes('<DeviceRecord') && actions.includes('status={query.isError ? "STALE" : "REGISTERED"}') && actions.includes('action={!blocked && device.selector ? <Action title="Отвязать устройство" iconOnly operation="user.panel_access.request"') && actions.includes('permission="access:write" target={row.id} version={version} payload={{ kind: "UNLINK_ONE", selector: device.selector }}'),"Admin device record preserves blocked/selector/command authorization");
+console.log("MZT record guard: shared tokens, typed status, client/admin records and protected device command integration verified");

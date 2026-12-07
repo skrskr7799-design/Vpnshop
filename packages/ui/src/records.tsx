@@ -12,9 +12,9 @@ export function identityInitial(name: string | null | undefined): string {
   return first ? Array.from(first.toLocaleUpperCase("ru-RU"))[0] ?? "—" : "—";
 }
 
-export function Identity({ name, contact, role, status, reference, label, action, missingName = "Имя не указано", appearance = "compact", embedded = false, className = "" }: {
+export function Identity({ name, contact, role, status, reference, label, action, heading, missingName = "Имя не указано", appearance = "compact", embedded = false, className = "" }: {
   name: string | null | undefined; contact?: ReactNode; role?: ReactNode; status?: ReactNode; reference?: ReactNode;
-  label?: string; action?: ReactNode; missingName?: string; appearance?: "compact" | "signature"; embedded?: boolean; className?: string;
+  label?: string; action?: ReactNode; heading?: ReactNode; missingName?: string; appearance?: "compact" | "signature"; embedded?: boolean; className?: string;
 }) {
   const signature = appearance === "signature";
   const geometry = signature && !embedded ? geometryAttributes("cipher-duo", "card") : {};
@@ -22,7 +22,7 @@ export function Identity({ name, contact, role, status, reference, label, action
     <span className="mz-record-avatar" aria-hidden="true">{identityInitial(name)}</span>
     <div className="mz-record-identity-body">
       {label && <span className="mz-muted mz-record-secondary">{label}</span>}
-      <strong>{name?.trim() ? name : missingName}</strong>
+      {heading ?? <strong>{name?.trim() ? name : missingName}</strong>}
       {contact != null && <span className="mz-record-secondary">{contact}</span>}
       {role != null && <span className="mz-record-role">{role}</span>}
     </div>
@@ -61,6 +61,14 @@ export function RecordReference({ value, label = "Идентификатор", c
 }) {
   return value ? <ReferenceValue key={value} value={value} label={label} compact={compact} copy={copy} showLabel={showLabel} /> :
     <div className="mz-record-reference">{showLabel && <span className="mz-record-reference-label">{label}</span>}<span>—</span></div>;
+}
+
+/** Shared platform glyph selection; no inference of connectivity or actual model. */
+export function deviceRecordIcon(platform: string | null | undefined): IconName {
+  if (/tv/i.test(platform ?? "")) return "tv";
+  if (/ios|android/i.test(platform ?? "")) return "phone";
+  if (/mac|windows/i.test(platform ?? "")) return "laptop";
+  return "monitor";
 }
 
 /** Device record is not an access controller. Only the caller may supply an action or registration state. */

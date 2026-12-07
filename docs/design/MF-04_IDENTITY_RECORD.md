@@ -35,3 +35,7 @@ Subscription periods use balanced Record with original date range, device limit,
 ### Client checkout and notices
 
 Checkout uses shared ordered facts; exact total, duration, conditional approximate monthly cost, conditional saving and device limit retain existing calculations and conditions. Do not change checkout command or renewal semantics. Notices use the shared Record with optional full-width message body before action, existing time/status/marketing labels and no synthetic value. Single value/action footers use the full available width; no empty slots, read notices omit footer. Preserve compact dashboard composition and approved support/nav. Legacy client compatibility styles remain in protected CSS until final audit.
+
+### Administrative integration F1
+
+Customer details embed shared signature Identity around existing PageHeader, no extra cut surface. Both applications share Graphite Cipher DeviceRecord and platform glyph mapping; admin supplies actual local registration/update times and observation state. Admin unlink is the existing authorized Action with icon-only native disclosure, full-width open form and existing secure preview. Preserve blocked operations, exact selector/target/version, permission, audit reason and password/TOTP proof. Tests use synthetic devices only and cancel before sending a protected command.

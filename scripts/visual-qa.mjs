@@ -390,6 +390,23 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         assert.deepEqual(result,{text:"Проверка сообщения",state:unread?"Не прочитано":"Прочитано",instant:true,layout:unread?"action":null,fits:true,hit:unread?true:null,hasValue:false},
           `MZT notice record at ${width}px (${screen.id}): ${JSON.stringify(result)}`);
       }
+      if (site === "admin" && ["user-details","user-devices","user-devices-ready"].includes(screen.id)) {
+        const identity=await evaluate(`(() => {const host=document.querySelector(".customer-summary"),identity=host?.querySelector(".mz-record-identity"),avatar=identity?.querySelector(".mz-record-avatar");return {embedded:identity?.dataset.embedded==="true",host:host?.dataset.mztGeometry,inner:identity?.hasAttribute("data-mzt-geometry"),avatar:avatar?.textContent,heading:identity?.querySelector("h1")?.textContent,fits:!!identity&&identity.scrollWidth<=identity.clientWidth+1};})()`);
+        assert.deepEqual(identity,{embedded:true,host:"cipher-duo",inner:false,avatar:"P",heading:"p•••@example.invalid",fits:true},`MZT admin Identity at ${width}px: ${JSON.stringify(identity)}`);
+        if(screen.id!=="user-details"){
+          const devices=await evaluate(`(() => [...document.querySelectorAll(".mz-device-record")].map(card=>{
+            const action=card.querySelector(".mz-device-record-action"),trigger=action?.querySelector("details > summary"),form=action?.querySelector("details[open] form"),r=card.getBoundingClientRect(),f=form?.getBoundingClientRect();
+            return {name:card.querySelector(".mz-device-record-content strong")?.textContent,geometry:card.dataset.mztGeometry,
+              state:card.querySelector(".mz-semantic-status[data-tone=success] .mz-semantic-status__label")?.textContent,
+              action:!!trigger,form:!!form,fit:card.scrollWidth<=card.clientWidth+1&&(!f||f.left>=r.left-1&&f.right<=r.right+1&&f.width>=r.width-60),
+              dates:card.querySelector(".mz-device-record-content")?.innerText.includes("Добавлено")&&card.querySelector(".mz-device-record-content")?.innerText.includes("Обновлено")};
+          }))()`);
+          assert.deepEqual(devices,[
+            {name:"Synthetic Android",geometry:"cipher-duo",state:"Зарегистрировано",action:screen.id==="user-devices-ready",form:screen.id==="user-devices-ready",fit:true,dates:true},
+            {name:"Windows",geometry:"cipher-duo",state:"Зарегистрировано",action:false,form:false,fit:true,dates:true}
+          ],`MZT admin Graphite records at ${width}px (${screen.id}): ${JSON.stringify(devices)}`);
+        }
+      }
       if (site === "web" && screen.id === "order" && width === 320) {
         assert.ok(await evaluate(`(() => {
           const states = [...document.querySelectorAll(".mz-record-facts .mz-semantic-status")];

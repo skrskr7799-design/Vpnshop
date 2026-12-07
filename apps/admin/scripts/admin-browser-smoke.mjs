@@ -19,6 +19,7 @@ let signedIn = false;
 let role = "OWNER";
 let capturingScreens = false;
 let customerRight = "ACTIVE";
+let panelDevicesReady = false;
 let customerPortalFixture = false;
 // Granted for the subscription Portal scenario; explicitly revoked for the audience isolation scenario.
 let subscriptionAdjustmentGranted = true;
@@ -176,7 +177,11 @@ const server = createServer(async (req, res) => {
     { id: "panel-action-fixture", kind: "ROTATE", status: "REVIEW", userId: customer.id, updatedAt: now },
   ]));
   if (path === "/api/users/id-customer/panel-access") return json({ enabled: true, linkAllowed: true, remaining: 1, version: now,
-    actions: [{ id: "panel-action-fixture", kind: "ROTATE", status: "REVIEW", createdAt: now, updatedAt: now }] });
+    actions: panelDevicesReady ? [] : [{ id: "panel-action-fixture", kind: "ROTATE", status: "REVIEW", createdAt: now, updatedAt: now }] });
+  if (path === "/api/users/id-customer/panel-devices") return json({total:2,limit:5,items:[
+    {selector:"a".repeat(64),model:"Synthetic Android",platform:"Android",registeredAt:now,updatedAt:now},
+    {selector:null,model:null,platform:"Windows",registeredAt:now,updatedAt:now},
+  ]});
   if (path === "/api/users/id-customer") return json({ ...customer, right: customerRight,
     coverage: customerRight === "EMPTY" ? null : { endsAt: new Date(Date.parse(now) + 20 * 86_400_000).toISOString(), deviceLimit: 5, delivery: "READY" },
     subscription: customerPortalFixture ? { id: "fixture-subscription", revision: 2, canChange: true, binding: { status: "CONFIRMED", remoteUserId: "remote-fixture" }, holds: [] } : capturingScreens ? { id: "fixture-subscription", revision: 2, binding: { status: "CONFIRMED" }, holds: [] } : null, version: now,
@@ -1065,7 +1070,7 @@ try {
     unreadNotices = 105;
     capturingScreens = true;
     await visualQa({ site: "admin", dist, send, evaluate, until, origin,
-      prepare: screen => { signedIn = !screen.guest; role = "OWNER"; panelDisabled = screen.id !== "dashboard" && screen.id !== "operations-unavailable"; customerRight = screen.id === "user-subscription-empty" ? "EMPTY" : "ACTIVE"; },
+      prepare: screen => { signedIn = !screen.guest; role = "OWNER"; panelDisabled = screen.id !== "dashboard" && screen.id !== "operations-unavailable"; customerRight = screen.id === "user-subscription-empty" ? "EMPTY" : "ACTIVE"; panelDevicesReady = screen.id === "user-devices-ready"; },
       afterLoad: async screen => {
         if (screen.id === "support-details-open") {
           await click("Сведения и действия");
@@ -1094,9 +1099,25 @@ try {
           await until('Boolean(document.getElementById("row-panel-action-fixture"))');
           return;
         }
-        if (screen.id === "user-devices") {
+        if (screen.id === "user-devices" || screen.id === "user-devices-ready") {
           await click("Устройства");
-          await until(text("Результат операции требует сверки."));
+          if(screen.id === "user-devices") await until(text("Результат операции требует сверки."));
+          await click("Показать устройства");
+          await until('document.querySelectorAll(".mz-device-record").length===2');
+          if(screen.id === "user-devices-ready"){
+            const before={commands:commandCalls,stepUps};
+            await until(`(() => {const trigger=document.querySelector(".mz-device-record-action > details > summary");if(!trigger?.checkVisibility())return false;const r=trigger.getBoundingClientRect();return trigger.getAttribute("aria-label")==="Отвязать устройство"&&!trigger.innerText.trim()&&r.width>=44&&r.height>=44;})()`);
+            await evaluate('document.querySelector(".mz-device-record-action > details > summary").click()');
+            await until('Boolean(document.querySelector(".mz-device-record-action > details[open] textarea[name=reason]"))');
+            await fill("reason","Проверка защищённой отвязки");
+            await click("Проверить изменения");
+            await until('Boolean(document.querySelector("dialog[open].command-confirm input[name=password][required]") && document.querySelector("dialog[open].command-confirm input[name=code][required]"))');
+            assert.ok(await evaluate('document.querySelector("dialog[open].command-confirm").innerText.includes("Synthetic Android")'),"Device command proof retains the correct target context");
+            await click("Отмена");
+            await until('!document.querySelector("dialog[open].command-confirm")');
+            assert.deepEqual({commands:commandCalls,stepUps},before,"Opening and cancelling unlink review does not execute or request proof");
+            await until(`(() => {const d=document.querySelector(".mz-device-record-action > details[open]");return !!d&&!d.getAnimations({subtree:true}).some(a=>a.playState==="running"||a.pending);})()`);
+          }
           return;
         }
         if (screen.id === "offer-schedule") {
@@ -1119,6 +1140,7 @@ try {
         { id: "user-details", path: "/users/id-customer", ready: "Профиль" },
         { id: "user-subscription-empty", path: "/users/id-customer", ready: "Нет подписки" },
         { id: "user-devices", path: "/users/id-customer", ready: "Профиль", afterLoad: true },
+        { id: "user-devices-ready", path: "/users/id-customer", ready: "Профиль", afterLoad: true },
         { id: "user-periods", path: "/users/id-customer/periods", ready: order.id },
         { id: "subscriptions", path: "/subscriptions", ready: customer.id },
         { id: "orders", path: "/orders", ready: order.id },

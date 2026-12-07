@@ -1,5 +1,5 @@
 import { ErrorSignal } from "@vpn/ui/error-signal";
-import { DeviceRecord } from "@vpn/ui/records";
+import { DeviceRecord, deviceRecordIcon } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
 import "./device-record.css";
 import type { ErrorPresentation } from "@vpn/shared/errors/core";
@@ -151,13 +151,6 @@ function detectedPlatform(): Platform {
   return "other";
 }
 
-function deviceIcon(platform: string | null): IconName {
-  if (/tv/i.test(platform ?? "")) return "tv";
-  if (/ios|android/i.test(platform ?? "")) return "phone";
-  if (/mac|windows/i.test(platform ?? "")) return "laptop";
-  return "monitor";
-}
-
 function RegisteredDevices({ enabled }: { enabled: boolean }) {
   const [open,setOpen]=useState(false);
   const [draft,setDraft]=useState<AccessTarget>();
@@ -269,7 +262,7 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
         {access.data?.enabled && devices.data.total > 0 && <Button variant="danger" disabled={blocked}
           onClick={() => choose("UNLINK_ALL", "Отвязать все устройства")}>Отвязать все устройства</Button>}
         <ul className="mzt-device-list">{devices.data.items.map((item, index) => <li key={item.selector ?? item.registeredAt + index}>
-          <DeviceRecord name={item.model || item.platform || "Модель не указана"} icon={deviceIcon(item.platform)}
+          <DeviceRecord name={item.model || item.platform || "Модель не указана"} icon={deviceRecordIcon(item.platform)}
             platform={item.model ? item.platform : null} registered={date(item.registeredAt)} updated={date(item.updatedAt)}
             status={devices.isError ? "STALE" : "REGISTERED"}
             action={access.data?.enabled && item.selector ? <IconButton className="mzt-device-unlink" icon="unlink"
