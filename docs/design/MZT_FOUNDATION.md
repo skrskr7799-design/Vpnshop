@@ -188,3 +188,7 @@ CI 47686544531 passed typecheck, lint, build, source guards, unit, API and Postg
 ## MF-02G1 — final acceptance evidence
 
 F6B CI 47687876719 passed (724 tests, 780 viewport checks, no PNG capture); web/admin entry JS 153.14/139.25 kB gzip. G1 adds actual inline pending bounds/lock regression, logs measured route JS and CLS shift sources above 0.1, requests full visual evidence via [visual-qa]. OAuth CLS 0.1026 requires investigation; ordinary login gate passed. See [acceptance evidence](MF-02G_FINAL_ACCEPTANCE.md). No production changes, no weakened checks. New CI, visual review and physical Safari pending; G remains open. Main/release unchanged.
+
+## MF-02G2 — OAuth callback stability
+
+G1 CI 47689410419 passed: 724 tests, 780 viewport checks, 468 PNGs, Living Action actual pending geometry/lock/Escape passed. OAuth CLS 0.1026 reproduced in all three samples; outer scene recenters as panel grows. Narrow web callback-only layout anchor, preserve existing auth and lazy error registry; short callback variants may sit above center. Add OAuth CLS <=0.1 mandatory gate and wait for complete error content before visual capture. See [acceptance evidence](MF-02G_FINAL_ACCEPTANCE.md). Full visual CI pending; no claim of pixel or physical Safari acceptance. Main/release unchanged.

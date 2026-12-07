@@ -435,8 +435,10 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
   await send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
   await writeFile(join(output, "qa.json"), JSON.stringify(metrics, null, 2) + "\n");
   if (site === "web") {
-    const login = metrics.performance.find(result => result.screen === "login");
-    assert.ok(login && login.median.cls <= 0.1, `Client login CLS budget exceeded: ${JSON.stringify(login)}`);
+    for (const id of ["login", "oauth-login"]) {
+      const login = metrics.performance.find(result => result.screen === id);
+      assert.ok(login && login.median.cls <= 0.1, `Client ${id} CLS budget exceeded: ${JSON.stringify(login)}`);
+    }
   }
   assert.equal(metrics.responsive.length, screens.length * viewports.length, "Full responsive matrix retained");
   assert.equal(metrics.screenshots.count, captureScreenshots ? screens.length * snapshotWidths.length : 0, "Screenshot mode evidence count");

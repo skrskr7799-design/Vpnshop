@@ -742,6 +742,7 @@ try {
   })()`);
   await until('Boolean(document.querySelector(".mz-quiet-signal[data-tone=neutral][data-appearance=edge][role=alert] svg"))');
   assert.ok(await evaluate("location.search === '' && Boolean(document.querySelector('[role=alert]'))"));
+  assert.ok(await evaluate('document.querySelector(".mz-signature-scene.auth-oauth-return") && getComputedStyle(document.querySelector(".mz-signature-scene")).alignContent === "start"'), "Callback anchor survives consuming the error parameter");
   assert.ok(await evaluate("[...document.querySelectorAll('.oauth__buttons a')].every(a => a.origin === location.origin && a.pathname.endsWith('/start'))"));
   oauthEnabled = false;
   await send("Page.navigate", { url: origin + "/register" });
@@ -749,6 +750,7 @@ try {
   await click("Вход");
   await until("location.pathname === '/login'");
   await until(authModeIs("login"));
+  assert.ok(await evaluate('!document.querySelector(".mz-signature-scene.auth-oauth-return")'), "Normal login retains centered geometry");
   await send("Page.navigate", { url: origin + "/register" });
   await until(text("Создать аккаунт"));
   await fillAuth({ mztName: "Rom" });
@@ -958,6 +960,10 @@ try {
         if (screen.id === "support") ticket.unread = 1;
       },
       afterLoad: async screen => {
+        if (screen.id === "oauth-login") {
+          await until('Boolean(document.querySelector(".auth-oauth-return .mz-quiet-signal[data-appearance=edge][role=alert]"))');
+          return;
+        }
         if (screen.id === "passkey-security" || screen.id === "security-methods") {
           const prefix = screen.id === "passkey-security" ? "Ключи" : "Способы";
           await until(`Boolean(document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=" + ${JSON.stringify(prefix)} + "]"))`);
@@ -993,7 +999,7 @@ try {
         { id: "activation-pending", path: "/activation", ready: "ручной активации", guest: true, noMail: true },
         { id: "verify-email", path: "/verify-email#token=" + emailToken, ready: "Почта подтверждена", guest: true },
         { id: "reset-password", path: "/reset-password#token=" + emailToken, ready: "Сохранить пароль", guest: true },
-        { id: "oauth-login", path: "/login?error=OAUTH_DENIED", ready: "Google", guest: true, oauth: true, measure: true },
+        { id: "oauth-login", path: "/login?error=OAUTH_DENIED", ready: "Google", guest: true, oauth: true, measure: true, afterLoad: true },
         { id: "not-found", path: "/page-not-found", ready: "Страница не найдена", guest: true },
         { id: "dashboard", path: "/account", ready: "Показать ссылку и QR", measure: true },
         { id: "subscription-empty", path: "/account", ready: "Нет подписки", subscription: "EMPTY" },

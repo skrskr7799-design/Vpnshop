@@ -234,8 +234,8 @@ export function ObservationStatus({ state, disabled = false, observedAt, timeLab
     {children && <div className="mz-observation-detail">{children}</div>}
   </div>;
 }
-export function SignatureScene({ brand, children, mainId }: { brand: ReactNode; children: ReactNode; mainId?: string }) {
-  return <div className="mz-signature-scene">
+export function SignatureScene({ brand, children, mainId, className }: { brand: ReactNode; children: ReactNode; mainId?: string; className?: string }) {
+  return <div className={className ? `mz-signature-scene ${className}` : "mz-signature-scene"}>
     <LabyrinthBackground scene="login" />
     {mainId && <a className="mz-skip" href={`#${mainId}`}>Перейти к форме</a>}
     <div className="mz-signature-brand">{brand}</div>

@@ -1,8 +1,12 @@
 import { BrandMark, SignatureScene } from "@vpn/ui";
-import { Link, Outlet } from "react-router";
+import { Link, Outlet, useLocation } from "react-router";
 
 export function AuthShell() {
-  return <SignatureScene mainId="auth-main" brand={<Link to="/" className="mz-brand-home"><BrandMark /></Link>}>
+  const { pathname, search } = useLocation();
+  // Use the router location: consuming the error query via replaceState does not
+  // restart the scene layout while the callback is being displayed.
+  const oauthReturn = pathname === "/login" && Boolean(new URLSearchParams(search).get("error"));
+  return <SignatureScene className={oauthReturn ? "auth-oauth-return" : undefined} mainId="auth-main" brand={<Link to="/" className="mz-brand-home"><BrandMark /></Link>}>
     <Outlet />
   </SignatureScene>;
 }

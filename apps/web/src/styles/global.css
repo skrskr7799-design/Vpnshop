@@ -16,3 +16,12 @@
   .mzt-product-links { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .mzt-product-links a { width: fit-content; }
 }
+
+/* Callback content grows as session/capabilities and lazy error copy arrive.
+   Anchor the whole scene near the final two-provider layout instead of
+   recentering the brand and panel after every asynchronous update. Short
+   viewports remain top-aligned and scroll naturally; normal login is unchanged. */
+.mz-signature-scene.auth-oauth-return {
+  align-content: start;
+  padding-block-start: max(20px, env(safe-area-inset-top), calc((100dvh - 632px) / 2));
+}
