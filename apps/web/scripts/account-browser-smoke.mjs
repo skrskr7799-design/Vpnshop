@@ -331,6 +331,12 @@ try {
   await evaluate(`document.querySelector(".mz-mobile-nav a[href='/account/subscription']").click()`);
   await until(text("Состояние подписки"));
   await until(text("История подписки"));
+  await until(`(() => {
+    const card=document.querySelector(".mz-record-list .mz-record-card");
+    return card?.querySelector(".mz-record-id")?.textContent.includes("period-s") &&
+      card.querySelector(".mz-record-status .mz-semantic-status[data-tone=neutral] .mz-semantic-status__label")?.textContent==="Текущий период" &&
+      !card.querySelector(".mz-record-action a");
+  })()`);
   await verifyMobileNavMotion({ send, evaluate, until }, "/account/subscription");
   assert.equal(await evaluate(text("Периоды подписки")), false);
   await evaluate(`document.querySelector(".mz-mobile-nav a[href='/account']").click()`);
@@ -468,9 +474,10 @@ try {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 820 });
     await until(`(() => {
       const card = document.querySelector(".mzt-session-list .mzt-device-card");
-      const facts = card?.querySelector(".mzt-device-facts");
+      const facts = card?.querySelector("dl.mz-record-facts.mzt-device-facts");
       const prefix = facts?.querySelector("dd");
-      if (!card || !facts || !prefix) return false;
+      if (!card || !facts || !prefix || facts.querySelectorAll(":scope > .mz-record-fact").length!==3) return false;
+      if (card.querySelector(".mz-semantic-status[data-tone=neutral] .mz-semantic-status__label")?.textContent!=="Текущее устройство") return false;
       const range = document.createRange(); range.selectNodeContents(prefix);
       return getComputedStyle(card).gridTemplateColumns.trim().split(/\\s+/).length === 1 &&
         facts.getBoundingClientRect().width >= card.getBoundingClientRect().width - 32 &&
@@ -1002,6 +1009,11 @@ try {
         if (screen.id === "support") ticket.unread = 1;
       },
       afterLoad: async screen => {
+        if (screen.id === "subscription") {
+          await until(`(() => {const summary=[...document.querySelectorAll("main details > summary")].find(n=>n.textContent.trim()==="Подробности подключения");if(!summary?.checkVisibility())return false;if(!summary.parentElement.open)summary.click();return summary.parentElement.open;})()`);
+          await until(`(() => {const facts=[...document.querySelectorAll("main details[open] .mz-record-facts")].find(n=>n.textContent.includes("Последняя проверка"));return !!facts?.checkVisibility() && facts.getBoundingClientRect().height>0 && !facts.closest("details").getAnimations({subtree:true}).some(a=>a.playState==="running"||a.pending) && !!document.querySelector(".mz-record-list .mz-record-card");})()`);
+          return;
+        }
         if (screen.id === "orders-long") {
           // Disclosure is native details/summary, not a button or link.
           await until(`(() => {
@@ -1074,7 +1086,7 @@ try {
         { id: "order", path: "/account/orders/order-smoke", ready: "Попытки оплаты" },
         { id: "orders", path: "/account/orders", ready: offer.name },
         { id: "orders-long", path: "/account/orders", ready: longOrderName, afterLoad: true },
-        { id: "subscription", path: "/account/subscription", ready: "Состояние подписки" },
+        { id: "subscription", path: "/account/subscription", ready: "Состояние подписки", afterLoad: true },
         { id: "connection", path: "/account/connect", ready: "Выберите платформу", afterLoad: true },
         { id: "connection-actions-open", path: "/account/connect", ready: "Выберите платформу", afterLoad: true },
         { id: "notices", path: "/account/notices", ready: "Сервисное обновление" },

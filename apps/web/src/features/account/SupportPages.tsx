@@ -1,3 +1,4 @@
+import { shortReference } from "@vpn/ui/records";
 import { formatInstant, instantDayKey } from "@vpn/shared/format/temporal";
 import { TimelineEntry } from "@vpn/ui/events";
 import { ErrorSignal } from "@vpn/ui/error-signal";
@@ -83,9 +84,9 @@ export function SupportPage() {
         <label>Категория<Select name="category">{Object.entries(categories).map(([key, value]) => <option key={key} value={key}>{value}</option>)}</Select></label>
         <label>Заказ<Select name="orderId" defaultValue={orderId ?? ""}>
           <option value="">Общий вопрос</option>
-          {orderId && <option value={orderId}>Заказ {orderId.slice(0, 8)}</option>}
+          {orderId && <option value={orderId}>Заказ {shortReference(orderId)}</option>}
           {orders.data?.items.filter(order => order.id !== orderId).map(order =>
-            <option key={order.id} value={order.id}>{order.snapshot.name ?? "MZT"} · {date(order.createdAt)} · {order.id.slice(0, 8)}</option>)}
+            <option key={order.id} value={order.id}>{order.snapshot.name ?? "MZT"} · {date(order.createdAt)} · {shortReference(order.id)}</option>)}
         </Select></label>
         {orders.isError && <LoadState pending={false} error={orders.error} retry={orders.refetch} />}
         <label>Сообщение<Textarea name="message" rows={4} maxLength={2000} required /></label>
@@ -100,7 +101,7 @@ export function SupportPage() {
         <span className="mzt-support-row-icon"><Icon name="support" size={19} /></span>
         <span className="mzt-support-row-main"><strong>{ticket.subject || categoryCaption(ticket.category)}</strong>
           <span className="mzt-support-meta"><Status registry={supportStatus} value={ticket.status} mode="compact" /><span>{categoryCaption(ticket.category)}</span></span>
-          <span className="mz-muted">№ {ticket.id.slice(0, 8)} · {date(ticket.updatedAt)}</span>
+          <span className="mz-muted">№ {shortReference(ticket.id)} · {date(ticket.updatedAt)}</span>
         </span>
         <span className="mzt-support-row-end">{!!ticket.unread && <span className="mzt-support-unread"><Badge tone="accent"><span className="mzt-support-unread-label">Новые события: </span>{ticket.unread}</Badge></span>}<Icon name="arrow" size={16} /></span>
       </Link>} /></section>
@@ -196,7 +197,7 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
         </ActionRail>
       </> },
       ]} />
-      <ConfirmDialog open={confirmClose} appearance="quiet" impact="ordinary" headerIcon="archive" headerContext={"№ " + ticket.id.slice(0, 8)}
+      <ConfirmDialog open={confirmClose} appearance="quiet" impact="ordinary" headerIcon="archive" headerContext={"№ " + shortReference(ticket.id)}
         title="Закрыть обращение?" confirmLabel="Закрыть" busy={pending}
         onClose={() => setConfirmClose(false)} onConfirm={() => void transition("close")}>
         <p>Обращение будет закрыто. Переписка останется в истории.</p>

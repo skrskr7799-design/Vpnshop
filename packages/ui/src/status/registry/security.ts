@@ -27,3 +27,8 @@ export const identityUsability = {
   USABLE: entry("Доступен", "Способ входа доступен по текущим данным сервера.", "success", "key"),
   UNUSABLE: entry("Недоступен", "Способ входа пока нельзя использовать; проверьте необходимые условия.", "attention", "lock"),
 } as const satisfies StatusRegistry;
+
+/** Current authenticated session context, not VPN device registration. */
+export const sessionContext = {
+  CURRENT: entry("Текущее устройство", "Это сеанс, из которого открыт личный кабинет. Не состояние VPN-подключения.", "neutral", "monitor"),
+} as const satisfies StatusRegistry;

@@ -27,3 +27,7 @@ Shared RecordCard/RecordList implement the approved four zones, using G0 rounded
 ### Facts contract
 
 RecordFacts receives ordered keyed label/value pairs with optional icon, numeric and wide flags. Domain adapters provide already formatted values and semantic statuses; raw nullish values display a dash, numeric zero is not missing, explicit boolean captions remain domain-owned. Pairs retain semantic dl/dt/dd, wrapping and shared density. Client OrderFacts uses shared rows and admin Facts retains specialized compatibility layout while delegating structure; specialized overrides must be audited during later integrations, not silently removed. Test narrow widths, long values, nested facts, full identifiers, numeric zero and status words.
+
+### Client integration
+
+Subscription periods use balanced Record with original date range, device limit, optional actual order link, adjustments and literal full reference. Current-period and current-session markers are neutral typed context, never a transport/entitlement status. Login sessions are distinct from registered VPN devices; retain their actual fields, privacy, termination flow and existing approved layout. Support uses shared shortReference without visual redesign. Connection facts are presented via shared RecordFacts. Continue targeted integration without touching the protected SubscriptionHero.

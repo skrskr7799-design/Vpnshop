@@ -12,3 +12,8 @@ export const subscriptionRight = {
 export const subscriptionWarning = {
   EXPIRING: entry("Скоро истечёт", "До окончания готовой подписки осталось не более семи дней.", "attention", "hourglass"),
 } as const satisfies StatusRegistry;
+
+/** Selection context, not entitlement or live connectivity. */
+export const subscriptionPeriodContext = {
+  CURRENT: entry("Текущий период", "Этот период указан сервером как текущий. Готовность подключения и право доступа проверяются отдельно.", "neutral", "calendar"),
+} as const satisfies StatusRegistry;

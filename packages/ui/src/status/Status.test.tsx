@@ -5,6 +5,8 @@ import { lookupStatus } from "./core";
 import { StatusSymbol, statusSymbolPaths } from "./symbols";
 import { supportStatus } from "./registry/support";
 import { orderStatus } from "./registry/orders";
+import { subscriptionPeriodContext } from "./registry/subscriptions";
+import { sessionContext } from "./registry/security";
 
 describe("MZT semantic status", () => {
   it("uses approved role-specific labels and semantic SVG", () => {
@@ -31,5 +33,17 @@ describe("MZT semantic status", () => {
     expect(new Set(Object.values(statusSymbolPaths)).size).toBe(34);
     expect(renderToStaticMarkup(<StatusSymbol symbol="check" />)).toContain(statusSymbolPaths.check);
     expect(statusSymbolPaths.check).not.toBe(statusSymbolPaths.lock);
+  });
+});
+
+describe("MZT record context is not connectivity", () => {
+  it("uses neutral typed current markers for periods and authenticated sessions", () => {
+    for(const [registry,label] of [[subscriptionPeriodContext,"Текущий период"],[sessionContext,"Текущее устройство"]] as const){
+      const state=lookupStatus(registry,"CURRENT");
+      expect(state.label).toBe(label);
+      expect(state.tone).toBe("neutral");
+      expect(state.known).toBe(true);
+      expect(lookupStatus(registry,"ACTIVE").known).toBe(false);
+    }
   });
 });

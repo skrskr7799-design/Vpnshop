@@ -11,11 +11,12 @@ import { orderState } from "@vpn/ui/status/registry/orders";
 import { moneyStatus } from "@vpn/ui/status/registry/finance";
 import { paymentAttemptStatus } from "@vpn/ui/status/registry/payments";
 import { deliveryStatus } from "@vpn/ui/status/registry/access";
+import { subscriptionPeriodContext } from "@vpn/ui/status/registry/subscriptions";
 import { subscriptionHeroStatus, subscriptionConnectionStatus } from "./status-presentation";
 import { useMe } from "../auth/queries";
 import { useProductConfig } from "../../config";
 import { ProductLinks } from "../../components/ProductLinks";
-import { Disclosure, Badge, Breadcrumbs, Button, Card, Dialog, EmptyState, Icon, InfoTip, PageHeader, Pagination,
+import { Disclosure, Breadcrumbs, Button, Card, Dialog, EmptyState, Icon, InfoTip, PageHeader, Pagination,
   SubscriptionChronograph, Timeline, LivingActionButton, LivingActionStatus, buttonClass, type IconName } from "@vpn/ui";
 import type { Offer, OwnerDevices, OwnerOrderDetail, OwnerOrderSummary, OwnerPayment, OwnerPeriod, OwnerSubscription, Page, PaymentChannel, RenewalPreview } from "@vpn/shared";
 import { useRef, useState, type ReactNode } from "react";
@@ -346,16 +347,24 @@ export function SubscriptionPage() {
       <h2>Состояние подписки</h2>
       <div className="mzt-subscription-connection"><span className="mz-muted">Подключение</span><StatusView presentation={subscriptionConnectionStatus(sub.rightStatus, delivery, sub.linkAllowed)} /></div>
       <Disclosure className="mzt-disclosure" icon="connect" label="Подробности подключения">
-        <dl className="mzt-detail"><dt>Последняя проверка</dt><dd>{date(sub.delivery.observedAt)}</dd>
-          <dt>Следующее изменение</dt><dd>{date(sub.nextBoundaryAt)}</dd></dl>
+        <RecordFacts density="compact" items={[
+          {key:"observed",label:"Последняя проверка",value:date(sub.delivery.observedAt)},
+          {key:"boundary",label:"Следующее изменение",value:date(sub.nextBoundaryAt)},
+        ]}/>
       </Disclosure>
     </Panel>}
     <h2 className="mzt-section-title"><Icon name="clock" size={19} />История подписки</h2>
-    <PageList<OwnerPeriod> path="/me/subscription/periods" timeline empty="История пока пуста" emptyIcon="clock" emptyDescription="Здесь будут отображаться активации и продления подписки." render={period => <>
-      <h3>{period.snapshot ? titleOf(period.snapshot) : ({ PURCHASE: "Покупка", COMPENSATION: "Компенсация", PANEL: "Синхронизированная подписка", ADMIN: "Изменение подписки" })[period.kind]} · {deviceCountText(period.deviceLimit, false)}</h3>
-      <p>{sub?.currentPeriod?.id === period.id && <Badge tone="accent">Текущий период</Badge>} {date(period.startAt)} — {date(period.effectiveEndAt)}</p>
-      {period.adjustments.map(item => <p key={item.id}>Изменение срока с {date(item.effectiveAt)}</p>)}
-      {period.orderId && <Link className="mzt-record-link" to={`/account/orders/${period.orderId}`}>Посмотреть заказ <Icon name="arrow" size={16} /></Link>}
-    </>} />
+    <PageList<OwnerPeriod> path="/me/subscription/periods" records empty="История пока пуста" emptyIcon="clock" emptyDescription="Здесь будут отображаться активации и продления подписки." render={period =>
+      <RecordCard density="balanced" reference={<span title={period.id}>Период / № {shortReference(period.id)}</span>}
+        status={sub?.currentPeriod?.id === period.id ? <Status registry={subscriptionPeriodContext} value="CURRENT" mode="compact"/> : undefined}
+        title={period.snapshot ? titleOf(period.snapshot) : ({ PURCHASE: "Покупка", COMPENSATION: "Компенсация", PANEL: "Синхронизированная подписка", ADMIN: "Изменение подписки" })[period.kind]}
+        icon="clock" meta={<>{date(period.startAt)} — {date(period.effectiveEndAt)}</>}
+        value={deviceCountText(period.deviceLimit, false)}
+        action={period.orderId ? <Link className="mzt-record-link" to={`/account/orders/${period.orderId}`}>Посмотреть заказ <Icon name="arrow" size={16}/></Link> : undefined}
+        details={<Disclosure className="mzt-disclosure" icon="clock" label="Сведения о периоде">
+          <RecordReference value={period.id} label="Идентификатор периода" copy/>
+          {period.adjustments.map(item => <p key={item.id}>Изменение срока с {date(item.effectiveAt)}</p>)}
+        </Disclosure>}
+      />} />
   </>;
 }

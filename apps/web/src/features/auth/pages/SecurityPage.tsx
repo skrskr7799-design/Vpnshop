@@ -1,4 +1,4 @@
-import { Identity } from "@vpn/ui/records";
+import { Identity, RecordFacts, type RecordFact } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
 import { formatInstant } from "@vpn/shared/format/temporal";
 import { geometryAttributes } from "@vpn/ui/geometry";
@@ -6,9 +6,9 @@ import { ErrorSignal } from "@vpn/ui/error-signal";
 import type { ErrorPresentation } from "@vpn/shared/errors/core";
 import { securityError } from "../security-errors";
 import { Status } from "@vpn/ui/status";
-import { emailState } from "@vpn/ui/status/registry/security";
+import { emailState, sessionContext } from "@vpn/ui/status/registry/security";
 import { NameSelection } from "../NameSelection";
-import { CommandDock, SecuritySymbol, securityCount, Badge, Button, Card, ConfirmDialog, EmptyState, Icon, IconButton, PageHeader, Switch, Tooltip } from "@vpn/ui";
+import { CommandDock, SecuritySymbol, securityCount, Button, Card, ConfirmDialog, EmptyState, Icon, IconButton, PageHeader, Switch, Tooltip } from "@vpn/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
 import { useEffect, useRef, useState } from "react";
@@ -107,15 +107,15 @@ export function SecurityPage() {
           <span className="mzt-profile-icon"><Icon name={device.client?.deviceType === "mobile" || device.client?.deviceType === "tablet" ? "phone" : "monitor"} size={22} /></span>
           <div><strong>{deviceTitle(device)}</strong>
             <p className="mz-muted">{[device.client?.browser, device.client?.os].filter(Boolean).join(" · ") || "Браузер и система не определены"}</p>
-            {device.current && <Badge tone="accent">Текущее устройство</Badge>}
+            {device.current && <Status registry={sessionContext} value="CURRENT" mode="compact"/>}
           </div>
         </div>
-        <dl className="mzt-device-facts">
-          {device.network?.prefix && <div><dt>{device.network.source === "login" ? "Сеть при входе" : "Сеть сеанса"}</dt><dd>{device.network.prefix}</dd></div>}
-          {device.loginMethod && <div><dt>Способ входа</dt><dd>{loginLabels[device.loginMethod]}</dd></div>}
-          {device.createdAt && <div><dt>Вход</dt><dd><time dateTime={device.createdAt}>{sessionDate(device.createdAt)}</time></dd></div>}
-          <div><dt>Последняя активность</dt><dd><time dateTime={device.lastSeenAt}>{sessionDate(device.lastSeenAt)}</time></dd></div>
-        </dl>
+        <RecordFacts density="compact" className="mzt-device-facts" items={[
+          ...(device.network?.prefix ? [{key:"network",label:device.network.source === "login" ? "Сеть при входе" : "Сеть сеанса",value:device.network.prefix}] : []),
+          ...(device.loginMethod ? [{key:"method",label:"Способ входа",value:loginLabels[device.loginMethod]}] : []),
+          ...(device.createdAt ? [{key:"created",label:"Вход",value:<time dateTime={device.createdAt}>{sessionDate(device.createdAt)}</time>}] : []),
+          {key:"seen",label:"Последняя активность",value:<time dateTime={device.lastSeenAt}>{sessionDate(device.lastSeenAt)}</time>},
+        ] satisfies readonly RecordFact[]}/>
         <div className="mzt-device-action">{device.current ? <Button variant="quiet" onClick={() => logout.mutate()}><Icon name="out" size={16} />Выйти с этого устройства</Button> :
           <Button variant="quiet" onClick={() => { setError(null); setTarget(device); }}><Icon name="out" size={16} />Завершить сеанс</Button>}</div>
       </li>)}</ul>}

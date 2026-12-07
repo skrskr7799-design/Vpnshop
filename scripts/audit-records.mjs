@@ -2,10 +2,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 const read = path => readFile(new URL("../"+path, import.meta.url), "utf8");
-const [css,tokens,records,connection,profile,admin,foundation,commerce,webSmoke,adminSmoke,visualQa] = await Promise.all([
+const [css,tokens,records,connection,profile,admin,foundation,commerce,webSmoke,adminSmoke,visualQa,support] = await Promise.all([
   "packages/ui/src/records.css","packages/ui/src/record-tokens.css","packages/ui/src/records.tsx",
   "apps/web/src/features/account/ConnectionPage.tsx","apps/web/src/features/auth/pages/SecurityPage.tsx","apps/admin/src/views.tsx","packages/ui/src/style.css","apps/web/src/features/account/CommercePages.tsx",
-  "apps/web/scripts/account-browser-smoke.mjs","apps/admin/scripts/admin-browser-smoke.mjs","scripts/visual-qa.mjs"
+  "apps/web/scripts/account-browser-smoke.mjs","apps/admin/scripts/admin-browser-smoke.mjs","scripts/visual-qa.mjs","apps/web/src/features/account/SupportPages.tsx"
 ].map(read));
 assert.doesNotMatch(css, /#[\da-f]{3,8}\b|\b(?:rgb|hsl)a?\(/i, "Use shared record tokens rather than local colors");
 assert.doesNotMatch(tokens, /#[\da-f]{3,8}\b|\b(?:rgb|hsl)a?\(/i, "Record roles must reuse Foundation colors");
@@ -31,4 +31,8 @@ for(const [name,source] of [["web smoke",webSmoke],["admin smoke",adminSmoke],["
 assert.ok(webSmoke.includes('document.querySelector("dl.mz-record-facts")'),"Payment independence smoke must target shared Facts");
 assert.doesNotMatch(webSmoke, /await click\("Детали заказа"\)/, "Native disclosure must not use the button/link-only click helper");
 assert.ok(webSmoke.includes('.mz-record-details > details > summary') && webSmoke.includes('.mz-record-details > details[open]'), "Order facts smoke must exercise native disclosure");
-console.log("MZT record guard: shared tokens, typed status, client/admin imports, Record, Density, Facts & smoke selectors verified");
+assert.ok(commerce.includes('<PageList<OwnerPeriod> path="/me/subscription/periods" records') && commerce.includes('registry={subscriptionPeriodContext}'),"Subscription period must use shared Record and semantic context");
+assert.ok(profile.includes('<RecordFacts density="compact" className="mzt-device-facts"') && profile.includes('registry={sessionContext}'),"Session facts and context must be shared");
+assert.doesNotMatch(support,/\.slice\(0, 8\)/,"Support references must use shared shortReference");
+assert.ok(support.includes("shortReference(ticket.id)"),"Support reference integration");
+console.log("MZT record guard: shared tokens, typed status, client/admin imports, Record, Density, Facts & client integration verified");

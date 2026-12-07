@@ -323,7 +323,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         assert.equal(record.price, screen.id==="orders-long"?"1 249 990,00 ₽":"100,00 ₽", context);
         assert.equal(record.state, screen.id==="orders-long"?"Частичный возврат":"Ждёт оплаты", context);
       }
-      if ((site === "web" && ["order","orders-long"].includes(screen.id)) || (site === "admin" && screen.id === "user-details")) {
+      if ((site === "web" && ["order","orders-long","subscription","security"].includes(screen.id)) || (site === "admin" && screen.id === "user-details")) {
         const facts = await evaluate(`(() => {
           const lists=[...document.querySelectorAll("main dl.mz-record-facts")].filter(e=>e.getBoundingClientRect().width>0&&e.getBoundingClientRect().height>0&&e.checkVisibility());
           const failures=[];
@@ -348,6 +348,21 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
           assert.equal(facts.orderPairs,5,context);
           assert.equal(facts.fullReference,"order-smoke",context);
         }
+      }
+      if (site === "web" && screen.id === "subscription") {
+        const period=await evaluate(`(() => {
+          const card=document.querySelector(".mz-record-list .mz-record-card");
+          const list=[...document.querySelectorAll("details[open] .mz-record-facts")].find(n=>n.textContent.includes("Последняя проверка"));
+          if(!card||!list)return null;
+          const id=card.querySelector(".mz-record-id").getBoundingClientRect(),state=card.querySelector(".mz-record-status").getBoundingClientRect(),body=card.querySelector(".mz-record-content").getBoundingClientRect();
+          return {reference:card.querySelector(".mz-record-id span")?.title,
+            status:card.querySelector(".mz-record-status .mz-semantic-status[data-tone=neutral] .mz-semantic-status__label")?.textContent,
+            labels:[...list.querySelectorAll(":scope > .mz-record-fact > dt")].map(n=>n.textContent),
+            fits:card.scrollWidth<=card.clientWidth+1 && id.right<=state.left+1 && Math.max(id.bottom,state.bottom)<=body.top+1,
+            hasOrderLink:!!card.querySelector(".mz-record-action a")};
+        })()`);
+        assert.deepEqual(period,{reference:"period-smoke",status:"Текущий период",labels:["Последняя проверка","Следующее изменение"],fits:true,hasOrderLink:false},
+          `MZT subscription record and connection facts at ${width}px: ${JSON.stringify(period)}`);
       }
       if (site === "web" && screen.id === "order" && width === 320) {
         assert.ok(await evaluate(`(() => {
