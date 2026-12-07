@@ -14,6 +14,8 @@ import { subscriptionRight } from "@vpn/ui/status/registry/subscriptions";
 import { panelInventory } from "@vpn/ui/status/registry/inventory";
 import { NotificationCenter } from "./NotificationCenter";
 import { StaffPasskeys, useStaffPasskeyData } from "./StaffPasskeys";
+import { EmptyState as SemanticEmptyState } from "@vpn/ui/empty";
+import "@vpn/ui/empty/style.css";
 import { useProductBrand } from "./config";
 import { CommandDock, SecuritySymbol, securityCount, SupportChoice, type CommandDockItem, Badge, BrandMark, Button, Disclosure, CodeDisplay, Dialog, MobileSidebar, EmptyState, Icon, IconButton, InfoTip, Input, LabyrinthBackground, MobileNavigation, PageHeader, SignatureScene, Tabs, Timeline, buttonClass, type IconName } from "@vpn/ui";
 import { supportStatus } from "@vpn/shared";
@@ -217,9 +219,9 @@ function Shell() {
 
 function Permit({ permission, children }: { permission: string; children: ReactNode }) {
   return useCan(permission) ? children : <><PageHeader title="Раздел закрыт" />
-    <EmptyState title="Недостаточно прав"><p>У вашей роли нет разрешения.</p>
+    <SemanticEmptyState kind="restricted" title="Недостаточно прав"><p>У вашей роли нет разрешения.</p>
       <Link to="/" className={buttonClass("secondary")}>Вернуться к обзору</Link>
-    </EmptyState></>;
+    </SemanticEmptyState></>;
 }
 function CustomerListNavigation() {
   return <nav className="admin-customer-list-nav" aria-label="Разделы клиентов">
@@ -502,7 +504,7 @@ function Operations() {
     {service.data && <><p className="admin-meta"><time dateTime={service.data.asOf}>Обновлено {adminTime(service.data.asOf)}</time>{service.isError && " · Последние известные данные"}</p>
       <section className="mz-card panel admin-service-section"><h2>Состояние сервисов</h2>
         <p className="admin-meta">Результаты проверок, а не настройки установки.</p>
-        {!service.data.services.length && <EmptyState title="Наблюдений пока нет" />}
+        {!service.isError && !service.isPending && !service.data.services.length && <SemanticEmptyState kind="observation" title="Наблюдений пока нет"><p className="admin-meta">Нет данных для оценки.</p></SemanticEmptyState>}
         <div className="admin-service-grid">{service.data.services.map(source => <section className="admin-service-item" key={source.key}>
           <div className="dashboard-source-heading"><h3>{serviceTitle[source.key] ?? "Другой сервис"}</h3></div>
           <Freshness source={service.isError && source.state === "FRESH" ? { ...source, state: "STALE" } : source} />

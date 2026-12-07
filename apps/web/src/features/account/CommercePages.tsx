@@ -15,8 +15,10 @@ import { subscriptionPeriodContext } from "@vpn/ui/status/registry/subscriptions
 import { subscriptionHeroStatus, subscriptionConnectionStatus } from "./status-presentation";
 import { useMe } from "../auth/queries";
 import { useProductConfig } from "../../config";
+import { EmptyState } from "@vpn/ui/empty";
+import "@vpn/ui/empty/style.css";
 import { ProductLinks } from "../../components/ProductLinks";
-import { Disclosure, Breadcrumbs, Button, Card, Dialog, EmptyState, Icon, InfoTip, PageHeader, Pagination,
+import { Disclosure, Breadcrumbs, Button, Card, Dialog, Icon, InfoTip, PageHeader, Pagination,
   SubscriptionChronograph, Timeline, LivingActionButton, LivingActionStatus, buttonClass, type IconName } from "@vpn/ui";
 import type { Offer, OwnerDevices, OwnerOrderDetail, OwnerOrderSummary, OwnerPayment, OwnerPeriod, OwnerSubscription, Page, PaymentChannel, RenewalPreview } from "@vpn/shared";
 import { useRef, useState, type ReactNode } from "react";
@@ -184,7 +186,7 @@ export function PlansPage() {
     <LoadState pending={catalog.isPending} error={catalog.error} retry={catalog.refetch} />
     {error && !choice && <ErrorSignal presentation={error} />}
     {unresolved && !choice && <div className="mzt-actions"><Button variant="secondary" onClick={()=>setChoice(unresolved)}>Вернуться к заказу</Button></div>}
-    {catalog.data?.offers.length === 0 && <EmptyState title="Доступных предложений пока нет" />}
+    {!catalog.isPending && !catalog.isError && catalog.data?.offers.length === 0 && <EmptyState kind="quiet" title="Доступных предложений пока нет" />}
     <div className="mzt-grid mzt-catalog">{catalog.data?.offers.map(offer => <Panel className="mzt-offer" key={offer.id}>
       <header><h2>{offer.name}</h2></header>
       <p className="mzt-price">{amount(offer.price.amountMinor, offer.price.currency)}</p>
@@ -223,7 +225,7 @@ export function PageList<T extends { id: string }>({ path, empty, emptyIcon, emp
   const query = useOwner<Page<T>>(path + suffix, refetchInterval);
   return <>
     <LoadState pending={query.isPending} error={query.error} retry={query.refetch} />
-    {!query.isError && query.data?.items.length === 0 && <EmptyState title={empty} icon={emptyIcon}>{emptyDescription && <p className="mz-muted">{emptyDescription}</p>}</EmptyState>}
+    {!query.isPending && !query.isError && query.data?.items.length === 0 && <EmptyState kind={cursor ? "search" : "quiet"} density={compact ? "compact" : "regular"} title={cursor ? "На этой странице записей нет" : empty} icon={emptyIcon}>{!cursor && emptyDescription && <p className="mz-muted">{emptyDescription}</p>}</EmptyState>}
     {!query.isError && (records ? <RecordList>{query.data?.items.map(item => <li key={item.id}>{render(item)}</li>)}</RecordList> : timeline ? <div className="mzt-history-list"><Timeline>
       {query.data?.items.map(item => <li key={item.id}>{render(item)}</li>)}
     </Timeline></div> : compact ? <ul className="mzt-compact-list">{query.data?.items.map(item => <li key={item.id}>{render(item)}</li>)}</ul> : <div className="mzt-stack">{query.data?.items.map(item => <Panel key={item.id}>{render(item)}</Panel>)}</div>)}

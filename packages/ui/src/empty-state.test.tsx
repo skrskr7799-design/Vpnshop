@@ -1,11 +1,13 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { EmptyState, type EmptyKind } from "./index";
+import { EmptyState as LegacyEmptyState } from "./index";
+import { EmptyState, type EmptyKind } from "./empty-state";
 
 const kinds: EmptyKind[] = ["quiet", "search", "restricted", "observation"];
 describe("MZT Empty System", () => {
   it("preserves the existing EmptyState contract unless explicitly opted in", () => {
     const html = renderToStaticMarkup(<EmptyState title="Нет записей" icon="clock"><p>Описание</p></EmptyState>);
+    expect(html).toBe(renderToStaticMarkup(<LegacyEmptyState title="Нет записей" icon="clock"><p>Описание</p></LegacyEmptyState>));
     expect(html).toContain('class="mz-state-icon"');
     expect(html).toContain('data-mzt-geometry-size="card"');
     expect(html).not.toContain("data-empty-kind");

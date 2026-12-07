@@ -5,8 +5,6 @@ export type { ActionVariant, ActionCluster, ExecutionState, ExecutionPhase } fro
 import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentPropsWithRef, type HTMLAttributes,
   type DetailsHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { Icon, type IconName } from "./icons";
-import { EmptyIllustration, emptyIcons, type EmptyKind, type EmptyDensity } from "./empty-state";
-export type { EmptyKind, EmptyDensity } from "./empty-state";
 import { LabyrinthBackground } from "./maze";
 export { Icon, type IconName } from "./icons";
 export { FormFeedback } from "./form-feedback";
@@ -598,16 +596,8 @@ export function LoadingIndicator({ children = "Загрузка…" }: { childre
 export function Skeleton() {
   return <div className="mz-skeleton mz-state" {...geometryAttributes()}><LoadingIndicator /></div>;
 }
-/** Opt-in semantics: the caller supplies a known state, never inferred from a missing response. */
-export function EmptyState({ title, children, icon, kind, density = "regular" }: {
-  title: string; children?: ReactNode; icon?: IconName; kind?: EmptyKind; density?: EmptyDensity;
-}) {
-  if (!kind) return <Card className="mz-empty mz-state"><span className="mz-state-icon"><Icon name={icon ?? "layers"} size={22} /></span><div className="mz-state-copy"><h2>{title}</h2>{children}</div></Card>;
-  return <Card className="mz-empty mz-state" geometrySize={density === "compact" ? "dense" : "card"} data-empty-kind={kind} data-empty-density={density}>
-    {density === "regular" ? <EmptyIllustration kind={kind} /> :
-      <span className="mz-state-icon" aria-hidden="true"><Icon name={icon ?? emptyIcons[kind]} size={22} /></span>}
-    <div className="mz-state-copy"><h2>{title}</h2>{children}</div>
-  </Card>;
+export function EmptyState({ title, children, icon = "layers" }: { title: string; children?: ReactNode; icon?: IconName }) {
+  return <Card className="mz-empty mz-state"><span className="mz-state-icon"><Icon name={icon} size={22} /></span><div className="mz-state-copy"><h2>{title}</h2>{children}</div></Card>;
 }
 export function ErrorState({ message, retry }: { message: string; retry?: () => unknown }) {
   return <div className="mz-error-state mz-state"><span className="mz-state-icon"><Icon name="warning" size={22} /></span><div className="mz-state-copy"><p role="alert">{message}</p>

@@ -1030,6 +1030,8 @@ try {
   assert.equal(await evaluate(text("Создать заявку на регистрацию")), false);
   await send("Page.navigate", { url: origin + "/payments" });
   await until(text("Раздел закрыт"));
+  await until('Boolean(document.querySelector(".mz-empty[data-empty-kind=restricted] .mz-empty-art"))');
+  assert.ok(await evaluate('Boolean(document.querySelector(".mz-empty[data-empty-kind=restricted] h2")?.textContent === "Недостаточно прав" && !document.querySelector(".mz-empty[data-empty-kind=restricted] svg [stroke-dasharray]") && document.querySelector(".mz-empty[data-empty-kind=restricted] a[href=\\\"/\\\"]"))'), "Restricted state preserves explicit denial, solid shield and existing return action");
   await menu("Поддержка");
   await until(text(ticket.subject));
   await clickTicket();

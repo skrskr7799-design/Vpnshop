@@ -39,6 +39,7 @@ let nameChecks = 0;
 let nameAvailability = { available: true, panel: "CHECKED" };
 let nameAvailabilityFailure = false;
 let slowNameCompleted = false;
+let emptyCatalog = false;
 let checkoutKeys = [];
 let history = [];
 let ticket;
@@ -191,7 +192,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/auth/sessions") return json({ sessions: [{ id: sessionId, device: "RAW_USER_AGENT_FIXTURE", current: true,
     createdAt: now, lastSeenAt: now, expiresAt: later, client: { deviceType: "mobile", browser: "Safari", os: "iOS" },
     network: { prefix: "203.0.113.0/24", source: "session_issue_or_refresh", approximateCity: null } }] });
-  if (path === "/api/plans") return json({ offers: process.env.MZT_VISUAL_DIR ? visualOffers : [offer], asOf: now });
+  if (path === "/api/plans") return json({ offers: emptyCatalog ? [] : process.env.MZT_VISUAL_DIR ? visualOffers : [offer], asOf: now });
   if (path === "/api/orders" && req.method === "POST") {
     checkoutKeys.push(req.headers["idempotency-key"]);
     if (checkoutKeys.length === 1) return json({ error: { code: "INTERNAL" } }, 503);
@@ -916,6 +917,12 @@ try {
   mailEnabled = true;
   signedIn = true;
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
+  emptyCatalog = true;
+  await send("Page.navigate", { url: origin + "/account/plans" });
+  await until('Boolean(document.querySelector(".mz-empty[data-empty-kind=quiet] .mz-empty-art"))');
+  assert.ok(await evaluate('Boolean(document.querySelector(".mz-empty[data-empty-kind=quiet] h2")?.textContent === "Доступных предложений пока нет" && document.querySelector(".mz-empty[data-empty-kind=quiet] .mz-empty-art").getAttribute("aria-hidden") === "true")'));
+  await fit();
+  emptyCatalog = false;
   await send("Page.navigate", { url: origin + "/account/plans?renewal=1" });
   await until(text("Продление подписки"));
   await until(text(offer.name));
