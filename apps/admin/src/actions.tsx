@@ -1,3 +1,4 @@
+import { adminTime, adminNumber } from "./format-presentation";
 import { StatusView } from "@vpn/ui/status";
 import { lookupStatus } from "@vpn/ui/status/core";
 import { panelAccessStatus } from "@vpn/ui/status/registry/access";
@@ -129,11 +130,11 @@ function PanelDeviceActions({ row, version, blocked }: { row: Row; version: stri
   const context = String(row.email ?? row.id);
   return <>
     <RequestState state={query} />
-    {query.data && <p>Зарегистрировано устройств: {query.data.total}</p>}
+    {query.data && <p>Зарегистрировано устройств: {adminNumber(query.data.total)}</p>}
     {!blocked && Boolean(query.data?.total) && <Action title="Отвязать все устройства" operation="user.panel_access.request"
       permission="access:write" target={row.id} version={version} payload={{ kind: "UNLINK_ALL" }} context={context} />}
     {query.data?.items.map((device, index) => <div key={device.selector ?? device.registeredAt + index}>
-      <p>{device.model || device.platform || "Устройство"} · {new Date(device.registeredAt).toLocaleDateString("ru-RU")}</p>
+      <p>{device.model || device.platform || "Устройство"} · {adminTime(device.registeredAt, "date")}</p>
       {!blocked && device.selector && <Action title="Отвязать устройство" operation="user.panel_access.request"
         permission="access:write" target={row.id} version={version} payload={{ kind: "UNLINK_ONE", selector: device.selector }}
         context={context + " · " + (device.model || device.platform || "Устройство")} />}
@@ -143,7 +144,7 @@ function PanelDeviceActions({ row, version, blocked }: { row: Row; version: stri
 
 function subscriptionChangeContext(row: Row) {
   const coverage = row.coverage as { endsAt?: string | null; deviceLimit?: number | null } | null;
-  const ends = coverage?.endsAt ? new Date(coverage.endsAt).toLocaleString("ru-RU") : "—";
+  const ends = adminTime(coverage?.endsAt, "audit", true);
   return `Текущее окончание: ${ends}. Лимит устройств: ${coverage?.deviceLimit ?? "—"}.`;
 }
 

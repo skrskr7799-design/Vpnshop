@@ -1,3 +1,4 @@
+import { adminTime, adminNumber } from "./format-presentation";
 import { audienceStatusSource } from "./status-presentation";
 import { Button, Card, FormField, PageHeader, Select } from "@vpn/ui";
 import { useState } from "react";
@@ -28,13 +29,13 @@ function Confirmation({ preview, onResult, onActivityChange, active }: { preview
   return <Card className="panel">
     <h2>Проверка получателей</h2>
     <p>{preview.audience} · {action}</p>
-    <div className="admin-audience-count"><strong>{preview.count}</strong><span>Получателей в предварительном списке</span></div>
+    <div className="admin-audience-count"><strong>{adminNumber(preview.count)}</strong><span>Получателей в предварительном списке</span></div>
     {notification && <><p className="admin-meta">{preview.command.kind === "MARKETING" ? "Маркетинговое уведомление · только с согласием" : "Сервисное уведомление"}</p><h3>{valueText(preview.command.title)}</h3><p className="admin-audience-message">{valueText(preview.command.body)}</p></>}
     {compensation && <p>Дней: {valueText(preview.command.days)} · Инцидент: {valueText(preview.command.incidentId)}. Начисление только подходящим оплаченным периодам.</p>}
     {preview.command.kind === "REVOKE_SESSIONS" && <p>Клиентам потребуется повторный вход в кабинет. Подписка и VPN-доступ не изменяются.</p>}
     <RequestState state={query} />
     {query.data && (!query.isError || active) && <>
-      <p>Подтверждение доступно до {new Date(query.data.expiresAt).toLocaleString("ru-RU")}.</p>
+      <p>Подтверждение доступно до {adminTime(query.data.expiresAt, "audit", true)}.</p>
       <p className="admin-meta">Перед выполнением сервер повторно проверит состав аудитории и применимость операции.</p>
       <a className="mz-button" href={`/api/segments/preview/${preview.id}/export`}>Скачать CSV</a>
       {preview.count > query.data.recipients.length && <p>В таблице первые {query.data.recipients.length} получателей. Полный список доступен в CSV.</p>}
@@ -146,7 +147,7 @@ export function Audiences() {
       <label>Кампания<Select value={campaign ?? ""} onChange={event => setCampaign(event.target.value || undefined)}>
         <option value="">Выберите рассылку</option>
         {campaigns.data?.items.map(row => <option key={row.id} value={row.id}>
-          {new Date(String(row.queuedAt)).toLocaleString("ru-RU")} · {String(row.total)} получателей
+          {adminTime(row.queuedAt, "audit", true)} · {typeof row.total === "number" ? adminNumber(row.total) : String(row.total)} получателей
         </option>)}
       </Select></label>
     </Card>}

@@ -1,3 +1,4 @@
+import { adminTime } from "./format-presentation";
 import { Status } from "@vpn/ui/status";
 import { supportPriority } from "@vpn/ui/status/registry/support";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -118,8 +119,7 @@ export function NotificationCenter() {
               <span className="admin-meta">
                 {row.reference && "№ " + row.reference + " · "}
                 {row.observedAt && (row.freshness === "STALE" ? "Последняя отметка worker · " : "Отметка worker · ")}
-                <time dateTime={row.observedAt ?? row.createdAt}>{new Date(row.observedAt ?? row.createdAt)
-                  .toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" })}</time>
+                <time dateTime={row.observedAt ?? row.createdAt}>{adminTime(row.observedAt ?? row.createdAt, "compact")}</time>
               </span>
             </div>
             <Button variant="quiet" loading={busy === row.id} disabled={!!busy} onClick={() => void mark(row)}>

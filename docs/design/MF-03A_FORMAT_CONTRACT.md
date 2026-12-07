@@ -42,3 +42,7 @@ Use narrow subpaths: @vpn/shared/format/number (formatInteger, exact integer par
 Account date adapter → record role (local); chat → day/clock and stable local day key; security session records → audit role (seconds, local); device count → shared grammar; tariff duration → compact month; checkout limit → exact integer and average explicitly approximate. Existing money API unchanged. Protected SubscriptionHero function retained byte-for-byte, no asset/style or countdown changes. Shared passkey and other shared components deferred to E. Verify browser local timezone and untouched ISO attribute. New CI required.
 
 C1a: browser gate caught a common vertical shift of both pending confirmation controls in an offscreen measurement. Settle visible ready geometry and retain strict 1px gate with additional document/scroll evidence; no runtime change. See foundation log. CI pending.
+
+## MF-03D1 migration map
+
+Admin known record fields use local audit date/time with instant-specific offset, audit list clock-seconds with offset, chat day/clock with stable day key, notification compact timestamp, device date, important audience deadlines with offset, and exact integer metrics. Existing generic valueText date-like fallback remains for untyped records pending inventory; literal field and identifier paths remain raw. No change to money, command payloads, server or clock authority. Customer coverage invalid instant guard retains existing Date.now and ceil semantics. No protected chronograph changes. Full visual validation and remaining shared components in E.

@@ -1,3 +1,4 @@
+import { adminDayKey, adminNumber, adminTime, isRecordTimeField } from "./format-presentation";
 import { compareImpact, impactValueKind } from "./impact-presentation";
 import { geometryAttributes } from "@vpn/ui/geometry";
 import { conversionFraction } from "./dashboard-presentation";
@@ -103,10 +104,10 @@ export function valueText(value: unknown): ReactNode {
   if (value === null || value === undefined) return "—";
   if (typeof value === "boolean") return value ? "Да" : "Нет";
   if (typeof value === "string") {
-    if (isDate(value)) return new Date(value).toLocaleString("ru-RU");
+    if (isDate(value)) return adminTime(value);
     return Object.hasOwn(domainLabels, value) ? <span title={value}>{domainLabels[value]}</span> : value;
   }
-  if (typeof value === "number") return value.toLocaleString("ru-RU");
+  if (typeof value === "number") return adminNumber(value);
   if (Array.isArray(value)) return value.length ? <ul>{value.map((item, index) => <li key={index}>{valueText(item)}</li>)}</ul> : "—";
   return <Facts data={value as Record<string, unknown>} />;
 }
@@ -114,7 +115,8 @@ export function optionCaption(value: string): string {
   return Object.hasOwn(domainLabels, value) ? domainLabels[value]! : value;
 }
 function fieldText(key: string, value: unknown, source?: string): ReactNode {
-  if (typeof value === "string" && isLiteralField(key)) return value;
+  if (typeof value === "string" && (isLiteralField(key) || key === "id" || key.endsWith("Id"))) return value;
+  if (isRecordTimeField(key)) return adminTime(value, "audit", true);
   if (value == null) return valueText(value);
   const presentation = contextualStatus(source, key, value);
   if (presentation) return <StatusView presentation={presentation} mode={source?.startsWith("audience-") ? "detailed" : "compact"} />;
@@ -264,16 +266,15 @@ function AuditEvents({ rows }: { rows: Row[] }) {
     const name = event.label;
     const actor = typeof row.actorUsername === "string" && row.actorUsername ? row.actorUsername :
       typeof row.actorId === "string" ? "Сотрудник № " + row.actorId.slice(0, 8) : "Сотрудник не указан";
-    const day = (value: unknown) => typeof value === "string" && isDate(value) && Number.isFinite(Date.parse(value))
-      ? new Date(value).toLocaleDateString("ru-RU", { dateStyle: "long" }) : "Дата неизвестна";
+    const day = (value: unknown) => adminDayKey(value) ? adminTime(value, "day") : "Дата неизвестна";
     const entity = typeof row.entity === "string" ? ({ plan: "Тариф", staff: "Сотрудник", user: "Клиент", support: "Поддержка", admin: "Админ-панель", payment: "Платёж" } as Record<string, string>)[row.entity] ?? row.entity : null;
     return <Fragment key={row.id}>
-      {(index === 0 || day(row.createdAt) !== day(rows[index - 1]?.createdAt)) && <li className="admin-audit-day"><span>{day(row.createdAt)}</span></li>}
+      {(index === 0 || adminDayKey(row.createdAt) !== adminDayKey(rows[index - 1]?.createdAt)) && <li className="admin-audit-day"><span>{day(row.createdAt)}</span></li>}
       <EventLogEntry symbol={event.symbol}
       title={<Link id={"row-" + row.id} state={{ returnTo: location.pathname + location.search, focusRow: row.id }}
         to={"/audit/" + row.id}>{name}<Icon name="arrow" size={16} /></Link>}
       actor={actor} dateTime={typeof row.createdAt === "string" ? row.createdAt : undefined}
-      timeLabel={typeof row.createdAt === "string" && Number.isFinite(Date.parse(row.createdAt)) ? new Date(row.createdAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) : "—"}>
+      timeLabel={adminTime(row.createdAt, "clock-seconds", true)}>
       {entity && <span className="mz-event-entity">{entity}{typeof row.entityId === "string" && <> · <span title={row.entityId}>{row.entityId.slice(0, 8)}</span></>}</span>}
       {row.outcome != null && <span className="mz-event-outcome"><StatusView presentation={lookupStatus(auditOutcome, row.outcome, "admin")} mode="compact"/></span>}
     </EventLogEntry></Fragment>;
@@ -395,8 +396,8 @@ export function SessionCards({ rows, action }: { rows: Row[]; action?: (row: Row
       </div>
       {row.current === true && <p className="admin-session-current">Текущий сеанс</p>}
       <dl className="admin-session-facts">
-        <div><dt>Последняя активность</dt><dd>{valueText(row.lastSeenAt)}</dd></div>
-        <div><dt>Истекает</dt><dd>{valueText(row.expiresAt)}</dd></div>
+        <div><dt>Последняя активность</dt><dd>{adminTime(row.lastSeenAt, "audit", true)}</dd></div>
+        <div><dt>Истекает</dt><dd>{adminTime(row.expiresAt, "audit", true)}</dd></div>
         {state === "ACTIVE" && typeof network?.prefix === "string" && network.prefix && <div><dt>{network.source === "login" ? "Сеть при входе" : "Сеть при выдаче или обновлении сеанса"}</dt><dd>{network.prefix}</dd></div>}
         {row.loginMethod != null && <div><dt>Способ входа</dt><dd>{valueText(row.loginMethod)}</dd></div>}
       </dl>
@@ -670,7 +671,7 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
   const ticket = query.data?.case;
   const customer = typeof ticket?.customer === "string" && ticket.customer.trim() ? ticket.customer : null;
   const messages = query.data?.messages.items.slice().reverse() ?? [];
-  const day = (value: unknown) => typeof value === "string" && isDate(value) ? new Date(value).toLocaleDateString("ru-RU", { dateStyle: "long" }) : "";
+  const day = (value: unknown) => adminDayKey(value) ? adminTime(value, "day") : "Дата неизвестна";
   const [copied, setCopied] = useState("");
   function changePage(key: "cursor" | "historyCursor", value?: string) {
     const next = new URLSearchParams(pagination);
@@ -713,12 +714,12 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
       pageKey: path + ":" + (pagination.get("cursor") ?? ""), latestPage: !pagination.has("cursor"), lastMessageId: messages.at(-1)?.id,
     }}>
       {messages.map((message, index) => <Fragment key={message.id}>
-        {typeof message.createdAt === "string" && day(message.createdAt) && (index === 0 || day(messages[index - 1]?.createdAt) !== day(message.createdAt)) &&
+        {typeof message.createdAt === "string" && (index === 0 || adminDayKey(messages[index - 1]?.createdAt) !== adminDayKey(message.createdAt)) &&
           <ConversationDay dateTime={message.createdAt} label={day(message.createdAt)} />}
         <ConversationMessage author={String(message.author)}
           sender={supportActor(message)} outgoing={message.author === "STAFF"}
           dateTime={typeof message.createdAt === "string" ? message.createdAt : undefined}
-          timeLabel={typeof message.createdAt === "string" && isDate(message.createdAt) ? new Date(message.createdAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) : "—"} text={String(message.text)} />
+          timeLabel={adminTime(message.createdAt, "clock")} text={String(message.text)} />
       </Fragment>)}
     </Conversation>
       <ActionRail label="Навигация по переписке" appearance="unified">

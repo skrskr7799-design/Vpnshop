@@ -1,6 +1,6 @@
 /** Format explicit instants in the browser's local timezone unless one is supplied.
  * No implicit parsing of date-only or timezone-less strings. */
-export type InstantRole = "record" | "audit" | "compact" | "day" | "date" | "clock";
+export type InstantRole = "record" | "audit" | "compact" | "day" | "date" | "clock" | "clock-seconds";
 type TemporalValue = string | null | undefined;
 
 function validCalendarDate(year: number, month: number, day: number): boolean {
@@ -25,6 +25,7 @@ const roles: Record<InstantRole, Intl.DateTimeFormatOptions> = {
   day: { dateStyle: "long" },
   date: { day: "2-digit", month: "2-digit", year: "numeric" },
   clock: { hour: "2-digit", minute: "2-digit", hourCycle: "h23" },
+  "clock-seconds": { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" },
 };
 
 export function formatInstant(value: TemporalValue, role: InstantRole = "record", timeZone?: string): string | null {

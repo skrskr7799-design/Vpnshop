@@ -904,9 +904,16 @@ try {
   assert.equal(audienceApplyCalls, 1);
   assert.equal(stepUps, beforeAudience + 1);
   await fit();
+  await send("Emulation.setTimezoneOverride", { timezoneId: "Asia/Irkutsk" });
   await menu("Финансы");
   await until(text("Финансовые операции"));
   await until('document.querySelectorAll("td[data-column=amountMinor] .admin-money").length === 2');
+  assert.ok(await evaluate(`(() => {
+    const record=document.querySelector("td[data-column=providerTime]");
+    const expected=new Intl.DateTimeFormat("ru-RU",{dateStyle:"medium",timeStyle:"medium",timeZone:"Asia/Irkutsk"}).format(new Date(${JSON.stringify(now)}));
+    return record?.textContent===expected+" · UTC+08:00" && Intl.DateTimeFormat().resolvedOptions().timeZone==="Asia/Irkutsk";
+  })()`), "Finance records use local time and the actual offset");
+  await send("Emulation.setTimezoneOverride", { timezoneId: "" });
   assert.deepEqual(await evaluate('[...document.querySelectorAll("td[data-column=amountMinor] .admin-money")].map(node => node.textContent.replace(/\\s/g, " "))'), ["270,00 RUB", "270,00 USD"]);
   await until('Boolean(document.querySelector("td[data-column=allocation] details.admin-allocation-details"))');
   assert.ok(await evaluate(text("Нет распределения")));

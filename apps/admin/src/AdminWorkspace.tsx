@@ -1,3 +1,5 @@
+import { adminTime, adminNumber } from "./format-presentation";
+import { parseDisplayInstant } from "@vpn/shared/format/temporal";
 import { geometryAttributes } from "@vpn/ui/geometry";
 import { serviceConfiguration, secondFactorPresentation } from "./status-presentation";
 import { StatusView } from "@vpn/ui/status";
@@ -272,7 +274,7 @@ function CustomerDetails({ row }: { row: Row }) {
   const canSeeJobs = useCan("jobs:read");
   const canSeeSupport = useCan("support:read");
   const coverage = row.coverage as { endsAt?: string | null; deviceLimit?: number | null } | null;
-  const ends = coverage?.endsAt ? Date.parse(coverage.endsAt) : null;
+  const ends = parseDisplayInstant(coverage?.endsAt);
   const days = ends === null ? null : Math.max(0, Math.ceil((ends - Date.now()) / 86_400_000));
   const counts = row.counts as { orders?: number } | undefined;
   const name = String(row.mztName ?? row.displayName ?? row.email ?? "Клиент");
@@ -289,8 +291,8 @@ function CustomerDetails({ row }: { row: Row }) {
         {typeof row.right === "string" && <span className="admin-meta">Подписка · <StatusView presentation={lookupStatus(subscriptionRight, row.right, "admin")} /></span>}
       </div>
       {coverage && <div className="customer-summary__coverage">
-        {days !== null && <span><strong>{days}</strong> дн. · до {valueText(coverage.endsAt)}</span>}
-        {coverage.deviceLimit != null && <span><Icon name="monitor" size={18} />Лимит устройств: {coverage.deviceLimit}</span>}
+        {days !== null && <span><strong>{adminNumber(days)}</strong> дн. · до {adminTime(coverage.endsAt, "audit", true)}</span>}
+        {coverage.deviceLimit != null && <span><Icon name="monitor" size={18} />Лимит устройств: {adminNumber(coverage.deviceLimit)}</span>}
       </div>}
     </section>
     <Tabs capsule label="Разделы карточки пользователя" items={tabs} value={tab} onChange={setTab}>
