@@ -292,6 +292,26 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
       assert.ok(geometry.modal, `${site} ${screen.id} dialog placement at ${width}px`);
       assert.deepEqual(geometry.unlabeled, [], `${site} ${screen.id} field labels`);
       assert.deepEqual(geometry.narrow, [], `${site} ${screen.id} control targets`);
+      if (site === "web" && ["orders","orders-long"].includes(screen.id)) {
+        assert.ok(await evaluate(`(() => {
+          const card=document.querySelector(".mz-record-card[data-density=balanced]");
+          if(!card || !card.closest(".mz-record-list"))return false;
+          const rect=e=>e.getBoundingClientRect(), bounds=rect(card);
+          const nodes=[".mz-record-id",".mz-record-status",".mz-record-content",".mz-record-value",".mz-record-action",".mz-record-details"].map(q=>card.querySelector(q));
+          if(nodes.some(n=>!n))return false;
+          const [id,status,body,value,action,details]=nodes.map(rect);
+          const link=card.querySelector(".mz-record-action a"), linkRect=link&&rect(link);
+          const price=card.querySelector(".mz-record-value").textContent.replace(/\\s/g," ");
+          const state=card.querySelector(".mz-record-status .mz-semantic-status__label")?.textContent;
+          return nodes.every(n=>{const r=rect(n);return r.left>=bounds.left-1&&r.right<=bounds.right+1&&n.scrollWidth<=n.clientWidth+1;}) &&
+            id.right<=status.left+1 && Math.max(id.bottom,status.bottom)<=body.top+1 &&
+            body.bottom<=Math.min(value.top,action.top)+1 && value.right<=action.left+1 &&
+            Math.max(value.bottom,action.bottom)<=details.top+1 && linkRect?.height>=44 && linkRect?.width>=44 &&
+            link?.getAttribute("href")==="/account/orders/order-smoke" &&
+            price.includes(${JSON.stringify(screen.id==="orders-long"?"1 249 990,00":"270,00")}) &&
+            state===${JSON.stringify(screen.id==="orders-long"?"Частичный возврат":"Ждёт оплаты")};
+        })()`), `MZT Record four zones, exact price, semantic state and action fit at ${width}px (${screen.id})`);
+      }
       if (site === "web" && screen.id === "order" && width === 320) {
         assert.ok(await evaluate(`(() => {
           const states = [...document.querySelectorAll(".mzt-record-facts .mz-semantic-status")];

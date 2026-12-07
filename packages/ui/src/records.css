@@ -52,3 +52,40 @@
 @media (forced-colors: active) {
   .mz-record-avatar, .mz-device-record-icon { color: CanvasText; border-color: CanvasText; background: Canvas; }
 }
+
+/* Four-zone Record contract. Density is contextual, never a second user setting. */
+.mz-record-list { list-style: none; display: grid; gap: var(--mz-space-2); margin: 0; padding: 0; min-inline-size: 0; }
+.mz-record-list > li { min-inline-size: 0; }
+.mz-record-card {
+  --record-padding: var(--mz-space-3); --record-gap: var(--mz-space-3);
+  --mzt-geometry-fill: var(--mz-raised); --mzt-geometry-outline: var(--mzt-record-outline);
+  display: grid; gap: var(--record-gap); padding: var(--record-padding); min-inline-size: 0;
+}
+.mz-record-card[data-density="compact"] { --record-padding: var(--mz-space-2); --record-gap: var(--mz-space-2); }
+.mz-record-card[data-density="detailed"] { --record-padding: var(--mz-space-4); --record-gap: var(--mz-space-4); }
+.mz-record-head, .mz-record-footer {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start; gap: var(--mz-space-2); min-inline-size: 0;
+}
+.mz-record-head > *, .mz-record-footer > *, .mz-record-content-copy, .mz-record-details {
+  min-inline-size: 0; max-inline-size: 100%; overflow-wrap: anywhere;
+}
+.mz-record-id { font-size: .78rem; color: var(--mz-secondary); }
+.mz-record-status { justify-self: end; text-align: end; }
+.mz-record-status .mz-semantic-status { text-align: start; }
+.mz-record-content { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: var(--mz-space-3); min-inline-size: 0; }
+.mz-record-content[data-has-icon] { grid-template-columns: auto minmax(0, 1fr); }
+.mz-record-glyph { inline-size: 44px; block-size: 44px; }
+.mz-record-content-copy { display: grid; gap: var(--mz-space-1); }
+.mz-record-content-copy h2 { font-size: 1rem; font-weight: 650; overflow-wrap: anywhere; }
+.mz-record-footer { align-items: center; border-block-start: 1px solid var(--mz-line); padding-block-start: var(--mz-space-2); }
+.mz-record-value { font-size: 1.1rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.mz-record-action { display: flex; justify-content: end; align-items: center; }
+.mz-record-action > :is(a,button) { min-block-size: 44px; min-inline-size: 44px; max-inline-size: 100%; overflow-wrap: anywhere; }
+.mz-record-details { display: grid; gap: var(--mz-space-2); }
+.mz-record-details > * { min-inline-size: 0; }
+@media (max-width: 360px) {
+  .mz-record-card { --record-padding: var(--mz-space-2); --record-gap: var(--mz-space-2); }
+  .mz-record-card[data-density="detailed"] { --record-padding: var(--mz-space-3); --record-gap: var(--mz-space-3); }
+  .mz-record-content { gap: var(--mz-space-2); }
+}

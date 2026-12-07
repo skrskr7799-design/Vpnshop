@@ -19,3 +19,7 @@ All new Identity/Reference/Record/Device/Density/Facts primitives live in the sh
 ### Palette reuse rule
 
 Prefer existing Foundation colors. Record aliases refer to --mz-line, --mz-soft-rail and --mz-violet; do not introduce new raw shades for individual components without a distinct justified visual role and owner approval. Status colors remain controlled by the semantic registry. Preserve Matte/Graphite composition, geometry and protected global palette. Source guard checks these alias relationships.
+
+### Record & Density implementation
+
+Shared RecordCard/RecordList implement the approved four zones, using G0 rounded geometry (compact dense radius) and existing Foundation tokens. Compact/balanced/detailed only change spacing, never hide supplied data. Callers supply semantic status, formatted values and authorized actions; no inferred states. Client order history is first balanced pilot, exact reference accessible in disclosure, real price and status retained. Stress fixture and per-width assertions cover long title, large price, partial refund, separation of all slots and 44px action target. Additional contexts follow after CI.

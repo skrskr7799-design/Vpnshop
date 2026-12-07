@@ -2,9 +2,9 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 const read = path => readFile(new URL("../"+path, import.meta.url), "utf8");
-const [css,tokens,records,connection,profile,admin,foundation] = await Promise.all([
+const [css,tokens,records,connection,profile,admin,foundation,commerce] = await Promise.all([
   "packages/ui/src/records.css","packages/ui/src/record-tokens.css","packages/ui/src/records.tsx",
-  "apps/web/src/features/account/ConnectionPage.tsx","apps/web/src/features/auth/pages/SecurityPage.tsx","apps/admin/src/views.tsx","packages/ui/src/style.css"
+  "apps/web/src/features/account/ConnectionPage.tsx","apps/web/src/features/auth/pages/SecurityPage.tsx","apps/admin/src/views.tsx","packages/ui/src/style.css","apps/web/src/features/account/CommercePages.tsx"
 ].map(read));
 assert.doesNotMatch(css, /#[\da-f]{3,8}\b|\b(?:rgb|hsl)a?\(/i, "Use shared record tokens rather than local colors");
 assert.doesNotMatch(tokens, /#[\da-f]{3,8}\b|\b(?:rgb|hsl)a?\(/i, "Record roles must reuse Foundation colors");
@@ -20,4 +20,6 @@ for(const [path,source] of [["client profile",profile],["admin records",admin]])
   assert.ok(source.includes('from "@vpn/ui/records"') && source.includes('import "@vpn/ui/records/style.css"'),path+" must use shared record primitives");
 }
 assert.ok(admin.includes("<RecordReference value={value}") && profile.includes("<Identity "), "Integrated shared components");
-console.log("MZT record guard: shared tokens, typed status, client/admin imports and integration verified");
+assert.ok(commerce.includes("<RecordCard density=\"balanced\"") && commerce.includes("<RecordList>"),"Order history must use shared Record & Density");
+assert.ok(records.includes('export type RecordDensity = "compact" | "balanced" | "detailed"'),"Approved contextual densities");
+console.log("MZT record guard: shared tokens, typed status, client/admin imports, Record & Density verified");

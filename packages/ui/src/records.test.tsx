@@ -1,7 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Identity, DeviceRecord, RecordReference, identityInitial, shortReference } from "./records";
+import { Identity, DeviceRecord, RecordReference, RecordCard, RecordList, identityInitial, shortReference, type RecordDensity } from "./records";
 import { IconButton } from "./index";
+import { Status } from "./status/Status";
+import { moneyStatus } from "./status/registry/finance";
 
 describe("MZT record presentation", () => {
   it("uses a single letter with an honest missing-name fallback", () => {
@@ -57,5 +59,31 @@ describe("MZT record presentation", () => {
     expect(html).not.toContain("mz-record-reference-label");
     expect(html).toContain('>'+id+'</code>');
     expect(html).toContain('aria-label="Копировать идентификатор"');
+  });
+});
+
+describe("MZT Record density and zones", () => {
+  it("keeps the same four semantic zones and content at every density", () => {
+    for(const density of ["compact","balanced","detailed"] as const satisfies readonly RecordDensity[]) {
+      const html=renderToStaticMarkup(<RecordList><li><RecordCard density={density} reference="№ aBcD0123"
+        status={<Status registry={moneyStatus} value="PARTIAL_REFUND" mode="compact"/>}
+        title="Long product name" icon="receipt" meta="12 месяцев" value="1 249 990,00 ₽"
+        action={<a href="/orders/aBcD0123-full">Подробнее</a>} details={<span>Full reference</span>}/></li></RecordList>);
+      expect(html).toContain('data-density="'+density+'"');
+      expect(html).toContain('data-mzt-geometry="rounded"');
+      expect(html).toContain('data-mzt-geometry-size="'+(density==="compact"?"dense":"card")+'"');
+      const slots=["mz-record-id","mz-record-status","mz-record-content","mz-record-value","mz-record-action","mz-record-details"];
+      const indexes=slots.map(slot=>html.indexOf('class="'+slot+'"'));
+      expect(indexes.every((n,i)=>n>=0 && (i===0 || n>indexes[i-1]!))).toBe(true);
+      for(const content of ["№ aBcD0123","Частичный возврат","Long product name","12 месяцев","1 249 990,00 ₽","/orders/aBcD0123-full","Full reference"])expect(html).toContain(content);
+    }
+  });
+  it("does not invent missing status, price, link or details", () => {
+    const html=renderToStaticMarkup(<RecordCard reference="—" title="Нет данных"/>);
+    expect(html).not.toContain("mz-semantic-status");
+    expect(html).not.toContain("mz-record-footer");
+    expect(html).not.toContain("mz-record-details");
+    expect(html).not.toContain("<button");
+    expect(html).not.toContain("<a ");
   });
 });

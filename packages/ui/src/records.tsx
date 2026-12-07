@@ -80,3 +80,35 @@ export function DeviceRecord({ name, icon, platform, registered, updated, status
     <div className="mz-device-record-action">{action}</div>
   </div>;
 }
+
+export type RecordDensity = "compact" | "balanced" | "detailed";
+
+/** The four approved zones. Domain labels, status, amounts, links and details
+ * are supplied by the caller. Density changes spacing, not data visibility. */
+export function RecordCard({ reference, status, title, icon, meta, value, action, details, density = "balanced" }: {
+  reference: ReactNode; status?: ReactNode; title: ReactNode; icon?: IconName;
+  meta?: ReactNode; value?: ReactNode; action?: ReactNode; details?: ReactNode; density?: RecordDensity;
+}) {
+  return <div className="mz-record-card" data-density={density} {...geometryAttributes("rounded", density === "compact" ? "dense" : "card")}>
+    <div className="mz-record-head">
+      <div className="mz-record-id">{reference}</div>
+      <div className="mz-record-status">{status}</div>
+    </div>
+    <div className="mz-record-content" data-has-icon={icon ? true : undefined}>
+      {icon && <span className="mz-record-avatar mz-record-glyph"><Icon name={icon} size={22}/></span>}
+      <div className="mz-record-content-copy">
+        <h2>{title}</h2>
+        {meta != null && <div className="mz-record-secondary">{meta}</div>}
+      </div>
+    </div>
+    {(value != null || action != null) && <div className="mz-record-footer">
+      <div className="mz-record-value">{value}</div>
+      <div className="mz-record-action">{action}</div>
+    </div>}
+    {details != null && <div className="mz-record-details">{details}</div>}
+  </div>;
+}
+
+export function RecordList({ children }: { children: ReactNode }) {
+  return <ul className="mz-record-list" role="list">{children}</ul>;
+}

@@ -44,6 +44,8 @@ let failLogout = true;
 let slowLogout = false;
 let logoutRequests = 0;
 let subscriptionState = "ACTIVE";
+let longOrderRecord = false;
+const longOrderName = "MZT Corporate International Extended Subscription";
 let registeredDevices = 1;
 let managementCalls=0, managementKey, managementBody, managementAction, failManagementRead=false;
 let holdManagementResponse;
@@ -185,7 +187,7 @@ const server = createServer(async (req, res) => {
     if (checkoutKeys.length === 1) return json({ error: { code: "INTERNAL" } }, 503);
     return json({ orderId: order.id }, 201);
   }
-  if (path === "/api/orders") return json(page(subscriptionState !== "EMPTY" && checkoutKeys.length > 1 ? [order] : []));
+  if (path === "/api/orders") return json(page(subscriptionState !== "EMPTY" && checkoutKeys.length > 1 ? [longOrderRecord ? {...order, moneyStatus:"PARTIAL_REFUND", snapshot:{...snapshot, name:longOrderName, price:{amountMinor:124999000,currency:"RUB"}}} : order] : []));
   if (path === "/api/orders/order-smoke") return json(order);
   if (path === "/api/orders/order-smoke/payments") return json(page([{ id: "attempt-local", status: "UNKNOWN",
     updatedAt: now, confirmedCaptures: [] }]));
@@ -995,6 +997,7 @@ try {
         productState = screen.product;
         subscriptionState = screen.subscription ?? "ACTIVE";
         registeredDevices = screen.devices ?? 1;
+        longOrderRecord = screen.id === "orders-long";
         if (screen.id === "support") ticket.unread = 1;
       },
       afterLoad: async screen => {
@@ -1051,6 +1054,7 @@ try {
         { id: "checkout", path: "/account/plans", ready: offer.name, afterLoad: true },
         { id: "order", path: "/account/orders/order-smoke", ready: "Попытки оплаты" },
         { id: "orders", path: "/account/orders", ready: offer.name },
+        { id: "orders-long", path: "/account/orders", ready: longOrderName },
         { id: "subscription", path: "/account/subscription", ready: "Состояние подписки" },
         { id: "connection", path: "/account/connect", ready: "Выберите платформу", afterLoad: true },
         { id: "connection-actions-open", path: "/account/connect", ready: "Выберите платформу", afterLoad: true },

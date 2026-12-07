@@ -1,3 +1,5 @@
+import { RecordCard, RecordList, RecordReference, shortReference } from "@vpn/ui/records";
+import "@vpn/ui/records/style.css";
 import { formatDuration } from "@vpn/shared/format/duration";
 import { formatInteger } from "@vpn/shared/format/number";
 import { ErrorSignal } from "@vpn/ui/error-signal";
@@ -212,8 +214,8 @@ export function PlansPage() {
   </>;
 }
 
-export function PageList<T extends { id: string }>({ path, empty, emptyIcon, emptyDescription, render, refetchInterval, timeline = false, compact = false }: {
-  path: string; empty: string; emptyIcon?: IconName; emptyDescription?: string; refetchInterval?: number; timeline?: boolean; compact?: boolean; render: (item: T) => ReactNode;
+export function PageList<T extends { id: string }>({ path, empty, emptyIcon, emptyDescription, render, refetchInterval, timeline = false, compact = false, records = false }: {
+  path: string; empty: string; emptyIcon?: IconName; emptyDescription?: string; refetchInterval?: number; timeline?: boolean; compact?: boolean; records?: boolean; render: (item: T) => ReactNode;
 }) {
   const [cursor, setCursor] = useState<string>();
   const suffix = cursor ? `?${new URLSearchParams({ cursor })}` : "";
@@ -221,7 +223,7 @@ export function PageList<T extends { id: string }>({ path, empty, emptyIcon, emp
   return <>
     <LoadState pending={query.isPending} error={query.error} retry={query.refetch} />
     {!query.isError && query.data?.items.length === 0 && <EmptyState title={empty} icon={emptyIcon}>{emptyDescription && <p className="mz-muted">{emptyDescription}</p>}</EmptyState>}
-    {!query.isError && (timeline ? <div className="mzt-history-list"><Timeline>
+    {!query.isError && (records ? <RecordList>{query.data?.items.map(item => <li key={item.id}>{render(item)}</li>)}</RecordList> : timeline ? <div className="mzt-history-list"><Timeline>
       {query.data?.items.map(item => <li key={item.id}>{render(item)}</li>)}
     </Timeline></div> : compact ? <ul className="mzt-compact-list">{query.data?.items.map(item => <li key={item.id}>{render(item)}</li>)}</ul> : <div className="mzt-stack">{query.data?.items.map(item => <Panel key={item.id}>{render(item)}</Panel>)}</div>)}
     <Pagination onFirst={cursor ? () => setCursor(undefined) : undefined}
@@ -240,11 +242,15 @@ function OrderFacts({ order }: { order: OwnerOrderSummary }) {
 }
 
 export function OrdersPage() {
-  return <><PageHeader title="Заказы" description="История покупок, оплаты и выдачи доступа." /><PageList<OwnerOrderSummary> path="/orders" timeline empty="Заказов пока нет." render={order => <>
-    <div className="mzt-feature-row"><h2><Link className="mzt-record-link" to={`/account/orders/${order.id}`}>{titleOf(order.snapshot)} <Icon name="arrow" size={16} /></Link></h2>
-      <strong className="mzt-order-price">{amount(order.snapshot.price.amountMinor, order.snapshot.price.currency)}</strong></div><p className="mz-muted">{date(order.createdAt)} · <Status registry={moneyStatus} value={order.moneyStatus} mode="compact" /></p>
-    <Disclosure className="mzt-disclosure" icon="receipt" label="Детали заказа"><OrderFacts order={order} /></Disclosure>
-  </>} /></>;
+  return <><PageHeader title="Заказы" description="История покупок, оплаты и выдачи доступа." /><PageList<OwnerOrderSummary> path="/orders" records empty="Заказов пока нет." render={order =>
+    <RecordCard density="balanced" reference={<span title={order.id}>Заказ / № {shortReference(order.id)}</span>}
+      status={<Status registry={moneyStatus} value={order.moneyStatus} mode="compact"/>}
+      title={titleOf(order.snapshot)} icon="receipt"
+      meta={<>{formatDuration(order.snapshot.durationMonths, "month", "compact") ?? "—"} · до {deviceCountText(order.snapshot.deviceLimit)}<br/>{date(order.createdAt)}</>}
+      value={amount(order.snapshot.price.amountMinor, order.snapshot.price.currency)}
+      action={<Link className="mzt-record-link" to={`/account/orders/${order.id}`} aria-label={"Подробнее о заказе "+titleOf(order.snapshot)}>Подробнее <Icon name="arrow" size={16}/></Link>}
+      details={<Disclosure className="mzt-disclosure" icon="receipt" label="Детали заказа"><RecordReference value={order.id} label="Идентификатор заказа" copy/><OrderFacts order={order}/></Disclosure>}
+    />} /></>;
 }
 
 export function OrderPage() {
