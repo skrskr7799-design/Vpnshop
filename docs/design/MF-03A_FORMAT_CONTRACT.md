@@ -32,3 +32,7 @@ A audit/contract and interactive concepts; B isolated pure format modules and te
 ## Owner-approved preservation rule
 
 Do not modify the dashboard labyrinth/chronograph component, its assets, styles, or its rendering and countdown call site as part of MF-03. Verify preservation against baseline 89e58c6 during migration and acceptance. Any future change requires explicit owner approval. The Duration mockup is illustrative only. Local time means the browser's effective timezone, not the VPS timezone or a fixed offset; UTC API instants remain unchanged. No new timezone setting requested.
+
+## MF-03B core API
+
+Use narrow subpaths: @vpn/shared/format/number (formatInteger, exact integer parsing), /temporal (formatInstant, formatCalendarDate, instantDayKey, instantOffsetLabel), /language (formatCount with standalone/after-limit roles), /duration (formatDuration and explicit-reference remaining24HourDays), /units (formatBytes and exact formatByteCount). Existing @vpn/shared/money-display remains unchanged. Null is missing/invalid, not zero or unlimited. Timestamp inputs require explicit ISO offset/Z; date-only values use the separate calendar API. Offset labels are evaluated at the record instant. Precision 0–2 for rounded byte display, SI/IEC explicit. API stores no preferences and does not change transport values. No migration in B; original chronograph untouched. Existing UI owners choose role and contextual fallback in C/D/E. No global barrel export.

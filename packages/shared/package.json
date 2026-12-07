@@ -16,7 +16,12 @@
     "./errors/admin": "./src/errors/admin.ts",
     "./payment": "./src/schemas/payment.ts",
     "./support": "./src/schemas/support.ts",
-    "./money-display": "./src/money-display.ts"
+    "./money-display": "./src/money-display.ts",
+    "./format/number": "./src/format/number.ts",
+    "./format/temporal": "./src/format/temporal.ts",
+    "./format/language": "./src/format/language.ts",
+    "./format/duration": "./src/format/duration.ts",
+    "./format/units": "./src/format/units.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
