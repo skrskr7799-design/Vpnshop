@@ -367,8 +367,9 @@ try {
     return state?.querySelector(".mz-semantic-status__label")?.textContent === "Уточняется" && Boolean(state.querySelector("svg"));
   })()`);
   assert.ok(await evaluate(`(() => {
-    const facts = document.querySelector(".mzt-record-facts");
-    const money = [...(facts?.querySelectorAll("dt") ?? [])].find(node => node.textContent === "Оплата")?.nextElementSibling;
+    const facts = document.querySelector("dl.mz-record-facts");
+    const money = [...(facts?.querySelectorAll(":scope > .mz-record-fact") ?? [])]
+      .find(row => row.querySelector(":scope > dt")?.textContent === "Оплата")?.querySelector(":scope > dd");
     const state = money?.querySelector(".mz-semantic-status[data-tone=waiting][data-known=true]");
     return state?.querySelector(".mz-semantic-status__label")?.textContent === "Ждёт оплаты" && Boolean(state.querySelector("svg"));
   })()`), "Order money is independently waiting while the payment attempt is unknown");
