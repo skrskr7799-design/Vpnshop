@@ -41,4 +41,25 @@ assert.doesNotMatch(webSmoke,/main \.mzt-panel-heading time/,"Notification smoke
 assert.ok(workspace.includes('<Identity appearance="signature" embedded') && workspace.includes('heading={<PageHeader title={name}'),"Admin client header uses shared Identity and preserves PageHeader");
 assert.ok(connection.includes('deviceRecordIcon(item.platform)') && actions.includes('deviceRecordIcon(device.platform)') && !connection.includes('function deviceIcon('),"Both apps share platform glyph selection");
 assert.ok(actions.includes('<DeviceRecord') && actions.includes('status={query.isError ? "STALE" : "REGISTERED"}') && actions.includes('action={!blocked && device.selector ? <Action title="Отвязать устройство" iconOnly operation="user.panel_access.request"') && actions.includes('permission="access:write" target={row.id} version={version} payload={{ kind: "UNLINK_ONE", selector: device.selector }}'),"Admin device record preserves blocked/selector/command authorization");
-console.log("MZT record guard: shared tokens, typed status, client/admin records and protected device command integration verified");
+// Owner-protected capsule: approved E2 (906786d) source, independently compared with F1.
+const capsuleUI=await read("packages/ui/src/index.tsx");
+function protectedSlice(source,start,end) {
+  const a=source.indexOf(start),b=source.indexOf(end,a+start.length);
+  assert.ok(a>=0&&b>a,"Protected capsule boundary missing: "+start);
+  return source.slice(a,b);
+}
+const capsuleSections=[
+  protectedSlice(capsuleUI,"type TabItem =","export function statusTone("),
+  protectedSlice(workspace,"const customerTabs:","function UserDetails()"),
+  protectedSlice(workspace,"  const tabs = customerTabs.filter",'  return <article className="admin-customer">'),
+  workspace.split("\n").find(line=>line.includes('<Tabs capsule label="Разделы карточки пользователя"')),
+];
+const capsuleExpected=[{"length":5714,"hash":"3cf9504434f42241"},{"length":556,"hash":"9b7cf5f176450578"},{"length":416,"hash":"1a54a7577bd7f844"},{"length":99,"hash":"ee45abb3c6417725"}];
+for(const [i,source] of capsuleSections.entries()){
+  assert.ok(source,"Protected capsule source missing");
+  let hash=14695981039346656037n;
+  for(let j=0;j<source.length;j++)hash=BigInt.asUintN(64,(hash^BigInt(source.charCodeAt(j)))*1099511628211n);
+  assert.deepEqual({length:source.length,hash:hash.toString(16)},capsuleExpected[i],"Protected capsule implementation/configuration changed; owner approval required (section "+i+")");
+}
+// Foundation CSS including capsule styles already has an exact blob guard in audit-format.
+console.log("MZT record guard: shared records, protected device command and four capsule source sections verified");

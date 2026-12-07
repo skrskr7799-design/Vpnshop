@@ -87,6 +87,8 @@
 .command { min-width: 0; }
 .command > .mz-disclosure-reveal > .mz-disclosure-content { padding-inline: 12px; }
 .command form { max-width: 44rem; margin-block: .8rem; }
+/* Graphite Cipher opens its existing command form across the record content. */
+.mz-device-record-action > .command[open] > .mz-disclosure-reveal > .mz-disclosure-content > form { max-width: none; inline-size: 100%; }
 .admin-command-result { display: grid; gap: 8px; min-width: 0; }
 .admin-command-result > .mz-disclosure > .mz-disclosure-trigger { background: transparent; border-color: var(--mz-line); color: var(--mz-secondary); font-size: .8rem; }
 .command button { justify-self: start; }

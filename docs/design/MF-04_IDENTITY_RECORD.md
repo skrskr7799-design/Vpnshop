@@ -39,3 +39,7 @@ Checkout uses shared ordered facts; exact total, duration, conditional approxima
 ### Administrative integration F1
 
 Customer details embed shared signature Identity around existing PageHeader, no extra cut surface. Both applications share Graphite Cipher DeviceRecord and platform glyph mapping; admin supplies actual local registration/update times and observation state. Admin unlink is the existing authorized Action with icon-only native disclosure, full-width open form and existing secure preview. Preserve blocked operations, exact selector/target/version, permission, audit reason and password/TOTP proof. Tests use synthetic devices only and cancel before sending a protected command.
+
+### Owner-protected capsule
+
+The existing capsule navigation is explicitly immutable without owner approval, including geometry, styling, animation, overflow, keyboard behavior, selection and routing. Record Guard fingerprints the approved Tabs/SectionCapsule implementation, customer tab definitions, selection/hash wiring and invocation against E2 906786d; shared style.css is already blob-protected. The F1 administrative device form may expand across its record content but must not modify capsule or unrelated forms.
