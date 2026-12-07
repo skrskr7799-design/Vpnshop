@@ -192,3 +192,11 @@ F6B CI 47687876719 passed (724 tests, 780 viewport checks, no PNG capture); web/
 ## MF-02G2 — OAuth callback stability
 
 G1 CI 47689410419 passed: 724 tests, 780 viewport checks, 468 PNGs, Living Action actual pending geometry/lock/Escape passed. OAuth CLS 0.1026 reproduced in all three samples; outer scene recenters as panel grows. Narrow web callback-only layout anchor, preserve existing auth and lazy error registry; short callback variants may sit above center. Add OAuth CLS <=0.1 mandatory gate and wait for complete error content before visual capture. See [acceptance evidence](MF-02G_FINAL_ACCEPTANCE.md). Full visual CI pending; no claim of pixel or physical Safari acceptance. Main/release unchanged.
+
+## MF-02 — automated technical acceptance
+
+G2 Toolchain CI 47735575351 on 89e58c6 passed all steps. Geometry inventory 130 sources/119 radius declarations/zero violations; 12 lab width/DPR combinations and forced-colors fallback; Living Action actual pending bounds/lock/Escape passed; 780 responsive checks and 468 screen PNGs plus lab. Web/admin entry JS gzip 153.22/139.27 decimal kB (budget 153600 bytes). Web login LCP 1560 ms / CLS .0139; OAuth 1544 ms / .0075 (previous .1026, ~92.7% reduction); dashboard 2200 ms / .0016. Admin login 1488 ms / .0009; dashboard 2096 ms / .0000. Artifact 16024037095 (102326538 bytes). Automated MF-02 scope accepted; manual review of actual PNGs and physical Safari/WebKit remain release gates, not claimed complete. Durable/relogin recovery deferred; actual payment provider flow not enabled. No release or merge authorization. MF-03 design/audit may proceed independently.
+
+## MF-03A — Format System design audit
+
+[Focused source audit and proposed contract](MF-03A_FORMAT_CONTRACT.md) records actual money/date/count/duration differences, narrow module plan and proposed display roles. Owner review required for timezone and unit presentation before runtime migration. No production changes.
