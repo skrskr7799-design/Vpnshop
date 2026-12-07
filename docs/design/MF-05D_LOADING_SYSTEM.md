@@ -24,3 +24,7 @@ D1/D2A CI 47837606931 green: 140 source files/124 geometry declarations/0 violat
 ## D2B correction / D3A
 
 CI 47841431628 failed only admin browser smoke at line 671, waiting for active refresh after synthetic visibilitychange; typecheck/lint/geometry/protected guards/build/unit/API/PG passed. Replace unreliable synthetic focus trigger with a user-visible existing-style 44px manual refresh control in ordinary list headers (not exact search), calling query.refetch and disabled while fetching. Keep polling and focus behavior unchanged. Fixture counts filtered users HTTP reads, holds pending result, retains row/slot <1px tolerance, tests 503, 403 and recovery via existing error retry. Add metric skeleton owner five-width geometry and support permission-label checks with held real dashboard response. New CI required; do not claim final acceptance until green.
+
+## D3A acceptance
+
+CI 47844101195 passed all gates, including actual manual list refresh, stable row/slot (<1px), transient failure, denial and recovery; owner/support metric skeleton coverage. 500/500 unit tests across five workspaces; web entry gzip 153.55 kB/admin 139.69 kB. Geometry 140 files/124 declarations/0 violations. Loading accepted in automated Chromium; physical Safari and final visual audit remain MF-05G.

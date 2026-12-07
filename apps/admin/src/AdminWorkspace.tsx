@@ -1,3 +1,4 @@
+import { productDiagnosticFacts, serviceDiagnosticFacts } from "./diagnostic-presentation";
 import { Identity, RecordFacts, shortReference } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
 import { adminTime, adminNumber, adminTimeContext } from "./format-presentation";
@@ -499,17 +500,18 @@ function Operations() {
   const service = useAdmin<OperationsStatus>("/operations/status", 30_000);
   const product = service.data?.product;
   const configuration = service.isError ? undefined : product;
+  const diagnosticProduct = productDiagnosticFacts(product);
   return <><PageHeader title="Сервисы" description="Состояние фоновых процессов и внешних зависимостей." />
     <RequestState state={service} layout="compact-records" label="Получаем состояние сервисов…" />
     {service.data && <><p className="admin-meta"><time dateTime={service.data.asOf}>Обновлено {adminTime(service.data.asOf)}</time>{service.isError && " · Последние известные данные"}</p>
       <section className="mz-card panel admin-service-section"><h2>Состояние сервисов</h2>
         <p className="admin-meta">Результаты проверок, а не настройки установки.</p>
         {!service.isError && !service.isPending && !service.data.services.length && <SemanticEmptyState kind="observation" title="Наблюдений пока нет"><p className="admin-meta">Нет данных для оценки.</p></SemanticEmptyState>}
-        <div className="admin-service-grid">{service.data.services.map(source => <section className="admin-service-item" key={source.key}>
+        <div className="admin-service-grid">{service.data.services.map(source => { const facts = serviceDiagnosticFacts(source.key, source.data); return <section className="admin-service-item" key={source.key}>
           <div className="dashboard-source-heading"><h3>{serviceTitle[source.key] ?? "Другой сервис"}</h3></div>
           <Freshness source={service.isError && source.state === "FRESH" ? { ...source, state: "STALE" } : source} />
-          {source.data && <Disclosure variant="compact" className="admin-source-diagnostic" label="Данные проверки"><Facts data={source.data} /></Disclosure>}
-        </section>)}</div>
+          {Object.keys(facts).length > 0 && <Disclosure variant="compact" className="admin-source-diagnostic" label="Данные проверки"><Facts data={facts} /></Disclosure>}
+        </section>; })}</div>
         {canInvestigate && <Link className={buttonClass("secondary")} to="/operations/inventory">Сверка с Remnawave</Link>}
       </section>
       {product && <section className="mz-card panel admin-service-section"><h2>Доступность магазина</h2>
@@ -523,7 +525,7 @@ function Operations() {
         <RecordFacts density="balanced" className="admin-service-facts" items={integrationFields.map(([key, label]) => ({
           key, label, value:<ConfigurationStatus value={configuration?.[key]} kind="integration"/>
         }))}/>
-        <Disclosure variant="compact" className="admin-source-diagnostic" label="Технические сведения"><Facts data={product} /></Disclosure>
+        {Object.keys(diagnosticProduct).length > 0 && <Disclosure variant="compact" className="admin-source-diagnostic" label="Технические сведения"><Facts data={diagnosticProduct} /></Disclosure>}
       </section>}
       {canManageAccess && typeof service.data.panelAccessReview === "number" && <section className="mz-card panel admin-service-section">
         <h2>Управление подключениями</h2>

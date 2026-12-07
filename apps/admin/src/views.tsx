@@ -30,6 +30,7 @@ import { api, adminError, ApiError } from "./api";
 import { ErrorSignal } from "@vpn/ui/error-signal";
 import type { ErrorPresentation } from "@vpn/shared/errors/core";
 import { reasonDescription, filterCaption, isLiteralField } from "./language-presentation";
+import { reviewedReason } from "./diagnostic-presentation";
 import { useCan, useSession } from "./session";
 
 export type Row = Record<string, unknown> & { id: string };
@@ -133,8 +134,9 @@ function FinanceCaseState({ value }: { value: unknown }) {
   return <StatusView presentation={lookupStatus(financeStates, value, "admin")} mode="compact" />;
 }
 function ReasonCode({ value }: { value: unknown }) {
-  if (typeof value !== "string" || !value) return valueText(value);
-  return <Disclosure variant="compact" className="admin-source-diagnostic" label={reasonDescription(value)}><CodeDisplay>{value}</CodeDisplay></Disclosure>;
+  if (value == null || value === "") return "—";
+  const code = reviewedReason(value);
+  return code ? <Disclosure variant="compact" className="admin-source-diagnostic" label={reasonDescription(code)}><CodeDisplay>{code}</CodeDisplay></Disclosure> : <span>Причина не распознана</span>;
 }
 function fieldMoney(data: Record<string, unknown>, key: string): string | null {
   const value = data[key];
@@ -446,19 +448,15 @@ type DashboardData = {
   alerts: { kind: string; reasonCode: string }[];
 };
 const sourceTitle: Record<string, string> = { panel: "Remnawave", worker: "Обработка подписок", jobs: "Выдача", payments: "Платежи" };
-const sourceReason: Record<string, string> = {
-  PANEL_DISABLED: "Выдача через Remnawave отключена оператором.", PANEL_UNAVAILABLE: "Панель недоступна", PANEL_PROBE_FAILED: "Не удалось проверить панель",
-  NO_HEARTBEAT: "Нет отчёта обработчика", WORKER_STALE: "Нет свежего отчёта обработчика", WORKER_NOT_READY: "Обработчик не готов",
-  JOBS_OVERDUE: "Есть просроченные задачи выдачи", PAYMENTS_STUCK: "Есть платежи на сверке",
-};
 
 export function Freshness({ source }: { source: MetricSource }) {
+  const code = reviewedReason(source.reasonCode);
   return <div className="admin-source-freshness"><div className="mz-observation" data-observation={source.reasonCode === "PANEL_DISABLED" ? "disabled" : source.state}>
     <StatusView presentation={observationPresentation(source.state, source.reasonCode)} mode="compact" />
     {source.observedAt && <time dateTime={source.observedAt} className="mz-observation-time">Проверено {adminTime(source.observedAt)}</time>}
     <div className="mz-observation-detail">
-    {source.reasonCode && <><p>{sourceReason[source.reasonCode] ?? "Причина указана в подробностях"}</p>
-      <Disclosure variant="compact" className="admin-source-diagnostic" label="Подробности"><CodeDisplay>{source.reasonCode}</CodeDisplay></Disclosure></>}
+    {source.reasonCode && <><p>{code ? reasonDescription(code) : "Причина не распознана"}</p>
+      {code && <Disclosure variant="compact" className="admin-source-diagnostic" label="Подробности"><CodeDisplay>{code}</CodeDisplay></Disclosure>}</>}
   </div></div></div>;
 }
 
@@ -590,8 +588,8 @@ export function Dashboard() {
         </div>
         {data.alerts.length ? <ul className="admin-alert-list">{data.alerts.map(({ kind, reasonCode }) =>
           <li key={kind + reasonCode}><Icon name="pulse" size={16} />
-            {kind === "panel" && services ? <Link to="/operations">{sourceReason[reasonCode] ?? "Требуется проверка"}</Link>
-              : sourceReason[reasonCode] ?? "Требуется проверка"}{!Object.hasOwn(sourceReason, reasonCode) && <Disclosure variant="compact" className="admin-source-diagnostic" label="Подробности"><CodeDisplay>{reasonCode}</CodeDisplay></Disclosure>}</li>)}</ul>
+            {kind === "panel" && services ? <Link to="/operations">{reviewedReason(reasonCode) ? reasonDescription(reasonCode) : "Требуется проверка"}</Link>
+              : reviewedReason(reasonCode) ? reasonDescription(reasonCode) : "Требуется проверка"}</li>)}</ul>
           : <p className="admin-meta">Нет активных предупреждений по доступным источникам.</p>}
       </section>
       <h2>Показатели магазина</h2>

@@ -368,3 +368,7 @@ D1/D2A CI 47837606931 passed; web 153.54 kB/admin 139.70 kB entry gzip; 0 geomet
 ## MF-05D2B correction / D3A
 
 CI 47841431628 passed all non-browser gates; admin smoke missed synthetic visibilitychange refresh. Add explicit compact manual refresh action (44px native icon button, disabled while fetching) to ordinary admin list headers and use actual user-triggered read in regression. Keep existing automatic refresh behavior. Require HTTP request counts, active/idle geometry, 503 retention, 403 suppression, recovery. Add metric skeleton owner five-width and support role finance-placeholder checks. Protected assets, main, backend and budgets unchanged. CI pending.
+
+## MF-05D accepted / MF-05E1 Diagnostics
+
+CI 47844101195 passed all gates (500 unit tests, stable refresh lifecycle, permission-gated metrics, geometry 0 violations, web/admin entry gzip 153.55/139.69 kB). MF-05D accepted automatically. E1 narrow display projection for operations/service facts and reviewed reason registry, no backend changes, no new checks or invented metrics. E2 acceptance and remaining diagnostics inventory next.

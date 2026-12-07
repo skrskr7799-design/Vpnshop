@@ -1,7 +1,7 @@
 import { lookupStatus } from "@vpn/ui/status/core";
 import { financeCaseStatus as financeRegistry } from "@vpn/ui/status/registry/finance";
 import { subscriptionRight } from "@vpn/ui/status/registry/subscriptions";
-const reasons: Readonly<Record<string, string>> = {
+export const diagnosticReasons: Readonly<Record<string, string>> = {
   PANEL_DISABLED: "Выдача через Remnawave отключена", PANEL_UNAVAILABLE: "Панель недоступна",
   PANEL_PROBE_FAILED: "Не удалось проверить панель", NO_HEARTBEAT: "Нет отчёта обработчика",
   WORKER_STALE: "Нет свежего отчёта обработчика", WORKER_NOT_READY: "Обработчик не готов",
@@ -13,7 +13,7 @@ export function financeCaseStatus(value: unknown): string | undefined {
   return presentation.known ? presentation.label : undefined;
 }
 export function reasonDescription(value: string): string {
-  return Object.hasOwn(reasons, value) ? reasons[value]! : "Причина в подробностях";
+  return Object.hasOwn(diagnosticReasons, value) ? diagnosticReasons[value]! : "Причина в подробностях";
 }
 export function filterCaption(value: string, options?: readonly (string | { value: string; label: string })[], fallback?: string): string {
   const option = options?.find(item => typeof item !== "string" && item.value === value);
