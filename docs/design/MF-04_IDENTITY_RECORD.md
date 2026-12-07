@@ -1,0 +1,13 @@
+# MF-04 Identity & Record — owner-approved contract
+
+## Approved visual system
+
+- Identity: Matte single-letter avatar; expanded Signature uses existing Soft Cipher G2, top-right and bottom-left cuts, rounded fallback. Compact identity stays neutral and does not invent a role/contact/status. No extra Identity Mark now.
+- Record: retain the original approved layout — top identity/reference and status, central content, bottom significant value/action. Alternative composition experiments are not approved defaults. Three contextual densities (not a new user setting). Facts stable label/value grid; allow wrapping/growth without horizontal overflow or unexpected movement of actions.
+- Reference: shortened prefix is presentation only and may collide; full source identifier remains available and copy preserves original characters. No change to server identifiers/search semantics.
+- Device Record: Graphite Cipher hybrid, matte icon tile + G2 two diagonal soft cuts; compact typography. Unlink only icon on card, meaningful accessible label/title and 44px minimum target. Existing Inline Bridge/critical confirmation unchanged; permission and operation logic stays with owners. Preserve actual platform/model, registration and update time, never infer online/last activity from registration. Stale observations labelled. No new dependency or icon SDK migration in MF-04.
+- Protect current support card composition, approved navigation, MZT Chronograph and all business logic. Do not change API/auth/billing/entitlement. Reuse prior Status, Geometry, Format, Error, Actions.
+
+## Implementation order
+
+B1 shared isolated identity/reference/device primitives and client device pilot; B2 identity/reference integration and tests; C record/density; D Facts; E client integration; F admin integration including device actions with existing proof/permission; G full viewport and visual acceptance. Exact sequence may group safe isolated changes. Identity Mark deferred unless owner revisits. Verify long values/unknown/missing, narrow viewport, keyboard/focus, disabled/pending semantics, current performance budgets and protected chronograph. Never merge main or publish release without owner approval.

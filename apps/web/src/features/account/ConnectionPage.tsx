@@ -1,4 +1,7 @@
 import { ErrorSignal } from "@vpn/ui/error-signal";
+import { DeviceRecord } from "@vpn/ui/records";
+import "@vpn/ui/records/style.css";
+import "./device-record.css";
 import type { ErrorPresentation } from "@vpn/shared/errors/core";
 import { accountError } from "./errors";
 import { accessFailure, accessUnresolved, parseAccessReceipt, type AccessKind } from "./access-execution";
@@ -7,7 +10,7 @@ import type { AccessTarget } from "./access-recovery-store";
 import { Status, StatusView } from "@vpn/ui/status";
 import { panelAccessStatus } from "@vpn/ui/status/registry/access";
 import { connectionPresentation } from "./status-presentation";
-import { Disclosure, Button, Card, CopyField, ConfirmDialog, ConfirmationBridge, LivingActionStatus, Icon, InfoTip, PageHeader, PlatformSelector, type PlatformChoice, type IconName, buttonClass } from "@vpn/ui";
+import { Disclosure, Button, Card, CopyField, ConfirmDialog, ConfirmationBridge, LivingActionStatus, Icon, IconButton, InfoTip, PageHeader, PlatformSelector, type PlatformChoice, type IconName, buttonClass } from "@vpn/ui";
 import qrcode from "qrcode-generator";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
@@ -266,19 +269,17 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
         {access.data?.enabled && devices.data.total > 0 && <Button variant="danger" disabled={blocked}
           onClick={() => choose("UNLINK_ALL", "Отвязать все устройства")}>Отвязать все устройства</Button>}
         <ul className="mzt-device-list">{devices.data.items.map((item, index) => <li key={item.selector ?? item.registeredAt + index}>
-          <Icon name={deviceIcon(item.platform)} size={20} />
-          <div>
-            <strong>{item.model || item.platform || "Модель не указана"}</strong>
-            {item.platform && item.model && <small>{item.platform}</small>}
-            <small>Добавлено {date(item.registeredAt)} · Обновлено {date(item.updatedAt)}</small>
-          </div>
-          {access.data?.enabled && item.selector && <Disclosure variant="menu" icon="more" label="Действия с устройством">
-            <Button variant="danger" disabled={blocked || Boolean(target)} onClick={event=>{
-              const menu=event.currentTarget.closest("details");
-              if(menu){menu.open=false;menu.querySelector("summary")?.focus({preventScroll:true});}
-              choose("UNLINK_ONE","Отвязать "+(item.model || item.platform || "устройство"),item.selector);
-            }}>Отвязать</Button>
-          </Disclosure>}
+          <DeviceRecord name={item.model || item.platform || "Модель не указана"} icon={deviceIcon(item.platform)}
+            platform={item.model ? item.platform : null} registered={date(item.registeredAt)} updated={date(item.updatedAt)}
+            status={devices.isError ? "Последние известные данные" : "Зарегистрировано"}
+            action={access.data?.enabled && item.selector ? <IconButton className="mzt-device-unlink" icon="unlink"
+              label={"Отвязать "+(item.model || item.platform || "устройство")} title="Отвязать устройство"
+              aria-disabled={blocked || Boolean(target)} onClick={event=>{
+                if(blocked || target)return;
+                // Keep the actual trigger focusable so the existing bridge can restore it on Escape/cancel.
+                event.currentTarget.focus({preventScroll:true});
+                choose("UNLINK_ONE","Отвязать "+(item.model || item.platform || "устройство"),item.selector);
+              }}/> : undefined}/>
           {inline && target && target.selector===item.selector && <ConfirmationBridge open={dialogOpen}
             title={target.label+"?"} icon="unlink" context="Управление VPN-доступом" impact="critical"
             confirmLabel={uncertain?"Повторить тот же запрос":"Отвязать"} busy={pending} confirmDisabled={confirmDisabled}

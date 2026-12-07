@@ -1,0 +1,47 @@
+/* MF-04: isolated authenticated record surfaces. No changes to chronograph styles. */
+.mz-record-identity, .mz-device-record {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center; gap: 12px; min-inline-size: 0;
+}
+.mz-record-identity[data-appearance="signature"], .mz-device-record {
+  --mzt-geometry-fill: var(--mz-raised); --mzt-geometry-outline: #453951;
+  --mzt-geometry-fallback-outline: #453951;
+  min-block-size: 84px; padding: 14px;
+}
+.mz-record-identity[data-appearance="signature"] { min-block-size: 100px; grid-template-columns: auto minmax(0,1fr); }
+.mz-record-avatar, .mz-device-record-icon {
+  display: grid; place-items: center; flex: none; inline-size: 36px; block-size: 36px;
+  background: #282131; color: #C8B4E6; border: 1px solid #393043;
+  border-radius: var(--mzt-geometry-control); font-size: 1.125rem; font-weight: 500;
+}
+.mz-record-identity[data-appearance="signature"] .mz-record-avatar { inline-size: 64px; block-size: 64px; font-size: 2rem; }
+.mz-record-identity-body, .mz-device-record-content {
+  display: grid; gap: 2px; min-inline-size: 0; overflow-wrap: anywhere;
+}
+.mz-record-identity-body strong, .mz-device-record-content strong { font-weight: 600; line-height: 1.4; }
+.mz-record-identity[data-appearance="signature"] .mz-record-identity-body strong { font-size: 1.25rem; }
+.mz-record-secondary, .mz-record-reference-label { color: var(--mz-secondary); font-size: .78rem; overflow-wrap: anywhere; }
+.mz-record-role { color: var(--mz-violet); font-size: .78rem; }
+.mz-record-identity-footer { display: flex; justify-content: space-between; align-items: start; flex-wrap: wrap; gap: 8px; min-inline-size: 0; }
+.mz-record-identity-footer > * { min-inline-size: 0; max-inline-size: 100%; overflow-wrap: anywhere; }
+.mz-record-identity[data-appearance="signature"] .mz-record-identity-footer {
+  grid-column: 1 / -1; border-block-start: 1px solid var(--mz-line); padding-block-start: 10px;
+}
+.mz-record-reference { display: grid; gap: 3px; min-inline-size: 0; overflow-wrap: anywhere; }
+.mz-record-reference-line { display: flex; align-items: center; gap: 6px; min-inline-size: 0; }
+.mz-record-reference-line > span { min-inline-size: 0; overflow-wrap: anywhere; }
+.mz-record-reference code { white-space: normal; overflow-wrap: anywhere; }
+.mz-device-record-icon { inline-size: 48px; block-size: 48px; }
+.mz-device-record-status { font-size: .75rem; color: var(--mz-secondary); }
+.mz-device-record-action { min-inline-size: 44px; display: grid; justify-items: end; }
+.mz-device-record-action .mz-icon-button { min-inline-size: 44px; min-block-size: 44px; color: var(--mz-secondary); }
+.mz-device-record-action .mz-icon-button:hover:not([aria-disabled="true"]) { color: var(--mz-danger); }
+.mz-device-record-action .mz-icon-button[aria-disabled="true"] { opacity: .55; cursor: default; }
+@media (max-width: 360px) {
+  .mz-device-record { gap: 8px; padding: 12px; }
+  .mz-device-record-icon { inline-size: 40px; block-size: 40px; }
+  .mz-record-identity[data-appearance="signature"] { gap: 10px; }
+}
+@media (forced-colors: active) {
+  .mz-record-avatar, .mz-device-record-icon { color: CanvasText; border-color: CanvasText; background: Canvas; }
+}

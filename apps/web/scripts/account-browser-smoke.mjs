@@ -536,8 +536,8 @@ try {
   await click("Отмена");
   await until('!document.querySelector("dialog[open]")');
   const openDeviceBridge=async()=>{
-    await evaluate('document.querySelector(".mzt-device-list summary").click()');
-    await click("Отвязать");
+    assert.ok(await evaluate('(()=>{const row=document.querySelector(".mzt-device-list .mz-device-record");const action=row?.querySelector(".mzt-device-unlink");const r=action?.getBoundingClientRect();return row?.dataset.mztGeometry==="cipher-duo" && r?.width>=44 && r?.height>=44 && action.getAttribute("aria-label")==="Отвязать Synthetic device" && !action.innerText.trim() && action.getAttribute("aria-disabled")==="false";})()'), "Graphite Cipher action has an accessible icon-only target");
+    await evaluate('document.querySelector(".mzt-device-unlink").click()');
     await until('Boolean(document.querySelector(".mzt-device-list li > .mz-confirmation-bridge:not([hidden])")) && !document.querySelector("dialog[open]")');
     await until('document.activeElement.matches(".mz-confirmation-bridge h3")');
     assert.ok(await evaluate('(()=>{const bridge=document.querySelector(".mzt-device-list .mz-confirmation-bridge");const row=bridge.closest("li").getBoundingClientRect();const box=bridge.getBoundingClientRect();return box.width<=row.width+1 && box.width>=row.width-1 && bridge.innerText.includes("Synthetic device") && bridge.innerText.includes("снова");})()'));
@@ -545,7 +545,7 @@ try {
   await openDeviceBridge();
   await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
   await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
-  await until('!document.querySelector(".mz-confirmation-bridge:not([hidden])") && document.activeElement.matches(".mzt-device-list summary")');
+  await until('!document.querySelector(".mz-confirmation-bridge:not([hidden])") && document.activeElement.matches(".mzt-device-unlink")');
   assert.equal(managementCalls,0);
   await openDeviceBridge();
   // Hold the first fixture response to inspect the actual shared pending control.

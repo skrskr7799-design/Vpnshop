@@ -1,0 +1,4 @@
+/* Scoped replacement of the old list row; the bridge remains a separate full-width sibling. */
+.mzt-device-list:has(> li > .mz-device-record) { display: grid; gap: 8px; }
+.mzt-device-list > li:has(> .mz-device-record) { display: block; padding: 0; border: 0; min-width: 0; }
+.mzt-device-list > li > .mz-confirmation-bridge:not([hidden]) { margin-block-start: 10px; }
