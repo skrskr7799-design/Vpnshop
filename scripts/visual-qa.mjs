@@ -293,24 +293,35 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
       assert.deepEqual(geometry.unlabeled, [], `${site} ${screen.id} field labels`);
       assert.deepEqual(geometry.narrow, [], `${site} ${screen.id} control targets`);
       if (site === "web" && ["orders","orders-long"].includes(screen.id)) {
-        assert.ok(await evaluate(`(() => {
+        const record = await evaluate(`(() => {
           const card=document.querySelector(".mz-record-card[data-density=balanced]");
-          if(!card || !card.closest(".mz-record-list"))return false;
-          const rect=e=>e.getBoundingClientRect(), bounds=rect(card);
-          const nodes=[".mz-record-id",".mz-record-status",".mz-record-content",".mz-record-value",".mz-record-action",".mz-record-details"].map(q=>card.querySelector(q));
-          if(nodes.some(n=>!n))return false;
+          if(!card || !card.closest(".mz-record-list"))return {present:false};
+          const rect=e=>{const r=e.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height};};
+          const bounds=rect(card);
+          const selectors=[".mz-record-id",".mz-record-status",".mz-record-content",".mz-record-value",".mz-record-action",".mz-record-details"];
+          const nodes=selectors.map(q=>card.querySelector(q));
+          if(nodes.some(n=>!n))return {present:true,missing:selectors.filter((_,i)=>!nodes[i])};
           const [id,status,body,value,action,details]=nodes.map(rect);
           const link=card.querySelector(".mz-record-action a"), linkRect=link&&rect(link);
-          const price=card.querySelector(".mz-record-value").textContent.replace(/\\s/g," ");
-          const state=card.querySelector(".mz-record-status .mz-semantic-status__label")?.textContent;
-          return nodes.every(n=>{const r=rect(n);return r.left>=bounds.left-1&&r.right<=bounds.right+1&&n.scrollWidth<=n.clientWidth+1;}) &&
-            id.right<=status.left+1 && Math.max(id.bottom,status.bottom)<=body.top+1 &&
-            body.bottom<=Math.min(value.top,action.top)+1 && value.right<=action.left+1 &&
-            Math.max(value.bottom,action.bottom)<=details.top+1 && linkRect?.height>=44 && linkRect?.width>=44 &&
-            link?.getAttribute("href")==="/account/orders/order-smoke" &&
-            price.includes(${JSON.stringify(screen.id==="orders-long"?"1 249 990,00":"270,00")}) &&
-            state===${JSON.stringify(screen.id==="orders-long"?"Частичный возврат":"Ждёт оплаты")};
-        })()`), `MZT Record four zones, exact price, semantic state and action fit at ${width}px (${screen.id})`);
+          return {present:true,bounds,slots:Object.fromEntries(nodes.map((n,i)=>[selectors[i],{...rect(n),scrollWidth:n.scrollWidth,clientWidth:n.clientWidth}])),
+            checks:{
+              contained:nodes.every(n=>{const r=rect(n);return r.left>=bounds.left-1&&r.right<=bounds.right+1&&n.scrollWidth<=n.clientWidth+1;}),
+              header:id.right<=status.left+1 && Math.max(id.bottom,status.bottom)<=body.top+1,
+              footer:body.bottom<=Math.min(value.top,action.top)+1 && value.right<=action.left+1,
+              details:Math.max(value.bottom,action.bottom)<=details.top+1,
+              hitTarget:!!linkRect&&linkRect.height>=44&&linkRect.width>=44
+            },
+            linkRect,href:link?.getAttribute("href"),
+            price:card.querySelector(".mz-record-value").textContent.replace(/\\s/g," ").trim(),
+            state:card.querySelector(".mz-record-status .mz-semantic-status__label")?.textContent};
+        })()`);
+        const context = `MZT Record at ${width}px (${screen.id}): ${JSON.stringify(record)}`;
+        assert.ok(record.present && !record.missing, context);
+        assert.deepEqual(record.checks, {contained:true,header:true,footer:true,details:true,hitTarget:true}, context);
+        assert.equal(record.href, "/account/orders/order-smoke", context);
+        // The default order snapshot uses 10000 RUB minor units, not the separate 27000 tariff.
+        assert.equal(record.price, screen.id==="orders-long"?"1 249 990,00 ₽":"100,00 ₽", context);
+        assert.equal(record.state, screen.id==="orders-long"?"Частичный возврат":"Ждёт оплаты", context);
       }
       if (site === "web" && screen.id === "order" && width === 320) {
         assert.ok(await evaluate(`(() => {
