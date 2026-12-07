@@ -39,3 +39,7 @@ Extend existing FormField/control composition; preserve native input/select/text
 - MF-05G: shared source guard and acceptance across both apps; current bundle budgets unchanged; full visual screenshot collection and physical Safari deferred to final Foundation acceptance, not automated browser checks.
 
 Stages/names after A are proposals; adjust with owner review. Main/production/release unchanged. No runtime code in A. No claim of visual acceptance or exhaustive coverage.
+
+## Owner approval
+
+Owner approved Quiet Field, Precision Field and Living Field. Implement incrementally on existing shared controls. The proposed MF-05 stages remain the working order; no new geometry or palette. B1 adds opt-in presentation only; exact production placement and full inventory remain B2+.

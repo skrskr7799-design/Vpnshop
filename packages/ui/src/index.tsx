@@ -79,13 +79,32 @@ export function Textarea({ className = "", ...props }: TextareaHTMLAttributes<HT
 export function Select({ className = "", ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
   return <select {...props} className={"mz-control " + className} />;
 }
-export function FormField({ label, hint, error, children }: { label: ReactNode; hint?: string; error?: string;
-  children: (props: { id: string; "aria-describedby"?: string; "aria-invalid"?: true }) => ReactNode }) {
+export type FieldFeedback = { state: "checking" | "confirmed" | "unavailable"; message: string };
+type FieldControlProps = { id: string; "aria-describedby"?: string; "aria-invalid"?: true };
+/** Presentation only: callers supply evidence; only an explicit error marks the input invalid. */
+export function FormField({ label, hint, error, feedback, reserveNote = false, children }: {
+  label: ReactNode; hint?: string; error?: string; feedback?: FieldFeedback; reserveNote?: boolean;
+  children: (props: FieldControlProps) => ReactNode;
+}) {
   const id = useId();
-  return <div className="mz-field"><label htmlFor={id}>{label}</label>
-    {children({ id, "aria-describedby": hint || error ? id + "-note" : undefined, "aria-invalid": error ? true : undefined })}
-    {(hint || error) && <p id={id + "-note"} className={error ? "mz-error" : "mz-muted"} role={error ? "alert" : undefined}>{error ?? hint}</p>}
+  const activeFeedback = error ? undefined : feedback;
+  const message = error || activeFeedback?.message || hint;
+  const hasNote = Boolean(message);
+  return <div className="mz-field" data-field-feedback={activeFeedback?.state} data-field-reserve-note={reserveNote || undefined}><label htmlFor={id}>{label}</label>
+    {children({ id, "aria-describedby": hasNote ? id + "-note" : undefined, "aria-invalid": error ? true : undefined })}
+    {(hasNote || reserveNote) && <p id={id + "-note"} className={error ? "mz-error" : activeFeedback ? "mz-field-note" : "mz-muted"}
+      role={error ? "alert" : activeFeedback || reserveNote ? "status" : undefined}>{message}</p>}
   </div>;
+}
+/** A native input with a short visible unit. The unit is also part of its accessible description. */
+export function PrecisionInput({ unit, leadingIcon, "aria-describedby": describedBy, type = "text", ...props }:
+  Omit<ComponentPropsWithRef<"input">, "type"> & { unit: string; leadingIcon?: IconName; type?: "text" | "number" }) {
+  const unitId = useId();
+  return <span className="mz-precision-input" data-leading-icon={leadingIcon ? true : undefined}>
+    {leadingIcon && <span className="mz-precision-icon"><Icon name={leadingIcon} size={18} /></span>}
+    <Input {...props} type={type} aria-describedby={[describedBy, unitId].filter(Boolean).join(" ")} />
+    <span className="mz-precision-unit" id={unitId}>{unit}</span>
+  </span>;
 }
 export function PasswordInput({ className = "", ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, "type">) {
   const [visible, setVisible] = useState(false);
