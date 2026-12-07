@@ -2,13 +2,16 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 const read = path => readFile(new URL("../"+path, import.meta.url), "utf8");
-const [css,tokens,records,connection,profile,admin] = await Promise.all([
+const [css,tokens,records,connection,profile,admin,foundation] = await Promise.all([
   "packages/ui/src/records.css","packages/ui/src/record-tokens.css","packages/ui/src/records.tsx",
-  "apps/web/src/features/account/ConnectionPage.tsx","apps/web/src/features/auth/pages/SecurityPage.tsx","apps/admin/src/views.tsx"
+  "apps/web/src/features/account/ConnectionPage.tsx","apps/web/src/features/auth/pages/SecurityPage.tsx","apps/admin/src/views.tsx","packages/ui/src/style.css"
 ].map(read));
 assert.doesNotMatch(css, /#[\da-f]{3,8}\b|\b(?:rgb|hsl)a?\(/i, "Use shared record tokens rather than local colors");
-for(const name of ["outline","matte-surface","matte-ink","matte-outline"]) {
-  assert.ok(tokens.includes("--mzt-record-"+name+":"),"Missing shared record token "+name);
+assert.doesNotMatch(tokens, /#[\da-f]{3,8}\b|\b(?:rgb|hsl)a?\(/i, "Record roles must reuse Foundation colors");
+const aliases = {"outline":"--mz-line","matte-surface":"--mz-soft-rail","matte-ink":"--mz-violet","matte-outline":"--mz-line"};
+for(const [name,token] of Object.entries(aliases)) {
+  assert.ok(foundation.includes(token+":"),"Missing Foundation token "+token);
+  assert.ok(tokens.includes("--mzt-record-"+name+": var("+token+");"),"Missing Foundation alias "+name);
   assert.ok(css.includes("var(--mzt-record-"+name+")"),"Unused record token "+name);
 }
 assert.ok(records.includes("StatusCode<typeof deviceObservationStatus>") && records.includes("registry={deviceObservationStatus}"),"Device observation must use centralized status");

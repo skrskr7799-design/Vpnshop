@@ -15,3 +15,7 @@ B1 shared isolated identity/reference/device primitives and client device pilot;
 ## Mandatory centralization (owner clarification)
 
 All new Identity/Reference/Record/Device/Density/Facts primitives live in the shared UI record family, not app-specific clones. Domain states map to existing semantic registries/Status; device observation registry distinguishes registered-list presence from stale observation and never implies online. Named record tokens own the nonsemantic matte palette; existing semantic tokens own statuses. Geometry, Format, Error, Action and Confirmation remain authoritative. No duplicate cut host for embedded signature. CI checks targeted source invariants and rendered integration; extend these checks rather than creating local variants.
+
+### Palette reuse rule
+
+Prefer existing Foundation colors. Record aliases refer to --mz-line, --mz-soft-rail and --mz-violet; do not introduce new raw shades for individual components without a distinct justified visual role and owner approval. Status colors remain controlled by the semantic registry. Preserve Matte/Graphite composition, geometry and protected global palette. Source guard checks these alias relationships.

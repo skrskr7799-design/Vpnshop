@@ -67,5 +67,7 @@ try {
 } finally {
   browser?.ws.close();
   await browser?.close();
-  await rm(profile,{recursive:true,force:true});
+  // Chromium child processes can finish writing after the browser process exits.
+  // Match the existing account/admin cleanup policy; persistent errors still fail CI.
+  await rm(profile,{recursive:true,force:true,maxRetries:8,retryDelay:100});
 }

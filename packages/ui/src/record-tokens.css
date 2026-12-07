@@ -1,7 +1,8 @@
-/* Shared MZT record family tokens. Nonsemantic matte palette; status colors belong to Status. */
+/* Record roles alias the existing MZT Foundation palette.
+   Nonsemantic surfaces/ink only; status colors belong to Status. */
 :root {
-  --mzt-record-outline: #453951;
-  --mzt-record-matte-surface: #282131;
-  --mzt-record-matte-ink: #C8B4E6;
-  --mzt-record-matte-outline: #393043;
+  --mzt-record-outline: var(--mz-line);
+  --mzt-record-matte-surface: var(--mz-soft-rail);
+  --mzt-record-matte-ink: var(--mz-violet);
+  --mzt-record-matte-outline: var(--mz-line);
 }
