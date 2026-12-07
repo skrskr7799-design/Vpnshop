@@ -384,7 +384,7 @@ try {
   await click("Помощь с заказом");
   await until(text("Новое обращение"));
   await fit();
-  assert.ok(await evaluate('(() => { const fields = [...document.querySelectorAll("dialog[open] .mzt-form :is(input,select,textarea)")]; return fields.length === 4 && fields.every(f => f.classList.contains("mz-control")); })()'), "New support case uses shared fields");
+  assert.ok(await evaluate('(() => { const fields = [...document.querySelectorAll("dialog[open] .mzt-form :is(input,select,textarea)")]; return fields.length === 4 && fields.every(f => f.classList.contains("mz-control") && f.closest(".mz-field") && f.id && f.labels.length === 1 && f.labels[0].htmlFor === f.id); })()'), "New support case uses shared fields");
   await evaluate('document.querySelector(`input[name="subject"]`).focus()');
   await until('getComputedStyle(document.querySelector(`input[name="subject"]`)).backgroundColor === "rgb(40, 32, 51)"');
   assert.ok(await evaluate('(() => { const field = document.querySelector("input[name=subject]"); return getComputedStyle(field).outlineStyle === "none" && getComputedStyle(field).boxShadow !== "none"; })()'), "New case field has one internal focus marker");

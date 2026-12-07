@@ -8,7 +8,7 @@ import { permissionPresentation } from "./status-presentation";
 import { MZT_RESERVED_NAMES } from "@vpn/shared";
 import { useMemo, useState } from "react";
 import type { OwnerDevices, PanelAccessManagement } from "@vpn/shared";
-import { ActionPortal, ActionRail, Button, CodeDisplay, Disclosure, FormField, Icon, Input, Tabs, type CommandDockItem, type IconName } from "@vpn/ui";
+import { ActionPortal, ActionRail, Button, CodeDisplay, Disclosure, FormField, Icon, Input, PrecisionInput, Tabs, type CommandDockItem, type IconName } from "@vpn/ui";
 import { createDraftPlanCode } from "./plan-code";
 import { describeWarningSeconds } from "./operations-presentation";
 import { Link } from "react-router";
@@ -38,7 +38,7 @@ export function PlanCreate() {
         <Input {...control} name="name" value={name} onChange={event => setName(event.target.value)}
           maxLength={80} required disabled={pending} placeholder="Например, MZT Standard" />}</FormField>
       <FormField label="Лимит устройств" hint="От 1 до 100 устройств.">{control =>
-        <Input {...control} name="deviceLimit" type="number" min={1} max={100} step={1} value={limit}
+        <PrecisionInput {...control} name="deviceLimit" type="number" unit="шт." leadingIcon="monitor" min={1} max={100} step={1} value={limit}
           onChange={event => setLimit(event.target.value)} required disabled={pending} />}</FormField>
       <p className="admin-meta">После создания добавьте и опубликуйте предложение с ценой и сроком.</p>
       <div className="admin-plan-code">

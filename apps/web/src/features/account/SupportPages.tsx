@@ -10,7 +10,7 @@ import { getStatus, lookupStatus } from "@vpn/ui/status/core";
 import { supportStatus } from "@vpn/ui/status/registry/support";
 import { useProductConfig } from "../../config";
 import { ProductLinks } from "../../components/ProductLinks";
-import { SupportHeader, CommandDock, Badge, Breadcrumbs, Button, ConfirmDialog, Dialog, Icon, PageHeader, Timeline, Conversation, ConversationDay, ConversationMessage, MessageComposer, ActionRail, Input, Select, Textarea } from "@vpn/ui";
+import { SupportHeader, CommandDock, Badge, Breadcrumbs, Button, ConfirmDialog, Dialog, Icon, PageHeader, Timeline, Conversation, ConversationDay, ConversationMessage, MessageComposer, ActionRail, FormField, Input, Select, Textarea } from "@vpn/ui";
 import type { CaseSummary, OwnerOrderSummary, Page, SupportDetail } from "@vpn/shared";
 import { supportCategory } from "@vpn/shared/support";
 import { useQueryClient } from "@tanstack/react-query";
@@ -80,16 +80,16 @@ export function SupportPage() {
     <Dialog open={open && !closed} title="Новое обращение" busy={pending} onClose={() => setOpen(false)}>
       <p className="mz-muted">Укажите заказ, если вопрос касается оплаты или доступа. Не отправляйте пароли, платёжные данные и ссылки для подключения.</p>
       <form className="mzt-form" onSubmit={event => void submit(event)}>
-        <label>Тема<Input name="subject" maxLength={120} required /></label>
-        <label>Категория<Select name="category">{Object.entries(categories).map(([key, value]) => <option key={key} value={key}>{value}</option>)}</Select></label>
-        <label>Заказ<Select name="orderId" defaultValue={orderId ?? ""}>
+        <FormField label="Тема">{control => <Input {...control} name="subject" maxLength={120} required />}</FormField>
+        <FormField label="Категория">{control => <Select {...control} name="category">{Object.entries(categories).map(([key, value]) => <option key={key} value={key}>{value}</option>)}</Select>}</FormField>
+        <FormField label="Заказ">{control => <Select {...control} name="orderId" defaultValue={orderId ?? ""}>
           <option value="">Общий вопрос</option>
           {orderId && <option value={orderId}>Заказ {shortReference(orderId)}</option>}
           {orders.data?.items.filter(order => order.id !== orderId).map(order =>
             <option key={order.id} value={order.id}>{order.snapshot.name ?? "MZT"} · {date(order.createdAt)} · {shortReference(order.id)}</option>)}
-        </Select></label>
+        </Select>}</FormField>
         {orders.isError && <LoadState pending={false} error={orders.error} retry={orders.refetch} />}
-        <label>Сообщение<Textarea name="message" rows={4} maxLength={2000} required /></label>
+        <FormField label="Сообщение">{control => <Textarea {...control} name="message" rows={4} maxLength={2000} required />}</FormField>
         <div className="mzt-actions"><Button type="submit" loading={pending}>Создать обращение</Button></div>
         {error && <ErrorSignal presentation={error} />}
       </form>

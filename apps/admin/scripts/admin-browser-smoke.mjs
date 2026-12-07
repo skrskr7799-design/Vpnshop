@@ -675,6 +675,7 @@ try {
   await menu("Тарифы");
   await until(text(plan.name));
   await click("Создать тариф");
+  assert.ok(await evaluate(`(() => { const input = document.querySelector(".admin-plan-draft input[name=deviceLimit]"); const wrapper = input?.closest(".mz-precision-input"); const unit = wrapper?.querySelector(".mz-precision-unit"); const hint = input?.getAttribute("aria-describedby")?.split(/\\s+/); return Boolean(unit && hint?.includes(unit.id) && input.labels.length === 1 && input.type === "number" && input.min === "1" && input.max === "100" && input.step === "1" && input.required && getComputedStyle(input).borderTopLeftRadius === "12px" && getComputedStyle(unit).position === "absolute"); })()`), "Plan creation uses native precision field and shared geometry");
   const automatic = await evaluate('document.querySelector(".admin-plan-draft input[name=code]").value');
   assert.match(automatic, /^[a-z0-9][a-z0-9-]{1,30}$/);
   const fillPlan = (name, value) => evaluate(`(() => {
