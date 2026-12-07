@@ -556,6 +556,7 @@ try {
     [["Выдача подписки","15\u00a0мин · 900\u00a0сек"],["Проверка платежа","15\u00a0мин · 900\u00a0сек"]],"Exact threshold facts retain original seconds and duration");
   await click("Изменить пороги");
   assert.ok(await evaluate('document.querySelector("input[name=fulfillmentLagWarnSeconds]").min === "30" && document.querySelector("input[name=paymentLagWarnSeconds]").max === "86400"'));
+  assert.ok(await evaluate(`["fulfillmentLagWarnSeconds","paymentLagWarnSeconds"].every(name => { const input = document.querySelector("input[name=" + name + "]"); const unit = input?.closest(".mz-precision-input")?.querySelector(".mz-precision-unit"); return Boolean(unit && unit.textContent === "сек" && input.type === "number" && input.value === "900" && input.getAttribute("aria-describedby").split(/\\s+/).includes(unit.id) && getComputedStyle(input).borderTopLeftRadius === "12px"); })`), "Threshold precision fields keep exact seconds, native values, linked units and central geometry");
   await fit();
   await evaluate(`document.querySelector(".mz-mobile-nav a[href='/users']").click()`);
   await until(text(customer.email));

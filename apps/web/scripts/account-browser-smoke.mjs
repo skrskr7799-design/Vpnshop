@@ -824,13 +824,13 @@ try {
   await fillAuth({ mztName: "OfflineName" });
   await until('document.querySelector(".mz-living-input")?.dataset.fieldState === "unavailable"');
   assert.equal(nameChecks, 4);
-  assert.ok(await evaluate('!document.querySelector("input[name=mztName]").hasAttribute("aria-invalid") && document.querySelector(".mz-field[data-field-feedback=unavailable] [role=status]")'), "Availability failure is not an invalid name");
+  assert.ok(await evaluate('Boolean(!document.querySelector("input[name=mztName]").hasAttribute("aria-invalid") && document.querySelector(".mz-field[data-field-feedback=unavailable] [role=status]"))'), "Availability failure is not an invalid name");
   nameAvailabilityFailure = false;
   nameAvailability = { available: true, panel: "CHECKED" };
   await fillAuth({ mztName: "Roman_With_24_Characters" });
   await until(text("Имя доступно"));
   assert.equal(nameChecks, 5);
-  assert.ok(await evaluate(`(() => { const input = document.querySelector("input[name=mztName]"); const field = input.closest(".mz-field"); return field.querySelector("[id$='-hint']") && input.getAttribute("aria-describedby").split(/\\s+/).length === 2 && getComputedStyle(input).borderTopLeftRadius === "12px" && getComputedStyle(field.querySelector(".mz-living-input-indicator")).position === "absolute"; })()`), "Living Field preserves hint, native geometry and shared indicator");
+  assert.ok(await evaluate(`(() => { const input = document.querySelector("input[name=mztName]"); const field = input.closest(".mz-field"); return Boolean(field.querySelector("[id$='-hint']") && input.getAttribute("aria-describedby").split(/\\s+/).length === 2 && getComputedStyle(input).borderTopLeftRadius === "12px" && getComputedStyle(field.querySelector(".mz-living-input-indicator")).position === "absolute"); })()`), "Living Field preserves hint, native geometry and shared indicator");
   await fit();
   await fillAuth({ email: "synthetic@example.invalid", password, confirmPassword: "different-password" });
   await evaluate(`window.__mztFeedbackEvents = [];

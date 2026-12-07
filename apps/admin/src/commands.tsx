@@ -3,7 +3,7 @@ import type { ErrorPresentation } from "@vpn/shared/errors/core";
 import { StatusView } from "@vpn/ui/status";
 import { contextualStatus, commandStatusSource } from "./status-presentation";
 import { actionVariant, type ActionImpact } from "@vpn/ui/actions";
-import { LivingActionButton, LivingActionStatus, FinancialImpact, SecurePanel, SecureConfirmationDialog, Disclosure, Button, Checkbox, CodeDisplay, DialogActions, Feedback, FormField, Input, MessageComposer, PasswordInput, Select, Switch, Textarea } from "@vpn/ui";
+import { LivingActionButton, LivingActionStatus, FinancialImpact, SecurePanel, SecureConfirmationDialog, Disclosure, Button, Checkbox, CodeDisplay, DialogActions, Feedback, FormField, Input, MessageComposer, PasswordInput, PrecisionInput, Select, Switch, Textarea, type IconName } from "@vpn/ui";
 import { adminCommandPolicy } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -18,6 +18,7 @@ import { recoveryOperation, type SavedCommand } from "./publication-recovery-sto
 
 export type Field = {
   name: string; label: string; type?: "number" | "email" | "textarea" | "checkbox" | "password" | "datetime-local";
+  precision?: { unit: string; icon?: IconName };
   booleanControl?: "switch"; options?: readonly (string | { value: string; label: string })[]; value?: string | number; required?: boolean; clearable?: boolean; hint?: string; min?: number; max?: number;
 };
 type Command = Record<string, string | number | boolean | null>;
@@ -231,6 +232,7 @@ export function Action({ title, operation, permission, target, version, fields =
             <option key={option.value} value={option.value}>{option.label}</option>)}</Select>
           : field.type === "textarea" ? <Textarea {...control} name={field.name} rows={3} maxLength={2000} required={field.required ?? true} />
           : field.type === "password" ? <PasswordInput {...control} name={field.name} minLength={12} maxLength={128} autoComplete="new-password" required={field.required ?? true} />
+          : field.type === "number" && field.precision ? <PrecisionInput {...control} name={field.name} type="number" unit={field.precision.unit} leadingIcon={field.precision.icon} defaultValue={field.value} min={field.min} max={field.max} required={field.required ?? true} />
           : <Input {...control} name={field.name} type={field.type ?? "text"} defaultValue={field.value} min={field.min} max={field.max} required={field.required ?? true} />}
       </FormField>)}
       {policy.reason && <FormField label="Причина изменения" hint="Укажите причину для журнала действий.">{control =>

@@ -69,10 +69,10 @@ export function PlanActions({ plan, versions, publications, section }: { plan: R
   const pending = publications.find(row => row.status === "SCHEDULED");
   const fields = [
     { name: "name", label: "Название", value: String(plan.name) },
-    { name: "durationMonths", label: "Месяцы", type: "number" as const, value: 1 },
+    { name: "durationMonths", label: "Месяцы", type: "number" as const, value: 1, precision: { unit: "мес.", icon: "clock" as const } },
     { name: "currency", label: "Валюта", options: ["RUB", "USD", "XTR"] },
     { name: "amountMinor", label: "Сумма в минимальных единицах", type: "number" as const },
-    { name: "deviceLimit", label: "Лимит устройств", type: "number" as const, value: Number(plan.deviceLimit) },
+    { name: "deviceLimit", label: "Лимит устройств", type: "number" as const, value: Number(plan.deviceLimit), precision: { unit: "шт.", icon: "monitor" as const } },
   ];
   if (section === "publication") return allowed ? <ActionRail label="Основные действия тарифа" appearance="hybrid" layout="disclosures">
     {plan.isActive || publication && publication.phase!=="acknowledged" ? <Action key={plan.id} priority="primary" retainWhileActive triggerLabel="Опубликовать" title="Опубликовать предложение" operation="plan.publish" permission="plans:write" target={plan.id} version={version}
@@ -392,8 +392,8 @@ function SettingsDetail({ integrations }: { integrations?: Record<string, unknow
           {key:"payment",label:"Проверка платежа",value:describeWarningSeconds(query.data.paymentLagWarnSeconds),numeric:true},
         ]}/>
         <Action title="Изменить пороги" operation="settings.update" permission="settings:write" target="default" version={String(query.data.version)}
-          fields={[{ name: "fulfillmentLagWarnSeconds", label: "Задержка выдачи (сек)", type: "number", value: Number(query.data.fulfillmentLagWarnSeconds), min: 30, max: 86400, hint: "30–86 400 секунд. 900 секунд = 15 минут." },
-            { name: "paymentLagWarnSeconds", label: "Задержка платежа (сек)", type: "number", value: Number(query.data.paymentLagWarnSeconds), min: 30, max: 86400, hint: "30–86 400 секунд. Точные секунды сохраняются." }]} /></section>}
+          fields={[{ name: "fulfillmentLagWarnSeconds", label: "Задержка выдачи (сек)", type: "number", precision: { unit: "сек", icon: "clock" }, value: Number(query.data.fulfillmentLagWarnSeconds), min: 30, max: 86400, hint: "30–86 400 секунд. 900 секунд = 15 минут." },
+            { name: "paymentLagWarnSeconds", label: "Задержка платежа (сек)", type: "number", precision: { unit: "сек", icon: "clock" }, value: Number(query.data.paymentLagWarnSeconds), min: 30, max: 86400, hint: "30–86 400 секунд. Точные секунды сохраняются." }]} /></section>}
     </Tabs>}
   </section>;
 }
