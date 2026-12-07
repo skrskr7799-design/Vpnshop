@@ -10,7 +10,7 @@ import type { AccessTarget } from "./access-recovery-store";
 import { Status, StatusView } from "@vpn/ui/status";
 import { panelAccessStatus } from "@vpn/ui/status/registry/access";
 import { connectionPresentation } from "./status-presentation";
-import { Disclosure, Button, Card, CopyField, ConfirmDialog, ConfirmationBridge, LivingActionStatus, Icon, IconButton, InfoTip, PageHeader, PlatformSelector, type PlatformChoice, type IconName, buttonClass } from "@vpn/ui";
+import { Button, Card, CopyField, ConfirmDialog, ConfirmationBridge, LivingActionStatus, Icon, IconButton, InfoTip, PageHeader, PlatformSelector, type PlatformChoice, type IconName, buttonClass } from "@vpn/ui";
 import qrcode from "qrcode-generator";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
