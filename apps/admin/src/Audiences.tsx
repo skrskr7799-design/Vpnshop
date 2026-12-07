@@ -94,10 +94,10 @@ export function Audiences() {
     <section inert={blocked} className="admin-audience-selection"><Card className="panel"><h2>Сохранённые сегменты</h2>
       <Action title="Сохранить сегмент" operation="segment.create" permission="users:write" target="new" version={0}
         fields={[{ name: "name", label: "Название" }, { name: "kind", label: "Фильтр", options: audiences }]} />
-      <label>Аудитория<Select value={selected} onChange={event => reset(event.target.value)}>
+      <FormField label="Аудитория">{control => <Select {...control} value={selected} onChange={event => reset(event.target.value)}>
         <option value="all">Все активные клиенты</option>
         {segments.data?.items.map(row => <option key={row.id} value={row.id}>{String(row.name)}</option>)}
-      </Select></label>
+      </Select>}</FormField>
       <div className="mz-actions">
         {cursor && <Button variant="secondary" onClick={() => { setCursor(undefined); reset(); }}>К первой странице сегментов</Button>}
         {segments.data?.nextCursor && <Button variant="secondary" onClick={() => { setCursor(segments.data!.nextCursor!); reset(); }}>Следующие сегменты</Button>}
@@ -123,7 +123,7 @@ export function Audiences() {
         <p>До 200 клиентов · 1–30 дней. Используйте постоянный идентификатор реального инцидента, чтобы не начислить компенсацию повторно.</p>
         <Action key={selected + ":compensate"} title="Предпросмотр начисления дней" operation="audience.preview" permission="subscription:adjust"
           target={selected} version={version} payload={{ kind: "COMPENSATE" }} fields={[
-            { name: "incidentId", label: "Идентификатор инцидента", hint: "3–100 символов: латиница, цифры, точка, подчёркивание или дефис." }, { name: "days", label: "Число дней (1–30)", type: "number", min: 1, max: 30 },
+            { name: "incidentId", label: "Идентификатор инцидента", hint: "3–100 символов: латиница, цифры, точка, подчёркивание или дефис." }, { name: "days", label: "Число дней (1–30)", type: "number", min: 1, max: 30, precision: { unit: "дн.", icon: "clock" } },
           ]} onActivityChange={setActive} after={previewed} />
       </>}
       {!preview && (validSelection || active) && operation === "REVOKE_SESSIONS" && <>
@@ -144,12 +144,12 @@ export function Audiences() {
       <Table statusSource={outcomeSource} rows={outcomes} columns={["id", "status"]} />
     </Card>}
     {(campaigns.data?.items.length ?? 0) > 0 && <Card className="panel"><h2>Последние рассылки</h2>
-      <label>Кампания<Select value={campaign ?? ""} onChange={event => setCampaign(event.target.value || undefined)}>
+      <FormField label="Кампания">{control => <Select {...control} value={campaign ?? ""} onChange={event => setCampaign(event.target.value || undefined)}>
         <option value="">Выберите рассылку</option>
         {campaigns.data?.items.map(row => <option key={row.id} value={row.id}>
           {adminTime(row.queuedAt, "audit")} · {typeof row.total === "number" ? adminNumber(row.total) : String(row.total)} получателей
         </option>)}
-      </Select></label>
+      </Select>}</FormField>
     </Card>}
     {campaign && <CampaignResults key={campaign} id={campaign} />}
   </>;

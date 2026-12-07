@@ -48,7 +48,7 @@
 .actions, .admin-main .filters { display: flex; align-items: end; flex-wrap: wrap; gap: .6rem; }
 .actions a { display: inline-flex; align-items: center; min-height: 44px; }
 .admin-main .filters { padding: .8rem 1rem; border: 1px solid var(--mz-line); background: var(--mz-rail); border-radius: var(--mzt-geometry-card); }
-.filters label { flex: 1 1 11rem; max-width: min(100%,25rem); }
+.filters > :is(label, .mz-field) { flex: 1 1 11rem; max-width: min(100%,25rem); }
 .panel { --mz-outline: color-mix(in srgb, var(--mzt-border-accent) 68%, var(--mz-line));
   padding: clamp(.92rem, 1.7vw, 1.35rem); min-width: 0; }
 .panel > * + * { margin-block-start: .75rem; }
@@ -116,7 +116,7 @@
 }
 
 @media (max-width: 480px) {
-  .filters label { flex-basis: 100%; max-width: 100%; }
+  .filters > :is(label, .mz-field) { flex-basis: 100%; max-width: 100%; }
   .facts > div { grid-template-columns: minmax(0,1fr); gap: .08rem; }
 }
 @media (max-width: 479px) {

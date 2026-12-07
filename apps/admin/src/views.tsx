@@ -16,7 +16,7 @@ import { sessionState, sessionContext } from "@vpn/ui/status/registry/security";
 import { auditOutcome } from "@vpn/ui/status/registry/audit";
 import { offerSale } from "@vpn/ui/status/registry/offers";
 import { contextualStatus, contextualCaption, nestedStatusSource } from "./status-presentation";
-import { Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, EmptyState, Icon, IconButton, InfoTip, Input, Select, MetricCard, PageHeader, Pagination,
+import { Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, EmptyState, FormField, Icon, IconButton, InfoTip, Input, Select, MetricCard, PageHeader, Pagination,
   Skeleton, Timeline, Conversation, ConversationDay, ConversationMessage, ActionRail, DataListHeader, EventLog, ImpactPreview, type ImpactAppearance, type IconName } from "@vpn/ui";
 import { formatMinorAmount, supportCategory, supportPriority, supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -328,21 +328,21 @@ export function List({ title, path, columns, filters = [], destination, children
         const data = new FormData(event.currentTarget);
         setParams(Object.fromEntries(filters.flatMap(([key]) => data.get(key) ? [[key, String(data.get(key)).trim()]] : [])));
       }}>
-      {filters.map(([key, title, values]) => <label key={key}>{title}{values ? <Select name={key} defaultValue={params.get(key) ?? ""}>
+      {filters.map(([key, title, values]) => <FormField key={key} label={title}>{control => values ? <Select {...control} name={key} defaultValue={params.get(key) ?? ""}>
         <option value="">Все</option>{values.map(option => {
           const value = typeof option === "string" ? option : option.value;
           const text = filterCaption(value, values, contextualCaption(path, key, value) ?? (Object.hasOwn(domainLabels, value) ? domainLabels[value] : undefined));
           return <option key={value} value={value}>{text}</option>;
         })}
-      </Select> : <Input name={key} defaultValue={params.get(key) ?? ""} />}</label>)}
+      </Select> : <Input {...control} name={key} defaultValue={params.get(key) ?? ""} />}</FormField>)}
       <Button type="submit" variant="secondary">Применить фильтры</Button>
     </form>;
   return <div className="admin-list-layout">{!hideHeading && (nested ? <h2>{title}</h2> : <PageHeader title={title} />)}{children}
     {(path === "/users" || path === "/orders") && <form className="filters admin-record-search" aria-label="Поиск записи" onSubmit={event => void find(event)}>
-      <label>Искать по<Select name="kind"><option value="ORDER">{path === "/users" ? "ID клиента" : "ID заказа"}</option>
+      <FormField label="Искать по">{control => <Select {...control} name="kind"><option value="ORDER">{path === "/users" ? "ID клиента" : "ID заказа"}</option>
         {path === "/users" && <option value="EMAIL">Подтверждённая почта</option>}
         {path === "/orders" && finance && <><option value="MERCHANT_REFERENCE">Идентификатор платежа у продавца</option><option value="TRANSACTION">Ключ финансовой операции</option></>}
-      </Select></label><label>Точное совпадение<Input name="term" placeholder={path === "/users" ? "Полный ID или адрес почты" : "Полный идентификатор"} required /></label><Button type="submit" loading={finding}>Найти</Button>
+      </Select>}</FormField><FormField label="Точное совпадение">{control => <Input {...control} name="term" placeholder={path === "/users" ? "Полный ID или адрес почты" : "Полный идентификатор"} required />}</FormField><Button type="submit" loading={finding}>Найти</Button>
       {search && <Button className="admin-search-reset" variant="secondary" onClick={() => setSearch(undefined)}>Вернуться к списку</Button>}
       {searchError && <ErrorSignal presentation={searchError} />}
       <p className="admin-meta">{path === "/users" ? "Поиск по полному ID или подтверждённой почте. Частичное совпадение не используется." : "Введите точное значение выбранного идентификатора."}</p>

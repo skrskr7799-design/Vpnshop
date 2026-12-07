@@ -587,7 +587,8 @@ try {
   await fill("status", "ACTIVE");
   await evaluate('document.querySelector(".admin-record-search input[name=term]").focus()');
   await until('getComputedStyle(document.querySelector(".admin-record-search input[name=term]")).backgroundColor === "rgb(40, 32, 51)"');
-  assert.ok(await evaluate('(() => { const field = document.querySelector(".admin-record-search input[name=term]"); return field.classList.contains("mz-control") && getComputedStyle(field).outlineStyle === "none" && getComputedStyle(field).boxShadow !== "none" && getComputedStyle(field.closest("label")).color === "rgb(186, 160, 228)"; })()'), "Exact record search uses shared Quiet Focus");
+  assert.ok(await evaluate('(() => { const field = document.querySelector(".admin-record-search input[name=term]"); return field.classList.contains("mz-control") && getComputedStyle(field).outlineStyle === "none" && getComputedStyle(field).boxShadow !== "none" && field.labels.length === 1 && field.labels[0].htmlFor === field.id && getComputedStyle(field.labels[0]).color === "rgb(186, 160, 228)"; })()'), "Exact record search uses shared Quiet Focus");
+  assert.ok(await evaluate('[...document.querySelectorAll(".admin-record-search .mz-control, .admin-users-filter .filters .mz-control")].every(field => Boolean(field.closest(".mz-field") && field.labels.length === 1 && field.labels[0].htmlFor === field.id))'), "Search and list filters use explicit shared labels");
   await click("Применить фильтры");
   await until("new URLSearchParams(location.search).get('status') === 'ACTIVE'");
   assert.equal(await evaluate("Boolean(document.querySelector('.mz-drawer[open]'))"), false);

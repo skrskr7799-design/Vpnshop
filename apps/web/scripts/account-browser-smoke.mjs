@@ -38,6 +38,7 @@ let registrationRequests = 0;
 let nameChecks = 0;
 let nameAvailability = { available: true, panel: "CHECKED" };
 let nameAvailabilityFailure = false;
+let slowNameCompleted = false;
 let checkoutKeys = [];
 let history = [];
 let ticket;
@@ -102,7 +103,14 @@ const server = createServer(async (req, res) => {
   }
   if (path === "/api/auth/name/availability") {
     nameChecks++;
-    for await (const _ of req) { /* Drain the synthetic request. */ }
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    if (JSON.parse(body).name === "SlowTakenName") {
+      await delay(2200);
+      slowNameCompleted = true;
+      if (!res.destroyed) return json({ available: false, panel: "CHECKED" });
+      return;
+    }
     if (nameAvailabilityFailure) return json({ error: { code: "UNKNOWN" } }, 503);
     return json(nameAvailability);
   }
@@ -830,6 +838,17 @@ try {
   await fillAuth({ mztName: "Roman_With_24_Characters" });
   await until(text("Имя доступно"));
   assert.equal(nameChecks, 5);
+  await fillAuth({ mztName: "SlowTakenName" });
+  await until('document.querySelector(".mz-living-input")?.dataset.fieldState === "checking"');
+  for (let i = 0; i < 100 && nameChecks < 6; i++) await delay(20);
+  assert.equal(nameChecks, 6, "First name request actually started");
+  await fillAuth({ mztName: "Roman_With_24_Characters" });
+  await until(text("Имя доступно"));
+  assert.equal(nameChecks, 7);
+  for (let i = 0; i < 150 && !slowNameCompleted; i++) await delay(20);
+  assert.ok(slowNameCompleted, "Delayed old response reached server completion");
+  await delay(100);
+  assert.ok(await evaluate('document.querySelector("input[name=mztName]").value === "Roman_With_24_Characters" && !document.querySelector("input[name=mztName]").hasAttribute("aria-invalid") && document.querySelector(".mz-living-input")?.dataset.fieldState === "confirmed"'), "Stale taken response cannot invalidate the latest available name");
   assert.ok(await evaluate(`(() => { const input = document.querySelector("input[name=mztName]"); const field = input.closest(".mz-field"); return Boolean(field.querySelector("[id$='-hint']") && input.getAttribute("aria-describedby").split(/\\s+/).length === 2 && getComputedStyle(input).borderTopLeftRadius === "12px" && getComputedStyle(field.querySelector(".mz-living-input-indicator")).position === "absolute"); })()`), "Living Field preserves hint, native geometry and shared indicator");
   await fit();
   await fillAuth({ email: "synthetic@example.invalid", password, confirmPassword: "different-password" });
