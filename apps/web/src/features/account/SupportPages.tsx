@@ -1,3 +1,4 @@
+import { formatInstant, instantDayKey } from "@vpn/shared/format/temporal";
 import { TimelineEntry } from "@vpn/ui/events";
 import { ErrorSignal } from "@vpn/ui/error-signal";
 import type { ErrorPresentation } from "@vpn/shared/errors/core";
@@ -27,8 +28,8 @@ const categories: Record<CaseSummary["category"], string> = {
 
 const categoryCaption = (category: string) => Object.hasOwn(categories, category) ? categories[category as CaseSummary["category"]] : "Другая категория";
 
-const dayLabel = (value: string | undefined) => value ? new Date(value).toLocaleDateString("ru-RU", { dateStyle: "long" }) : "";
-const timeLabel = (value: string) => new Date(value).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+const dayLabel = (value: string | undefined) => formatInstant(value, "day") ?? "Дата неизвестна";
+const timeLabel = (value: string) => formatInstant(value, "clock") ?? "—";
 
 function useSend() {
   const intent = useRef<{ fingerprint: string; key: string } | null>(null);
@@ -162,7 +163,7 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
         </ActionRail>}
         <Conversation appearance="private" scroll={{ pageKey: ticketPath + ":" + (cursor ?? ""), latestPage: !cursor, lastMessageId: messages.at(-1)?.id }}>
           {messages.map((message, index) => <Fragment key={message.id}>
-            {(index === 0 || dayLabel(messages[index - 1]?.createdAt) !== dayLabel(message.createdAt)) &&
+            {(index === 0 || instantDayKey(messages[index - 1]?.createdAt) !== instantDayKey(message.createdAt)) &&
               <ConversationDay dateTime={message.createdAt} label={dayLabel(message.createdAt)} />}
             <ConversationMessage author={message.author} sender={message.author === "STAFF" ? "Поддержка MZT" : "Вы"}
               outgoing={message.author === "CUSTOMER"} dateTime={message.createdAt} timeLabel={timeLabel(message.createdAt)} text={message.text} />

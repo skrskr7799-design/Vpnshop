@@ -1,3 +1,5 @@
+import { formatDuration } from "@vpn/shared/format/duration";
+import { formatInteger } from "@vpn/shared/format/number";
 import { ErrorSignal } from "@vpn/ui/error-signal";
 import type { ErrorPresentation } from "@vpn/shared/errors/core";
 import { checkoutOrderId, paymentReceipt, commerceFailure } from "./commerce-execution";
@@ -183,18 +185,18 @@ export function PlansPage() {
     <div className="mzt-grid mzt-catalog">{catalog.data?.offers.map(offer => <Panel className="mzt-offer" key={offer.id}>
       <header><h2>{offer.name}</h2></header>
       <p className="mzt-price">{amount(offer.price.amountMinor, offer.price.currency)}</p>
-      <p className="mz-muted">{offer.durationMonths} мес. · до {deviceCountText(offer.deviceLimit)}</p>
+      <p className="mz-muted">{formatDuration(offer.durationMonths, "month", "compact") ?? "—"} · до {deviceCountText(offer.deviceLimit)}</p>
       {salesClosed ? <p className="mz-muted">Покупка временно недоступна</p> :
         <Button variant="secondary" block disabled={Boolean(unresolved && unresolved.id!==offer.id)} onClick={() => { if(!unresolved)setError(null); setChoice(unresolved ?? offer); }}>Выбрать</Button>}
     </Panel>)}</div>
     <Dialog className="mzt-checkout-dialog" open={!!choice} title="Проверьте условия" busy={pending !== null} onClose={() => setChoice(undefined)}>
       {choice && <><h3>{choice.name}</h3><dl className="mzt-detail">
         <dt>Итого</dt><dd><strong>{amount(choice.price.amountMinor, choice.price.currency)}</strong></dd>
-        <dt>Срок</dt><dd>{choice.durationMonths} мес.</dd>
-        {choice.durationMonths > 1 && <><dt>В среднем за месяц</dt><dd>{amount(
+        <dt>Срок</dt><dd>{formatDuration(choice.durationMonths, "month", "compact") ?? "—"}</dd>
+        {choice.durationMonths > 1 && <><dt>В среднем за месяц</dt><dd>≈ {amount(
           Math.round(choice.price.amountMinor / choice.durationMonths), choice.price.currency)}</dd></>}
         {saving > 0 && <><dt>Экономия против помесячной оплаты</dt><dd>{amount(saving, choice.price.currency)}</dd></>}
-        <dt>Устройства</dt><dd>До {choice.deviceLimit}</dd>
+        <dt>Устройства</dt><dd>До {formatInteger(choice.deviceLimit) ?? "—"}</dd>
       </dl>
         {renewal && <><LoadState pending={estimate.isPending} error={estimate.error} retry={estimate.refetch} />
           {estimate.data && !estimate.isError && <p>Предварительная дата окончания: {date(estimate.data.estimatedEndAt)}.
@@ -309,7 +311,7 @@ function OrderDetail({id}:{id:string}) {
     {refreshFailed && <Button variant="secondary" disabled={pending} onClick={()=>void refreshPayment()}>Обновить данные оплаты</Button>}
     <LoadState pending={query.isPending} error={query.error} retry={query.refetch} />
     {order && !query.isError && <>
-      <Panel><div className="mzt-feature-row"><div><h2>{titleOf(order.snapshot)}</h2><p className="mz-muted">{order.snapshot.durationMonths} мес. · до {deviceCountText(order.snapshot.deviceLimit)}</p></div>
+      <Panel><div className="mzt-feature-row"><div><h2>{titleOf(order.snapshot)}</h2><p className="mz-muted">{formatDuration(order.snapshot.durationMonths, "month", "compact") ?? "—"} · до {deviceCountText(order.snapshot.deviceLimit)}</p></div>
         <p className="mzt-price">{amount(order.snapshot.price.amountMinor, order.snapshot.price.currency)}</p></div>
         <OrderFacts order={order} />
         <div className="mz-actions"><Link className={buttonClass("secondary")} to={`/account/support?orderId=${order.id}`}><Icon name="support" size={17} />Помощь с заказом</Link></div>

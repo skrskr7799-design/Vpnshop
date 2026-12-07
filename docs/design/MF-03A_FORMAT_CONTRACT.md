@@ -36,3 +36,7 @@ Do not modify the dashboard labyrinth/chronograph component, its assets, styles,
 ## MF-03B core API
 
 Use narrow subpaths: @vpn/shared/format/number (formatInteger, exact integer parsing), /temporal (formatInstant, formatCalendarDate, instantDayKey, instantOffsetLabel), /language (formatCount with standalone/after-limit roles), /duration (formatDuration and explicit-reference remaining24HourDays), /units (formatBytes and exact formatByteCount). Existing @vpn/shared/money-display remains unchanged. Null is missing/invalid, not zero or unlimited. Timestamp inputs require explicit ISO offset/Z; date-only values use the separate calendar API. Offset labels are evaluated at the record instant. Precision 0–2 for rounded byte display, SI/IEC explicit. API stores no preferences and does not change transport values. No migration in B; original chronograph untouched. Existing UI owners choose role and contextual fallback in C/D/E. No global barrel export.
+
+## MF-03C1 migration map
+
+Account date adapter → record role (local); chat → day/clock and stable local day key; security session records → audit role (seconds, local); device count → shared grammar; tariff duration → compact month; checkout limit → exact integer and average explicitly approximate. Existing money API unchanged. Protected SubscriptionHero function retained byte-for-byte, no asset/style or countdown changes. Shared passkey and other shared components deferred to E. Verify browser local timezone and untouched ISO attribute. New CI required.

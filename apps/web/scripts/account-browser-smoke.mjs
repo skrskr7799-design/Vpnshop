@@ -431,8 +431,16 @@ try {
   await fit();
   await until('document.querySelector(".mzt-notice-link").getAttribute("aria-label").includes("непрочитано: 1")');
   assert.ok(await evaluate('document.querySelector(".mzt-notice-link .mz-notification-count").textContent === "1"'));
+  await send("Emulation.setTimezoneOverride", { timezoneId: "Asia/Irkutsk" });
   await evaluate('document.querySelector(".mzt-notice-link").click()');
   await until(text("Проверка сообщения"));
+  assert.ok(await evaluate(`(() => {
+    const record = document.querySelector("main .mzt-panel-heading time");
+    const raw = ${JSON.stringify(now)};
+    const expected = new Intl.DateTimeFormat("ru-RU", {dateStyle:"medium", timeStyle:"short", timeZone:"Asia/Irkutsk"}).format(new Date(raw));
+    return record?.dateTime === raw && record.textContent === expected && Intl.DateTimeFormat().resolvedOptions().timeZone === "Asia/Irkutsk";
+  })()`), "Notification uses local browser time while retaining the exact server instant");
+  await send("Emulation.setTimezoneOverride", { timezoneId: "" });
   assert.equal(await evaluate('document.querySelector("main h1").textContent.trim()'), "Уведомления");
   await until('(() => { const state = document.querySelector("main .mz-semantic-status[data-known=true][data-tone=waiting]"); return state?.querySelector(".mz-semantic-status__label")?.textContent === "Не прочитано" && getComputedStyle(state).color === "rgb(145, 199, 193)" && Boolean(state.querySelector("svg")); })()');
   await click("Отметить прочитанным");

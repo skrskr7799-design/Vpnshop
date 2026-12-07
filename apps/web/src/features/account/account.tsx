@@ -4,6 +4,7 @@ import { NameSelection } from "../auth/NameSelection";
 import { useProductConfig } from "../../config";
 import { ProductLinks } from "../../components/ProductLinks";
 import { formatMinorAmount } from "@vpn/shared/money-display";
+import { formatInstant } from "@vpn/shared/format/temporal";
 import type { OwnerSubscription } from "@vpn/shared";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { BrandMark, Button, MobileSidebar, Icon, IconButton, LabyrinthBackground, MobileNavigation, NotificationCount, PageHeaderAside, Skeleton, type IconName } from "@vpn/ui";
@@ -26,8 +27,7 @@ export function useOwner<T>(path: string | null, refetchInterval?: number) {
   });
 }
 
-export const date = (value: string | null | undefined) => value
-  ? new Date(value).toLocaleString("ru-RU", { dateStyle: "medium", timeStyle: "short" }) : "—";
+export const date = (value: string | null | undefined) => formatInstant(value, "record") ?? "—";
 
 export function amount(minor: number | string, currency: string) {
   return formatMinorAmount(minor, currency, "symbol") ?? `${minor} ${currency} (мин. ед.)`;

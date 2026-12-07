@@ -1,3 +1,4 @@
+import { formatInstant } from "@vpn/shared/format/temporal";
 import { geometryAttributes } from "@vpn/ui/geometry";
 import { ErrorSignal } from "@vpn/ui/error-signal";
 import type { ErrorPresentation } from "@vpn/shared/errors/core";
@@ -33,8 +34,7 @@ function deviceTitle(device: Device) {
   }
 }
 function sessionDate(value: string) {
-  const timestamp = new Date(value);
-  return Number.isFinite(timestamp.getTime()) ? timestamp.toLocaleString("ru-RU") : "Нет данных";
+  return formatInstant(value, "audit") ?? "Нет данных";
 }
 
 import { motionDisabled, setMotionDisabled } from "../entry";
