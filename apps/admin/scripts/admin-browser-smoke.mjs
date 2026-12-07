@@ -24,6 +24,8 @@ let customerPortalFixture = false;
 // Granted for the subscription Portal scenario; explicitly revoked for the audience isolation scenario.
 let subscriptionAdjustmentGranted = true;
 let panelDisabled = false;
+let emptyObservations = false;
+let failedExactSearch = false;
 let commandCalls = 0;
 let draftCalls=0, draftKey, draftBody;
 let receiptChecks=0;
@@ -127,6 +129,7 @@ const server = createServer(async (req, res) => {
     worker: block(null, "STALE"), alerts: [{ kind: "jobs", reasonCode: "JOBS_OVERDUE" }], ...(admin ? { finance: block([{ currency: "RUB", captured: "100" }]) } : {}) });
   if (path === "/api/users/search" && req.method === "POST") {
     assert.equal(new URL(req.url, "http://127.0.0.1").search, "");
+    if (failedExactSearch) return json({ error: { code: "INTERNAL" } }, 503);
     return json({ ...pages(input.query === "synthetic@example.invalid" || input.userId === customer.id ? [customer] : []), truncated: false });
   }
   if (path === "/api/users") {
@@ -156,7 +159,7 @@ const server = createServer(async (req, res) => {
     panelBinding: null, _count: { periods: 1 }, nextBoundaryAt: now }]));
   if (path === "/api/config") return json({ version: 1, product: { brandName: "Компания «Магазин связи»" } });
   if (path === "/api/operations/status") return json({ asOf: now, ...(admin && { panelAccessReview: 1 }),
-    product: { registration: true, payments: false, support: true, maintenance: false, remnawave: panelDisabled ? "DISABLED" : "CONFIGURED_UNVERIFIED", smtp: "DISABLED", telegram: "CONFIGURED_UNVERIFIED", google: "DISABLED", platega: "CONTRACT_BLOCKED" }, services: [
+    product: { registration: true, payments: false, support: true, maintenance: false, remnawave: panelDisabled ? "DISABLED" : "CONFIGURED_UNVERIFIED", smtp: "DISABLED", telegram: "CONFIGURED_UNVERIFIED", google: "DISABLED", platega: "CONTRACT_BLOCKED" }, services: emptyObservations ? [] : [
     { key: "worker", state: "STALE", observedAt: now, data: null, reasonCode: "WORKER_STALE" },
     { key: "panel", state: "UNAVAILABLE", observedAt: null, data: null, reasonCode: panelDisabled ? "PANEL_DISABLED" : "PANEL_UNAVAILABLE" },
   ], alerts: [{ id: "worker", kind: "worker", reasonCode: "WORKER_STALE" },
@@ -453,6 +456,14 @@ try {
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
   await until("document.activeElement.className === 'skip'");
+  emptyObservations = true;
+  await send("Page.navigate", { url: origin + "/operations" });
+  await until('Boolean(document.querySelector(".admin-service-section [data-empty-kind=observation] .mz-empty-art"))');
+  assert.ok(await evaluate('document.querySelector(".admin-service-section [data-empty-kind=observation]").textContent.includes("Нет данных для оценки.")'));
+  await fit();
+  emptyObservations = false;
+  await send("Page.navigate", { url: origin + "/" });
+  await until(text("Админ-панель MZT"));
   panelDisabled = true;
   await evaluate(`document.querySelector(".mz-mobile-nav a[href='/operations']").click()`);
   await until(text("Состояние фоновых процессов"));
@@ -613,6 +624,23 @@ try {
   await click("Применить фильтры");
   await until("new URLSearchParams(location.search).get('status') === 'ACTIVE'");
   assert.equal(await evaluate("Boolean(document.querySelector('.mz-drawer[open]'))"), false);
+  await fill("term", "missing-customer");
+  await evaluate('document.querySelector(".admin-record-search").requestSubmit()');
+  await until('Boolean(document.querySelector(".admin-list-results [data-empty-kind=search] .mz-empty-art"))');
+  assert.ok(await evaluate('document.querySelector(".admin-list-results [data-empty-kind=search] h2")?.textContent === "Ничего не найдено"'));
+  for (const width of [320, 360, 390, 768, 1280]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 820 });
+    await fit();
+    assert.ok(await evaluate('(() => { const state = document.querySelector(".admin-list-results [data-empty-kind=search]"); const art = state.querySelector(".mz-empty-art"); const a = art.getBoundingClientRect(), r = state.getBoundingClientRect(); return a.width === 72 && a.height === 64 && a.left >= r.left && a.right <= r.right && getComputedStyle(state).borderTopLeftRadius === "14px"; })()'), "Search Empty geometry at " + width);
+  }
+  await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
+  failedExactSearch = true;
+  await evaluate('document.querySelector(".admin-record-search").requestSubmit()');
+  await until('Boolean(document.querySelector(".admin-record-search [role=alert]"))');
+  assert.ok(await evaluate('!document.querySelector(".admin-list-results [data-empty-kind=search]")'), "Failed lookup must not appear as empty result");
+  failedExactSearch = false;
+  await click("Вернуться к списку");
+  await until(text(customer.email));
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "k", code: "KeyK", modifiers: 2, windowsVirtualKeyCode: 75 });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "k", code: "KeyK", modifiers: 2, windowsVirtualKeyCode: 75 });
   await until(text("Поиск клиентов"));

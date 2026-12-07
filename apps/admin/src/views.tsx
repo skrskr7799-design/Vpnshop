@@ -19,6 +19,7 @@ import { contextualStatus, contextualCaption, nestedStatusSource } from "./statu
 import { Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, EmptyState, FormField, Icon, IconButton, InfoTip, Input, Select, MetricCard, PageHeader, Pagination,
   Skeleton, Timeline, Conversation, ConversationDay, ConversationMessage, ActionRail, DataListHeader, EventLog, ImpactPreview, type ImpactAppearance, type IconName } from "@vpn/ui";
 import { formatMinorAmount, supportCategory, supportPriority, supportStatus } from "@vpn/shared";
+import { EmptyState as SemanticEmptyState } from "@vpn/ui/empty";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
@@ -199,15 +200,19 @@ function AllocationCell({ value }: { value: unknown }) {
     <Facts data={data} />
   </Disclosure>;
 }
-export function Table({ rows, columns, destination, compactUsers, priority, emptyTitle, filtered = false, support = false, orderList = false, statusSource }: {
+export function Table({ rows, columns, destination, compactUsers, priority, emptyTitle, filtered = false, paginated = false, emptyConfirmed = false, support = false, orderList = false, statusSource }: {
   rows: Row[]; columns: string[]; destination?: (row: Row) => string; compactUsers?: boolean; priority?: string[];
-  emptyTitle?: string; filtered?: boolean; support?: boolean; orderList?: boolean; statusSource?: string;
+  emptyTitle?: string; filtered?: boolean; paginated?: boolean; emptyConfirmed?: boolean; support?: boolean; orderList?: boolean; statusSource?: string;
 }) {
   const location = useLocation();
   const returnTo = location.pathname + location.search;
   const [expanded, setExpanded] = useState(false);
-  if (!rows.length) return <EmptyState title={filtered ? "Ничего не найдено" : emptyTitle ?? "Записей пока нет"}>
-    {filtered && <p className="admin-meta">Попробуйте изменить условия поиска или фильтры.</p>}</EmptyState>;
+  if (!rows.length) {
+    const title = paginated ? "На этой странице записей нет" : filtered ? "Ничего не найдено" : emptyTitle ?? "Записей пока нет";
+    const description = filtered && !paginated ? <p className="admin-meta">Попробуйте изменить условия поиска или фильтры.</p> : undefined;
+    return emptyConfirmed ? <SemanticEmptyState kind={filtered || paginated ? "search" : "quiet"} title={title}>{description}</SemanticEmptyState> :
+      <EmptyState title={title}>{description}</EmptyState>;
+  }
   return <div className={(compactUsers ? "table-scroll admin-compact-users" : "table-scroll table-scroll--records")
     + " admin-table-responsive" + (support ? " admin-ticket-table" : "")} data-all-columns={expanded || undefined}>
     {priority && columns.some((key, index) => index !== 0 && !priority.includes(key)) && <Button className="admin-table-expand" variant="quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
@@ -314,6 +319,7 @@ export function List({ title, path, columns, filters = [], destination, children
   }
   const finance = useCan("finance:read");
   const data = search ?? query.data;
+  const emptyConfirmed = !finding && !searchError && (Boolean(search) || (!query.isPending && !query.isError));
   useEffect(() => {
     if (!state?.focusRow || !data || (path === "/users" && location.pathname !== "/users")) return;
     const frame = requestAnimationFrame(() => document.getElementById("row-" + state.focusRow)?.focus({ preventScroll: path === "/users" }));
@@ -325,6 +331,7 @@ export function List({ title, path, columns, filters = [], destination, children
         lookup.current?.abort();
         setFinding(false);
         setSearch(undefined);
+        setSearchError(null);
         const data = new FormData(event.currentTarget);
         setParams(Object.fromEntries(filters.flatMap(([key]) => data.get(key) ? [[key, String(data.get(key)).trim()]] : [])));
       }}>
@@ -343,7 +350,7 @@ export function List({ title, path, columns, filters = [], destination, children
         {path === "/users" && <option value="EMAIL">Подтверждённая почта</option>}
         {path === "/orders" && finance && <><option value="MERCHANT_REFERENCE">Идентификатор платежа у продавца</option><option value="TRANSACTION">Ключ финансовой операции</option></>}
       </Select>}</FormField><FormField label="Точное совпадение">{control => <Input {...control} name="term" placeholder={path === "/users" ? "Полный ID или адрес почты" : "Полный идентификатор"} required />}</FormField><Button type="submit" loading={finding}>Найти</Button>
-      {search && <Button className="admin-search-reset" variant="secondary" onClick={() => setSearch(undefined)}>Вернуться к списку</Button>}
+      {search && <Button className="admin-search-reset" variant="secondary" onClick={() => { lookup.current?.abort(); setFinding(false); setSearch(undefined); setSearchError(null); }}>Вернуться к списку</Button>}
       {searchError && <ErrorSignal presentation={searchError} />}
       <p className="admin-meta">{path === "/users" ? "Поиск по полному ID или подтверждённой почте. Частичное совпадение не используется." : "Введите точное значение выбранного идентификатора."}</p>
     </form>}
@@ -357,12 +364,12 @@ export function List({ title, path, columns, filters = [], destination, children
       {filterForm}
     </Disclosure>}
     {!search && <RequestState state={query} />}
-    {data && <section className="admin-list-results" aria-label={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"}>
+    {data && (data.items.length > 0 || emptyConfirmed) && <section className="admin-list-results" aria-label={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"}>
       <DataListHeader title={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"} count={data.items.length} formatCount={adminNumber} />
       {renderRows && data.items.length ? renderRows(data.items) : path === "/audit" && data.items.length ? <AuditEvents rows={data.items} /> :
         <Table statusSource={path} rows={data.items} columns={columns} destination={destination} compactUsers={path === "/users"}
           priority={priority ?? compactColumns[path.split("?")[0] ?? path]} emptyTitle={emptyTitle ?? listEmptyTitles[path]} support={path === "/support/cases"} orderList={path === "/orders"}
-          filtered={Boolean(search) || filters.some(([field]) => Boolean(params.get(field)))} />}
+          filtered={Boolean(search) || filters.some(([field]) => Boolean(params.get(field)))} paginated={!search && params.has("cursor")} emptyConfirmed={emptyConfirmed} />}
       {actions?.(data.items)}
       {!search && <Pagination
         onFirst={params.has("cursor") ? () => { const next = new URLSearchParams(params); next.delete("cursor"); setParams(next); } : undefined}
@@ -505,7 +512,7 @@ function DashboardServices({ dashboard }: { dashboard: DashboardData }) {
     {!sources.length && !status.isError && <RequestState state={status} />}
     {sources.map(source => <DashboardSource key={source.key} title={sourceTitle[source.key] ?? source.key} icon={source.key === "panel" ? "connect" : source.key === "worker" ? "layers" : "pulse"}
       source={status.isError && source.state === "FRESH" ? { ...source, state: "STALE" } : source} />)}
-    {!status.isPending && !status.isError && !sources.length && <p className="admin-meta">Наблюдений пока нет.</p>}
+    {status.data && !status.isPending && !status.isError && !sources.length && <SemanticEmptyState kind="observation" density="compact" title="Наблюдений пока нет." />}
   </Card>;
 }
 
@@ -526,7 +533,7 @@ function RecentUsers() {
         <div className="admin-density-customer-status">{fieldText("status", row.status, "/users")}</div>
         <time className="admin-density-customer-time" dateTime={typeof row.createdAt === "string" ? row.createdAt : undefined}>{adminTime(row.createdAt)}</time>
       </li>)}
-    </ul> : <EmptyState title="Записей пока нет" />)}
+    </ul> : !users.isPending && <SemanticEmptyState kind="quiet" density="compact" title="Записей пока нет" />)}
   </Card>;
 }
 
@@ -635,7 +642,7 @@ export function PlanDetail({ actions }: { actions?: (plan: Row, rows: Row[], pub
     <PageHeader title="История предложений" description="Действующие предложения и неизменяемые версии условий." /><RequestState state={query} />{query.data && <>
     <section className="mz-card panel" {...geometryAttributes("cipher-duo", "panel")}><Facts statusSource="/plans" data={query.data.plan} keys={["name", "code", "revision", "deviceLimit", "isActive"]} /></section>
     {actions?.(query.data.plan, query.data.items, query.data.publications ?? [], "publication")}
-    <Table rows={query.data.items} columns={["id", "version", "name", "amount", "currency", "deviceLimit", "durationMonths", "publishedAt", "withdrawnAt"]} />
+    {(query.data.items.length > 0 || (!query.isError && !query.isPending)) && <Table rows={query.data.items} paginated={Boolean(cursor)} emptyConfirmed={!query.isError && !query.isPending} columns={["id", "version", "name", "amount", "currency", "deviceLimit", "durationMonths", "publishedAt", "withdrawnAt"]} />}
     <Pagination onFirst={cursor ? () => setParams({}) : undefined}
       onNext={query.data.nextCursor ? () => setParams({ cursor: query.data!.nextCursor! }) : undefined} />
     {actions?.(query.data.plan, query.data.items, query.data.publications ?? [], "management")}

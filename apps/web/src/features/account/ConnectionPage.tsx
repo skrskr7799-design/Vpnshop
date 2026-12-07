@@ -1,5 +1,7 @@
 import { ErrorSignal } from "@vpn/ui/error-signal";
 import { DeviceRecord, deviceRecordIcon } from "@vpn/ui/records";
+import { EmptyState } from "@vpn/ui/empty";
+import "@vpn/ui/empty/style.css";
 import "@vpn/ui/records/style.css";
 import "./device-record.css";
 import type { ErrorPresentation } from "@vpn/shared/errors/core";
@@ -258,7 +260,7 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
         {Boolean(devices.data.limit && devices.data.limit <= 12) && <div className="mzt-device-limit" aria-hidden="true">
           {Array.from({ length: devices.data.limit ?? 0 }, (_, index) => <span key={index} data-occupied={index < devices.data.total || undefined} />)}
         </div>}
-        {devices.data.items.length === 0 && <p>Зарегистрированных устройств пока нет.</p>}
+        {!devices.isPending && !devices.isError && devices.data.items.length === 0 && <EmptyState kind="quiet" density="compact" icon="monitor" title={devices.data.total === 0 ? "Зарегистрированных устройств пока нет." : "В полученном списке нет записей."} />}
         {access.data?.enabled && devices.data.total > 0 && <Button variant="danger" disabled={blocked}
           onClick={() => choose("UNLINK_ALL", "Отвязать все устройства")}>Отвязать все устройства</Button>}
         <ul className="mzt-device-list">{devices.data.items.map((item, index) => <li key={item.selector ?? item.registeredAt + index}>

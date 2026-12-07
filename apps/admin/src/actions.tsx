@@ -237,7 +237,7 @@ function Refunds({ row }: { row: Row }) {
   return <section className="mz-card panel"><h2>Намерения возврата</h2>
     <p>Одобрение резервирует сумму. Исполнение провайдером закрыто до приёмки интеграции.</p>
     <RequestState state={query} />
-    {query.data && <Table statusSource="refund-intent" rows={query.data.items} columns={["id", "status", "amountMinor", "currency", "expiresAt"]} />}
+    {query.data && (query.data.items.length > 0 || (!query.isError && !query.isPending)) && <Table statusSource="refund-intent" rows={query.data.items} emptyConfirmed={!query.isError && !query.isPending} columns={["id", "status", "amountMinor", "currency", "expiresAt"]} />}
     {query.data?.items.filter(refund => refund.status === "AWAITING_APPROVAL" && refund.initiatorId !== actor).map(refund =>
       <Action key={refund.id} title={"Одобрить возврат · " + shortReference(refund.id)} operation="refund.approve"
         permission="finance:refund" target={row.id} version={version} payload={{ refundId: refund.id }} financialFacts={{amountMinor:refund.amountMinor,currency:refund.currency}} />)}

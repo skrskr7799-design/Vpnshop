@@ -340,7 +340,7 @@ function CustomerDetails({ row }: { row: Row }) {
       {tab === "journal" && (canSeeJobs || canSeeAudit ? <section className="mz-card panel"><h2>История операций</h2><div className="mz-actions">
         {canSeeJobs && <Link className={buttonClass("secondary")} to={`/jobs?userId=${row.id}`}>Выдача</Link>}
         {canSeeAudit && <Link className={buttonClass("secondary")} to={`/audit?entityId=${row.id}`}>Аудит</Link>}
-      </div></section> : <EmptyState title="Журнал недоступен для вашей роли" />)}
+      </div></section> : <SemanticEmptyState kind="restricted" density="compact" title="Журнал недоступен для вашей роли" />)}
     </Tabs>
   </article>;
 }
