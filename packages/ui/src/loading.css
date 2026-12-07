@@ -1,0 +1,54 @@
+/* MF-05D: lazy read-state module, independent of protected global styles. */
+.mz-quiet-load, .mz-refresh-current, .mz-refresh-reserve {
+  display: inline-flex; align-items: center; gap: var(--mz-space-2); min-width: 0;
+  color: var(--mz-muted); font-size: .875rem; line-height: 1.5;
+}
+.mz-load-trace { flex: none; width: 18px; height: 18px; color: var(--mz-violet); animation: mz-quiet-rotate 1.6s linear infinite; }
+@keyframes mz-quiet-rotate { to { transform: rotate(360deg); } }
+.mz-living-refresh { display: inline-grid; min-width: 0; max-width: 100%; }
+.mz-refresh-current, .mz-refresh-reserve { grid-area: 1 / 1; font-size: .75rem; }
+.mz-refresh-current { color: var(--mz-status-waiting); }
+.mz-refresh-current .mz-load-trace { color: currentColor; width: 16px; height: 16px; }
+.mz-refresh-reserve { visibility: hidden; }
+.mz-refresh-reserve .mz-load-trace { animation: none; width: 16px; height: 16px; }
+.mz-skeleton.mz-structural-load {
+  position: relative; display: block; min-height: 0; min-width: 0; padding: 0; border: 0; background: transparent;
+}
+.mz-load-announcement { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.mz-load-content, .mz-load-lines { min-width: 0; display: grid; gap: var(--mz-space-2); }
+.mz-load-surface { display: grid; min-width: 0; gap: var(--mz-space-3); align-content: start; }
+.mz-load-bar { display: block; max-width: 100%; width: 60%; height: 10px; border-radius: var(--mzt-geometry-dense); background: var(--mz-control-border); opacity: .64; animation: mz-load-breathe 2.8s ease-in-out infinite alternate; }
+@keyframes mz-load-breathe { from { opacity: .52; } to { opacity: .8; } }
+.mz-load-bar[data-load-bar="short"] { width: 42%; height: 8px; background: var(--mz-selected); }
+.mz-load-bar[data-load-bar="long"] { width: 82%; height: 12px; }
+.mz-load-bar[data-load-bar="value"] { width: 54%; height: 24px; }
+.mz-load-bar[data-load-bar="icon"] { width: 36px; height: 36px; background: var(--mz-selected); }
+.mz-load-bar[data-load-bar="badge"] { width: 64px; height: 18px; background: var(--mz-selected); }
+.mz-load-bar[data-load-bar="button"] { width: 100%; height: 44px; border-radius: var(--mzt-geometry-control); background: var(--mz-selected); }
+.mz-load-record { display: grid; grid-template-columns: 36px minmax(0,1fr) minmax(32px,64px); align-items: center; gap: var(--mz-space-3); min-width: 0; padding-block: var(--mz-space-2); }
+.mz-load-record + .mz-load-record, .mz-load-fact { border-block-start: 1px solid var(--mz-line); }
+[data-load-layout="compact-records"] .mz-load-list { gap: var(--mz-space-1); }
+.mz-load-catalog { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap: 1rem; }
+.mz-load-offer { min-height: 168px; }
+.mz-load-fact { display: flex; justify-content: space-between; align-items: center; gap: var(--mz-space-3); padding-block-start: var(--mz-space-3); }
+.mz-load-fact .mz-load-bar { width: 36%; }
+.mz-load-subscription { grid-template-columns: minmax(0,1fr) minmax(140px,.55fr); align-items: center; gap: clamp(12px,3vw,32px); }
+.mz-load-subscription .mz-load-lines { gap: var(--mz-space-3); }
+.mz-load-clock { width: min(100%, 180px); aspect-ratio: 1; justify-self: center; color: var(--mz-control-border); }
+.mz-load-metrics { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; }
+.mz-load-metric { min-height: 104px; }
+.mz-load-metric-label { color: var(--mz-muted); font-size: .84rem; overflow-wrap: anywhere; }
+@media (max-width: 1160px) { .mz-load-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media (max-width: 550px) {
+  .mz-load-metrics { grid-template-columns: minmax(0,1fr); gap: 8px; }
+  .mz-load-metric { min-height: 76px; }
+  .mz-load-subscription { grid-template-columns: minmax(0,1fr); }
+  .mz-load-clock { grid-row: 1; width: min(42%,132px); }
+}
+@media (prefers-reduced-motion: reduce) { .mz-load-trace, .mz-load-bar { animation: none; } }
+[data-mzt-reduce-motion] :is(.mz-load-trace,.mz-load-bar) { animation: none; }
+@media (forced-colors: active) {
+  .mz-load-bar { background: GrayText; forced-color-adjust: none; opacity: .7; animation: none; }
+  .mz-load-trace { color: CanvasText; }
+  .mz-load-clock { color: GrayText; }
+}

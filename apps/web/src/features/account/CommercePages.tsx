@@ -110,7 +110,7 @@ export function DashboardPage() {
   return <div className="mzt-dashboard">
     <PageHeader eyebrow={customer?.mztName ? "Добро пожаловать" : undefined} title={customer?.mztName ?? "Мой кабинет"} breakTitleAtSeparators />
     {customer?.mztName === null && <p><Link to="/account/security">Выбрать имя</Link></p>}
-    <LoadState pending={overview.isPending} error={overview.error} retry={overview.refetch} />
+    <LoadState pending={overview.isPending} error={overview.error} retry={overview.refetch} layout="subscription" label="Загружаем подписку…" />
     {overview.data && !overview.isError && <>
       <SubscriptionHero summary={overview.data} orders={orders.isError ? undefined : orders.data?.items} />
       <ConnectionCard compact canChooseTariff={orders.isSuccess && !orders.data.items.some(order => order.orderState === "OPEN")} />
@@ -183,7 +183,7 @@ export function PlansPage() {
     offer.planId === choice.planId && offer.deviceLimit === choice.deviceLimit && offer.price.currency === choice.price.currency);
   const saving = choice && basePrice ? basePrice.price.amountMinor * choice.durationMonths - choice.price.amountMinor : 0;
   return <><PageHeader title={renewal ? "Продление подписки" : "Тарифы"} description="Выберите срок подписки и количество устройств." />
-    <LoadState pending={catalog.isPending} error={catalog.error} retry={catalog.refetch} />
+    <LoadState pending={catalog.isPending} error={catalog.error} retry={catalog.refetch} layout="catalog" label="Загружаем тарифы…" />
     {error && !choice && <ErrorSignal presentation={error} />}
     {unresolved && !choice && <div className="mzt-actions"><Button variant="secondary" onClick={()=>setChoice(unresolved)}>Вернуться к заказу</Button></div>}
     {!catalog.isPending && !catalog.isError && catalog.data?.offers.length === 0 && <EmptyState kind="quiet" title="Доступных предложений пока нет" />}
@@ -224,9 +224,9 @@ export function PageList<T extends { id: string }>({ path, empty, emptyIcon, emp
   const suffix = cursor ? `?${new URLSearchParams({ cursor })}` : "";
   const query = useOwner<Page<T>>(path + suffix, refetchInterval);
   return <>
-    <LoadState pending={query.isPending} error={query.error} retry={query.refetch} />
+    <LoadState pending={query.isPending} error={query.error} retry={query.refetch} layout={compact ? "compact-records" : "records"} label="Загружаем список…" />
     {!query.isPending && !query.isError && query.data?.items.length === 0 && <EmptyState kind={cursor ? "search" : "quiet"} density={compact ? "compact" : "regular"} title={cursor ? "На этой странице записей нет" : empty} icon={emptyIcon}>{!cursor && emptyDescription && <p className="mz-muted">{emptyDescription}</p>}</EmptyState>}
-    {!query.isError && (records ? <RecordList>{query.data?.items.map(item => <li key={item.id}>{render(item)}</li>)}</RecordList> : timeline ? <div className="mzt-history-list"><Timeline>
+    {query.data && !query.isError && (records ? <RecordList>{query.data?.items.map(item => <li key={item.id}>{render(item)}</li>)}</RecordList> : timeline ? <div className="mzt-history-list"><Timeline>
       {query.data?.items.map(item => <li key={item.id}>{render(item)}</li>)}
     </Timeline></div> : compact ? <ul className="mzt-compact-list">{query.data?.items.map(item => <li key={item.id}>{render(item)}</li>)}</ul> : <div className="mzt-stack">{query.data?.items.map(item => <Panel key={item.id}>{render(item)}</Panel>)}</div>)}
     <Pagination onFirst={cursor ? () => setCursor(undefined) : undefined}
@@ -318,7 +318,7 @@ function OrderDetail({id}:{id:string}) {
     {receipt && <LivingActionStatus state={{phase:"acknowledged",refresh:refreshFailed?"failed":"current"}}/>}
     {receipt && <p>Ответ по платёжной попытке: <Status registry={paymentAttemptStatus} value={receipt.status}/></p>}
     {refreshFailed && <Button variant="secondary" disabled={pending} onClick={()=>void refreshPayment()}>Обновить данные оплаты</Button>}
-    <LoadState pending={query.isPending} error={query.error} retry={query.refetch} />
+    <LoadState pending={query.isPending} error={query.error} retry={query.refetch} layout="detail" label="Загружаем заказ…" />
     {order && !query.isError && <>
       <Panel><div className="mzt-feature-row"><div><h2>{titleOf(order.snapshot)}</h2><p className="mz-muted">{formatDuration(order.snapshot.durationMonths, "month", "compact") ?? "—"} · до {deviceCountText(order.snapshot.deviceLimit)}</p></div>
         <p className="mzt-price">{amount(order.snapshot.price.amountMinor, order.snapshot.price.currency)}</p></div>
@@ -343,7 +343,7 @@ export function SubscriptionPage() {
   const sub = overview.data?.subscription;
   const delivery = sub ? displayDelivery(sub) : null;
   return <><PageHeader title="Подписка" description="Управляйте подпиской и следите за сроком её действия." />
-    <LoadState pending={overview.isPending} error={overview.error} retry={overview.refetch} />
+    <LoadState pending={overview.isPending} error={overview.error} retry={overview.refetch} layout="subscription" label="Загружаем подписку…" />
     {overview.data && !overview.isError && <SubscriptionHero summary={overview.data} onSubscription />}
     {sub && delivery && !overview.isError && <Panel>
       <h2>Состояние подписки</h2>

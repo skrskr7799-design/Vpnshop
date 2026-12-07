@@ -17,9 +17,11 @@ import { auditOutcome } from "@vpn/ui/status/registry/audit";
 import { offerSale } from "@vpn/ui/status/registry/offers";
 import { contextualStatus, contextualCaption, nestedStatusSource } from "./status-presentation";
 import { Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, FormField, Icon, IconButton, InfoTip, Input, Select, MetricCard, PageHeader, Pagination,
-  Skeleton, Timeline, Conversation, ConversationDay, ConversationMessage, ActionRail, DataListHeader, EventLog, ImpactPreview, type ImpactAppearance, type IconName } from "@vpn/ui";
+  Timeline, Conversation, ConversationDay, ConversationMessage, ActionRail, DataListHeader, EventLog, ImpactPreview, type ImpactAppearance, type IconName } from "@vpn/ui";
 import { formatMinorAmount, supportCategory, supportPriority, supportStatus } from "@vpn/shared";
 import { EmptyState as SemanticEmptyState } from "@vpn/ui/empty";
+import { QuietLoad, StructuralSkeleton, LivingRefresh, type SkeletonLayout } from "@vpn/ui/loading";
+import "@vpn/ui/loading/style.css";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
@@ -38,8 +40,8 @@ export function useAdmin<T>(path: string, polling?: number) {
     enabled: Boolean(session), retry: false, refetchInterval: polling });
 }
 
-export function RequestState({ state }: { state: { isPending: boolean; error: unknown; refetch: () => unknown } }) {
-  if (state.isPending) return <Skeleton />;
+export function RequestState({ state, layout, label, metricLabels }: { state: { isPending: boolean; error: unknown; refetch: () => unknown }; layout?: SkeletonLayout; label?: string; metricLabels?: readonly string[] }) {
+  if (state.isPending) return layout ? <StructuralSkeleton layout={layout} label={label} metricLabels={metricLabels} /> : <QuietLoad label={label} />;
   return state.error ? <ErrorSignal presentation={adminError(state.error, "read")} appearance="block"><Button variant="secondary" onClick={() => void state.refetch()}><Icon name="refresh" size={16} />Обновить</Button></ErrorSignal> : null;
 }
 const labels: Record<string, string> = {
@@ -362,9 +364,9 @@ export function List({ title, path, columns, filters = [], destination, children
       </p>}
       {filterForm}
     </Disclosure>}
-    {!search && <RequestState state={query} />}
+    {!search && <RequestState state={query} layout="records" label="Загружаем список…" />}
     {data && (data.items.length > 0 || emptyConfirmed) && <section className="admin-list-results" aria-label={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"}>
-      <DataListHeader title={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"} count={data.items.length} formatCount={adminNumber} />
+      <DataListHeader title={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"} count={data.items.length} formatCount={adminNumber}>{!search && <LivingRefresh active={query.isFetching && !query.isError && !query.isPending} />}</DataListHeader>
       {renderRows && data.items.length ? renderRows(data.items) : path === "/audit" && data.items.length ? <AuditEvents rows={data.items} /> :
         <Table statusSource={path} rows={data.items} columns={columns} destination={destination} compactUsers={path === "/users"}
           priority={priority ?? compactColumns[path.split("?")[0] ?? path]} emptyTitle={emptyTitle ?? listEmptyTitles[path]} support={path === "/support/cases"} orderList={path === "/orders"}
@@ -521,7 +523,7 @@ function RecentUsers() {
   return <Card className="admin-density-recent">
     <div className="admin-panel-title"><h2><Icon name="users" size={19} />Последние клиенты</h2>
       <Link className="admin-inline-link" to="/users">Все клиенты <Icon name="arrow" size={15} /></Link></div>
-    <RequestState state={users} />
+    <RequestState state={users} layout="compact-records" label="Загружаем клиентов…" />
     {users.data && !users.isError && (users.data.items.length ? <ul className="admin-density-customers">
       {users.data.items.map(row => <li key={row.id} className="admin-density-customer">
         <Icon name="users" size={19} />
@@ -566,7 +568,7 @@ export function Dashboard() {
   const movements = finance ? data?.finance : undefined;
   return <div className="admin-dashboard">
     <PageHeader title="Админ-панель MZT" description="Управление сервисом, пользователями и подписками." />
-    <RequestState state={query} />
+    <RequestState state={query} layout="metrics" label="Загружаем показатели…" metricLabels={["Новые клиенты", "Активные подписки", "Зачтённые заказы", ...(finance ? ["Движения по валюте"] : [])]} />
     {data && !query.isError && <>
       <section className="admin-attention" aria-labelledby="admin-attention-title">
         <div className="admin-panel-title"><h2 id="admin-attention-title"><Icon name="warning" size={19} />Требуют внимания</h2>
@@ -629,7 +631,7 @@ export function Detail({ title, path, children, hideTitle = false }: {
   const back = state?.returnTo && (state.returnTo === fallback || state.returnTo.startsWith(fallback + "?")) ? state.returnTo : fallback;
   const query = useAdmin<Row>(path + "/" + encodeURIComponent(id ?? ""));
   return <><Breadcrumbs><Link to={back} state={{ focusRow: state?.focusRow }}><Icon name="back" size={16} />К списку</Link></Breadcrumbs>
-    {!hideTitle && <PageHeader title={title} />}<RequestState state={query} />{query.data && !query.isError && children(query.data, query.refetch)}</>;
+    {!hideTitle && <PageHeader title={title} />}<RequestState state={query} layout="detail" label="Загружаем сведения…" />{query.data && !query.isError && children(query.data, query.refetch)}</>;
 }
 export function PlanDetail({ actions }: { actions?: (plan: Row, rows: Row[], publications: Row[], section: "publication" | "management") => ReactNode }) {
   const { id } = useParams();

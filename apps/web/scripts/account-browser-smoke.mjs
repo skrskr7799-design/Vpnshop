@@ -926,8 +926,8 @@ try {
   emptyCatalog = true;
   slowCatalog = true;
   await send("Page.navigate", { url: origin + "/account/plans" });
-  await until('Boolean(document.querySelector(".mz-skeleton"))');
-  assert.ok(await evaluate('!document.querySelector("[data-empty-kind]")'), "Pending catalog cannot claim no offers");
+  await until('Boolean(document.querySelector("[data-load-layout=catalog]"))');
+  assert.ok(await evaluate('!document.querySelector("[data-empty-kind]") && document.querySelectorAll("[data-load-layout=catalog] [role=status]").length === 1 && document.querySelector("[data-load-layout=catalog] .mz-load-content").getAttribute("aria-hidden") === "true" && !document.querySelector("[data-load-layout=catalog] button")'), "Pending catalog shows decorative structure, no false empty or controls");
   await until('Boolean(document.querySelector(".mz-empty[data-empty-kind=quiet] .mz-empty-art"))');
   slowCatalog = false;
   assert.ok(await evaluate('Boolean(document.querySelector(".mz-empty[data-empty-kind=quiet] h2")?.textContent === "Доступных предложений пока нет" && document.querySelector(".mz-empty[data-empty-kind=quiet] .mz-empty-art").getAttribute("aria-hidden") === "true")'));
@@ -946,7 +946,8 @@ try {
   await click("Отмена");
   slowOverview = true;
   await send("Page.navigate", { url: origin + "/account" });
-  await until('Boolean(document.querySelector("main .mz-skeleton"))');
+  await until('Boolean(document.querySelector("main [data-load-layout=subscription] .mz-load-clock"))');
+  assert.ok(await evaluate('!document.querySelector("[data-load-layout=subscription] .mz-chronograph")'), "Subscription placeholder never mounts live chronograph");
   assert.equal(await evaluate(text("Последние заказы")), false);
   await until(text("Активная подписка"));
   await until(text("Последние заказы"));

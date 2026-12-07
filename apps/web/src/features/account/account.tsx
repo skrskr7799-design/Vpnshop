@@ -7,7 +7,7 @@ import { formatMinorAmount } from "@vpn/shared/money-display";
 import { formatInstant } from "@vpn/shared/format/temporal";
 import type { OwnerSubscription } from "@vpn/shared";
 import { skipToken, useQuery } from "@tanstack/react-query";
-import { BrandMark, Button, MobileSidebar, Icon, IconButton, LabyrinthBackground, MobileNavigation, NotificationCount, PageHeaderAside, Skeleton, type IconName } from "@vpn/ui";
+import { BrandMark, Button, MobileSidebar, Icon, IconButton, LabyrinthBackground, MobileNavigation, NotificationCount, PageHeaderAside, type IconName } from "@vpn/ui";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { request } from "../../api/client";
@@ -16,6 +16,8 @@ import { AccessRecoveryProvider, AccessRecoveryNotice } from "./access-recovery"
 import { ErrorSignal } from "@vpn/ui/error-signal";
 import { useLogout, useMe } from "../auth/queries";
 import "@vpn/ui/status/style.css";
+import { QuietLoad, StructuralSkeleton, type SkeletonLayout } from "@vpn/ui/loading";
+import "@vpn/ui/loading/style.css";
 import "./account.css";
 
 export function useOwner<T>(path: string | null, refetchInterval?: number) {
@@ -111,8 +113,8 @@ export function AccountShell() {
   </div>;
 }
 
-export function LoadState({ pending, error, retry }: { pending: boolean; error: unknown; retry: () => unknown }) {
-  if (pending) return <Skeleton />;
+export function LoadState({ pending, error, retry, layout, label }: { pending: boolean; error: unknown; retry: () => unknown; layout?: SkeletonLayout; label?: string }) {
+  if (pending) return layout ? <StructuralSkeleton layout={layout} label={label} /> : <QuietLoad label={label} />;
   if (error) return <ErrorSignal presentation={accountError(error, "read")} appearance="block"><Button variant="secondary" onClick={() => void retry()}><Icon name="refresh" size={16} />Обновить</Button></ErrorSignal>;
   return null;
 }
