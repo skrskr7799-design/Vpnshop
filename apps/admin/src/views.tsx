@@ -1,4 +1,4 @@
-import { Identity, RecordReference, shortReference } from "@vpn/ui/records";
+import { Identity, RecordReference, RecordFacts, shortReference } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
 import { adminDayKey, adminNumber, adminTime, isRecordTimeField } from "./format-presentation";
 import { compareImpact, impactValueKind } from "./impact-presentation";
@@ -140,17 +140,18 @@ function fieldMoney(data: Record<string, unknown>, key: string): string | null {
   return formatMinorAmount(value, data.currency);
 }
 export function Facts({ data, keys = Object.keys(data), statusContext, statusSource, fieldLabels, optionLabels }: { data: Record<string, unknown>; keys?: string[]; statusContext?: "financeCase"; statusSource?: string; fieldLabels?: Record<string, string>; optionLabels?: Record<string, Record<string, string>> }) {
-  return <dl className="facts">{keys.map(key => {
+  return <RecordFacts className="facts" items={keys.map(key => {
     const value = data[key];
     const money = fieldMoney(data, key);
     const identifier = (key === "id" || key.endsWith("Id")) && typeof value === "string";
     const complex = value !== null && typeof value === "object";
-    return <div key={key} data-fact-wide={complex || identifier || undefined}>
-      <dt>{money !== null ? "Сумма" : fieldLabels?.[key] ?? label(key)}</dt>
-      <dd>{money !== null ? <span className="admin-money">{money}</span> :
-        identifier ? <Identifier value={value} /> : key === "reasonCode" ? <ReasonCode value={value} /> : key === "status" && statusContext === "financeCase" ? <FinanceCaseState value={value} /> : typeof value === "string" && Object.hasOwn(optionLabels?.[key] ?? {}, value) ? optionLabels?.[key]?.[value] : fieldText(key, value, statusSource)}</dd>
-    </div>;
-  })}</dl>;
+    return {
+      key, wide: complex || identifier, numeric: money !== null || (typeof value === "number" && !isRecordTimeField(key)),
+      label: money !== null ? "Сумма" : fieldLabels?.[key] ?? label(key),
+      value: money !== null ? <span className="admin-money">{money}</span> :
+        identifier ? <Identifier value={value} /> : key === "reasonCode" ? <ReasonCode value={value} /> : key === "status" && statusContext === "financeCase" ? <FinanceCaseState value={value} /> : typeof value === "string" && Object.hasOwn(optionLabels?.[key] ?? {}, value) ? optionLabels?.[key]?.[value] : fieldText(key, value, statusSource),
+    };
+  })}/>;
 }
 /** Compare corresponding fields without changing the command or the source snapshot. */
 export function FactComparison({ prior, next, appearance = "table" }: { prior: Record<string, unknown>; next: Record<string, unknown>; appearance?: ImpactAppearance }) {

@@ -1001,6 +1001,11 @@ try {
         if (screen.id === "support") ticket.unread = 1;
       },
       afterLoad: async screen => {
+        if (screen.id === "orders-long") {
+          await click("Детали заказа");
+          await until('Boolean(document.querySelector(".mz-record-details details[open] .mz-record-facts"))');
+          return;
+        }
         if (screen.id === "oauth-login") {
           await until('Boolean(document.querySelector(".auth-oauth-return .mz-quiet-signal[data-appearance=edge][role=alert]"))');
           return;
@@ -1054,7 +1059,7 @@ try {
         { id: "checkout", path: "/account/plans", ready: offer.name, afterLoad: true },
         { id: "order", path: "/account/orders/order-smoke", ready: "Попытки оплаты" },
         { id: "orders", path: "/account/orders", ready: offer.name },
-        { id: "orders-long", path: "/account/orders", ready: longOrderName },
+        { id: "orders-long", path: "/account/orders", ready: longOrderName, afterLoad: true },
         { id: "subscription", path: "/account/subscription", ready: "Состояние подписки" },
         { id: "connection", path: "/account/connect", ready: "Выберите платформу", afterLoad: true },
         { id: "connection-actions-open", path: "/account/connect", ready: "Выберите платформу", afterLoad: true },

@@ -112,3 +112,21 @@ export function RecordCard({ reference, status, title, icon, meta, value, action
 export function RecordList({ children }: { children: ReactNode }) {
   return <ul className="mz-record-list" role="list">{children}</ul>;
 }
+
+export type RecordFact = Readonly<{
+  key: string; label: ReactNode; value: ReactNode; icon?: IconName;
+  wide?: boolean; numeric?: boolean;
+}>;
+
+/** Shared presentation only: domain adapters own captions, formatting and status.
+ * Supply formatted boolean labels; nullish values are missing, never numeric zero. */
+export function RecordFacts({ items, density = "balanced", className = "", divided = false }: {
+  items: readonly RecordFact[]; density?: RecordDensity; className?: string; divided?: boolean;
+}) {
+  return <dl className={["mz-record-facts", className].filter(Boolean).join(" ")} data-density={density} data-divided={divided || undefined}>
+    {items.map(item => <div className="mz-record-fact" key={item.key} data-fact-wide={item.wide || undefined} data-numeric={item.numeric || undefined}>
+      <dt>{item.icon && <Icon name={item.icon} size={16}/>}<span>{item.label}</span></dt>
+      <dd>{item.value ?? "—"}</dd>
+    </div>)}
+  </dl>;
+}

@@ -323,9 +323,35 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         assert.equal(record.price, screen.id==="orders-long"?"1 249 990,00 ₽":"100,00 ₽", context);
         assert.equal(record.state, screen.id==="orders-long"?"Частичный возврат":"Ждёт оплаты", context);
       }
+      if ((site === "web" && ["order","orders-long"].includes(screen.id)) || (site === "admin" && screen.id === "user-details")) {
+        const facts = await evaluate(`(() => {
+          const lists=[...document.querySelectorAll("main dl.mz-record-facts")].filter(e=>e.getBoundingClientRect().width>0&&e.getBoundingClientRect().height>0&&e.checkVisibility());
+          const failures=[];
+          let pairs=0;
+          for(const list of lists)for(const row of list.querySelectorAll(":scope > .mz-record-fact")){
+            const dt=row.querySelector(":scope > dt"),dd=row.querySelector(":scope > dd");
+            if(!dt||!dd){failures.push({reason:"missing semantic pair"});continue;}
+            if(!dt.checkVisibility()||!dd.checkVisibility())continue;
+            pairs++;
+            const a=dt.getBoundingClientRect(),b=dd.getBoundingClientRect(),r=row.getBoundingClientRect();
+            if(!((a.right<=b.left+1 || a.bottom<=b.top+1) && a.left>=r.left-1 && b.left>=r.left-1 && a.right<=r.right+1 && b.right<=r.right+1))
+              failures.push({label:dt.textContent,reason:"pair overlap or bounds",labelRect:a.toJSON(),valueRect:b.toJSON(),rowRect:r.toJSON()});
+          }
+          const orderList=document.querySelector(".mz-record-details details[open] .mz-record-facts");
+          const fullRef=document.querySelector(".mz-record-details details[open] .mz-record-reference code");
+          return {lists:lists.length,pairs,failures,orderPairs:orderList?.querySelectorAll(":scope > .mz-record-fact").length??0,fullReference:fullRef?.textContent??null};
+        })()`);
+        const context=`MZT Facts at ${width}px (${screen.id}): ${JSON.stringify(facts)}`;
+        assert.ok(facts.lists>=1 && facts.pairs>=1,context);
+        assert.deepEqual(facts.failures,[],context);
+        if(site==="web" && screen.id==="orders-long"){
+          assert.equal(facts.orderPairs,5,context);
+          assert.equal(facts.fullReference,"order-smoke",context);
+        }
+      }
       if (site === "web" && screen.id === "order" && width === 320) {
         assert.ok(await evaluate(`(() => {
-          const states = [...document.querySelectorAll(".mzt-record-facts .mz-semantic-status")];
+          const states = [...document.querySelectorAll(".mz-record-facts .mz-semantic-status")];
           return states.length >= 3 && states.every(s => {
             const label = s.querySelector(".mz-semantic-status__label"), svg = s.querySelector("svg");
             if (!label || !svg || s.scrollWidth > s.clientWidth + 1) return false;

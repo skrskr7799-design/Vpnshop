@@ -22,4 +22,6 @@ for(const [path,source] of [["client profile",profile],["admin records",admin]])
 assert.ok(admin.includes("<RecordReference value={value}") && profile.includes("<Identity "), "Integrated shared components");
 assert.ok(commerce.includes("<RecordCard density=\"balanced\"") && commerce.includes("<RecordList>"),"Order history must use shared Record & Density");
 assert.ok(records.includes('export type RecordDensity = "compact" | "balanced" | "detailed"'),"Approved contextual densities");
-console.log("MZT record guard: shared tokens, typed status, client/admin imports, Record & Density verified");
+assert.ok(commerce.includes("<RecordFacts divided") && admin.includes('<RecordFacts className="facts"'), "Both applications must use shared Facts");
+assert.ok(records.includes("export function RecordFacts(") && !commerce.includes('<dl className="mzt-record-facts"') && !admin.includes('<dl className="facts"'),"No duplicate Facts markup in migrated adapters");
+console.log("MZT record guard: shared tokens, typed status, client/admin imports, Record, Density & Facts verified");

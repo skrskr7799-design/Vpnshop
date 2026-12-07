@@ -1,4 +1,4 @@
-import { RecordCard, RecordList, RecordReference, shortReference } from "@vpn/ui/records";
+import { RecordCard, RecordList, RecordReference, RecordFacts, shortReference } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
 import { formatDuration } from "@vpn/shared/format/duration";
 import { formatInteger } from "@vpn/shared/format/number";
@@ -232,13 +232,13 @@ export function PageList<T extends { id: string }>({ path, empty, emptyIcon, emp
 }
 
 function OrderFacts({ order }: { order: OwnerOrderSummary }) {
-  return <dl className="mzt-record-facts">
-    <dt>Заказ</dt><dd><Status registry={orderState} value={order.orderState} /></dd>
-    <dt>Оплата</dt><dd><Status registry={moneyStatus} value={order.moneyStatus} /></dd>
-    <dt>Выдача</dt><dd><Status registry={deliveryStatus} value={order.deliveryStatus} /></dd>
-    <dt>Создан</dt><dd>{date(order.createdAt)}</dd>
-    <dt>Окно оплаты</dt><dd>{date(order.expiresAt)}</dd>
-  </dl>;
+  return <RecordFacts divided items={[
+    {key:"order",label:"Заказ",value:<Status registry={orderState} value={order.orderState}/>},
+    {key:"payment",label:"Оплата",value:<Status registry={moneyStatus} value={order.moneyStatus}/>},
+    {key:"delivery",label:"Выдача",value:<Status registry={deliveryStatus} value={order.deliveryStatus}/>},
+    {key:"created",label:"Создан",value:date(order.createdAt)},
+    {key:"expires",label:"Окно оплаты",value:date(order.expiresAt)},
+  ]}/>;
 }
 
 export function OrdersPage() {

@@ -89,3 +89,28 @@
   .mz-record-card[data-density="detailed"] { --record-padding: var(--mz-space-3); --record-gap: var(--mz-space-3); }
   .mz-record-content { gap: var(--mz-space-2); }
 }
+
+/* Pair-preserving facts. Low-specificity defaults allow existing specialized
+   administrative finance/diagnostic containers to retain their layout. */
+:where(.mz-record-facts) {
+  --record-fact-gap: var(--mz-space-2);
+  display: grid; grid-template-columns: minmax(0,1fr); gap: var(--record-fact-gap);
+  min-inline-size: 0; font-size: .875rem;
+}
+:where(.mz-record-facts[data-density="compact"]) { --record-fact-gap: var(--mz-space-1); }
+:where(.mz-record-facts[data-density="detailed"]) { --record-fact-gap: var(--mz-space-3); }
+:where(.mz-record-facts[data-divided]) { padding-block-start: var(--mz-space-3); border-block-start: 1px solid var(--mz-line); }
+:where(.mz-record-fact) {
+  display: grid; grid-template-columns: minmax(0,.8fr) minmax(0,1.2fr);
+  align-items: start; gap: var(--mz-space-2); min-inline-size: 0;
+}
+:where(.mz-record-fact[data-fact-wide]) { grid-template-columns: minmax(0,1fr); gap: var(--mz-space-1); }
+:where(.mz-record-fact) > dt, :where(.mz-record-fact) > dd { min-inline-size: 0; overflow-wrap: anywhere; }
+:where(.mz-record-fact) > dt { color: var(--mz-secondary); display: flex; align-items: start; gap: var(--mz-space-1); }
+:where(.mz-record-fact) > dt > svg { flex: none; color: var(--mz-violet); }
+:where(.mz-record-fact) > dt > span { min-inline-size: 0; overflow-wrap: anywhere; }
+:where(.mz-record-fact) > dd { margin: 0; }
+:where(.mz-record-fact[data-numeric]) > dd { font-variant-numeric: tabular-nums; }
+@media (max-width: 430px) {
+  :where(.mz-record-fact:not([data-fact-wide])) { grid-template-columns: minmax(0,.68fr) minmax(0,1.32fr); }
+}

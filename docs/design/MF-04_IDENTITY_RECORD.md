@@ -23,3 +23,7 @@ Prefer existing Foundation colors. Record aliases refer to --mz-line, --mz-soft-
 ### Record & Density implementation
 
 Shared RecordCard/RecordList implement the approved four zones, using G0 rounded geometry (compact dense radius) and existing Foundation tokens. Compact/balanced/detailed only change spacing, never hide supplied data. Callers supply semantic status, formatted values and authorized actions; no inferred states. Client order history is first balanced pilot, exact reference accessible in disclosure, real price and status retained. Stress fixture and per-width assertions cover long title, large price, partial refund, separation of all slots and 44px action target. Additional contexts follow after CI.
+
+### Facts contract
+
+RecordFacts receives ordered keyed label/value pairs with optional icon, numeric and wide flags. Domain adapters provide already formatted values and semantic statuses; raw nullish values display a dash, numeric zero is not missing, explicit boolean captions remain domain-owned. Pairs retain semantic dl/dt/dd, wrapping and shared density. Client OrderFacts uses shared rows and admin Facts retains specialized compatibility layout while delegating structure; specialized overrides must be audited during later integrations, not silently removed. Test narrow widths, long values, nested facts, full identifiers, numeric zero and status words.

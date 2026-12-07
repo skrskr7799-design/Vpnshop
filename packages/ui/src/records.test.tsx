@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Identity, DeviceRecord, RecordReference, RecordCard, RecordList, identityInitial, shortReference, type RecordDensity } from "./records";
+import { Identity, DeviceRecord, RecordReference, RecordCard, RecordList, RecordFacts, identityInitial, shortReference, type RecordDensity } from "./records";
 import { IconButton } from "./index";
 import { Status } from "./status/Status";
 import { moneyStatus } from "./status/registry/finance";
@@ -85,5 +85,38 @@ describe("MZT Record density and zones", () => {
     expect(html).not.toContain("mz-record-details");
     expect(html).not.toContain("<button");
     expect(html).not.toContain("<a ");
+  });
+});
+
+describe("MZT Record Facts", () => {
+  it("keeps ordered semantic pairs and exact zero, negative and missing values", () => {
+    const html=renderToStaticMarkup(<RecordFacts divided items={[
+      {key:"zero",label:"Ноль",value:0,numeric:true},
+      {key:"negative",label:"Изменение",value:"−1 249 990,00 ₽",numeric:true},
+      {key:"missing",label:"Дата",value:null},
+      {key:"false",label:"Доступ",value:"Нет"},
+    ]}/>);
+    expect(html).toContain('data-divided="true"');
+    expect(html).toContain('<dt><span>Ноль</span></dt><dd>0</dd>');
+    expect(html).toContain('<dt><span>Дата</span></dt><dd>—</dd>');
+    expect(html).toContain('<dt><span>Доступ</span></dt><dd>Нет</dd>');
+    expect(html).toContain("−1 249 990,00 ₽");
+    expect(html.match(/data-numeric="true"/g)).toHaveLength(2);
+    expect(html.match(/class="mz-record-fact"/g)).toHaveLength(4);
+  });
+  it("retains full case-sensitive reference, semantic status and nested facts", () => {
+    const id="aBcD0123-4567-89ab-cdef";
+    const html=renderToStaticMarkup(<RecordFacts density="compact" className="facts" items={[
+      {key:"id",label:"ID",value:<RecordReference value={id} showLabel={false} copy/>,wide:true},
+      {key:"state",label:"Оплата",value:<Status registry={moneyStatus} value="PARTIAL_REFUND"/>},
+      {key:"nested",label:"Данные",value:<RecordFacts items={[{key:"n",label:"Счётчик",value:0}]}/>,wide:true},
+    ]}/>);
+    expect(html).toContain('class="mz-record-facts facts"');
+    expect(html).toContain('data-density="compact"');
+    expect(html.match(/data-fact-wide="true"/g)).toHaveLength(2);
+    expect(html).toContain(id);
+    expect(html).toContain("Частичный возврат");
+    expect(html).toContain('data-tone="waiting"');
+    expect(html).toContain('<dt><span>Счётчик</span></dt><dd>0</dd>');
   });
 });
