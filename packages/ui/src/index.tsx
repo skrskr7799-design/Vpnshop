@@ -569,8 +569,8 @@ export function ErrorState({ message, retry }: { message: string; retry?: () => 
     {retry && <Button variant="secondary" onClick={() => void retry()}><Icon name="refresh" size={16} />Обновить</Button>}</div></div>;
 }
 /** Count describes only the loaded page, never a fabricated global total. */
-export function DataListHeader({ title, count, children }: { title: string; count: number; children?: ReactNode }) {
-  return <div className="mz-data-list-header"><h2>{title}</h2><span className="mz-data-list-count">{count.toLocaleString("ru-RU")} на странице</span>{children}</div>;
+export function DataListHeader({ title, count, children, formatCount }: { title: string; count: number; children?: ReactNode; formatCount?: (value: number) => string }) {
+  return <div className="mz-data-list-header"><h2>{title}</h2><span className="mz-data-list-count">{formatCount ? formatCount(count) : Number.isSafeInteger(count) && count >= 0 ? count.toLocaleString("ru-RU") : "—"} на странице</span>{children}</div>;
 }
 export function EventLog({ children }: { children: ReactNode }) {
   return <ol className="mz-event-log" aria-label="Журнал действий">{children}</ol>;

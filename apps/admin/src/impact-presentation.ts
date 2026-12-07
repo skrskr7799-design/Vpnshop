@@ -1,10 +1,10 @@
-import { formatMinorAmount } from "@vpn/shared";
+import { formatMinorAmount } from "@vpn/shared/money-display";
+import { formatInteger, parseDisplayInteger } from "@vpn/shared/format/number";
 
 type RecordData = Record<string, unknown>;
 export type ImpactState = "changed" | "unchanged" | "unknown";
 const integer = (value: unknown): bigint | undefined =>
-  typeof value === "number" && Number.isSafeInteger(value) ? BigInt(value) :
-  typeof value === "string" && /^-?\d+$/.test(value) ? BigInt(value) : undefined;
+  typeof value === "number" || typeof value === "string" ? parseDisplayInteger(value) ?? undefined : undefined;
 const known = (data: RecordData, key: string) => Object.hasOwn(data,key) && data[key] !== undefined;
 const scalar = (value: unknown) => value === null || typeof value === "string" || typeof value === "boolean" ||
   (typeof value === "number" && Number.isFinite(value));
@@ -21,7 +21,7 @@ export function compareImpact(prior: RecordData, next: RecordData, key: string):
         formatMinorAmount(left,prior.currency) === null)) return {state:"unknown"};
     const difference=right-left;
     if (difference === 0n) return {state:"unchanged"};
-    const formatted=money ? formatMinorAmount(difference,String(prior.currency)) : difference.toLocaleString("ru-RU");
+    const formatted=money ? formatMinorAmount(difference,String(prior.currency)) : formatInteger(difference);
     return {state:"changed", ...(formatted !== null && {delta:(difference>0n?"+":"")+formatted})};
   }
   if (!scalar(a) || !scalar(b)) return {state:"unknown"};

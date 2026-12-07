@@ -30,8 +30,8 @@ function Confirmation({ preview, onResult, onActivityChange, active }: { preview
     <h2>Проверка получателей</h2>
     <p>{preview.audience} · {action}</p>
     <div className="admin-audience-count"><strong>{adminNumber(preview.count)}</strong><span>Получателей в предварительном списке</span></div>
-    {notification && <><p className="admin-meta">{preview.command.kind === "MARKETING" ? "Маркетинговое уведомление · только с согласием" : "Сервисное уведомление"}</p><h3>{valueText(preview.command.title)}</h3><p className="admin-audience-message">{valueText(preview.command.body)}</p></>}
-    {compensation && <p>Дней: {valueText(preview.command.days)} · Инцидент: {valueText(preview.command.incidentId)}. Начисление только подходящим оплаченным периодам.</p>}
+    {notification && <><p className="admin-meta">{preview.command.kind === "MARKETING" ? "Маркетинговое уведомление · только с согласием" : "Сервисное уведомление"}</p><h3>{typeof preview.command.title === "string" ? preview.command.title : "—"}</h3><p className="admin-audience-message">{typeof preview.command.body === "string" ? preview.command.body : "—"}</p></>}
+    {compensation && <p>Дней: {valueText(preview.command.days)} · Инцидент: {typeof preview.command.incidentId === "string" ? preview.command.incidentId : "—"}. Начисление только подходящим оплаченным периодам.</p>}
     {preview.command.kind === "REVOKE_SESSIONS" && <p>Клиентам потребуется повторный вход в кабинет. Подписка и VPN-доступ не изменяются.</p>}
     <RequestState state={query} />
     {query.data && (!query.isError || active) && <>

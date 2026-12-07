@@ -468,6 +468,8 @@
 .admin-order-identity > small { font-size: .75rem; font-weight: 450; }
 .table-scroll td[data-column="amountMinor"], .table-scroll td[data-column="amount"], .table-scroll td[data-column="orderPrice"] { font-variant-numeric: tabular-nums; }
 .table-scroll .admin-money { white-space: normal; overflow-wrap: anywhere; }
+.table-scroll td[data-numeric] { font-variant-numeric: tabular-nums; }
+@media (min-width: 820px) { .table-scroll--records td[data-numeric] { text-align: end; } }
 
 /* P05-C: keep draft fields primary; immutable generated code is secondary. */
 .admin-plan-draft, .admin-plan-code { display: grid; gap: 10px; min-width: 0; }

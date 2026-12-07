@@ -916,6 +916,7 @@ try {
   })()`), "Finance records use clean local time and the shell identifies the effective timezone");
   await send("Emulation.setTimezoneOverride", { timezoneId: "" });
   assert.deepEqual(await evaluate('[...document.querySelectorAll("td[data-column=amountMinor] .admin-money")].map(node => node.textContent.replace(/\\s/g, " "))'), ["270,00 RUB", "270,00 USD"]);
+  assert.ok(await evaluate('[...document.querySelectorAll("td[data-column=amountMinor]")].every(td=>td.dataset.numeric==="true" && getComputedStyle(td).fontVariantNumeric.includes("tabular-nums"))'), "Financial values use consistent tabular figures");
   await until('Boolean(document.querySelector("td[data-column=allocation] details.admin-allocation-details"))');
   assert.ok(await evaluate(text("Нет распределения")));
   assert.equal(await evaluate('document.querySelector(".admin-allocation-details").open'), false);

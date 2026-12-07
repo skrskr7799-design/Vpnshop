@@ -493,7 +493,7 @@ function Operations() {
   const configuration = service.isError ? undefined : product;
   return <><PageHeader title="Сервисы" description="Состояние фоновых процессов и внешних зависимостей." />
     <RequestState state={service} />
-    {service.data && <><p className="admin-meta"><time dateTime={service.data.asOf}>Обновлено {valueText(service.data.asOf)}</time>{service.isError && " · Последние известные данные"}</p>
+    {service.data && <><p className="admin-meta"><time dateTime={service.data.asOf}>Обновлено {adminTime(service.data.asOf)}</time>{service.isError && " · Последние известные данные"}</p>
       <section className="mz-card panel admin-service-section"><h2>Состояние сервисов</h2>
         <p className="admin-meta">Результаты проверок, а не настройки установки.</p>
         {!service.data.services.length && <EmptyState title="Наблюдений пока нет" />}
@@ -742,7 +742,7 @@ function SupportRail() {
           <SupportTicketIdentity ticket={ticket} />
           <span><StatusView presentation={lookupStatus(ticketStates, ticket.status, "admin")} mode="compact" /></span>
           {typeof ticket.customer === "string" && ticket.customer && <small className="admin-meta">{ticket.customer}</small>}
-          <small className="admin-meta">{valueText(ticket.updatedAt)}{typeof ticket.unread === "number" && ticket.unread > 0 ? ` · Новых: ${ticket.unread}` : ""}</small>
+          <small className="admin-meta">{adminTime(ticket.updatedAt)}{typeof ticket.unread === "number" && ticket.unread > 0 ? ` · Новых: ${ticket.unread}` : ""}</small>
         </Link></li>;
       })}
     </ul> : <p className="admin-meta">Обращений нет.</p>)}

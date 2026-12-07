@@ -50,3 +50,7 @@ Admin known record fields use local audit date/time with instant-specific offset
 ## MF-03E1 — owner refinement
 
 D1 per-record offset labels are superseded by clean local time labels and centralized browser zone/current offset in the existing admin profile area. No existing timezone selector located in current source; do not introduce a duplicate or change UTC filter contracts. Keep seconds in audit, exact API instants and timezone-aware day grouping. Shared PasskeyList now accepts an optional formatter, with both applications supplying their local temporal roles; preserve raw time attribute and compatibility. Remaining source inventory and final visual gate in E2.
+
+## MF-03E2 acceptance candidate
+
+Known admin temporal fields and direct date call sites use explicit roles; generic valueText no longer guesses timestamps from strings. Unknown strings are not silently converted; existing domain labels remain. Shared number/duration delegates for impact, warnings and loaded list count; finance exact values unchanged. Numeric table cells use tabular figures and desktop end alignment, no mobile restructure. CI lexical inventory on full checkout is evidence for final review, not exhaustive semantic proof. Protected baseline guard covers six exact blob hashes and the SubscriptionHero source fingerprint. Visual gate requested [visual-qa]; acceptance only after green and review of report, with manual visual/physical Safari remaining release gates.

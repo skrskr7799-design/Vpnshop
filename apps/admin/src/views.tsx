@@ -99,12 +99,11 @@ const domainLabels: Record<string, string> = {
   OWNER: "Владелец", ADMIN: "Администратор", SUPPORT: "Поддержка", CUSTOMER: "Клиент", STAFF: "Сотрудник",
 };
 const label = (key: string) => Object.prototype.hasOwnProperty.call(labels, key) ? labels[key]! : key;
-const isDate = (value: string) => /^\d{4}-\d\d-\d\dT/.test(value);
+
 export function valueText(value: unknown): ReactNode {
   if (value === null || value === undefined) return "—";
   if (typeof value === "boolean") return value ? "Да" : "Нет";
   if (typeof value === "string") {
-    if (isDate(value)) return adminTime(value);
     return Object.hasOwn(domainLabels, value) ? <span title={value}>{domainLabels[value]}</span> : value;
   }
   if (typeof value === "number") return adminNumber(value);
@@ -232,7 +231,8 @@ export function Table({ rows, columns, destination, compactUsers, priority, empt
       const orderSnapshot = row.snapshot as { name?: string | null; price?: { amountMinor: number; currency: string } } | undefined;
       const orderPrice = key === "orderPrice" ? orderSnapshot?.price : undefined;
       const money = fieldMoney(row, key);
-      return <td key={key} data-column={key} data-label={money !== null ? "Сумма" : label(key)}
+      const numeric = money !== null || Boolean(orderPrice) || (typeof value === "number" && !isKey && !isRecordTimeField(key));
+      return <td key={key} data-column={key} data-numeric={numeric || undefined} data-label={money !== null ? "Сумма" : label(key)}
         data-priority={!priority || index === 0 || priority.includes(key) || undefined}
         data-wide={isKey || key === "reasonCode" || key === "allocation" || key === "createdAt" && compactUsers || undefined}>
         {index === 0 && destination
@@ -367,7 +367,7 @@ export function List({ title, path, columns, filters = [], destination, children
     </Disclosure>}
     {!search && <RequestState state={query} />}
     {data && <section className="admin-list-results" aria-label={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"}>
-      <DataListHeader title={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"} count={data.items.length} />
+      <DataListHeader title={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"} count={data.items.length} formatCount={adminNumber} />
       {renderRows && data.items.length ? renderRows(data.items) : path === "/audit" && data.items.length ? <AuditEvents rows={data.items} /> :
         <Table statusSource={path} rows={data.items} columns={columns} destination={destination} compactUsers={path === "/users"}
           priority={priority ?? compactColumns[path.split("?")[0] ?? path]} emptyTitle={emptyTitle ?? listEmptyTitles[path]} support={path === "/support/cases"} orderList={path === "/orders"}
@@ -452,7 +452,7 @@ const sourceReason: Record<string, string> = {
 export function Freshness({ source }: { source: MetricSource }) {
   return <div className="admin-source-freshness"><div className="mz-observation" data-observation={source.reasonCode === "PANEL_DISABLED" ? "disabled" : source.state}>
     <StatusView presentation={observationPresentation(source.state, source.reasonCode)} mode="compact" />
-    {source.observedAt && <time dateTime={source.observedAt} className="mz-observation-time">Проверено {valueText(source.observedAt)}</time>}
+    {source.observedAt && <time dateTime={source.observedAt} className="mz-observation-time">Проверено {adminTime(source.observedAt)}</time>}
     <div className="mz-observation-detail">
     {source.reasonCode && <><p>{sourceReason[source.reasonCode] ?? "Причина указана в подробностях"}</p>
       <Disclosure variant="compact" className="admin-source-diagnostic" label="Подробности"><CodeDisplay>{source.reasonCode}</CodeDisplay></Disclosure></>}
@@ -483,7 +483,7 @@ function DashboardMetric({ title, icon, source, field, detailField, severity, ze
   return <MetricCard label={title} icon={icon} value={shownValue}>
     {detail}
     {detailField && fresh && typeof source.data?.[detailField] === "number" &&
-      <p className="admin-meta">{label(detailField)} {valueText(source.data[detailField])}</p>}
+      <p className="admin-meta">{label(detailField)} {fieldText(detailField, source.data[detailField])}</p>}
   </MetricCard>;
 }
 
@@ -533,7 +533,7 @@ function RecentUsers() {
           <span>{fieldText("email", row.email, "/users")}</span>
         </Link>
         <div className="admin-density-customer-status">{fieldText("status", row.status, "/users")}</div>
-        <time className="admin-density-customer-time" dateTime={typeof row.createdAt === "string" ? row.createdAt : undefined}>{valueText(row.createdAt)}</time>
+        <time className="admin-density-customer-time" dateTime={typeof row.createdAt === "string" ? row.createdAt : undefined}>{adminTime(row.createdAt)}</time>
       </li>)}
     </ul> : <EmptyState title="Записей пока нет" />)}
   </Card>;
@@ -573,7 +573,7 @@ export function Dashboard() {
     {data && !query.isError && <>
       <section className="admin-attention" aria-labelledby="admin-attention-title">
         <div className="admin-panel-title"><h2 id="admin-attention-title"><Icon name="warning" size={19} />Требуют внимания</h2>
-          <time className="admin-meta" dateTime={data.asOf}>Обновлено {valueText(data.asOf)}</time></div>
+          <time className="admin-meta" dateTime={data.asOf}>Обновлено {adminTime(data.asOf)}</time></div>
         <div className="admin-attention__cards">
           {(jobs || finance) && <Card className="admin-density-operations">
             <h3>Операционные задачи</h3>
@@ -701,8 +701,8 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
       <Disclosure icon="receipt" label="Сведения и действия" className="admin-support-details">
         <dl className="admin-support-facts">
           <div><dt><Icon name="users" size={16}/>Ответственный</dt><dd>{ticket.assignee ? valueText(ticket.assignee) : "Не назначен"}</dd></div>
-          <div><dt><Icon name="clock" size={16}/>Обновлено</dt><dd>{valueText(ticket.updatedAt)}</dd></div>
-          <div><dt><svg aria-hidden="true" focusable="false" width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinejoin="round" strokeLinecap="round"><path d="M4 5h16v16H4zM8 3v4m8-4v4M4 10h16"/></svg>Создано</dt><dd>{valueText(ticket.createdAt)}</dd></div>
+          <div><dt><Icon name="clock" size={16}/>Обновлено</dt><dd>{adminTime(ticket.updatedAt)}</dd></div>
+          <div><dt><svg aria-hidden="true" focusable="false" width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinejoin="round" strokeLinecap="round"><path d="M4 5h16v16H4zM8 3v4m8-4v4M4 10h16"/></svg>Создано</dt><dd>{adminTime(ticket.createdAt)}</dd></div>
         </dl>
         {typeof ticket.orderId === "string" && <Link className="mz-navigation-link admin-support-order" to={"/orders/" + ticket.orderId}><span>Связанный заказ</span><span>{ticket.orderId} <Icon name="arrow" size={16}/></span></Link>}
         <div className="admin-support-identifiers"><Facts data={ticket} keys={["id", "userId"]} fieldLabels={{id:"ID обращения",userId:"ID пользователя"}}/></div>
@@ -728,7 +728,7 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
       </ActionRail>
       {command?.(query.data.case, query.refetch, <>{query.data.history.items.length ? <Timeline appearance="activity">{query.data.history.items.map(entry =>
         <TimelineEntry key={entry.id} presentation={lookupStatus(ticketStates, entry.status, "admin")} dateTime={typeof entry.createdAt === "string" ? entry.createdAt : undefined}
-          timeLabel={valueText(entry.createdAt)}>
+          timeLabel={adminTime(entry.createdAt)}>
           <p className="admin-meta">Автор: {supportActor(entry)}</p>
           {typeof entry.reason === "string" && entry.reason.trim() && <p className="admin-meta">Причина: {entry.reason}</p>}
         </TimelineEntry>)}</Timeline> : <p className="admin-meta">Изменений статуса пока нет.</p>}
