@@ -200,3 +200,7 @@ G2 Toolchain CI 47735575351 on 89e58c6 passed all steps. Geometry inventory 130 
 ## MF-03A — Format System design audit
 
 [Focused source audit and proposed contract](MF-03A_FORMAT_CONTRACT.md) records actual money/date/count/duration differences, narrow module plan and proposed display roles. Owner review required for timezone and unit presentation before runtime migration. No production changes.
+
+## MF-03A — owner approval and protected chronograph
+
+Owner approved all five Format System directions with browser-local time as the default for both client and admin, including audit/finance; important administrative records explicitly identify the effective timezone. UTC transport unchanged. The existing dashboard labyrinth chronograph is protected: no changes to its SVG/assets, geometry, animation, colors, dimensions, numeric placement, wording, styles, inputs or countdown behavior in MF-03. Duration mockup is not a replacement. Preserve and verify against 89e58c6. See [approved contract](MF-03A_FORMAT_CONTRACT.md). Documentation-only update; MF-03B isolated core next. Main/release unchanged.
