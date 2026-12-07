@@ -29,4 +29,6 @@ for(const [name,source] of [["web smoke",webSmoke],["admin smoke",adminSmoke],["
   assert.doesNotMatch(source, /\.mzt-record-facts\b/, name+" references retired client Facts selector");
 }
 assert.ok(webSmoke.includes('document.querySelector("dl.mz-record-facts")'),"Payment independence smoke must target shared Facts");
+assert.doesNotMatch(webSmoke, /await click\("Детали заказа"\)/, "Native disclosure must not use the button/link-only click helper");
+assert.ok(webSmoke.includes('.mz-record-details > details > summary') && webSmoke.includes('.mz-record-details > details[open]'), "Order facts smoke must exercise native disclosure");
 console.log("MZT record guard: shared tokens, typed status, client/admin imports, Record, Density, Facts & smoke selectors verified");

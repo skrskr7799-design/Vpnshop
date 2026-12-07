@@ -1003,8 +1003,21 @@ try {
       },
       afterLoad: async screen => {
         if (screen.id === "orders-long") {
-          await click("Детали заказа");
-          await until('Boolean(document.querySelector(".mz-record-details details[open] .mz-record-facts"))');
+          // Disclosure is native details/summary, not a button or link.
+          await until(`(() => {
+            const trigger=document.querySelector(".mz-record-details > details > summary");
+            if (!trigger?.checkVisibility() || trigger.textContent.trim() !== "Детали заказа" || trigger.getAttribute("aria-disabled")==="true") return false;
+            if (!trigger.parentElement.open) trigger.click();
+            return trigger.parentElement.open;
+          })()`);
+          // Wait for the actual facts and completed reveal before taking layout measurements.
+          await until(`(() => {
+            const details=document.querySelector(".mz-record-details > details[open]");
+            const facts=details?.querySelector(".mz-record-facts");
+            return !!facts?.checkVisibility() && facts.getBoundingClientRect().height>0 &&
+              facts.querySelectorAll(":scope > .mz-record-fact").length===5 &&
+              !details.getAnimations({subtree:true}).some(animation=>animation.playState==="running" || animation.pending);
+          })()`);
           return;
         }
         if (screen.id === "oauth-login") {
