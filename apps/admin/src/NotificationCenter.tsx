@@ -1,4 +1,4 @@
-import { adminTime } from "./format-presentation";
+import { adminTime, adminDayKey } from "./format-presentation";
 import { Status } from "@vpn/ui/status";
 import { supportPriority } from "@vpn/ui/status/registry/support";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -64,7 +64,7 @@ export function NotificationCenter() {
   const stale = latest.isError;
   const caption = count === undefined ? (stale ? "счётчик недоступен" : "загрузка") :
     (stale ? "данные устарели, " : "") + "непрочитанных событий: " + count;
-  const today = new Date().toDateString();
+  const today = adminDayKey(new Date().toISOString());
 
   async function mark(row: Entry) {
     setBusy(row.id);
@@ -108,7 +108,7 @@ export function NotificationCenter() {
       {page.data && !page.data.supportAcceptingNew && <p className="admin-meta">Приём новых обращений отключён. История поддержки доступна.</p>}
       {page.data && !page.data.items.length && <EmptyState title="Непрочитанных событий нет" icon="bell" />}
       {[true, false].map(currentDay => {
-        const rows = page.data?.items.filter(row => (new Date(row.createdAt).toDateString() === today) === currentDay) ?? [];
+        const rows = page.data?.items.filter(row => (today !== null && adminDayKey(row.createdAt) === today) === currentDay) ?? [];
         return rows.length > 0 && <section className="admin-notification-group" key={String(currentDay)}>
           <h3>{currentDay ? "Сегодня" : "Ранее"}</h3>
           <ul>{rows.map(row => <li key={row.id} className="mz-notification-row">

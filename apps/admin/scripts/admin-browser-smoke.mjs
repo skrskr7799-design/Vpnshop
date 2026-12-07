@@ -543,7 +543,8 @@ try {
   await until('document.querySelector(".admin-settings .mz-section-capsule-caption").textContent === "Пороги предупреждений"');
   await until('Boolean(document.querySelector(".admin-settings [role=tabpanel][data-mz-section-enter]"))');
   assert.ok(await evaluate('getComputedStyle(document.querySelector(".admin-settings [role=tabpanel]")).animationName === "mz-content-reveal"'));
-  await until(text("15 мин · 900 сек"));
+  // The display contract deliberately uses nonbreaking number/unit pairs.
+  await until(text("15\u00a0мин · 900\u00a0сек"));
   await click("Изменить пороги");
   assert.ok(await evaluate('document.querySelector("input[name=fulfillmentLagWarnSeconds]").min === "30" && document.querySelector("input[name=paymentLagWarnSeconds]").max === "86400"'));
   await fit();
