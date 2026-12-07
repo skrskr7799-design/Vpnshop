@@ -82,19 +82,35 @@ export function Select({ className = "", ...props }: SelectHTMLAttributes<HTMLSe
 export type FieldFeedback = { state: "checking" | "confirmed" | "unavailable"; message: string };
 type FieldControlProps = { id: string; "aria-describedby"?: string; "aria-invalid"?: true };
 /** Presentation only: callers supply evidence; only an explicit error marks the input invalid. */
-export function FormField({ label, hint, error, feedback, reserveNote = false, children }: {
-  label: ReactNode; hint?: string; error?: string; feedback?: FieldFeedback; reserveNote?: boolean;
+export function FormField({ label, hint, error, feedback, reserveNote = false, keepHint = false, children }: {
+  label: ReactNode; hint?: string; error?: string; feedback?: FieldFeedback; reserveNote?: boolean; keepHint?: boolean;
   children: (props: FieldControlProps) => ReactNode;
 }) {
   const id = useId();
   const activeFeedback = error ? undefined : feedback;
-  const message = error || activeFeedback?.message || hint;
+  const persistentHint = keepHint && hint;
+  const message = error || activeFeedback?.message || (persistentHint ? undefined : hint);
   const hasNote = Boolean(message);
+  const description = [persistentHint ? id + "-hint" : undefined, hasNote ? id + "-note" : undefined].filter(Boolean).join(" ");
   return <div className="mz-field" data-field-feedback={activeFeedback?.state} data-field-reserve-note={reserveNote || undefined}><label htmlFor={id}>{label}</label>
-    {children({ id, "aria-describedby": hasNote ? id + "-note" : undefined, "aria-invalid": error ? true : undefined })}
+    {children({ id, "aria-describedby": description || undefined, "aria-invalid": error ? true : undefined })}
+    {persistentHint && <p id={id + "-hint"} className="mz-muted">{hint}</p>}
     {(hasNote || reserveNote) && <p id={id + "-note"} className={error ? "mz-error" : activeFeedback ? "mz-field-note" : "mz-muted"}
       role={error ? "alert" : activeFeedback || reserveNote ? "status" : undefined}>{message}</p>}
   </div>;
+}
+/** A native input with a permanently reserved, decorative status slot. */
+export function LivingInput({ feedbackState, "aria-invalid": invalid, ...props }:
+  ComponentPropsWithRef<"input"> & { feedbackState?: FieldFeedback["state"] }) {
+  const state = invalid === true || invalid === "true" ? "invalid" : feedbackState;
+  return <span className="mz-living-input" data-field-state={state}>
+    <Input {...props} aria-invalid={invalid} />
+    <span className="mz-living-input-indicator" aria-hidden="true">
+      {state === "checking" ? <span className="mz-spinner" /> :
+        state === "confirmed" ? <Icon name="check" size={18} /> :
+        state === "invalid" || state === "unavailable" ? <Icon name="warning" size={18} /> : null}
+    </span>
+  </span>;
 }
 /** A native input with a short visible unit. The unit is also part of its accessible description. */
 export function PrecisionInput({ unit, leadingIcon, "aria-describedby": describedBy, type = "text", ...props }:

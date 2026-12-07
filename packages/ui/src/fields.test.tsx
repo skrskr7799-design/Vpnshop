@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { FormField, Input, PrecisionInput } from "./index";
+import { FormField, Input, LivingInput, PrecisionInput } from "./index";
 
 describe("MZT Field Foundation", () => {
   it("keeps ordinary fields free of fabricated validation and status", () => {
@@ -38,6 +38,26 @@ describe("MZT Field Foundation", () => {
     expect(html).toContain('data-field-reserve-note="true"');
     expect(html).toContain('role="status"');
     expect(html).not.toContain("aria-describedby");
+  });
+  it("keeps a persistent hint and associates both hint and current feedback", () => {
+    const html = renderToStaticMarkup(<FormField label="Имя" hint="Латинские буквы" keepHint reserveNote feedback={{ state: "checking", message: "Проверяем…" }}>{field => <LivingInput {...field} feedbackState="checking" name="mztName" />}</FormField>);
+    const [, id] = html.match(/<label for="([^"]+)"/) ?? [];
+    expect(id).toBeTruthy();
+    expect(html).toContain(`aria-describedby="${id}-hint ${id}-note"`);
+    expect(html).toContain("Латинские буквы");
+    expect(html).toContain('data-field-state="checking"');
+    expect(html).toContain('class="mz-living-input-indicator" aria-hidden="true"');
+    expect(html.match(/role="status"/g)).toHaveLength(1);
+    expect(html).not.toContain("aria-invalid");
+  });
+  it("keeps a decorative slot in the neutral state and gives invalidity precedence", () => {
+    const neutral = renderToStaticMarkup(<LivingInput name="name" />);
+    expect(neutral).toContain('class="mz-living-input-indicator"');
+    expect(neutral).not.toContain("data-field-state");
+    const invalid = renderToStaticMarkup(<LivingInput name="name" aria-invalid={true} feedbackState="confirmed" />);
+    expect(invalid).toContain('data-field-state="invalid"');
+    expect(invalid).not.toContain('data-field-state="confirmed"');
+    expect(invalid.match(/<input\b/g)).toHaveLength(1);
   });
   it("keeps precision values native and associates both unit and error", () => {
     const html = renderToStaticMarkup(<FormField label="Стоимость" error="Проверьте сумму">{field =>

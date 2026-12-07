@@ -1,5 +1,5 @@
 /* MF-05: opt-in field states and native precision composition. Geometry stays in G0. */
-.mz-field[data-field-reserve-note="true"] > p { min-block-size: 2lh; overflow-wrap: anywhere; }
+.mz-field[data-field-reserve-note="true"] > p[id$="-note"] { min-block-size: 2lh; overflow-wrap: anywhere; }
 .mz-field[data-field-feedback="checking"] > .mz-field-note { color: var(--mz-status-waiting); }
 .mz-field[data-field-feedback="confirmed"] > .mz-field-note { color: var(--mz-success); }
 .mz-field[data-field-feedback="unavailable"] > .mz-field-note { color: var(--mz-warning); }
@@ -11,3 +11,15 @@
 .mz-precision-unit { inset-inline-end: .75rem; color: var(--mz-secondary); font-size: .8125rem; }
 .mz-precision-unit { align-self: center; max-inline-size: 4.25rem; min-inline-size: 2rem; padding-inline-start: .55rem; border-inline-start: 1px solid var(--mz-line); block-size: fit-content; overflow-wrap: anywhere; }
 @media (forced-colors: active) { .mz-field > .mz-field-note, .mz-precision-unit, .mz-precision-icon { color: CanvasText; } }
+
+/* Living Field reserves the trailing slot even before the first request. */
+.mz-living-input { position: relative; display: block; min-width: 0; max-width: 100%; }
+.mz-living-input > .mz-control { padding-inline-end: 2.75rem; }
+.mz-living-input-indicator { position: absolute; inset-block: 0; inset-inline-end: .8rem; display: grid; place-items: center; inline-size: 20px; pointer-events: none; }
+.mz-living-input[data-field-state="checking"] > .mz-living-input-indicator { color: var(--mz-status-waiting); }
+.mz-living-input[data-field-state="confirmed"] > .mz-living-input-indicator { color: var(--mz-success); }
+.mz-living-input[data-field-state="invalid"] > .mz-living-input-indicator { color: var(--mz-form-error); }
+.mz-living-input[data-field-state="unavailable"] > .mz-living-input-indicator { color: var(--mz-warning); }
+@media (prefers-reduced-motion: reduce) { .mz-living-input .mz-spinner { animation: none; } }
+[data-mzt-reduce-motion] .mz-living-input .mz-spinner { animation: none; }
+@media (forced-colors: active) { .mz-living-input > .mz-living-input-indicator { color: CanvasText; } }

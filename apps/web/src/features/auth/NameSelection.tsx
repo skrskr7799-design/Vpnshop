@@ -3,37 +3,49 @@ import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { request } from "../../api/client";
 import { Button } from "../../components/Button/Button";
-import { Field } from "../../components/Field/Field";
 import { ErrorSignal } from "@vpn/ui/error-signal";
 import { securityError, securityReadError } from "./security-errors";
-import { Icon } from "@vpn/ui";
+import { FormField, Icon, LivingInput, type FieldFeedback } from "@vpn/ui";
 import { useMe } from "./queries";
 
+type NameCheck = { name: string; signedIn: boolean; state: "checking" | "available" | "taken" | "unavailable"; message?: string };
+
 export function NameField({ value, onChange, error, signedIn = false }: { value: string; onChange: (value: string) => void; error?: string; signedIn?: boolean }) {
-  const [result, setResult] = useState<{ name: string; status: string }>();
+  const [result, setResult] = useState<NameCheck>();
   useEffect(() => {
     if (!mztNameSchema.safeParse(value).success) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
+      setResult({ name: value, signedIn, state: "checking" });
       const endpoint = signedIn ? "/auth/me/name/availability" : "/auth/name/availability";
-      void request<{ available: boolean }>(endpoint, {
+      void request<unknown>(endpoint, {
         method: "POST", body: { name: value }, signal: controller.signal,
-      }).then(({ available }) => {
+      }).then(response => {
         if (controller.signal.aborted) return;
-        const status = available ? "Имя доступно" : "Имя уже занято";
-        setResult({ name: value, status });
+        if (!response || typeof response !== "object" || !("available" in response) || typeof response.available !== "boolean") {
+          setResult({ name: value, signedIn, state: "unavailable", message: "Не удалось проверить доступность имени" });
+          return;
+        }
+        setResult({ name: value, signedIn, state: response.available ? "available" : "taken" });
       }).catch(error => {
-        if (!controller.signal.aborted) setResult({ name: value, status: securityReadError(error).description });
+        if (!controller.signal.aborted) setResult({ name: value, signedIn, state: "unavailable", message: securityReadError(error).description });
       });
     }, 850);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [value, signedIn]);
+  const current = result?.name === value && result.signedIn === signedIn ? result : undefined;
+  const fieldError = error || (current?.state === "taken" ? "Имя уже занято" : undefined);
+  const feedback: FieldFeedback | undefined = current?.state === "checking" ? { state: "checking", message: "Проверяем доступность имени…" } :
+    current?.state === "available" ? { state: "confirmed", message: "Имя доступно" } :
+    current?.state === "unavailable" ? { state: "unavailable", message: current.message || "Не удалось проверить доступность имени" } : undefined;
   return <>
-    <Field label="Имя" name="mztName" value={value} onChange={event => { setResult(undefined); onChange(event.target.value); }}
-      placeholder="Укажите имя" autoCapitalize="none" autoCorrect="off" spellCheck={false}
-      maxLength={24} error={error} hint="От 3 до 24 символов: латинские буквы, цифры и подчёркивания" />
+    <FormField label="Имя" error={fieldError} feedback={feedback} keepHint reserveNote
+      hint="От 3 до 24 символов: латинские буквы, цифры и подчёркивания">{field =>
+      <LivingInput {...field} feedbackState={fieldError ? undefined : feedback?.state} name="mztName" value={value}
+        onChange={event => { setResult(undefined); onChange(event.target.value); }}
+        placeholder="Укажите имя" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={24} />
+    }</FormField>
     <p className="auth-name-lock"><Icon name="lock" size={14} />После сохранения имя изменить нельзя</p>
-    <p className="auth-name-status mz-muted" role="status">{result?.name === value ? result.status : ""}</p>
   </>;
 }
 

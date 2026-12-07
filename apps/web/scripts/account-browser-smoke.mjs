@@ -37,6 +37,7 @@ let loginRequests = 0;
 let registrationRequests = 0;
 let nameChecks = 0;
 let nameAvailability = { available: true, panel: "CHECKED" };
+let nameAvailabilityFailure = false;
 let checkoutKeys = [];
 let history = [];
 let ticket;
@@ -102,6 +103,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/auth/name/availability") {
     nameChecks++;
     for await (const _ of req) { /* Drain the synthetic request. */ }
+    if (nameAvailabilityFailure) return json({ error: { code: "UNKNOWN" } }, 503);
     return json(nameAvailability);
   }
   if (path === "/api/auth/me") {
@@ -810,17 +812,26 @@ try {
   assert.equal(nameChecks, 1);
   nameAvailability = { available: true, panel: "NOT_CONFIGURED" };
   await fillAuth({ mztName: "AnotherName" });
-  await until('document.querySelector(".auth-name-status")?.textContent === "Имя доступно"');
+  await until('document.querySelector(".mz-field[data-field-feedback=confirmed] .mz-field-note")?.textContent === "Имя доступно"');
   assert.equal(nameChecks, 2);
-  assert.ok(await evaluate('!/(панел|remnawave|админ|в магазине)/i.test(document.querySelector(".auth-name-status").textContent)'), "Name availability wording is independent of panel state");
+  assert.ok(await evaluate('!/(панел|remnawave|админ|в магазине)/i.test(document.querySelector(".mz-field[data-field-feedback=confirmed] .mz-field-note").textContent)'), "Name availability wording is independent of panel state");
   nameAvailability = { available: false, panel: "CHECKED" };
   await fillAuth({ mztName: "TakenName" });
   await until(text("Имя уже занято"));
   assert.equal(nameChecks, 3);
+  assert.ok(await evaluate('document.querySelector("input[name=mztName]").getAttribute("aria-invalid") === "true" && document.querySelector(".mz-living-input").dataset.fieldState === "invalid"'), "Taken name is an explicitly invalid field");
+  nameAvailabilityFailure = true;
+  await fillAuth({ mztName: "OfflineName" });
+  await until('document.querySelector(".mz-living-input")?.dataset.fieldState === "unavailable"');
+  assert.equal(nameChecks, 4);
+  assert.ok(await evaluate('!document.querySelector("input[name=mztName]").hasAttribute("aria-invalid") && document.querySelector(".mz-field[data-field-feedback=unavailable] [role=status]")'), "Availability failure is not an invalid name");
+  nameAvailabilityFailure = false;
   nameAvailability = { available: true, panel: "CHECKED" };
   await fillAuth({ mztName: "Roman_With_24_Characters" });
   await until(text("Имя доступно"));
-  assert.equal(nameChecks, 4);
+  assert.equal(nameChecks, 5);
+  assert.ok(await evaluate(`(() => { const input = document.querySelector("input[name=mztName]"); const field = input.closest(".mz-field"); return field.querySelector("[id$='-hint']") && input.getAttribute("aria-describedby").split(/\\s+/).length === 2 && getComputedStyle(input).borderTopLeftRadius === "12px" && getComputedStyle(field.querySelector(".mz-living-input-indicator")).position === "absolute"; })()`), "Living Field preserves hint, native geometry and shared indicator");
+  await fit();
   await fillAuth({ email: "synthetic@example.invalid", password, confirmPassword: "different-password" });
   await evaluate(`window.__mztFeedbackEvents = [];
     document.addEventListener("animationstart", event => {
