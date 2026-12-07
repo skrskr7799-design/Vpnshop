@@ -35,7 +35,10 @@ describe("MZT record presentation", () => {
     expect(plain).toContain('data-mzt-geometry="cipher-duo"');
     expect(plain).not.toContain("Зарегистрировано");
     expect(plain).not.toContain("<button");
+    expect(plain).not.toContain("mz-device-record-action");
+    expect(plain).not.toContain("data-has-action");
     const html = renderToStaticMarkup(<DeviceRecord name="Synthetic device" icon="phone" platform="Android" registered="07.12.2026" updated="08.12.2026" status="REGISTERED" action={<IconButton icon="unlink" label="Отвязать Synthetic device" aria-disabled={true} />} />);
+    expect(html).toContain('data-has-action="true"');
     expect(html).toContain('aria-label="Отвязать Synthetic device"');
     expect(html).toContain('aria-disabled="true"');
     expect(html).toContain("Обновлено 08.12.2026");
@@ -81,6 +84,8 @@ describe("MZT Record density and zones", () => {
   it("does not invent missing status, price, link or details", () => {
     const html=renderToStaticMarkup(<RecordCard reference="—" title="Нет данных"/>);
     expect(html).not.toContain("mz-semantic-status");
+    expect(html).not.toContain("mz-record-status");
+    expect(html).not.toContain("data-has-status");
     expect(html).not.toContain("mz-record-footer");
     expect(html).not.toContain("mz-record-details");
     expect(html).not.toContain("<button");
@@ -152,4 +157,13 @@ describe("MZT shared administrative identity and device glyph", () => {
   it("uses identical platform glyph mapping in both applications, including unknown", () => {
     expect(["Android","iOS","Android TV","macOS","Windows",null,"Other"].map(deviceRecordIcon)).toEqual(["phone","phone","tv","laptop","laptop","monitor","monitor"]);
   });
+});
+
+it("keeps the exact reference when distinct identifiers share a visual prefix", () => {
+  const first="aBcD0123-first", second="aBcD0123-second";
+  expect(shortReference(first)).toBe(shortReference(second));
+  const html=renderToStaticMarkup(<RecordList>{[first,second].map(id=><li key={id}><RecordReference value={id} compact copy/></li>)}</RecordList>);
+  expect(html).toContain(">"+first+"</code>");
+  expect(html).toContain(">"+second+"</code>");
+  expect(html.match(/title="Копировать полный идентификатор"/g)).toHaveLength(2);
 });

@@ -128,3 +128,7 @@
 .mz-device-record-action > details > summary { margin-inline-start: auto; }
 .mz-device-record:has(> .mz-device-record-action > details[open]) > .mz-device-record-action { grid-column: 1 / -1; justify-items: stretch; }
 .mz-device-record-action > details[open] { inline-size: 100%; }
+
+/* Do not reserve a phantom command or status column when none is supplied. */
+.mz-device-record:not([data-has-action]) { grid-template-columns: auto minmax(0,1fr); }
+.mz-record-head:not([data-has-status]) { grid-template-columns: minmax(0,1fr); }

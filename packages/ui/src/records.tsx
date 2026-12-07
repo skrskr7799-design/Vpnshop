@@ -76,7 +76,7 @@ export function DeviceRecord({ name, icon, platform, registered, updated, status
   name: string; icon: IconName; platform?: string | null; registered: ReactNode;
   updated?: ReactNode; status?: StatusCode<typeof deviceObservationStatus>; action?: ReactNode;
 }) {
-  return <div className="mz-device-record" {...geometryAttributes("cipher-duo", "card")}>
+  return <div className="mz-device-record" data-has-action={action != null || undefined} {...geometryAttributes("cipher-duo", "card")}>
     <span className="mz-device-record-icon"><Icon name={icon} size={24}/></span>
     <div className="mz-device-record-content">
       <strong>{name}</strong>
@@ -85,7 +85,7 @@ export function DeviceRecord({ name, icon, platform, registered, updated, status
       {updated != null && <span className="mz-record-secondary">Обновлено {updated}</span>}
       {status != null && <span className="mz-device-record-status"><Status registry={deviceObservationStatus} value={status} mode="compact"/></span>}
     </div>
-    <div className="mz-device-record-action">{action}</div>
+    {action != null && <div className="mz-device-record-action">{action}</div>}
   </div>;
 }
 
@@ -98,9 +98,9 @@ export function RecordCard({ reference, status, title, icon, meta, body, value, 
   meta?: ReactNode; body?: ReactNode; value?: ReactNode; action?: ReactNode; details?: ReactNode; density?: RecordDensity;
 }) {
   return <div className="mz-record-card" data-density={density} {...geometryAttributes("rounded", density === "compact" ? "dense" : "card")}>
-    <div className="mz-record-head">
+    <div className="mz-record-head" data-has-status={status != null || undefined}>
       <div className="mz-record-id">{reference}</div>
-      <div className="mz-record-status">{status}</div>
+      {status != null && <div className="mz-record-status">{status}</div>}
     </div>
     <div className="mz-record-content" data-has-icon={icon ? true : undefined}>
       {icon && <span className="mz-record-avatar mz-record-glyph"><Icon name={icon} size={22}/></span>}

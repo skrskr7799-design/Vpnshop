@@ -399,12 +399,13 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
             return {name:card.querySelector(".mz-device-record-content strong")?.textContent,geometry:card.dataset.mztGeometry,
               state:card.querySelector(".mz-semantic-status[data-tone=success] .mz-semantic-status__label")?.textContent,
               action:!!trigger,form:!!form,fit:card.scrollWidth<=card.clientWidth+1&&(!f||f.left>=r.left-1&&f.right<=r.right+1&&f.width>=r.width-60),
+              noPhantomAction:!!trigger || (!action && getComputedStyle(card).gridTemplateColumns.trim().split(/\\s+/).length===2),
               dimensions:{card:r.toJSON(),cardScroll:card.scrollWidth,cardClient:card.clientWidth,action:action?.getBoundingClientRect().toJSON(),form:f?.toJSON(),formMaxWidth:form?getComputedStyle(form).maxWidth:null,content:form?.parentElement.getBoundingClientRect().toJSON()},
               dates:card.querySelector(".mz-device-record-content")?.innerText.includes("Добавлено")&&card.querySelector(".mz-device-record-content")?.innerText.includes("Обновлено")};
           }))()`);
           assert.deepEqual(devices.map(({dimensions,...device})=>device),[
-            {name:"Synthetic Android",geometry:"cipher-duo",state:"Зарегистрировано",action:screen.id==="user-devices-ready",form:screen.id==="user-devices-ready",fit:true,dates:true},
-            {name:"Windows",geometry:"cipher-duo",state:"Зарегистрировано",action:false,form:false,fit:true,dates:true}
+            {name:"Synthetic Android",geometry:"cipher-duo",state:"Зарегистрировано",action:screen.id==="user-devices-ready",form:screen.id==="user-devices-ready",fit:true,noPhantomAction:true,dates:true},
+            {name:"Windows",geometry:"cipher-duo",state:"Зарегистрировано",action:false,form:false,fit:true,noPhantomAction:true,dates:true}
           ],`MZT admin Graphite records at ${width}px (${screen.id}): ${JSON.stringify(devices)}`);
         }
       }

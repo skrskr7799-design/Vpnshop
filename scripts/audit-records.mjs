@@ -1,6 +1,6 @@
 // Focused source invariants, not an AST or rendered-layout proof.
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 const read = path => readFile(new URL("../"+path, import.meta.url), "utf8");
 const [css,tokens,records,connection,profile,admin,foundation,commerce,webSmoke,adminSmoke,visualQa,support,notices,workspace,actions] = await Promise.all([
   "packages/ui/src/records.css","packages/ui/src/record-tokens.css","packages/ui/src/records.tsx",
@@ -74,3 +74,31 @@ for(const [i,source] of capsuleSections.entries()){
 }
 // Foundation CSS including capsule styles already has an exact blob guard in audit-format.
 console.log("MZT record guard: shared records, protected device command and five capsule source sections and admin Facts coverage verified");
+
+// Final MF-04 coverage inventory: lexical, not a semantic or dead-CSS proof.
+const coverage=[];
+let scanned=0;
+async function scanRecords(dir) {
+  for(const entry of await readdir(new URL("../"+dir+"/",import.meta.url),{withFileTypes:true})) {
+    const path=dir+"/"+entry.name;
+    if(entry.isDirectory()){await scanRecords(path);continue;}
+    if(!/\.tsx?$/.test(entry.name)||/\.(test|spec)\./.test(entry.name))continue;
+    const source=await read(path);
+    scanned++;
+    const localFacts=[...source.matchAll(/<dl\b[^>]*>/g)].map(m=>m[0]);
+    if(localFacts.length)coverage.push({path,localFacts});
+    const shortSites=source.split("\n").filter(line=>/\.slice\(0,\s*8\)|\.substring\(0,\s*8\)/.test(line));
+    if(shortSites.length)console.log("MF-04 review short-prefix site:",path,shortSites.length);
+  }
+}
+await scanRecords("apps/admin/src");
+await scanRecords("apps/web/src");
+console.log("MF-04 coverage:",scanned,"application source files;",JSON.stringify(coverage));
+assert.deepEqual(coverage,[{path:"apps/admin/src/views.tsx",localFacts:['<dl className="admin-support-primary">','<dl className="admin-support-facts">']}],"Unexpected local facts markup outside protected support");
+
+// Auth capsule source is also owner-protected; auth CSS is intentionally not
+// blanket-frozen because MF-05 will need unrelated field/loading styles.
+const authCapsule=await read("apps/web/src/components/AuthPage/AuthModeCapsule.tsx");
+let authHash=14695981039346656037n;
+for(let i=0;i<authCapsule.length;i++)authHash=BigInt.asUintN(64,(authHash^BigInt(authCapsule.charCodeAt(i)))*1099511628211n);
+assert.deepEqual({length:authCapsule.length,hash:authHash.toString(16)},{"length":1437,"hash":"aa248fc84ea9ca47"},"Protected auth capsule source changed");
