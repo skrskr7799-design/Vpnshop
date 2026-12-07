@@ -1,0 +1,7 @@
+/* Shared MZT record family tokens. Nonsemantic matte palette; status colors belong to Status. */
+:root {
+  --mzt-record-outline: #453951;
+  --mzt-record-matte-surface: #282131;
+  --mzt-record-matte-ink: #C8B4E6;
+  --mzt-record-matte-outline: #393043;
+}

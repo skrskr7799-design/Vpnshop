@@ -82,6 +82,8 @@ jobs:
 
       - name: MZT action source guard
         run: node scripts/audit-actions.mjs
+      - name: MZT record source guard
+        run: node scripts/audit-records.mjs
       - name: MZT format source inventory and chronograph guard
         run: node scripts/audit-format.mjs "$RUNNER_TEMP/mzt-format-audit.json"
       - name: Upload format inventory

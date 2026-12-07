@@ -35,3 +35,9 @@ export const linkPolicy = {
   ALLOW: entry("Разрешено", "Получение ссылки разрешено.", "success", "shield"),
   DENY: entry("Запрещено", "Получение ссылки запрещено.", "danger", "lock"),
 } as const satisfies StatusRegistry;
+
+/** Derived observation presentation, not an online-state enum. */
+export const deviceObservationStatus = {
+  REGISTERED: entry("Зарегистрировано", "Устройство присутствует в полученном списке зарегистрированных устройств. Это не подтверждает активное подключение.", "success", "check"),
+  STALE: entry("Последние известные данные", "Не удалось получить актуальный список устройств. Показана последняя доступная запись.", "attention", "clock"),
+} as const satisfies StatusRegistry;

@@ -11,3 +11,7 @@
 ## Implementation order
 
 B1 shared isolated identity/reference/device primitives and client device pilot; B2 identity/reference integration and tests; C record/density; D Facts; E client integration; F admin integration including device actions with existing proof/permission; G full viewport and visual acceptance. Exact sequence may group safe isolated changes. Identity Mark deferred unless owner revisits. Verify long values/unknown/missing, narrow viewport, keyboard/focus, disabled/pending semantics, current performance budgets and protected chronograph. Never merge main or publish release without owner approval.
+
+## Mandatory centralization (owner clarification)
+
+All new Identity/Reference/Record/Device/Density/Facts primitives live in the shared UI record family, not app-specific clones. Domain states map to existing semantic registries/Status; device observation registry distinguishes registered-list presence from stale observation and never implies online. Named record tokens own the nonsemantic matte palette; existing semantic tokens own statuses. Geometry, Format, Error, Action and Confirmation remain authoritative. No duplicate cut host for embedded signature. CI checks targeted source invariants and rendered integration; extend these checks rather than creating local variants.

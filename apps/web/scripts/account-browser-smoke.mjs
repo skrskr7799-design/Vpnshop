@@ -452,6 +452,7 @@ try {
   assert.ok(await evaluate('document.querySelector(".mzt-profile-identity .mz-muted")?.textContent === "Имя"'), "Profile displays only the public name label");
   await until('(() => { const c=document.querySelector(".mzt-account-identity"); return c?.querySelector(".mzt-account-name strong").textContent === "Roman_With_24_Characters" && c.querySelector(".mzt-account-email strong").textContent === "test@example.invalid" && c.querySelector(".mzt-account-email").innerText.includes("Не подтверждена") && Boolean(c.querySelector(".mzt-account-name-lock button")) && !c.querySelector("form") && !c.innerText.includes("Аккаунт подтверждён"); })()');
   assert.equal(await evaluate('document.querySelector(".mzt-account-identity").innerText.split("test@example.invalid").length-1'),1);
+  assert.ok(await evaluate('(()=>{const host=document.querySelector(".mzt-account-identity");const identity=host.querySelector(".mz-record-identity");const avatar=identity.querySelector(".mz-record-avatar");return host.dataset.mztGeometry==="cipher-duo" && identity.dataset.embedded==="true" && !identity.hasAttribute("data-mzt-geometry") && avatar.textContent==="R" && avatar.getAttribute("aria-hidden")==="true";})()'), "Profile uses one signature geometry host and shared Matte avatar");
   await until(text("203.0.113.0/24"));
   assert.ok(await evaluate('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Сеансы]").getAttribute("aria-expanded") === "true"'));
   await evaluate('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Способы]").click()');
@@ -535,6 +536,7 @@ try {
   assert.ok(await evaluate('document.querySelector("dialog[open]").innerText.includes("Все зарегистрированные устройства")'));
   await click("Отмена");
   await until('!document.querySelector("dialog[open]")');
+  assert.ok(await evaluate('document.querySelector(".mz-device-record .mz-semantic-status[data-tone=success] .mz-semantic-status__label")?.textContent==="Зарегистрировано"'), "Device observation uses shared status registry");
   const openDeviceBridge=async()=>{
     assert.ok(await evaluate('(()=>{const row=document.querySelector(".mzt-device-list .mz-device-record");const action=row?.querySelector(".mzt-device-unlink");const r=action?.getBoundingClientRect();return row?.dataset.mztGeometry==="cipher-duo" && r?.width>=44 && r?.height>=44 && action.getAttribute("aria-label")==="Отвязать Synthetic device" && !action.innerText.trim() && action.getAttribute("aria-disabled")==="false";})()'), "Graphite Cipher action has an accessible icon-only target");
     await evaluate('document.querySelector(".mzt-device-unlink").click()');

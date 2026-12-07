@@ -33,10 +33,29 @@ describe("MZT record presentation", () => {
     expect(plain).toContain('data-mzt-geometry="cipher-duo"');
     expect(plain).not.toContain("Зарегистрировано");
     expect(plain).not.toContain("<button");
-    const html = renderToStaticMarkup(<DeviceRecord name="Synthetic device" icon="phone" platform="Android" registered="07.12.2026" updated="08.12.2026" status="Зарегистрировано" action={<IconButton icon="unlink" label="Отвязать Synthetic device" aria-disabled={true} />} />);
+    const html = renderToStaticMarkup(<DeviceRecord name="Synthetic device" icon="phone" platform="Android" registered="07.12.2026" updated="08.12.2026" status="REGISTERED" action={<IconButton icon="unlink" label="Отвязать Synthetic device" aria-disabled={true} />} />);
     expect(html).toContain('aria-label="Отвязать Synthetic device"');
     expect(html).toContain('aria-disabled="true"');
     expect(html).toContain("Обновлено 08.12.2026");
     expect(html).toContain("Зарегистрировано");
+    expect(html).toContain('data-tone="success"');
+    const stale=renderToStaticMarkup(<DeviceRecord name="Unknown" icon="monitor" registered="—" status="STALE"/>);
+    expect(stale).toContain('data-tone="attention"');
+    expect(stale).toContain("Последние известные данные");
+    expect(stale).not.toContain("Зарегистрировано");
+  });
+  it("uses an existing signature host without adding nested geometry or inventing a name", () => {
+    const html=renderToStaticMarkup(<Identity name={null} label="Имя" missingName="Не выбрано" appearance="signature" embedded action={<span>Lock</span>}/>);
+    expect(html).toContain('data-embedded="true"');
+    expect(html).not.toContain("cipher-duo");
+    expect(html).toContain("Не выбрано");
+    expect(html).toContain("Lock");
+  });
+  it("reuses full reference in labelled facts without duplicate label", () => {
+    const id="aBcD0123-4567-89ab-cdef";
+    const html=renderToStaticMarkup(<RecordReference value={id} copy showLabel={false}/>);
+    expect(html).not.toContain("mz-record-reference-label");
+    expect(html).toContain('>'+id+'</code>');
+    expect(html).toContain('aria-label="Копировать идентификатор"');
   });
 });

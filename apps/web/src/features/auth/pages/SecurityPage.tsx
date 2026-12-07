@@ -1,3 +1,5 @@
+import { Identity } from "@vpn/ui/records";
+import "@vpn/ui/records/style.css";
 import { formatInstant } from "@vpn/shared/format/temporal";
 import { geometryAttributes } from "@vpn/ui/geometry";
 import { ErrorSignal } from "@vpn/ui/error-signal";
@@ -79,13 +81,9 @@ export function SecurityPage() {
     <PageHeader title="Профиль" />
     <section className="mz-card mzt-panel mzt-account-identity" {...geometryAttributes("cipher-duo", "panel")} aria-labelledby="account-identity-title">
       <h2 className="mzt-section-title" id="account-identity-title"><Icon name="users" size={20}/>Аккаунт</h2>
-      <div className="mzt-profile-identity mzt-account-name">
-        <span className="mzt-profile-icon mzt-account-avatar">
-          <svg viewBox="0 0 64 64" width={42} height={42} fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true" focusable="false"><circle cx="32" cy="22" r="10"/><path d="M13 53V48Q13 37 32 37Q51 37 51 48V53"/></svg>
-        </span>
-        <div><span className="mz-muted">Имя</span><strong>{user?.mztName ?? "Не выбрано"}</strong></div>
-        {user?.mztName && <span className="mzt-account-name-lock"><Tooltip text="После сохранения имя изменить нельзя">{id => <IconButton icon="lock" label="Имя нельзя изменить" aria-describedby={id}/>}</Tooltip></span>}
-      </div>
+      <Identity className="mzt-profile-identity mzt-account-name" appearance="signature" embedded name={user?.mztName}
+        label="Имя" missingName="Не выбрано"
+        action={user?.mztName ? <span className="mzt-account-name-lock"><Tooltip text="После сохранения имя изменить нельзя">{id => <IconButton icon="lock" label="Имя нельзя изменить" aria-describedby={id}/>}</Tooltip></span> : undefined}/>
       {!user?.mztName && params.get("purchaseName") === "1" && <p>Для первой покупки выберите имя.</p>}
       {!user?.mztName && <NameSelection />}
       <div className="mzt-profile-identity mzt-account-email">

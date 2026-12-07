@@ -1,3 +1,5 @@
+import { Identity, RecordReference, shortReference } from "@vpn/ui/records";
+import "@vpn/ui/records/style.css";
 import { adminDayKey, adminNumber, adminTime, isRecordTimeField } from "./format-presentation";
 import { compareImpact, impactValueKind } from "./impact-presentation";
 import { geometryAttributes } from "@vpn/ui/geometry";
@@ -174,19 +176,7 @@ const compactColumns: Record<string, string[]> = {
 };
 
 function Identifier({ value }: { value: string }) {
-  const [feedback, setFeedback] = useState("");
-  if (value.length <= 15) return <CodeDisplay>{value}</CodeDisplay>;
-  return <span className="admin-identifier">
-    <span title={value}><CodeDisplay>{value}</CodeDisplay></span>
-    <IconButton icon="copy" label="Копировать идентификатор" onClick={() => {
-      void (async () => {
-        try {
-          await navigator.clipboard.writeText(value);
-          setFeedback("Скопировано");
-        } catch { setFeedback(value); }
-      })();
-    }} />{feedback && <small role="status">{feedback}</small>}
-  </span>;
+  return <RecordReference value={value} showLabel={false} copy={value.length > 15}/>;
 }
 
 function supportActor(row: Row) {
@@ -196,7 +186,7 @@ function supportActor(row: Row) {
 
 export function SupportTicketIdentity({ ticket }: { ticket: Row }) {
   return <span className="admin-ticket-identity"><strong>{typeof ticket.subject === "string" && ticket.subject.trim() ? ticket.subject : "Обращение"}</strong>
-    <small className="admin-meta" title={ticket.id}>№ {ticket.id.slice(0, 8)}</small></span>;
+    <small className="admin-meta" title={ticket.id}>№ {shortReference(ticket.id)}</small></span>;
 }
 /** Show actual allocation data on demand without expanding every financial row. */
 function AllocationCell({ value }: { value: unknown }) {
@@ -238,7 +228,7 @@ export function Table({ rows, columns, destination, compactUsers, priority, empt
         {index === 0 && destination
           ? <Link id={"row-" + row.id} state={{ returnTo, focusRow: row.id }} to={destination(row)}>{compactUsers && <Icon name="users" size={19} />}
             {compactUsers && typeof row.mztName === "string" && <b>{row.mztName}</b>}
-            {support && key === "subject" ? <SupportTicketIdentity ticket={row} /> : orderList && key === "id" ? <span className="admin-order-identity"><strong>{orderSnapshot?.name || "Заказ"}</strong><small className="admin-meta" title={row.id}>№ {row.id.slice(0, 8)}</small></span> : key === "id" ? <span className="admin-key-link" title={row.id}><CodeDisplay>{row.id}</CodeDisplay></span> : fieldText(key, value, statusSource)}</Link>
+            {support && key === "subject" ? <SupportTicketIdentity ticket={row} /> : orderList && key === "id" ? <span className="admin-order-identity"><strong>{orderSnapshot?.name || "Заказ"}</strong><small className="admin-meta" title={row.id}>№ {shortReference(row.id)}</small></span> : key === "id" ? <span className="admin-key-link" title={row.id}><CodeDisplay>{row.id}</CodeDisplay></span> : fieldText(key, value, statusSource)}</Link>
           : key === "isActive" && typeof value === "boolean" ? <StatusView presentation={lookupStatus(offerSale, value ? "ACTIVE" : "INACTIVE", "admin")} mode="compact" />
           : support && key === "unread" ? (typeof value === "number" && value > 0 ? <span className="admin-ticket-unread" aria-label={`Новые события: ${value}`}>{value}</span> : null)
           : key === "allocation" ? <AllocationCell value={value} />
@@ -265,7 +255,7 @@ function AuditEvents({ rows }: { rows: Row[] }) {
     const event = auditEventPresentation(action);
     const name = event.label;
     const actor = typeof row.actorUsername === "string" && row.actorUsername ? row.actorUsername :
-      typeof row.actorId === "string" ? "Сотрудник № " + row.actorId.slice(0, 8) : "Сотрудник не указан";
+      typeof row.actorId === "string" ? "Сотрудник № " + shortReference(row.actorId) : "Сотрудник не указан";
     const day = (value: unknown) => adminDayKey(value) ? adminTime(value, "day") : "Дата неизвестна";
     const entity = typeof row.entity === "string" ? ({ plan: "Тариф", staff: "Сотрудник", user: "Клиент", support: "Поддержка", admin: "Админ-панель", payment: "Платёж" } as Record<string, string>)[row.entity] ?? row.entity : null;
     return <Fragment key={row.id}>
@@ -275,7 +265,7 @@ function AuditEvents({ rows }: { rows: Row[] }) {
         to={"/audit/" + row.id}>{name}<Icon name="arrow" size={16} /></Link>}
       actor={actor} dateTime={typeof row.createdAt === "string" ? row.createdAt : undefined}
       timeLabel={adminTime(row.createdAt, "clock-seconds")}>
-      {entity && <span className="mz-event-entity">{entity}{typeof row.entityId === "string" && <> · <span title={row.entityId}>{row.entityId.slice(0, 8)}</span></>}</span>}
+      {entity && <span className="mz-event-entity">{entity}{typeof row.entityId === "string" && <> · <span title={row.entityId}>{shortReference(row.entityId)}</span></>}</span>}
       {row.outcome != null && <span className="mz-event-outcome"><StatusView presentation={lookupStatus(auditOutcome, row.outcome, "admin")} mode="compact"/></span>}
     </EventLogEntry></Fragment>;
   })}</EventLog>;
@@ -529,8 +519,8 @@ function RecentUsers() {
       {users.data.items.map(row => <li key={row.id} className="admin-density-customer">
         <Icon name="users" size={19} />
         <Link id={"row-" + row.id} className="admin-density-customer-link" state={{ returnTo: location.pathname + location.search, focusRow: row.id }} to={`/users/${row.id}`}>
-          {typeof row.mztName === "string" && row.mztName.trim() && <strong>{row.mztName}</strong>}
-          <span>{fieldText("email", row.email, "/users")}</span>
+          <Identity name={typeof row.mztName === "string" && row.mztName.trim() ? row.mztName : typeof row.email === "string" ? row.email : null}
+            contact={typeof row.mztName === "string" && row.mztName.trim() ? fieldText("email", row.email, "/users") : undefined}/>
         </Link>
         <div className="admin-density-customer-status">{fieldText("status", row.status, "/users")}</div>
         <time className="admin-density-customer-time" dateTime={typeof row.createdAt === "string" ? row.createdAt : undefined}>{adminTime(row.createdAt)}</time>
@@ -683,7 +673,7 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
     <PageHeader title={String(query.data?.case.subject ?? "Обращение")} /><RequestState state={query} />{query.data && !query.isError && <>
     {ticket && <section className="mz-card panel admin-support-summary" {...geometryAttributes("cipher-duo", "panel")}>
       <div className="admin-support-summary-top">
-        <div className="admin-support-reference"><span className="admin-meta" title={ticket.id}>№ {ticket.id.slice(0, 8)}</span>
+        <div className="admin-support-reference"><span className="admin-meta" title={ticket.id}>№ {shortReference(ticket.id)}</span>
           <IconButton icon="copy" label="Копировать номер обращения" onClick={() => {
             void navigator.clipboard.writeText(ticket.id).then(() => setCopied(ticket.id)).catch(() => setCopied(""));
           }} />{copied === ticket.id && <span className="admin-meta" role="status">Скопировано</span>}</div>

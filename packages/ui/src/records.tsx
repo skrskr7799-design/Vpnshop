@@ -2,6 +2,9 @@ import { useState, type ReactNode } from "react";
 import { Disclosure, IconButton, CodeDisplay } from "./index";
 import { Icon, type IconName } from "./icons";
 import { geometryAttributes } from "./geometry/core";
+import { Status } from "./status/Status";
+import { deviceObservationStatus } from "./status/registry/access";
+import type { StatusCode } from "./status/core";
 
 /** Presentation only: callers decide what identity/contact/status may be disclosed. */
 export function identityInitial(name: string | null | undefined): string {
@@ -9,19 +12,21 @@ export function identityInitial(name: string | null | undefined): string {
   return first ? Array.from(first.toLocaleUpperCase("ru-RU"))[0] ?? "—" : "—";
 }
 
-export function Identity({ name, contact, role, status, reference, appearance = "compact" }: {
+export function Identity({ name, contact, role, status, reference, label, action, missingName = "Имя не указано", appearance = "compact", embedded = false, className = "" }: {
   name: string | null | undefined; contact?: ReactNode; role?: ReactNode; status?: ReactNode; reference?: ReactNode;
-  appearance?: "compact" | "signature";
+  label?: string; action?: ReactNode; missingName?: string; appearance?: "compact" | "signature"; embedded?: boolean; className?: string;
 }) {
   const signature = appearance === "signature";
-  const geometry = signature ? geometryAttributes("cipher-duo", "card") : {};
-  return <div className="mz-record-identity" data-appearance={appearance} {...geometry}>
+  const geometry = signature && !embedded ? geometryAttributes("cipher-duo", "card") : {};
+  return <div className={["mz-record-identity", className].filter(Boolean).join(" ")} data-appearance={appearance} data-embedded={embedded || undefined} data-has-action={action != null || undefined} {...geometry}>
     <span className="mz-record-avatar" aria-hidden="true">{identityInitial(name)}</span>
     <div className="mz-record-identity-body">
-      <strong>{name?.trim() ? name : "Имя не указано"}</strong>
+      {label && <span className="mz-muted mz-record-secondary">{label}</span>}
+      <strong>{name?.trim() ? name : missingName}</strong>
       {contact != null && <span className="mz-record-secondary">{contact}</span>}
       {role != null && <span className="mz-record-role">{role}</span>}
     </div>
+    {action != null && <div className="mz-record-identity-action">{action}</div>}
     {(reference != null || status != null) && <div className="mz-record-identity-footer">
       {reference != null && <div>{reference}</div>}{status != null && <div>{status}</div>}
     </div>}
@@ -32,12 +37,12 @@ export function Identity({ name, contact, role, status, reference, appearance = 
 export function shortReference(value: string): string {
   return Array.from(value).slice(0, 8).join("");
 }
-function ReferenceValue({ value, label, compact, copy }: {
-  value: string; label: string; compact: boolean; copy: boolean;
+function ReferenceValue({ value, label, compact, copy, showLabel }: {
+  value: string; label: string; compact: boolean; copy: boolean; showLabel: boolean;
 }) {
   const [feedback, setFeedback] = useState("");
   return <div className="mz-record-reference">
-    <span className="mz-record-reference-label">{label}</span>
+    {showLabel && <span className="mz-record-reference-label">{label}</span>}
     <div className="mz-record-reference-line">
       <span title={value}><CodeDisplay>{compact ? shortReference(value) : value}</CodeDisplay></span>
       {copy && <IconButton icon="copy" label={"Копировать " + label.toLocaleLowerCase("ru-RU")} title="Копировать полный идентификатор" onClick={() => {
@@ -51,17 +56,17 @@ function ReferenceValue({ value, label, compact, copy }: {
     {feedback && <span role="status" className="mz-record-secondary">{feedback}</span>}
   </div>;
 }
-export function RecordReference({ value, label = "Идентификатор", compact = false, copy = false }: {
-  value: string | null | undefined; label?: string; compact?: boolean; copy?: boolean;
+export function RecordReference({ value, label = "Идентификатор", compact = false, copy = false, showLabel = true }: {
+  value: string | null | undefined; label?: string; compact?: boolean; copy?: boolean; showLabel?: boolean;
 }) {
-  return value ? <ReferenceValue key={value} value={value} label={label} compact={compact} copy={copy} /> :
-    <div className="mz-record-reference"><span className="mz-record-reference-label">{label}</span><span>—</span></div>;
+  return value ? <ReferenceValue key={value} value={value} label={label} compact={compact} copy={copy} showLabel={showLabel} /> :
+    <div className="mz-record-reference">{showLabel && <span className="mz-record-reference-label">{label}</span>}<span>—</span></div>;
 }
 
 /** Device record is not an access controller. Only the caller may supply an action or registration state. */
 export function DeviceRecord({ name, icon, platform, registered, updated, status, action }: {
   name: string; icon: IconName; platform?: string | null; registered: ReactNode;
-  updated?: ReactNode; status?: ReactNode; action?: ReactNode;
+  updated?: ReactNode; status?: StatusCode<typeof deviceObservationStatus>; action?: ReactNode;
 }) {
   return <div className="mz-device-record" {...geometryAttributes("cipher-duo", "card")}>
     <span className="mz-device-record-icon"><Icon name={icon} size={24}/></span>
@@ -70,7 +75,7 @@ export function DeviceRecord({ name, icon, platform, registered, updated, status
       {platform && <span className="mz-record-secondary">{platform}</span>}
       <span className="mz-record-secondary">Добавлено {registered}</span>
       {updated != null && <span className="mz-record-secondary">Обновлено {updated}</span>}
-      {status != null && <span className="mz-device-record-status">{status}</span>}
+      {status != null && <span className="mz-device-record-status"><Status registry={deviceObservationStatus} value={status} mode="compact"/></span>}
     </div>
     <div className="mz-device-record-action">{action}</div>
   </div>;

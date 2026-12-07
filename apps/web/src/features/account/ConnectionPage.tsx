@@ -271,7 +271,7 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
         <ul className="mzt-device-list">{devices.data.items.map((item, index) => <li key={item.selector ?? item.registeredAt + index}>
           <DeviceRecord name={item.model || item.platform || "Модель не указана"} icon={deviceIcon(item.platform)}
             platform={item.model ? item.platform : null} registered={date(item.registeredAt)} updated={date(item.updatedAt)}
-            status={devices.isError ? "Последние известные данные" : "Зарегистрировано"}
+            status={devices.isError ? "STALE" : "REGISTERED"}
             action={access.data?.enabled && item.selector ? <IconButton className="mzt-device-unlink" icon="unlink"
               label={"Отвязать "+(item.model || item.platform || "устройство")} title="Отвязать устройство"
               aria-disabled={blocked || Boolean(target)} onClick={event=>{
