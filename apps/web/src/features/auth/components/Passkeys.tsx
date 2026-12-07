@@ -1,3 +1,4 @@
+import { formatInstant } from "@vpn/shared/format/temporal";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Card, Dialog, SecurePanel, Icon, Input, PasskeyList, PasswordInput, Select,
   passkeysSupported, type PasskeySummary } from "@vpn/ui";
@@ -96,7 +97,7 @@ export function Passkeys({ embedded = false }: { embedded?: boolean } = {}) {
     <h2 className={embedded ? "mz-visually-hidden" : "mzt-section-title"}><Icon name="key" size={20} />Ключи доступа</h2>
     {keys.isPending && <p role="status">Загружаем ключи…</p>}
     {keys.isError && <ErrorSignal presentation={passkeyPresentation(keys.error, "read", value => accountError(value, "read"))} appearance="block"><Button variant="quiet" onClick={() => void keys.refetch()}>Повторить</Button></ErrorSignal>}
-    {keys.data && !keys.isError && <PasskeyList items={keys.data.items} onRename={key => open({ kind: "rename", key })}
+    {keys.data && !keys.isError && <PasskeyList formatTime={value => formatInstant(value, "audit") ?? "—"} items={keys.data.items} onRename={key => open({ kind: "rename", key })}
       onRemove={key => open({ kind: "remove", key })} />}
     <Button variant="secondary" disabled={!supported || !methods.length} onClick={() => open({ kind: "add" })}>Добавить ключ</Button>
     {!supported && <p className="mz-muted">Для добавления нужен браузер с поддержкой ключей доступа.</p>}

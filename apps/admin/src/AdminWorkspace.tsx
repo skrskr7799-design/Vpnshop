@@ -1,4 +1,4 @@
-import { adminTime, adminNumber } from "./format-presentation";
+import { adminTime, adminNumber, adminTimeContext } from "./format-presentation";
 import { parseDisplayInstant } from "@vpn/shared/format/temporal";
 import { geometryAttributes } from "@vpn/ui/geometry";
 import { serviceConfiguration, secondFactorPresentation } from "./status-presentation";
@@ -180,8 +180,12 @@ function Shell() {
         <Icon name={icon} size={18} />{title}</NavLink>)}
     </section>)}
   </nav>;
+  const timeContext = adminTimeContext(new Date().toISOString());
   const profile = <div className="admin-rail-profile"><span className="admin-rail-name" title={session.user.username ?? session.user.email ?? undefined}>{session.user.username ?? session.user.email}</span>
     <Badge tone="accent">{session.user.role}</Badge>
+    <div className="admin-time-context" title="Локальное время браузера. Смещение указано на текущий момент; исторические записи учитывают часовой пояс на дату события. Фильтры с отметкой UTC принимают UTC.">
+      <Icon name="clock" size={15}/><span>Локальное время<br/><span>{timeContext.zone}{timeContext.offset ? ` · ${timeContext.offset}` : ""}</span></span>
+    </div>
     <Button variant="quiet" onClick={() => void logout()}><Icon name="out" size={16} />Выйти</Button></div>;
   return hidden ? <SignatureScene brand={<BrandMark />}>
     <div className="admin-signin"><h1>Выход из панели</h1><p role="status">{error || "Выходим…"}</p>
@@ -291,7 +295,7 @@ function CustomerDetails({ row }: { row: Row }) {
         {typeof row.right === "string" && <span className="admin-meta">Подписка · <StatusView presentation={lookupStatus(subscriptionRight, row.right, "admin")} /></span>}
       </div>
       {coverage && <div className="customer-summary__coverage">
-        {days !== null && <span><strong>{adminNumber(days)}</strong> дн. · до {adminTime(coverage.endsAt, "audit", true)}</span>}
+        {days !== null && <span><strong>{adminNumber(days)}</strong> дн. · до {adminTime(coverage.endsAt, "audit")}</span>}
         {coverage.deviceLimit != null && <span><Icon name="monitor" size={18} />Лимит устройств: {adminNumber(coverage.deviceLimit)}</span>}
       </div>}
     </section>

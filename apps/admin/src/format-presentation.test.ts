@@ -1,13 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { adminTime, adminDayKey, adminNumber, isRecordTimeField } from "./format-presentation";
+import { adminTime, adminDayKey, adminNumber, adminTimeContext, isRecordTimeField } from "./format-presentation";
 
 describe("admin format roles", () => {
-  it("defaults to browser-local time and keeps seconds plus the record offset", () => {
+  it("defaults to browser-local time and keeps seconds without repeated offsets", () => {
     const instant = "2026-07-07T02:38:31Z";
-    expect(adminTime(instant, "audit", true)).toBe(adminTime(instant, "audit", true, Intl.DateTimeFormat().resolvedOptions().timeZone));
-    expect(adminTime(instant, "clock-seconds", true, "America/New_York")).toBe("22:38:31 · UTC-04:00");
-    expect(adminTime("2026-01-07T02:38:31Z", "clock-seconds", true, "America/New_York")).toBe("21:38:31 · UTC-05:00");
+    expect(adminTime(instant, "audit")).toBe(adminTime(instant, "audit", Intl.DateTimeFormat().resolvedOptions().timeZone));
+    expect(adminTime(instant, "clock-seconds", "America/New_York")).toBe("22:38:31");
+    expect(adminTime("2026-01-07T02:38:31Z", "clock-seconds", "America/New_York")).toBe("21:38:31");
     expect(adminDayKey(instant, "America/New_York")).toBe("2026-07-06");
+  });
+  it("centralizes timezone context and evaluates offsets at the reference instant", () => {
+    expect(adminTimeContext("2026-07-07T02:38:31Z", "America/New_York")).toEqual({zone:"America/New_York",offset:"UTC-04:00"});
+    expect(adminTimeContext("2026-01-07T02:38:31Z", "America/New_York").offset).toBe("UTC-05:00");
+    expect(adminTimeContext("2026-07-07T02:38:31Z", "Asia/Irkutsk").offset).toBe("UTC+08:00");
+    expect(adminTimeContext("invalid", "UTC").offset).toBeNull();
   });
   it("distinguishes literal fields and invalid instants", () => {
     expect(isRecordTimeField("providerTime")).toBe(true);

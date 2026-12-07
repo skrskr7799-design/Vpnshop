@@ -1,3 +1,4 @@
+import { adminTime } from "./format-presentation";
 import type { PublicKeyCredentialCreationOptionsJSON } from "@simplewebauthn/browser";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Dialog, SecurePanel, Icon, Input, PasskeyList, PasswordInput, passkeysSupported, type PasskeySummary } from "@vpn/ui";
@@ -66,7 +67,7 @@ export function StaffPasskeys({ embedded = false }: { embedded?: boolean } = {})
     <h2 className={embedded ? "mz-visually-hidden" : undefined}><Icon name="key" size={20} /> Ключи доступа</h2>
     {keys.isPending && <p role="status">Загружаем ключи…</p>}
     {keys.isError && <ErrorSignal presentation={passkeyPresentation(keys.error, "read", value => adminError(value, "read"))} appearance="block"><Button onClick={() => void keys.refetch()} variant="quiet">Повторить</Button></ErrorSignal>}
-    {keys.data && !keys.isError && <PasskeyList items={keys.data.items}
+    {keys.data && !keys.isError && <PasskeyList formatTime={adminTime} items={keys.data.items}
       onRename={key => open({ kind: "rename", key })} onRemove={key => open({ kind: "remove", key })} />}
     <Button variant="secondary" disabled={!supported} onClick={() => open({ kind: "add" })}>Добавить ключ</Button>
     {!supported && <p className="mz-muted">Для добавления нужен браузер с поддержкой ключей доступа.</p>}

@@ -736,11 +736,11 @@ export type PasskeySummary = { id: string; label: string; createdAt: string; las
 
 export const passkeysSupported = () => window.isSecureContext && typeof window.PublicKeyCredential === "function";
 
-const time = (value: string) => <time dateTime={value}>{new Date(value).toLocaleString("ru-RU")}</time>;
-
-export function PasskeyList({ items, onRename, onRemove }: {
+export function PasskeyList({ items, onRename, onRemove, formatTime }: {
   items: PasskeySummary[]; onRename: (key: PasskeySummary) => void; onRemove: (key: PasskeySummary) => void;
+  formatTime?: (value: string) => string;
 }) {
+  const time = (value: string) => <time dateTime={value}>{formatTime ? formatTime(value) : Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString("ru-RU") : "—"}</time>;
   if (!items.length) return <p className="mz-muted">Ключей доступа пока нет.</p>;
   return <ul className="mz-passkey-list">{items.map(key =>
     <li key={key.id}>

@@ -116,7 +116,7 @@ export function optionCaption(value: string): string {
 }
 function fieldText(key: string, value: unknown, source?: string): ReactNode {
   if (typeof value === "string" && (isLiteralField(key) || key === "id" || key.endsWith("Id"))) return value;
-  if (isRecordTimeField(key)) return adminTime(value, "audit", true);
+  if (isRecordTimeField(key)) return adminTime(value, "audit");
   if (value == null) return valueText(value);
   const presentation = contextualStatus(source, key, value);
   if (presentation) return <StatusView presentation={presentation} mode={source?.startsWith("audience-") ? "detailed" : "compact"} />;
@@ -274,7 +274,7 @@ function AuditEvents({ rows }: { rows: Row[] }) {
       title={<Link id={"row-" + row.id} state={{ returnTo: location.pathname + location.search, focusRow: row.id }}
         to={"/audit/" + row.id}>{name}<Icon name="arrow" size={16} /></Link>}
       actor={actor} dateTime={typeof row.createdAt === "string" ? row.createdAt : undefined}
-      timeLabel={adminTime(row.createdAt, "clock-seconds", true)}>
+      timeLabel={adminTime(row.createdAt, "clock-seconds")}>
       {entity && <span className="mz-event-entity">{entity}{typeof row.entityId === "string" && <> · <span title={row.entityId}>{row.entityId.slice(0, 8)}</span></>}</span>}
       {row.outcome != null && <span className="mz-event-outcome"><StatusView presentation={lookupStatus(auditOutcome, row.outcome, "admin")} mode="compact"/></span>}
     </EventLogEntry></Fragment>;
@@ -396,8 +396,8 @@ export function SessionCards({ rows, action }: { rows: Row[]; action?: (row: Row
       </div>
       {row.current === true && <p className="admin-session-current">Текущий сеанс</p>}
       <dl className="admin-session-facts">
-        <div><dt>Последняя активность</dt><dd>{adminTime(row.lastSeenAt, "audit", true)}</dd></div>
-        <div><dt>Истекает</dt><dd>{adminTime(row.expiresAt, "audit", true)}</dd></div>
+        <div><dt>Последняя активность</dt><dd>{adminTime(row.lastSeenAt, "audit")}</dd></div>
+        <div><dt>Истекает</dt><dd>{adminTime(row.expiresAt, "audit")}</dd></div>
         {state === "ACTIVE" && typeof network?.prefix === "string" && network.prefix && <div><dt>{network.source === "login" ? "Сеть при входе" : "Сеть при выдаче или обновлении сеанса"}</dt><dd>{network.prefix}</dd></div>}
         {row.loginMethod != null && <div><dt>Способ входа</dt><dd>{valueText(row.loginMethod)}</dd></div>}
       </dl>

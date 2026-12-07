@@ -144,7 +144,7 @@ function PanelDeviceActions({ row, version, blocked }: { row: Row; version: stri
 
 function subscriptionChangeContext(row: Row) {
   const coverage = row.coverage as { endsAt?: string | null; deviceLimit?: number | null } | null;
-  const ends = adminTime(coverage?.endsAt, "audit", true);
+  const ends = adminTime(coverage?.endsAt, "audit");
   return `Текущее окончание: ${ends}. Лимит устройств: ${coverage?.deviceLimit ?? "—"}.`;
 }
 

@@ -13,12 +13,14 @@ const timeFields = new Set([
 ]);
 export const isRecordTimeField = (key: string) => timeFields.has(key);
 
-export function adminTime(value: unknown, role: InstantRole = "audit", withOffset = false, timeZone?: string): string {
-  if (typeof value !== "string") return "—";
-  const label = formatInstant(value, role, timeZone);
-  if (label === null) return "—";
-  const offset = withOffset ? instantOffsetLabel(value, timeZone) : null;
-  return offset ? label + " · " + offset : label;
+/** Record labels are deliberately clean; zone information lives in the shell. */
+export function adminTime(value: unknown, role: InstantRole = "audit", timeZone?: string): string {
+  return typeof value === "string" ? formatInstant(value, role, timeZone) ?? "—" : "—";
+}
+
+/** The offset shown in the shell describes the supplied reference instant, not all historical records. */
+export function adminTimeContext(reference: string, timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone) {
+  return { zone: timeZone, offset: instantOffsetLabel(reference, timeZone) };
 }
 export function adminDayKey(value: unknown, timeZone?: string): string | null {
   return typeof value === "string" ? instantDayKey(value, timeZone) : null;

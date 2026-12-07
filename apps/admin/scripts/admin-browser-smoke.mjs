@@ -911,8 +911,9 @@ try {
   assert.ok(await evaluate(`(() => {
     const record=document.querySelector("td[data-column=providerTime]");
     const expected=new Intl.DateTimeFormat("ru-RU",{dateStyle:"medium",timeStyle:"medium",timeZone:"Asia/Irkutsk"}).format(new Date(${JSON.stringify(now)}));
-    return record?.textContent===expected+" · UTC+08:00" && Intl.DateTimeFormat().resolvedOptions().timeZone==="Asia/Irkutsk";
-  })()`), "Finance records use local time and the actual offset");
+    const contexts=[...document.querySelectorAll(".admin-time-context")];
+    return record?.textContent===expected && contexts.length>0 && contexts.every(node=>node.textContent.includes("Asia/Irkutsk · UTC+08:00")) && Intl.DateTimeFormat().resolvedOptions().timeZone==="Asia/Irkutsk";
+  })()`), "Finance records use clean local time and the shell identifies the effective timezone");
   await send("Emulation.setTimezoneOverride", { timezoneId: "" });
   assert.deepEqual(await evaluate('[...document.querySelectorAll("td[data-column=amountMinor] .admin-money")].map(node => node.textContent.replace(/\\s/g, " "))'), ["270,00 RUB", "270,00 USD"]);
   await until('Boolean(document.querySelector("td[data-column=allocation] details.admin-allocation-details"))');

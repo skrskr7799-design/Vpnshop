@@ -246,6 +246,10 @@
   border-block-start: 1px solid var(--mz-line); padding: 12px 8px 0; color: var(--mz-secondary); overflow-wrap: anywhere;
 }
 .admin-rail-profile .mz-button { justify-content: start; flex-basis: 100%; padding-inline: 0; }
+.admin-time-context { display: flex; align-items: flex-start; gap: 6px; flex-basis: 100%; min-width: 0; font-size: .72rem; line-height: 1.45; color: var(--mz-secondary); }
+.admin-time-context > svg { flex: none; margin-block-start: 1px; }
+.admin-time-context > span { min-width: 0; overflow-wrap: anywhere; }
+.admin-time-context > span > span { font-variant-numeric: tabular-nums; }
 .admin-search-trigger kbd {
   font: inherit; font-size: .72rem; color: var(--mz-secondary); background: var(--mz-rail);
   border: 1px solid var(--mz-line); border-radius: var(--mzt-geometry-dense); padding: 2px 5px;

@@ -35,7 +35,7 @@ function Confirmation({ preview, onResult, onActivityChange, active }: { preview
     {preview.command.kind === "REVOKE_SESSIONS" && <p>Клиентам потребуется повторный вход в кабинет. Подписка и VPN-доступ не изменяются.</p>}
     <RequestState state={query} />
     {query.data && (!query.isError || active) && <>
-      <p>Подтверждение доступно до {adminTime(query.data.expiresAt, "audit", true)}.</p>
+      <p>Подтверждение доступно до {adminTime(query.data.expiresAt, "audit")}.</p>
       <p className="admin-meta">Перед выполнением сервер повторно проверит состав аудитории и применимость операции.</p>
       <a className="mz-button" href={`/api/segments/preview/${preview.id}/export`}>Скачать CSV</a>
       {preview.count > query.data.recipients.length && <p>В таблице первые {query.data.recipients.length} получателей. Полный список доступен в CSV.</p>}
@@ -147,7 +147,7 @@ export function Audiences() {
       <label>Кампания<Select value={campaign ?? ""} onChange={event => setCampaign(event.target.value || undefined)}>
         <option value="">Выберите рассылку</option>
         {campaigns.data?.items.map(row => <option key={row.id} value={row.id}>
-          {adminTime(row.queuedAt, "audit", true)} · {typeof row.total === "number" ? adminNumber(row.total) : String(row.total)} получателей
+          {adminTime(row.queuedAt, "audit")} · {typeof row.total === "number" ? adminNumber(row.total) : String(row.total)} получателей
         </option>)}
       </Select></label>
     </Card>}
