@@ -1,0 +1,42 @@
+/* MF-05C: opt-in states only; legacy EmptyState and shared geometry remain intact. */
+.mz-empty[data-empty-kind] {
+  --mz-empty-accent: var(--mz-violet);
+  --mz-empty-outline: var(--mz-secondary);
+  --mz-empty-detail: var(--mz-control-border);
+  --mz-empty-grid: var(--mz-line);
+  --mz-empty-fill: var(--mz-raised);
+  --mz-empty-raised: var(--mz-selected);
+}
+.mz-empty[data-empty-kind="restricted"] { --mz-empty-accent: var(--mz-warning); }
+.mz-empty[data-empty-kind="observation"] { --mz-empty-accent: var(--mz-status-waiting); }
+.mz-empty.mz-state[data-empty-density="regular"] {
+  grid-template-columns: minmax(0, 1fr); gap: var(--mz-space-3);
+}
+.mz-empty[data-empty-density="regular"] .mz-empty-art { display: block; width: 72px; height: 64px; max-width: 100%; }
+.mz-empty[data-empty-kind] .mz-empty-art-surface { fill: var(--mz-empty-fill); stroke: var(--mz-empty-detail); }
+.mz-empty[data-empty-kind] .mz-empty-art-raised { fill: var(--mz-empty-raised); stroke: var(--mz-empty-detail); }
+.mz-empty[data-empty-kind] .mz-empty-art-outline { stroke: var(--mz-empty-outline); }
+.mz-empty[data-empty-kind] .mz-empty-art-detail { stroke: var(--mz-empty-detail); }
+.mz-empty[data-empty-kind] .mz-empty-art-grid { stroke: var(--mz-empty-grid); }
+.mz-empty[data-empty-kind] .mz-empty-art-accent { stroke: var(--mz-empty-accent); }
+.mz-empty[data-empty-kind] .mz-empty-art-fill { fill: var(--mz-empty-fill); }
+.mz-empty[data-empty-kind] .mz-empty-art-raised-fill { fill: var(--mz-empty-raised); }
+.mz-empty[data-empty-kind] .mz-empty-art-outline-dot { fill: var(--mz-empty-outline); }
+.mz-empty[data-empty-kind] .mz-empty-art-detail-dot { fill: var(--mz-empty-detail); }
+.mz-empty.mz-state[data-empty-density="compact"] {
+  grid-template-columns: 36px minmax(0, 1fr); align-items: center;
+  padding: var(--mz-space-3); gap: var(--mz-space-3);
+  border-radius: var(--mzt-geometry-dense);
+}
+.mz-empty[data-empty-density="compact"] .mz-state-icon {
+  width: 36px; height: 36px; border-radius: var(--mzt-geometry-dense);
+}
+.mz-empty[data-empty-density="compact"] .mz-state-icon svg { color: var(--mz-empty-accent); }
+.mz-empty[data-empty-density="compact"] h2 { font-size: .875rem; font-weight: 500; }
+@media (forced-colors: active) {
+  .mz-empty[data-empty-kind] {
+    --mz-empty-accent: CanvasText; --mz-empty-outline: CanvasText;
+    --mz-empty-detail: CanvasText; --mz-empty-grid: GrayText;
+    --mz-empty-fill: Canvas; --mz-empty-raised: Canvas;
+  }
+}

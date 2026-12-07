@@ -1,5 +1,6 @@
 import "@vpn/ui/style.css";
 import "@vpn/ui/fields/style.css";
+import "@vpn/ui/empty/style.css";
 import "./styles/global.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode, Suspense, lazy, useEffect, useState } from "react";
