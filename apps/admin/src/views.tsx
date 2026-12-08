@@ -260,7 +260,7 @@ export function Table({ rows, columns, destination, compactUsers, priority, empt
   }
   return <div className={(compactUsers ? "table-scroll admin-compact-users" : "table-scroll table-scroll--records")
     + " admin-table-responsive" + (recordCards ? " admin-compact-records" : "") + (support ? " admin-ticket-table" : "") + (statusSource === "/users" || statusSource === "/staff" || statusSource === "/plans" ? " admin-identity-records" : "")} data-record-kind={statusSource === "/users" ? "customer" : statusSource === "/staff" ? "staff" : statusSource === "/plans" ? "plan" : undefined} data-all-columns={expanded || undefined}>
-    {allColumns === undefined && priority && columns.some((key, index) => index !== 0 && !priority.includes(key)) && <Button className="admin-table-expand" variant="quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+    {allColumns === undefined && priority && columns.some((key, index) => index !== 0 && !priority.includes(key)) && <Button className="admin-table-expand" variant="secondary" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
       <Icon name="layers" size={16} />{expanded ? "Краткий вид" : "Все поля"}
     </Button>}
     {support && destination && <div className="admin-ticket-compact-list"><RecordList>
@@ -798,20 +798,20 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
           timeLabel={adminTime(message.createdAt, "clock")} text={String(message.text)} />
       </Fragment>)}
     </Conversation>
-      <ActionRail label="Навигация по переписке" appearance="unified">
-        {query.data.messages.nextCursor && <Button variant="secondary" onClick={() => changePage("cursor", query.data!.messages.nextCursor!)}>Ранее</Button>}
-        {pagination.has("cursor") && <Button variant="secondary" onClick={() => changePage("cursor")}>К новым сообщениям</Button>}
-      </ActionRail>
+      {(query.data.messages.nextCursor || pagination.has("cursor")) && <ActionRail label="Навигация по переписке" appearance={query.data.messages.nextCursor && pagination.has("cursor") ? "unified" : "individual"}>
+        {query.data.messages.nextCursor && <Button variant={pagination.has("cursor") ? "quiet" : "secondary"} onClick={() => changePage("cursor", query.data!.messages.nextCursor!)}>Ранее</Button>}
+        {pagination.has("cursor") && <Button variant={query.data.messages.nextCursor ? "quiet" : "secondary"} onClick={() => changePage("cursor")}>К новым сообщениям</Button>}
+      </ActionRail>}
       {command?.(query.data.case, query.refetch, <>{query.data.history.items.length ? <Timeline appearance="activity">{query.data.history.items.map(entry =>
         <TimelineEntry key={entry.id} presentation={lookupStatus(ticketStates, entry.status, "admin")} dateTime={typeof entry.createdAt === "string" ? entry.createdAt : undefined}
           timeLabel={adminTime(entry.createdAt)}>
           <p className="admin-meta">Автор: {supportActor(entry)}</p>
           {typeof entry.reason === "string" && entry.reason.trim() && <p className="admin-meta">Причина: {entry.reason}</p>}
         </TimelineEntry>)}</Timeline> : <p className="admin-meta">Изменений статуса пока нет.</p>}
-      <ActionRail label="Навигация по истории" appearance="unified">
-        {pagination.has("historyCursor") && <Button variant="quiet" onClick={() => changePage("historyCursor")}>Последние изменения</Button>}
-        {query.data.history.nextCursor && <Button variant="quiet" onClick={() => changePage("historyCursor", query.data!.history.nextCursor!)}>Ранние статусы</Button>}
-      </ActionRail>
+      {(pagination.has("historyCursor") || query.data.history.nextCursor) && <ActionRail label="Навигация по истории" appearance={pagination.has("historyCursor") && query.data.history.nextCursor ? "unified" : "individual"}>
+        {pagination.has("historyCursor") && <Button variant={query.data.history.nextCursor ? "quiet" : "secondary"} onClick={() => changePage("historyCursor")}>Последние изменения</Button>}
+        {query.data.history.nextCursor && <Button variant={pagination.has("historyCursor") ? "quiet" : "secondary"} onClick={() => changePage("historyCursor", query.data!.history.nextCursor!)}>Ранние статусы</Button>}
+      </ActionRail>}
     </>)}
     </section>
   </>}</>;

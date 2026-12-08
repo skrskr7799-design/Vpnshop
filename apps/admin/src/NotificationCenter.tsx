@@ -107,9 +107,9 @@ export function NotificationCenter() {
         onNext={page.data?.nextCursor ? () => setCursor(page.data?.nextCursor ?? undefined) : undefined} nextLabel="Ранее" />
       {page.isPending && <StructuralSkeleton layout="compact-records" label="Загружаем уведомления…" />}
       {(stale || page.isError) && (page.data ? <p role="status">Показаны последние доступные данные.
-        <Button variant="quiet" onClick={() => void (page.isError ? page : latest).refetch()}>Повторить</Button></p>
+        <Button variant="secondary" disabled={refreshState.isFetching || Boolean(busy)} onClick={() => void (page.isError ? page : latest).refetch()}>Повторить</Button></p>
         : <ErrorSignal presentation={adminError(page.error ?? latest.error, "read")} appearance="edge">
-          <Button variant="quiet" onClick={() => void (page.isError ? page : latest).refetch()}>Повторить</Button>
+          <Button variant="secondary" disabled={refreshState.isFetching || Boolean(busy)} onClick={() => void (page.isError ? page : latest).refetch()}>Повторить</Button>
         </ErrorSignal>)}
       {issue && <ErrorSignal presentation={issue} appearance="edge" />}
       {page.data && !page.data.supportAcceptingNew && <p className="admin-meta">Приём новых обращений отключён. История поддержки доступна.</p>}
@@ -129,7 +129,7 @@ export function NotificationCenter() {
                 <time dateTime={row.observedAt ?? row.createdAt}>{adminTime(row.observedAt ?? row.createdAt, "compact")}</time>
               </span>
             </div>
-            <Button variant="quiet" loading={busy === row.id} disabled={!!busy} onClick={() => void mark(row)}>
+            <Button variant="secondary" loading={busy === row.id} disabled={!!busy} onClick={() => void mark(row)}>
               {row.destination.startsWith("/support/") ? "Прочитать до этого события" : "Прочитать"}
             </Button>
           </li>)}</ul>

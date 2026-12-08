@@ -466,6 +466,9 @@ try {
   assert.ok(await evaluate('Boolean(document.querySelector(".mz-command-dock[data-appearance=rail] .mz-command-dock-rail")) && !document.querySelector(".mz-command-portal-list")'));
   await evaluate('(() => { const panel = document.querySelector(".mz-command-dock-panel:not([hidden])"); const close = panel.querySelector("button[aria-label=Свернуть]"); close.focus(); close.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true})); })()');
   await until('document.querySelectorAll(".mz-command-dock-panel:not([hidden])").length === 0 && document.activeElement.matches(".mz-command-dock-trigger[aria-label^=Сведения]")');
+  await evaluate('document.querySelector(".mz-command-dock-trigger[aria-label^=История]").click()');
+  await until(text("Изменений статуса пока нет."));
+  assert.equal(await evaluate(`document.querySelectorAll('.mz-action-rail[aria-label="Навигация по истории"],.mz-action-rail[aria-label="Навигация по переписке"]').length`),0,"No empty customer support pagination rails");
   await evaluate('document.querySelector(".mz-command-dock-trigger[aria-label^=Статус]").click()');
   await until('document.querySelectorAll(".mz-command-dock-panel:not([hidden])").length === 1');
   for (const width of [320,360,390,768,1280]) {

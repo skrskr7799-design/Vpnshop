@@ -50,3 +50,18 @@ const planActions=await readFile(join(root,"apps/admin/src/actions.tsx"),"utf8")
 const ownerSupport=await readFile(join(root,"apps/web/src/features/account/SupportPages.tsx"),"utf8");
 assert.ok(planActions.includes('<ActionRail label="Действия с кодом тарифа" appearance="unified">') && planActions.includes('<ActionRail label="Режим кода тарифа" appearance="individual"><Button variant="secondary"'),"Plan code mode actions use shared rail and visible standalone variant");
 assert.ok(ownerSupport.includes('<Button variant="secondary" disabled={pending} onClick={() => setConfirmClose(true)}>'),"Close-ticket action remains visibly secondary and confirmation-gated");
+// RF-03B: literal quiet buttons in the admin are reserved for the explicitly
+// reviewed shell/auth controls and buttons enclosed by a visible rail. Dynamic
+// quiet variants in support pagination only appear when both actions exist.
+const quietExceptions=new Map([
+  ["AdminWorkspace.tsx",1], // shell sign-out: RF-03N / protected desktop
+  ["ReadListToolbar.tsx",1], // icon refresh with shared rail geometry
+  ["actions.tsx",2], // both code actions inside unified rail
+  ["session.tsx",1], // protected auth restart
+]);
+for(const name of await readdir(join(root,"apps/admin/src"))){
+  if(!name.endsWith(".tsx")||name.endsWith(".test.tsx"))continue;
+  const source=await readFile(join(root,"apps/admin/src",name),"utf8");
+  assert.equal([...source.matchAll(/<Button\b[^>]*\bvariant="quiet"/g)].length,quietExceptions.get(name)??0,"Review literal quiet button variants in "+name);
+  assert.doesNotMatch(source,/buttonClass\("quiet"\)/,"Standalone quiet action links need explicit review: "+name);
+}

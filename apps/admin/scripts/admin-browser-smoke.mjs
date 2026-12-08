@@ -1002,6 +1002,21 @@ try {
   assert.ok(await evaluate('(() => {const rail=document.querySelector(".mz-action-rail[data-layout=disclosures]"),draft=rail.querySelector("[data-icon-only=true]"); return draft.getBoundingClientRect().width >= rail.getBoundingClientRect().width-2;})()'));
   await evaluate(`document.querySelector(${JSON.stringify(draftTrigger)}).click()`);
   await click("Опубликовать");
+  const precisionCentered = (name, expectedUnit) => evaluate(`(() => {
+    const input=[...document.querySelectorAll('input[name="'+${JSON.stringify(name)}+'"]')].find(e=>e.checkVisibility()), host=input?.closest('.mz-precision-input');
+    const unit=host?.querySelector('.mz-precision-unit'), icon=host?.querySelector('.mz-precision-icon');
+    if(!input||!unit||!icon)return false;
+    const a=input.getBoundingClientRect(),b=unit.getBoundingClientRect(),c=icon.getBoundingClientRect();
+    return input.type==='number' && a.height>=44 && unit.textContent===${JSON.stringify(expectedUnit)} &&
+      Math.abs((a.top+a.bottom-b.top-b.bottom)/2)<=1 && Math.abs((a.top+a.bottom-c.top-c.bottom)/2)<=1 &&
+      b.left>=a.left && b.right<=a.right+1 && c.right<b.left && input.getAttribute('aria-describedby').split(/\\s+/).includes(unit.id);
+  })()`);
+  for(const width of [320,390,768,1280]){
+    await send("Emulation.setDeviceMetricsOverride",{width,height:800,deviceScaleFactor:1,mobile:width<820});
+    await fit();
+    assert.ok(await precisionCentered("durationMonths","мес."),"Centered native months at "+width);
+  }
+  await send("Emulation.setDeviceMetricsOverride",{width:360,height:800,deviceScaleFactor:1,mobile:true});
   await fill("amountMinor", "10000");
   await fill("reason", "Проверка команды на стенде");
   assert.ok(await evaluate(`(() => { const control = [...document.querySelectorAll('input[name="amountMinor"]')].find(node => node.checkVisibility());
@@ -1049,6 +1064,7 @@ try {
   await until('!document.querySelector("dialog[open]")');
   await menu("Обзор");
   await until('location.pathname === "/" && Boolean(document.querySelector("section[aria-label=\\"Восстановление операций с тарифами\\"]"))');
+  assert.ok(await evaluate(`(() => {const panel=document.querySelector('section[aria-label="Восстановление операций с тарифами"]'),a=panel.querySelector('a.mz-navigation-link');return a?.offsetHeight>=44&&a.getAttribute('href')==='/plans/fixture-plan'&&panel.querySelector('button.mz-button--secondary');})()`),"Recovery navigation and receipt action retain distinct visual roles");
   await click("Вернуться к публикации");
   await until(text("История предложений"));
   await click("Вернуться к попытке");
@@ -1061,6 +1077,7 @@ try {
   assert.equal(commandCalls, 4);
   assert.equal(stepUps,beforeProtectedSubmit+1);
   assert.equal(commandBody.command.amountMinor, 10000);
+  assert.ok(await evaluate(`[...document.querySelectorAll('section[aria-label="Восстановление операций с тарифами"] button')].some(b=>b.textContent.trim()==='Скрыть подтверждение'&&b.classList.contains('mz-button--secondary')&&b.offsetHeight>=44&&getComputedStyle(b).borderLeftColor!=='rgba(0, 0, 0, 0)')`));
   await click("Скрыть подтверждение");
   const beforeDraft=stepUps;
   await evaluate(`(() => {const summary=document.querySelector(${JSON.stringify(draftTrigger)});if(!summary.parentElement.open) summary.click();})()`);
@@ -1099,6 +1116,7 @@ try {
   await verifyCommandResult("staff.create-saved");
   await until('(() => { const link = document.getElementById("row-staff-001"); if (!link?.checkVisibility()) return false; link.click(); return true; })()');
   await until('document.querySelectorAll(".mz-disclosure--group").length === 4');
+  assert.ok(await evaluate(`(() => {const links=[...document.querySelectorAll('[aria-label="Связанные разделы сотрудника"] a')];return links.length===2&&links.every(a=>a.classList.contains('mz-navigation-link')&&a.offsetHeight>=44)&&links[0].getAttribute('href')==='/staff/staff-001/sessions'&&links[1].getAttribute('href')==='/audit?entityId=staff-001';})()`),"Staff related sections use shared accessible navigation, not mutation controls");
   assert.ok(await evaluate('(() => { const groups=[...document.querySelectorAll(".mz-disclosure--group")]; return groups.every(g=>!g.open) && groups[3].querySelector(".mz-disclosure-label").textContent==="Техническая информация"; })()'));
   await evaluate('document.querySelectorAll(".mz-disclosure--group")[3].querySelector("summary").click()');
   await until('document.querySelectorAll(".mz-disclosure--group")[3].open');
@@ -1192,6 +1210,15 @@ try {
   await until(text("Сохранённые сегменты"));
   // Positive control: the earlier Portal fixture legitimately granted subscription adjustment.
   await until('Boolean(document.querySelector("select option[value=COMPENSATE]"))');
+  await evaluate(`(() => {const s=[...document.querySelectorAll('select')].find(e=>[...e.options].some(o=>o.value==='COMPENSATE'));Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(s,'COMPENSATE');s.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+  await click("Предпросмотр начисления дней");
+  await until('Boolean(document.querySelector("input[name=days]")?.checkVisibility())');
+  for(const width of [320,390,768,1280]){
+    await send("Emulation.setDeviceMetricsOverride",{width,height:800,deviceScaleFactor:1,mobile:width<820});
+    await fit();
+    assert.ok(await precisionCentered("days","дн."),"Centered native days at "+width);
+  }
+  await send("Emulation.setDeviceMetricsOverride",{width:360,height:800,deviceScaleFactor:1,mobile:true});
   assert.equal(await evaluate(text("Предпросмотр сообщения")), false);
   // Restore the original restricted audience principal and reload, so the cached /me
   // cannot accidentally carry the Portal permission into the negative authorization test.
@@ -1364,6 +1391,7 @@ try {
   await until('document.querySelector(".mz-command-dock-trigger[aria-label^=Статус]").getAttribute("aria-label").includes("В работе")');
   await evaluate('document.querySelector(".mz-command-dock-trigger[aria-label=История]").click()');
   await until(text("Изменений статуса пока нет."));
+  assert.equal(await evaluate('document.querySelectorAll(".mz-action-rail[aria-label=\"Навигация по истории\"],.mz-action-rail[aria-label=\"Навигация по переписке\"]").length'),0,"No empty support pagination rails");
   await evaluate('document.querySelector(".mz-command-dock-panel:not([hidden]) button[aria-label=Свернуть]").click()');
   await until('document.querySelectorAll(".mz-command-dock-panel:not([hidden])").length === 0');
   assert.ok(await evaluate('document.activeElement.matches(".mz-command-dock-trigger[aria-label=История]")'));
@@ -1462,6 +1490,7 @@ try {
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await until("document.activeElement === " + bell);
   await evaluate(bell + ".click()");
+  assert.ok(await evaluate(`(() => {const b=document.querySelector('.mz-notification-row button');return b?.classList.contains('mz-button--secondary')&&b.offsetHeight>=44&&getComputedStyle(b).borderLeftColor!=='rgba(0, 0, 0, 0)';})()`),"Notification acknowledgment is a visible secondary action");
   await click("Прочитать до этого события");
   await until(text("Непрочитанных событий нет"));
   await until('!document.querySelector(".admin-notification-badge") && !document.querySelector(".mz-notification-row")');

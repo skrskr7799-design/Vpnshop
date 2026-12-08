@@ -489,7 +489,7 @@ function OwnSessions() {
         <p>Добавьте ключ в приложение-аутентификатор. <CodeDisplay>{setup.secret}</CodeDisplay></p>
         <label>Код приложения<Input name="code" required autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" /></label>
         <Button type="submit" loading={busy}>Подключить</Button>
-        <Button variant="quiet" onClick={() => setSetup(undefined)}>Отмена</Button>
+        <Button variant="secondary" onClick={() => setSetup(undefined)}>Отмена</Button>
       </form>}
       {codes.length > 0 && <><p>Сохраните резервные коды. Они показаны один раз.</p>
         <ul>{codes.map(code => <li key={code}><CodeDisplay>{code}</CodeDisplay></li>)}</ul>
@@ -644,7 +644,7 @@ export default function AdminWorkspace() {
       <Route path="payments" element={<Permit permission="finance:read"><List title="Финансовые операции" path="/payments/transactions"
         columns={movementColumns}
         filters={[["currency", "Валюта", ["RUB", "USD", "XTR"]], ["unallocated", "Не распределено", ["true"]]]}>
-        <FinanceNavigation /><p className="admin-meta">Денежные операции по каждой валюте отдельно. Поступления, возвраты и споры не смешиваются с попытками оплаты.</p><Link className={buttonClass("quiet")} to="/payments/attempts?stuck=true">Платежи, требующие проверки <Icon name="arrow" size={16} /></Link></List></Permit>} />
+        <FinanceNavigation /><p className="admin-meta">Денежные операции по каждой валюте отдельно. Поступления, возвраты и споры не смешиваются с попытками оплаты.</p><Link className={buttonClass("secondary")} to="/payments/attempts?stuck=true">Платежи, требующие проверки <Icon name="arrow" size={16} /></Link></List></Permit>} />
       <Route path="payments/attempts" element={<Permit permission="finance:read">
         <List title="Попытки оплаты" path="/payments/attempts"
           columns={["id", "orderId", "status", "amount", "currency", "reasonCode", "channel", "updatedAt", "nextCheckAt"]}

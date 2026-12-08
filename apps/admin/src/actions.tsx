@@ -313,8 +313,8 @@ export function StaffActions({ row }: { row: Row }) {
   }])), []);
   const locked = (...ids: string[]) => ids.some(id => activeIds.includes(id));
   return <>
-    <div className="actions"><Link to={`/staff/${row.id}/sessions`}>Сессии сотрудника</Link>
-      <Link to={`/audit?entityId=${row.id}`}>История действий</Link></div>
+    <div className="actions" aria-label="Связанные разделы сотрудника"><Link className="mz-navigation-link" to={`/staff/${row.id}/sessions`}>Сессии сотрудника <Icon name="arrow" size={16}/></Link>
+      <Link className="mz-navigation-link" to={`/audit?entityId=${row.id}`}>История действий <Icon name="arrow" size={16}/></Link></div>
     {(row.resets as Row[] | undefined)?.filter(reset => !reset.approvedBy && reset.actorId !== current && row.id !== current).map(reset =>
       <Action key={reset.id} {...identity} title={"Одобрить сброс TOTP · " + shortReference(reset.id)} operation="staff.totp.approve"
         payload={{ requestId: reset.id }} />)}

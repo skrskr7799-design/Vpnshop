@@ -159,9 +159,9 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
       <SupportHeader reference={ticket.id} category={categoryCaption(ticket.category)} subject={ticket.subject || categoryCaption(ticket.category)}
         updated={date(ticket.updatedAt)} status={<Status registry={supportStatus} value={ticket.status} />}/>
       <div className="mzt-support-chat">
-        {(cursor || query.data?.messages.nextCursor) && <ActionRail label="Навигация по переписке" appearance="unified">
-          {cursor && <Button variant="quiet" onClick={() => setCursor(undefined)}>Новые сообщения</Button>}
-          {query.data?.messages.nextCursor && <Button variant="quiet" onClick={() => setCursor(query.data!.messages.nextCursor!)}>Ранние сообщения</Button>}
+        {(cursor || query.data?.messages.nextCursor) && <ActionRail label="Навигация по переписке" appearance={cursor && query.data?.messages.nextCursor ? "unified" : "individual"}>
+          {cursor && <Button variant={query.data?.messages.nextCursor ? "quiet" : "secondary"} onClick={() => setCursor(undefined)}>Новые сообщения</Button>}
+          {query.data?.messages.nextCursor && <Button variant={cursor ? "quiet" : "secondary"} onClick={() => setCursor(query.data!.messages.nextCursor!)}>Ранние сообщения</Button>}
         </ActionRail>}
         <Conversation appearance="private" scroll={{ pageKey: ticketPath + ":" + (cursor ?? ""), latestPage: !cursor, lastMessageId: messages.at(-1)?.id }}>
           {messages.map((message, index) => <Fragment key={message.id}>
@@ -192,10 +192,10 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
         {query.data?.history.items.length === 0 && <p className="mz-muted">Изменений статуса пока нет.</p>}
         <Timeline appearance="activity">{query.data?.history.items.map(entry =>
           <TimelineEntry key={entry.id} presentation={lookupStatus(supportStatus, entry.status)} dateTime={entry.createdAt} timeLabel={date(entry.createdAt)} />)}</Timeline>
-        <ActionRail label="Навигация по истории" appearance="unified">
-          {historyCursor && <Button variant="secondary" onClick={() => setHistoryCursor(undefined)}>Последние изменения</Button>}
-          {query.data?.history.nextCursor && <Button variant="secondary" onClick={() => setHistoryCursor(query.data!.history.nextCursor!)}>Ранние изменения</Button>}
-        </ActionRail>
+        {(historyCursor || query.data?.history.nextCursor) && <ActionRail label="Навигация по истории" appearance={historyCursor && query.data?.history.nextCursor ? "unified" : "individual"}>
+          {historyCursor && <Button variant={query.data?.history.nextCursor ? "quiet" : "secondary"} onClick={() => setHistoryCursor(undefined)}>Последние изменения</Button>}
+          {query.data?.history.nextCursor && <Button variant={historyCursor ? "quiet" : "secondary"} onClick={() => setHistoryCursor(query.data!.history.nextCursor!)}>Ранние изменения</Button>}
+        </ActionRail>}
       </> },
       ]} />
       <ConfirmDialog open={confirmClose} appearance="quiet" impact="ordinary" headerIcon="archive" headerContext={"№ " + shortReference(ticket.id)}

@@ -1,6 +1,6 @@
 import { createContext, useContext, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Link } from "react-router";
-import { Button, LivingActionStatus } from "@vpn/ui";
+import { Button, Icon, LivingActionStatus } from "@vpn/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { parseReconciliation } from "./command-recovery";
@@ -60,9 +60,9 @@ export function PublicationRecoveryNotice() {
       <p className="admin-meta">{entry.operation==="plan.publish"?"Публикация предложения":entry.operation==="plan.schedule"?"Планирование публикации":"Редактирование черновика"} · {target}</p>
       <LivingActionStatus state={entry.phase==="acknowledged" ? {phase:"acknowledged",refresh:entry.refreshFailed?"failed":"current"} : {phase:entry.phase==="sending"?"working":"unknown"}} appearance="bare"/>
       <div className="mz-actions">
-        <Link to={"/plans/"+encodeURIComponent(target)}>{entry.operation==="plan.publish"?"Вернуться к публикации":entry.operation==="plan.schedule"?"Вернуться к расписанию":"Вернуться к черновику"}</Link>
+        <Link className="mz-navigation-link" to={"/plans/"+encodeURIComponent(target)}>{entry.operation==="plan.publish"?"Вернуться к публикации":entry.operation==="plan.schedule"?"Вернуться к расписанию":"Вернуться к черновику"}<Icon name="arrow" size={16}/></Link>
         {entry.phase==="unknown" && <ReceiptCheck key={entry.attempt.key} store={store} target={target} entry={entry}/>}
-        {entry.phase==="acknowledged" && <Button variant="quiet" onClick={()=>store.dismiss(target)}>Скрыть подтверждение</Button>}
+        {entry.phase==="acknowledged" && <Button variant="secondary" onClick={()=>store.dismiss(target)}>Скрыть подтверждение</Button>}
       </div>
       {entry.phase==="unknown" && entry.retryBlocked && <p className="admin-meta">Повтор заблокирован. Проверьте журнал действий.</p>}
     </div>)}
