@@ -1064,7 +1064,7 @@ try {
   await until('!document.querySelector("dialog[open]")');
   await menu("Обзор");
   await until('location.pathname === "/" && Boolean(document.querySelector("section[aria-label=\\"Восстановление операций с тарифами\\"]"))');
-  assert.ok(await evaluate(`(() => {const panel=document.querySelector('section[aria-label="Восстановление операций с тарифами"]'),a=panel.querySelector('a.mz-navigation-link');return a?.offsetHeight>=44&&a.getAttribute('href')==='/plans/fixture-plan'&&panel.querySelector('button.mz-button--secondary');})()`),"Recovery navigation and receipt action retain distinct visual roles");
+  assert.ok(await evaluate(`(() => {const panel=document.querySelector('section[aria-label="Восстановление операций с тарифами"]'),a=panel.querySelector('a.mz-navigation-link');return a?.offsetHeight>=44&&a.getAttribute('href')==='/plans/fixture-plan'&&Boolean(panel.querySelector('button.mz-button--secondary'));})()`),"Recovery navigation and receipt action retain distinct visual roles");
   await click("Вернуться к публикации");
   await until(text("История предложений"));
   await click("Вернуться к попытке");
