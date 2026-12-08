@@ -1,0 +1,43 @@
+/* RF-02A — existing ActionRail, independent list actions, no navigation tab changes. */
+.admin-list-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+}
+.admin-list-toolbar-label { display: grid; gap: 2px; min-width: 0; }
+.admin-list-toolbar > .mz-action-rail { margin-inline-start: auto; max-width: 100%; }
+.admin-list-toolbar > .mz-action-rail[data-appearance="unified"] { border-radius: var(--mz-soft-rail-radius); }
+.admin-list-toolbar > .mz-action-rail[data-appearance="unified"] > .mz-icon-button { border-radius: var(--mz-soft-active-radius); }
+.admin-list-toolbar > .mz-action-rail[data-appearance="individual"] > .mz-icon-button {
+  background: var(--mz-raised); border-color: var(--mz-line);
+}
+.admin-list-toolbar .mz-action-rail > .mz-icon-button {
+  position: relative; min-width: 44px; min-height: 44px; color: var(--mz-secondary);
+}
+.admin-list-toolbar .mz-action-rail > .mz-icon-button:is([aria-expanded="true"],[aria-pressed="true"],[data-selected="true"]):not(:disabled) {
+  background: var(--mz-focus-surface); color: var(--mz-violet);
+}
+.admin-list-toolbar .mz-icon-button[data-selected="true"]::after {
+  content: ""; position: absolute; inset-block-end: 4px; inset-inline: 35%;
+  height: 2px; border-radius: var(--mzt-geometry-marker); background: currentColor;
+}
+.admin-list-toolbar .admin-list-refresh > .mz-living-refresh {
+  position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none;
+}
+.admin-list-toolbar .admin-list-refresh .mz-refresh-current,
+.admin-list-toolbar .admin-list-refresh .mz-refresh-reserve { font-size: 0; gap: 0; }
+.admin-list-toolbar .admin-list-refresh:has([data-refresh-active="true"]) > svg { visibility: hidden; }
+.admin-list-panel[hidden] { display: none !important; }
+.admin-list-panel { min-width: 0; }
+.admin-list-panel .filters { width: 100%; }
+@media (min-width: 820px) {
+  .admin-list-toolbar .mz-icon-button[aria-pressed] { display: none; }
+}
+@media (forced-colors: active) {
+  .admin-list-toolbar .mz-icon-button:is([aria-expanded="true"],[aria-pressed="true"],[data-selected="true"]) {
+    outline: 1px solid Highlight; outline-offset: -2px;
+  }
+}

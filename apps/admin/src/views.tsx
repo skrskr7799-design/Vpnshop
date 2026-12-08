@@ -1,5 +1,6 @@
 import { Identity, RecordReference, RecordFacts, shortReference } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
+import "./list-toolbar.css";
 import { adminDayKey, adminNumber, adminTime, isRecordTimeField } from "./format-presentation";
 import { compareImpact, impactValueKind } from "./impact-presentation";
 import { geometryAttributes } from "@vpn/ui/geometry";
@@ -23,7 +24,7 @@ import { EmptyState as SemanticEmptyState } from "@vpn/ui/empty";
 import { QuietLoad, StructuralSkeleton, LivingRefresh, type SkeletonLayout } from "@vpn/ui/loading";
 import "@vpn/ui/loading/style.css";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { inNotificationCenter } from "./NotificationCenter";
 import { api, adminError, ApiError } from "./api";
@@ -204,13 +205,14 @@ function AllocationCell({ value }: { value: unknown }) {
     <Facts data={data} />
   </Disclosure>;
 }
-export function Table({ rows, columns, destination, compactUsers, priority, emptyTitle, filtered = false, paginated = false, emptyConfirmed = false, support = false, orderList = false, statusSource }: {
+export function Table({ rows, columns, destination, compactUsers, priority, emptyTitle, filtered = false, paginated = false, emptyConfirmed = false, support = false, orderList = false, statusSource, allColumns }: {
   rows: Row[]; columns: string[]; destination?: (row: Row) => string; compactUsers?: boolean; priority?: string[];
-  emptyTitle?: string; filtered?: boolean; paginated?: boolean; emptyConfirmed?: boolean; support?: boolean; orderList?: boolean; statusSource?: string;
+  emptyTitle?: string; filtered?: boolean; paginated?: boolean; emptyConfirmed?: boolean; support?: boolean; orderList?: boolean; statusSource?: string; allColumns?: boolean;
 }) {
   const location = useLocation();
   const returnTo = location.pathname + location.search;
-  const [expanded, setExpanded] = useState(false);
+  const [localExpanded, setExpanded] = useState(false);
+  const expanded = allColumns ?? localExpanded;
   if (!rows.length) {
     const title = paginated ? "На этой странице записей нет" : filtered ? "Ничего не найдено" : emptyTitle ?? "Записей пока нет";
     const description = filtered && !paginated ? <p className="admin-meta">Попробуйте изменить условия поиска или фильтры.</p> : undefined;
@@ -218,7 +220,7 @@ export function Table({ rows, columns, destination, compactUsers, priority, empt
   }
   return <div className={(compactUsers ? "table-scroll admin-compact-users" : "table-scroll table-scroll--records")
     + " admin-table-responsive" + (support ? " admin-ticket-table" : "")} data-all-columns={expanded || undefined}>
-    {priority && columns.some((key, index) => index !== 0 && !priority.includes(key)) && <Button className="admin-table-expand" variant="quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+    {allColumns === undefined && priority && columns.some((key, index) => index !== 0 && !priority.includes(key)) && <Button className="admin-table-expand" variant="quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
       <Icon name="layers" size={16} />{expanded ? "Краткий вид" : "Все поля"}
     </Button>}
     <DataTable label="Таблица результатов" columns={columns.map(id => ({
@@ -297,6 +299,10 @@ export function List({ title, path, columns, filters = [], destination, children
   const key = queryString.toString();
   const query = useAdmin<Page>(path + (key ? (path.includes("?") ? "&" : "?") + key : ""), polling ?? (path === "/support/cases" ? 30_000 : undefined));
   const [search, setSearch] = useState<Page>();
+  const [panel, setPanel] = useState<"search" | "filters" | null>(null);
+  const [allColumns, setAllColumns] = useState(false);
+  const panelId = useId();
+  const togglePanel = (next: "search" | "filters") => setPanel(current => current === next ? null : next);
   const [finding, setFinding] = useState(false);
   const lookup = useRef<AbortController>(null);
   const location = useLocation();
@@ -331,6 +337,12 @@ export function List({ title, path, columns, filters = [], destination, children
     const frame = requestAnimationFrame(() => document.getElementById("row-" + state.focusRow)?.focus({ preventScroll: path === "/users" }));
     return () => cancelAnimationFrame(frame);
   }, [state?.focusRow, data, location.key, location.pathname, path]);
+  const canSearch = path === "/users" || path === "/orders";
+  const activeFilters = filters.some(([field]) => Boolean(params.get(field)));
+  const resolvedPriority = priority ?? compactColumns[path.split("?")[0] ?? path];
+  const canExpand = !renderRows && path !== "/audit" && Boolean(data?.items.length) && Boolean(resolvedPriority && columns.some((field,index) => index !== 0 && !resolvedPriority.includes(field)));
+  const canRefresh = Boolean(data && !search && !denied);
+  const actionCount = Number(canSearch) + Number(filters.length > 0) + Number(canRefresh) + Number(canExpand);
   const filterForm = filters.length > 0 && <form key={filters.map(([key]) => params.get(key)).join("|")} className="filters" aria-label="Фильтры списка"
       onSubmit={event => {
         event.preventDefault();
@@ -338,6 +350,7 @@ export function List({ title, path, columns, filters = [], destination, children
         setFinding(false);
         setSearch(undefined);
         setSearchError(null);
+        setPanel(null);
         const data = new FormData(event.currentTarget);
         setParams(Object.fromEntries(filters.flatMap(([key]) => data.get(key) ? [[key, String(data.get(key)).trim()]] : [])));
       }}>
@@ -351,16 +364,25 @@ export function List({ title, path, columns, filters = [], destination, children
       <Button type="submit" variant="secondary">Применить фильтры</Button>
     </form>;
   return <div className="admin-list-layout">{!hideHeading && (nested ? <h2>{title}</h2> : <PageHeader title={title} />)}{children}
-    {(path === "/users" || path === "/orders") && <form className="filters admin-record-search" aria-label="Поиск записи" onSubmit={event => void find(event)}>
+    {actionCount > 0 && <div className="admin-list-toolbar">
+      <div className="admin-list-toolbar-label">{data && !denied && <><span className="mz-data-list-count">{adminNumber(data.items.length)} на странице</span>{search && <span className="admin-meta">Результаты поиска</span>}</>}</div>
+      <ActionRail label="Управление списком" appearance={actionCount > 1 ? "unified" : "individual"}>
+        {canSearch && <IconButton icon="search" label="Поиск записи" title="Поиск записи" type="button" aria-expanded={panel === "search"} aria-controls={panelId + "-search"} data-selected={Boolean(search) || undefined} onClick={() => togglePanel("search")} />}
+        {filters.length > 0 && <IconButton icon="filter" label={activeFilters ? "Фильтры · применены" : "Фильтры"} title={activeFilters ? "Фильтры · применены" : "Фильтры"} type="button" aria-expanded={panel === "filters"} aria-controls={panelId + "-filters"} data-selected={activeFilters || undefined} onClick={() => togglePanel("filters")} />}
+        {canRefresh && <Button variant="quiet" className="mz-icon-button admin-list-refresh" type="button" aria-label="Обновить список" title="Обновить список" disabled={query.isFetching} onClick={() => void query.refetch()}><Icon name="refresh"/><LivingRefresh active={query.isFetching && !query.isError && !query.isPending} /></Button>}
+        {canExpand && <IconButton icon="layers" label={allColumns ? "Краткий вид" : "Все поля"} title={allColumns ? "Краткий вид" : "Все поля"} type="button" aria-pressed={allColumns} onClick={() => setAllColumns(value => !value)} />}
+      </ActionRail>
+    </div>}
+    {canSearch && <div id={panelId + "-search"} className="admin-list-panel" hidden={panel !== "search"}><form className="filters admin-record-search" aria-label="Поиск записи" onSubmit={event => void find(event)}>
       <FormField label="Искать по">{control => <Select {...control} name="kind"><option value="ORDER">{path === "/users" ? "ID клиента" : "ID заказа"}</option>
         {path === "/users" && <option value="EMAIL">Подтверждённая почта</option>}
         {path === "/orders" && finance && <><option value="MERCHANT_REFERENCE">Идентификатор платежа у продавца</option><option value="TRANSACTION">Ключ финансовой операции</option></>}
       </Select>}</FormField><FormField label="Точное совпадение">{control => <Input {...control} name="term" placeholder={path === "/users" ? "Полный ID или адрес почты" : "Полный идентификатор"} required />}</FormField><Button type="submit" loading={finding}>Найти</Button>
-      {search && <Button className="admin-search-reset" variant="secondary" onClick={() => { lookup.current?.abort(); setFinding(false); setSearch(undefined); setSearchError(null); }}>Вернуться к списку</Button>}
+      {search && <Button className="admin-search-reset" variant="secondary" onClick={() => { lookup.current?.abort(); setFinding(false); setSearch(undefined); setSearchError(null); setPanel(null); }}>Вернуться к списку</Button>}
       {searchError && <ErrorSignal presentation={searchError} />}
       <p className="admin-meta">{path === "/users" ? "Поиск по полному ID или подтверждённой почте. Частичное совпадение не используется." : "Введите точное значение выбранного идентификатора."}</p>
-    </form>}
-    {filterForm && <Disclosure className="admin-users-filter" open={path !== "/users" && matchMedia("(min-width: 820px)").matches || undefined} icon="filter" label={filters.some(([field]) => params.has(field)) ? "Фильтры · применены" : "Фильтры"}>
+    </form></div>}
+    {filterForm && <div className="admin-users-filter admin-list-panel" id={panelId + "-filters"} hidden={panel !== "filters"}>
       {filters.some(([field]) => params.has(field)) && <p className="admin-meta admin-filter-values">
         {filters.flatMap(([field, title, values]) => {
           const value = params.get(field);
@@ -368,14 +390,14 @@ export function List({ title, path, columns, filters = [], destination, children
         })}
       </p>}
       {filterForm}
-    </Disclosure>}
+    </div>}
     {(!search || denied) && <RequestState state={query} layout="records" label="Загружаем список…" />}
     {data && (data.items.length > 0 || emptyConfirmed) && <section className="admin-list-results" aria-label={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"}>
-      <DataListHeader title={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"} count={data.items.length} formatCount={adminNumber}>{!search && <div className="mz-list-refresh-tools"><LivingRefresh active={query.isFetching && !query.isError && !query.isPending} /><IconButton icon="refresh" label="Обновить список" title="Обновить список" type="button" disabled={query.isFetching} onClick={() => void query.refetch()} /></div>}</DataListHeader>
+      {actionCount === 0 ? <DataListHeader title={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"} count={data.items.length} formatCount={adminNumber}/> : null}
       {staleList && <p className="mz-load-stale-list" role="status">Показаны последние доступные данные.</p>}
       {renderRows && data.items.length ? renderRows(data.items) : path === "/audit" && data.items.length ? <AuditEvents rows={data.items} /> :
         <Table statusSource={path} rows={data.items} columns={columns} destination={destination} compactUsers={path === "/users"}
-          priority={priority ?? compactColumns[path.split("?")[0] ?? path]} emptyTitle={emptyTitle ?? listEmptyTitles[path]} support={path === "/support/cases"} orderList={path === "/orders"}
+          allColumns={allColumns} priority={resolvedPriority} emptyTitle={emptyTitle ?? listEmptyTitles[path]} support={path === "/support/cases"} orderList={path === "/orders"}
           filtered={Boolean(search) || filters.some(([field]) => Boolean(params.get(field)))} paginated={!search && params.has("cursor")} emptyConfirmed={emptyConfirmed} />}
       {!staleList && actions?.(data.items)}
       {!search && <Pagination
