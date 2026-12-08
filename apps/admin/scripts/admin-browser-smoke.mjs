@@ -1205,12 +1205,17 @@ try {
   await until('document.querySelector(".admin-support-list .admin-ticket-record-link[aria-current=page]")?.checkVisibility()');
   assert.ok(await evaluate('document.querySelector(".admin-support-list .admin-ticket-record-link[aria-current=page] .mz-record-identity-body strong").textContent==="Roman" && Boolean(document.querySelector(".admin-support-list .mz-record-card[data-density=compact]"))'), "Nested support queue shares compact record and selected identity");
   await fit();
-  await click("К списку");
+  await click("К обращениям");
   await until('location.pathname==="/support" && document.activeElement?.id==="row-case-1"');
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   await until(`document.querySelector(${JSON.stringify(compactTicket)})?.checkVisibility()`);
   await clickTicket();
   await until('Boolean(document.querySelector(".admin-support-composer textarea[name=publicReply]")?.checkVisibility())');
+  await click("К обращениям");
+  await until('location.pathname==="/support" && document.activeElement?.id==="compact-row-case-1"');
+  await clickTicket();
+  await until('Boolean(document.querySelector(".admin-support-composer textarea[name=publicReply]")?.checkVisibility())');
+  console.log("MZT Ticket Records: shared compact queue, two-line authorized identity, 320/360/390/768 widths, full fields, desktop rail and both return-focus modes passed");
   assert.ok(await evaluate('(() => { const h = document.querySelector(".admin-support-summary"); return h.querySelector(".admin-support-client").innerText.includes("Клиент") && h.querySelector(".admin-support-client-identity strong").textContent === "p•••@example.invalid" && h.querySelector(".admin-support-avatar").textContent === "P" && h.querySelector(".admin-support-profile").getAttribute("href") === "/users/id-customer"; })()'), "Client identity, avatar and profile link remain available");
   assert.ok(await evaluate(`(() => {
     const chip = [...document.querySelectorAll(".admin-support-primary .admin-support-chip")].find(node => node.querySelector("dt")?.textContent === "Приоритет");
