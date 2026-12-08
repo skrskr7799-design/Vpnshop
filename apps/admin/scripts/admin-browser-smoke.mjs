@@ -553,6 +553,25 @@ try {
   await until(`(() => { const b = document.querySelector('.admin-list-layout .admin-list-toolbar .admin-list-refresh'); if (!b || b.disabled) return false; b.click(); return true; })()`);
   await until(`(() => { const p = document.querySelector('.admin-inventory-progress .mz-processing-progress progress'); return p?.value === 50 && p.max === 251; })()`);
   console.log("MZT Inventory Progress: shared native progress and unknown total, real read and recovery passed");
+  await until('document.querySelectorAll(".admin-list-results .admin-compact-records tbody tr").length === 2');
+  assert.equal(await evaluate('document.querySelectorAll(".admin-diagnostic-actions").length'),1,"Only actionable inventory runs produce action groups");
+  assert.ok(await evaluate('document.querySelector(".admin-diagnostic-actions").innerText.includes("Применить подтверждаемые совпадения") && document.querySelector(".admin-diagnostic-actions").innerText.includes("Остановить применение")'));
+  await send("Page.navigate", { url: origin + "/operations/inventory/inventory-completed" });
+  await until('document.querySelectorAll(".admin-compact-records tbody tr").length === 2');
+  assert.ok(await evaluate('document.querySelector(".admin-diagnostic-actions")?.innerText.includes("Принять профиль") && document.querySelectorAll(".admin-diagnostic-actions").length === 1 && !document.querySelector(".admin-compact-records td[data-column=adoptionCode]").checkVisibility()'));
+  await evaluate(`document.querySelector('.admin-list-toolbar button[aria-label="Все поля"]').click()`);
+  await until('document.querySelector(".admin-compact-records td[data-column=adoptionCode]").checkVisibility()');
+  assert.ok(await evaluate('document.querySelector(".admin-compact-records td[data-column=createdAt]").checkVisibility()'));
+  await fit();
+  await evaluate(`document.querySelector('.admin-list-toolbar button[aria-label="Краткий вид"]').click()`);
+  await until('!document.querySelector(".admin-compact-records td[data-column=adoptionCode]").checkVisibility()');
+  await click("Все запуски");
+  await until('location.pathname === "/operations/inventory"');
+  await send("Page.navigate", { url: origin + "/operations/panel-access" });
+  await until('document.querySelector(".admin-compact-records td[data-column=status] .mz-semantic-status__label")?.textContent');
+  assert.ok(await evaluate('document.querySelector(".admin-compact-records a[id^=row-]").getAttribute("href") === "/users/id-customer#devices"'));
+  await fit();
+  console.log("MZT Diagnostics Records: inventory actionable groups, finding full fields, return and panel access navigation passed");
   await send("Page.navigate", { url: origin + "/" });
   await until(text("Админ-панель MZT"));
   panelDisabled = true;
@@ -1182,6 +1201,12 @@ try {
   })()`), "Finance records use clean local time and the shell identifies the effective timezone");
   await send("Emulation.setTimezoneOverride", { timezoneId: "" });
   assert.deepEqual(await evaluate('[...document.querySelectorAll("td[data-column=amountMinor] .admin-money")].map(node => node.textContent.replace(/\\s/g, " "))'), ["270,00 RUB", "270,00 USD"]);
+  for (const width of [320,360,390,768]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: true });
+    await fit();
+    assert.ok(await evaluate(`(() => {const host=document.querySelector('.admin-list-results .admin-compact-records'), rows=[...host.querySelectorAll('tbody tr')]; return rows.length===2 && rows.every(row=>{const r=row.getBoundingClientRect();return r.width>0&&r.left>=-1&&r.right<=innerWidth+1&&getComputedStyle(row).borderLeftWidth==='1px'&&getComputedStyle(row).borderTopLeftRadius!=='0px';}) && rows[1].getBoundingClientRect().top>rows[0].getBoundingClientRect().bottom;})()`), "Finance movements have distinct shared record frames at "+width);
+  }
+  await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   assert.ok(await evaluate('[...document.querySelectorAll("td[data-column=amountMinor]")].every(td=>td.dataset.numeric==="true" && getComputedStyle(td).fontVariantNumeric.includes("tabular-nums"))'), "Financial values use consistent tabular figures");
   await until('Boolean(document.querySelector("td[data-column=allocation] details.admin-allocation-details"))');
   assert.ok(await evaluate(text("Нет распределения")));
@@ -1199,7 +1224,14 @@ try {
   await until(text(paymentAttempt.id));
   assert.ok(await evaluate('Boolean(document.querySelector("td[data-column=status]"))'));
   assert.equal(await evaluate('Boolean(document.querySelector("td[data-column=amountMinor]"))'), false);
+  assert.ok(await evaluate('Boolean(document.querySelector(".admin-list-results .admin-compact-records td[data-column=status] .mz-semantic-status"))'));
+  await evaluate(`document.querySelector('.admin-list-toolbar button[aria-label="Все поля"]').click()`);
+  await until('document.querySelector(".admin-compact-records td[data-column=provider]").checkVisibility()');
+  assert.ok(await evaluate('document.querySelector(".admin-compact-records td[data-column=currency]").checkVisibility()'));
   await fit();
+  await evaluate(`document.querySelector('.admin-list-toolbar button[aria-label="Краткий вид"]').click()`);
+  await until('!document.querySelector(".admin-compact-records td[data-column=provider]").checkVisibility()');
+  console.log("MZT Finance Records: currency separation, compact geometry, allocation disclosure and nested attempt density passed");
   await menu("Поддержка");
   await until(text(ticket.subject));
   const compactTicket = ".admin-ticket-compact-list .admin-ticket-record-link";

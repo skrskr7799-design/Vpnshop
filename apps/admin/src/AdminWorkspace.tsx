@@ -358,12 +358,12 @@ function OrderDetails() {
     <section className="mz-card panel"><h2>От оплаты до подключения</h2>
       <div className="admin-trace"><Timeline>
         <li><h3>Попытки оплаты</h3><Facts statusSource="/orders" data={row} keys={["attempts"]} />
-          {finance && <Link to={"/orders/" + row.id + "/finance"}>Финансовые операции заказа</Link>}</li>
+          {finance && <Link className={buttonClass("secondary")} to={"/orders/" + row.id + "/finance"}>Финансовые операции заказа <Icon name="arrow" size={16}/></Link>}</li>
         <li><h3>Распределение денег и период</h3><Facts data={row} keys={["allocation", "period"]} /></li>
         <li><h3>Задача выдачи</h3><Facts statusSource="/orders" data={row} keys={["job"]} /></li>
         <li><h3>Наблюдения панели</h3><Facts data={row} keys={["observations"]} /></li>
       </Timeline></div>
-      <Link to={"/support?orderId=" + row.id}>Обращения по заказу</Link></section>
+      <Link className={buttonClass("secondary")} to={"/support?orderId=" + row.id}>Обращения по заказу <Icon name="arrow" size={16}/></Link></section>
     <OrderActions row={row} />
   </>}</Detail>;
 }
@@ -387,7 +387,7 @@ function OrderFinance({ id }: { id: string }) {
     emptyTitle={attempts ? "Попыток оплаты пока нет" : "Финансовых операций пока нет"}
     filters={[["kind", "Тип записи", [{ value: "transactions", label: "Все денежные операции" },
       { value: "refunds", label: "Возвраты" }, { value: "disputes", label: "Споры по оплате" }, { value: "attempts", label: "Попытки оплаты" }]]]}>
-    <Link to={`/orders/${id}`}>К заказу</Link>
+    <Link className="mz-navigation-link" to={`/orders/${id}`}><Icon name="back" size={16}/>К заказу</Link>
     <p className="admin-meta">Попытки оплаты не являются подтверждёнными денежными операциями.</p>
   </List>;
 }
@@ -583,7 +583,7 @@ function Inventory() {
           summary={<>Проверено {checked === null ? "—" : adminNumber(checked)}{measured && total !== null ? " из " + adminNumber(total) : ""}</>}
           status={<StatusView presentation={lookupStatus(panelInventory, current.status, "admin")} mode="compact" />} />
         <Facts data={current} keys={["matched", "unbound", "conflicts", "purchasePauseUntil"]} />
-        <Link to={`/operations/inventory/${current.id}`}>Посмотреть расхождения</Link>
+        <Link className={buttonClass("secondary")} to={`/operations/inventory/${current.id}`}>Посмотреть расхождения <Icon name="arrow" size={16}/></Link>
       </div>}
       {!state.data.configured ? <p className="admin-meta">Сверка не настроена. Подключите чтение профилей в конфигурации VPS. История остаётся доступна.</p> :
         !canStart && <p className="admin-meta">Новый запуск недоступен до успешной проверки Remnawave. История остаётся доступна.</p>}
@@ -593,7 +593,7 @@ function Inventory() {
     </section>}
     <List title="История сверок" path="/operations/inventory" nested polling={5_000} listTitle="Запуски сверки" emptyTitle="Сверок пока нет" columns={["status", "offset", "expectedTotal", "matched", "unbound", "conflicts", "purchasePauseUntil", "errorCode", "createdAt"]}
       destination={row => `/operations/inventory/${row.id}`}
-      actions={rows => rows.map(row => <section key={row.id}>
+      actions={rows => rows.filter(row => row.adoptionAvailable === true || Number(row.adoptionQueued) > 0).map(row => <section key={row.id} className="admin-diagnostic-actions" aria-label={"Действия сверки · " + shortReference(row.id)}>
         {row.adoptionAvailable === true && <Action title={"Применить подтверждаемые совпадения · " + shortReference(row.id)}
           operation="inventory.apply_candidates" permission="bindings:write" target={row.id} version={0}
           context="Каждый профиль проверяется отдельно. Записи с конфликтом остаются на ручной сверке." />}
@@ -700,11 +700,11 @@ export default function AdminWorkspace() {
       <Route path="operations" element={<Operations />} />
       <Route path="operations/inventory" element={<Permit permission="jobs:write"><Inventory /></Permit>} />
       <Route path="operations/inventory/:id" element={<Permit permission="jobs:write"><ForId render={id =>
-        <List title="Расхождения панели" path={`/operations/inventory/${id}/findings`} polling={5_000} columns={["code", "remoteUserId", "userId", "adoptionState", "adoptionCode", "createdAt"]}
+        <List title="Расхождения панели" path={`/operations/inventory/${id}/findings`} polling={5_000} columns={["code", "remoteUserId", "userId", "adoptionState", "adoptionCode", "createdAt"]} priority={["code", "remoteUserId", "userId", "adoptionState"]}
           actions={rows => rows.filter(row => row.adoptionAvailable === true).map(row => {
             const preview = row.adoptionPreview as { approval: string; resolvable: boolean; panelExpiresAt: string;
               paidEndsAt: string | null; localEndAt: string | null; resultEndsAt: string; deviceLimit: number } | null;
-            return <section key={row.id}>
+            return <section key={row.id} className="admin-diagnostic-actions" aria-label={"Действия расхождения · " + shortReference(row.id)}>
               {preview && <Facts data={{ panelExpiresAt: preview.panelExpiresAt, paidEndsAt: preview.paidEndsAt,
                 localEndAt: preview.localEndAt, resultEndsAt: preview.resultEndsAt, deviceLimit: preview.deviceLimit }} />}
               <Action title={(row.code === "PANEL_CONTACT_LOCAL_SUBSCRIPTION" || preview ? "Перепроверить конфликт" : "Принять профиль") + " · " + shortReference(row.id)}
@@ -715,7 +715,7 @@ export default function AdminWorkspace() {
                 context="Локальные оплаченные периоды сохранятся. При необходимости срок профиля будет увеличен." />}
             </section>;
           })}>
-          <Link to="/operations/inventory">Все запуски</Link>
+          <Link className="mz-navigation-link" to="/operations/inventory"><Icon name="back" size={16}/>Все запуски</Link>
         </List>} /></Permit>} />
       <Route path="operations/panel-access" element={<Permit permission="access:write">
         <List title="История операций подключения" path="/operations/panel-access" listTitle="Операции подключения" emptyTitle="Операций подключения пока нет"

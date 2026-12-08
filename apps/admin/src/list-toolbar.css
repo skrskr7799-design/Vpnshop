@@ -69,3 +69,18 @@
   .admin-identity-records:not([data-all-columns]) td[data-column="status"], .admin-identity-records:not([data-all-columns]) td[data-column="isActive"] { grid-column: 2; grid-row: 2; justify-items: end; align-content: center; }
   .admin-identity-records[data-record-kind="staff"]:not([data-all-columns]) td[data-column="activeSessions"] { grid-column: 1/-1; }
 }
+
+/* RF-02C3C: ordinary record tables keep one surface per row at mobile widths.
+   Diagnostic action groups are deliberately separate from the read table:
+   protected commands retain their own disclosure, proof and target. */
+.admin-diagnostic-actions { display: grid; gap: var(--mz-space-2); min-width: 0; }
+.admin-diagnostic-actions:empty { display: none; }
+.admin-diagnostic-actions > .facts { margin: 0; min-width: 0; }
+.admin-inventory-progress > a.mz-button { justify-self: start; max-width: 100%; white-space: normal; }
+.admin-trace a.mz-button { max-width: 100%; white-space: normal; }
+.admin-list-layout > a.mz-navigation-link { justify-self: start; width: fit-content; max-width: 100%; min-height: 44px; display: inline-flex; align-items: center; gap: var(--mz-space-2); }
+@media (max-width: 819px) {
+  .admin-compact-records td[data-column="allocation"], .admin-compact-records td[data-column="body"] { grid-column: 1/-1; }
+  .admin-compact-records td[data-column="amountMinor"] .admin-money { font-size: 1rem; font-weight: 650; }
+  .admin-compact-records td[data-column="code"] { grid-column: 1/-1; }
+}

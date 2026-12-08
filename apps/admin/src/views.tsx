@@ -388,6 +388,9 @@ export function List({ title, path, columns, filters = [], destination, children
   const canSearch = path === "/users" || path === "/orders";
   const activeFilters = filters.some(([field]) => Boolean(params.get(field)));
   const resolvedPriority = priority ?? compactColumns[path.split("?")[0] ?? path];
+  // All ordinary list tables share the same mobile record frame. The existing
+  // Identity, ticket, event and custom record renderers keep their own composition.
+  const compactRecords = !renderRows && !["/users", "/staff", "/plans", "/support/cases", "/audit"].includes(path);
   const canExpand = !renderRows && path !== "/audit" && Boolean(data?.items.length) && Boolean(resolvedPriority && columns.some((field,index) => index !== 0 && !resolvedPriority.includes(field)));
   const canRefresh = Boolean(data && !search && !denied);
   const actionCount = Number(canSearch) + Number(filters.length > 0) + Number(canRefresh) + Number(canExpand) + Number(Boolean(creation));
@@ -446,7 +449,7 @@ export function List({ title, path, columns, filters = [], destination, children
       {actionCount === 0 ? <DataListHeader title={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"} count={data.items.length} formatCount={adminNumber}/> : null}
       {staleList && <p className="mz-load-stale-list" role="status">Показаны последние доступные данные.</p>}
       {renderRows && data.items.length ? renderRows(data.items) : path === "/audit" && data.items.length ? <AuditEvents rows={data.items} /> :
-        <Table statusSource={path} rows={data.items} columns={columns} destination={destination} compactUsers={path === "/users"}
+        <Table recordCards={compactRecords} statusSource={path} rows={data.items} columns={columns} destination={destination} compactUsers={path === "/users"}
           allColumns={allColumns} priority={resolvedPriority} emptyTitle={emptyTitle ?? listEmptyTitles[path]} support={path === "/support/cases"} orderList={path === "/orders"}
           filtered={Boolean(search) || filters.some(([field]) => Boolean(params.get(field)))} paginated={!search && params.has("cursor")} emptyConfirmed={emptyConfirmed} />}
       {!staleList && actions?.(data.items)}
