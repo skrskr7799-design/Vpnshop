@@ -1,3 +1,4 @@
+import { ReadListToolbar } from "./ReadListToolbar";
 import { WorkspaceOpening } from "./WorkspaceOpening";
 import { productDiagnosticFacts, serviceDiagnosticFacts } from "./diagnostic-presentation";
 import { Identity, RecordFacts, shortReference } from "@vpn/ui/records";
@@ -524,7 +525,7 @@ function Operations() {
   const configuration = service.isError ? undefined : diagnosticProduct;
   return <><PageHeader title="Сервисы" description="Состояние фоновых процессов и внешних зависимостей." />
     <RequestState state={service} layout="compact-records" label="Получаем состояние сервисов…" />
-    {snapshot && <><p className="admin-meta"><time dateTime={snapshot.asOf}>Обновлено {adminTime(snapshot.asOf)}</time>{service.isError && " · Последние известные данные"}</p>
+    {snapshot && <><ReadListToolbar label="Управление наблюдениями сервисов" state={service} context={<p className="admin-meta"><time dateTime={snapshot.asOf}>Обновлено {adminTime(snapshot.asOf)}</time>{service.isError && " · Последние известные данные"}</p>} />
       <section className="mz-card panel admin-service-section"><h2>Состояние сервисов</h2>
         <p className="admin-meta">Результаты проверок, а не настройки установки.</p>
         {!service.isError && !service.isPending && !snapshot.services.length && <SemanticEmptyState kind="observation" title="Наблюдений пока нет"><p className="admin-meta">Нет данных для оценки.</p></SemanticEmptyState>}
@@ -760,6 +761,7 @@ function SupportRail() {
   return <section className="mz-card panel">
     <h2>Обращения</h2>
     <RequestState state={query} />
+    {query.data && !query.isError && <ReadListToolbar label="Управление очередью обращений" state={query} context={<span className="mz-data-list-count">{adminNumber(query.data.items.length)} на странице</span>} />}
     {query.data && !query.isError && (query.data.items.length ? <ul className="admin-support-list">
       {query.data.items.map(ticket => {
         const to = "/support/" + ticket.id;

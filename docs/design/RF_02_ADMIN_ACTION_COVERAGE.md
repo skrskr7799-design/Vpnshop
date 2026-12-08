@@ -64,3 +64,5 @@ RF-02A correction 2 (CI 47997485678): previous fix progressed through real refre
 RF-02A shared component CI 47998871486 green. RF-02B1 implements creation panel for users, plans and staff plus first identity/record layout pass and dashboard glyph removal. All three route rows remain pending new CI and final per-screen review. Independent surfaces unchanged.
 
 RF-02B1 lint correction: CI 48001356432 passed all TypeScript checks but stopped on four redundant escapes in two new test expressions. Fixed without weakening lint. Added compact plan row browser assertion. All RF-02B surfaces remain pending full CI.
+
+RF-02B1 accepted by CI 48005412136. RF-02C1: offer history, services snapshot and support side rail implemented with ReadListToolbar; reuse refresh control in shared List. All three await new CI; remaining independent surfaces untouched. No claims of visual acceptance.

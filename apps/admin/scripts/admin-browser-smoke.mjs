@@ -52,6 +52,8 @@ const visitedStaffOperations = [];
 let stepUps = 0;
 let unreadNotices = 105;
 let noticeReads = 0;
+let serviceReads = 0;
+let versionReads = 0;
 const customer = { activation: "PENDING", emailVerified: false, id: "id-customer", email: "p•••@example.invalid", status: "ACTIVE", createdAt: now };
 const plan = { id: "fixture-plan", name: "MZT Standard", code: "standard", revision: 1, deviceLimit: 5, isActive: true };
 const ticket = { id: "case-1", customer: customer.email, userId: customer.id, createdAt: now, subject: "Уточнение по выдаче доступа", category: "DELIVERY", orderId: "order-1", status: "OPEN",
@@ -175,6 +177,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/subscriptions") return json(pages([{ id: "subscription-fixture-001", userId: customer.id, revision: 3,
     panelBinding: null, _count: { periods: 1 }, nextBoundaryAt: now }]));
   if (path === "/api/config") return json({ version: 1, product: { brandName: "Компания «Магазин связи»" } });
+  if (path === "/api/operations/status") serviceReads++;
   if (path === "/api/operations/status" && diagnosticFixture) return json({ asOf: now,
     product: { registration: false, payments: false, support: true, maintenance: false, remnawave: "CONFIGURED_UNVERIFIED", runtimeConfigVersion: 17, privateToken: "MZT_DIAG_SECRET_FIXTURE" },
     services: [
@@ -220,6 +223,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/segments/campaign") return json({ items: [] });
   if (path === "/api/segments/preview/" + audiencePreviewId) return json({ recipients: [{ id: customer.id }], expiresAt: new Date(Date.now() + 900000).toISOString() });
   if (path === "/api/plans") return json(pages([plan]));
+  if (path === "/api/plans/fixture-plan/versions") versionReads++;
   if (path === "/api/plans/fixture-plan/versions") return json({ plan, ...pages(process.env.MZT_VISUAL_DIR ? [
     { id: "offer-001", version: 1, name: plan.name, amount: 9000, currency: "RUB", deviceLimit: 3, durationMonths: 1, withdrawnAt: now },
     { id: "offer-002", version: 2, name: plan.name, amount: 11000, currency: "RUB", deviceLimit: 5, durationMonths: 1, publishedAt: now },
@@ -513,6 +517,10 @@ try {
   await send("Page.navigate", { url: origin + "/operations" });
   await until('Boolean(document.querySelector(".admin-service-grid [data-observation=STALE]") && document.querySelector(".admin-service-grid [data-observation=UNAVAILABLE]"))');
   await until('document.querySelectorAll(".admin-service-grid details.admin-source-diagnostic").length === 3');
+  const beforeServiceRefresh = serviceReads;
+  await until(`(() => { const rail=document.querySelector('[aria-label="Управление наблюдениями сервисов"]'); const b=rail?.querySelector("button"); if(!b||b.disabled)return false; b.click();return true; })()`);
+  for (let i=0; i<100 && serviceReads===beforeServiceRefresh; i++) await delay(50);
+  assert.ok(serviceReads>beforeServiceRefresh,"Service toolbar issues a real read");
   assert.ok(await evaluate('!document.documentElement.outerHTML.includes("MZT_DIAG_SECRET_FIXTURE")'), "Unreviewed diagnostic values are absent even from hidden DOM");
   await evaluate('[...document.querySelectorAll(".admin-service-grid details.admin-source-diagnostic, .admin-service-section details.admin-source-diagnostic")].forEach(node => { node.open = true; })');
   await until(text("2.7.4"));
@@ -883,6 +891,10 @@ try {
   await click(plan.name);
   await until(text("История предложений"));
   await until('document.querySelectorAll(".mz-action-rail[data-layout=disclosures] details.command").length === 2');
+  const beforeVersionRefresh = versionReads;
+  await until(`(() => { const rail=document.querySelector('[aria-label="Управление историей предложений"]'); const b=rail?.querySelector("button"); if(!b||b.disabled)return false; b.click();return true; })()`);
+  for (let i=0; i<100 && versionReads===beforeVersionRefresh; i++) await delay(50);
+  assert.ok(versionReads>beforeVersionRefresh,"Offer history toolbar issues a real read");
   assert.ok(await evaluate('(() => {const rail=document.querySelector(".mz-action-rail[data-layout=disclosures]"); return rail?.dataset.appearance==="hybrid" && rail.querySelectorAll("details.command").length===2 && rail.querySelector("[data-priority=primary]").querySelector("summary").textContent.trim()==="Опубликовать";})()'));
   const draftTrigger = '.mz-action-rail[data-layout=disclosures] details[data-icon-only=true] > summary';
   assert.ok(await evaluate(`(() => {const e=document.querySelector(${JSON.stringify(draftTrigger)});return e?.getAttribute("aria-label")==="Обновить черновик тарифа" && e.textContent.trim()==="" && e.getBoundingClientRect().width>=44 && e.getBoundingClientRect().height>=44;})()`));

@@ -1,6 +1,7 @@
 import { Identity, RecordReference, RecordFacts, shortReference } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
 import "./list-toolbar.css";
+import { ListRefreshButton, ReadListToolbar, readDenied } from "./ReadListToolbar";
 import { adminDayKey, adminNumber, adminTime, isRecordTimeField } from "./format-presentation";
 import { compareImpact, impactValueKind } from "./impact-presentation";
 import { geometryAttributes } from "@vpn/ui/geometry";
@@ -21,7 +22,7 @@ import { Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, FormFiel
   Timeline, Conversation, ConversationDay, ConversationMessage, ActionRail, DataListHeader, EventLog, ImpactPreview, type ImpactAppearance, type IconName } from "@vpn/ui";
 import { formatMinorAmount, supportCategory, supportPriority, supportStatus } from "@vpn/shared";
 import { EmptyState as SemanticEmptyState } from "@vpn/ui/empty";
-import { QuietLoad, StructuralSkeleton, LivingRefresh, type SkeletonLayout } from "@vpn/ui/loading";
+import { QuietLoad, StructuralSkeleton, type SkeletonLayout } from "@vpn/ui/loading";
 import "@vpn/ui/loading/style.css";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -373,7 +374,7 @@ export function List({ title, path, columns, filters = [], destination, children
       <ActionRail label="Управление списком" appearance={actionCount > 1 ? "unified" : "individual"}>
         {canSearch && <IconButton icon="search" label="Поиск записи" title="Поиск записи" type="button" aria-expanded={panel === "search"} aria-controls={panelId + "-search"} disabled={creationActive} data-selected={Boolean(search) || undefined} onClick={() => togglePanel("search")} />}
         {filters.length > 0 && <IconButton icon="filter" label={activeFilters ? "Фильтры · применены" : "Фильтры"} title={activeFilters ? "Фильтры · применены" : "Фильтры"} type="button" aria-expanded={panel === "filters"} aria-controls={panelId + "-filters"} disabled={creationActive} data-selected={activeFilters || undefined} onClick={() => togglePanel("filters")} />}
-        {canRefresh && <Button variant="quiet" className="mz-icon-button admin-list-refresh" type="button" aria-label="Обновить список" title="Обновить список" disabled={query.isFetching} onClick={() => void query.refetch()}><Icon name="refresh"/><LivingRefresh active={query.isFetching && !query.isError && !query.isPending} /></Button>}
+        {canRefresh && <ListRefreshButton state={query} label="Обновить список" />}
         {canExpand && <IconButton icon="layers" label={allColumns ? "Краткий вид" : "Все поля"} title={allColumns ? "Краткий вид" : "Все поля"} type="button" aria-pressed={allColumns} onClick={() => setAllColumns(value => !value)} />}
         {creation && <IconButton icon={creation.icon ?? "plus"} label={creation.label} title={creation.label} type="button" aria-expanded={panel === "create"} aria-controls={panelId + "-create"} disabled={creationActive} onClick={() => togglePanel("create")} />}
       </ActionRail>
@@ -669,12 +670,13 @@ export function PlanDetail({ actions }: { actions?: (plan: Row, rows: Row[], pub
   const path = "/plans/" + encodeURIComponent(id ?? "") + "/versions";
   const query = useAdmin<Page & { plan: Row; publications?: Row[] }>(path + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));
   return <><Breadcrumbs><Link to="/plans"><Icon name="back" size={16} />К тарифам</Link></Breadcrumbs>
-    <PageHeader title="История предложений" description="Действующие предложения и неизменяемые версии условий." /><RequestState state={query} layout="detail" label="Загружаем историю предложений…" />{query.data && <>
+    <PageHeader title="История предложений" description="Действующие предложения и неизменяемые версии условий." /><RequestState state={query} layout="detail" label="Загружаем историю предложений…" />{query.data && !readDenied(query) && <>
     <section className="mz-card panel" {...geometryAttributes("cipher-duo", "panel")}><Facts statusSource="/plans" data={query.data.plan} keys={["name", "code", "revision", "deviceLimit", "isActive"]} /></section>
     {actions?.(query.data.plan, query.data.items, query.data.publications ?? [], "publication")}
-    {(query.data.items.length > 0 || (!query.isError && !query.isPending)) && <Table rows={query.data.items} paginated={Boolean(cursor)} emptyConfirmed={!query.isError && !query.isPending} columns={["id", "version", "name", "amount", "currency", "deviceLimit", "durationMonths", "publishedAt", "withdrawnAt"]} />}
-    <Pagination onFirst={cursor ? () => setParams({}) : undefined}
+    <ReadListToolbar label="Управление историей предложений" state={query} context={<span className="mz-data-list-count">{adminNumber(query.data.items.length)} на странице</span>}
+      onFirst={cursor ? () => setParams({}) : undefined}
       onNext={query.data.nextCursor ? () => setParams({ cursor: query.data!.nextCursor! }) : undefined} />
+    {(query.data.items.length > 0 || (!query.isError && !query.isPending)) && <Table rows={query.data.items} paginated={Boolean(cursor)} emptyConfirmed={!query.isError && !query.isPending} columns={["id", "version", "name", "amount", "currency", "deviceLimit", "durationMonths", "publishedAt", "withdrawnAt"]} />}
     {actions?.(query.data.plan, query.data.items, query.data.publications ?? [], "management")}
   </>}</>;
 }
