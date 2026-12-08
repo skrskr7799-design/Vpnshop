@@ -45,6 +45,7 @@ let panelAccessReadStatus = 200, panelDeviceReadStatus = 200, planVersionReadSta
 let holdPanelAccessRead = false;
 let customerPortalFixture = false;
 let supportPaginationFixture = false;
+let refundVisualFixture = false;
 // Granted for the subscription Portal scenario; explicitly revoked for the audience isolation scenario.
 let subscriptionAdjustmentGranted = true;
 let panelDisabled = false;
@@ -162,7 +163,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/auth/logout") { signedIn = false; return res.writeHead(204).end(); }
   const admin = role === "OWNER" || (roleMatrix && role === "ADMIN");
   if (roleMatrix && req.method === "GET") roleMatrixReads.push(path);
-  const permissions = roleMatrix ? fullRolePermissions[role] : ["dashboard:read", "users:read", "orders:read", "plans:read", "support:read", "support:reply", "ops:read", "jobs:read",
+  const permissions = roleMatrix || refundVisualFixture ? fullRolePermissions[role] : ["dashboard:read", "users:read", "orders:read", "plans:read", "support:read", "support:reply", "ops:read", "jobs:read",
     ...(admin ? ["jobs:write", "bindings:write", "access:write", "plans:write", "finance:read", "audit:read", "staff:read", "staff:write", "users:create", "users:write", "security:self", "support:write", "settings:write", ...(subscriptionAdjustmentGranted ? ["subscription:adjust"] : [])] : [])];
   if (path === "/api/me") {
     for (let i = 0; holdAdminOpening && i < 200; i++) await delay(50);
@@ -1548,6 +1549,7 @@ try {
         panelDevicesReady=["user-devices-ready","user-devices-stale","user-devices-denied"].includes(screen.id);
         customerPortalFixture=screen.id==="user-subscription";
         supportPaginationFixture=screen.id.startsWith("support-page-");
+        refundVisualFixture=screen.id==="refund-form";
         panelDeviceReadStatus=200;
       },
       afterLoad: async screen => {
@@ -1568,6 +1570,7 @@ try {
           return;
         }
         if(screen.id==="refund-form"){
+          assert.ok(fullRolePermissions[role].includes("finance:refund"),"Refund visual fixture requires a server-authorized role");
           await click("Зарезервировать возврат");
           await visibleControl("details[open] input[name=captureId]");
           return;
@@ -1719,6 +1722,7 @@ try {
     panelDeviceReadStatus=200;
     supportPaginationFixture=false;
     customerPortalFixture=false;
+    refundVisualFixture=false;
     await send("Page.navigate", { url: origin + "/audit" });
     await until('Boolean(document.querySelector(".mz-event-log .mz-event-title a"))');
     assert.ok(await evaluate('document.querySelector(".mz-event-actor strong").textContent.includes("team-operator")'));
