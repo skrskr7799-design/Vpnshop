@@ -73,6 +73,8 @@ for(const [i,source] of capsuleSections.entries()){
   assert.deepEqual({length:source.length,hash:hash.toString(16)},capsuleExpected[i],"Protected capsule implementation/configuration changed; owner approval required (section "+i+")");
 }
 // Foundation CSS including capsule styles already has an exact blob guard in audit-format.
+assert.ok(admin.includes("export function SupportTicketRecord(") && admin.includes('<RecordCard density="compact" reference={<TicketReference') && admin.includes('<Identity className="admin-ticket-customer"') && workspace.includes('<SupportTicketRecord ticket={ticket}'), "Main and nested ticket queues share the approved Record and Identity primitives");
+assert.ok(admin.includes('id={"compact-row-" + ticket.id}') && admin.includes('document.getElementById("compact-row-" + state.focusRow)'), "Responsive ticket queue keeps focus restoration");
 console.log("MZT record guard: shared records, protected device command and five capsule source sections and admin Facts coverage verified");
 
 // Final MF-04 coverage inventory: lexical, not a semantic or dead-CSS proof.

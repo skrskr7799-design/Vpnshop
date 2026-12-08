@@ -235,7 +235,7 @@ const server = createServer(async (req, res) => {
     { id: "offer-002", version: 2, name: plan.name, amount: 11000, currency: "RUB", deviceLimit: 5, durationMonths: 1, publishedAt: now },
   ] : []) });
   if (path === "/api/support/assignees") return json({ items: [{ id: staff.id, username: staff.username }] });
-  if (path === "/api/support/cases") return json(pages([ticket]));
+  if (path === "/api/support/cases") return json(pages([{ ...ticket, customer: "Roman", customerIdentities: ["Email · " + customer.email, "Google подключён"] }]));
   if (path === "/api/support/cases/case-1") return json({ case: { ...ticket, customerIdentities: ["Email · " + customer.email, "Google подключён"] }, messages: pages([{ id: "msg", author: "CUSTOMER", text: capturingScreens ? "Платёж подтверждён. Когда появится доступ?" : html, createdAt: now }]),
     history: pages([]) });
   if (path === "/api/auth/sessions/revoke-others" && req.method === "POST") {
@@ -391,8 +391,8 @@ try {
     await until(`(() => { const control = ${target}; if (!control) return false; control.click(); return true; })()`);
   }
   const clickTicket = () => until(`(() => {
-    const link = document.getElementById(${JSON.stringify("row-" + ticket.id)});
-    if (!link || !link.checkVisibility()) return false;
+    const link = [document.getElementById(${JSON.stringify("compact-row-" + ticket.id)}), document.getElementById(${JSON.stringify("row-" + ticket.id)})].find(node => node?.checkVisibility());
+    if (!link) return false;
     link.click(); return true;
   })()`);
   // Acknowledgement is concise, but the exact command ID remains accessible in details.
@@ -1172,9 +1172,43 @@ try {
   await fit();
   await menu("Поддержка");
   await until(text(ticket.subject));
-  assert.ok(await evaluate('Boolean(document.querySelector(".admin-ticket-table td[data-column=subject] .admin-ticket-identity"))'));
-  assert.equal(await evaluate('document.querySelector(".admin-ticket-table td[data-column=unread] .admin-ticket-unread")?.textContent'), "2");
-  assert.ok(await evaluate('document.querySelector(".admin-ticket-unread").getBoundingClientRect().width <= 36'), "Unread count stays compact instead of stretching to the entire mobile grid cell");
+  const compactTicket = ".admin-ticket-compact-list .admin-ticket-record-link";
+  await until(`document.querySelector(${JSON.stringify(compactTicket)})?.checkVisibility()`);
+  for (const width of [320, 360, 390, 768]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: true });
+    await fit();
+    assert.ok(await evaluate(`(() => {
+      const link=document.querySelector(${JSON.stringify(compactTicket)}), card=link?.querySelector(".mz-record-card");
+      const identity=card?.querySelector(".admin-ticket-customer"), name=identity?.querySelector("strong"), mail=identity?.querySelector(".mz-record-secondary");
+      const ref=card?.querySelector(".mz-record-id"), status=card?.querySelector(".mz-record-status"), unread=card?.querySelector(".admin-ticket-unread");
+      if(!card||!name||!mail||!ref||!status||!unread)return false;
+      const r=card.getBoundingClientRect(), a=identity.querySelector(".mz-record-avatar").getBoundingClientRect(), n=name.getBoundingClientRect(), m=mail.getBoundingClientRect();
+      return link.checkVisibility() && !document.querySelector(".admin-ticket-table > .mz-table-scroll").checkVisibility()
+        && name.textContent==="Roman" && mail.textContent===${JSON.stringify(customer.email)}
+        && m.top>=n.bottom-1 && a.width===32 && a.height===32 && m.right<=r.right+1
+        && getComputedStyle(mail).textOverflow==="ellipsis" && getComputedStyle(mail).whiteSpace==="nowrap"
+        && ref.getBoundingClientRect().left < status.getBoundingClientRect().left && unread.textContent==="2"
+        && unread.getBoundingClientRect().width<=36 && r.height>=44 && r.height<=220
+        && r.left>=-1 && r.right<=innerWidth+1;
+    })()`), "Compact ticket uses shared record, two-line identity and restrained geometry at "+width);
+  }
+  await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
+  await evaluate('document.querySelector("button[aria-label=\\\"Все поля\\\"]").click()');
+  await until('document.querySelector(".admin-ticket-table > .mz-table-scroll").checkVisibility()');
+  assert.ok(await evaluate('document.querySelector(".admin-ticket-table td[data-column=assignee]").checkVisibility() && document.querySelector(".admin-ticket-table td[data-column=assignee]").textContent.includes("team-operator") && document.querySelector(".admin-ticket-table td[data-column=category]").checkVisibility() && !document.querySelector(".admin-ticket-compact-list").checkVisibility()'), "Full mode retains actual assignee, category and desktop columns");
+  await evaluate('document.querySelector("button[aria-label=\\\"Краткий вид\\\"]").click()');
+  await until(`document.querySelector(${JSON.stringify(compactTicket)})?.checkVisibility()`);
+  await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  await until('document.querySelector(".admin-ticket-table > .mz-table-scroll").checkVisibility()');
+  assert.ok(await evaluate('document.querySelector(".admin-ticket-table td[data-column=customer] .mz-record-identity-body strong").textContent==="Roman" && !document.querySelector(".admin-ticket-compact-list").checkVisibility()'));
+  await clickTicket();
+  await until('document.querySelector(".admin-support-list .admin-ticket-record-link[aria-current=page]")?.checkVisibility()');
+  assert.ok(await evaluate('document.querySelector(".admin-support-list .admin-ticket-record-link[aria-current=page] .mz-record-identity-body strong").textContent==="Roman" && Boolean(document.querySelector(".admin-support-list .mz-record-card[data-density=compact]"))'), "Nested support queue shares compact record and selected identity");
+  await fit();
+  await click("К списку");
+  await until('location.pathname==="/support" && document.activeElement?.id==="row-case-1"');
+  await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
+  await until(`document.querySelector(${JSON.stringify(compactTicket)})?.checkVisibility()`);
   await clickTicket();
   await until('Boolean(document.querySelector(".admin-support-composer textarea[name=publicReply]")?.checkVisibility())');
   assert.ok(await evaluate('(() => { const h = document.querySelector(".admin-support-summary"); return h.querySelector(".admin-support-client").innerText.includes("Клиент") && h.querySelector(".admin-support-client-identity strong").textContent === "p•••@example.invalid" && h.querySelector(".admin-support-avatar").textContent === "P" && h.querySelector(".admin-support-profile").getAttribute("href") === "/users/id-customer"; })()'), "Client identity, avatar and profile link remain available");

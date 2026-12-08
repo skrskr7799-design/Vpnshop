@@ -1,7 +1,7 @@
 import { ReadListToolbar } from "./ReadListToolbar";
 import { WorkspaceOpening } from "./WorkspaceOpening";
 import { productDiagnosticFacts, serviceDiagnosticFacts } from "./diagnostic-presentation";
-import { Identity, RecordFacts, shortReference } from "@vpn/ui/records";
+import { Identity, RecordFacts, RecordList, shortReference } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
 import { adminTime, adminNumber, adminTimeContext } from "./format-presentation";
 import { parseDisplayInstant } from "@vpn/shared/format/temporal";
@@ -33,7 +33,7 @@ import { api, ApiError, adminError } from "./api";
 import { ErrorSignal, type ErrorSignalPresentation } from "@vpn/ui/error-signal";
 import { Session, useCan, useSession, type Principal } from "./session";
 import { Dashboard, Detail, Facts, jobColumns, jobFilters, List, orderColumns, orderFilters, PlanDetail,
-  RequestState, SupportDetail, SupportTicketIdentity, SessionCards, Freshness, type Row, ticketColumns, ticketFilters, useAdmin, valueText } from "./views";
+  RequestState, SupportDetail, SupportTicketRecord, SessionCards, Freshness, type Row, ticketColumns, ticketFilters, useAdmin, valueText } from "./views";
 
 const groups: { title: string; links: [path: string, title: string, permission: string, icon: IconName][] }[] = [
   { title: "Управление магазином", links: [["/", "Обзор", "dashboard:read", "grid"], ["/users", "Пользователи", "users:read", "users"],
@@ -762,18 +762,12 @@ function SupportRail() {
     <h2>Обращения</h2>
     <RequestState state={query} />
     {query.data && !query.isError && <ReadListToolbar label="Управление очередью обращений" state={query} context={<span className="mz-data-list-count">{adminNumber(query.data.items.length)} на странице</span>} />}
-    {query.data && !query.isError && (query.data.items.length ? <ul className="admin-support-list">
+    {query.data && !query.isError && (query.data.items.length ? <div className="admin-support-list"><RecordList>
       {query.data.items.map(ticket => {
         const to = "/support/" + ticket.id;
-        return <li key={ticket.id}><Link to={to} state={{ returnTo, focusRow: ticket.id }}
-          aria-current={pathname === to ? "page" : undefined}>
-          <SupportTicketIdentity ticket={ticket} />
-          <span><StatusView presentation={lookupStatus(ticketStates, ticket.status, "admin")} mode="compact" /></span>
-          {typeof ticket.customer === "string" && ticket.customer && <small className="admin-meta">{ticket.customer}</small>}
-          <small className="admin-meta">{adminTime(ticket.updatedAt)}{typeof ticket.unread === "number" && ticket.unread > 0 ? ` · Новых: ${ticket.unread}` : ""}</small>
-        </Link></li>;
+        return <li key={ticket.id}><SupportTicketRecord ticket={ticket} to={to} returnTo={returnTo} selected={pathname === to}/></li>;
       })}
-    </ul> : <p className="admin-meta">Обращений нет.</p>)}
+    </RecordList></div> : <p className="admin-meta">Обращений нет.</p>)}
   </section>;
 }
 

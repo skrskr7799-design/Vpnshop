@@ -1,7 +1,8 @@
-import { Identity, RecordReference, RecordFacts, shortReference } from "@vpn/ui/records";
+import { Identity, RecordReference, RecordFacts, RecordCard, RecordList, shortReference } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
 import "./list-toolbar.css";
 import { ListRefreshButton, ReadListToolbar, readDenied } from "./ReadListToolbar";
+import { ticketCustomerIdentity } from "./ticket-presentation";
 import { adminDayKey, adminNumber, adminTime, isRecordTimeField } from "./format-presentation";
 import { compareImpact, impactValueKind } from "./impact-presentation";
 import { geometryAttributes } from "@vpn/ui/geometry";
@@ -192,9 +193,43 @@ function supportActor(row: Row) {
   return name || (row.author === "STAFF" ? "Сотрудник (не указан)" : "Клиент");
 }
 
-export function SupportTicketIdentity({ ticket }: { ticket: Row }) {
-  return <span className="admin-ticket-identity"><strong>{typeof ticket.subject === "string" && ticket.subject.trim() ? ticket.subject : "Обращение"}</strong>
-    <small className="admin-meta" title={ticket.id}>№ {shortReference(ticket.id)}</small></span>;
+function ticketSubject(ticket: Row) {
+  return typeof ticket.subject === "string" && ticket.subject.trim() ? ticket.subject : "Обращение";
+}
+function TicketReference({ ticket }: { ticket: Row }) {
+  return <span className="admin-ticket-reference" title={ticket.id}>№ {shortReference(ticket.id)}</span>;
+}
+function TicketUnread({ value }: { value: unknown }) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0
+    ? <span className="admin-ticket-unread" aria-label={`Новые события: ${value}`} title={`Новые события: ${value}`}>{adminNumber(value)}</span> : null;
+}
+function TicketCustomer({ ticket }: { ticket: Row }) {
+  const { name, email } = ticketCustomerIdentity(ticket);
+  return <Identity className="admin-ticket-customer" name={name} missingName="Клиент"
+    heading={name ? <strong title={name}>{name}</strong> : undefined}
+    contact={email ? <span title={email}>{email}</span> : undefined} />;
+}
+function SupportTicketIdentity({ ticket }: { ticket: Row }) {
+  return <span className="admin-ticket-identity"><TicketReference ticket={ticket}/><strong>{ticketSubject(ticket)}</strong></span>;
+}
+/** The main compact queue and the nested side queue use the same actual record.
+ * A single native link per visible card preserves navigation and keyboard access. */
+export function SupportTicketRecord({ ticket, to, returnTo, id, selected }: {
+  ticket: Row; to: string; returnTo: string; id?: string; selected?: boolean;
+}) {
+  const subject = ticketSubject(ticket);
+  return <Link className="admin-ticket-record-link" id={id} to={to} state={{ returnTo, focusRow: ticket.id }} aria-current={selected ? "page" : undefined}>
+    <RecordCard density="compact" reference={<TicketReference ticket={ticket}/>}
+      status={<StatusView presentation={lookupStatus(ticketStates, ticket.status, "admin")} mode="compact"/>}
+      title={<span title={subject}>{subject}</span>}
+      body={<>
+        <div className="admin-ticket-record-customer"><TicketCustomer ticket={ticket}/><TicketUnread value={ticket.unread}/></div>
+        <div className="admin-ticket-record-meta">
+          {ticket.priority != null && <StatusView presentation={lookupStatus(ticketPriorities, ticket.priority, "admin")} mode="compact"/>}
+          {typeof ticket.updatedAt === "string" && <time className="admin-meta" dateTime={ticket.updatedAt}>{adminTime(ticket.updatedAt, "compact")}</time>}
+        </div>
+      </>}/>
+  </Link>;
 }
 /** Show actual allocation data on demand without expanding every financial row. */
 function AllocationCell({ value }: { value: unknown }) {
@@ -228,6 +263,9 @@ export function Table({ rows, columns, destination, compactUsers, priority, empt
     {allColumns === undefined && priority && columns.some((key, index) => index !== 0 && !priority.includes(key)) && <Button className="admin-table-expand" variant="quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
       <Icon name="layers" size={16} />{expanded ? "Краткий вид" : "Все поля"}
     </Button>}
+    {support && destination && <div className="admin-ticket-compact-list"><RecordList>
+      {rows.map(ticket => <li key={ticket.id}><SupportTicketRecord ticket={ticket} to={destination(ticket)} returnTo={returnTo} id={"compact-row-" + ticket.id}/></li>)}
+    </RecordList></div>}
     <DataTable label="Таблица результатов" columns={columns.map(id => ({
       id, label: rows.every(row => fieldMoney(row, id) !== null) ? "Сумма" : label(id),
     }))}>
@@ -244,7 +282,8 @@ export function Table({ rows, columns, destination, compactUsers, priority, empt
         {index === 0 && destination
           ? <Link id={"row-" + row.id} state={{ returnTo, focusRow: row.id }} to={destination(row)}>{compactUsers ? <CustomerIdentity row={row} /> : statusSource === "/staff" && key === "username" ? <Identity name={typeof row.username === "string" ? row.username : null} /> : support && key === "subject" ? <SupportTicketIdentity ticket={row} /> : orderList && key === "id" ? <span className="admin-order-identity"><strong>{orderSnapshot?.name || "Заказ"}</strong><small className="admin-meta" title={row.id}>№ {shortReference(row.id)}</small></span> : key === "id" ? <span className="admin-key-link" title={row.id}><CodeDisplay>{row.id}</CodeDisplay></span> : fieldText(key, value, statusSource)}</Link>
           : key === "isActive" && typeof value === "boolean" ? <StatusView presentation={lookupStatus(offerSale, value ? "ACTIVE" : "INACTIVE", "admin")} mode="compact" />
-          : support && key === "unread" ? (typeof value === "number" && value > 0 ? <span className="admin-ticket-unread" aria-label={`Новые события: ${value}`}>{value}</span> : null)
+          : support && key === "customer" ? <TicketCustomer ticket={row}/>
+          : support && key === "unread" ? <TicketUnread value={value}/>
           : key === "allocation" ? <AllocationCell value={value} />
           : orderPrice ? <span className="admin-money">{currencyMovement(String(orderPrice.amountMinor), orderPrice.currency)}</span>
             : money !== null ? <span className="admin-money">{money}</span>
@@ -339,7 +378,11 @@ export function List({ title, path, columns, filters = [], destination, children
   const emptyConfirmed = !denied && !finding && !searchError && (Boolean(search) || (!query.isPending && !query.isError));
   useEffect(() => {
     if (!state?.focusRow || !data || (path === "/users" && location.pathname !== "/users")) return;
-    const frame = requestAnimationFrame(() => document.getElementById("row-" + state.focusRow)?.focus({ preventScroll: path === "/users" }));
+    const frame = requestAnimationFrame(() => {
+      const tableRow = document.getElementById("row-" + state.focusRow);
+      const target = tableRow?.getClientRects().length ? tableRow : document.getElementById("compact-row-" + state.focusRow);
+      target?.focus({ preventScroll: path === "/users" });
+    });
     return () => cancelAnimationFrame(frame);
   }, [state?.focusRow, data, location.key, location.pathname, path]);
   const canSearch = path === "/users" || path === "/orders";
