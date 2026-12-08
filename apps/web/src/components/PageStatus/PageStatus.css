@@ -1,5 +1,6 @@
 .page-status {
   display: flex;
+  min-height: 100vh;
   min-height: 100dvh;
   align-items: center;
   justify-content: center;
@@ -23,4 +24,17 @@
 .mz-signature-panel > .page-status {
   min-block-size: 156px;
   padding: 0;
+}
+
+/* Root session and route fallback share one opening. Keep the eager path small. */
+.page-status > .spinner {
+  color: var(--mz-violet, #BAA0E4);
+  border-width: 1.5px;
+  border-color: var(--mz-line, #393044);
+  border-top-color: currentColor;
+  border-right-color: currentColor;
+  animation-duration: 1.6s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-status > .spinner { animation: none; }
 }

@@ -1,5 +1,5 @@
 import { Suspense, lazy } from "react";
-import { Skeleton } from "@vpn/ui";
+import { PageStatus } from "./components/PageStatus/PageStatus";
 import { Navigate, Route, Routes } from "react-router";
 import { AuthShell } from "./components/AuthShell/AuthShell";
 import { GuestOnly, RequireAuth } from "./features/auth/guards";
@@ -29,14 +29,14 @@ const SupportThreadPage = lazy(() => Support().then(m => ({ default: m.SupportTh
 
 function Home() {
   const { data, isPending } = useProductConfig();
-  if (isPending) return <Skeleton />;
+  if (isPending) return <PageStatus kind="loading" />;
   return <Navigate to={data?.availability.maintenance ? "/maintenance" : "/account"} replace />;
 }
 
 
 export function App() {
   return (
-    <Suspense fallback={<Skeleton />}><Routes>
+    <Suspense fallback={<PageStatus kind="loading" />}><Routes>
       <Route path="/" element={<Home />} />
 
       <Route element={<AuthShell />}>

@@ -56,6 +56,7 @@ let managementCalls=0, managementKey, managementBody, managementAction, failMana
 let holdManagementResponse;
 let accessRequests = 0;
 let slowOverview = false;
+let holdOpeningSession = false;
 let oauthEnabled = false;
 let mailEnabled = true;
 let productState;
@@ -118,6 +119,7 @@ const server = createServer(async (req, res) => {
     return json(nameAvailability);
   }
   if (path === "/api/auth/me") {
+    for (let i = 0; holdOpeningSession && i < 200; i++) await delay(50);
     const profileUser = profileVariant === "verified" ? { ...user, emailVerified: true } :
       profileVariant === "no-email" ? { ...user, email: null, emailVerified: false } :
       profileVariant === "no-name" ? { ...user, mztName: null } : user;
@@ -955,8 +957,14 @@ try {
   await until(text("Предварительная дата окончания"));
   await click("Отмена");
   slowOverview = true;
+  holdOpeningSession = true;
   await send("Page.navigate", { url: origin + "/account" });
+  await until('Boolean(document.querySelector(".page-status[role=status] > .spinner"))');
+  assert.ok(await evaluate('(() => { const p=document.querySelector(".page-status"), r=p.querySelector(".spinner").getBoundingClientRect(); return Math.abs(r.left+r.width/2-innerWidth/2)<2 && Math.abs(r.top+r.height/2-innerHeight/2)<2 && !document.querySelector(".mz-skeleton.mz-state"); })()'), "Opening is centered, not a legacy corner loader");
+  holdOpeningSession = false;
   await until('Boolean(document.querySelector("main [data-load-layout=subscription] .mz-load-clock"))');
+  assert.ok(await evaluate('!document.querySelector(".page-status") && !document.querySelector(".mz-skeleton.mz-state")'), "Shell replaces opening with contextual skeleton");
+  console.log("MZT opening: delayed session to contextual subscription skeleton");
   assert.ok(await evaluate('!document.querySelector("[data-load-layout=subscription] .mz-chronograph")'), "Subscription placeholder never mounts live chronograph");
   assert.equal(await evaluate(text("Последние заказы")), false);
   for (const width of [320, 360, 390, 768, 1280]) {
