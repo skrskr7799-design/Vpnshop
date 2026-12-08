@@ -1,0 +1,103 @@
+/* RF-01B2: profile security only. The existing CommandDock controls, geometry
+   tokens, state, keyboard behavior and hidden mounted forms remain unchanged. */
+.mzt-security-panel {
+  min-inline-size: 0;
+}
+.mzt-security-panel > .mz-security-dock {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.mzt-security-panel .mz-command-dock-rail {
+  padding: 4px;
+  border: 1px solid var(--mz-line);
+  border-radius: var(--mz-soft-rail-radius);
+  background: var(--mz-raised);
+}
+.mzt-security-panel .mz-command-dock-panel {
+  padding: 12px 0 0;
+  margin-block-start: 12px;
+}
+.mzt-security-panel .mz-command-dock-heading {
+  margin-block-end: 8px;
+}
+.mzt-security-panel .mz-command-dock-panel > section {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.mzt-security-panel .mzt-session-list {
+  margin-block-start: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  min-inline-size: 0;
+}
+.mzt-security-panel .mzt-device-card {
+  width: 100%;
+  max-width: 100%;
+  min-inline-size: 0;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 12px;
+  gap: 12px;
+}
+.mzt-security-panel .mzt-device-heading {
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 10px;
+  min-inline-size: 0;
+}
+.mzt-security-panel .mzt-device-heading > div,
+.mzt-security-panel .mzt-device-heading strong,
+.mzt-security-panel .mzt-device-heading p {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+.mzt-security-panel .mzt-device-facts {
+  min-inline-size: 0;
+  margin: 0;
+  gap: 8px;
+}
+.mzt-security-panel .mzt-device-facts > div {
+  display: grid;
+  grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
+  align-items: start;
+  gap: 4px 10px;
+}
+.mzt-security-panel .mzt-device-facts dt,
+.mzt-security-panel .mzt-device-facts dd {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+.mzt-security-panel .mzt-device-facts dd {
+  text-align: end;
+}
+.mzt-security-panel .mzt-device-facts time {
+  font-variant-numeric: tabular-nums;
+}
+.mzt-security-panel .mzt-device-action {
+  min-inline-size: 0;
+  padding-block-start: 4px;
+}
+.mzt-security-panel .mzt-device-action .mz-button {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  white-space: normal;
+  justify-content: flex-start;
+  overflow-wrap: anywhere;
+}
+.mzt-security-panel .mzt-device-action .mz-button svg {
+  flex: none;
+}
+@media (max-width: 430px) {
+  .mzt-security-panel .mzt-device-facts > div {
+    grid-template-columns: minmax(0, .68fr) minmax(0, 1.32fr);
+    gap: 4px 8px;
+  }
+  .mzt-security-panel .mzt-device-facts > div:has(time) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .mzt-security-panel .mzt-device-facts > div:has(time) dd {
+    text-align: start;
+  }
+}

@@ -56,6 +56,7 @@ let managementCalls=0, managementKey, managementBody, managementAction, failMana
 let holdManagementResponse;
 let accessRequests = 0;
 let slowOverview = false;
+let longSessionFacts = false;
 let holdOpeningSession = false;
 let oauthEnabled = false;
 let mailEnabled = true;
@@ -194,8 +195,8 @@ const server = createServer(async (req, res) => {
     } catch { return json({ error: { code: "PASSKEY_FAILED" } }, 401); }
   }
   if (path === "/api/auth/sessions") return json({ sessions: [{ id: sessionId, device: "RAW_USER_AGENT_FIXTURE", current: true,
-    createdAt: now, lastSeenAt: now, expiresAt: later, client: { deviceType: "mobile", browser: "Safari", os: "iOS" },
-    network: { prefix: "203.0.113.0/24", source: "session_issue_or_refresh", approximateCity: null } }] });
+    createdAt: now, lastSeenAt: now, expiresAt: later, ...(longSessionFacts ? {loginMethod:"PASSKEY"} : {}), client: { deviceType: "mobile", browser: longSessionFacts ? "SyntheticBrowserWithAVeryLongNameWithoutSpaces" : "Safari", os: "iOS" },
+    network: { prefix: longSessionFacts ? "2001:db8:1234:5678::/64" : "203.0.113.0/24", source: "session_issue_or_refresh", approximateCity: null } }] });
   if (path === "/api/plans") {
     for (let i = 0; slowCatalog && i < 200; i++) await delay(50);
     if (failCatalog) return json({ error: { code: "INTERNAL" } }, 503);
@@ -501,8 +502,9 @@ try {
   assert.equal(await evaluate('document.querySelectorAll(".mz-security-dock .mz-command-dock-panel:not([hidden])").length'),1);
   await evaluate('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Сеансы]").click()');
   await until(text("203.0.113.0/24"));
-  for (const width of [320, 390, 768, 1280]) {
+  for (const width of [320, 360, 390, 768, 1280, 1920]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 820 });
+    await fit();
     await until(`(() => {
       const card = document.querySelector(".mzt-session-list .mzt-device-card");
       const facts = card?.querySelector("dl.mz-record-facts.mzt-device-facts");
@@ -517,6 +519,32 @@ try {
   }
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   await until(text("203.0.113.0/24"));
+  assert.equal(await evaluate(text("RAW_USER_AGENT_FIXTURE")), false);
+  longSessionFacts = true;
+  await send("Page.navigate", {url: origin + "/account/security"});
+  await until(text("2001:db8:1234:5678::/64"));
+  for (const width of [320, 360, 390, 768, 1280, 1920]) {
+    await send("Emulation.setDeviceMetricsOverride", {width,height:844,deviceScaleFactor:1,mobile:width<820});
+    await fit();
+    await until(`(() => {
+      const host=document.querySelector(".mzt-security-panel"), dock=host?.querySelector(".mz-security-dock"), rail=dock?.querySelector(".mz-command-dock-rail"), panel=dock?.querySelector(".mz-command-dock-panel:not([hidden])"), card=panel?.querySelector(".mzt-device-card"), facts=card?.querySelector(".mzt-device-facts"), button=card?.querySelector(".mzt-device-action button");
+      if(!card||!facts||!button||!rail)return false;
+      const r=card.getBoundingClientRect(), pr=panel.getBoundingClientRect(), br=button.getBoundingClientRect();
+      const inside=(el,outer)=>{const b=el.getBoundingClientRect();return b.left>=outer.left-1&&b.right<=outer.right+1;};
+      return getComputedStyle(dock).borderTopWidth==="0px" &&
+        getComputedStyle(rail).borderTopWidth==="1px" &&
+        Math.abs(pr.width-dock.getBoundingClientRect().width)<1 &&
+        inside(card,pr) && inside(button,r) && br.height>=44 &&
+        facts.querySelectorAll(".mz-record-fact").length===4 &&
+        facts.textContent.includes("Ключ доступа") &&
+        [...card.querySelectorAll(".mzt-device-heading strong,.mzt-device-heading p,.mz-record-fact dt,.mz-record-fact dd")].every(el=>inside(el,r)&&el.scrollWidth<=el.clientWidth+1);
+    })()`);
+  }
+  await send("Emulation.setDeviceMetricsOverride", {width:360,height:800,deviceScaleFactor:1,mobile:true});
+  longSessionFacts = false;
+  await send("Page.navigate", {url: origin + "/account/security"});
+  await until(text("203.0.113.0/24"));
+  console.log("MZT profile: flat security dock, normal and long session facts, six widths, accessible logout");
   assert.equal(await evaluate(text("RAW_USER_AGENT_FIXTURE")), false);
   await until(text("Новости и предложения"));
   await until('document.querySelectorAll(".mzt-profile-preferences .mz-switch input[role=switch]").length === 2');

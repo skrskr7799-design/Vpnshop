@@ -1,5 +1,6 @@
 import { Identity, RecordFacts, type RecordFact } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
+import "./security-layout.css";
 import { formatInstant } from "@vpn/shared/format/temporal";
 import { geometryAttributes } from "@vpn/ui/geometry";
 import { ErrorSignal } from "@vpn/ui/error-signal";
@@ -93,7 +94,7 @@ export function SecurityPage() {
         </div>
       </div>
     </section>
-    <section className="mz-card mzt-panel"><h2 className="mzt-section-title"><Icon name="shield" size={20}/>Безопасность</h2>
+    <section className="mz-card mzt-panel mzt-security-panel" aria-labelledby="security-panel-title"><h2 className="mzt-section-title" id="security-panel-title"><Icon name="shield" size={20}/>Безопасность</h2>
       <CommandDock className="mz-security-dock" label="Безопасность аккаунта" openId={securityOpen} onOpenChange={setSecurityOpen} items={[
         { id:"methods", label:"Способы входа", value: methods.isError ? "Нет данных" : usableCount === undefined ? "Загрузка" : securityCount(usableCount, ["способ","способа","способов"]), icon:<SecuritySymbol kind="methods" state={usableCount === undefined ? "unknown" : usableCount ? "connected" : "attention"}/>, content:<LoginMethods embedded/> },
         ...(passkeys.available ? [{ id:"passkeys", label:"Ключи доступа", value: passkeys.keys.isError ? "Нет данных" : keyCount === undefined ? "Загрузка" : securityCount(keyCount, ["ключ","ключа","ключей"]), icon:<SecuritySymbol kind="passkey" state={keyCount === undefined ? "unknown" : keyCount ? "connected" : "empty"}/>, content:<Passkeys embedded/> }] : []),
