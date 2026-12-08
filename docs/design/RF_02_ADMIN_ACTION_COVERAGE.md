@@ -62,3 +62,5 @@ Run 47996191669 stopped during admin browser smoke due to a DOM-valued applied-f
 RF-02A correction 2 (CI 47997485678): previous fix progressed through real refresh lifecycle. Later registration test used a removed list-header selector; now checks actual toolbar, results, and registration order, including absence of duplicate heading. Full admin CI acceptance still pending; no additional surface marked accepted.
 
 RF-02A shared component CI 47998871486 green. RF-02B1 implements creation panel for users, plans and staff plus first identity/record layout pass and dashboard glyph removal. All three route rows remain pending new CI and final per-screen review. Independent surfaces unchanged.
+
+RF-02B1 lint correction: CI 48001356432 passed all TypeScript checks but stopped on four redundant escapes in two new test expressions. Fixed without weakening lint. Added compact plan row browser assertion. All RF-02B surfaces remain pending full CI.

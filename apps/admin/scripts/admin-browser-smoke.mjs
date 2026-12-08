@@ -833,6 +833,17 @@ try {
   await until("document.activeElement.id === 'row-id-customer'");
   await menu("Тарифы");
   await until(text(plan.name));
+  assert.ok(await evaluate(`(() => {
+    const host = document.querySelector('.admin-identity-records[data-record-kind="plan"]');
+    const link = document.getElementById("row-fixture-plan");
+    const row = link?.closest("tr");
+    const cells = row ? [...row.querySelectorAll("td")].filter(cell => cell.checkVisibility()) : [];
+    return Boolean(host && row && cells.length === 3 && cells.every(cell => getComputedStyle(cell).backgroundColor === "rgba(0, 0, 0, 0)") &&
+      row.querySelector('td[data-column="isActive"] .mz-semantic-status') &&
+      getComputedStyle(row.querySelector('td[data-column="isActive"]'), "::before").content === "none" &&
+      row.querySelector('td[data-column="deviceLimit"]').textContent.includes("5") &&
+      !document.querySelector(".admin-list-creation:not([hidden])"));
+  })()`), "Compact tariff record retains actual device limit and sale status without duplicate label or tiled cells");
   await until('(() => { const b = document.querySelector(".admin-list-toolbar button[aria-label=\\\"Создание тарифа\\\"]"); if (!b?.checkVisibility()) return false; b.click(); return true; })()');
   assert.ok(await evaluate(`(() => { const input = document.querySelector(".admin-plan-draft input[name=deviceLimit]"); const wrapper = input?.closest(".mz-precision-input"); const unit = wrapper?.querySelector(".mz-precision-unit"); const hint = input?.getAttribute("aria-describedby")?.split(/\\s+/); return Boolean(unit && hint?.includes(unit.id) && input.labels.length === 1 && input.type === "number" && input.min === "1" && input.max === "100" && input.step === "1" && input.required && getComputedStyle(input).borderTopLeftRadius === "12px" && getComputedStyle(unit).position === "absolute"); })()`), "Plan creation uses native precision field and shared geometry");
   const automatic = await evaluate('document.querySelector(".admin-plan-draft input[name=code]").value');
@@ -843,9 +854,9 @@ try {
     field.dispatchEvent(new Event("input", { bubbles: true }));
   })()`);
   await fillPlan("name", "Тариф 東京");
-  await evaluate(`document.querySelector(\'.admin-list-toolbar button[aria-label="Создание тарифа"]\').click()`);
+  await evaluate(`document.querySelector('.admin-list-toolbar button[aria-label="Создание тарифа"]').click()`);
   await until('Boolean(document.querySelector(".admin-list-creation[hidden]"))');
-  await evaluate(`document.querySelector(\'.admin-list-toolbar button[aria-label="Создание тарифа"]\').click()`);
+  await evaluate(`document.querySelector('.admin-list-toolbar button[aria-label="Создание тарифа"]').click()`);
   await until('Boolean(document.querySelector(".admin-list-creation:not([hidden])"))');
   assert.equal(await evaluate('document.querySelector(".admin-plan-draft input[name=name]").value'), "Тариф 東京");
   assert.equal(await evaluate('document.querySelector(".admin-plan-draft input[name=code]").value'), automatic);
