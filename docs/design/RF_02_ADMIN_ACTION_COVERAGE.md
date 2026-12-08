@@ -123,3 +123,5 @@ RF-03B accepted on CI 48085604383. RF-03C candidate: residual nested client secu
 RF-03C accepted on CI 48093343214, job 147572666195. RF-03D candidate expands visual evidence to 65 admin states, including all customer/settings tabs, expanded forms, stale/denied device reads, three pages of support pagination and filtered return context. PNG enabled via existing [visual-qa] marker. Visual acceptance awaits inspection; physical Safari pending.
 
 RF-03D automated acceptance on CI 48102150277 (650 admin viewport checks, 390 admin PNGs, full list/role matrix). Visual residual candidate: fix inherited desktop minimum widths (not scrollbar hiding), add inner-table/cell/status bounds regression checks; localize subscription fields, align fixture with actual DTO; capture form-end evidence. No visual or physical-device acceptance until evidence reviewed.
+
+RF-03D residual accepted on CI 48108127320. Owner approved RF-03N MobileCommandDeck V1 for both shells. Shared component candidate only; integration and real browser acceptance follow. Existing List and protected navigation contracts retained.

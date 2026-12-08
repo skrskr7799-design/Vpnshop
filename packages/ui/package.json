@@ -26,7 +26,9 @@
     "./records": "./src/records.tsx",
     "./records/style.css": "./src/records.css",
     "./progress": "./src/progress.tsx",
-    "./progress/style.css": "./src/progress.css"
+    "./progress/style.css": "./src/progress.css",
+    "./mobile-command-deck": "./src/mobile-command-deck.tsx",
+    "./mobile-command-deck/style.css": "./src/mobile-command-deck.css"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
