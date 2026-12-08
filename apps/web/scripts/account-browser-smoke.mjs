@@ -468,6 +468,12 @@ try {
   await until('document.querySelectorAll(".mz-command-dock-panel:not([hidden])").length === 0 && document.activeElement.matches(".mz-command-dock-trigger[aria-label^=Сведения]")');
   await evaluate('document.querySelector(".mz-command-dock-trigger[aria-label^=Статус]").click()');
   await until('document.querySelectorAll(".mz-command-dock-panel:not([hidden])").length === 1');
+  for (const width of [320,360,390,768,1280]) {
+    await send("Emulation.setDeviceMetricsOverride", {width,height:800,deviceScaleFactor:1,mobile:width<820});
+    await fit();
+    assert.ok(await evaluate(`(() => {const rail=document.querySelector('.mz-action-rail[aria-label="Действия с обращением"]'),b=[...rail.querySelectorAll('button')].find(e=>e.textContent.trim()==='Закрыть обращение'),r=b.getBoundingClientRect(),s=getComputedStyle(b);return b.checkVisibility()&&b.classList.contains('mz-button--secondary')&&!b.classList.contains('mz-button--danger')&&r.width>=44&&r.height>=44&&r.left>=-1&&r.right<=innerWidth+1&&s.borderLeftWidth==='1px'&&s.borderLeftColor!=='rgba(0, 0, 0, 0)'&&s.backgroundColor!=='rgba(0, 0, 0, 0)';})()`),"Visible non-destructive close-ticket action at "+width);
+  }
+  await send("Emulation.setDeviceMetricsOverride", {width:360,height:800,deviceScaleFactor:1,mobile:true});
   await evaluate('[...document.querySelectorAll("button")].find(e=>e.checkVisibility() && e.textContent.trim()==="Закрыть обращение").focus()');
   await click("Закрыть обращение");
   await until('Boolean(document.querySelector("dialog[open].mz-confirmation--quiet .mz-button--primary")) && document.activeElement.matches("dialog[open] h2")');

@@ -45,3 +45,8 @@ const workspace=await readFile(join(root,"apps/admin/src/AdminWorkspace.tsx"),"u
 const smoke=await readFile(join(root,"apps/admin/scripts/admin-browser-smoke.mjs"),"utf8");
 assert.equal([...workspace.matchAll(/<List\b/g)].length,21,"Review new/removed List call sites and update RF-02D browser matrix");
 assert.equal([...smoke.matchAll(/\blistActions:\s*\[/g)].length,22,"21 List routes and nested finance attempt variant need explicit action expectations");
+// RF-03A: reviewed secondary actions must not regress to bare text.
+const planActions=await readFile(join(root,"apps/admin/src/actions.tsx"),"utf8");
+const ownerSupport=await readFile(join(root,"apps/web/src/features/account/SupportPages.tsx"),"utf8");
+assert.ok(planActions.includes('<ActionRail label="Действия с кодом тарифа" appearance="unified">') && planActions.includes('<ActionRail label="Режим кода тарифа" appearance="individual"><Button variant="secondary"'),"Plan code mode actions use shared rail and visible standalone variant");
+assert.ok(ownerSupport.includes('<Button variant="secondary" disabled={pending} onClick={() => setConfirmClose(true)}>'),"Close-ticket action remains visibly secondary and confirmation-gated");

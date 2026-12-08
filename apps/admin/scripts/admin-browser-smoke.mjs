@@ -731,9 +731,10 @@ try {
         content: a.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
         contained: b.left >= a.left && b.right <= a.right + 1 && c.left >= a.left && c.right <= a.right + 1 &&
           b.top >= a.top - 1 && b.bottom <= a.bottom + 1 && c.right < b.left,
+        centered: Math.abs((a.top+a.bottom-b.top-b.bottom)/2)<=1 && Math.abs((a.top+a.bottom-c.top-c.bottom)/2)<=1,
         visible: a.width > 0 && b.width > 0, value: input.value, type: input.type };
     })`);
-    assert.ok(result.every(r => r.height >= 44 && r.radius === "12px" && r.content > 0 && r.contained && r.visible && r.value === "900" && r.type === "number"), "Precision at " + width + "px: " + JSON.stringify(result));
+    assert.ok(result.every(r => r.height >= 44 && r.radius === "12px" && r.content > 0 && r.contained && r.centered && r.visible && r.value === "900" && r.type === "number"), "Precision at " + width + "px: " + JSON.stringify(result));
   }
   console.log("MZT Precision Field: five responsive widths, native values and contained leading/trailing slots");
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
@@ -930,6 +931,23 @@ try {
   })()`), "Compact tariff record retains actual device limit and sale status without duplicate label or tiled cells");
   await until('(() => { const b = document.querySelector(".admin-list-toolbar button[aria-label=\\\"Создание тарифа\\\"]"); if (!b?.checkVisibility()) return false; b.click(); return true; })()');
   assert.ok(await evaluate(`(() => { const input = document.querySelector(".admin-plan-draft input[name=deviceLimit]"); const wrapper = input?.closest(".mz-precision-input"); const unit = wrapper?.querySelector(".mz-precision-unit"); const hint = input?.getAttribute("aria-describedby")?.split(/\\s+/); return Boolean(unit && hint?.includes(unit.id) && input.labels.length === 1 && input.type === "number" && input.min === "1" && input.max === "100" && input.step === "1" && input.required && getComputedStyle(input).borderTopLeftRadius === "12px" && getComputedStyle(unit).position === "absolute"); })()`), "Plan creation uses native precision field and shared geometry");
+  for (const width of [320,360,390,768,1280]) {
+    await send("Emulation.setDeviceMetricsOverride", {width,height:800,deviceScaleFactor:1,mobile:width<820});
+    await fit();
+    assert.ok(await evaluate(`(() => {
+      const input=document.querySelector('.admin-plan-draft input[name=deviceLimit]'), unit=input.closest('.mz-precision-input').querySelector('.mz-precision-unit'), icon=input.closest('.mz-precision-input').querySelector('.mz-precision-icon');
+      const a=input.getBoundingClientRect(),b=unit.getBoundingClientRect(),c=icon.getBoundingClientRect();
+      const rail=document.querySelector('.admin-plan-code > .mz-action-rail'),r=rail.getBoundingClientRect();
+      const buttons=[...rail.querySelectorAll('button')];
+      return unit.textContent==='шт.' && Math.abs((a.top+a.bottom-b.top-b.bottom)/2)<=1 && Math.abs((a.top+a.bottom-c.top-c.bottom)/2)<=1 &&
+        rail.dataset.appearance==='unified' && getComputedStyle(rail).borderLeftWidth==='1px' && buttons.length===2 &&
+        buttons.every(button=>{const t=button.getBoundingClientRect();return t.width>=44&&t.height>=44&&t.left>=r.left-1&&t.right<=r.right+1&&button.type==='button';});
+    })()`),"Centered device unit and actual code capsule at "+width);
+  }
+  await send("Emulation.setDeviceMetricsOverride", {width:360,height:800,deviceScaleFactor:1,mobile:true});
+  const originalCode=await evaluate('document.querySelector(".admin-plan-draft input[name=code]").value');
+  await click("Сгенерировать новый код");
+  await until('document.querySelector(".admin-plan-draft input[name=code]").value !== '+JSON.stringify(originalCode));
   const automatic = await evaluate('document.querySelector(".admin-plan-draft input[name=code]").value');
   assert.match(automatic, /^[a-z0-9][a-z0-9-]{1,30}$/);
   const fillPlan = (name, value) => evaluate(`(() => {
@@ -945,6 +963,8 @@ try {
   assert.equal(await evaluate('document.querySelector(".admin-plan-draft input[name=name]").value'), "Тариф 東京");
   assert.equal(await evaluate('document.querySelector(".admin-plan-draft input[name=code]").value'), automatic);
   await click("Указать код вручную");
+  assert.ok(await evaluate(`(() => {const rail=document.querySelector('.admin-plan-code > .mz-action-rail'),b=rail.querySelector('button');return rail.dataset.appearance==='individual'&&rail.querySelectorAll('button').length===1&&getComputedStyle(b).borderLeftWidth==='1px'&&b.offsetHeight>=44&&b.type==='button';})()`),"Manual code mode has a visible standalone secondary action");
+  assert.equal(await evaluate('document.querySelector(".admin-plan-draft input[name=code]").value'),automatic);
   await fillPlan("code", "standard");
   const beforePlanCreate = stepUps;
   await submitRoutine("Создать тариф");

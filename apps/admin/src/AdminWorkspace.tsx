@@ -630,12 +630,12 @@ export default function AdminWorkspace() {
       <Route path="users/:id/notices" element={<Permit permission="users:write"><ForId render={id =>
         <List title="Сервисные сообщения клиента" path={`/users/${id}/notices`}
           columns={["title", "body", "createdAt", "readAt"]}>
-          <Link to={`/users/${id}`}>К карточке клиента</Link>
+          <Link className="mz-navigation-link" to={`/users/${id}`}><Icon name="back" size={16}/>К карточке клиента</Link>
         </List>} /></Permit>} />
       <Route path="users/:id/sessions" element={<Permit permission="users:write"><ForId render={id =>
         <List title="Сессии клиента" path={`/users/${id}/sessions`}
           columns={[]} listTitle="Сеансы клиента" emptyTitle="Сеансов пока нет" renderRows={rows => <SessionCards rows={rows} />}>
-          <Link to={`/users/${id}`}>К карточке клиента</Link>
+          <Link className="mz-navigation-link" to={`/users/${id}`}><Icon name="back" size={16}/>К карточке клиента</Link>
         </List>} /></Permit>} />
       <Route path="orders" element={<List title="Заказы" path="/orders" columns={orderColumns} filters={orderFilters}
         destination={row => "/orders/" + row.id} />} />

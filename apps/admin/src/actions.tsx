@@ -50,14 +50,14 @@ export function PlanCreate(options: CreateActionOptions = {}) {
             <Input {...control} name="code" value={manualCode} onChange={event => setManualCode(event.target.value)}
               pattern={"[a-z0-9][a-z0-9\\-]{1,30}"} minLength={2} maxLength={31} autoCapitalize="none" spellCheck={false}
               required disabled={pending} />}</FormField>
-          <Button variant="quiet" disabled={pending} onClick={() => setManual(false)}>Использовать автоматический код</Button>
+          <ActionRail label="Режим кода тарифа" appearance="individual"><Button variant="secondary" disabled={pending} onClick={() => setManual(false)}>Использовать автоматический код</Button></ActionRail>
         </> : <>
           <input type="hidden" name="code" value={automaticCode} />
           <p className="admin-plan-code-value">Автоматический код <CodeDisplay>{automaticCode}</CodeDisplay></p>
-          <div className="mz-actions">
-            <Button variant="quiet" disabled={pending} onClick={() => { setManualCode(automaticCode); setManual(true); }}>Указать код вручную</Button>
-            <Button variant="quiet" disabled={pending} onClick={() => setAutomaticCode(createDraftPlanCode(crypto.randomUUID()))}>Сгенерировать новый код</Button>
-          </div>
+          <ActionRail label="Действия с кодом тарифа" appearance="unified">
+            <Button variant="quiet" disabled={pending} onClick={() => { setManualCode(automaticCode); setManual(true); }}><Icon name="edit" size={16}/>Указать код вручную</Button>
+            <Button variant="quiet" disabled={pending} onClick={() => setAutomaticCode(createDraftPlanCode(crypto.randomUUID()))}><Icon name="refresh" size={16}/>Сгенерировать новый код</Button>
+          </ActionRail>
         </>}
       </div>
     </div>} />;

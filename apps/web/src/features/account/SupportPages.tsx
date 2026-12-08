@@ -180,9 +180,9 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
       <CommandDock label="Обращение" items={[
         { id: "status", label: "Статус", value: supportCaption(ticket.status), icon: <StatusSymbol symbol={getStatus(supportStatus, ticket.status).symbol} size={20}/>, content: <>
           <Status registry={supportStatus} value={ticket.status} mode="detailed" />
-          {ticket.status !== "CLOSED" && <ActionRail label="Действия с обращением">
+          {ticket.status !== "CLOSED" && <ActionRail label="Действия с обращением" appearance="individual">
         {ticket.status === "RESOLVED" && <Button variant="secondary" loading={pending} onClick={() => void transition("reopen")}><Icon name="refresh" size={16} />Открыть снова</Button>}
-        <Button variant="quiet" disabled={pending} onClick={() => setConfirmClose(true)}><Icon name="check" size={16} />Закрыть обращение</Button>
+        <Button variant="secondary" disabled={pending} onClick={() => setConfirmClose(true)}><Icon name="check" size={16} />Закрыть обращение</Button>
       </ActionRail>}</> },
         { id: "details", label: "Сведения", value: categoryCaption(ticket.category), icon: <Icon name="receipt" size={28}/>, content: <>
           <p>{categoryCaption(ticket.category)}</p><p className="mz-muted">Обновлено: {date(ticket.updatedAt)}</p>

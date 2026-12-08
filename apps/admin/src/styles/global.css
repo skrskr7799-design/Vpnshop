@@ -517,7 +517,14 @@
 .admin-plan-code { border-block-start: 1px solid var(--mz-line); padding-block-start: 10px; }
 .admin-plan-code-value { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; font-size: .82rem; color: var(--mz-secondary); }
 .admin-plan-code-value .mz-code { overflow-wrap: anywhere; }
-.admin-plan-code .mz-actions { gap: 4px; }
+.admin-plan-code > .mz-action-rail { justify-self: start; max-width: 100%; }
+.admin-plan-code > .mz-action-rail[data-appearance="unified"] { border-radius: var(--mz-soft-rail-radius); }
+.admin-plan-code > .mz-action-rail[data-appearance="unified"] > .mz-button { border-radius: var(--mz-soft-active-radius); }
+.admin-plan-code > .mz-action-rail > .mz-button { min-width: 44px; min-height: 44px; white-space: normal; }
+@media (max-width: 480px) {
+  .admin-plan-code > .mz-action-rail[data-appearance="unified"] { width: 100%; }
+  .admin-plan-code > .mz-action-rail[data-appearance="unified"] > .mz-button { flex: 1 1 100%; justify-content: flex-start; text-align: start; }
+}
 
 /* P05-D: quiet audit ledger and compact device cards from server classifications. */
 .admin-audit-day { list-style: none; padding: 7px 2px 5px; font-size: .75rem; color: var(--mz-secondary); border-block-end: 1px solid var(--mz-line); }
