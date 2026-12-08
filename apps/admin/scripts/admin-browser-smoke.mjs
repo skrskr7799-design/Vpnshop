@@ -991,7 +991,17 @@ try {
   const beforeRoutine = stepUps;
   await until('Boolean(document.querySelector(".admin-manual-registration"))');
   assert.ok(await evaluate('Boolean(document.querySelector(".admin-customer-list-nav a[aria-current=page][href=\\\"/users\\\"]"))'));
-  assert.ok(await evaluate('Boolean(document.querySelector(".admin-manual-registration").compareDocumentPosition(document.querySelector(".mz-data-list-header")) & Node.DOCUMENT_POSITION_PRECEDING)'));
+  await until('Boolean(document.querySelector(".admin-list-toolbar") && document.querySelector(".admin-list-results"))');
+  assert.ok(await evaluate(`(() => {
+    const list = document.querySelector(".admin-list-layout");
+    const registration = list?.querySelector(".admin-manual-registration");
+    const toolbar = list?.querySelector(".admin-list-toolbar");
+    const results = list?.querySelector(".admin-list-results");
+    return Boolean(registration && toolbar && results &&
+      (toolbar.compareDocumentPosition(results) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+      (results.compareDocumentPosition(registration) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+      !list.querySelector(".mz-data-list-header"));
+  })()`), "Manual registration remains below the results and the new toolbar, without duplicate list heading");
   await click("Создать заявку на регистрацию");
   await fill("email", "fixture-created@example.invalid");
   await submitRoutine("Создать заявку на регистрацию");

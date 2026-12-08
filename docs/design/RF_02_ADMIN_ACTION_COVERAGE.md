@@ -58,3 +58,5 @@ RF-02B: contextual creation (manual registration, PlanCreate, staff invite/creat
 ### RF-02A validation correction
 
 Run 47996191669 stopped during admin browser smoke due to a DOM-valued applied-filter assertion returned by value via CDP. Explicit Boolean assertion and per-width capsule control bounds added. The shared component is not accepted until the new run is green; all individual coverage rows still require RF-02B/C/D verification. Desktop singleton after mobile all-fields control is hidden uses a standalone visual treatment.
+
+RF-02A correction 2 (CI 47997485678): previous fix progressed through real refresh lifecycle. Later registration test used a removed list-header selector; now checks actual toolbar, results, and registration order, including absence of duplicate heading. Full admin CI acceptance still pending; no additional surface marked accepted.
