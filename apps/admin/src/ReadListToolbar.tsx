@@ -14,18 +14,19 @@ export function ListRefreshButton({ state, label = "Обновить данны�
     <Icon name="refresh"/><LivingRefresh active={state.isFetching && !state.isPending && !state.isError}/>
   </Button>;
 }
-export function ReadListToolbar({ label, context, state, onFirst, onNext, firstLabel = "К началу", nextLabel = "Следующая страница", disabled = false }: {
+export function ReadListToolbar({ label, context, state, onFirst, onNext, firstLabel = "К началу", nextLabel = "Следующая страница", refreshLabel = "Обновить данные", creation, disabled = false }: {
   label: string; context?: ReactNode; state: ReadState; onFirst?: () => void; onNext?: () => void;
-  firstLabel?: string; nextLabel?: string; disabled?: boolean;
+  firstLabel?: string; nextLabel?: string; refreshLabel?: string; creation?: { label: string; expanded: boolean; controls: string; onToggle: () => void }; disabled?: boolean;
 }) {
   if (readDenied(state)) return null;
-  const count = 1 + Number(Boolean(onFirst)) + Number(Boolean(onNext));
+  const count = 1 + Number(Boolean(onFirst)) + Number(Boolean(onNext)) + Number(Boolean(creation));
   return <div className="admin-list-toolbar admin-read-toolbar">
     <div className="admin-list-toolbar-label">{context}</div>
     <ActionRail label={label} appearance={count > 1 ? "unified" : "individual"}>
-      <ListRefreshButton state={state} disabled={disabled}/>
+      <ListRefreshButton state={state} label={refreshLabel} disabled={disabled}/>
       {onFirst && <IconButton icon="back" label={firstLabel} title={firstLabel} type="button" disabled={disabled || state.isFetching} onClick={onFirst}/>}
       {onNext && <IconButton icon="arrow" label={nextLabel} title={nextLabel} type="button" disabled={disabled || state.isFetching} onClick={onNext}/>}
+      {creation && <IconButton icon="plus" label={creation.label} title={creation.label} type="button" aria-expanded={creation.expanded} aria-controls={creation.controls} disabled={disabled} onClick={creation.onToggle}/>}
     </ActionRail>
   </div>;
 }

@@ -24,7 +24,9 @@
     "./geometry/style.css": "./src/geometry/geometry.css",
     "./actions": "./src/actions/core.ts",
     "./records": "./src/records.tsx",
-    "./records/style.css": "./src/records.css"
+    "./records/style.css": "./src/records.css",
+    "./progress": "./src/progress.tsx",
+    "./progress/style.css": "./src/progress.css"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

@@ -16,6 +16,7 @@ import { Action } from "./commands";
 import { usePublicationRecovery } from "./publication-recovery";
 import { useCan, useSession } from "./session";
 import { RequestState, Table, useAdmin, type Page, type Row } from "./views";
+import { ReadListToolbar, readDenied } from "./ReadListToolbar";
 
 type CreateActionOptions = { embedded?: boolean; onActivityChange?: (active: boolean) => void };
 export function PlanCreate(options: CreateActionOptions = {}) {
@@ -235,14 +236,21 @@ function Refunds({ row }: { row: Row }) {
   const query = useAdmin<Page>(`/orders/${row.id}/refunds`);
   const actor = useSession()!.user.id;
   const version = String(row.version);
+  const [requestActive, setRequestActive] = useState(false);
+  const [activeApprovals, setActiveApprovals] = useState<string[]>([]);
+  const approvalActivity = useMemo(() => Object.fromEntries((query.data?.items ?? []).map(refund => [refund.id, (active: boolean) => {
+    setActiveApprovals(ids => active ? (ids.includes(refund.id) ? ids : [...ids, refund.id]) : (ids.includes(refund.id) ? ids.filter(id => id !== refund.id) : ids));
+  }])), [query.data?.items]);
   return <section className="mz-card panel"><h2>Намерения возврата</h2>
     <p>Одобрение резервирует сумму. Исполнение провайдером закрыто до приёмки интеграции.</p>
     <RequestState state={query} />
-    {query.data && (query.data.items.length > 0 || (!query.isError && !query.isPending)) && <Table statusSource="refund-intent" rows={query.data.items} emptyConfirmed={!query.isError && !query.isPending} columns={["id", "status", "amountMinor", "currency", "expiresAt"]} />}
-    {query.data?.items.filter(refund => refund.status === "AWAITING_APPROVAL" && refund.initiatorId !== actor).map(refund =>
-      <Action key={refund.id} title={"Одобрить возврат · " + shortReference(refund.id)} operation="refund.approve"
+    {query.data && !readDenied(query) && <ReadListToolbar label="Управление намерениями возврата" state={query} refreshLabel="Обновить намерения возврата"
+      disabled={requestActive || activeApprovals.length > 0} context={<span className="mz-data-list-count">{adminNumber(query.data.items.length)} на странице</span>} />}
+    {query.data && !readDenied(query) && (query.data.items.length > 0 || (!query.isError && !query.isPending)) && <Table recordCards statusSource="refund-intent" rows={query.data.items} emptyConfirmed={!query.isError && !query.isPending} columns={["id", "status", "amountMinor", "currency", "expiresAt"]} />}
+    {!readDenied(query) && query.data?.items.filter(refund => refund.status === "AWAITING_APPROVAL" && refund.initiatorId !== actor).map(refund =>
+      <Action key={refund.id} retainWhileActive onActivityChange={approvalActivity[refund.id]} title={"Одобрить возврат · " + shortReference(refund.id)} operation="refund.approve"
         permission="finance:refund" target={row.id} version={version} payload={{ refundId: refund.id }} financialFacts={{amountMinor:refund.amountMinor,currency:refund.currency}} />)}
-    <Action title="Зарезервировать возврат" operation="refund.request" permission="finance:refund" target={row.id} version={version}
+    <Action retainWhileActive onActivityChange={setRequestActive} title="Зарезервировать возврат" operation="refund.request" permission="finance:refund" target={row.id} version={version}
       fields={[{ name: "captureId", label: "ID подтверждённого поступления" }, { name: "amountMinor", label: "Сумма в минимальных единицах" },
         { name: "currency", label: "Валюта", options: ["RUB", "USD", "XTR"] }]} />
   </section>;

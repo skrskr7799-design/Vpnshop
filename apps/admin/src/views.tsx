@@ -210,9 +210,9 @@ function CustomerIdentity({ row }: { row: Row }) {
   const name = typeof row.mztName === "string" && row.mztName.trim() ? row.mztName : null;
   return <Identity name={name ?? (typeof row.email === "string" ? row.email : null)} contact={name ? fieldText("email", row.email, "/users") : undefined} />;
 }
-export function Table({ rows, columns, destination, compactUsers, priority, emptyTitle, filtered = false, paginated = false, emptyConfirmed = false, support = false, orderList = false, statusSource, allColumns }: {
+export function Table({ rows, columns, destination, compactUsers, priority, emptyTitle, filtered = false, paginated = false, emptyConfirmed = false, support = false, orderList = false, statusSource, allColumns, recordCards = false }: {
   rows: Row[]; columns: string[]; destination?: (row: Row) => string; compactUsers?: boolean; priority?: string[];
-  emptyTitle?: string; filtered?: boolean; paginated?: boolean; emptyConfirmed?: boolean; support?: boolean; orderList?: boolean; statusSource?: string; allColumns?: boolean;
+  emptyTitle?: string; filtered?: boolean; paginated?: boolean; emptyConfirmed?: boolean; support?: boolean; orderList?: boolean; statusSource?: string; allColumns?: boolean; recordCards?: boolean;
 }) {
   const location = useLocation();
   const returnTo = location.pathname + location.search;
@@ -224,7 +224,7 @@ export function Table({ rows, columns, destination, compactUsers, priority, empt
     return emptyConfirmed ? <SemanticEmptyState kind={filtered || paginated ? "search" : "quiet"} title={title}>{description}</SemanticEmptyState> : null;
   }
   return <div className={(compactUsers ? "table-scroll admin-compact-users" : "table-scroll table-scroll--records")
-    + " admin-table-responsive" + (support ? " admin-ticket-table" : "") + (statusSource === "/users" || statusSource === "/staff" || statusSource === "/plans" ? " admin-identity-records" : "")} data-record-kind={statusSource === "/users" ? "customer" : statusSource === "/staff" ? "staff" : statusSource === "/plans" ? "plan" : undefined} data-all-columns={expanded || undefined}>
+    + " admin-table-responsive" + (recordCards ? " admin-compact-records" : "") + (support ? " admin-ticket-table" : "") + (statusSource === "/users" || statusSource === "/staff" || statusSource === "/plans" ? " admin-identity-records" : "")} data-record-kind={statusSource === "/users" ? "customer" : statusSource === "/staff" ? "staff" : statusSource === "/plans" ? "plan" : undefined} data-all-columns={expanded || undefined}>
     {allColumns === undefined && priority && columns.some((key, index) => index !== 0 && !priority.includes(key)) && <Button className="admin-table-expand" variant="quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
       <Icon name="layers" size={16} />{expanded ? "Краткий вид" : "Все поля"}
     </Button>}

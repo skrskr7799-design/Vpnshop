@@ -7,10 +7,11 @@ import { EmptyState } from "@vpn/ui/empty";
 import { StructuralSkeleton } from "@vpn/ui/loading";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { api, ApiError, adminError } from "./api";
+import { api, adminError } from "./api";
 import { ErrorSignal } from "@vpn/ui/error-signal";
 import { unknownError, type ErrorPresentation } from "@vpn/shared/errors/core";
 import { useSession } from "./session";
+import { ReadListToolbar, readDenied } from "./ReadListToolbar";
 
 type Entry = { id: string; kind: string; createdAt: string; reference: string; destination: string; priority?: string;
   observedAt?: string; freshness?: "FRESH" | "STALE"; };
@@ -59,9 +60,10 @@ export function NotificationCenter() {
     queryFn: ({ signal }) => api<Page>(notificationPath, { signal }) });
   const older = useQuery({ queryKey: [...scope, cursor], enabled: allowed && open && !!cursor, retry: false,
     queryFn: ({ signal }) => api<Page>(notificationPath + "?cursor=" + encodeURIComponent(cursor ?? ""), { signal }) });
-  const isDenied = (error: unknown) => error instanceof ApiError && (error.status === 401 || error.status === 403);
-  if (!allowed || isDenied(latest.error) || isDenied(older.error)) return null;
+  if (!allowed || readDenied(latest) || readDenied(older)) return null;
   const page = cursor ? older : latest;
+  const refreshState = { ...page, isFetching: page.isFetching || latest.isFetching, isError: page.isError || latest.isError,
+    refetch: () => cursor ? Promise.all([latest.refetch(), older.refetch()]) : latest.refetch() };
   const count = latest.data?.unreadCount;
   const stale = latest.isError;
   const caption = count === undefined ? (stale ? "счётчик недоступен" : "загрузка") :
@@ -99,7 +101,10 @@ export function NotificationCenter() {
       <NotificationCount count={stale && count === undefined ? "!" : count} className="admin-notification-badge" />
     </div>
     <Dialog open={open} title="Уведомления" className="admin-notification-panel" dismissOnBackdrop onClose={close}>
-      <p className="admin-meta" aria-live={page.isPending ? undefined : "polite"}>{caption}</p>
+      <ReadListToolbar label="Управление уведомлениями" state={refreshState} refreshLabel="Обновить уведомления" disabled={Boolean(busy)}
+        context={<span className="admin-meta" aria-live={page.isPending ? undefined : "polite"}>{caption}</span>}
+        onFirst={cursor ? () => setCursor(undefined) : undefined} firstLabel="К новым"
+        onNext={page.data?.nextCursor ? () => setCursor(page.data?.nextCursor ?? undefined) : undefined} nextLabel="Ранее" />
       {page.isPending && <StructuralSkeleton layout="compact-records" label="Загружаем уведомления…" />}
       {(stale || page.isError) && (page.data ? <p role="status">Показаны последние доступные данные.
         <Button variant="quiet" onClick={() => void (page.isError ? page : latest).refetch()}>Повторить</Button></p>
@@ -130,10 +135,6 @@ export function NotificationCenter() {
           </li>)}</ul>
         </section>;
       })}
-      {(cursor || page.data?.nextCursor) && <div className="mz-actions">
-        {cursor && <Button variant="quiet" onClick={() => setCursor(undefined)}>К новым</Button>}
-        {page.data?.nextCursor && <Button variant="secondary" onClick={() => setCursor(page.data?.nextCursor ?? undefined)}>Ранее</Button>}
-      </div>}
     </Dialog>
   </div>;
 }

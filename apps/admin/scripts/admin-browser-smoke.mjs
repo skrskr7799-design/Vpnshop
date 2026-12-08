@@ -52,6 +52,8 @@ const visitedStaffOperations = [];
 let stepUps = 0;
 let unreadNotices = 105;
 let noticeReads = 0;
+let notificationFetches = 0;
+let campaignFetches = 0;
 let serviceReads = 0;
 let versionReads = 0;
 const customer = { activation: "PENDING", emailVerified: false, id: "id-customer", email: "p•••@example.invalid", status: "ACTIVE", createdAt: now };
@@ -97,6 +99,7 @@ const server = createServer(async (req, res) => {
   res.setHeader("Content-Type", "application/json");
   res.setHeader("Cache-Control", "no-store");
   const json = (body, status = 200) => res.writeHead(status).end(JSON.stringify(body));
+  if (signedIn && path === "/api/notifications") notificationFetches++;
   if (signedIn && path === "/api/notifications") return json({
     unreadCount: unreadNotices, supportAcceptingNew: true, nextCursor: null,
     items: unreadNotices ? [{ id: "fixture-ticket-event", kind: "CREATED", priority: "URGENT",
@@ -220,7 +223,8 @@ const server = createServer(async (req, res) => {
   if (path === "/api/users/id-customer/periods") return json(pages([{ id: "period-fixture-001", orderId: order.id, serial: 1,
     startAt: now, endAt: now, deviceLimit: 5 }]));
   if (path === "/api/segments") return json(pages([{ id: "segment-demo", name: "Недавние регистрации", revision: 1, kind: "RECENT" }]));
-  if (path === "/api/segments/campaign") return json({ items: [] });
+  if (path === "/api/segments/campaign") return json({ items: [{ id: "campaign-fixture", queuedAt: now, total: 150 }] });
+  if (path === "/api/segments/campaign/campaign-fixture") { campaignFetches++; return json({ items: [{ id: customer.id, status: "DELIVERED" }], total: 150, processed: 128, completedAt: null, next: searchParams.has("after") ? null : "campaign-page-2" }); }
   if (path === "/api/segments/preview/" + audiencePreviewId) return json({ recipients: [{ id: customer.id }], expiresAt: new Date(Date.now() + 900000).toISOString() });
   if (path === "/api/plans") return json(pages([plan]));
   if (path === "/api/plans/fixture-plan/versions") versionReads++;
@@ -1116,6 +1120,16 @@ try {
   await until('document.querySelector("td[data-column=status] .mz-semantic-status[data-tone=neutral] .mz-semantic-status__label")?.textContent === "Нет согласия"');
   assert.equal(audienceApplyCalls, 1);
   assert.equal(stepUps, beforeAudience + 1);
+  await until('Boolean(document.querySelector("select option[value=campaign-fixture]"))');
+  await evaluate(`(() => { const select = document.querySelector("select:has(option[value=campaign-fixture])"); select.value="campaign-fixture"; select.dispatchEvent(new Event("change",{bubbles:true})); })()`);
+  await until('Boolean(document.querySelector(".mz-processing-progress progress[value=128][max=150]"))');
+  const beforeCampaignRefresh = campaignFetches;
+  await evaluate('document.querySelector("button[aria-label=\\\"Обновить результаты рассылки\\\"]").click()');
+  for(let i=0;i<100 && campaignFetches===beforeCampaignRefresh;i++) await delay(50);
+  assert.ok(campaignFetches>beforeCampaignRefresh, "Campaign toolbar refresh uses the actual read endpoint");
+  await until('Boolean(document.querySelector("button[aria-label=Далее]:not(:disabled)"))');
+  await evaluate('document.querySelector("button[aria-label=Далее]").click()');
+  await until('Boolean(document.querySelector("button[aria-label=\\\"К началу списка\\\"]:not(:disabled)"))');
   await fit();
   await send("Emulation.setTimezoneOverride", { timezoneId: "Asia/Irkutsk" });
   await menu("Финансы");
@@ -1268,6 +1282,12 @@ try {
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   assert.ok(await evaluate('getComputedStyle(document.querySelector(".admin-notification-panel")).animationName === "none" && getComputedStyle(document.querySelector(".mz-notification-count")).animationName === "none"'));
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+  assert.equal(noticeReads, 0);
+  await until('Boolean(document.querySelector(".admin-notification-panel .admin-read-toolbar button:not(:disabled)"))');
+  const beforeNotificationRefresh = notificationFetches;
+  await evaluate('document.querySelector(".admin-notification-panel .admin-read-toolbar button").click()');
+  for(let i=0;i<100 && notificationFetches===beforeNotificationRefresh;i++) await delay(50);
+  assert.ok(notificationFetches>beforeNotificationRefresh, "Notification toolbar refresh is a real GET, not an acknowledgement");
   assert.equal(noticeReads, 0);
   await fit();
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });

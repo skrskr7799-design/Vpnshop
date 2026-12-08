@@ -25,6 +25,7 @@ async function scan(dir) {
     disclosures += [...source.matchAll(/<Disclosure\b/g)].length;
     rails += [...source.matchAll(/<ActionRail\b/g)].length;
     if(path.startsWith("apps/admin/")) {
+      assert.doesNotMatch(source, /className="mz-button"/, path + ": use a shared buttonClass variant on action links");
       for(const match of source.matchAll(/\boperation="([^"]+)"/g)) literals.add(match[1]);
       for(const match of source.matchAll(/\boperation=\{([^}\n]+)\}/g)) dynamic.push(path+":"+match[1]);
     }
