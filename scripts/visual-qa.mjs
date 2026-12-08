@@ -589,6 +589,8 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
   await send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
   await writeFile(join(output, "qa.json"), JSON.stringify(metrics, null, 2) + "\n");
   if (site === "web") {
+    const dashboard = metrics.performance.find(result => result.screen === "dashboard");
+    assert.ok(dashboard && dashboard.median.cls <= 0.05, `Client dashboard CLS regression budget exceeded: ${JSON.stringify(dashboard)}`);
     for (const id of ["login", "oauth-login"]) {
       const login = metrics.performance.find(result => result.screen === id);
       assert.ok(login && login.median.cls <= 0.1, `Client ${id} CLS budget exceeded: ${JSON.stringify(login)}`);

@@ -52,6 +52,7 @@ let subscriptionState = "ACTIVE";
 let longOrderRecord = false;
 const longOrderName = "MZT Corporate International Extended Subscription";
 let registeredDevices = 1;
+let holdInitialDevices = false;
 let managementCalls=0, managementKey, managementBody, managementAction, failManagementRead=false;
 let holdManagementResponse;
 let accessRequests = 0;
@@ -240,7 +241,10 @@ const server = createServer(async (req, res) => {
     if(failManagementRead) {failManagementRead=false;return json({error:{code:"UNAVAILABLE"}},503);}
     return json({enabled:true,linkAllowed:true,remaining:2,version:now,actions:managementAction?[managementAction]:[]});
   }
-  if (path === "/api/me/subscription/devices") return json({ total: registeredDevices, limit: 3, items: registeredDevices ? [{ selector: "a".repeat(64), platform: "Android", model: "Synthetic device", registeredAt: now, updatedAt: now }] : [] });
+  if (path === "/api/me/subscription/devices") {
+    for (let i = 0; holdInitialDevices && i < 200; i++) await delay(50);
+    return json({ total: registeredDevices, limit: 3, items: registeredDevices ? [{ selector: "a".repeat(64), platform: "Android", model: "Synthetic device", registeredAt: now, updatedAt: now }] : [] });
+  }
   if (path === "/api/me/subscription/renewal") return json({ estimatedEndAt: later });
   if (path === "/api/me/subscription") {
     for (let i = 0; slowOverview && i < 200; i++) await delay(50);
@@ -334,9 +338,20 @@ try {
   }`);
   await send("Network.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
+  holdInitialDevices = true;
   await send("Page.navigate", { url: origin + "/account" });
+  await until(text("Лимит устройств: 3"));
+  await until("document.fonts.status === 'loaded'");
+  await until('Boolean(document.querySelector(".mzt-hero-devices") && document.querySelector(".mzt-subscription-summary__actions") && document.querySelector(".mzt-overview-connection"))');
+  const heroSlots = '(() => [".mzt-hero-devices",".mzt-hero-devices .mz-tooltip",".mzt-subscription-summary__actions",".mzt-overview-connection"].map(selector=>{const r=document.querySelector(selector).getBoundingClientRect();return [r.x,r.y,r.width,r.height];}))()';
+  const beforeDeviceCount = await evaluate(heroSlots);
+  assert.ok(await evaluate('(() => { const links=[...document.querySelectorAll("link[rel=preload][as=font]")]; return links.length===2 && links.every(l=>l.crossOrigin==="anonymous" && new URL(l.href).origin===location.origin && performance.getEntriesByName(l.href).length>0); })()'), "Both local font preloads are used");
+  holdInitialDevices = false;
   await until(text("Зарегистрировано устройств: 1 из 3"));
+  const afterDeviceCount = await evaluate(heroSlots);
+  assert.ok(beforeDeviceCount.every((rect,i)=>rect.every((value,k)=>Math.abs(value-afterDeviceCount[i][k])<1)), "Real registered-device response keeps hero action and following card stationary: "+JSON.stringify({beforeDeviceCount,afterDeviceCount}));
   await fit();
+  console.log("MZT dashboard: early local fonts and stable device-count handoff");
   await verifyMobileSidebar({ send, evaluate, until, rail: ".mzt-rail", main: "#account-main" });
   await evaluate(`document.querySelector('button[aria-label="Как рассчитан срок"]').click()`);
   await until('Boolean(document.querySelector("[role=tooltip]:popover-open"))');

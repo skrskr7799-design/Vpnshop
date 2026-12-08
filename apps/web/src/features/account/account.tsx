@@ -19,6 +19,7 @@ import "@vpn/ui/status/style.css";
 import { QuietLoad, StructuralSkeleton, type SkeletonLayout } from "@vpn/ui/loading";
 import "@vpn/ui/loading/style.css";
 import "./account.css";
+import "./account-stability.css";
 
 export function useOwner<T>(path: string | null, refetchInterval?: number) {
   const { data } = useMe();
