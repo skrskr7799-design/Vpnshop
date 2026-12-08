@@ -40,7 +40,22 @@ assert.ok(notices.includes('<PageList<Notice> path="/me/notices" records') && no
 assert.doesNotMatch(webSmoke,/main \.mzt-panel-heading time/,"Notification smoke must target migrated reference");
 assert.ok(workspace.includes('<Identity appearance="signature" embedded') && workspace.includes('heading={<PageHeader title={name}'),"Admin client header uses shared Identity and preserves PageHeader");
 assert.ok(connection.includes('deviceRecordIcon(item.platform)') && actions.includes('deviceRecordIcon(device.platform)') && !connection.includes('function deviceIcon('),"Both apps share platform glyph selection");
-assert.ok(actions.includes('<DeviceRecord') && actions.includes('status={query.isError ? "STALE" : "REGISTERED"}') && actions.includes('action={!blocked && device.selector ? <Action title="Отвязать устройство" iconOnly operation="user.panel_access.request"') && actions.includes('permission="access:write" target={row.id} version={version} payload={{ kind: "UNLINK_ONE", selector: device.selector }}'),"Admin device record preserves blocked/selector/command authorization");
+// RF-03C: check the actual device adapter, including parent-read freshness.
+const deviceAdapter=actions.slice(actions.indexOf("function PanelDeviceActions("),actions.indexOf("function subscriptionChangeContext("));
+assert.ok(deviceAdapter.startsWith("function PanelDeviceActions(") && deviceAdapter.includes("<DeviceRecord"),"Admin device adapter retains shared record");
+assert.ok(actions.includes('parentUnavailable={unavailable}') && deviceAdapter.includes('const unavailable = parentUnavailable || query.isError;'),"Device freshness includes both connection and device reads");
+assert.ok(deviceAdapter.includes('const data = readDenied(query) ? undefined : query.data;') && deviceAdapter.includes('{data && data.items.length > 0 && <RecordList>'),"Denied device data must not be rendered from cache");
+assert.ok(deviceAdapter.includes('status={unavailable ? "STALE" : "REGISTERED"}'),"Device observation preserves stale status");
+const unlinkAction=deviceAdapter.match(/action=\{!blocked && device\.selector \? <Action\s+([\s\S]*?)\/> : undefined\}/)?.[1];
+assert.ok(unlinkAction,"Single-device unlink requires no blocking operation and a real selector");
+for(const prop of ['readUnavailable={unavailable}','title="Отвязать устройство"','iconOnly','operation="user.panel_access.request"','permission="access:write"','target={row.id}','version={version}','payload={{ kind: "UNLINK_ONE", selector: device.selector }}']){
+  assert.ok(unlinkAction.includes(prop),"Single-device unlink must preserve "+prop);
+}
+const commandSource=await read("apps/admin/src/commands.tsx");
+assert.ok(commandSource.includes('if (sending.current || getSaved() || isBlocked() || readUnavailableRef.current) return;') &&
+  commandSource.includes('(readUnavailableRef.current && !getSaved())') &&
+  commandSource.includes('if (readUnavailableRef.current || !mounted.current || (scopeStore && isBlocked())) return;'),
+  "Unavailable reads must block new commands and post-step-up dispatch without preventing identical-key recovery");
 assert.ok(workspace.includes('role={valueText(row.role)} status={<StatusView presentation={lookupStatus(staffStatus, row.status, "admin")}/>}') && workspace.includes('<StaffProfile row={row} />'),"Staff Identity must use actual role and semantic status");
 assert.ok(admin.includes('<RecordFacts density="compact" className="admin-session-facts"') && admin.includes('lookupStatus(sessionContext, "CURRENT", "admin")'),"Admin session context and facts must use shared primitives");
 assert.ok(admin.includes('state === "ACTIVE" && typeof network?.prefix === "string" && network.prefix ?') && admin.includes('state === "ACTIVE" && !row.revokedAt && action?.(row)'),"Session privacy and action availability must remain independent of presentation");
