@@ -399,8 +399,8 @@ try {
     await until(`(${result})?.innerText.includes(${JSON.stringify(commandId)})`);
   }
   const submitRoutine = value => until(`(() => {
-    const section = [...document.querySelectorAll("details[open]")].find(node =>
-      node.querySelector("summary").textContent.trim() === ${JSON.stringify(value)});
+    const section = [...document.querySelectorAll("details[open], .mz-command-embedded")].find(node =>
+      node.checkVisibility() && (node.getAttribute("aria-label") === ${JSON.stringify(value)} || node.querySelector("summary")?.textContent.trim() === ${JSON.stringify(value)}));
     const button = section?.querySelector('button[type="submit"]');
     if (!button || button.disabled) return false;
     button.click();
@@ -658,6 +658,7 @@ try {
   await until(text(customer.email));
   await fit();
   assert.ok(await evaluate("document.querySelector('.mz-table-scroll').tabIndex === 0"));
+  assert.ok(await evaluate('Boolean(document.querySelector("#row-id-customer .mz-record-identity .mz-record-avatar")) && document.querySelectorAll("#row-id-customer > svg").length === 0'), "Shared identity without redundant glyph");
   for (const width of [320, 360, 390, 768]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: true });
     const geometry = `(() => {
@@ -671,11 +672,11 @@ try {
       if (!rail || rail.dataset.appearance !== "unified") return false;
       const bounds = rail.getBoundingClientRect();
       const buttons = [...rail.querySelectorAll("button")].filter(button => button.checkVisibility());
-      return buttons.length === 4 && buttons.every(button => {
+      return buttons.length === 5 && buttons.every(button => {
         const r = button.getBoundingClientRect();
         return r.width >= 44 && r.height >= 44 && r.left >= bounds.left - 1 && r.right <= bounds.right + 1 && Boolean(button.getAttribute("aria-label"));
       }) && bounds.right <= innerWidth + 1;
-    })()`), "Action capsule contains four accessible independent controls at " + width);
+    })()`), "Action capsule contains five accessible independent controls at " + width);
     await evaluate(`document.querySelector('.admin-list-toolbar button[aria-label="Все поля"]').click()`);
     await until('Boolean(document.querySelector(".admin-table-responsive[data-all-columns]"))');
     assert.ok(await evaluate(`(() => {
@@ -826,13 +827,13 @@ try {
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   await click("К списку");
   await until("location.pathname === '/users' && location.search.includes('status=ACTIVE')");
-  await click(customer.email);
+  await until('(() => { const link = document.getElementById("row-id-customer"); if (!link?.checkVisibility()) return false; link.click(); return true; })()');
   await until("Boolean(document.querySelector('.admin-customer'))");
   await click("К списку");
   await until("document.activeElement.id === 'row-id-customer'");
   await menu("Тарифы");
   await until(text(plan.name));
-  await click("Создать тариф");
+  await until('(() => { const b = document.querySelector(".admin-list-toolbar button[aria-label=\\\"Создание тарифа\\\"]"); if (!b?.checkVisibility()) return false; b.click(); return true; })()');
   assert.ok(await evaluate(`(() => { const input = document.querySelector(".admin-plan-draft input[name=deviceLimit]"); const wrapper = input?.closest(".mz-precision-input"); const unit = wrapper?.querySelector(".mz-precision-unit"); const hint = input?.getAttribute("aria-describedby")?.split(/\\s+/); return Boolean(unit && hint?.includes(unit.id) && input.labels.length === 1 && input.type === "number" && input.min === "1" && input.max === "100" && input.step === "1" && input.required && getComputedStyle(input).borderTopLeftRadius === "12px" && getComputedStyle(unit).position === "absolute"); })()`), "Plan creation uses native precision field and shared geometry");
   const automatic = await evaluate('document.querySelector(".admin-plan-draft input[name=code]").value');
   assert.match(automatic, /^[a-z0-9][a-z0-9-]{1,30}$/);
@@ -842,6 +843,11 @@ try {
     field.dispatchEvent(new Event("input", { bubbles: true }));
   })()`);
   await fillPlan("name", "Тариф 東京");
+  await evaluate(`document.querySelector(\'.admin-list-toolbar button[aria-label="Создание тарифа"]\').click()`);
+  await until('Boolean(document.querySelector(".admin-list-creation[hidden]"))');
+  await evaluate(`document.querySelector(\'.admin-list-toolbar button[aria-label="Создание тарифа"]\').click()`);
+  await until('Boolean(document.querySelector(".admin-list-creation:not([hidden])"))');
+  assert.equal(await evaluate('document.querySelector(".admin-plan-draft input[name=name]").value'), "Тариф 東京");
   assert.equal(await evaluate('document.querySelector(".admin-plan-draft input[name=code]").value'), automatic);
   await click("Указать код вручную");
   await fillPlan("code", "standard");
@@ -855,6 +861,7 @@ try {
   await submitRoutine("Создать тариф");
   await until(text("Повторить тот же запрос"));
   await until(text("Результат не подтверждён"));
+  await until('Boolean(document.querySelector(".admin-list-creation:not([hidden])") && document.querySelector(".admin-list-toolbar button[aria-controls$=create]").disabled && document.querySelector(".admin-list-toolbar button[aria-controls$=filters]").disabled)');
   assert.ok(await evaluate('Boolean(document.querySelector(".mz-quiet-signal[data-tone=waiting][role=alert] svg"))'), "Unconfirmed routine command uses waiting semantics");
   await click("Повторить тот же запрос");
   await verifyCommandResult("plan.create-saved");
@@ -962,12 +969,13 @@ try {
   }
   await menu("Сотрудники");
   await until('(() => { const state = document.querySelector("td[data-column=enrollmentState] .mz-semantic-status[data-known=true][data-tone=success]"); return state?.querySelector(".mz-semantic-status__label")?.textContent === "Подключён" && Boolean(state.querySelector("svg")); })()');
+  await until('(() => { const b = document.querySelector(".admin-list-toolbar button[aria-label=\\\"Добавление сотрудника\\\"]"); if (!b?.checkVisibility()) return false; b.click(); return true; })()');
   await click("Создать сотрудника");
   await fill("username", "new-employee");
   await fill("temporaryPassword", fixtureTemporary);
   await confirmIdentity(false);
   await verifyCommandResult("staff.create-saved");
-  await click(staff.username);
+  await until('(() => { const link = document.getElementById("row-staff-001"); if (!link?.checkVisibility()) return false; link.click(); return true; })()');
   await until('document.querySelectorAll(".mz-disclosure--group").length === 4');
   assert.ok(await evaluate('(() => { const groups=[...document.querySelectorAll(".mz-disclosure--group")]; return groups.every(g=>!g.open) && groups[3].querySelector(".mz-disclosure-label").textContent==="Техническая информация"; })()'));
   await evaluate('document.querySelectorAll(".mz-disclosure--group")[3].querySelector("summary").click()');
@@ -989,24 +997,19 @@ try {
   await fit();
   await menu("Пользователи");
   const beforeRoutine = stepUps;
-  await until('Boolean(document.querySelector(".admin-manual-registration"))');
-  assert.ok(await evaluate('Boolean(document.querySelector(".admin-customer-list-nav a[aria-current=page][href=\\\"/users\\\"]"))'));
-  await until('Boolean(document.querySelector(".admin-list-toolbar") && document.querySelector(".admin-list-results"))');
+  await until('Boolean(document.querySelector(".admin-list-toolbar button[aria-label=\\"Ручная регистрация\\"]"))');
+  assert.ok(await evaluate('Boolean(document.querySelector(".admin-customer-list-nav a[aria-current=page][href=\\"/users\\"]"))'));
+  assert.ok(await evaluate('Boolean(document.querySelector(".admin-list-creation[hidden] .admin-manual-registration"))'), "Registration is collapsed by default");
+  await evaluate(`document.querySelector('.admin-list-toolbar button[aria-label="Ручная регистрация"]').click()`);
+  await until('Boolean(document.querySelector(".admin-list-creation:not([hidden]) .mz-command-embedded"))');
   assert.ok(await evaluate(`(() => {
-    const list = document.querySelector(".admin-list-layout");
-    const registration = list?.querySelector(".admin-manual-registration");
-    const toolbar = list?.querySelector(".admin-list-toolbar");
-    const results = list?.querySelector(".admin-list-results");
-    return Boolean(registration && toolbar && results &&
-      (toolbar.compareDocumentPosition(results) & Node.DOCUMENT_POSITION_FOLLOWING) &&
-      (results.compareDocumentPosition(registration) & Node.DOCUMENT_POSITION_FOLLOWING) &&
-      !list.querySelector(".mz-data-list-header"));
-  })()`), "Manual registration remains below the results and the new toolbar, without duplicate list heading");
-  await click("Создать заявку на регистрацию");
+    const list = document.querySelector(".admin-list-layout"), toolbar = list.querySelector(".admin-list-toolbar"), creation = list.querySelector(".admin-list-creation"), results = list.querySelector(".admin-list-results");
+    return Boolean(toolbar && creation && results && (toolbar.compareDocumentPosition(creation) & Node.DOCUMENT_POSITION_FOLLOWING) && (creation.compareDocumentPosition(results) & Node.DOCUMENT_POSITION_FOLLOWING) && !list.querySelector(".mz-data-list-header"));
+  })()`), "Registration opens between toolbar and results without duplicate heading");
   await fill("email", "fixture-created@example.invalid");
   await submitRoutine("Создать заявку на регистрацию");
   await verifyCommandResult("user.create-saved");
-  await click(customer.email);
+  await until('(() => { const link = document.getElementById("row-id-customer"); if (!link?.checkVisibility()) return false; link.click(); return true; })()');
   await click("Активировать аккаунт вручную");
   await submitRoutine("Активировать аккаунт вручную");
   await verifyCommandResult("user.activate-saved");
@@ -1178,6 +1181,7 @@ try {
   await menu("Пользователи");
   await until(text(customer.email));
   assert.equal(await evaluate(text("Создать заявку на регистрацию")), false);
+  assert.equal(await evaluate('Boolean(document.querySelector(".admin-list-toolbar button[aria-label=\\"Ручная регистрация\\"]"))'), false);
   await send("Page.navigate", { url: origin + "/payments" });
   await until(text("Раздел закрыт"));
   await until('Boolean(document.querySelector(".mz-empty[data-empty-kind=restricted] .mz-empty-art"))');
@@ -1380,7 +1384,7 @@ try {
     await click("К началу");
     await until(text("25 на странице"));
     assert.ok(await evaluate("location.search.includes('status=ACTIVE') && !location.search.includes('cursor=')"));
-    await click(customer.email);
+    await until('(() => { const link = document.getElementById("row-id-customer"); if (!link?.checkVisibility()) return false; link.click(); return true; })()');
     await until(text("К списку"));
     await click("К списку");
     await until("document.activeElement.id === 'row-id-customer'");

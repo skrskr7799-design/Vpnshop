@@ -256,7 +256,7 @@ function Users() {
       ["registeredTo", "Конец периода регистрации (UTC)"], ...(canSeeFinance ?
         [["paidInWindow", "Оплатили в периоде", ["true"]] as [string, string, string[]]] : [])]}
     destination={row => "/users/" + row.id + search}
-    footer={canCreate && <section className="admin-manual-registration"><h2>Ручная регистрация</h2><p className="admin-meta">Создаёт заявку, а не активный аккаунт. Клиент самостоятельно завершает регистрацию.</p><UserCreate /></section>}>
+    creation={canCreate ? { label: "Ручная регистрация", icon: "userPlus", render: onActivityChange => <section className="admin-manual-registration"><h2>Ручная регистрация</h2><p className="admin-meta">Создаёт заявку, а не активный аккаунт. Клиент самостоятельно завершает регистрацию.</p><UserCreate embedded onActivityChange={onActivityChange} /></section> } : undefined}>
     {canActivate && <CustomerListNavigation />}
   </List></div><Outlet /></>;
 }
@@ -404,13 +404,30 @@ function StaffProfile({ row }: { row: Row }) {
     <Facts statusSource="/staff" data={row} keys={staffProfileFields.filter(key => Object.hasOwn(row,key))} />
   </section>;
 }
-function StaffOnboarding() {
+function StaffOnboarding({ onActivityChange }: { onActivityChange: (active: boolean) => void }) {
   const allowed = useCan("staff:write");
+  const [creating, setCreating] = useState(false);
+  const [inviting, setInviting] = useState(false);
+  useEffect(() => { onActivityChange(creating || inviting); }, [creating, inviting, onActivityChange]);
+  useEffect(() => () => onActivityChange(false), [onActivityChange]);
   if (!allowed) return null;
   return <section className="admin-manual-registration"><h2>Добавление сотрудника</h2>
     <p className="admin-meta">Создайте учётную запись с временным паролем или сформируйте приглашение.</p>
-    <div className="admin-staff-onboarding"><StaffCreate /><Invite /></div>
+    <div className="admin-staff-onboarding"><div inert={inviting}><StaffCreate onActivityChange={setCreating} /></div><div inert={creating}><Invite onActivityChange={setInviting} /></div></div>
   </section>;
+}
+function PlansList() {
+  const allowed = useCan("plans:write");
+  return <List title="Тарифы" path="/plans" columns={["name", "deviceLimit", "isActive", "code", "revision"]}
+    filters={[["active", "В продаже", ["true", "false"]]]} destination={row => "/plans/" + row.id}
+    creation={allowed ? {label:"Создание тарифа", render:onActivityChange => <section className="admin-manual-registration"><h2>Создание тарифа</h2><PlanCreate embedded onActivityChange={onActivityChange}/></section>} : undefined} />;
+}
+function StaffList() {
+  const allowed = useCan("staff:write");
+  return <List title="Сотрудники" path="/staff"
+    columns={["username", "role", "status", "activeSessions", "displayName", "enrollmentState", "createdAt", "lastLoginAt"]}
+    filters={[["q", "Имя пользователя"], ["role", "Роль", ["OWNER", "ADMIN", "SUPPORT"]], ["status", "Статус", ["ACTIVE", "BLOCKED", "DEACTIVATED"]]]}
+    destination={row => "/staff/" + row.id} creation={allowed ? {label:"Добавление сотрудника", icon:"userPlus", render:onActivityChange => <StaffOnboarding onActivityChange={onActivityChange}/>} : undefined} />;
 }
 function OwnSessions() {
   const [securityOpen, setSecurityOpen] = useState<string | null>("sessions");
@@ -650,8 +667,7 @@ export default function AdminWorkspace() {
         {row.revision !== null && row.currentRevision === row.revision && <Action title="Запросить повторную проверку"
           operation="job.requeue" permission="jobs:write" target={row.id} version={String(row.revision)} />}
       </>}</Detail>} />
-      <Route path="plans" element={<List title="Тарифы" path="/plans" columns={["name", "deviceLimit", "isActive", "code", "revision"]}
-        filters={[["active", "В продаже", ["true", "false"]]]} destination={row => "/plans/" + row.id}><PlanCreate /></List>} />
+      <Route path="plans" element={<PlansList />} />
       <Route path="plans/:id" element={<PlanDetail actions={(plan, versions, publications, section) => <PlanActions plan={plan} versions={versions} publications={publications} section={section} />} />} />
       <Route path="support" element={<SupportQueue />}>
         <Route path=":id" element={<SupportDetail command={(ticket, _refresh, history) => <SupportActions key={ticket.id} ticket={ticket} history={history} />} />} />
@@ -662,10 +678,7 @@ export default function AdminWorkspace() {
       <Route path="audit/:id" element={<Permit permission="audit:read"><Detail title="Запись аудита" path="/audit">
         {row => <section className="mz-card panel"><Facts statusSource="/audit" data={row} /></section>}
       </Detail></Permit>} />
-      <Route path="staff" element={<Permit permission="staff:read"><List title="Сотрудники" path="/staff"
-        columns={["username", "role", "status", "activeSessions", "displayName", "enrollmentState", "createdAt", "lastLoginAt"]}
-        filters={[["q", "Имя пользователя"], ["role", "Роль", ["OWNER", "ADMIN", "SUPPORT"]], ["status", "Статус", ["ACTIVE", "BLOCKED", "DEACTIVATED"]]]}
-        destination={row => "/staff/" + row.id} footer={<StaffOnboarding />} /></Permit>} />
+      <Route path="staff" element={<Permit permission="staff:read"><StaffList /></Permit>} />
       <Route path="staff/:id" element={<Permit permission="staff:read"><Detail title="Сотрудник" path="/staff" hideTitle>{row => <>
         <StaffProfile row={row} /><StaffActions key={row.id} row={row} />
         <Disclosure variant="group" icon="terminal" label="Техническая информация" description="Идентификаторы и служебные данные">

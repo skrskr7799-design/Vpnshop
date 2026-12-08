@@ -47,3 +47,25 @@
     outline: 1px solid Highlight; outline-offset: -2px;
   }
 }
+
+/* RF-02B: creation uses the same rail and the original command confirmation engine. */
+.admin-list-creation > .admin-manual-registration { border: 1px solid var(--mz-line); border-radius: var(--mzt-geometry-card); padding: 12px; background: var(--mz-surface); }
+.admin-list-creation .command form { margin-block: 4px 0; }
+.admin-list-creation .admin-staff-onboarding > div { min-width: 0; }
+.admin-identity-records .mz-record-identity { width: 100%; gap: 8px; }
+.admin-identity-records td:first-child > a { width: 100%; min-width: 0; }
+.admin-density-customer.admin-density-customer { grid-template-columns: minmax(0,1fr) auto; gap: 0 8px; }
+.admin-density-customer .admin-density-customer-time { grid-column: 1 / -1; padding-inline-start: 44px; }
+.admin-density-customer .admin-density-customer-status { grid-column: 2; }
+.admin-density-customer-link .mz-record-identity { width: 100%; gap: 8px; }
+@media (max-width: 819px) {
+  .admin-identity-records .mz-table-scroll { border: 0; background: transparent; }
+  .admin-identity-records tbody { display: grid; gap: 8px; }
+  .admin-identity-records tbody tr { border: 1px solid var(--mz-line); border-radius: var(--mzt-geometry-card); grid-template-columns: minmax(0,1fr) minmax(0,1fr); padding: 10px 12px; }
+  .admin-identity-records tbody tr:last-child { border-block-end: 1px solid var(--mz-line); }
+  .admin-identity-records tbody tr td, .admin-identity-records tbody tr:nth-child(even) td, .admin-identity-records tbody tr:hover td { min-width: 0; background: transparent; }
+  .admin-identity-records td:first-child > a { min-height: 44px; }
+  .admin-identity-records:not([data-all-columns]) td[data-column="status"]::before, .admin-identity-records:not([data-all-columns]) td[data-column="isActive"]::before { content: none; }
+  .admin-identity-records:not([data-all-columns]) td[data-column="status"], .admin-identity-records:not([data-all-columns]) td[data-column="isActive"] { grid-column: 2; grid-row: 2; justify-items: end; align-content: center; }
+  .admin-identity-records[data-record-kind="staff"]:not([data-all-columns]) td[data-column="activeSessions"] { grid-column: 1/-1; }
+}

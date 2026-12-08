@@ -205,6 +205,10 @@ function AllocationCell({ value }: { value: unknown }) {
     <Facts data={data} />
   </Disclosure>;
 }
+function CustomerIdentity({ row }: { row: Row }) {
+  const name = typeof row.mztName === "string" && row.mztName.trim() ? row.mztName : null;
+  return <Identity name={name ?? (typeof row.email === "string" ? row.email : null)} contact={name ? fieldText("email", row.email, "/users") : undefined} />;
+}
 export function Table({ rows, columns, destination, compactUsers, priority, emptyTitle, filtered = false, paginated = false, emptyConfirmed = false, support = false, orderList = false, statusSource, allColumns }: {
   rows: Row[]; columns: string[]; destination?: (row: Row) => string; compactUsers?: boolean; priority?: string[];
   emptyTitle?: string; filtered?: boolean; paginated?: boolean; emptyConfirmed?: boolean; support?: boolean; orderList?: boolean; statusSource?: string; allColumns?: boolean;
@@ -219,7 +223,7 @@ export function Table({ rows, columns, destination, compactUsers, priority, empt
     return emptyConfirmed ? <SemanticEmptyState kind={filtered || paginated ? "search" : "quiet"} title={title}>{description}</SemanticEmptyState> : null;
   }
   return <div className={(compactUsers ? "table-scroll admin-compact-users" : "table-scroll table-scroll--records")
-    + " admin-table-responsive" + (support ? " admin-ticket-table" : "")} data-all-columns={expanded || undefined}>
+    + " admin-table-responsive" + (support ? " admin-ticket-table" : "") + (statusSource === "/users" || statusSource === "/staff" || statusSource === "/plans" ? " admin-identity-records" : "")} data-record-kind={statusSource === "/users" ? "customer" : statusSource === "/staff" ? "staff" : statusSource === "/plans" ? "plan" : undefined} data-all-columns={expanded || undefined}>
     {allColumns === undefined && priority && columns.some((key, index) => index !== 0 && !priority.includes(key)) && <Button className="admin-table-expand" variant="quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
       <Icon name="layers" size={16} />{expanded ? "Краткий вид" : "Все поля"}
     </Button>}
@@ -237,9 +241,7 @@ export function Table({ rows, columns, destination, compactUsers, priority, empt
         data-priority={!priority || index === 0 || priority.includes(key) || undefined}
         data-wide={isKey || key === "reasonCode" || key === "allocation" || key === "createdAt" && compactUsers || undefined}>
         {index === 0 && destination
-          ? <Link id={"row-" + row.id} state={{ returnTo, focusRow: row.id }} to={destination(row)}>{compactUsers && <Icon name="users" size={19} />}
-            {compactUsers && typeof row.mztName === "string" && <b>{row.mztName}</b>}
-            {support && key === "subject" ? <SupportTicketIdentity ticket={row} /> : orderList && key === "id" ? <span className="admin-order-identity"><strong>{orderSnapshot?.name || "Заказ"}</strong><small className="admin-meta" title={row.id}>№ {shortReference(row.id)}</small></span> : key === "id" ? <span className="admin-key-link" title={row.id}><CodeDisplay>{row.id}</CodeDisplay></span> : fieldText(key, value, statusSource)}</Link>
+          ? <Link id={"row-" + row.id} state={{ returnTo, focusRow: row.id }} to={destination(row)}>{compactUsers ? <CustomerIdentity row={row} /> : statusSource === "/staff" && key === "username" ? <Identity name={typeof row.username === "string" ? row.username : null} /> : support && key === "subject" ? <SupportTicketIdentity ticket={row} /> : orderList && key === "id" ? <span className="admin-order-identity"><strong>{orderSnapshot?.name || "Заказ"}</strong><small className="admin-meta" title={row.id}>№ {shortReference(row.id)}</small></span> : key === "id" ? <span className="admin-key-link" title={row.id}><CodeDisplay>{row.id}</CodeDisplay></span> : fieldText(key, value, statusSource)}</Link>
           : key === "isActive" && typeof value === "boolean" ? <StatusView presentation={lookupStatus(offerSale, value ? "ACTIVE" : "INACTIVE", "admin")} mode="compact" />
           : support && key === "unread" ? (typeof value === "number" && value > 0 ? <span className="admin-ticket-unread" aria-label={`Новые события: ${value}`}>{value}</span> : null)
           : key === "allocation" ? <AllocationCell value={value} />
@@ -288,9 +290,10 @@ const listTitles: Record<string, string> = {
 };
 type FilterOption = string | { value: string; label: string };
 type Filter = [key: string, title: string, values?: readonly FilterOption[]];
-export function List({ title, path, columns, filters = [], destination, children, actions, nested = false, hideHeading = false, polling, footer, listTitle, emptyTitle, priority, renderRows }: {
+export function List({ title, path, columns, filters = [], destination, children, actions, nested = false, hideHeading = false, polling, footer, listTitle, emptyTitle, priority, renderRows, creation }: {
   title: string; path: string; columns: string[]; filters?: Filter[]; destination?: (row: Row) => string;
   children?: ReactNode; actions?: (rows: Row[]) => ReactNode; nested?: boolean; hideHeading?: boolean; polling?: number; footer?: ReactNode; listTitle?: string; emptyTitle?: string; priority?: string[]; renderRows?: (rows: Row[]) => ReactNode;
+  creation?: { label: string; icon?: IconName; render: (onActivityChange: (active: boolean) => void) => ReactNode };
 }) {
   const [params, setParams] = useSearchParams();
   const queryString = new URLSearchParams();
@@ -299,10 +302,11 @@ export function List({ title, path, columns, filters = [], destination, children
   const key = queryString.toString();
   const query = useAdmin<Page>(path + (key ? (path.includes("?") ? "&" : "?") + key : ""), polling ?? (path === "/support/cases" ? 30_000 : undefined));
   const [search, setSearch] = useState<Page>();
-  const [panel, setPanel] = useState<"search" | "filters" | null>(null);
+  const [panel, setPanel] = useState<"search" | "filters" | "create" | null>(null);
+  const [creationActive, setCreationActive] = useState(false);
   const [allColumns, setAllColumns] = useState(false);
   const panelId = useId();
-  const togglePanel = (next: "search" | "filters") => setPanel(current => current === next ? null : next);
+  const togglePanel = (next: "search" | "filters" | "create") => { if (!creationActive) setPanel(current => current === next ? null : next); };
   const [finding, setFinding] = useState(false);
   const lookup = useRef<AbortController>(null);
   const location = useLocation();
@@ -342,7 +346,7 @@ export function List({ title, path, columns, filters = [], destination, children
   const resolvedPriority = priority ?? compactColumns[path.split("?")[0] ?? path];
   const canExpand = !renderRows && path !== "/audit" && Boolean(data?.items.length) && Boolean(resolvedPriority && columns.some((field,index) => index !== 0 && !resolvedPriority.includes(field)));
   const canRefresh = Boolean(data && !search && !denied);
-  const actionCount = Number(canSearch) + Number(filters.length > 0) + Number(canRefresh) + Number(canExpand);
+  const actionCount = Number(canSearch) + Number(filters.length > 0) + Number(canRefresh) + Number(canExpand) + Number(Boolean(creation));
   const filterForm = filters.length > 0 && <form key={filters.map(([key]) => params.get(key)).join("|")} className="filters" aria-label="Фильтры списка"
       onSubmit={event => {
         event.preventDefault();
@@ -367,12 +371,14 @@ export function List({ title, path, columns, filters = [], destination, children
     {actionCount > 0 && <div className="admin-list-toolbar">
       <div className="admin-list-toolbar-label">{data && !denied && <><span className="mz-data-list-count">{adminNumber(data.items.length)} на странице</span>{search && <span className="admin-meta">Результаты поиска</span>}</>}</div>
       <ActionRail label="Управление списком" appearance={actionCount > 1 ? "unified" : "individual"}>
-        {canSearch && <IconButton icon="search" label="Поиск записи" title="Поиск записи" type="button" aria-expanded={panel === "search"} aria-controls={panelId + "-search"} data-selected={Boolean(search) || undefined} onClick={() => togglePanel("search")} />}
-        {filters.length > 0 && <IconButton icon="filter" label={activeFilters ? "Фильтры · применены" : "Фильтры"} title={activeFilters ? "Фильтры · применены" : "Фильтры"} type="button" aria-expanded={panel === "filters"} aria-controls={panelId + "-filters"} data-selected={activeFilters || undefined} onClick={() => togglePanel("filters")} />}
+        {canSearch && <IconButton icon="search" label="Поиск записи" title="Поиск записи" type="button" aria-expanded={panel === "search"} aria-controls={panelId + "-search"} disabled={creationActive} data-selected={Boolean(search) || undefined} onClick={() => togglePanel("search")} />}
+        {filters.length > 0 && <IconButton icon="filter" label={activeFilters ? "Фильтры · применены" : "Фильтры"} title={activeFilters ? "Фильтры · применены" : "Фильтры"} type="button" aria-expanded={panel === "filters"} aria-controls={panelId + "-filters"} disabled={creationActive} data-selected={activeFilters || undefined} onClick={() => togglePanel("filters")} />}
         {canRefresh && <Button variant="quiet" className="mz-icon-button admin-list-refresh" type="button" aria-label="Обновить список" title="Обновить список" disabled={query.isFetching} onClick={() => void query.refetch()}><Icon name="refresh"/><LivingRefresh active={query.isFetching && !query.isError && !query.isPending} /></Button>}
         {canExpand && <IconButton icon="layers" label={allColumns ? "Краткий вид" : "Все поля"} title={allColumns ? "Краткий вид" : "Все поля"} type="button" aria-pressed={allColumns} onClick={() => setAllColumns(value => !value)} />}
+        {creation && <IconButton icon={creation.icon ?? "plus"} label={creation.label} title={creation.label} type="button" aria-expanded={panel === "create"} aria-controls={panelId + "-create"} disabled={creationActive} onClick={() => togglePanel("create")} />}
       </ActionRail>
     </div>}
+    {creation && <div id={panelId + "-create"} className="admin-list-panel admin-list-creation" hidden={panel !== "create"}>{creation.render(setCreationActive)}</div>}
     {canSearch && <div id={panelId + "-search"} className="admin-list-panel" hidden={panel !== "search"}><form className="filters admin-record-search" aria-label="Поиск записи" onSubmit={event => void find(event)}>
       <FormField label="Искать по">{control => <Select {...control} name="kind"><option value="ORDER">{path === "/users" ? "ID клиента" : "ID заказа"}</option>
         {path === "/users" && <option value="EMAIL">Подтверждённая почта</option>}
@@ -551,10 +557,8 @@ function RecentUsers() {
     <RequestState state={users} layout="compact-records" label="Загружаем клиентов…" />
     {users.data && !users.isError && (users.data.items.length ? <ul className="admin-density-customers">
       {users.data.items.map(row => <li key={row.id} className="admin-density-customer">
-        <Icon name="users" size={19} />
         <Link id={"row-" + row.id} className="admin-density-customer-link" state={{ returnTo: location.pathname + location.search, focusRow: row.id }} to={`/users/${row.id}`}>
-          <Identity name={typeof row.mztName === "string" && row.mztName.trim() ? row.mztName : typeof row.email === "string" ? row.email : null}
-            contact={typeof row.mztName === "string" && row.mztName.trim() ? fieldText("email", row.email, "/users") : undefined}/>
+          <CustomerIdentity row={row} />
         </Link>
         <div className="admin-density-customer-status">{fieldText("status", row.status, "/users")}</div>
         <time className="admin-density-customer-time" dateTime={typeof row.createdAt === "string" ? row.createdAt : undefined}>{adminTime(row.createdAt)}</time>

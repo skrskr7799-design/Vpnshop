@@ -17,7 +17,8 @@ import { usePublicationRecovery } from "./publication-recovery";
 import { useCan, useSession } from "./session";
 import { RequestState, Table, useAdmin, type Page, type Row } from "./views";
 
-export function PlanCreate() {
+type CreateActionOptions = { embedded?: boolean; onActivityChange?: (active: boolean) => void };
+export function PlanCreate(options: CreateActionOptions = {}) {
   const allowed = useCan("plans:write");
   const [automaticCode, setAutomaticCode] = useState(() => allowed ? createDraftPlanCode(crypto.randomUUID()) : "");
   const [manual, setManual] = useState(false);
@@ -25,7 +26,7 @@ export function PlanCreate() {
   const [name, setName] = useState("");
   const [limit, setLimit] = useState("5");
   if (!allowed) return null;
-  return <Action title="Создать тариф" operation="plan.create" permission="plans:write" version={0}
+  return <Action {...options} retainWhileActive title="Создать тариф" operation="plan.create" permission="plans:write" version={0}
     target={body => String(body.code)} fields={[
       { name: "name", label: "Название" },
       { name: "deviceLimit", label: "Лимит устройств", type: "number" },
@@ -246,13 +247,13 @@ function Refunds({ row }: { row: Row }) {
         { name: "currency", label: "Валюта", options: ["RUB", "USD", "XTR"] }]} />
   </section>;
 }
-export function Invite() {
-  return <Action title="Пригласить сотрудника" operation="staff.invite" permission="staff:write" version={0}
+export function Invite(options: CreateActionOptions = {}) {
+  return <Action {...options} retainWhileActive title="Пригласить сотрудника" operation="staff.invite" permission="staff:write" version={0}
     target={body => String(body.email).toLowerCase()} fields={[{ name: "email", label: "Служебная почта", type: "email" },
       { name: "role", label: "Роль", options: ["SUPPORT", "ADMIN"] }]} />;
 }
-export function StaffCreate() {
-  return <Action title="Создать сотрудника" operation="staff.create" permission="staff:write" target="new" version={0}
+export function StaffCreate(options: CreateActionOptions = {}) {
+  return <Action {...options} retainWhileActive title="Создать сотрудника" operation="staff.create" permission="staff:write" target="new" version={0}
     fields={[
       { name: "username", label: "Имя пользователя" }, { name: "displayName", label: "Отображаемое имя", required: false },
       { name: "contactEmail", label: "Контактная почта", type: "email", required: false },
@@ -260,8 +261,8 @@ export function StaffCreate() {
       { name: "temporaryPassword", label: "Временный пароль (действует 24 часа)", type: "password" },
     ]} />;
 }
-export function UserCreate() {
-  return <Action title="Создать заявку на регистрацию" operation="user.create" permission="users:create" target="new" version={0}
+export function UserCreate(options: CreateActionOptions = {}) {
+  return <Action {...options} retainWhileActive title="Создать заявку на регистрацию" operation="user.create" permission="users:create" target="new" version={0}
     fields={[{ name: "email", label: "Электронная почта", type: "email" }]} />;
 }
 export function CustomerCredentials({ row }: { row: Row }) {
