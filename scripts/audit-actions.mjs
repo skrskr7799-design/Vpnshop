@@ -40,3 +40,8 @@ assert.deepEqual([...literals].filter(op=>!known.has(op)),[],"Review presentatio
 assert.deepEqual(dynamic.sort(),['apps/admin/src/AdminWorkspace.tsx:canReply ? "support.reply" : "support.action"'],"Review dynamic command presentation");
 for(const op of ["support.reply","support.action"]) assert.ok(known.has(op));
 console.log("MZT action inventory:",{files,buttons,disclosures,rails,nativeExceptions:[...raw],literalOperations:literals.size,dynamicSites:dynamic.length});
+// RF-02D: prevent an added or removed List call site from silently escaping the reviewed screen matrix.
+const workspace=await readFile(join(root,"apps/admin/src/AdminWorkspace.tsx"),"utf8");
+const smoke=await readFile(join(root,"apps/admin/scripts/admin-browser-smoke.mjs"),"utf8");
+assert.equal([...workspace.matchAll(/<List\b/g)].length,21,"Review new/removed List call sites and update RF-02D browser matrix");
+assert.equal([...smoke.matchAll(/\blistActions:\s*\[/g)].length,22,"21 List routes and nested finance attempt variant need explicit action expectations");

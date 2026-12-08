@@ -58,6 +58,8 @@ let campaignCursorFetches = 0;
 let campaignFirstFetches = 0;
 let serviceReads = 0;
 let versionReads = 0;
+let registrationReads = 0;
+let holdRegistrationRead = false;
 let staffKeyReads = 0;
 let inventoryExpectedTotal = 251;
 const customer = { activation: "PENDING", emailVerified: false, id: "id-customer", email: "p•••@example.invalid", status: "ACTIVE", createdAt: now };
@@ -163,6 +165,20 @@ const server = createServer(async (req, res) => {
     const start = Number(searchParams.get("cursor") ?? 0);
     const limit = Number(searchParams.get("limit") ?? 25);
     return json({ items: listCustomer.slice(start, start + limit), nextCursor: start + limit < listCustomer.length ? String(start + limit) : null });
+  }
+  if (path === "/api/users/registrations") {
+    if (!admin) return json({ error: { code: "FORBIDDEN" } }, 403);
+    registrationReads++;
+    for (let i=0;holdRegistrationRead && i<200;i++) await delay(50);
+    return json(pages([{ id:"registration-fixture", email:"pending@example.invalid", state:"AWAITING_REVIEW", createdAt:now, expiresAt:new Date(Date.parse(now)+86400000).toISOString(), version:now }]));
+  }
+  if (path === "/api/users/id-customer/notices") {
+    if (!admin) return json({ error: { code: "FORBIDDEN" } }, 403);
+    return json(pages([{ id:"customer-notice-fixture", title:"Сервисное сообщение", body:"Проверка доставки уведомления.", marketing:false, createdAt:now, readAt:null }]));
+  }
+  if (path === "/api/users/id-customer/sessions") {
+    if (!admin) return json({ error: { code: "FORBIDDEN" } }, 403);
+    return json(pages([{ ...session, current:false, network:null }, expiredSession]));
   }
   if (path === "/api/orders") return json(pages([order]));
   if (path === "/api/orders/order-1") return json(order);
@@ -1414,6 +1430,24 @@ try {
   if (process.env.MZT_VISUAL_DIR) {
     unreadNotices = 105;
     capturingScreens = true;
+    // A read-only list has zero actions until its first successful response.
+    // The response unlocks exactly one real refresh action, not an empty capsule.
+    signedIn = true;
+    role = "OWNER";
+    holdRegistrationRead = true;
+    const beforeRegistration = registrationReads;
+    await send("Page.navigate", { url: origin + "/users/registrations" });
+    await until('Boolean(document.querySelector(".admin-list-layout [data-load-layout=records]"))');
+    assert.equal(await evaluate('document.querySelectorAll(".admin-list-layout > .admin-list-toolbar").length'),0,"Pending read-only list has no empty action rail");
+    holdRegistrationRead = false;
+    await until(text("pending@example.invalid"));
+    assert.ok(await evaluate(`(() => {const rail=document.querySelector('.admin-list-layout > .admin-list-toolbar > .mz-action-rail');return rail?.dataset.appearance==='individual' && rail.querySelectorAll('button').length===1 && rail.querySelector('button').getAttribute('aria-label')==='Обновить список';})()`),"Loaded registration list has one actual read action");
+    const beforeRegistrationRefresh=registrationReads;
+    assert.ok(beforeRegistrationRefresh>beforeRegistration);
+    await until(`(() => {const b=document.querySelector('.admin-list-layout > .admin-list-toolbar button[aria-label="Обновить список"]');if(!b||b.disabled)return false;b.click();return true;})()`);
+    for(let i=0;i<100&&registrationReads===beforeRegistrationRefresh;i++)await delay(50);
+    assert.ok(registrationReads>beforeRegistrationRefresh,"Singleton registration action performs a real read");
+    console.log("MZT Admin Action Matrix: zero pending and real singleton read passed");
     await visualQa({ site: "admin", dist, send, evaluate, until, origin,
       prepare: screen => { signedIn = !screen.guest; role = "OWNER"; panelDisabled = screen.id !== "dashboard" && screen.id !== "operations-unavailable"; customerRight = screen.id === "user-subscription-empty" ? "EMPTY" : "ACTIVE"; panelDevicesReady = screen.id === "user-devices-ready"; },
       afterLoad: async screen => {
@@ -1481,42 +1515,47 @@ try {
         { id: "login", path: "/login", ready: "Вход", guest: true, measure: true },
         { id: "invitation", path: "/invitation", ready: "Код приглашения", guest: true },
         { id: "dashboard", path: "/", ready: "Движения по валюте", measure: true },
-        { id: "users", path: "/users", ready: customer.email },
+        { id: "users", listActions: ["Поиск записи","Фильтры","Обновить список","Все поля","Ручная регистрация"], path: "/users", ready: customer.email },
+        { id: "user-registrations", listActions: ["Обновить список"], path: "/users/registrations", ready: "pending@example.invalid" },
         { id: "user-details", path: "/users/id-customer", ready: "Профиль" },
         { id: "user-subscription-empty", path: "/users/id-customer", ready: "Нет подписки" },
         { id: "user-devices", path: "/users/id-customer", ready: "Профиль", afterLoad: true },
         { id: "user-devices-ready", path: "/users/id-customer", ready: "Профиль", afterLoad: true },
-        { id: "user-periods", path: "/users/id-customer/periods", ready: order.id },
-        { id: "subscriptions", path: "/subscriptions", ready: customer.id },
-        { id: "orders", path: "/orders", ready: order.id },
+        { id: "user-periods", listActions: ["Обновить список"], path: "/users/id-customer/periods", ready: order.id },
+        { id: "user-notices", listActions: ["Обновить список"], path: "/users/id-customer/notices", ready: "Сервисное сообщение" },
+        { id: "user-sessions", listActions: ["Обновить список"], path: "/users/id-customer/sessions", ready: "Safari · iOS" },
+        { id: "subscriptions", listActions: ["Фильтры","Обновить список","Все поля"], path: "/subscriptions", ready: customer.id },
+        { id: "orders", listActions: ["Поиск записи","Фильтры","Обновить список","Все поля"], path: "/orders", ready: order.id },
         { id: "order-details", path: "/orders/order-1", ready: "От оплаты до подключения" },
-        { id: "order-finance", path: "/orders/order-1/finance", ready: movement.id },
-        { id: "payments", path: "/payments", ready: movement.id },
-        { id: "payment-cases", path: "/payments/cases", ready: paymentCase.id },
+        { id: "order-finance", listActions: ["Фильтры","Обновить список","Все поля"], path: "/orders/order-1/finance", ready: movement.id },
+        { id: "order-finance-attempts", listActions: ["Фильтры · применены","Обновить список","Все поля"], path: "/orders/order-1/finance?kind=attempts", ready: paymentAttempt.id },
+        { id: "payments", listActions: ["Фильтры","Обновить список","Все поля"], path: "/payments", ready: movement.id },
+        { id: "payment-attempts", listActions: ["Фильтры","Обновить список","Все поля"], path: "/payments/attempts", ready: paymentAttempt.id },
+        { id: "payment-cases", listActions: ["Фильтры","Обновить список","Все поля"], path: "/payments/cases", ready: paymentCase.id },
         { id: "payment-case-details", path: "/payments/cases/case-payment-001", ready: paymentCase.id },
-        { id: "fulfillment", path: "/jobs", ready: job.id },
+        { id: "fulfillment", listActions: ["Фильтры","Обновить список","Все поля"], path: "/jobs", ready: job.id },
         { id: "fulfillment-details", path: "/jobs/job-pending", ready: job.id },
-        { id: "plans", path: "/plans", ready: plan.name },
+        { id: "plans", listActions: ["Фильтры","Обновить список","Все поля","Создание тарифа"], path: "/plans", ready: plan.name },
         { id: "offer-versions", path: "/plans/fixture-plan", ready: "offer-002" },
         { id: "offer-schedule", path: "/plans/fixture-plan", ready: "Расписание публикаций", afterLoad: true },
         { id: "offer-confirmation", path: "/plans/fixture-plan", ready: "offer-002", afterLoad: true },
-        { id: "support", path: "/support", ready: ticket.subject },
+        { id: "support", listActions: ["Фильтры","Обновить список","Все поля"], path: "/support", ready: ticket.subject },
         { id: "support-thread", path: "/support/case-1", ready: "Переписка" },
         { id: "support-details-open", path: "/support/case-1", ready: "Переписка", afterLoad: true },
-        { id: "staff", path: "/staff", ready: staff.username },
+        { id: "staff", listActions: ["Фильтры","Обновить список","Все поля","Добавление сотрудника"], path: "/staff", ready: staff.username },
         { id: "staff-details", path: "/staff/staff-001", ready: staff.email },
-        { id: "staff-sessions", path: "/staff/staff-001/sessions", ready: "Safari · iOS" },
-        { id: "security", path: "/security", ready: "Safari · iOS" },
+        { id: "staff-sessions", listActions: ["Обновить список"], path: "/staff/staff-001/sessions", ready: "Safari · iOS" },
+        { id: "security", listActions: ["Обновить список"], path: "/security", ready: "Safari · iOS" },
         { id: "security-2fa", path: "/security", ready: "Безопасность и сессии", afterLoad: true },
         { id: "security-keys", path: "/security", ready: "Безопасность и сессии", afterLoad: true },
-        { id: "audit", path: "/audit", ready: "Публикация тарифа" },
+        { id: "audit", listActions: ["Фильтры","Обновить список"], path: "/audit", ready: "Публикация тарифа" },
         { id: "audit-details", path: "/audit/audit-fixture-001", ready: historical.action },
         { id: "segments", path: "/segments", ready: "Сохранённые сегменты" },
         { id: "operations", path: "/operations", ready: "Отключено" },
         { id: "operations-unavailable", path: "/operations", ready: "Недоступно" },
-        { id: "panel-inventory", path: "/operations/inventory", ready: "Проверено 50" },
-        { id: "panel-adoption", path: "/operations/inventory/inventory-completed", ready: "Принять профиль" },
-        { id: "panel-access-review", path: "/operations/panel-access", ready: "Перевыпуск ссылки", afterLoad: true },
+        { id: "panel-inventory", listActions: ["Обновить список","Все поля"], path: "/operations/inventory", ready: "Проверено 50" },
+        { id: "panel-adoption", listActions: ["Обновить список","Все поля"], path: "/operations/inventory/inventory-completed", ready: "Принять профиль" },
+        { id: "panel-access-review", listActions: ["Фильтры","Обновить список","Все поля"], path: "/operations/panel-access", ready: "Перевыпуск ссылки", afterLoad: true },
         { id: "not-found", path: "/page-not-found", ready: "Страница не найдена" },
       ] });
     await send("Page.navigate", { url: origin + "/audit" });

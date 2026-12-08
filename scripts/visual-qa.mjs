@@ -60,7 +60,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
   await send("Page.enable");
   await send("Page.addScriptToEvaluateOnNewDocument", { source: monitor });
   const captureScreenshots = process.env.MZT_CAPTURE_SCREENSHOTS !== "false";
-  const metrics = { responsive: [], performance: [], assets: {}, accessibility: {}, screenshots: { enabled: captureScreenshots, count: 0 } };
+  const metrics = { responsive: [], listActions: [], performance: [], assets: {}, accessibility: {}, screenshots: { enabled: captureScreenshots, count: 0 } };
   console.log(`${site}: screenshot capture ${captureScreenshots ? "enabled" : "disabled (all responsive and performance checks retained)"}`);
   const viewport = (width, height = 900) => send("Emulation.setDeviceMetricsOverride", {
     width, height, deviceScaleFactor: 1, mobile: width < 768,
@@ -292,6 +292,35 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
       assert.ok(geometry.modal, `${site} ${screen.id} dialog placement at ${width}px`);
       assert.deepEqual(geometry.unlabeled, [], `${site} ${screen.id} field labels`);
       assert.deepEqual(geometry.narrow, [], `${site} ${screen.id} control targets`);
+      if (site === "admin" && screen.listActions) {
+        const expected = screen.listActions.filter(label => width < 820 || label !== "Все поля");
+        await until(`(() => {
+          const lists=[...document.querySelectorAll('.admin-list-layout')].filter(e=>e.checkVisibility());
+          return lists.length===1 && Boolean(lists[0].querySelector(':scope > .admin-list-results'));
+        })()`);
+        const actions = await evaluate(`(() => {
+          const list=[...document.querySelectorAll('.admin-list-layout')].find(e=>e.checkVisibility());
+          const toolbars=[...list.querySelectorAll(':scope > .admin-list-toolbar')].filter(e=>e.checkVisibility());
+          const rail=toolbars[0]?.querySelector(':scope > .mz-action-rail');
+          const controls=rail?[...rail.querySelectorAll(':scope > button')].filter(e=>e.checkVisibility()):[];
+          const bounds=rail?.getBoundingClientRect();
+          return { toolbarCount:toolbars.length, names:controls.map(e=>e.getAttribute('aria-label')),
+            border:rail?getComputedStyle(rail).borderLeftWidth:null,
+            targets:controls.every(e=>{const r=e.getBoundingClientRect();return r.width>=44&&r.height>=44&&r.left>=bounds.left-1&&r.right<=bounds.right+1&&r.top>=bounds.top-1&&r.bottom<=bounds.bottom+1;}),
+            variants:controls.every(e=>e.classList.contains('mz-button')&&e.classList.contains('mz-icon-button')&&e.type==='button'&&Boolean(e.title)),
+            panelReferences:controls.every(e=>!e.hasAttribute('aria-controls')||(e.getAttribute('aria-expanded')==='false'&&document.getElementById(e.getAttribute('aria-controls'))?.hidden===true)),
+            density:controls.every(e=>!e.hasAttribute('aria-pressed')||e.getAttribute('aria-pressed')==='false'),
+            singleton:controls.length!==1||getComputedStyle(controls[0]).borderLeftWidth==='1px',
+            count:!!toolbars[0]?.querySelector('.mz-data-list-count'),
+            duplicateHeader:!!list.querySelector(':scope > .admin-list-results > .mz-data-list-header')
+          };
+        })()`);
+        assert.deepEqual(actions.names, expected, `Admin RF-02D ${screen.id} actions at ${width}`);
+        assert.equal(actions.toolbarCount, expected.length ? 1 : 0, `Admin RF-02D ${screen.id} toolbar count at ${width}`);
+        assert.ok(actions.targets && actions.variants && actions.panelReferences && actions.density && actions.count && !actions.duplicateHeader, `Admin RF-02D ${screen.id} accessible action contract at ${width}: ${JSON.stringify(actions)}`);
+        assert.ok(expected.length>1 ? actions.border==="1px" : actions.border==="0px" && actions.singleton, `Admin RF-02D ${screen.id} actual capsule/singleton styling at ${width}: ${JSON.stringify(actions)}`);
+        metrics.listActions.push({screen:screen.id,width,actions:actions.names,appearance:expected.length>1?"unified":"individual"});
+      }
       if (site === "web" && ["orders","orders-long"].includes(screen.id)) {
         const record = await evaluate(`(() => {
           const card=document.querySelector(".mz-record-card[data-density=balanced]");
@@ -597,6 +626,11 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
     }
   }
   assert.equal(metrics.responsive.length, screens.length * viewports.length, "Full responsive matrix retained");
+  if (site === "admin") {
+    assert.equal(screens.filter(screen=>screen.listActions).length,22,"All 21 List sites plus nested finance attempt variant must remain in the action matrix");
+    assert.equal(metrics.listActions.length,22*viewports.length,"Full List action matrix retained");
+    console.log(`Admin RF-02D: ${metrics.listActions.length} scoped action checks across 21 List sites plus finance variant`);
+  }
   assert.equal(metrics.screenshots.count, captureScreenshots ? screens.length * snapshotWidths.length : 0, "Screenshot mode evidence count");
   console.log(`${site}: ${metrics.responsive.length} viewport checks; ${metrics.screenshots.count} screenshots; QA and performance evidence in ${output}`);
 }

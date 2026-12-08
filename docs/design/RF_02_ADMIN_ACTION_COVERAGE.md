@@ -82,3 +82,32 @@ RF-02C3A correction #2: [CI 48057336078](https://github.com/skrskr7799-design/Vp
 RF-02C3A green: CI 48060027135, 507 unit/820 responsive checks, shared ticket record and focus verified. RF-02C3B: shared inventory ProcessingProgress with unknown counts, publication and offer-history compact records without fictitious refresh, staff passkey shared records and scoped actual actions; protected proof and command flows unchanged. New CI pending. Still review remaining nested finance, diagnostic and generic records, actual visual action variants and all per-screen acceptance in RF-02D/RF-03.
 
 RF-02C3B green: CI 48064110393, job 147469509890, 507 unit/820 viewport checks. RF-02C3C: common List ordinary table-based routes now use existing recordCards mobile geometry; customer/staff/plan/ticket/audit/session special renderers excluded. Nested finance and inventory finding full-fields mode, actionable diagnostic groups and explicit navigation, no new read endpoints. Existing flat service observations deliberately retained per browser no-outline guard. Browser/source coverage added, candidate CI pending. Whole-admin RF-02D and RF-03 visual action audit still open.
+
+RF-02C3C accepted in CI 48066888527, 507 unit/820 viewport checks. RF-02D1 matrix (OWNER, pending CI): 21 List routes with 22 states (finance transactions/attempts), 10 widths, 220 explicit action checks; zero pending and single real refresh tested separately. Existing visual QA grows to 46 admin states / 460 widths. The following expectations are source-derived, not yet browser-accepted for this commit:
+
+| Screen | Mobile actions | Desktop actions |
+|---|---|---|
+| users | Поиск записи; Фильтры; Обновить список; Все поля; Ручная регистрация | Поиск записи; Фильтры; Обновить список; Ручная регистрация |
+| user-registrations | Обновить список | Обновить список |
+| user-periods | Обновить список | Обновить список |
+| user-notices | Обновить список | Обновить список |
+| user-sessions | Обновить список | Обновить список |
+| orders | Поиск записи; Фильтры; Обновить список; Все поля | Поиск записи; Фильтры; Обновить список |
+| order-finance | Фильтры; Обновить список; Все поля | Фильтры; Обновить список |
+| order-finance-attempts | Фильтры · применены; Обновить список; Все поля | Фильтры · применены; Обновить список |
+| payments | Фильтры; Обновить список; Все поля | Фильтры; Обновить список |
+| payment-attempts | Фильтры; Обновить список; Все поля | Фильтры; Обновить список |
+| payment-cases | Фильтры; Обновить список; Все поля | Фильтры; Обновить список |
+| subscriptions | Фильтры; Обновить список; Все поля | Фильтры; Обновить список |
+| fulfillment | Фильтры; Обновить список; Все поля | Фильтры; Обновить список |
+| plans | Фильтры; Обновить список; Все поля; Создание тарифа | Фильтры; Обновить список; Создание тарифа |
+| support | Фильтры; Обновить список; Все поля | Фильтры; Обновить список |
+| audit | Фильтры; Обновить список | Фильтры; Обновить список |
+| staff | Фильтры; Обновить список; Все поля; Добавление сотрудника | Фильтры; Обновить список; Добавление сотрудника |
+| staff-sessions | Обновить список | Обновить список |
+| security | Обновить список | Обновить список |
+| panel-inventory | Обновить список; Все поля | Обновить список |
+| panel-adoption | Обновить список; Все поля | Обновить список |
+| panel-access-review | Фильтры; Обновить список; Все поля | Фильтры; Обновить список |
+
+Independent read controls, role-specific permission states (ADMIN/SUPPORT) and whole-admin visual action audit are not covered by this OWNER matrix alone. Existing protected navigation and proof components unchanged. RF-02D2/RF-03 remain open.
