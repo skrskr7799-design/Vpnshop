@@ -37,7 +37,7 @@ try {
   await send("Page.enable");
   const {frameTree} = await send("Page.getFrameTree");
   await send("Page.setDocumentContent", {frameId:frameTree.frame.id,html});
-  const compatible = await evaluate('CSS.supports("clip-path", "polygon(evenodd 0 0, 100% 0, 100% 100%, 0 100%)")');
+  const compatible = await evaluate('CSS.supports("clip-path", "polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%)")');
   const supported = await evaluate('CSS.supports("clip-path", "shape(evenodd from 0 0, line to 100% 0, line to 100% 100%, close, move to 10px 10px, line to 20px 10px, line to 20px 20px, close)")');
   const output = process.env.MZT_VISUAL_DIR ? join(process.env.MZT_VISUAL_DIR,"geometry") : undefined;
   if (output) await mkdir(output,{recursive:true});

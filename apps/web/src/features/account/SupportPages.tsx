@@ -1,3 +1,4 @@
+import "./ticket-dialog.css";
 import { shortReference } from "@vpn/ui/records";
 import { formatInstant, instantDayKey } from "@vpn/shared/format/temporal";
 import { TimelineEntry } from "@vpn/ui/events";
@@ -77,7 +78,7 @@ export function SupportPage() {
   }
   return <><PageHeader title="Поддержка" actions={!closed && <Button onClick={() => setOpen(true)}>Новое обращение</Button>} />
     {closed && <p className="mz-muted">Приём новых обращений временно прекращён. Текущие обращения доступны.</p>}
-    <Dialog open={open && !closed} title="Новое обращение" busy={pending} onClose={() => setOpen(false)}>
+    <Dialog open={open && !closed} title="Новое обращение" busy={pending} onClose={() => setOpen(false)} className="mzt-ticket-create" focusTitle>
       <p className="mz-muted">Укажите заказ, если вопрос касается оплаты или доступа. Не отправляйте пароли, платёжные данные и ссылки для подключения.</p>
       <form className="mzt-form" onSubmit={event => void submit(event)}>
         <FormField label="Тема">{control => <Input {...control} name="subject" maxLength={120} required />}</FormField>

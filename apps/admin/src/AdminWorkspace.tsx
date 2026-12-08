@@ -1,3 +1,4 @@
+import { WorkspaceOpening } from "./WorkspaceOpening";
 import { productDiagnosticFacts, serviceDiagnosticFacts } from "./diagnostic-presentation";
 import { Identity, RecordFacts, shortReference } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
@@ -49,7 +50,8 @@ function Guard() {
       catch (error) { if (error instanceof ApiError && error.status === 401) return null; throw error; }
     }, retry: false, refetchInterval: 30_000,
   });
-  if (me.isPending || me.isError) return <SignatureScene brand={<BrandMark />}>
+  if (me.isPending) return <WorkspaceOpening />;
+  if (me.isError) return <SignatureScene brand={<BrandMark />}>
     <div className="admin-signin"><h1>Администрирование</h1><RequestState state={me} /></div>
   </SignatureScene>;
   if (!me.data) return <Navigate to="/login" replace />;

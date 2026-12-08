@@ -31,6 +31,7 @@ let holdUsersRefresh = false;
 let usersRefreshStatus = 200;
 let usersRefreshRequests = 0;
 let holdDashboard = false;
+let holdAdminOpening = false;
 let commandCalls = 0;
 let draftCalls=0, draftKey, draftBody;
 let receiptChecks=0;
@@ -127,8 +128,11 @@ const server = createServer(async (req, res) => {
   const admin = role === "OWNER";
   const permissions = ["dashboard:read", "users:read", "orders:read", "plans:read", "support:read", "support:reply", "ops:read", "jobs:read",
     ...(admin ? ["jobs:write", "bindings:write", "access:write", "plans:write", "finance:read", "audit:read", "staff:read", "staff:write", "users:create", "users:write", "security:self", "support:write", "settings:write", ...(subscriptionAdjustmentGranted ? ["subscription:adjust"] : [])] : [])];
-  if (path === "/api/me") return json({ sessionId:"fixture-session-"+role, user: { id: role, username: role.toLowerCase(), email: role.toLowerCase() + "@example.invalid", role },
-    security: { policy: "required", enrolled: true, requiresTotp: true, version: 3 }, permissions });
+  if (path === "/api/me") {
+    for (let i = 0; holdAdminOpening && i < 200; i++) await delay(50);
+    return json({ sessionId:"fixture-session-"+role, user: { id: role, username: role.toLowerCase(), email: role.toLowerCase() + "@example.invalid", role },
+      security: { policy: "required", enrolled: true, requiresTotp: true, version: 3 }, permissions });
+  }
   if (path === "/api/dashboard") {
     for (let i = 0; holdDashboard && i < 200; i++) await delay(50);
     return json({ asOf: now, range: { from: "2026-11-01T00:00:00Z", to: "2026-12-01T00:00:00Z" }, users: block({ total: 1010, new: 18, ...(admin ? { paidInWindow: 3 } : {}) }), subscriptions: block({ active: 82, panelReady: 75 }), orders: block({ paid: 56 }),
@@ -487,8 +491,13 @@ try {
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
   await until("document.activeElement.className === 'skip'");
   emptyObservations = true;
+  holdAdminOpening = true;
   await send("Page.navigate", { url: origin + "/" });
+  await until('Boolean(document.querySelector(".admin-workspace-opening[role=status] > .mz-spinner"))');
+  assert.ok(await evaluate('(() => { const r=document.querySelector(".admin-workspace-opening .mz-spinner").getBoundingClientRect(); return Math.abs(r.left+r.width/2-innerWidth/2)<2 && Math.abs(r.top+r.height/2-innerHeight/2)<2 && !document.querySelector(".mz-skeleton.mz-state"); })()'), "Admin root opening is centered without legacy loading card");
+  holdAdminOpening = false;
   await until('Boolean(document.querySelector(".admin-density-services [data-empty-kind=observation][data-empty-density=compact]"))');
+  assert.ok(await evaluate('!document.querySelector(".admin-workspace-opening")'), "Workspace opening hands off to ready shell");
   for (const width of [320, 360, 390, 768, 1280]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 820 });
     await fit();

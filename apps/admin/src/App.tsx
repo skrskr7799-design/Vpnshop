@@ -1,4 +1,4 @@
-import { Skeleton } from "@vpn/ui";
+import { WorkspaceOpening } from "./WorkspaceOpening";
 import { lazy, Suspense, useEffect } from "react";
 import { BrowserRouter, Route, Routes } from "react-router";
 import { useProductBrand } from "./config";
@@ -12,6 +12,6 @@ export function App() {
   return <BrowserRouter><Routes>
     <Route path="/login" element={<Login />} />
     <Route path="/invitation" element={<Login invitation />} />
-    <Route path="*" element={<Suspense fallback={<main className="login"><Skeleton /></main>}><Workspace /></Suspense>} />
+    <Route path="*" element={<Suspense fallback={<WorkspaceOpening />}><Workspace /></Suspense>} />
   </Routes></BrowserRouter>;
 }

@@ -45,7 +45,7 @@
 [data-mzt-geometry-size="chip"] { --mg-radius: var(--mzt-geometry-chip); }
 /* Only card/panel/dialog surfaces may opt into a cut. Compact roles stay rounded. */
 /* Compatible contour for engines without shape(). No user-agent sniffing. */
-@supports (clip-path: polygon(evenodd 0 0, 100% 0, 100% 100%, 0 100%)) {
+@supports (clip-path: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%)) {
   @media not (forced-colors: active) {
     [data-mzt-geometry="cipher-duo"] {
       --mg-contour: polygon(calc(100% - calc(var(--mg-cut) + var(--mg-transition))) 0px,
@@ -70,7 +70,7 @@
     calc(var(--mg-radius) * .25) calc(var(--mg-radius) * .25),
     calc(var(--mg-radius) * .5625) calc(var(--mg-radius) * .0625),
     var(--mg-radius) 0px);
-      --mg-ring: polygon(evenodd calc(100% - calc(var(--mg-cut) + var(--mg-transition))) 0px,
+      --mg-ring: polygon(evenodd, calc(100% - calc(var(--mg-cut) + var(--mg-transition))) 0px,
     calc(100% - calc(var(--mg-cut) + var(--mg-transition) * .125)) calc(var(--mg-transition) * .125),
     calc(100% - calc(var(--mg-cut) - var(--mg-transition) * .5)) calc(var(--mg-transition) * .5),
     calc(100% - calc(var(--mg-transition) * .5)) calc(var(--mg-cut) - var(--mg-transition) * .5),
@@ -143,7 +143,7 @@
     calc(var(--mg-cut) - var(--mg-transition) * .5) calc(var(--mg-transition) * .5),
     calc(var(--mg-cut) + var(--mg-transition) * .125) calc(var(--mg-transition) * .125),
     calc(var(--mg-cut) + var(--mg-transition)) 0px);
-      --mg-ring: polygon(evenodd calc(100% - calc(var(--mg-cut) + var(--mg-transition))) 0px,
+      --mg-ring: polygon(evenodd, calc(100% - calc(var(--mg-cut) + var(--mg-transition))) 0px,
     calc(100% - calc(var(--mg-cut) + var(--mg-transition) * .125)) calc(var(--mg-transition) * .125),
     calc(100% - calc(var(--mg-cut) - var(--mg-transition) * .5)) calc(var(--mg-transition) * .5),
     calc(100% - calc(var(--mg-transition) * .5)) calc(var(--mg-cut) - var(--mg-transition) * .5),

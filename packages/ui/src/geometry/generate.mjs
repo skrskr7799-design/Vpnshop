@@ -60,13 +60,13 @@ function compatibleCss(){
   };
   const selector=':is([data-mzt-geometry="cipher-duo"], [data-mzt-geometry="cipher-quad"]):not([data-mzt-geometry-size="control"], [data-mzt-geometry-size="dense"], [data-mzt-geometry-size="chip"], [data-mzt-geometry-small])';
   return `/* Compatible contour for engines without shape(). No user-agent sniffing. */
-@supports (clip-path: polygon(evenodd 0 0, 100% 0, 100% 100%, 0 100%)) {
+@supports (clip-path: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%)) {
   @media not (forced-colors: active) {
 ${families.map(f=>{
     const outer=vertices(f,false),inner=vertices(f,true);
     // The duplicated bridge cancels under evenodd; retain the hollow outline.
     const ring=[...outer,outer[0],...inner,inner[0],outer[0]];
-    return `    [data-mzt-geometry="${f}"] {\n      --mg-contour: polygon(${outer.join(",\n    ")});\n      --mg-ring: polygon(evenodd ${ring.join(",\n    ")});\n    }`;
+    return `    [data-mzt-geometry="${f}"] {\n      --mg-contour: polygon(${outer.join(",\n    ")});\n      --mg-ring: polygon(evenodd, ${ring.join(",\n    ")});\n    }`;
   }).join("\n")}
     ${selector} {
       border-color: transparent;

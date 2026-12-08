@@ -403,6 +403,15 @@ try {
   await click("Помощь с заказом");
   await until(text("Новое обращение"));
   await fit();
+  for (const [width,height] of [[320,480],[375,550]]) {
+    await send("Emulation.setDeviceMetricsOverride", {width,height,deviceScaleFactor:1,mobile:true});
+    await until('(() => { const d=document.querySelector("dialog[open].mzt-ticket-create"); if(!d)return false; const r=d.getBoundingClientRect(); return r.top>=0 && r.bottom<=innerHeight+1 && getComputedStyle(d).overflowY==="hidden"; })()');
+    await evaluate('document.querySelector("dialog[open].mzt-ticket-create button[type=submit]").scrollIntoView({block:"end"})');
+    await until('(() => {const d=document.querySelector("dialog[open].mzt-ticket-create"), b=d.querySelector(".mz-dialog-body"), h=d.querySelector(".mz-dialog-header"), s=d.querySelector("button[type=submit]"); const br=b.getBoundingClientRect(),hr=h.getBoundingClientRect(),sr=s.getBoundingClientRect(); return b.scrollTop>0 && Math.abs(hr.top-br.top)<2 && Math.abs(hr.left-br.left)<2 && Math.abs(hr.width-b.clientWidth)<2 && getComputedStyle(h).backgroundColor===getComputedStyle(d).backgroundColor && sr.bottom<=br.bottom+1 && sr.top>=hr.bottom-1; })()');
+    await fit();
+  }
+  await send("Emulation.setDeviceMetricsOverride", {width:360,height:800,deviceScaleFactor:1,mobile:true});
+  await evaluate('document.querySelector("dialog[open].mzt-ticket-create .mz-dialog-body").scrollTop=0');
   assert.ok(await evaluate('(() => { const fields = [...document.querySelectorAll("dialog[open] .mzt-form :is(input,select,textarea)")]; return fields.length === 4 && fields.every(f => f.classList.contains("mz-control") && f.closest(".mz-field") && f.id && f.labels.length === 1 && f.labels[0].htmlFor === f.id); })()'), "New support case uses shared fields");
   await evaluate('document.querySelector(`input[name="subject"]`).focus()');
   await until('getComputedStyle(document.querySelector(`input[name="subject"]`)).backgroundColor === "rgb(40, 32, 51)"');

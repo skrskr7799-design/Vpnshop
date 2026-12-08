@@ -1,0 +1,25 @@
+/* Ticket creation: clip scroll paint at the frame, and make the sticky header
+   cover the complete scrollport rather than leave the body padding exposed. */
+.mz-dialog.mzt-ticket-create {
+  --ticket-pad: clamp(1rem, 4vw, 1.8rem);
+  --ticket-top: max(1rem, env(safe-area-inset-top, 0px));
+  --ticket-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+  inset-block: var(--ticket-top) var(--ticket-bottom);
+  max-height: calc(100vh - var(--ticket-top) - var(--ticket-bottom));
+  max-height: calc(100dvh - var(--ticket-top) - var(--ticket-bottom));
+  overflow: hidden;
+}
+.mz-dialog.mzt-ticket-create > .mz-dialog-body {
+  padding: 0 0 var(--ticket-pad);
+  max-height: calc(100vh - var(--ticket-top) - var(--ticket-bottom) - 2px);
+  max-height: calc(100dvh - var(--ticket-top) - var(--ticket-bottom) - 2px);
+  overflow: auto;
+}
+.mz-dialog.mzt-ticket-create .mz-dialog-header {
+  background: var(--mz-raised);
+  padding: var(--ticket-pad);
+  margin: 0;
+}
+.mz-dialog.mzt-ticket-create .mz-dialog-body > :not(.mz-dialog-header) {
+  margin-inline: var(--ticket-pad);
+}
