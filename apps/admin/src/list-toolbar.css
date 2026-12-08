@@ -35,6 +35,12 @@
 .admin-list-panel .filters { width: 100%; }
 @media (min-width: 820px) {
   .admin-list-toolbar .mz-icon-button[aria-pressed] { display: none; }
+  .admin-list-toolbar > .mz-action-rail[data-appearance="unified"]:has(> .mz-icon-button[aria-pressed]):has(> .mz-icon-button:nth-child(2)):not(:has(> .mz-icon-button:nth-child(3))) {
+    padding: 0; border: 0; background: transparent;
+  }
+  .admin-list-toolbar > .mz-action-rail[data-appearance="unified"]:has(> .mz-icon-button[aria-pressed]):has(> .mz-icon-button:nth-child(2)):not(:has(> .mz-icon-button:nth-child(3))) > .mz-icon-button:not([aria-pressed]) {
+    border-radius: var(--mzt-geometry-control); border-color: var(--mz-line); background: var(--mz-raised);
+  }
 }
 @media (forced-colors: active) {
   .admin-list-toolbar .mz-icon-button:is([aria-expanded="true"],[aria-pressed="true"],[data-selected="true"]) {

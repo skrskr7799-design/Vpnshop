@@ -666,6 +666,16 @@ try {
       return controls.slice(1).every((node, i) => node.getBoundingClientRect().top - controls[i].getBoundingClientRect().bottom >= 10);
     })()`;
     assert.ok(await evaluate(geometry), "List controls must not touch at " + width);
+    assert.ok(await evaluate(`(() => {
+      const rail = document.querySelector(".admin-list-toolbar .mz-action-rail");
+      if (!rail || rail.dataset.appearance !== "unified") return false;
+      const bounds = rail.getBoundingClientRect();
+      const buttons = [...rail.querySelectorAll("button")].filter(button => button.checkVisibility());
+      return buttons.length === 4 && buttons.every(button => {
+        const r = button.getBoundingClientRect();
+        return r.width >= 44 && r.height >= 44 && r.left >= bounds.left - 1 && r.right <= bounds.right + 1 && Boolean(button.getAttribute("aria-label"));
+      }) && bounds.right <= innerWidth + 1;
+    })()`), "Action capsule contains four accessible independent controls at " + width);
     await evaluate(`document.querySelector('.admin-list-toolbar button[aria-label="Все поля"]').click()`);
     await until('Boolean(document.querySelector(".admin-table-responsive[data-all-columns]"))');
     assert.ok(await evaluate(`(() => {
@@ -684,7 +694,7 @@ try {
   await fill("status", "ACTIVE");
   await click("Применить фильтры");
   await until("new URLSearchParams(location.search).get('status') === 'ACTIVE'");
-  assert.ok(await evaluate('document.querySelector(".admin-users-filter[hidden]") && document.querySelector(".admin-list-toolbar button[data-selected=true][aria-expanded=false]")'), "Applied filters stay marked after collapse");
+  assert.equal(await evaluate(`Boolean(document.querySelector(".admin-users-filter[hidden]") && document.querySelector(".admin-list-toolbar button[data-selected=true][aria-expanded=false]"))`), true, "Applied filters stay marked after collapse");
   await evaluate(`document.querySelector('.admin-list-toolbar button[aria-label="Поиск записи"]').click()`);
   await evaluate('document.querySelector(".admin-record-search input[name=term]").focus()');
   await until('getComputedStyle(document.querySelector(".admin-record-search input[name=term]")).backgroundColor === "rgb(40, 32, 51)"');
