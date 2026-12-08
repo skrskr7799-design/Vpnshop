@@ -1391,7 +1391,7 @@ try {
   await until('document.querySelector(".mz-command-dock-trigger[aria-label^=Статус]").getAttribute("aria-label").includes("В работе")');
   await evaluate('document.querySelector(".mz-command-dock-trigger[aria-label=История]").click()');
   await until(text("Изменений статуса пока нет."));
-  assert.equal(await evaluate('document.querySelectorAll(".mz-action-rail[aria-label=\"Навигация по истории\"],.mz-action-rail[aria-label=\"Навигация по переписке\"]").length'),0,"No empty support pagination rails");
+  assert.equal(await evaluate(`document.querySelectorAll('.mz-action-rail[aria-label="Навигация по истории"],.mz-action-rail[aria-label="Навигация по переписке"]').length`),0,"No empty support pagination rails");
   await evaluate('document.querySelector(".mz-command-dock-panel:not([hidden]) button[aria-label=Свернуть]").click()');
   await until('document.querySelectorAll(".mz-command-dock-panel:not([hidden])").length === 0');
   assert.ok(await evaluate('document.activeElement.matches(".mz-command-dock-trigger[aria-label=История]")'));
