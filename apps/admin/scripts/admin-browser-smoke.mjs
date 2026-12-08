@@ -58,6 +58,8 @@ let campaignCursorFetches = 0;
 let campaignFirstFetches = 0;
 let serviceReads = 0;
 let versionReads = 0;
+let staffKeyReads = 0;
+let inventoryExpectedTotal = 251;
 const customer = { activation: "PENDING", emailVerified: false, id: "id-customer", email: "p•••@example.invalid", status: "ACTIVE", createdAt: now };
 const plan = { id: "fixture-plan", name: "MZT Standard", code: "standard", revision: 1, deviceLimit: 5, isActive: true };
 const ticket = { id: "case-1", customer: customer.email, userId: customer.id, createdAt: now, subject: "Уточнение по выдаче доступа", category: "DELIVERY", orderId: "order-1", status: "OPEN",
@@ -176,7 +178,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/staff/staff-001") return json(staff);
   if (path === "/api/staff/staff-001/sessions" || path === "/api/auth/sessions") return json(pages([session, expiredSession]));
   if (path === "/api/auth/staff-passkeys/capability") return json({ enabled: true });
-  if (path === "/api/auth/staff-passkeys") return json({ items: [{ id: "fixture-staff-key", label: "Ключ сотрудника", createdAt: now, lastUsedAt: null }] });
+  if (path === "/api/auth/staff-passkeys") { staffKeyReads++; return json({ items: [{ id: "fixture-staff-key", label: "Ключ сотрудника", createdAt: now, lastUsedAt: null }] }); }
   if (path === "/api/audit") return json(pages([historical]));
   if (path === "/api/audit/audit-fixture-001") return json(historical);
   if (path === "/api/subscriptions") return json(pages([{ id: "subscription-fixture-001", userId: customer.id, revision: 3,
@@ -199,7 +201,7 @@ const server = createServer(async (req, res) => {
     emailRegistrationEnabled: true, telegramRegistrationEnabled: false, googleRegistrationEnabled: false,
     subscriptionLinkAllowed: true, fulfillmentLagWarnSeconds: 900, paymentLagWarnSeconds: 900 });
   if (path === "/api/operations/inventory") return json({ configured: true, pageSize: 50, cadenceSeconds: 10,
-    ...pages([{ id: "inventory-fixture", status: "RUNNING", offset: 50, expectedTotal: 251, matched: 48, unbound: 1, conflicts: 1, createdAt: now },
+    ...pages([{ id: "inventory-fixture", status: "RUNNING", offset: 50, expectedTotal: inventoryExpectedTotal, matched: 48, unbound: 1, conflicts: 1, createdAt: now },
       { id: "inventory-completed", status: "COMPLETED", offset: 251, expectedTotal: 251, matched: 249, unbound: 1, conflicts: 1,
         createdAt: now, adoptionAvailable: true, adoptionQueued: 1 }]) });
   if (path === "/api/operations/inventory/inventory-completed/findings") return json(pages([
@@ -233,7 +235,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/plans/fixture-plan/versions") return json({ plan, ...pages(process.env.MZT_VISUAL_DIR ? [
     { id: "offer-001", version: 1, name: plan.name, amount: 9000, currency: "RUB", deviceLimit: 3, durationMonths: 1, withdrawnAt: now },
     { id: "offer-002", version: 2, name: plan.name, amount: 11000, currency: "RUB", deviceLimit: 5, durationMonths: 1, publishedAt: now },
-  ] : []) });
+  ] : []), publications: [{ id: "publication-fixture", status: "CANCELED", dueAt: now, name: "Архивная публикация", amountMinor: 12000, currency: "RUB", durationMonths: 1 }] });
   if (path === "/api/support/assignees") return json({ items: [{ id: staff.id, username: staff.username }] });
   if (path === "/api/support/cases") return json(pages([{ ...ticket, customer: "Roman", customerIdentities: ["Email · " + customer.email, "Google подключён"] }]));
   if (path === "/api/support/cases/case-1") return json({ case: { ...ticket, customerIdentities: ["Email · " + customer.email, "Google подключён"] }, messages: pages([{ id: "msg", author: "CUSTOMER", text: capturingScreens ? "Платёж подтверждён. Когда появится доступ?" : html, createdAt: now }]),
@@ -540,6 +542,17 @@ try {
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   diagnosticFixture = false;
   console.log("MZT Diagnostics: reviewed codes, typed facts, hidden DOM redaction, observation time and five widths");
+  await send("Page.navigate", { url: origin + "/operations/inventory" });
+  await until(`(() => { const p = document.querySelector('.admin-inventory-progress .mz-processing-progress progress'); return p?.value === 50 && p.max === 251; })()`);
+  assert.ok(await evaluate(`document.querySelector('.admin-inventory-progress .mz-processing-progress').innerText.includes('Проверено 50 из 251')`));
+  await fit();
+  inventoryExpectedTotal = null;
+  await until(`(() => { const b = document.querySelector('.admin-list-layout .admin-list-toolbar .admin-list-refresh'); if (!b || b.disabled) return false; b.click(); return true; })()`);
+  await until(`(() => { const p = document.querySelector('.admin-inventory-progress .mz-processing-progress'); return p && !p.querySelector('progress') && p.innerText.includes('Проверено 50') && p.innerText.includes('Доля обработки недоступна'); })()`);
+  inventoryExpectedTotal = 251;
+  await until(`(() => { const b = document.querySelector('.admin-list-layout .admin-list-toolbar .admin-list-refresh'); if (!b || b.disabled) return false; b.click(); return true; })()`);
+  await until(`(() => { const p = document.querySelector('.admin-inventory-progress .mz-processing-progress progress'); return p?.value === 50 && p.max === 251; })()`);
+  console.log("MZT Inventory Progress: shared native progress and unknown total, real read and recovery passed");
   await send("Page.navigate", { url: origin + "/" });
   await until(text("Админ-панель MZT"));
   panelDisabled = true;
@@ -901,6 +914,9 @@ try {
   await until(`(() => { const rail=document.querySelector('[aria-label="Управление историей предложений"]'); const b=rail?.querySelector("button"); if(!b||b.disabled)return false; b.click();return true; })()`);
   for (let i=0; i<100 && versionReads===beforeVersionRefresh; i++) await delay(50);
   assert.ok(versionReads>beforeVersionRefresh,"Offer history toolbar issues a real read");
+  await until(text("Архивная публикация"));
+  assert.ok(await evaluate(`(() => { const table = [...document.querySelectorAll('.admin-compact-records')].find(node => node.textContent.includes('Архивная публикация')); return !!table && table.querySelector('td[data-column=status] .mz-semantic-status__label')?.textContent === 'Отменён' && ['name','status','dueAt','amountMinor','currency','durationMonths'].every(key => table.querySelector('td[data-column="'+key+'"]')?.checkVisibility()); })()`), "Scheduled publication history uses shared records without losing actual fields or status");
+  await fit();
   assert.ok(await evaluate('(() => {const rail=document.querySelector(".mz-action-rail[data-layout=disclosures]"); return rail?.dataset.appearance==="hybrid" && rail.querySelectorAll("details.command").length===2 && rail.querySelector("[data-priority=primary]").querySelector("summary").textContent.trim()==="Опубликовать";})()'));
   const draftTrigger = '.mz-action-rail[data-layout=disclosures] details[data-icon-only=true] > summary';
   assert.ok(await evaluate(`(() => {const e=document.querySelector(${JSON.stringify(draftTrigger)});return e?.getAttribute("aria-label")==="Обновить черновик тарифа" && e.textContent.trim()==="" && e.getBoundingClientRect().width>=44 && e.getBoundingClientRect().height>=44;})()`));
@@ -1076,7 +1092,21 @@ try {
   await evaluate('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Ключи]").click()');
   await until(text("Ключ сотрудника"));
   await until('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Ключи]").getAttribute("aria-label").includes("1 ключ")');
-  await click("Добавить ключ");
+  await until(`(() => { const rail = document.querySelector('.admin-passkey-panel [aria-label="Управление ключами доступа"]'); const row = document.querySelector('.admin-passkey-record'); return rail?.dataset.appearance === 'unified' && rail.querySelectorAll('button').length === 2 && !!row?.querySelector('.mz-record-card[data-density=compact] svg[data-kind=passkey]') && row.querySelectorAll('.mz-record-fact').length === 2; })()`);
+  assert.ok(await evaluate(`[...document.querySelectorAll('.admin-passkey-panel .mz-action-rail button')].every(b => { const r = b.getBoundingClientRect(); return r.width >= 44 && r.height >= 44; })`), "Passkey list and per-key capsules retain 44px targets");
+  const beforeKeyRefresh = staffKeyReads;
+  await until(`(() => { const b = document.querySelector('.admin-passkey-panel button[aria-label="Обновить ключи доступа"]'); if (!b || b.disabled) return false; b.click(); return true; })()`);
+  for(let i=0;i<100 && staffKeyReads===beforeKeyRefresh;i++) await delay(50);
+  assert.ok(staffKeyReads>beforeKeyRefresh,"Passkey toolbar issues a real read");
+  await evaluate(`document.querySelector('.admin-passkey-record button[aria-label="Переименовать"]').click()`);
+  await until('Boolean(document.querySelector("dialog[open] input[name=label]")?.value === "Ключ сотрудника" && !document.querySelector("dialog[open] input[name=password]"))');
+  await evaluate('document.querySelector("dialog[open]").dispatchEvent(new Event("cancel", {cancelable:true}))');
+  await until('!document.querySelector("dialog[open]")');
+  await evaluate(`document.querySelector('.admin-passkey-record button[aria-label="Отозвать"]').click()`);
+  await until('Boolean(document.querySelector("dialog[open] input[name=password]") && document.querySelector("dialog[open] input[name=code]"))');
+  await evaluate('document.querySelector("dialog[open]").dispatchEvent(new Event("cancel", {cancelable:true}))');
+  await until('!document.querySelector("dialog[open]")');
+  await evaluate(`document.querySelector('.admin-passkey-panel button[aria-label="Добавить ключ"]').click()`);
   await until('Boolean(document.querySelector("dialog[open] input[name=password]") && document.querySelector("dialog[open] input[name=code]"))');
   await evaluate('document.querySelector("dialog[open]").dispatchEvent(new Event("cancel", {cancelable:true}))');
   await until('!document.querySelector("dialog[open]")');

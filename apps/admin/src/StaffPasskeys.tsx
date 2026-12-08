@@ -1,7 +1,10 @@
-import { adminTime } from "./format-presentation";
+import { adminTime, adminNumber } from "./format-presentation";
+import { RecordCard, RecordList, RecordFacts } from "@vpn/ui/records";
+import "@vpn/ui/records/style.css";
+import { ListRefreshButton } from "./ReadListToolbar";
 import type { PublicKeyCredentialCreationOptionsJSON } from "@simplewebauthn/browser";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Dialog, SecurePanel, Icon, Input, PasskeyList, PasswordInput, passkeysSupported, type PasskeySummary } from "@vpn/ui";
+import { ActionRail, Button, Dialog, SecurePanel, SecuritySymbol, IconButton, Input, PasswordInput, passkeysSupported, type PasskeySummary } from "@vpn/ui";
 import { passkeyPresentation } from "@vpn/ui/passkey-error";
 import { ErrorSignal, type ErrorSignalPresentation } from "@vpn/ui/error-signal";
 import { useState, type FormEvent } from "react";
@@ -63,13 +66,35 @@ export function StaffPasskeys({ embedded = false }: { embedded?: boolean } = {})
     finally { setBusy(false); }
   }
 
-  return <section className={embedded ? "mz-security-content" : "mz-card panel"}>
-    <h2 className={embedded ? "mz-visually-hidden" : undefined}><Icon name="key" size={20} /> Ключи доступа</h2>
+  return <section className={(embedded ? "mz-security-content" : "mz-card panel") + " admin-passkey-panel"}>
+    <h2 className={embedded ? "mz-visually-hidden" : undefined}>Ключи доступа</h2>
     {keys.isPending && <p role="status">Загружаем ключи…</p>}
-    {keys.isError && <ErrorSignal presentation={passkeyPresentation(keys.error, "read", value => adminError(value, "read"))} appearance="block"><Button onClick={() => void keys.refetch()} variant="quiet">Повторить</Button></ErrorSignal>}
-    {keys.data && !keys.isError && <PasskeyList formatTime={adminTime} items={keys.data.items}
-      onRename={key => open({ kind: "rename", key })} onRemove={key => open({ kind: "remove", key })} />}
-    <Button variant="secondary" disabled={!supported} onClick={() => open({ kind: "add" })}>Добавить ключ</Button>
+    {keys.isError && <ErrorSignal presentation={passkeyPresentation(keys.error, "read", value => adminError(value, "read"))} appearance="block"><Button disabled={keys.isFetching || busy} onClick={() => void keys.refetch()} variant="secondary">Повторить</Button></ErrorSignal>}
+    {keys.data && !keys.isError && <>
+      <div className="admin-list-toolbar">
+        <span className="mz-data-list-count">{adminNumber(keys.data.items.length)} ключей</span>
+        <ActionRail label="Управление ключами доступа" appearance={supported ? "unified" : "individual"}>
+          <ListRefreshButton state={keys} label="Обновить ключи доступа" disabled={!!operation || busy}/>
+          {supported && <IconButton icon="plus" label="Добавить ключ" title="Добавить ключ" aria-haspopup="dialog" disabled={!!operation || busy} onClick={() => open({ kind: "add" })}/>}
+        </ActionRail>
+      </div>
+      {keys.data.items.length ? <RecordList>{keys.data.items.map(key => <li key={key.id} className="admin-passkey-record">
+        <RecordCard density="compact" reference={<span className="admin-passkey-symbol"><SecuritySymbol kind="passkey"/>Ключ доступа</span>}
+          title={key.label}
+          body={<>
+            <RecordFacts density="compact" items={[
+              { key: "created", label: "Добавлен", value: <time dateTime={key.createdAt}>{adminTime(key.createdAt)}</time> },
+              { key: "used", label: "Последнее использование", value: key.lastUsedAt ? <time dateTime={key.lastUsedAt}>{adminTime(key.lastUsedAt)}</time> : "—" },
+            ]}/>
+            <div className="admin-list-toolbar admin-passkey-actions">
+              <ActionRail label={"Действия ключа · " + key.label} appearance="unified">
+                <IconButton icon="edit" label="Переименовать" title="Переименовать" aria-haspopup="dialog" disabled={!!operation || busy} onClick={() => open({ kind: "rename", key })}/>
+                <IconButton icon="unlink" label="Отозвать" title="Отозвать" aria-haspopup="dialog" disabled={!!operation || busy} onClick={() => open({ kind: "remove", key })}/>
+              </ActionRail>
+            </div>
+          </>}/>
+      </li>)}</RecordList> : <p className="mz-muted">Ключей доступа пока нет.</p>}
+    </>}
     {!supported && <p className="mz-muted">Для добавления нужен браузер с поддержкой ключей доступа.</p>}
     <Dialog open={!!operation} title={operation?.kind === "add" ? "Добавить ключ" : operation?.kind === "remove" ? "Отозвать ключ" : "Переименовать ключ"}
       busy={busy} onClose={() => setOperation(null)}>

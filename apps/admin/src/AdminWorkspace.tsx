@@ -1,4 +1,6 @@
-import { ReadListToolbar } from "./ReadListToolbar";
+import { ReadListToolbar, readDenied } from "./ReadListToolbar";
+import { ProcessingProgress, processingFraction } from "@vpn/ui/progress";
+import "@vpn/ui/progress/style.css";
 import { WorkspaceOpening } from "./WorkspaceOpening";
 import { productDiagnosticFacts, serviceDiagnosticFacts } from "./diagnostic-presentation";
 import { Identity, RecordFacts, RecordList, shortReference } from "@vpn/ui/records";
@@ -565,20 +567,21 @@ function Inventory() {
   const health = useAdmin<OperationsStatus>("/operations/status", 30_000);
   const panelHealth = health.data?.services.find(source => source.key === "panel");
   const canStart = Boolean(state.data?.configured && !state.isError && !health.isError && panelHealth?.state === "FRESH" && panelHealth.reasonCode !== "PANEL_DISABLED");
-  const current = state.data?.items.find(row => ["QUEUED", "RUNNING"].includes(String(row.status)));
-  const checked = typeof current?.offset === "number" && Number.isInteger(current.offset) && current.offset >= 0 ? current.offset : null;
-  const total = current?.expectedTotal == null ? null : Number(current.expectedTotal);
-  const measured = total !== null && Number.isInteger(total) && total > 0 && checked !== null && checked <= total;
+  const current = readDenied(state) ? undefined : state.data?.items.find(row => ["QUEUED", "RUNNING"].includes(String(row.status)));
+  const checked = typeof current?.offset === "number" && Number.isSafeInteger(current.offset) && current.offset >= 0 ? current.offset : null;
+  const total = typeof current?.expectedTotal === "number" ? current.expectedTotal : typeof current?.expectedTotal === "string" && current.expectedTotal.trim() ? Number(current.expectedTotal) : null;
+  const measured = processingFraction(checked, total) !== null;
   return <><PageHeader title="Сверка с Remnawave" description="Чтение профилей и поиск расхождений в привязках. Применение изменений выполняется отдельно." />
     <RequestState state={state} label="Получаем состояние сверки…" />
-    {state.data && <section className="mz-card panel">
+    {state.data && !readDenied(state) && <section className="mz-card panel">
       <div className="admin-panel-title"><h2>Текущий процесс</h2>
         <InfoTip label="Как считаются расхождения" text="Сверка сравнивает полученную страницу профилей с локальными привязками. Подтверждение контактов и конфликтов выполняется отдельно." />
       </div>
       <p className="admin-meta">До {state.data.pageSize} записей на запрос с паузой от {state.data.cadenceSeconds} с.</p>
       {current && <div className="admin-inventory-progress">
-        <p role="status">Проверено {checked ?? "—"}{measured ? ` из ${total}` : ""} · <StatusView presentation={lookupStatus(panelInventory, current.status, "admin")} mode="compact" /></p>
-        <progress aria-label="Прогресс сверки" max={measured ? total : undefined} value={measured ? checked ?? undefined : undefined} />
+        <ProcessingProgress label="Прогресс сверки" value={checked} total={total}
+          summary={<>Проверено {checked === null ? "—" : adminNumber(checked)}{measured && total !== null ? " из " + adminNumber(total) : ""}</>}
+          status={<StatusView presentation={lookupStatus(panelInventory, current.status, "admin")} mode="compact" />} />
         <Facts data={current} keys={["matched", "unbound", "conflicts", "purchasePauseUntil"]} />
         <Link to={`/operations/inventory/${current.id}`}>Посмотреть расхождения</Link>
       </div>}

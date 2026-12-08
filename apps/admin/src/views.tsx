@@ -719,7 +719,7 @@ export function PlanDetail({ actions }: { actions?: (plan: Row, rows: Row[], pub
     <ReadListToolbar label="Управление историей предложений" state={query} context={<span className="mz-data-list-count">{adminNumber(query.data.items.length)} на странице</span>}
       onFirst={cursor ? () => setParams({}) : undefined}
       onNext={query.data.nextCursor ? () => setParams({ cursor: query.data!.nextCursor! }) : undefined} />
-    {(query.data.items.length > 0 || (!query.isError && !query.isPending)) && <Table rows={query.data.items} paginated={Boolean(cursor)} emptyConfirmed={!query.isError && !query.isPending} columns={["id", "version", "name", "amount", "currency", "deviceLimit", "durationMonths", "publishedAt", "withdrawnAt"]} />}
+    {(query.data.items.length > 0 || (!query.isError && !query.isPending)) && <Table recordCards rows={query.data.items} paginated={Boolean(cursor)} emptyConfirmed={!query.isError && !query.isPending} columns={["id", "version", "name", "amount", "currency", "deviceLimit", "durationMonths", "publishedAt", "withdrawnAt"]} />}
     {actions?.(query.data.plan, query.data.items, query.data.publications ?? [], "management")}
   </>}</>;
 }

@@ -307,7 +307,15 @@
 .admin-identifier small { flex-basis: 100%; overflow-wrap: anywhere; }
 .admin-filter-values { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .admin-inventory-progress { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
-.admin-inventory-progress progress { width: min(100%, 30rem); accent-color: var(--mz-violet); }
+.admin-inventory-progress .mz-processing-progress { padding: var(--mz-space-2); }
+.admin-passkey-panel { min-width: 0; }
+.admin-passkey-record .mz-record-head { grid-template-columns: minmax(0,1fr); }
+.admin-passkey-symbol { display: inline-flex; align-items: center; gap: var(--mz-space-2); }
+.admin-passkey-symbol .mz-security-symbol { inline-size: 24px; block-size: 24px; color: var(--mz-violet); }
+.admin-passkey-record .mz-record-content-copy h2 { font-size: .95rem; }
+.admin-passkey-record .mz-record-facts { font-size: .8rem; }
+.admin-passkey-record .admin-passkey-actions { margin-block-start: var(--mz-space-2); padding-block-start: var(--mz-space-2); border-block-start: 1px solid var(--mz-line); }
+.admin-passkey-record .admin-passkey-actions .mz-icon-button[aria-label="Отозвать"]:hover:not(:disabled) { color: var(--mz-danger); }
 .admin-support-list { min-width: 0; }
 .admin-support-list .mz-record-list { gap: var(--mz-space-1); }
 .admin-ticket-record-link { display: block; min-width: 0; min-height: 44px; color: var(--mz-text); text-decoration: none; border-radius: var(--mzt-geometry-dense); }
