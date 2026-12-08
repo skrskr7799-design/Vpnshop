@@ -60,7 +60,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
   await send("Page.enable");
   await send("Page.addScriptToEvaluateOnNewDocument", { source: monitor });
   const captureScreenshots = process.env.MZT_CAPTURE_SCREENSHOTS !== "false";
-  const metrics = { responsive: [], listActions: [], performance: [], assets: {}, accessibility: {}, screenshots: { enabled: captureScreenshots, count: 0 } };
+  const metrics = { responsive: [], listActions: [], performance: [], assets: {}, accessibility: {}, screenshots: { enabled: captureScreenshots, count: 0, supplemental: [] } };
   console.log(`${site}: screenshot capture ${captureScreenshots ? "enabled" : "disabled (all responsive and performance checks retained)"}`);
   const viewport = (width, height = 900) => send("Emulation.setDeviceMetricsOverride", {
     width, height, deviceScaleFactor: 1, mobile: width < 768,
@@ -513,6 +513,35 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
           `${site} ${screen.id} bottom navigation clearance at ${width}: ${JSON.stringify(clearance)}`);
         await evaluate("window.scrollTo(0,0)");
       }
+      if (site === "admin" && width < 820) {
+        const recordOverflow = await evaluate(`(() => {
+          const failures=[];
+          for(const host of document.querySelectorAll(".admin-table-responsive .mz-table-scroll")){
+            if(!host.checkVisibility())continue;
+            if(host.scrollWidth>host.clientWidth+1)failures.push({kind:"scroll",width:host.clientWidth,scroll:host.scrollWidth});
+            for(const row of host.querySelectorAll("tbody tr")){
+              if(!row.checkVisibility())continue;
+              const r=row.getBoundingClientRect();
+              for(const cell of row.querySelectorAll("td[data-column]")){
+                if(!cell.checkVisibility())continue;
+                const c=cell.getBoundingClientRect();
+                if(c.left<r.left-1||c.right>r.right+1||cell.scrollWidth>cell.clientWidth+1)failures.push({kind:"cell",column:cell.dataset.column,width:cell.clientWidth,scroll:cell.scrollWidth});
+                for(const status of cell.querySelectorAll(".mz-semantic-status")){
+                  const s=status.getBoundingClientRect();
+                  if(status.checkVisibility()&&(s.left<c.left-1||s.right>c.right+1||status.scrollWidth>status.clientWidth+1))failures.push({kind:"status",column:cell.dataset.column});
+                }
+              }
+            }
+          }
+          return failures;
+        })()`);
+        assert.deepEqual(recordOverflow,[],`Admin mobile record overflow at ${width}px (${screen.id})`);
+      }
+      if(site==="admin"&&screen.id==="user-subscription"){
+        const labels=await evaluate(`[...document.querySelectorAll(".admin-customer [role=tabpanel] dl dt")].map(e=>e.textContent.trim())`);
+        for(const label of ["Изменения на панели разрешены","Привязка к панели","Удержания доступа","Привязка подтверждена","Подтверждённая ревизия"])assert.ok(labels.includes(label),"Missing subscription label: "+label);
+        for(const label of ["canChange","binding","holds","confirmedAt","confirmedRevision"])assert.ok(!labels.includes(label),"Raw subscription field: "+label);
+      }
       metrics.responsive.push({ screen: screen.id, width });
       if (captureScreenshots && snapshotWidths.includes(width)) {
         if (screen.captureSelector) {
@@ -523,6 +552,17 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         const screenshot = await send("Page.captureScreenshot", { format: "png" });
         await writeFile(join(output, `${screen.id}-${width}.png`), Buffer.from(screenshot.data, "base64"));
         metrics.screenshots.count++;
+        // Keep the original viewport evidence. Capture the form end separately
+        // at representative narrow/desktop widths, only when requested.
+        if(screen.captureEnd && [320,390,1440].includes(width)){
+          const selector=JSON.stringify(screen.captureSelector);
+          const target=await evaluate("(() => {const host=document.querySelector("+selector+");const submit=[...host.querySelectorAll('button[type=submit]')].filter(e=>e.checkVisibility()).at(-1);const end=submit??host;end.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});const r=end.getBoundingClientRect();return {top:r.top,bottom:r.bottom,viewport:innerHeight,submit:!!submit};})()");
+          assert.ok(target.submit && target.top>=-1 && target.bottom<=target.viewport+1,site+" "+screen.id+" form submit reachable: "+JSON.stringify(target));
+          const extra=await send("Page.captureScreenshot",{format:"png"});
+          const file=`${screen.id}-${width}-end.png`;
+          await writeFile(join(output,file),Buffer.from(extra.data,"base64"));
+          metrics.screenshots.supplemental.push({screen:screen.id,width,file});
+        }
       }
     }
     const evidence = captureScreenshots
@@ -635,5 +675,10 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
     console.log(`Admin RF-02D: ${metrics.listActions.length} scoped action checks across 21 List sites plus finance variant`);
   }
   assert.equal(metrics.screenshots.count, captureScreenshots ? screens.length * snapshotWidths.length : 0, "Screenshot mode evidence count");
+  assert.equal(metrics.screenshots.supplemental.length,captureScreenshots?screens.filter(s=>s.captureEnd).length*3:0,"Supplemental form-end evidence count");
+  if(metrics.screenshots.supplemental.length){
+    await writeFile(join(output,"FORM-ENDS.md"),"# Supplemental form ends\n\n"+metrics.screenshots.supplemental.map(x=>`- [${x.screen} · ${x.width}px](${x.file})`).join("\n")+"\n");
+    console.log(site+": "+metrics.screenshots.supplemental.length+" supplemental form-end screenshots");
+  }
   console.log(`${site}: ${metrics.responsive.length} viewport checks; ${metrics.screenshots.count} screenshots; QA and performance evidence in ${output}`);
 }
