@@ -111,3 +111,5 @@ RF-02C3C accepted in CI 48066888527, 507 unit/820 viewport checks. RF-02D1 matri
 | panel-access-review | Фильтры; Обновить список; Все поля | Фильтры; Обновить список |
 
 Independent read controls, role-specific permission states (ADMIN/SUPPORT) and whole-admin visual action audit are not covered by this OWNER matrix alone. Existing protected navigation and proof components unchanged. RF-02D2/RF-03 remain open.
+
+RF-02D1 accepted in CI 48072664075, 507 unit / 870 viewport checks, 220 scoped action checks (OWNER fixture). RF-02D2 candidate: actual server permission arrays in separate ADMIN/SUPPORT matrix, 22 List scenarios for each role, permitted visible actions at 320/390/1280 and denied direct routes without protected GET; keyboard and independent read controls. Earlier restricted permission tests retained, role-actions.json records evidence. Candidate not accepted until CI passes. Next RF-03 secondary actions/fields, then RF-03N mobile navigation (owner concept pending), RF-04 Atelier, RF-05 final acceptance. No sidebar redesign in this pass.

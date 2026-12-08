@@ -17,6 +17,27 @@ const profile = await mkdtemp(join(tmpdir(), "mzt-admin-smoke-"));
 const now = new Date().toISOString();
 let signedIn = false;
 let role = "OWNER";
+// Use exact server permission groups for the dedicated full-role matrix.
+// Keep the earlier narrow synthetic permission scenarios unchanged.
+const permissionSource = await readFile(new URL("../../api/src/modules/admin/admin.permissions.ts", import.meta.url), "utf8");
+function permissionGroup(name) {
+  const group = permissionSource.match(new RegExp("const " + name + " = \\[([\\s\\S]*?)\\] as const;"));
+  assert.ok(group, "Server permission group missing: " + name);
+  const entries = [...group[1].matchAll(/"([^"]+)"/g)].map(match=>match[1]);
+  assert.ok(entries.length && entries.length===new Set(entries).size, "Invalid permission group: " + name);
+  return entries;
+}
+const operationalPermissions = permissionGroup("operational");
+const restrictedPermissions = permissionGroup("restricted");
+const ownerPermissions = permissionGroup("owner");
+assert.match(permissionSource, /OWNER: PERMISSIONS,\s*ADMIN: \[\.\.\.operational, \.\.\.restricted\],\s*SUPPORT: operational/);
+const fullRolePermissions = {
+  OWNER: [...operationalPermissions,...restrictedPermissions,...ownerPermissions],
+  ADMIN: [...operationalPermissions,...restrictedPermissions],
+  SUPPORT: operationalPermissions,
+};
+let roleMatrix = false;
+const roleMatrixReads = [];
 let capturingScreens = false;
 let customerRight = "ACTIVE";
 let panelDevicesReady = false;
@@ -136,8 +157,9 @@ const server = createServer(async (req, res) => {
   }
   if (!signedIn) return json({ error: { code: "UNAUTHENTICATED" } }, 401);
   if (path === "/api/auth/logout") { signedIn = false; return res.writeHead(204).end(); }
-  const admin = role === "OWNER";
-  const permissions = ["dashboard:read", "users:read", "orders:read", "plans:read", "support:read", "support:reply", "ops:read", "jobs:read",
+  const admin = role === "OWNER" || (roleMatrix && role === "ADMIN");
+  if (roleMatrix && req.method === "GET") roleMatrixReads.push(path);
+  const permissions = roleMatrix ? fullRolePermissions[role] : ["dashboard:read", "users:read", "orders:read", "plans:read", "support:read", "support:reply", "ops:read", "jobs:read",
     ...(admin ? ["jobs:write", "bindings:write", "access:write", "plans:write", "finance:read", "audit:read", "staff:read", "staff:write", "users:create", "users:write", "security:self", "support:write", "settings:write", ...(subscriptionAdjustmentGranted ? ["subscription:adjust"] : [])] : [])];
   if (path === "/api/me") {
     for (let i = 0; holdAdminOpening && i < 200; i++) await delay(50);
@@ -1580,7 +1602,136 @@ try {
     await until(text("К списку"));
     await click("К списку");
     await until("document.activeElement.id === 'row-id-customer'");
+
     assert.ok(await evaluate("location.search.includes('status=ACTIVE')"));
+
+    // RF-02D2: role permissions are taken from the server registry above.
+    // Every permitted/denied List route is checked with the real bundled UI.
+    roleMatrix = true;
+    const F = "Фильтры", R = "Обновить список", D = "Все поля", S = "Поиск записи";
+    const roleScreens = [
+      { path:"/users", api:"/api/users", permission:"users:read", actions:[S,F,R,D] },
+      { path:"/users/registrations", api:"/api/users/registrations", permission:"users:write", actions:[R] },
+      { path:"/users/id-customer/periods", api:"/api/users/id-customer/periods", permission:"users:read", actions:[R] },
+      { path:"/users/id-customer/notices", api:"/api/users/id-customer/notices", permission:"users:write", actions:[R] },
+      { path:"/users/id-customer/sessions", api:"/api/users/id-customer/sessions", permission:"users:write", actions:[R] },
+      { path:"/orders", api:"/api/orders", permission:"orders:read", actions:[S,F,R,D] },
+      { path:"/orders/order-1/finance", api:"/api/orders/order-1/finance", permission:"finance:read", actions:[F,R,D] },
+      { path:"/orders/order-1/finance?kind=attempts", api:"/api/orders/order-1/finance", permission:"finance:read", actions:["Фильтры · применены",R,D] },
+      { path:"/payments", api:"/api/payments/transactions", permission:"finance:read", actions:[F,R,D] },
+      { path:"/payments/attempts", api:"/api/payments/attempts", permission:"finance:read", actions:[F,R,D] },
+      { path:"/payments/cases", api:"/api/payments/cases", permission:"finance:read", actions:[F,R,D] },
+      { path:"/subscriptions", api:"/api/subscriptions", permission:"users:read", actions:[F,R,D] },
+      { path:"/jobs", api:"/api/jobs", permission:"jobs:read", actions:[F,R,D] },
+      { path:"/plans", api:"/api/plans", permission:"plans:read", actions:[F,R,D], creation:{permission:"plans:write",label:"Создание тарифа"} },
+      { path:"/support", api:"/api/support/cases", permission:"support:read", actions:[F,R,D] },
+      { path:"/audit", api:"/api/audit", permission:"audit:read", actions:[F,R] },
+      { path:"/staff", api:"/api/staff", permission:"staff:read", actions:[F,R,D], creation:{permission:"staff:write",label:"Добавление сотрудника"} },
+      { path:"/staff/staff-001/sessions", api:"/api/staff/staff-001/sessions", permission:"staff:read", actions:[R] },
+      { path:"/security", api:"/api/auth/sessions", permission:"security:self", actions:[R] },
+      { path:"/operations/inventory", api:"/api/operations/inventory", permission:"jobs:write", actions:[R,D] },
+      { path:"/operations/inventory/inventory-completed", api:"/api/operations/inventory/inventory-completed/findings", permission:"jobs:write", actions:[R,D] },
+      { path:"/operations/panel-access", api:"/api/operations/panel-access", permission:"access:write", actions:[F,R,D] },
+    ];
+    assert.equal(roleScreens.length,22);
+    const roleEvidence = [];
+    const roleViewport = width => send("Emulation.setDeviceMetricsOverride", {width,height:900,deviceScaleFactor:1,mobile:width<820});
+    async function roleVisit(path) {
+      await evaluate("window.__rfPreviousDocument = true");
+      await send("Page.navigate", {url:origin+path});
+      await until("!window.__rfPreviousDocument && location.pathname === "+JSON.stringify(new URL(path,origin).pathname));
+    }
+    async function assertRail(label, names) {
+      const selector = '.mz-action-rail[aria-label="'+label+'"]';
+      await until("Boolean([...document.querySelectorAll("+JSON.stringify(selector)+")].find(e=>e.checkVisibility()))");
+      const result=await evaluate("(() => {const rail=[...document.querySelectorAll("+JSON.stringify(selector)+")].find(e=>e.checkVisibility());const buttons=[...rail.querySelectorAll(':scope > button')].filter(e=>e.checkVisibility());return {names:buttons.map(e=>e.getAttribute('aria-label')),border:getComputedStyle(rail).borderLeftWidth,singleton:buttons.length!==1||getComputedStyle(buttons[0]).borderLeftWidth==='1px',targets:buttons.every(e=>e.offsetHeight>=44&&e.offsetWidth>=44),panels:buttons.every(e=>!e.hasAttribute('aria-controls')||Boolean(document.getElementById(e.getAttribute('aria-controls'))))};})()");
+      assert.deepEqual(result.names,names,role+" "+label);
+      assert.ok(result.targets&&result.panels&&(names.length>1?result.border==="1px":result.border==="0px"&&result.singleton),role+" "+label+" "+JSON.stringify(result));
+    }
+    for (const currentRole of ["ADMIN","SUPPORT"]) {
+      role=currentRole;
+      const allowed=permission=>fullRolePermissions[currentRole].includes(permission);
+      for (const screen of roleScreens) {
+        await roleViewport(360);
+        const before=roleMatrixReads.length;
+        await roleVisit(screen.path);
+        const permitted=allowed(screen.permission);
+        if (!permitted) {
+          await until(text("Недостаточно прав"));
+          assert.equal(await evaluate('document.querySelectorAll(".admin-list-layout,.admin-list-results").length'),0,currentRole+" denied "+screen.path+" has no list or cached rows");
+          assert.ok(!roleMatrixReads.slice(before).includes(screen.api),currentRole+" denied "+screen.path+" issued a protected read");
+          roleEvidence.push({role:currentRole,path:screen.path,permitted:false,blockedRead:true});
+          continue;
+        }
+        await until('Boolean(document.querySelector(".admin-list-layout > .admin-list-results"))');
+        assert.ok(roleMatrixReads.slice(before).includes(screen.api),currentRole+" permitted "+screen.path+" reached actual fixture");
+        for (const width of [320,390,1280]) {
+          await roleViewport(width);
+          await fit();
+          const expected=screen.actions.filter(label=>width<820||label!==D);
+          if(screen.creation&&allowed(screen.creation.permission))expected.push(screen.creation.label);
+          await assertRail("Управление списком",expected);
+          roleEvidence.push({role:currentRole,path:screen.path,permitted:true,width,actions:expected});
+        }
+        if(screen.path==="/users"){
+          assert.equal(await evaluate('Boolean(document.querySelector(".admin-list-creation"))'),false,currentRole+" cannot create users");
+          assert.equal(await evaluate('Boolean(document.querySelector(".admin-list-panel input[name=paidInWindow],.admin-list-panel select[name=paidInWindow]"))'),allowed("finance:read"));
+          // Real keyboard activation, not mouse-only click; collapsed form remains associated.
+          await roleViewport(390);
+          await evaluate('document.querySelector(".admin-list-toolbar button[aria-label=Фильтры]").focus()');
+          await send("Input.dispatchKeyEvent",{type:"keyDown",key:" ",code:"Space",windowsVirtualKeyCode:32});
+          await send("Input.dispatchKeyEvent",{type:"keyUp",key:" ",code:"Space",windowsVirtualKeyCode:32});
+          await until('document.querySelector(".admin-list-toolbar button[aria-label=Фильтры]").getAttribute("aria-expanded")==="true" && !document.querySelector(".admin-users-filter").hidden');
+          await send("Input.dispatchKeyEvent",{type:"keyDown",key:" ",code:"Space",windowsVirtualKeyCode:32});
+          await send("Input.dispatchKeyEvent",{type:"keyUp",key:" ",code:"Space",windowsVirtualKeyCode:32});
+          await until('document.querySelector(".admin-users-filter").hidden');
+        }
+        if(screen.path==="/orders"){
+          const kinds=await evaluate('[...document.querySelectorAll(".admin-record-search select[name=kind] option")].map(e=>e.value)');
+          assert.deepEqual(kinds,allowed("finance:read")?["ORDER","MERCHANT_REFERENCE","TRANSACTION"]:["ORDER"],currentRole+" exact lookup capability");
+        }
+      }
+      // Independent read surfaces retain their actual scope and permission boundary.
+      await roleViewport(390);
+      await roleVisit("/plans/fixture-plan");
+      await until(text("offer-002"));
+      await assertRail("Управление историей предложений",["Обновить данные"]);
+      assert.equal(await evaluate('Boolean(document.querySelector(".mz-action-rail[aria-label=\\"Основные действия тарифа\\"]"))'),allowed("plans:write"));
+      await roleVisit("/operations");
+      await until(text("Состояние сервисов"));
+      await assertRail("Управление наблюдениями сервисов",["Обновить данные"]);
+      assert.equal(await evaluate('Boolean(document.querySelector(".admin-service-section a[href=\\"/operations/inventory\\"]"))'),allowed("jobs:write"));
+      assert.equal(await evaluate('Boolean(document.querySelector(".admin-service-section a[href=\\"/operations/panel-access\\"]"))'),allowed("access:write"));
+      await roleVisit("/orders/order-1");
+      await until(text("От оплаты до подключения"));
+      if(allowed("finance:read"))await assertRail("Управление намерениями возврата",["Обновить намерения возврата"]);
+      else assert.equal(await evaluate('Boolean(document.querySelector("[aria-label=\\"Управление намерениями возврата\\"]"))'),false);
+      await roleVisit("/segments");
+      if(allowed("users:write")){
+        await until(text("Сохранённые сегменты"));
+        await assertRail("Управление сегментами",["Обновить сегменты","Сохранить сегмент"]);
+        await assertRail("Управление списком рассылок",["Обновить рассылки"]);
+      } else {
+        await until(text("Недостаточно прав"));
+        assert.equal(await evaluate('Boolean(document.querySelector(".admin-audience-selection"))'),false);
+      }
+      await roleViewport(1280);
+      await roleVisit("/support/case-1");
+      await until(text(ticket.subject));
+      await assertRail("Управление очередью обращений",["Обновить данные"]);
+      assert.equal(await evaluate('document.querySelectorAll(".mz-command-dock-trigger").length'),allowed("support:write")?4:1);
+      await roleViewport(390);
+      await roleVisit("/security");
+      await until('Boolean(document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Ключи]"))');
+      await evaluate('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Ключи]").click()');
+      await until(text("Ключ сотрудника"));
+      await assertRail("Управление ключами доступа",["Обновить ключи доступа","Добавить ключ"]);
+      roleEvidence.push({role:currentRole,independentSurfaces:true,keyboard:true});
+    }
+    roleMatrix=false;
+    const output=join(process.env.MZT_VISUAL_DIR,"admin");
+    await writeFile(join(output,"role-actions.json"),JSON.stringify({permissions:fullRolePermissions,checks:roleEvidence},null,2)+"\n");
+    console.log("MZT RF-02D2: "+roleEvidence.length+" role evidence entries; ADMIN/SUPPORT allowed and denied List routes, keyboard and independent surfaces passed");
   }
 } finally {
   chromium?.ws.close();
