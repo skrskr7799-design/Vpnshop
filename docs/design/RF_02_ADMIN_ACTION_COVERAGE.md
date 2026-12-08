@@ -1,0 +1,56 @@
+# RF-02 — Admin action coverage inventory
+
+Source audit at 2d8bee8cb65cfddc20161b00589a44640219c068. All 12 non-test TSX files under apps/admin/src reviewed for routes, List/Table call sites and standalone action/disclosure/read surfaces. Lexical totals: 21 List call sites in AdminWorkspace; seven Table call sites in views/actions/Audiences (one is inside List, six independent); 34 Route declarations in AdminWorkspace and three in App (includes wrappers and fallback, not 37 distinct screens). This is a source inventory, not a completed browser or real-device visual acceptance.
+
+## 21 shared List sites
+
+RF-02A supplies the common read toolbar to all of these by composition; integration CI and per-screen verification are not implied by coverage. Each site needs a permission/data/empty/pending/error/desktop/mobile review. Only existing capabilities should be surfaced; do not add fictitious search/filter/create actions.
+
+| Site | Source | Remaining review |
+|---|---|---|
+| /users | Users | Manual registration disclosure, compact Identity rows, exact lookup/reset, return focus |
+| /users/registrations | workspace routes | Registration-specific commands and permissions, filters, count |
+| /users/:id/periods | workspace routes | Nested records, title, field density |
+| /users/:id/notices | workspace routes | Notice list/actions, retain write permission |
+| /users/:id/sessions | workspace routes | SessionCards, revoke proof and state |
+| /orders | workspace routes | Exact lookup, finance-gated lookup kinds, filters, order identity |
+| /orders/:id/finance | OrderFinance | Financial facts, return navigation, filters |
+| /payments | workspace routes | Transactions, finance permission, financial navigation |
+| /payments/attempts | workspace routes | Attempt filters, navigation and status |
+| /payments/cases | workspace routes | Review case status and filters |
+| /subscriptions | workspace routes | Subscription records, filter/refresh |
+| /jobs | workspace routes | Fulfillment filters, pending/overdue semantics |
+| /plans | workspace routes | PlanCreate as contextual action (plans:write), compact tariff composition |
+| /support | SupportCaseList | Existing ticket composition, assignee filter, polling |
+| /audit | workspace routes | EventLog, actual filter/read actions, no unnecessary field toggle |
+| /staff | workspace routes | StaffOnboarding invite/create, compact identity, staff permissions |
+| /staff/:id/sessions | workspace routes | SessionCards and revoke actions |
+| /security | OwnSessions | Embedded session list; preserve locked TOTP/recovery flow |
+| /operations/inventory | Inventory | History list; separately scoped start/cancel/apply commands |
+| /operations/inventory/:id | workspace routes | Findings, row actions and permission gating |
+| /operations/panel-access | workspace routes | Operation history and review actions |
+
+## Independent surfaces outside List
+
+| Surface | Source | Decision / acceptance |
+|---|---|---|
+| Offer versions | views.tsx PlanDetail | Compact read toolbar where appropriate; preserve immutable history, publication and pagination |
+| Scheduled publications | actions.tsx PlanActions | Review existing table and ActionRail; keep explicit publish/schedule recovery |
+| Refund intents | actions.tsx Refunds | Review read/list controls; retain refund confirmation, idempotency and finance permission |
+| Recipient preview | Audiences.tsx Confirmation | Review density/pagination/read controls; never obscure recipient count or proof |
+| Campaign results | Audiences.tsx CampaignResults | Compact result controls and pagination |
+| Per-client outcomes | Audiences.tsx Audiences | Local outcomes, no fake refresh; preserve result count |
+| Saved segments / recent campaigns | Audiences.tsx Audiences | Review independent list navigation; keep audience selection, preview and batch operation semantics |
+| Notification center | NotificationCenter.tsx | Compact contextual controls only where existing actions warrant them; preserve per-notice acknowledgment, unread state, cursor and dialog |
+| Ticket side rail | AdminWorkspace.tsx SupportRail | Review list header/refresh if useful; preserve selected ticket, filter context, approved identity |
+| Ticket detail | views.tsx SupportDetail | Existing independent ActionRails for message/history navigation; preserve conversation and command composition |
+| Services / inventory summary | AdminWorkspace.tsx Operations/Inventory | Review standalone read controls and freshness timestamps; keep diagnostic detail disclosures, explicit start/cancel/adoption and navigation |
+| Dashboard | views.tsx Dashboard/RecentUsers | Shared client identity and redundant glyph removal; no artificial filter toolbar on metrics |
+| Staff passkeys | StaffPasskeys.tsx / OwnSessions | Review compact add/read controls without changing proof, supported state, or locked recovery |
+| Customer detail / staff detail / settings | AdminWorkspace.tsx, actions.tsx | Keep protected capsules, ActionPortal, CommandDock, semantic section actions; review only genuine redundant controls |
+| Global exact client search | AdminWorkspace.tsx CustomerSearch | Keep independent command palette and keyboard shortcut; not a list filter |
+| Auth/entry and execution/recovery | App, session, commands, publication-recovery, WorkspaceOpening, main | Exclude from list toolbar migration; preserve explicit confirmations and existing status semantics |
+
+## Work sequence
+
+RF-02B: contextual creation (manual registration, PlanCreate, staff invite/create), compact clients/staff/tariffs and dashboard Identity. RF-02C: validate all 21 List sites and address independent table/list surfaces, notifications, audiences, service and support rails. RF-02D: cross-screen acceptance: 0/1/multiple actions, 44px touch targets, responsive layout, keyboard/accessible names and focus, filter/search persistence, draft/confirmation state, no denied-data exposure, stable real refresh, pagination, nested list scope, desktop full fields, OWNER/ADMIN/SUPPORT capabilities from actual fixtures, no duplicate headings; final full visual archive at RF-05. For every surface record implemented/excluded with reason and exact CI evidence. Do not force a capsule onto all controls: contextual actions and read controls are independent from tabs, security proof, financial/critical mutations and irreversible confirmations. The explicit owner rule remains one action = standalone button, multiple actions = capsule. Do not mark RF-02 complete solely because common List changed.
