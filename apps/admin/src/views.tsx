@@ -204,7 +204,7 @@ function TicketUnread({ value }: { value: unknown }) {
     ? <span className="admin-ticket-unread" aria-label={`Новые события: ${value}`} title={`Новые события: ${value}`}>{adminNumber(value)}</span> : null;
 }
 function TicketCustomer({ ticket }: { ticket: Row }) {
-  const { name, email } = ticketCustomerIdentity(ticket);
+  const { name, email } = ticketCustomerIdentity({ customer: ticket.customer, customerIdentities: ticket.customerIdentities });
   return <Identity className="admin-ticket-customer" name={name} missingName="Клиент"
     heading={name ? <strong title={name}>{name}</strong> : undefined}
     contact={email ? <span title={email}>{email}</span> : undefined} />;
