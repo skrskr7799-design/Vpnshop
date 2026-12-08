@@ -48,6 +48,7 @@
   html:has(.mz-command-deck-root[data-open=true]) { overflow:hidden; }
   html:has(.mz-command-deck-root) { scroll-padding-bottom:var(--mz-mobile-nav-clearance); }
   html[data-mzt-keyboard] .mz-command-deck-root[data-open=false] { display:none; }
+  html[data-mzt-keyboard]:has(.mz-command-deck-root) { scroll-padding-bottom:16px; }
   @media(prefers-reduced-motion:reduce) {
     .mz-command-deck-root,.mz-command-deck-root *,.mz-command-deck-root *::before,.mz-command-deck-root *::after { transition:none!important; animation:none!important; scroll-behavior:auto!important; }
   }

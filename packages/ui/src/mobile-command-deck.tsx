@@ -25,6 +25,7 @@ export function MobileCommandDeck({ label, context, groups, quickPaths, pathname
   const host=useRef<HTMLDivElement>(null), heading=useRef<HTMLHeadingElement>(null), more=useRef<HTMLButtonElement>(null);
   const scroll=useRef<HTMLDivElement>(null), content=useRef<HTMLDivElement>(null);
   const wasOpen=useRef(false), restoreFocus=useRef(true), drag=useRef<{id:number;start:number}|null>(null);
+  const suppressGripClick=useRef(false);
   const [edges,setEdges]=useState({top:false,bottom:false});
   const nav=deckNavigation(groups,quickPaths,pathname);
   const close=useCallback((reason:DeckCloseReason)=>{
@@ -93,12 +94,13 @@ export function MobileCommandDeck({ label, context, groups, quickPaths, pathname
   }
   function startDrag(event:PointerEvent<HTMLButtonElement>){
     if(!event.isPrimary||event.button!==0)return;
+    suppressGripClick.current=false;
     drag.current={id:event.pointerId,start:event.clientY};
     event.currentTarget.setPointerCapture(event.pointerId);
   }
   function endDrag(event:PointerEvent<HTMLButtonElement>){
     const start=drag.current;drag.current=null;
-    if(start?.id===event.pointerId&&event.clientY-start.start>=44)close("gesture");
+    if(start?.id===event.pointerId&&event.clientY-start.start>=44){suppressGripClick.current=true;close("gesture");}
   }
   const linkNode=(link:DeckLink,quick=false)=><a key={link.path} href={link.path}
     className={quick?"mz-deck-quick":"mz-deck-tile"} aria-current={nav.active?.path===link.path?"page":undefined}
@@ -111,7 +113,7 @@ export function MobileCommandDeck({ label, context, groups, quickPaths, pathname
         <div className="mz-deck-scroll" ref={scroll} onScroll={readEdges}>
           <button className="mz-deck-grip" type="button" aria-label="Свернуть навигацию"
             onPointerDown={startDrag} onPointerUp={endDrag} onPointerCancel={()=>{drag.current=null;}}
-            onClick={()=>close("toggle")}/>
+            onClick={()=>{if(suppressGripClick.current){suppressGripClick.current=false;return;}close("toggle");}}/>
           <div className="mz-deck-content" ref={content}>
             <div className="mz-deck-heading"><h2 id={headingId} ref={heading} tabIndex={-1}>Навигация</h2><span>{context}</span></div>
             <nav className="mz-deck-groups" aria-label={label}>

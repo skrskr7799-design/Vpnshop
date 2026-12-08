@@ -125,3 +125,5 @@ RF-03C accepted on CI 48093343214, job 147572666195. RF-03D candidate expands vi
 RF-03D automated acceptance on CI 48102150277 (650 admin viewport checks, 390 admin PNGs, full list/role matrix). Visual residual candidate: fix inherited desktop minimum widths (not scrollbar hiding), add inner-table/cell/status bounds regression checks; localize subscription fields, align fixture with actual DTO; capture form-end evidence. No visual or physical-device acceptance until evidence reviewed.
 
 RF-03D residual accepted on CI 48108127320. Owner approved RF-03N MobileCommandDeck V1 for both shells. Shared component candidate only; integration and real browser acceptance follow. Existing List and protected navigation contracts retained.
+
+RF-03N shared component green on 48120910684. Admin-only integration candidate: permission-filtered mobile deck, header, inert shell, route focus, keyboard clearance; updated real browser smoke. Desktop and client unchanged. CI pending; client migration follows after green.

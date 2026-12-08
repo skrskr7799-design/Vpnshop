@@ -72,3 +72,55 @@ export async function verifyMobileNavMotion({ evaluate, until, send }, href) {
   assert.ok(await evaluate('parseFloat(getComputedStyle(document.querySelector(".mz-mobile-nav"), "::before").transitionDuration) <= .001'));
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
 }
+
+// RF-03N: used by the migrated shell; legacy client tests remain until its migration.
+export async function verifyMobileCommandDeck({send,evaluate,until,rail,main}){
+  const root=".mz-command-deck",more=".mz-deck-more",bar=".mz-deck-bar";
+  const key=async(key,code=key,windowsVirtualKeyCode=key==="Escape"?27:9,modifiers=0)=>{
+    await send("Input.dispatchKeyEvent",{type:"keyDown",key,code,windowsVirtualKeyCode,modifiers});
+    await send("Input.dispatchKeyEvent",{type:"keyUp",key,code,windowsVirtualKeyCode,modifiers});
+  };
+  const open=async()=>{
+    await until('Boolean(document.querySelector(".mz-deck-more")?.checkVisibility())');
+    await evaluate('document.querySelector(".mz-deck-more").focus();document.querySelector(".mz-deck-more").click()');
+    await until('document.querySelector(".mz-command-deck")?.dataset.open==="true"');
+  };
+  const closed=async()=>until('document.querySelector(".mz-command-deck")?.dataset.open==="false"&&!document.querySelector("main").closest("[inert]")');
+  for(const [width,height] of [[320,800],[375,800],[430,440],[768,900]]){
+    await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:true});
+    await until('Boolean(document.querySelector(".mz-deck-bar")?.checkVisibility())');
+    const before=await evaluate('(()=>{const r=document.querySelector(".mz-deck-bar").getBoundingClientRect();return {top:r.top,bottom:r.bottom,left:r.left,right:r.right};})()');
+    await open();
+    await until('(()=>{const d=document.querySelector(".mz-command-deck"),s=d.querySelector(".mz-deck-scroll"),r=d.getBoundingClientRect();return r.height>120&&r.height<=innerHeight*.85+1&&s.clientHeight>0&&getComputedStyle(s).opacity==="1";})()');
+    const state=await evaluate('(()=>{const d=document.querySelector(".mz-command-deck"),b=d.querySelector(".mz-deck-bar").getBoundingClientRect(),r=d.getBoundingClientRect(),s=d.querySelector(".mz-deck-scroll");return {top:b.top,bottom:b.bottom,left:b.left,right:b.right,height:r.height,viewport:innerHeight,targets:[...d.querySelectorAll("a,button")].every(x=>x.offsetWidth>=44&&x.offsetHeight>=44),scroll:s.scrollHeight>=s.clientHeight,active:d.querySelectorAll("a[aria-current=page]").length,inert:Boolean(document.querySelector("main").closest("[inert]")),burger:Boolean(document.querySelector(".mz-mobile-menu"))};})()');
+    for(const edge of ["top","bottom","left","right"])assert.ok(Math.abs(before[edge]-state[edge])<=1,"Deck base stays fixed at "+width+" "+edge+" "+JSON.stringify(state));
+    assert.ok(state.targets&&state.scroll&&state.inert&&!state.burger&&state.active===2,"Deck targets, active links and inert background at "+width+": "+JSON.stringify(state));
+    assert.ok(await evaluate('document.activeElement===document.querySelector(".mz-deck-heading h2")'),"Deck opens with heading focus");
+    await key("Tab");
+    await until('document.activeElement===document.querySelector(".mz-deck-grip")&&document.activeElement.matches(":focus-visible")');
+    await key("Tab","Tab",9,8);
+    await until('document.activeElement===document.querySelector(".mz-deck-more")');
+    await key("Escape");
+    await closed();
+    await until('document.activeElement===document.querySelector(".mz-deck-more")&&document.querySelector(".mz-deck-clip").inert');
+  }
+  await send("Emulation.setDeviceMetricsOverride",{width:375,height:800,deviceScaleFactor:1,mobile:true});
+  await open();
+  await send("Input.dispatchMouseEvent",{type:"mousePressed",x:3,y:25,button:"left",clickCount:1});
+  await send("Input.dispatchMouseEvent",{type:"mouseReleased",x:3,y:25,button:"left",clickCount:1});
+  await closed();
+  await open();
+  await send("Emulation.setDeviceMetricsOverride",{width:1024,height:800,deviceScaleFactor:1,mobile:false});
+  await closed();
+  await until("document.querySelector("+JSON.stringify(rail)+").checkVisibility()&&!document.querySelector('.mz-command-deck').checkVisibility()");
+  await send("Emulation.setDeviceMetricsOverride",{width:360,height:800,deviceScaleFactor:1,mobile:true});
+  await until("document.querySelector('.mz-deck-more').checkVisibility()&&!document.querySelector("+JSON.stringify(rail)+").checkVisibility()");
+  assert.ok(await evaluate("(()=>{const m=document.querySelector("+JSON.stringify(main)+");m.focus({preventScroll:true});return getComputedStyle(m).outlineStyle==='none';})()"),"No full-screen focus outline");
+  await key("Tab");
+  await evaluate('document.querySelector(".mz-deck-more").focus()');
+  assert.ok(await evaluate('document.activeElement.matches(":focus-visible")&&getComputedStyle(document.activeElement).outlineStyle!=="none"'),"Deck keyboard focus visible");
+  await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
+  assert.ok(await evaluate('parseFloat(getComputedStyle(document.querySelector(".mz-command-deck")).transitionDuration)<=.001'));
+  await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"no-preference"}]});
+  console.log("MZT MobileCommandDeck: fixed base, short viewport, 44px targets, active route, focus trap, Escape/backdrop, desktop resize and reduced motion passed");
+}

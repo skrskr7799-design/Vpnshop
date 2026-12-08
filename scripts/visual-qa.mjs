@@ -130,7 +130,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         })(),
         unlabeled: [...document.querySelectorAll('input,select,textarea')].filter(x => x.checkVisibility() &&
           !x.labels?.length && !x.getAttribute('aria-label') && !x.hasAttribute('aria-labelledby')).map(x => x.name),
-        narrow: [...document.querySelectorAll('.mz-button, .mz-disclosure-trigger, .mz-mobile-nav > a, .mz-mobile-nav > button')].filter(x => x.checkVisibility() &&
+        narrow: [...document.querySelectorAll('.mz-button, .mz-disclosure-trigger, .mz-mobile-nav > a, .mz-mobile-nav > button, .mz-deck-bar > a, .mz-deck-bar > button')].filter(x => x.checkVisibility() &&
           (x.offsetHeight < 44 || x.offsetWidth < 44)).map(x => x.textContent.trim())
       })`);
       assert.ok(geometry.root <= width && geometry.viewport === width, `${site} ${screen.id} overflow at ${width}: ${JSON.stringify(geometry)}`);
@@ -256,7 +256,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
               Math.min(status.bottom, updated.bottom) > Math.max(status.top, updated.top);
           })()`), `Customer support uses a compact metadata row at ${width}px`);
           const composerClearance = await evaluate(`(() => {
-            const nav = document.querySelector(".mz-mobile-nav");
+            const nav = document.querySelector(".mz-command-deck, .mz-mobile-nav");
             const composer = document.querySelector(".mzt-thread-form .mz-composer-input");
             const send = document.querySelector(".mzt-thread-form button[type=submit]");
             if (!nav?.checkVisibility() || !composer?.checkVisibility() || !send?.checkVisibility()) return null;
@@ -500,7 +500,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
       if ([320,390].includes(width) && (site === "web" && ["plans","support-thread"].includes(screen.id) ||
           site === "admin" && screen.id === "user-details")) {
         const clearance = await evaluate(`(() => {
-          const nav = document.querySelector(".mz-mobile-nav");
+          const nav = document.querySelector(".mz-command-deck, .mz-mobile-nav");
           const controls = [...document.querySelectorAll("main a, main button, main input, main textarea, main summary")]
             .filter(x => x.checkVisibility() && !x.closest("dialog"));
           const last = controls.at(-1);

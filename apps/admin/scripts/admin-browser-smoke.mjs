@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { launchChromium } from "../../../scripts/smoke-chromium.mjs";
 import { serveAsset, visualQa } from "../../../scripts/visual-qa.mjs";
-import { verifyMobileSidebar, verifyMobileNavMotion } from "../../../scripts/smoke-mobile-sidebar.mjs";
+import { verifyMobileCommandDeck } from "../../../scripts/smoke-mobile-sidebar.mjs";
 import { verifyComposerMotion } from "../../../scripts/smoke-composer-motion.mjs";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -483,9 +483,9 @@ try {
   })()`);
   const fill = (name, value) => evaluate(`[...document.querySelectorAll('[name=' + ${JSON.stringify(name)} + ']')].find(node => node.checkVisibility() && (!document.querySelector('dialog[open]') || node.closest('dialog[open]') === [...document.querySelectorAll('dialog[open]')].at(-1))).value = ${JSON.stringify(value)}`);
   const menu = async value => {
-    await evaluate('document.querySelector(`button[aria-label="Открыть меню"]`).click()');
-    await until('Boolean(document.querySelector("dialog[open]"))');
-    await click(value);
+    await until('(()=>{const b=document.querySelector(".mz-deck-more");if(!b?.checkVisibility())return false;if(b.getAttribute("aria-expanded")!=="true")b.click();return true;})()');
+    await until('document.querySelector(".mz-command-deck").dataset.open==="true"');
+    await until("(()=>{const b=[...document.querySelectorAll('.mz-deck-clip a,.mz-deck-profile button')].find(e=>e.textContent.trim()==="+JSON.stringify(value)+");if(!b)return false;b.click();return true;})()");
   };
   const fit = () => until("Boolean(document.documentElement && document.documentElement.scrollWidth <= innerWidth)");
   async function login(username) {
@@ -531,7 +531,7 @@ try {
   await until(text("Движения по валюте"));
   await until('!document.querySelector("[data-load-layout=metrics]")');
   await fit();
-  await verifyMobileSidebar({ send, evaluate, until, rail: ".sidebar", main: "#main" });
+  await verifyMobileCommandDeck({ send, evaluate, until, rail: ".sidebar", main: "#main" });
   await until(text("Движения по валюте"));
   await until('document.querySelector(".mz-observation[data-observation=STALE] .mz-semantic-status__label")?.textContent === "Устарело"');
   await until('document.querySelector(".mz-observation[data-observation=UNAVAILABLE] .mz-semantic-status__label")?.textContent === "Недоступно"');
@@ -633,9 +633,9 @@ try {
   await send("Page.navigate", { url: origin + "/" });
   await until(text("Админ-панель MZT"));
   panelDisabled = true;
-  await evaluate(`document.querySelector(".mz-mobile-nav a[href='/operations']").click()`);
+  await evaluate(`document.querySelector(".mz-deck-bar a[href='/operations']").click()`);
   await until(text("Состояние фоновых процессов"));
-  await verifyMobileNavMotion({ send, evaluate, until }, "/operations");
+  await until('document.querySelector(".mz-deck-bar a[aria-current=page]")?.getAttribute("href")==="/operations"');
   await until('document.querySelector(".admin-service-grid [data-observation=disabled] .mz-semantic-status__label")?.textContent === "Отключено"');
   assert.ok(await evaluate('Boolean(document.querySelector(".admin-service-grid [data-observation=disabled] .mz-semantic-status[data-tone=neutral] svg"))'));
   assert.ok(await evaluate('[...document.querySelectorAll(".admin-service-item")].every(node => getComputedStyle(node).borderLeftWidth === "0px" && getComputedStyle(node).borderRightWidth === "0px")'), "Service observations have no nested card outline");
@@ -759,7 +759,7 @@ try {
   console.log("MZT Precision Field: five responsive widths, native values and contained leading/trailing slots");
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   await fit();
-  await evaluate(`document.querySelector(".mz-mobile-nav a[href='/users']").click()`);
+  await evaluate(`document.querySelector(".mz-deck-bar a[href='/users']").click()`);
   await until(text(customer.email));
   await fit();
   assert.ok(await evaluate("document.querySelector('.mz-table-scroll').tabIndex === 0"));
@@ -1794,6 +1794,12 @@ try {
     for (const currentRole of ["ADMIN","SUPPORT"]) {
       role=currentRole;
       const allowed=permission=>fullRolePermissions[currentRole].includes(permission);
+      await roleViewport(390);
+      await roleVisit("/");
+      await until('Boolean(document.querySelector(".mz-deck-more"))');
+      const destinations=await evaluate('[...document.querySelectorAll(".mz-deck-groups a")].map(a=>a.getAttribute("href"))');
+      const expectedNav=["/","/users","/orders",...(allowed("finance:read")?["/payments"]:[]),"/subscriptions","/plans","/support",...(allowed("users:write")?["/segments"]:[]),"/operations","/jobs",...(allowed("audit:read")?["/audit"]:[]),...(allowed("staff:read")?["/staff"]:[]),"/security"];
+      assert.deepEqual(destinations,expectedNav,currentRole+" CommandDeck matches permission-filtered routes");
       for (const screen of roleScreens) {
         await roleViewport(360);
         const before=roleMatrixReads.length;

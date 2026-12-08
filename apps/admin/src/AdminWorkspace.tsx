@@ -1,4 +1,6 @@
 import { ReadListToolbar, readDenied } from "./ReadListToolbar";
+import { MobileCommandDeck } from "@vpn/ui/mobile-command-deck";
+import "@vpn/ui/mobile-command-deck/style.css";
 import { ProcessingProgress, processingFraction } from "@vpn/ui/progress";
 import "@vpn/ui/progress/style.css";
 import { WorkspaceOpening } from "./WorkspaceOpening";
@@ -22,7 +24,7 @@ import { StaffPasskeys, useStaffPasskeyData } from "./StaffPasskeys";
 import { EmptyState as SemanticEmptyState } from "@vpn/ui/empty";
 import "@vpn/ui/empty/style.css";
 import { useProductBrand } from "./config";
-import { CommandDock, SecuritySymbol, securityCount, SupportChoice, type CommandDockItem, Badge, BrandMark, Button, Disclosure, CodeDisplay, Dialog, MobileSidebar, EmptyState, Icon, IconButton, InfoTip, Input, LabyrinthBackground, MobileNavigation, PageHeader, SignatureScene, Tabs, Timeline, buttonClass, type IconName } from "@vpn/ui";
+import { CommandDock, SecuritySymbol, securityCount, SupportChoice, type CommandDockItem, Badge, BrandMark, Button, Disclosure, CodeDisplay, Dialog, EmptyState, Icon, IconButton, InfoTip, Input, LabyrinthBackground, useMobileKeyboard, PageHeader, SignatureScene, Tabs, Timeline, buttonClass, type IconName } from "@vpn/ui";
 import { supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -78,7 +80,7 @@ function CustomerSearch() {
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k" || event.repeat) return;
-      if (document.querySelector("dialog[open]:not(.admin-command-palette)")) return;
+      if (document.querySelector("dialog[open]:not(.admin-command-palette),.mz-command-deck[data-open=true]")) return;
       event.preventDefault();
       setOpen(true);
       input.current?.focus();
@@ -162,16 +164,26 @@ function Shell() {
   const [hidden, hide] = useState(false);
   const [error, setError] = useState("");
   const [menu, setMenu] = useState(false);
+  useMobileKeyboard();
   const location = useLocation();
   const main = useRef<HTMLElement>(null);
   const visibleGroups = groups.map(group => ({ ...group, links: group.links.filter(([, , perm]) => !perm || session.permissions.includes(perm)) }));
   const visibleLinks = visibleGroups.flatMap(group => group.links);
-  const quickLinks = ["/", "/users", "/operations"].flatMap(path => visibleLinks.filter(link => link[0] === path));
+  const deckGroups = visibleGroups.map(group => ({ title: group.title, links: group.links.map(([path, label, , icon]) => ({ path, label, icon, quickLabel: path === "/users" ? "Клиенты" : undefined })) }));
   const active = visibleLinks.find(([path]) => path !== "/" && location.pathname.startsWith(path))?.[1] ?? "Обзор";
   useEffect(() => {
     main.current?.focus({ preventScroll: true });
     document.title = active + " — " + brand;
   }, [active, location.pathname, brand]);
+  useEffect(() => {
+    // Also dismiss on back/forward and same-path query/hash navigation.
+    setMenu(false);
+  }, [location.key]);
+  function navigateDeck(path: string) {
+    setMenu(false);
+    navigate(path);
+    requestAnimationFrame(() => main.current?.focus({ preventScroll: true }));
+  }
   async function logout() {
     recovery?.close();
     hide(true); setError("");
@@ -202,24 +214,22 @@ function Shell() {
       {error && <Button variant="secondary" onClick={() => void logout()}>Повторить выход</Button>}</div>
   </SignatureScene> : <div className="shell">
     <LabyrinthBackground scene="admin" />
-    <a className="skip" href="#main">Перейти к содержимому</a>
-    <aside className="sidebar mz-floating-rail" {...geometryAttributes("cipher-duo", "panel")}><div className="admin-brand"><Link to="/" className="mz-brand-home"><BrandMark variant="wordmark" /></Link><span className="admin-product-brand">Управление</span></div>{navigation()}{profile}</aside>
-    <div className="body"><header className="admin-topbar mz-mobile-topbar">
-      <div className="admin-topbar__mobile"><IconButton className="mz-shell-control mz-mobile-menu" icon="menu" label="Открыть меню" aria-expanded={menu} onClick={() => setMenu(true)} />
-        <Link to="/" className="mz-brand-home"><BrandMark /></Link></div>
+    <a className="skip" href="#main" inert={menu}>Перейти к содержимому</a>
+    <aside className="sidebar mz-floating-rail" inert={menu} {...geometryAttributes("cipher-duo", "panel")}><div className="admin-brand"><Link to="/" className="mz-brand-home"><BrandMark variant="wordmark" /></Link><span className="admin-product-brand">Управление</span></div>{navigation()}{profile}</aside>
+    <div className="body" inert={menu}><header className="admin-topbar mz-mobile-topbar">
+      <div className="admin-topbar__mobile"><Link to="/" className="mz-brand-home"><BrandMark /></Link></div>
       <span className="admin-topbar__context">{active}</span>
       <div className="admin-topbar__identity mz-mobile-tools">{session.permissions.includes("users:read") && <CustomerSearch />}<NotificationCenter /></div>
     </header>
-      <MobileSidebar open={menu} title="Администрирование" onClose={() => setMenu(false)}>{navigation(() => {
-        setMenu(false);
-        requestAnimationFrame(() => main.current?.focus({ preventScroll: true }));
-      })}{profile}</MobileSidebar>
       <main id="main" className="admin-main" ref={main} tabIndex={-1}><PublicationRecoveryNotice /><Outlet /></main></div>
-    <MobileNavigation label="Быстрые разделы админки" expanded={menu} onMore={() => setMenu(true)}>
-      {quickLinks.map(([path, title, , icon]) => <NavLink end={path === "/"} key={path} to={path} aria-label={title}>
-        <Icon name={icon} size={19} />{path === "/users" ? "Клиенты" : title}
-      </NavLink>)}
-    </MobileNavigation>
+    <MobileCommandDeck label="Разделы администрирования" context="MZT / ADMIN"
+      groups={deckGroups} quickPaths={["/", "/users", "/operations"]} pathname={location.pathname}
+      open={menu} onOpenChange={setMenu} onNavigate={navigateDeck}
+      profile={<div className="admin-deck-profile">
+        <Identity name={session.user.username ?? session.user.email} contact={session.user.role === "OWNER" ? "Владелец" : session.user.role === "ADMIN" ? "Администратор" : "Поддержка"} embedded />
+        <div className="admin-time-context"><Icon name="clock" size={15}/><span>Локальное время<br/>{timeContext.zone}{timeContext.offset ? ` · ${timeContext.offset}` : ""}</span></div>
+        <Button variant="secondary" onClick={() => void logout()}><Icon name="out" size={16}/>Выйти</Button>
+      </div>}/>
   </div>;
 }
 

@@ -280,7 +280,7 @@ export function SignatureScene({ brand, children, mainId, className }: { brand: 
   </div>;
 }
 /** Hide fixed navigation when a focused editor is covered by a software keyboard. */
-function useMobileKeyboard() {
+export function useMobileKeyboard() {
   useEffect(() => {
     const viewport = window.visualViewport;
     if (!viewport) return;
