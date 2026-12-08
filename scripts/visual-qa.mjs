@@ -515,7 +515,10 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
       }
       metrics.responsive.push({ screen: screen.id, width });
       if (captureScreenshots && snapshotWidths.includes(width)) {
-        await evaluate("window.scrollTo(0,0)");
+        if (screen.captureSelector) {
+          const selector=JSON.stringify(screen.captureSelector);
+          assert.ok(await evaluate("(() => {const node=document.querySelector("+selector+");if(!node?.checkVisibility())return false;node.scrollIntoView({block:'start',inline:'nearest',behavior:'instant'});window.scrollBy(0,-64);return true;})()"),site+" "+screen.id+" capture target is visible");
+        } else await evaluate("window.scrollTo(0,0)");
         await delay(200);
         const screenshot = await send("Page.captureScreenshot", { format: "png" });
         await writeFile(join(output, `${screen.id}-${width}.png`), Buffer.from(screenshot.data, "base64"));
@@ -525,7 +528,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
     const evidence = captureScreenshots
       ? snapshotWidths.map(width => `[${width} px](${screen.id}-${width}.png)`).join(" | ")
       : String(viewports.length);
-    screenIndex.push(`| ${screen.id} | \`${new URL(screen.path, origin).pathname}\` | ${evidence} |`);
+    screenIndex.push(`| ${screen.id} | \`${screen.path}\` | ${evidence} |`);
     await writeFile(join(output, "INDEX.md"), screenIndex.join("\n") + "\n");
   }
 

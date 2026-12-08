@@ -756,7 +756,7 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
     const next = new URLSearchParams(pagination);
     if (value) next.set(key, value);
     else next.delete(key);
-    setPagination(next);
+    setPagination(next, { state });
   }
   return <><Breadcrumbs><Link to={back} state={{ focusRow: state?.focusRow }}><Icon name="back" size={16} />К обращениям</Link></Breadcrumbs>
     <PageHeader title={String((readDenied(query) ? undefined : query.data?.case.subject) ?? "Обращение")} /><RequestState state={query} label="Загружаем обращение…" />{query.data && !query.isError && <>

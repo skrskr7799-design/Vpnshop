@@ -44,6 +44,7 @@ let panelDevicesReady = false;
 let panelAccessReadStatus = 200, panelDeviceReadStatus = 200, planVersionReadStatus = 200;
 let holdPanelAccessRead = false;
 let customerPortalFixture = false;
+let supportPaginationFixture = false;
 // Granted for the subscription Portal scenario; explicitly revoked for the audience isolation scenario.
 let subscriptionAdjustmentGranted = true;
 let panelDisabled = false;
@@ -286,6 +287,14 @@ const server = createServer(async (req, res) => {
   ] : []), publications: [{ id: "publication-fixture", status: "CANCELED", dueAt: now, name: "Архивная публикация", amountMinor: 12000, currency: "RUB", durationMonths: 1 }] });
   if (path === "/api/support/assignees") return json({ items: [{ id: staff.id, username: staff.username }] });
   if (path === "/api/support/cases") return json(pages([{ ...ticket, customer: "Roman", customerIdentities: ["Email · " + customer.email, "Google подключён"] }]));
+  if (path === "/api/support/cases/case-1" && supportPaginationFixture) {
+    const messagePage=searchParams.get("cursor")??"latest", historyPage=searchParams.get("historyCursor")??"latest";
+    const next=page=>page==="latest"?"middle":page==="middle"?"oldest":null;
+    const index=page=>page==="latest"?3:page==="middle"?2:1;
+    return json({case:{...ticket,customerIdentities:["Email · "+customer.email,"Google подключён"]},
+      messages:{items:[{id:"message-"+messagePage,author:"CUSTOMER",text:"Сообщение страницы "+index(messagePage),createdAt:now}],nextCursor:next(messagePage)},
+      history:{items:[{id:"event-"+historyPage,status:"OPEN",author:"STAFF",reason:"История страницы "+index(historyPage),createdAt:now}],nextCursor:next(historyPage)}});
+  }
   if (path === "/api/support/cases/case-1") return json({ case: { ...ticket, customerIdentities: ["Email · " + customer.email, "Google подключён"] }, messages: pages([{ id: "msg", author: "CUSTOMER", text: capturingScreens ? "Платёж подтверждён. Когда появится доступ?" : html, createdAt: now }]),
     history: pages([]) });
   if (path === "/api/auth/sessions/revoke-others" && req.method === "POST") {
@@ -1532,8 +1541,54 @@ try {
     assert.ok(registrationReads>beforeRegistrationRefresh,"Singleton registration action performs a real read");
     console.log("MZT Admin Action Matrix: zero pending and real singleton read passed");
     await visualQa({ site: "admin", dist, send, evaluate, until, origin,
-      prepare: screen => { signedIn = !screen.guest; role = "OWNER"; panelDisabled = screen.id !== "dashboard" && screen.id !== "operations-unavailable"; customerRight = screen.id === "user-subscription-empty" ? "EMPTY" : "ACTIVE"; panelDevicesReady = screen.id === "user-devices-ready"; },
+      prepare: screen => {
+        signedIn=!screen.guest; role=screen.role??"OWNER";
+        panelDisabled=screen.id!=="dashboard"&&screen.id!=="operations-unavailable";
+        customerRight=screen.id==="user-subscription-empty"?"EMPTY":"ACTIVE";
+        panelDevicesReady=["user-devices-ready","user-devices-stale","user-devices-denied"].includes(screen.id);
+        customerPortalFixture=screen.id==="user-subscription";
+        supportPaginationFixture=screen.id.startsWith("support-page-");
+        panelDeviceReadStatus=200;
+      },
       afterLoad: async screen => {
+        const visibleControl=selector=>until("Boolean(document.querySelector("+JSON.stringify(selector)+")?.checkVisibility())");
+        if(screen.settingsTab){
+          const label=JSON.stringify(screen.settingsTab);
+          await until("(() => {const b=[...document.querySelectorAll('.admin-settings button')].find(e=>e.checkVisibility()&&(e.getAttribute('aria-label')==="+label+"||e.getAttribute('role')==='tab'&&e.textContent.trim()==="+label+"));if(!b)return false;b.click();return true;})()");
+          await until(text(screen.settingsReady));
+          if(screen.openAction)await click(screen.openAction);
+          if(screen.control)await visibleControl(screen.control);
+          return;
+        }
+        if(screen.creationLabel){
+          await until("(() => {const b=[...document.querySelectorAll('.admin-list-toolbar button')].find(e=>e.getAttribute('aria-label')==="+JSON.stringify(screen.creationLabel)+"&&e.checkVisibility());if(!b)return false;b.click();return true;})()");
+          await visibleControl(".admin-list-creation:not([hidden])");
+          if(screen.openAction)await click(screen.openAction);
+          await visibleControl(screen.control);
+          return;
+        }
+        if(screen.id==="refund-form"){
+          await click("Зарезервировать возврат");
+          await visibleControl("details[open] input[name=captureId]");
+          return;
+        }
+        if(screen.id.startsWith("support-page-")){
+          await evaluate('document.querySelector(".mz-command-dock-trigger[aria-label=История]").click()');
+          await until(text("История страницы "+screen.pageNumber));
+          const count=screen.pageNumber===2?2:1;
+          assert.ok(await evaluate("(() => {return ['Навигация по переписке','Навигация по истории'].every(label=>{const r=[...document.querySelectorAll('.mz-action-rail')].find(e=>e.getAttribute('aria-label')===label&&e.checkVisibility());return r?.dataset.appearance==="+JSON.stringify(count===2?"unified":"individual")+"&&r.querySelectorAll('button').length==="+count+"&&[...r.querySelectorAll('button')].every(b=>b.offsetHeight>=44&&b.offsetWidth>=44);});})()"),"Support pagination uses actual 1/2-action rail");
+          return;
+        }
+        if(screen.id==="user-devices-stale"||screen.id==="user-devices-denied"){
+          await until(text("У клиента осталось перевыпусков"));
+          await click("Показать устройства");
+          await until('document.querySelectorAll(".admin-panel-devices .mz-device-record").length===2');
+          panelDeviceReadStatus=screen.id==="user-devices-stale"?503:403;
+          await until('(() => {const b=document.querySelector(\'.admin-panel-devices button[aria-label="Обновить устройства"]\');if(!b||b.disabled)return false;b.click();return true;})()');
+          if(screen.id==="user-devices-stale")await visibleControl(".admin-panel-devices .mz-load-stale-list");
+          else await until('!document.querySelector(".admin-panel-devices .mz-device-record")&&!document.querySelector(".admin-panel-devices .mz-action-rail")&&Boolean(document.querySelector(".admin-panel-devices button.mz-button--secondary"))');
+          return;
+        }
         if (screen.id === "support-details-open") {
           await click("Сведения и действия");
           await until('document.querySelector(".admin-support-details").open && document.querySelector(".admin-support-identifiers").checkVisibility()');
@@ -1640,7 +1695,30 @@ try {
         { id: "panel-adoption", listActions: ["Обновить список","Все поля"], path: "/operations/inventory/inventory-completed", ready: "Принять профиль" },
         { id: "panel-access-review", listActions: ["Фильтры","Обновить список","Все поля"], path: "/operations/panel-access", ready: "Перевыпуск ссылки", afterLoad: true },
         { id: "not-found", path: "/page-not-found", ready: "Страница не найдена" },
+        // RF-03D nested visual states
+        {"id":"user-subscription","path":"/users/id-customer#subscription","ready":"Периоды доступа","captureSelector":".admin-customer [role=tabpanel]"},
+        {"id":"user-finance","path":"/users/id-customer#finance","ready":"Заказы клиента","captureSelector":".admin-customer [role=tabpanel]"},
+        {"id":"user-security","path":"/users/id-customer#security","ready":"Управление доступом","captureSelector":".admin-customer-security"},
+        {"id":"user-security-restricted","role":"SUPPORT","path":"/users/id-customer#security","ready":"Управление доступом и сеансами недоступно для вашей роли","captureSelector":".admin-customer-security"},
+        {"id":"user-contact","path":"/users/id-customer#contact","ready":"Обращения и сообщения","captureSelector":".admin-customer [role=tabpanel]"},
+        {"id":"user-journal","path":"/users/id-customer#journal","ready":"История операций","captureSelector":".admin-customer [role=tabpanel]"},
+        {"id":"settings-registration","path":"/operations","ready":"Настройки магазина","settingsTab":"Регистрация","settingsReady":"Регистрация и авторизация","openAction":"Изменить правила регистрации","control":"input[name=registrationEnabled]","afterLoad":true,"captureSelector":".admin-settings"},
+        {"id":"settings-identity","path":"/operations","ready":"Настройки магазина","settingsTab":"Имена MZT","settingsReady":"Идентификаторы пользователей","openAction":"Зарезервированные имена","control":null,"afterLoad":true,"captureSelector":".admin-settings"},
+        {"id":"settings-subscription","path":"/operations","ready":"Настройки магазина","settingsTab":"Доступ","settingsReady":"Выдача ссылок по умолчанию","openAction":"Изменить политику доступа к ссылкам","control":"input[name=allowed]","afterLoad":true,"captureSelector":".admin-settings"},
+        {"id":"settings-thresholds","path":"/operations","ready":"Настройки магазина","settingsTab":"Пороги предупреждений","settingsReady":"Определяют, когда задержка","openAction":"Изменить пороги","control":"input[name=fulfillmentLagWarnSeconds]","afterLoad":true,"captureSelector":".admin-settings"},
+        {"id":"user-create-form","path":"/users","ready":"p•••@example.invalid","creationLabel":"Ручная регистрация","openAction":null,"control":".admin-list-creation input[name=email]","afterLoad":true,"captureSelector":".admin-list-creation:not([hidden])"},
+        {"id":"plan-create-form","path":"/plans","ready":"MZT Standard","creationLabel":"Создание тарифа","openAction":null,"control":".admin-plan-draft input[name=deviceLimit]","afterLoad":true,"captureSelector":".admin-list-creation:not([hidden])"},
+        {"id":"staff-create-form","path":"/staff","ready":staff.username,"creationLabel":"Добавление сотрудника","openAction":"Создать сотрудника","control":".admin-list-creation input[name=username]","afterLoad":true,"captureSelector":".admin-list-creation:not([hidden])"},
+        {"id":"refund-form","path":"/orders/order-1","ready":"Намерения возврата","afterLoad":true,"captureSelector":"details[open].command"},
+        {"id":"support-page-first","path":"/support/case-1","ready":"Сообщение страницы 3","pageNumber":3,"afterLoad":true,"captureSelector":".admin-support-conversation"},
+        {"id":"support-page-middle","path":"/support/case-1?cursor=middle&historyCursor=middle","ready":"Сообщение страницы 2","pageNumber":2,"afterLoad":true,"captureSelector":".mz-command-dock-panel:not([hidden])"},
+        {"id":"support-page-last","path":"/support/case-1?cursor=oldest&historyCursor=oldest","ready":"Сообщение страницы 1","pageNumber":1,"afterLoad":true,"captureSelector":".mz-command-dock-panel:not([hidden])"},
+        {"id":"user-devices-stale","path":"/users/id-customer#devices","ready":"Ссылка и устройства","afterLoad":true,"captureSelector":".admin-panel-devices"},
+        {"id":"user-devices-denied","path":"/users/id-customer#devices","ready":"Ссылка и устройства","afterLoad":true,"captureSelector":".admin-panel-devices"},
       ] });
+    panelDeviceReadStatus=200;
+    supportPaginationFixture=false;
+    customerPortalFixture=false;
     await send("Page.navigate", { url: origin + "/audit" });
     await until('Boolean(document.querySelector(".mz-event-log .mz-event-title a"))');
     assert.ok(await evaluate('document.querySelector(".mz-event-actor strong").textContent.includes("team-operator")'));
@@ -1844,6 +1922,37 @@ try {
     customerPortalFixture=false;
     panelDevicesReady=false;
     console.log("MZT RF-03C: plan return/focus, stale command draft, device loading/error/denial/recovery passed");
+    supportPaginationFixture=true;
+    await roleVisit("/support?forUserId=id-customer");
+    await clickTicket();
+    await until(text("Сообщение страницы 3"));
+    const beforePagination={commands:commandCalls,stepUps};
+    await click("Ранее");
+    await until(text("Сообщение страницы 2"));
+    await click("Ранее");
+    await until(text("Сообщение страницы 1"));
+    async function openHistory(){
+      await until('Boolean(document.querySelector(".mz-command-dock-trigger[aria-label=История]"))');
+      await evaluate('(() => {const b=document.querySelector(".mz-command-dock-trigger[aria-label=История]");if(b.getAttribute("aria-expanded")!=="true")b.click();})()');
+    }
+    await openHistory();
+    await until(text("История страницы 3"));
+    await click("Ранние статусы");
+    await until('location.search.includes("cursor=oldest")&&location.search.includes("historyCursor=middle")');
+    await until(text("Сообщение страницы 1"));
+    await openHistory();
+    await until(text("История страницы 2"));
+    await click("Ранние статусы");
+    await until('location.search.includes("historyCursor=oldest")');
+    await until(text("Сообщение страницы 1"));
+    await click("К новым сообщениям");
+    await until(text("Сообщение страницы 3"));
+    assert.ok(await evaluate('location.search.includes("historyCursor=oldest")&&!new URLSearchParams(location.search).has("cursor")'));
+    await click("К обращениям");
+    await until('location.pathname==="/support"&&location.search.includes("forUserId=id-customer")');
+    assert.deepEqual({commands:commandCalls,stepUps},beforePagination,"Pagination must not issue mutations or proof requests");
+    supportPaginationFixture=false;
+    console.log("MZT RF-03D: independent message/history cursors and filtered queue return passed");
     const output=join(process.env.MZT_VISUAL_DIR,"admin");
     await writeFile(join(output,"role-actions.json"),JSON.stringify({permissions:fullRolePermissions,checks:roleEvidence},null,2)+"\n");
     console.log("MZT RF-02D2: "+roleEvidence.length+" role evidence entries; ADMIN/SUPPORT allowed and denied List routes, keyboard and independent surfaces passed");
