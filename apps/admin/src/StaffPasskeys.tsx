@@ -1,10 +1,10 @@
-import { adminTime, adminNumber } from "./format-presentation";
+import { adminTime } from "./format-presentation";
 import { RecordCard, RecordList, RecordFacts } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
 import { ListRefreshButton } from "./ReadListToolbar";
 import type { PublicKeyCredentialCreationOptionsJSON } from "@simplewebauthn/browser";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ActionRail, Button, Dialog, SecurePanel, SecuritySymbol, IconButton, Input, PasswordInput, passkeysSupported, type PasskeySummary } from "@vpn/ui";
+import { ActionRail, Button, Dialog, SecurePanel, SecuritySymbol, securityCount, IconButton, Input, PasswordInput, passkeysSupported, type PasskeySummary } from "@vpn/ui";
 import { passkeyPresentation } from "@vpn/ui/passkey-error";
 import { ErrorSignal, type ErrorSignalPresentation } from "@vpn/ui/error-signal";
 import { useState, type FormEvent } from "react";
@@ -72,7 +72,7 @@ export function StaffPasskeys({ embedded = false }: { embedded?: boolean } = {})
     {keys.isError && <ErrorSignal presentation={passkeyPresentation(keys.error, "read", value => adminError(value, "read"))} appearance="block"><Button disabled={keys.isFetching || busy} onClick={() => void keys.refetch()} variant="secondary">Повторить</Button></ErrorSignal>}
     {keys.data && !keys.isError && <>
       <div className="admin-list-toolbar">
-        <span className="mz-data-list-count">{adminNumber(keys.data.items.length)} ключей</span>
+        <span className="mz-data-list-count">{securityCount(keys.data.items.length, ["ключ", "ключа", "ключей"])}</span>
         <ActionRail label="Управление ключами доступа" appearance={supported ? "unified" : "individual"}>
           <ListRefreshButton state={keys} label="Обновить ключи доступа" disabled={!!operation || busy}/>
           {supported && <IconButton icon="plus" label="Добавить ключ" title="Добавить ключ" aria-haspopup="dialog" disabled={!!operation || busy} onClick={() => open({ kind: "add" })}/>}

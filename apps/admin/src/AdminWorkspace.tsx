@@ -328,11 +328,15 @@ function CustomerDetails({ row }: { row: Row }) {
           <p>Всего заказов: {valueText(counts.orders)}</p>}
         {canSeeOrders && <Link className={buttonClass("secondary")} to={`/orders?userId=${row.id}`}>Заказы клиента</Link>}
       </section>}
-      {tab === "security" && <section className="mz-card panel"><h2>Способы входа и сессии</h2>
-        <CustomerCredentials row={row} />
-        {canSeeSessions && <><Link className={buttonClass("secondary")} to={`/users/${row.id}/sessions`}>Сессии клиента</Link>
-          <Action title="Завершить все сессии клиента" operation="user.sessions.revoke" permission="users:write"
-            target={row.id} version={String(row.version)} context={String(row.email ?? row.id)} /></>}
+      {tab === "security" && <section className="mz-card panel admin-customer-security"><h2>Способы входа и сессии</h2>
+        {canSeeSessions ? <>
+          <CustomerCredentials row={row} />
+          <section className="admin-customer-session-actions"><h3>Сеансы клиента</h3>
+            <Link className={buttonClass("secondary")} to={`/users/${row.id}/sessions`}>Сессии клиента</Link>
+            <Action title="Завершить все сессии клиента" operation="user.sessions.revoke" permission="users:write"
+              target={row.id} version={String(row.version)} context={String(row.email ?? row.id)} />
+          </section>
+        </> : <SemanticEmptyState kind="restricted" density="compact" title="Управление доступом и сеансами недоступно для вашей роли"/>}
       </section>}
       {tab === "contact" && <section className="mz-card panel"><h2>Обращения и сообщения</h2>
         <div className="mz-actions">
@@ -526,7 +530,7 @@ function Operations() {
   const diagnosticProduct = productDiagnosticFacts(product);
   const configuration = service.isError ? undefined : diagnosticProduct;
   return <><PageHeader title="Сервисы" description="Состояние фоновых процессов и внешних зависимостей." />
-    <RequestState state={service} layout="compact-records" label="Получаем состояние сервисов…" />
+    <RequestState state={service} layout="compact-records" label="Получаем состояние сервисов…" retryInToolbar={Boolean(snapshot)} />
     {snapshot && <><ReadListToolbar label="Управление наблюдениями сервисов" state={service} context={<p className="admin-meta"><time dateTime={snapshot.asOf}>Обновлено {adminTime(snapshot.asOf)}</time>{service.isError && " · Последние известные данные"}</p>} />
       <section className="mz-card panel admin-service-section"><h2>Состояние сервисов</h2>
         <p className="admin-meta">Результаты проверок, а не настройки установки.</p>
@@ -672,7 +676,7 @@ export default function AdminWorkspace() {
           operation="job.requeue" permission="jobs:write" target={row.id} version={String(row.revision)} />}
       </>}</Detail>} />
       <Route path="plans" element={<PlansList />} />
-      <Route path="plans/:id" element={<PlanDetail actions={(plan, versions, publications, section) => <PlanActions plan={plan} versions={versions} publications={publications} section={section} />} />} />
+      <Route path="plans/:id" element={<PlanDetail actions={(plan, versions, publications, section, readUnavailable) => <PlanActions plan={plan} versions={versions} publications={publications} section={section} readUnavailable={readUnavailable} />} />} />
       <Route path="support" element={<SupportQueue />}>
         <Route path=":id" element={<SupportDetail command={(ticket, _refresh, history) => <SupportActions key={ticket.id} ticket={ticket} history={history} />} />} />
       </Route>

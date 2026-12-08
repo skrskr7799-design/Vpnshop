@@ -17,6 +17,7 @@ import { usePublicationRecovery } from "./publication-recovery";
 import { useCan, useSession } from "./session";
 import { RequestState, Table, useAdmin, type Page, type Row } from "./views";
 import { ReadListToolbar, readDenied } from "./ReadListToolbar";
+import { EmptyState as SemanticEmptyState } from "@vpn/ui/empty";
 
 type CreateActionOptions = { embedded?: boolean; onActivityChange?: (active: boolean) => void };
 export function PlanCreate(options: CreateActionOptions = {}) {
@@ -62,7 +63,7 @@ export function PlanCreate(options: CreateActionOptions = {}) {
       </div>
     </div>} />;
 }
-export function PlanActions({ plan, versions, publications, section }: { plan: Row; versions: Row[]; publications: Row[]; section: "publication" | "management" }) {
+export function PlanActions({ plan, versions, publications, section, readUnavailable = false }: { plan: Row; versions: Row[]; publications: Row[]; section: "publication" | "management"; readUnavailable?: boolean }) {
   const allowed = useCan("plans:write");
   const {entry:recovery}=usePublicationRecovery(allowed ? plan.id : undefined);
   const publication=recovery?.operation==="plan.publish" ? recovery : undefined;
@@ -77,14 +78,14 @@ export function PlanActions({ plan, versions, publications, section }: { plan: R
     { name: "deviceLimit", label: "Лимит устройств", type: "number" as const, value: Number(plan.deviceLimit), precision: { unit: "шт.", icon: "monitor" as const } },
   ];
   if (section === "publication") return allowed ? <ActionRail label="Основные действия тарифа" appearance="hybrid" layout="disclosures">
-    {plan.isActive || publication && publication.phase!=="acknowledged" ? <Action key={plan.id} priority="primary" retainWhileActive triggerLabel="Опубликовать" title="Опубликовать предложение" operation="plan.publish" permission="plans:write" target={plan.id} version={version}
+    {plan.isActive || publication && publication.phase!=="acknowledged" ? <Action readUnavailable={readUnavailable} key={plan.id} priority="primary" retainWhileActive triggerLabel="Опубликовать" title="Опубликовать предложение" operation="plan.publish" permission="plans:write" target={plan.id} version={version}
       baseline={body => {
         const offer = versions.find(row => !row.withdrawnAt && row.currency === body.currency && Number(row.durationMonths) === Number(body.durationMonths));
         return offer && { name: offer.name, durationMonths: offer.durationMonths, amountMinor: offer.amount, currency: offer.currency, deviceLimit: offer.deviceLimit };
       }} fields={fields} />
-      : <Action priority="primary" retainWhileActive title="Активировать тариф для новых публикаций" operation="plan.update" permission="plans:write"
+      : <Action readUnavailable={readUnavailable} priority="primary" retainWhileActive title="Активировать тариф для новых публикаций" operation="plan.update" permission="plans:write"
         target={plan.id} version={version} payload={{ isActive: true }} />}
-    <Action key={"draft-"+plan.id} retainWhileActive iconOnly title="Обновить черновик тарифа" operation="plan.update" permission="plans:write" target={plan.id} version={version}
+    <Action readUnavailable={readUnavailable} key={"draft-"+plan.id} retainWhileActive iconOnly title="Обновить черновик тарифа" operation="plan.update" permission="plans:write" target={plan.id} version={version}
       fields={[{ name: "name", label: "Название", value: String(plan.name) },
         { name: "deviceLimit", label: "Лимит устройств", type: "number", value: Number(plan.deviceLimit), precision: { unit: "шт.", icon: "monitor" } }]} />
   </ActionRail> : null;
@@ -93,59 +94,71 @@ export function PlanActions({ plan, versions, publications, section }: { plan: R
       <h2>Расписание публикаций</h2>
       <p>Дата и время вводятся в часовом поясе устройства. Если тариф изменится, запланированная версия не заменит новые условия.</p>
       {publications.length > 0 && <Table recordCards statusSource="/plans/publications" rows={publications} columns={["name", "status", "dueAt", "amountMinor", "currency", "durationMonths"]} />}
-      {(Boolean(plan.isActive) && !pending || schedule && schedule.phase!=="acknowledged") && <Action key={"schedule-"+plan.id} retainWhileActive title="Запланировать публикацию" operation="plan.schedule" permission="plans:write"
+      {(Boolean(plan.isActive) && !pending || schedule && schedule.phase!=="acknowledged") && <Action readUnavailable={readUnavailable} key={"schedule-"+plan.id} retainWhileActive title="Запланировать публикацию" operation="plan.schedule" permission="plans:write"
         target={plan.id} version={version} fields={[...fields, { name: "dueAt", label: "Дата и время", type: "datetime-local" }]} />}
-      {pending && <Action retainWhileActive title="Отменить запланированную публикацию" operation="plan.cancel_schedule" permission="plans:write"
+      {pending && <Action readUnavailable={readUnavailable} retainWhileActive title="Отменить запланированную публикацию" operation="plan.cancel_schedule" permission="plans:write"
         target={plan.id} version={version} payload={{ publicationId: pending.id }} context={String(pending.name)} />}
     </section>
     {allowed && (versions.some(row => !row.withdrawnAt) || Boolean(plan.isActive)) && <section className="mz-card panel">
       <h2>Управление продажами</h2>
-      {versions.filter(row => !row.withdrawnAt).map(row => <Action retainWhileActive key={row.id} title={`Снять предложение · ${row.currency} · ${row.durationMonths} мес.`}
+      {versions.filter(row => !row.withdrawnAt).map(row => <Action readUnavailable={readUnavailable} retainWhileActive key={row.id} title={`Снять предложение · ${row.currency} · ${row.durationMonths} мес.`}
       operation="plan.retire_offer" permission="plans:write" target={plan.id} version={version} payload={{ offerId: row.id }} />)}
-    {Boolean(plan.isActive) && <Action retainWhileActive title="Снять все предложения тарифа" operation="plan.retire" permission="plans:write" target={plan.id} version={version} />}
+    {Boolean(plan.isActive) && <Action readUnavailable={readUnavailable} retainWhileActive title="Снять все предложения тарифа" operation="plan.retire" permission="plans:write" target={plan.id} version={version} />}
     </section>}
   </>;
 }
 function PanelAccessActions({ row }: { row: Row }) {
   const [showDevices, setShowDevices] = useState(false);
-  const { data } = useAdmin<PanelAccessManagement>(`/users/${row.id}/panel-access`, 5_000);
-  if (!data?.enabled) return null;
-  const current = data.actions.find(action => ["QUEUED", "DISPATCHED", "REVIEW"].includes(action.status));
+  const query = useAdmin<PanelAccessManagement>(`/users/${row.id}/panel-access`, 5_000);
+  const data = readDenied(query) ? undefined : query.data;
+  const current = data?.actions.find(action => ["QUEUED", "DISPATCHED", "REVIEW"].includes(action.status));
   const context = String(row.email ?? row.id);
-  return <section className="mz-card panel">
+  const unavailable = query.isError;
+  return <section className="mz-card panel admin-panel-access">
     <h2>Ссылка и устройства</h2>
-    <p>У клиента осталось перевыпусков {data.remaining} из 2.</p>
-    {data.actions[0] && <div role="status"><StatusView presentation={lookupStatus(panelAccessStatus, data.actions[0].status, "admin")} mode="detailed" /></div>}
-    {current?.status === "REVIEW" && <Action title="Повторить проверку результата" operation="user.panel_access.recheck"
-      permission="access:write" target={row.id} version={data.version} payload={{ actionId: current.id }} context={context} />}
-    {!current && <Action title="Принудительно перевыпустить ссылку" operation="user.panel_access.request" permission="access:write"
-      target={row.id} version={data.version} payload={{ kind: "ROTATE" }} context={context} />}
-    {data.remaining < 2 && <Action title="Восстановить лимит перевыпусков" operation="user.panel_access.reset_budget"
-      permission="access:write" target={row.id} version={data.version} context={context} />}
-    <Button variant="secondary" aria-expanded={showDevices} onClick={() => setShowDevices(!showDevices)}>
-      {showDevices ? "Скрыть устройства" : "Показать устройства"}
-    </Button>
-    {showDevices && <PanelDeviceActions row={row} version={data.version} blocked={Boolean(current)} />}
+    <RequestState state={query} layout="compact-records" label="Получаем сведения о подключении…" retryInToolbar={Boolean(data)}/>
+    {data && <ReadListToolbar label="Управление данными подключения" state={query} refreshLabel="Обновить данные подключения"/>}
+    {data && unavailable && <p className="mz-load-stale-list" role="status">Показаны последние доступные данные. Новые операции недоступны до обновления.</p>}
+    {data && !data.enabled && <SemanticEmptyState kind="restricted" density="compact" title="Управление подключением недоступно"/>}
+    {data?.enabled && <>
+      <p>У клиента осталось перевыпусков {data.remaining} из 2.</p>
+      {data.actions[0] && <div role="status"><StatusView presentation={lookupStatus(panelAccessStatus, data.actions[0].status, "admin")} mode="detailed" /></div>}
+      {current?.status === "REVIEW" && <Action readUnavailable={unavailable} title="Повторить проверку результата" operation="user.panel_access.recheck"
+        permission="access:write" target={row.id} version={data.version} payload={{ actionId: current.id }} context={context} />}
+      {!current && <Action readUnavailable={unavailable} title="Принудительно перевыпустить ссылку" operation="user.panel_access.request" permission="access:write"
+        target={row.id} version={data.version} payload={{ kind: "ROTATE" }} context={context} />}
+      {data.remaining < 2 && <Action readUnavailable={unavailable} title="Восстановить лимит перевыпусков" operation="user.panel_access.reset_budget"
+        permission="access:write" target={row.id} version={data.version} context={context} />}
+      <Button variant="secondary" aria-expanded={showDevices} onClick={() => setShowDevices(!showDevices)}>
+        {showDevices ? "Скрыть устройства" : "Показать устройства"}
+      </Button>
+      {showDevices && <PanelDeviceActions row={row} version={data.version} blocked={Boolean(current)} parentUnavailable={unavailable} />}
+    </>}
   </section>;
 }
 
-function PanelDeviceActions({ row, version, blocked }: { row: Row; version: string; blocked: boolean }) {
+function PanelDeviceActions({ row, version, blocked, parentUnavailable }: { row: Row; version: string; blocked: boolean; parentUnavailable: boolean }) {
   const query = useAdmin<OwnerDevices>(`/users/${row.id}/panel-devices`, 10_000);
   const context = String(row.email ?? row.id);
-  return <>
-    <RequestState state={query} />
-    {query.data && <p>Зарегистрировано устройств: {adminNumber(query.data.total)}</p>}
-    {!blocked && Boolean(query.data?.total) && <Action title="Отвязать все устройства" operation="user.panel_access.request"
+  const data = readDenied(query) ? undefined : query.data;
+  const unavailable = parentUnavailable || query.isError;
+  return <section className="admin-panel-devices" aria-label="Устройства клиента">
+    <RequestState state={query} layout="compact-records" label="Получаем устройства…" retryInToolbar={Boolean(data)}/>
+    {data && <ReadListToolbar label="Управление списком устройств" state={query} refreshLabel="Обновить устройства"
+      context={<span className="mz-data-list-count">Зарегистрировано устройств: {adminNumber(data.total)}</span>}/>}
+    {data && unavailable && <p className="mz-load-stale-list" role="status">Показаны последние доступные данные. Новые операции недоступны до обновления.</p>}
+    {data && !query.isError && !data.items.length && <SemanticEmptyState kind="quiet" density="compact" title="Устройств пока нет"/>}
+    {!blocked && Boolean(data?.total) && <Action readUnavailable={unavailable} title="Отвязать все устройства" operation="user.panel_access.request"
       permission="access:write" target={row.id} version={version} payload={{ kind: "UNLINK_ALL" }} context={context} />}
-    {query.data && <RecordList>{query.data.items.map((device, index) => <li key={device.selector ?? device.registeredAt + index}>
+    {data && data.items.length > 0 && <RecordList>{data.items.map((device, index) => <li key={device.selector ?? device.registeredAt + index}>
       <DeviceRecord name={device.model || device.platform || "Модель не указана"} icon={deviceRecordIcon(device.platform)}
         platform={device.model ? device.platform : null} registered={adminTime(device.registeredAt, "record")} updated={adminTime(device.updatedAt, "record")}
-        status={query.isError ? "STALE" : "REGISTERED"}
-        action={!blocked && device.selector ? <Action title="Отвязать устройство" iconOnly operation="user.panel_access.request"
+        status={unavailable ? "STALE" : "REGISTERED"}
+        action={!blocked && device.selector ? <Action readUnavailable={unavailable} title="Отвязать устройство" iconOnly operation="user.panel_access.request"
           permission="access:write" target={row.id} version={version} payload={{ kind: "UNLINK_ONE", selector: device.selector }}
           context={context + " · " + (device.model || device.platform || "Устройство")} /> : undefined}/>
     </li>)}</RecordList>}
-  </>;
+  </section>;
 }
 
 function subscriptionChangeContext(row: Row) {
@@ -243,14 +256,14 @@ function Refunds({ row }: { row: Row }) {
   }])), [query.data?.items]);
   return <section className="mz-card panel"><h2>Намерения возврата</h2>
     <p>Одобрение резервирует сумму. Исполнение провайдером закрыто до приёмки интеграции.</p>
-    <RequestState state={query} />
+    <RequestState state={query} retryInToolbar={Boolean(query.data) && !readDenied(query) && !requestActive && activeApprovals.length === 0} />
     {query.data && !readDenied(query) && <ReadListToolbar label="Управление намерениями возврата" state={query} refreshLabel="Обновить намерения возврата"
       disabled={requestActive || activeApprovals.length > 0} context={<span className="mz-data-list-count">{adminNumber(query.data.items.length)} на странице</span>} />}
     {query.data && !readDenied(query) && (query.data.items.length > 0 || (!query.isError && !query.isPending)) && <Table recordCards statusSource="refund-intent" rows={query.data.items} emptyConfirmed={!query.isError && !query.isPending} columns={["id", "status", "amountMinor", "currency", "expiresAt"]} />}
     {!readDenied(query) && query.data?.items.filter(refund => refund.status === "AWAITING_APPROVAL" && refund.initiatorId !== actor).map(refund =>
-      <Action key={refund.id} retainWhileActive onActivityChange={approvalActivity[refund.id]} title={"Одобрить возврат · " + shortReference(refund.id)} operation="refund.approve"
+      <Action key={refund.id} readUnavailable={query.isError} retainWhileActive onActivityChange={approvalActivity[refund.id]} title={"Одобрить возврат · " + shortReference(refund.id)} operation="refund.approve"
         permission="finance:refund" target={row.id} version={version} payload={{ refundId: refund.id }} financialFacts={{amountMinor:refund.amountMinor,currency:refund.currency}} />)}
-    <Action retainWhileActive onActivityChange={setRequestActive} title="Зарезервировать возврат" operation="refund.request" permission="finance:refund" target={row.id} version={version}
+    <Action readUnavailable={query.isPending || query.isError} retainWhileActive onActivityChange={setRequestActive} title="Зарезервировать возврат" operation="refund.request" permission="finance:refund" target={row.id} version={version}
       fields={[{ name: "captureId", label: "ID подтверждённого поступления" }, { name: "amountMinor", label: "Сумма в минимальных единицах" },
         { name: "currency", label: "Валюта", options: ["RUB", "USD", "XTR"] }]} />
   </section>;
@@ -284,8 +297,8 @@ export function CustomerCredentials({ row }: { row: Row }) {
     ...(providers.some(credential => credential.provider === "GOOGLE") ? ["Google"] : []),
   ];
   const target = { target: row.id, context: String(row.email ?? row.id), version: String(row.version), permission: "users:write" };
-  return <section className="mz-card panel">
-    <h2>Управление доступом</h2>
+  return <section className="admin-customer-credentials">
+    <h3>Управление доступом</h3>
     <p>Способы входа: {methods.join(", ") || "нет подключённых способов"}.</p>
     {access.passwordRecoveryRequired && <p>Требуется восстановление пароля клиента.</p>}
     {access.hasPassword || access.passwordRecoveryRequired ? <>

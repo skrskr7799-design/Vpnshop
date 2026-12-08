@@ -726,3 +726,9 @@
   .admin-density-customer { grid-template-columns: 19px minmax(0,1fr); }
   .admin-density-customer-status { grid-column: 2; }
 }
+
+/* RF-03C: one customer security frame; nested content is structural, not another card. */
+.admin-customer-credentials, .admin-customer-session-actions, .admin-panel-devices { display: grid; gap: 12px; min-width: 0; }
+.admin-customer-credentials + .admin-customer-session-actions { border-block-start: 1px solid var(--mz-line); padding-block-start: 12px; }
+.admin-customer-security h3 { font-size: 1rem; }
+.admin-panel-devices { border-block-start: 1px solid var(--mz-line); padding-block-start: 12px; }

@@ -106,11 +106,8 @@ export function NotificationCenter() {
         onFirst={cursor ? () => setCursor(undefined) : undefined} firstLabel="К новым"
         onNext={page.data?.nextCursor ? () => setCursor(page.data?.nextCursor ?? undefined) : undefined} nextLabel="Ранее" />
       {page.isPending && <StructuralSkeleton layout="compact-records" label="Загружаем уведомления…" />}
-      {(stale || page.isError) && (page.data ? <p role="status">Показаны последние доступные данные.
-        <Button variant="secondary" disabled={refreshState.isFetching || Boolean(busy)} onClick={() => void (page.isError ? page : latest).refetch()}>Повторить</Button></p>
-        : <ErrorSignal presentation={adminError(page.error ?? latest.error, "read")} appearance="edge">
-          <Button variant="secondary" disabled={refreshState.isFetching || Boolean(busy)} onClick={() => void (page.isError ? page : latest).refetch()}>Повторить</Button>
-        </ErrorSignal>)}
+      {(stale || page.isError) && (page.data ? <p role="status">Показаны последние доступные данные. Обновите уведомления.</p>
+        : <ErrorSignal presentation={adminError(page.error ?? latest.error, "read")} appearance="edge"/>)}
       {issue && <ErrorSignal presentation={issue} appearance="edge" />}
       {page.data && !page.data.supportAcceptingNew && <p className="admin-meta">Приём новых обращений отключён. История поддержки доступна.</p>}
       {page.data && !page.isPending && !page.isError && !stale && !page.data.items.length && <EmptyState kind={cursor ? "search" : "quiet"} density="compact" title={cursor ? "На этой странице событий нет" : "Непрочитанных событий нет"} icon="bell" />}

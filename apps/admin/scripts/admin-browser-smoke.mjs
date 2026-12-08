@@ -41,6 +41,8 @@ const roleMatrixReads = [];
 let capturingScreens = false;
 let customerRight = "ACTIVE";
 let panelDevicesReady = false;
+let panelAccessReadStatus = 200, panelDeviceReadStatus = 200, planVersionReadStatus = 200;
+let holdPanelAccessRead = false;
 let customerPortalFixture = false;
 // Granted for the subscription Portal scenario; explicitly revoked for the audience isolation scenario.
 let subscriptionAdjustmentGranted = true;
@@ -250,6 +252,11 @@ const server = createServer(async (req, res) => {
   if (path === "/api/operations/panel-access") return json(pages([
     { id: "panel-action-fixture", kind: "ROTATE", status: "REVIEW", userId: customer.id, updatedAt: now },
   ]));
+  if (path === "/api/users/id-customer/panel-access") {
+    for(let i=0;holdPanelAccessRead && i<200;i++)await delay(50);
+    if(panelAccessReadStatus!==200)return json({error:{code:panelAccessReadStatus===403?"FORBIDDEN":"INTERNAL"}},panelAccessReadStatus);
+  }
+  if (path === "/api/users/id-customer/panel-devices" && panelDeviceReadStatus!==200) return json({error:{code:panelDeviceReadStatus===403?"FORBIDDEN":"INTERNAL"}},panelDeviceReadStatus);
   if (path === "/api/users/id-customer/panel-access") return json({ enabled: true, linkAllowed: true, remaining: 1, version: now,
     actions: panelDevicesReady ? [] : [{ id: "panel-action-fixture", kind: "ROTATE", status: "REVIEW", createdAt: now, updatedAt: now }] });
   if (path === "/api/users/id-customer/panel-devices") return json({total:2,limit:5,items:[
@@ -269,7 +276,10 @@ const server = createServer(async (req, res) => {
   if (path === "/api/segments/campaign/campaign-fixture") { campaignFetches++; if (searchParams.get("after") === "campaign-page-2") campaignCursorFetches++; else if (!searchParams.has("after")) campaignFirstFetches++; return json({ items: [{ id: customer.id, status: "DELIVERED" }], total: 150, processed: 128, completedAt: null, next: searchParams.has("after") ? null : "campaign-page-2" }); }
   if (path === "/api/segments/preview/" + audiencePreviewId) return json({ recipients: [{ id: customer.id }], expiresAt: new Date(Date.now() + 900000).toISOString() });
   if (path === "/api/plans") return json(pages([plan]));
-  if (path === "/api/plans/fixture-plan/versions") versionReads++;
+  if (path === "/api/plans/fixture-plan/versions") {
+    versionReads++;
+    if(planVersionReadStatus!==200)return json({error:{code:planVersionReadStatus===403?"FORBIDDEN":"INTERNAL"}},planVersionReadStatus);
+  }
   if (path === "/api/plans/fixture-plan/versions") return json({ plan, ...pages(process.env.MZT_VISUAL_DIR ? [
     { id: "offer-001", version: 1, name: plan.name, amount: 9000, currency: "RUB", deviceLimit: 3, durationMonths: 1, withdrawnAt: now },
     { id: "offer-002", version: 2, name: plan.name, amount: 11000, currency: "RUB", deviceLimit: 5, durationMonths: 1, publishedAt: now },
@@ -1156,6 +1166,7 @@ try {
   assert.equal(stepUps, beforeRoutine);
   await click("Безопасность");
   await until(text("Email и пароль, Telegram"));
+  assert.equal(await evaluate('document.querySelectorAll(".admin-customer-security .mz-card").length'),0,"Customer credential actions no longer create a nested card");
   assert.ok(await evaluate(text("почтовая отправка отключена")));
   await click("Установить новый пароль");
   await fill("password", fixtureReplacement);
@@ -1186,6 +1197,7 @@ try {
   await until('Boolean(document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Ключи]"))');
   await evaluate('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Ключи]").click()');
   await until(text("Ключ сотрудника"));
+  assert.equal(await evaluate('document.querySelector(".admin-passkey-panel .mz-data-list-count").textContent'),"1 ключ");
   await until('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Ключи]").getAttribute("aria-label").includes("1 ключ")');
   await until(`(() => { const rail = document.querySelector('.admin-passkey-panel [aria-label="Управление ключами доступа"]'); const row = document.querySelector('.admin-passkey-record'); return rail?.dataset.appearance === 'unified' && rail.querySelectorAll('button').length === 2 && !!row?.querySelector('.mz-record-card[data-density=compact] svg[data-kind=passkey]') && row.querySelectorAll('.mz-record-fact').length === 2; })()`);
   assert.ok(await evaluate(`[...document.querySelectorAll('.admin-passkey-panel .mz-action-rail button')].every(b => { const r = b.getBoundingClientRect(); return r.width >= 44 && r.height >= 44; })`), "Passkey list and per-key capsules retain 44px targets");
@@ -1778,6 +1790,60 @@ try {
       roleEvidence.push({role:currentRole,independentSurfaces:true,keyboard:true});
     }
     roleMatrix=false;
+    role="OWNER";
+    await roleViewport(390);
+    await roleVisit("/plans?active=true");
+    await until('Boolean(document.getElementById("row-fixture-plan"))');
+    await evaluate('document.getElementById("row-fixture-plan").click()');
+    await until(text("История предложений"));
+    await click("Опубликовать");
+    await fill("amountMinor","12345");
+    const clickRead=label=>until("(() => {const b=document.querySelector('button[aria-label="+JSON.stringify(label)+"]');if(!b||b.disabled||!b.checkVisibility())return false;b.click();return true;})()");
+    planVersionReadStatus=503;
+    await clickRead("Обновить данные");
+    await until('Boolean(document.querySelector(".mz-load-stale-list")&&document.querySelector(".mz-action-rail[data-layout=disclosures] details[open] button[type=submit]:disabled"))');
+    assert.equal(await evaluate('document.querySelector(".mz-action-rail[data-layout=disclosures] details[open] input[name=amountMinor]").value'),"12345");
+    assert.equal(await evaluate('[...document.querySelectorAll("main button")].filter(b=>b.checkVisibility()&&b.textContent.trim()==="Обновить").length'),0,"Existing toolbar owns retry when data is retained");
+    planVersionReadStatus=200;
+    await clickRead("Обновить данные");
+    await until('!document.querySelector(".mz-load-stale-list")&&Boolean(document.querySelector(".mz-action-rail[data-layout=disclosures] details[open] button[type=submit]:not(:disabled)"))');
+    assert.equal(await evaluate('document.querySelector(".mz-action-rail[data-layout=disclosures] details[open] input[name=amountMinor]").value'),"12345");
+    await click("К тарифам");
+    await until('location.pathname==="/plans"&&location.search.includes("active=true")&&document.activeElement.id==="row-fixture-plan"');
+    customerPortalFixture=true;
+    panelDevicesReady=true;
+    holdPanelAccessRead=true;
+    await roleVisit("/users/id-customer#devices");
+    await until('Boolean(document.querySelector(".admin-panel-access [data-load-layout=compact-records]"))');
+    holdPanelAccessRead=false;
+    await until(text("У клиента осталось перевыпусков"));
+    await click("Показать устройства");
+    await until('document.querySelectorAll(".admin-panel-devices .mz-device-record").length===2');
+    await evaluate('document.querySelector(".mz-device-record-action > details > summary").click()');
+    await until('Boolean(document.querySelector(".mz-device-record-action details[open] textarea[name=reason]"))');
+    await fill("reason","Сохранённый черновик проверки");
+    panelDeviceReadStatus=503;
+    await clickRead("Обновить устройства");
+    await until('Boolean(document.querySelector(".admin-panel-devices .mz-load-stale-list")&&document.querySelector(".mz-device-record-action details[open] button[type=submit]:disabled"))');
+    assert.equal(await evaluate('document.querySelector(".mz-device-record-action details[open] textarea[name=reason]").value'),"Сохранённый черновик проверки");
+    panelDeviceReadStatus=200;
+    await clickRead("Обновить устройства");
+    await until('!document.querySelector(".admin-panel-devices .mz-load-stale-list")&&Boolean(document.querySelector(".mz-device-record-action details[open] button[type=submit]:not(:disabled)"))');
+    panelDeviceReadStatus=403;
+    await clickRead("Обновить устройства");
+    await until('document.querySelectorAll(".admin-panel-devices .mz-device-record").length===0&&!document.querySelector(".admin-panel-devices .mz-action-rail")');
+    panelDeviceReadStatus=200;
+    await click("Обновить");
+    await until('document.querySelectorAll(".admin-panel-devices .mz-device-record").length===2');
+    panelAccessReadStatus=403;
+    await clickRead("Обновить данные подключения");
+    await until('!document.querySelector(".admin-panel-devices")&&!document.querySelector(".admin-panel-access .mz-action-rail")');
+    panelAccessReadStatus=200;
+    await click("Обновить");
+    await until(text("У клиента осталось перевыпусков"));
+    customerPortalFixture=false;
+    panelDevicesReady=false;
+    console.log("MZT RF-03C: plan return/focus, stale command draft, device loading/error/denial/recovery passed");
     const output=join(process.env.MZT_VISUAL_DIR,"admin");
     await writeFile(join(output,"role-actions.json"),JSON.stringify({permissions:fullRolePermissions,checks:roleEvidence},null,2)+"\n");
     console.log("MZT RF-02D2: "+roleEvidence.length+" role evidence entries; ADMIN/SUPPORT allowed and denied List routes, keyboard and independent surfaces passed");

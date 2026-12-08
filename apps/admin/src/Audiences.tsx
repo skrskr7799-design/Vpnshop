@@ -56,7 +56,7 @@ function CampaignResults({ id }: { id: string }) {
   const query = useAdmin<{ items: Row[]; total: number; processed: number; completedAt: string | null; next: string | null }>(
     "/segments/campaign/" + id + (after ? "?after=" + encodeURIComponent(after) : ""), 4000);
   return <Card className="panel"><h2>Результаты рассылки</h2>
-    <RequestState state={query} layout="compact-records" label="Получаем результаты рассылки…" />
+    <RequestState state={query} layout="compact-records" label="Получаем результаты рассылки…" retryInToolbar={!readDenied(query)} />
     {!readDenied(query) && <ReadListToolbar label="Управление результатами рассылки" state={query} refreshLabel="Обновить результаты рассылки"
       context={query.data && <span className="mz-data-list-count">{adminNumber(query.data.items.length)} на странице</span>}
       onFirst={after ? () => setAfter(undefined) : undefined} firstLabel="К началу списка"
@@ -103,7 +103,7 @@ export function Audiences() {
   }
   return <>
     <PageHeader title="Аудитории" description="Проверьте состав аудитории перед отправкой сообщения, отзывом сессий или начислением дней." />
-    <RequestState state={segments} />
+    <RequestState state={segments} retryInToolbar={!readDenied(segments) && !segmentActive && !blocked} />
     <section inert={blocked} className="admin-audience-selection"><Card className="panel"><h2>Сохранённые сегменты</h2>
       <ReadListToolbar label="Управление сегментами" state={segments} refreshLabel="Обновить сегменты" disabled={segmentActive}
         context={segmentRows && <span className="mz-data-list-count">{adminNumber(segmentRows.length)} на странице</span>}
@@ -118,7 +118,7 @@ export function Audiences() {
         <option value="all">Все активные клиенты</option>
         {segmentRows?.map(row => <option key={row.id} value={row.id}>{String(row.name)}</option>)}
       </Select>}</FormField>
-      {segment && <div inert={creationActive}><Action retainWhileActive onActivityChange={setArchiveActive} title="Архивировать сегмент" operation="segment.archive" permission="users:write"
+      {segment && <div inert={creationActive}><Action readUnavailable={segments.isError} retainWhileActive onActivityChange={setArchiveActive} title="Архивировать сегмент" operation="segment.archive" permission="users:write"
         target={segment.id} version={version} after={() => reset()} /></div>}
     </Card></section>
     <Card className="panel" key={selected} inert={segmentActive}><h2>Операция</h2>
@@ -162,7 +162,7 @@ export function Audiences() {
     {!readDenied(campaigns) && <Card className="panel"><h2>Последние рассылки</h2>
       <ReadListToolbar label="Управление списком рассылок" state={campaigns} refreshLabel="Обновить рассылки"
         context={campaigns.data && <span className="mz-data-list-count">{adminNumber(campaigns.data.items.length)} на странице</span>} />
-      <RequestState state={campaigns} label="Получаем список рассылок…" />
+      <RequestState state={campaigns} label="Получаем список рассылок…" retryInToolbar />
       {campaigns.data && campaigns.data.items.length === 0 && !campaigns.isError && <p className="admin-meta">Рассылок пока нет.</p>}
       {(campaigns.data?.items.length ?? 0) > 0 && <FormField label="Кампания">{control => <Select {...control} value={campaign ?? ""} onChange={event => setCampaign(event.target.value || undefined)}>
         <option value="">Выберите рассылку</option>

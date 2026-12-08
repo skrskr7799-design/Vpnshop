@@ -6,7 +6,7 @@ import { actionVariant, type ActionImpact } from "@vpn/ui/actions";
 import { LivingActionButton, LivingActionStatus, FinancialImpact, SecurePanel, SecureConfirmationDialog, Disclosure, Button, Checkbox, CodeDisplay, DialogActions, Feedback, FormField, Input, MessageComposer, PasswordInput, PrecisionInput, Select, Switch, Textarea, type IconName } from "@vpn/ui";
 import { adminCommandPolicy } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api } from "./api";
 import { commandFailure, parseCommandReceipt, type CommandReceipt } from "./command-recovery";
 import { useCan, useSession } from "./session";
@@ -27,9 +27,9 @@ type Envelope = {
 };
 type Preview = Omit<Envelope, "confirmationId"> & { targetId: string };
 export type Result = CommandReceipt;
-export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, financialFacts, after, context, inlineReply = false, embedded = false, renderFields, onActivityChange, retainWhileActive = false, priority, triggerLabel, iconOnly = false }: {
+export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, financialFacts, after, context, inlineReply = false, embedded = false, renderFields, onActivityChange, retainWhileActive = false, priority, triggerLabel, iconOnly = false, readUnavailable = false }: {
   title: string; operation: string; permission: string; target: string | ((body: Command) => string);
-  version: string | number; fields?: Field[]; payload?: Command; baseline?: (command: Command) => Record<string, unknown> | undefined; financialFacts?: { amountMinor: unknown; currency: unknown }; after?: (response: Result, command: Command) => unknown; context?: string; inlineReply?: boolean; embedded?: boolean; renderFields?: (pending: boolean) => ReactNode; onActivityChange?: (active: boolean) => void; retainWhileActive?: boolean; priority?: "primary" | "secondary"; triggerLabel?: string; iconOnly?: boolean;
+  version: string | number; fields?: Field[]; payload?: Command; baseline?: (command: Command) => Record<string, unknown> | undefined; financialFacts?: { amountMinor: unknown; currency: unknown }; after?: (response: Result, command: Command) => unknown; context?: string; inlineReply?: boolean; embedded?: boolean; renderFields?: (pending: boolean) => ReactNode; onActivityChange?: (active: boolean) => void; retainWhileActive?: boolean; priority?: "primary" | "secondary"; triggerLabel?: string; iconOnly?: boolean; readUnavailable?: boolean;
 }) {
   const allowed = useCan(permission);
   const policy = adminCommandPolicy(operation, payload);
@@ -60,6 +60,8 @@ export function Action({ title, operation, permission, target, version, fields =
   const sending = useRef(false);
   const saved = useRef<SavedCommand | null>(null);
   const mounted=useRef(false);
+  const readUnavailableRef=useRef(readUnavailable);
+  useLayoutEffect(()=>{readUnavailableRef.current=readUnavailable;},[readUnavailable]);
   useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
   const getSaved=()=>{
     if (!store || typeof target!=="string") return saved.current;
@@ -76,7 +78,7 @@ export function Action({ title, operation, permission, target, version, fields =
   if (!allowed) return null;
   function prepare(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (sending.current || getSaved() || isBlocked()) return;
+    if (sending.current || getSaved() || isBlocked() || readUnavailableRef.current) return;
     if (store && typeof target==="string") store.dismiss(target);
     const values = new FormData(event.currentTarget);
     const command = { ...payload };
@@ -113,7 +115,7 @@ export function Action({ title, operation, permission, target, version, fields =
   }
   async function execute(prepared = preview, event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
-    if (!prepared || sending.current || retryBlocked || isBlocked()) return;
+    if (!prepared || sending.current || retryBlocked || isBlocked() || (readUnavailableRef.current && !getSaved())) return;
     if (store && typeof target==="string" && store.getSnapshot().get(target)?.phase==="sending") return;
     sending.current = true;
     setPending(true);
@@ -132,7 +134,7 @@ export function Action({ title, operation, permission, target, version, fields =
           const { confirmationId } = await api<{ confirmationId: string }>("/auth/step-up", {
             method: "POST", body: { ...prepared, operation, permission, password: values.get("password"), ...(needsCode && { code: values.get("code") }) },
           });
-          if (scopeStore && (!mounted.current || isBlocked())) return;
+          if (readUnavailableRef.current || !mounted.current || (scopeStore && isBlocked())) return;
           attempt = { targetId, key: crypto.randomUUID(), envelope: { ...envelope, confirmationId } };
         } else {
           attempt = { targetId, key: crypto.randomUUID(), envelope };
@@ -237,7 +239,8 @@ export function Action({ title, operation, permission, target, version, fields =
       </FormField>)}
       {policy.reason && <FormField label="Причина изменения" hint="Укажите причину для журнала действий.">{control =>
         <Textarea {...control} name="reason" minLength={5} maxLength={500} rows={2} required />}</FormField>}
-      {!inlineReply && <LivingActionButton type="submit" variant={presentation.danger && !policy.stepUp ? "danger" : "secondary"} working={pending} label={policy.stepUp ? "Проверить изменения" : title}/>}
+      {readUnavailable && <p className="admin-meta" role="status">Обновите сведения перед новой операцией.</p>}
+      {!inlineReply && <LivingActionButton disabled={readUnavailable} type="submit" variant={presentation.danger && !policy.stepUp ? "danger" : "secondary"} working={pending} label={policy.stepUp ? "Проверить изменения" : title}/>}
     </form>}
     <SecureConfirmationDialog open={previewOpen} onClose={closePreview} title={title} busy={pending} className="command-confirm"
       headerIcon={reviewedPresentation.icon} impact={confirmationImpact}>
@@ -267,7 +270,8 @@ export function Action({ title, operation, permission, target, version, fields =
             </SecurePanel>
             <DialogActions>
               <Button variant="secondary" disabled={pending} onClick={closePreview}>Отмена</Button>
-              <LivingActionButton variant={actionVariant("primary", confirmationImpact)} type="submit" working={pending} label="Подтвердить и выполнить" />
+              {readUnavailable && <p className="admin-meta" role="status">Обновите сведения перед новой операцией.</p>}
+              <LivingActionButton disabled={readUnavailable} variant={actionVariant("primary", confirmationImpact)} type="submit" working={pending} label="Подтвердить и выполнить" />
             </DialogActions>
           </form>}
       </>}

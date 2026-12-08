@@ -44,9 +44,9 @@ export function useAdmin<T>(path: string, polling?: number) {
     enabled: Boolean(session), retry: false, refetchInterval: polling });
 }
 
-export function RequestState({ state, layout, label, metricLabels }: { state: { isPending: boolean; error: unknown; refetch: () => unknown }; layout?: SkeletonLayout; label?: string; metricLabels?: readonly string[] }) {
+export function RequestState({ state, layout, label, metricLabels, retryInToolbar = false }: { state: { isPending: boolean; isFetching?: boolean; error: unknown; refetch: () => unknown }; layout?: SkeletonLayout; label?: string; metricLabels?: readonly string[]; retryInToolbar?: boolean }) {
   if (state.isPending) return layout ? <StructuralSkeleton layout={layout} label={label} metricLabels={metricLabels} /> : <QuietLoad label={label} />;
-  return state.error ? <ErrorSignal presentation={adminError(state.error, "read")} appearance="block"><Button variant="secondary" onClick={() => void state.refetch()}><Icon name="refresh" size={16} />Обновить</Button></ErrorSignal> : null;
+  return state.error ? <ErrorSignal presentation={adminError(state.error, "read")} appearance="block">{!retryInToolbar && <Button variant="secondary" disabled={state.isFetching} onClick={() => void state.refetch()}><Icon name="refresh" size={16} />Обновить</Button>}</ErrorSignal> : null;
 }
 const labels: Record<string, string> = {
   publicReply: "Ответ клиенту", incidentId: "Идентификатор инцидента", days: "Количество дней", affectedPeriodId: "Затронутый период",
@@ -444,7 +444,7 @@ export function List({ title, path, columns, filters = [], destination, children
       </p>}
       {filterForm}
     </div>}
-    {(!search || denied) && <RequestState state={query} layout="records" label="Загружаем список…" />}
+    {(!search || denied) && <RequestState state={query} layout="records" label="Загружаем список…" retryInToolbar={canRefresh} />}
     {data && (data.items.length > 0 || emptyConfirmed) && <section className="admin-list-results" aria-label={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"}>
       {actionCount === 0 ? <DataListHeader title={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"} count={data.items.length} formatCount={adminNumber}/> : null}
       {staleList && <p className="mz-load-stale-list" role="status">Показаны последние доступные данные.</p>}
@@ -709,21 +709,24 @@ export function Detail({ title, path, children, hideTitle = false }: {
   return <><Breadcrumbs><Link to={back} state={{ focusRow: state?.focusRow }}><Icon name="back" size={16} />К списку</Link></Breadcrumbs>
     {!hideTitle && <PageHeader title={title} />}<RequestState state={query} layout="detail" label="Загружаем сведения…" />{query.data && !query.isError && children(query.data, query.refetch)}</>;
 }
-export function PlanDetail({ actions }: { actions?: (plan: Row, rows: Row[], publications: Row[], section: "publication" | "management") => ReactNode }) {
+export function PlanDetail({ actions }: { actions?: (plan: Row, rows: Row[], publications: Row[], section: "publication" | "management", readUnavailable: boolean) => ReactNode }) {
   const { id } = useParams();
   const [params, setParams] = useSearchParams();
   const cursor = params.get("cursor");
+  const state = useLocation().state as { returnTo?: string; focusRow?: string } | null;
+  const back = state?.returnTo && (state.returnTo === "/plans" || state.returnTo.startsWith("/plans?")) ? state.returnTo : "/plans";
   const path = "/plans/" + encodeURIComponent(id ?? "") + "/versions";
   const query = useAdmin<Page & { plan: Row; publications?: Row[] }>(path + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));
-  return <><Breadcrumbs><Link to="/plans"><Icon name="back" size={16} />К тарифам</Link></Breadcrumbs>
-    <PageHeader title="История предложений" description="Действующие предложения и неизменяемые версии условий." /><RequestState state={query} layout="detail" label="Загружаем историю предложений…" />{query.data && !readDenied(query) && <>
+  return <><Breadcrumbs><Link to={back} state={{ focusRow: state?.focusRow }}><Icon name="back" size={16} />К тарифам</Link></Breadcrumbs>
+    <PageHeader title="История предложений" description="Действующие предложения и неизменяемые версии условий." /><RequestState state={query} layout="detail" label="Загружаем историю предложений…" retryInToolbar={Boolean(query.data) && !readDenied(query)} />{query.data && !readDenied(query) && <>
+    {query.isError && <p className="mz-load-stale-list" role="status">Показаны последние доступные данные. Новые операции недоступны до обновления.</p>}
     <section className="mz-card panel" {...geometryAttributes("cipher-duo", "panel")}><Facts statusSource="/plans" data={query.data.plan} keys={["name", "code", "revision", "deviceLimit", "isActive"]} /></section>
-    {actions?.(query.data.plan, query.data.items, query.data.publications ?? [], "publication")}
+    {actions?.(query.data.plan, query.data.items, query.data.publications ?? [], "publication", query.isError)}
     <ReadListToolbar label="Управление историей предложений" state={query} context={<span className="mz-data-list-count">{adminNumber(query.data.items.length)} на странице</span>}
-      onFirst={cursor ? () => setParams({}) : undefined}
-      onNext={query.data.nextCursor ? () => setParams({ cursor: query.data!.nextCursor! }) : undefined} />
+      onFirst={cursor ? () => setParams({}, { state }) : undefined}
+      onNext={query.data.nextCursor ? () => setParams({ cursor: query.data!.nextCursor! }, { state }) : undefined} />
     {(query.data.items.length > 0 || (!query.isError && !query.isPending)) && <Table recordCards rows={query.data.items} paginated={Boolean(cursor)} emptyConfirmed={!query.isError && !query.isPending} columns={["id", "version", "name", "amount", "currency", "deviceLimit", "durationMonths", "publishedAt", "withdrawnAt"]} />}
-    {actions?.(query.data.plan, query.data.items, query.data.publications ?? [], "management")}
+    {actions?.(query.data.plan, query.data.items, query.data.publications ?? [], "management", query.isError)}
   </>}</>;
 }
 
@@ -737,11 +740,11 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
   const through = query.data?.readThrough;
   const unread = query.data?.case.unread;
   useEffect(() => {
-    if (!through || !unread) return;
+    if (query.isError || !through || !unread) return;
     void api(path + "/read", { method: "POST", body: { through } })
       .then(() => cache.invalidateQueries({ predicate: entry => inNotificationCenter(entry.queryKey) || String(entry.queryKey.at(-1)).startsWith("/support/cases?") ||
         entry.queryKey.at(-1) === "/support/cases" })).catch(() => {});
-  }, [cache, path, through, unread, query.dataUpdatedAt]);
+  }, [cache, path, through, unread, query.dataUpdatedAt, query.isError]);
   const state = useLocation().state as { returnTo?: string; focusRow?: string } | null;
   const back = state?.returnTo?.startsWith("/support?") ? state.returnTo : "/support";
   const ticket = query.data?.case;
@@ -756,7 +759,7 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
     setPagination(next);
   }
   return <><Breadcrumbs><Link to={back} state={{ focusRow: state?.focusRow }}><Icon name="back" size={16} />К обращениям</Link></Breadcrumbs>
-    <PageHeader title={String(query.data?.case.subject ?? "Обращение")} /><RequestState state={query} label="Загружаем обращение…" />{query.data && !query.isError && <>
+    <PageHeader title={String((readDenied(query) ? undefined : query.data?.case.subject) ?? "Обращение")} /><RequestState state={query} label="Загружаем обращение…" />{query.data && !query.isError && <>
     {ticket && <section className="mz-card panel admin-support-summary" {...geometryAttributes("cipher-duo", "panel")}>
       <div className="admin-support-summary-top">
         <div className="admin-support-reference"><span className="admin-meta" title={ticket.id}>№ {shortReference(ticket.id)}</span>
