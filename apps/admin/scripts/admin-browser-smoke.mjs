@@ -446,7 +446,7 @@ try {
   const text = value => "Boolean(document.body?.innerText.includes(" + JSON.stringify(value) + "))";
   async function click(value) {
     const target = `[...document.querySelectorAll("a,button,summary")].find(node =>
-      node.textContent.trim() === ${JSON.stringify(value)} && node.checkVisibility() && !node.disabled &&
+      node.textContent.trim() === ${JSON.stringify(value)} && node.checkVisibility() && !node.disabled && !node.closest("[inert]") &&
       (!document.querySelector("dialog[open]") || node.closest("dialog[open]") === [...document.querySelectorAll("dialog[open]")].at(-1)))`;
     await until(`(() => { const control = ${target}; if (!control) return false; control.click(); return true; })()`);
   }

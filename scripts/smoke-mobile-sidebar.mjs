@@ -75,7 +75,10 @@ export async function verifyMobileNavMotion({ evaluate, until, send }, href) {
 
 // RF-03N: used by the migrated shell; legacy client tests remain until its migration.
 export async function verifyMobileCommandDeck({send,evaluate,until,rail,main}){
-  const root=".mz-command-deck",more=".mz-deck-more",bar=".mz-deck-bar";
+  const settled=()=>until('(()=>{const d=document.querySelector(".mz-command-deck"),c=d?.querySelector(".mz-deck-clip");return Boolean(c&& ![...d.getAnimations(),...c.getAnimations()].some(a=>a.playState==="running"||a.pending));})()');
+  // Sample every rendered frame, including opening and closing, not merely final coordinates.
+  const startFrames=()=>evaluate(`(()=>{const d=document.querySelector(".mz-command-deck"),b=d.querySelector(".mz-deck-bar"),r=b.getBoundingClientRect(),base=[r.top,r.bottom,r.left,r.right];const run={active:true,frames:0,drift:0,maxHeight:0};window.__deckFrames=run;function sample(){const r=b.getBoundingClientRect();run.frames++;run.drift=Math.max(run.drift,...[r.top,r.bottom,r.left,r.right].map((v,i)=>Math.abs(v-base[i])));run.maxHeight=Math.max(run.maxHeight,d.getBoundingClientRect().height);if(run.active)requestAnimationFrame(sample);}sample();return true;})()`);
+  const finishFrames=()=>evaluate('(()=>{const run=window.__deckFrames;run.active=false;return {frames:run.frames,drift:run.drift,maxHeight:run.maxHeight};})()');
   const key=async(key,code=key,windowsVirtualKeyCode=key==="Escape"?27:9,modifiers=0)=>{
     await send("Input.dispatchKeyEvent",{type:"keyDown",key,code,windowsVirtualKeyCode,modifiers});
     await send("Input.dispatchKeyEvent",{type:"keyUp",key,code,windowsVirtualKeyCode,modifiers});
@@ -89,11 +92,14 @@ export async function verifyMobileCommandDeck({send,evaluate,until,rail,main}){
   for(const [width,height] of [[320,800],[375,800],[430,440],[768,900]]){
     await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:true});
     await until('Boolean(document.querySelector(".mz-deck-bar")?.checkVisibility())');
+    await settled();
     const before=await evaluate('(()=>{const r=document.querySelector(".mz-deck-bar").getBoundingClientRect();return {top:r.top,bottom:r.bottom,left:r.left,right:r.right};})()');
+    await startFrames();
     await open();
     await until('(()=>{const d=document.querySelector(".mz-command-deck"),s=d.querySelector(".mz-deck-scroll"),r=d.getBoundingClientRect();return r.height>120&&r.height<=innerHeight*.85+1&&s.clientHeight>0&&getComputedStyle(s).opacity==="1";})()');
+    await settled();
     const state=await evaluate('(()=>{const d=document.querySelector(".mz-command-deck"),b=d.querySelector(".mz-deck-bar").getBoundingClientRect(),r=d.getBoundingClientRect(),s=d.querySelector(".mz-deck-scroll");return {top:b.top,bottom:b.bottom,left:b.left,right:b.right,height:r.height,viewport:innerHeight,targets:[...d.querySelectorAll("a,button")].every(x=>x.offsetWidth>=44&&x.offsetHeight>=44),scroll:s.scrollHeight>=s.clientHeight,active:d.querySelectorAll("a[aria-current=page]").length,inert:Boolean(document.querySelector("main").closest("[inert]")),burger:Boolean(document.querySelector(".mz-mobile-menu"))};})()');
-    for(const edge of ["top","bottom","left","right"])assert.ok(Math.abs(before[edge]-state[edge])<=1,"Deck base stays fixed at "+width+" "+edge+" "+JSON.stringify(state));
+    for(const edge of ["top","bottom","left","right"])assert.ok(Math.abs(before[edge]-state[edge])<=1,"Deck base stays fixed at "+width+" "+edge+" "+JSON.stringify({before,state}));
     assert.ok(state.targets&&state.scroll&&state.inert&&!state.burger&&state.active===2,"Deck targets, active links and inert background at "+width+": "+JSON.stringify(state));
     assert.ok(await evaluate('document.activeElement===document.querySelector(".mz-deck-heading h2")'),"Deck opens with heading focus");
     await key("Tab");
@@ -103,6 +109,10 @@ export async function verifyMobileCommandDeck({send,evaluate,until,rail,main}){
     await key("Escape");
     await closed();
     await until('document.activeElement===document.querySelector(".mz-deck-more")&&document.querySelector(".mz-deck-clip").inert');
+    await settled();
+    const frames=await finishFrames();
+    assert.ok(frames.frames>=2&&frames.drift<=1&&frames.maxHeight<=height*.85+1,"Deck frame-by-frame geometry at "+width+" "+JSON.stringify(frames));
+    console.log("MZT deck geometry "+width+"x"+height+": "+JSON.stringify(frames));
   }
   await send("Emulation.setDeviceMetricsOverride",{width:375,height:800,deviceScaleFactor:1,mobile:true});
   await open();
@@ -120,7 +130,7 @@ export async function verifyMobileCommandDeck({send,evaluate,until,rail,main}){
   await evaluate('document.querySelector(".mz-deck-more").focus()');
   assert.ok(await evaluate('document.activeElement.matches(":focus-visible")&&getComputedStyle(document.activeElement).outlineStyle!=="none"'),"Deck keyboard focus visible");
   await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
-  assert.ok(await evaluate('parseFloat(getComputedStyle(document.querySelector(".mz-command-deck")).transitionDuration)<=.001'));
+  assert.ok(await evaluate('parseFloat(getComputedStyle(document.querySelector(".mz-deck-clip")).transitionDuration)<=.001'));
   await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"no-preference"}]});
   console.log("MZT MobileCommandDeck: fixed base, short viewport, 44px targets, active route, focus trap, Escape/backdrop, desktop resize and reduced motion passed");
 }
