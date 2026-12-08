@@ -54,6 +54,8 @@ let unreadNotices = 105;
 let noticeReads = 0;
 let notificationFetches = 0;
 let campaignFetches = 0;
+let campaignCursorFetches = 0;
+let campaignFirstFetches = 0;
 let serviceReads = 0;
 let versionReads = 0;
 const customer = { activation: "PENDING", emailVerified: false, id: "id-customer", email: "p•••@example.invalid", status: "ACTIVE", createdAt: now };
@@ -224,7 +226,7 @@ const server = createServer(async (req, res) => {
     startAt: now, endAt: now, deviceLimit: 5 }]));
   if (path === "/api/segments") return json(pages([{ id: "segment-demo", name: "Недавние регистрации", revision: 1, kind: "RECENT" }]));
   if (path === "/api/segments/campaign") return json({ items: [{ id: "campaign-fixture", queuedAt: now, total: 150 }] });
-  if (path === "/api/segments/campaign/campaign-fixture") { campaignFetches++; return json({ items: [{ id: customer.id, status: "DELIVERED" }], total: 150, processed: 128, completedAt: null, next: searchParams.has("after") ? null : "campaign-page-2" }); }
+  if (path === "/api/segments/campaign/campaign-fixture") { campaignFetches++; if (searchParams.get("after") === "campaign-page-2") campaignCursorFetches++; else if (!searchParams.has("after")) campaignFirstFetches++; return json({ items: [{ id: customer.id, status: "DELIVERED" }], total: 150, processed: 128, completedAt: null, next: searchParams.has("after") ? null : "campaign-page-2" }); }
   if (path === "/api/segments/preview/" + audiencePreviewId) return json({ recipients: [{ id: customer.id }], expiresAt: new Date(Date.now() + 900000).toISOString() });
   if (path === "/api/plans") return json(pages([plan]));
   if (path === "/api/plans/fixture-plan/versions") versionReads++;
@@ -1122,14 +1124,21 @@ try {
   assert.equal(stepUps, beforeAudience + 1);
   await until('Boolean(document.querySelector("select option[value=campaign-fixture]"))');
   await evaluate(`(() => { const select = document.querySelector("select:has(option[value=campaign-fixture])"); select.value="campaign-fixture"; select.dispatchEvent(new Event("change",{bubbles:true})); })()`);
-  await until('Boolean(document.querySelector(".mz-processing-progress progress[value=128][max=150]"))');
+  await until(`(() => { const progress = document.querySelector(".mz-processing-progress progress"); return !!progress && progress.value === 128 && progress.max === 150; })()`);
   const beforeCampaignRefresh = campaignFetches;
   await evaluate('document.querySelector("button[aria-label=\\\"Обновить результаты рассылки\\\"]").click()');
   for(let i=0;i<100 && campaignFetches===beforeCampaignRefresh;i++) await delay(50);
   assert.ok(campaignFetches>beforeCampaignRefresh, "Campaign toolbar refresh uses the actual read endpoint");
   await until('Boolean(document.querySelector("button[aria-label=Далее]:not(:disabled)"))');
+  const beforeCampaignNext = campaignCursorFetches;
   await evaluate('document.querySelector("button[aria-label=Далее]").click()');
-  await until('Boolean(document.querySelector("button[aria-label=\\\"К началу списка\\\"]:not(:disabled)"))');
+  await until(`(() => { const rail = document.querySelector('[aria-label="Управление результатами рассылки"]'); return !!rail?.querySelector('button[aria-label="К началу списка"]:not(:disabled)') && !rail.querySelector('button[aria-label="Далее"]'); })()`);
+  assert.ok(campaignCursorFetches > beforeCampaignNext, "Campaign next page loads the actual cursor endpoint");
+  const beforeCampaignFirst = campaignFirstFetches;
+  await evaluate(`document.querySelector('[aria-label="Управление результатами рассылки"] button[aria-label="К началу списка"]').click()`);
+  await until(`(() => { const rail = document.querySelector('[aria-label="Управление результатами рассылки"]'); return !!rail?.querySelector('button[aria-label="Далее"]:not(:disabled)') && !rail.querySelector('button[aria-label="К началу списка"]'); })()`);
+  for(let i=0;i<100 && campaignFirstFetches===beforeCampaignFirst;i++) await delay(50);
+  assert.ok(campaignFirstFetches > beforeCampaignFirst, "Campaign first page performs a real read");
   await fit();
   await send("Emulation.setTimezoneOverride", { timezoneId: "Asia/Irkutsk" });
   await menu("Финансы");
