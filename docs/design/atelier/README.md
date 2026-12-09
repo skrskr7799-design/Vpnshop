@@ -63,3 +63,7 @@ subsequent SDK installation. Atelier SDK 1.0.0 has now been connected on
 Before replacing any icon, reconcile its approved context with the current
 source. Use actual SDK geometry, retain protected artwork, and do not interpret
 a reserved decision as a requirement to introduce a new icon.
+
+## VPNShop production Regular-only build (candidate)
+
+The current design uses Regular exclusively. Production Vite builds specialize the pinned SDK 1.0.0 generated family modules with an application-local pre-transform in `packages/ui/src/atelier-build.mjs`. The original tarball, exports, engine and Regular property text are unchanged. Non-Regular variant data is omitted before tree shaking. This is a deliberate application build policy, not a change to Atelier Core or a general SDK feature. The build checks the known generated module shape, rejects explicit non-Regular JSX weights, optical variants and dynamic registry imports, and fails if no SDK modules match. The lexical/AST source check does not prove all possible spread/dynamic props are Regular; do not introduce them for variant selection. Review this transform when changing SDK version or design weight policy. Dev and unit tests retain the original full SDK. Production-browser/size and Docker evidence are required before release.
