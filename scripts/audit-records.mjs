@@ -122,7 +122,8 @@ assert.deepEqual(coverage,[{path:"apps/admin/src/views.tsx",localFacts:['<dl cla
 
 // Auth capsule source is also owner-protected; auth CSS is intentionally not
 // blanket-frozen because MF-05 will need unrelated field/loading styles.
+// RF-04 K08/K09: original login glyph retained; only registration slot replaced.
 const authCapsule=await read("apps/web/src/components/AuthPage/AuthModeCapsule.tsx");
 let authHash=14695981039346656037n;
 for(let i=0;i<authCapsule.length;i++)authHash=BigInt.asUintN(64,(authHash^BigInt(authCapsule.charCodeAt(i)))*1099511628211n);
-assert.deepEqual({length:authCapsule.length,hash:authHash.toString(16)},{"length":1437,"hash":"aa248fc84ea9ca47"},"Protected auth capsule source changed");
+assert.deepEqual({length:authCapsule.length,hash:authHash.toString(16)},{"length":1547,"hash":"af3a0106f617cf7d"},"Protected auth capsule source changed");
