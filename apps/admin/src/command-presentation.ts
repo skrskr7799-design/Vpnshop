@@ -1,6 +1,6 @@
 import type { IconName } from "@vpn/ui";
 import type { ComponentType } from "react";
-import { PlusIcon, EditIcon, CheckIcon, StopIcon, ArchiveIcon, RefreshIcon, PauseIcon, PlayIcon, SendIcon, XIcon, EyeIcon, TerminalSquareIcon, RefundIcon, CardIcon, CalendarClockIcon, CalendarPlusIcon, CalendarMinusIcon, MonitorIcon } from "@vpn/ui/atelier";
+import { PlusIcon, EditIcon, CheckIcon, StopIcon, ArchiveIcon, RefreshIcon, PauseIcon, PlayIcon, SendIcon, XIcon, EyeIcon, TerminalSquareIcon, RefundIcon, CardIcon, CalendarClockIcon, CalendarPlusIcon, CalendarMinusIcon, MonitorIcon, LogOutIcon, PasswordIcon, UserCogIcon, SearchIcon, ShieldLockIcon, ShieldCheckIcon, ShieldOffIcon, UnlockIcon, LockIcon } from "@vpn/ui/atelier";
 import type { ActionImpact } from "@vpn/ui/actions";
 
 // Presentation only: authorization and confirmation remain governed by adminCommandPolicy.
@@ -130,13 +130,26 @@ const systemGlyphs: Readonly<Partial<Record<string, ComponentType<{ size?: numbe
   "payment.case_review": CardIcon,
   "plan.schedule": CalendarClockIcon,
   "subscription.compensate": CalendarPlusIcon,
+  "staff.sessions.revoke": LogOutIcon,
+  "user.sessions.revoke": LogOutIcon,
+  "staff.session.revoke": LogOutIcon,
+  "user.password.set": PasswordIcon,
+  "staff.password.reset": PasswordIcon,
+  "staff.role": UserCogIcon,
+  "user.binding_review": SearchIcon,
+  "staff.totp.request": ShieldLockIcon,
+  "staff.self.totp.enroll": ShieldLockIcon,
+  "staff.totp.approve": ShieldCheckIcon,
+  "staff.totp.reset": RefreshIcon,
+  "staff.self.totp.disable": ShieldOffIcon,
 };
 export function commandGlyph(operation: string, payload: Readonly<Record<string, unknown>> = {}): IconName | ComponentType<{ size?: number }> {
   const legacy = commandPresentation(operation, payload).icon;
   // F20–F23 override generic plus/minus/clock without changing command policy.
   if (operation === "subscription.change") return payload.kind === "EXTEND" ? CalendarPlusIcon : payload.kind === "SHORTEN" ? CalendarMinusIcon : MonitorIcon;
   if (operation === "audience.apply" && payload.kind === "COMPENSATE") return CalendarPlusIcon;
-  if (operation === "audience.apply" && payload.kind === "REVOKE_SESSIONS") return legacy;
+  if (operation === "audience.apply" && payload.kind === "REVOKE_SESSIONS") return LogOutIcon;
+  if (operation === "user.account_status" || operation === "staff.status") return payload.status === "ACTIVE" ? UnlockIcon : LockIcon;
   if (Object.prototype.hasOwnProperty.call(systemGlyphs, operation)) return systemGlyphs[operation]!;
   return legacy === "terminal" ? TerminalSquareIcon : legacy;
 }

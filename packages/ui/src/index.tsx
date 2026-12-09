@@ -5,7 +5,7 @@ export type { ActionVariant, ActionCluster, ExecutionState, ExecutionPhase } fro
 import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentPropsWithRef, type ComponentType, type HTMLAttributes,
   type DetailsHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { Icon, type IconName } from "./icons";
-import { XIcon, ChevronDownIcon, MoreHorizontalIcon, CheckIcon, AlertTriangleIcon, EyeIcon, EyeOffIcon, InfoIcon, RefreshIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, CopyIcon } from "./atelier";
+import { XIcon, ChevronDownIcon, MoreHorizontalIcon, CheckIcon, AlertTriangleIcon, EyeIcon, EyeOffIcon, InfoIcon, RefreshIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, CopyIcon, FingerprintIcon, ShieldLockIcon } from "./atelier";
 import { LabyrinthBackground } from "./maze";
 export { Icon, type IconName } from "./icons";
 export { FormFeedback } from "./form-feedback";
@@ -458,14 +458,14 @@ export function SecurePanel({ title = "Подтверждение личност
   const id=useId(), descriptionId=useId();
   return <section className="mz-secure-panel" aria-labelledby={id} aria-describedby={description ? descriptionId : undefined}>
     <div className="mz-secure-heading">
-      <span className="mz-secure-icon"><Icon name="shield" size={22}/></span>
+      <span className="mz-secure-icon"><ShieldLockIcon size={22}/></span>
       <div><h3 id={id}>{title}</h3>{description && <p id={descriptionId}>{description}</p>}</div>
     </div>
     <div className="mz-secure-fields">{children}</div>
   </section>;
 }
 /** One native dialog, not a second authentication step. Impact is visual only. */
-export function SecureConfirmationDialog({ impact = "ordinary", className = "", headerIcon = "shield", headerContext = "Защищённая операция", ...props }:
+export function SecureConfirmationDialog({ impact = "ordinary", className = "", headerIcon = ShieldLockIcon, headerContext = "Защищённая операция", ...props }:
   DialogProps & { impact?: ActionImpact }) {
   return <Dialog {...props} geometry={props.geometry ?? "cipher-duo"} focusTitle
     headerIcon={headerIcon} headerContext={headerContext}
@@ -603,8 +603,8 @@ export function LoadingIndicator({ children = "Загрузка…" }: { childre
 export function Skeleton() {
   return <div className="mz-skeleton mz-state" {...geometryAttributes()}><LoadingIndicator /></div>;
 }
-export function EmptyState({ title, children, icon = "layers" }: { title: string; children?: ReactNode; icon?: IconName }) {
-  return <Card className="mz-empty mz-state"><span className="mz-state-icon"><Icon name={icon} size={22} /></span><div className="mz-state-copy"><h2>{title}</h2>{children}</div></Card>;
+export function EmptyState({ title, children, icon = "layers" }: { title: string; children?: ReactNode; icon?: IconName | ComponentType<{ size?: number }> }) {
+  return <Card className="mz-empty mz-state"><span className="mz-state-icon"><ActionGlyph icon={icon} size={22}/></span><div className="mz-state-copy"><h2>{title}</h2>{children}</div></Card>;
 }
 export function ErrorState({ message, retry }: { message: string; retry?: () => unknown }) {
   return <div className="mz-error-state mz-state"><span className="mz-state-icon"><AlertTriangleIcon size={22} /></span><div className="mz-state-copy"><p role="alert">{message}</p>
@@ -787,7 +787,7 @@ export function PasskeyList({ items, onRename, onRemove, formatTime }: {
   return <ul className="mz-passkey-list">{items.map(key =>
     <li key={key.id}>
       <div className="mz-passkey-details">
-        <strong><Icon name="key" size={16} /> {key.label}</strong>
+        <strong><FingerprintIcon size={16} /> {key.label}</strong>
         <span className="mz-muted">Добавлен {time(key.createdAt)}</span>
         <span className="mz-muted">Последнее использование {key.lastUsedAt ? time(key.lastUsedAt) : "—"}</span>
       </div>

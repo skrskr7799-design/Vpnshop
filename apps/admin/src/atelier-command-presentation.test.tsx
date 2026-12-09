@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { commandGlyph, commandPresentation } from "./command-presentation";
 import { Disclosure, SecureConfirmationDialog, QuietSignal } from "@vpn/ui";
 import { ErrorSignal } from "@vpn/ui/error-signal";
-import { PlusIcon, EditIcon, CheckIcon, StopIcon, ArchiveIcon, RefreshIcon, PauseIcon, PlayIcon, SendIcon, XIcon, EyeIcon, TerminalSquareIcon, InfoIcon, AlertTriangleIcon, RefundIcon, CardIcon, CalendarClockIcon, CalendarPlusIcon, CalendarMinusIcon, MonitorIcon } from "@vpn/ui/atelier";
+import { PlusIcon, EditIcon, CheckIcon, StopIcon, ArchiveIcon, RefreshIcon, PauseIcon, PlayIcon, SendIcon, XIcon, EyeIcon, TerminalSquareIcon, InfoIcon, AlertTriangleIcon, RefundIcon, CardIcon, CalendarClockIcon, CalendarPlusIcon, CalendarMinusIcon, MonitorIcon, LogOutIcon, PasswordIcon, UserCogIcon, SearchIcon, ShieldLockIcon, ShieldCheckIcon, ShieldOffIcon, UnlockIcon, LockIcon } from "@vpn/ui/atelier";
 
 describe("Atelier contextual administrative actions",()=>{
   const cases = [
@@ -51,10 +51,8 @@ describe("Atelier contextual administrative actions",()=>{
     expect(html).toContain("Остановить сверку");
   });
   it.each([
-    ["audience.apply",{kind:"REVOKE_SESSIONS"},"out"],
     ["user.panel_access.request",{kind:"UNLINK_ONE"},"unlink"],
     ["user.panel_access.request",{kind:"ROTATE"},"key"],
-    ["staff.totp.request",{},"shield"],
     ["support.action",{},"support"],
   ] as const)("leaves domain-specific %s for the approved later mapping",(operation,payload,legacy)=>{
     expect(commandGlyph(operation,payload)).toBe(legacy);
@@ -81,5 +79,32 @@ describe("Atelier contextual administrative actions",()=>{
     expect(explicit).not.toContain(renderToStaticMarkup(<InfoIcon size={16}/>));
     expect(renderToStaticMarkup(<ErrorSignal presentation={{title:"Предупреждение",description:"Проверьте",kind:"restriction",tone:"attention"}}/>)).toContain(renderToStaticMarkup(<AlertTriangleIcon size={16}/>));
     expect(renderToStaticMarkup(<ErrorSignal presentation={{title:"Недоступно",description:"Проверьте",kind:"availability",tone:"danger"}}/>)).not.toContain(renderToStaticMarkup(<AlertTriangleIcon size={16}/>));
+  });
+});
+
+describe("Atelier security command glyphs",()=>{
+  it.each([
+    ["staff.sessions.revoke",{},LogOutIcon],
+    ["user.sessions.revoke",{},LogOutIcon],
+    ["staff.session.revoke",{},LogOutIcon],
+    ["user.password.set",{},PasswordIcon],
+    ["staff.password.reset",{},PasswordIcon],
+    ["staff.role",{},UserCogIcon],
+    ["user.binding_review",{},SearchIcon],
+    ["staff.totp.request",{},ShieldLockIcon],
+    ["staff.self.totp.enroll",{},ShieldLockIcon],
+    ["staff.totp.approve",{},ShieldCheckIcon],
+    ["staff.totp.reset",{},RefreshIcon],
+    ["staff.self.totp.disable",{},ShieldOffIcon],
+    ["audience.apply",{kind:"REVOKE_SESSIONS"},LogOutIcon],
+    ["user.account_status",{status:"ACTIVE"},UnlockIcon],
+    ["user.account_status",{status:"BLOCKED"},LockIcon],
+    ["staff.status",{status:"ACTIVE"},UnlockIcon],
+    ["staff.status",{status:"BLOCKED"},LockIcon],
+  ] as const)("renders contextual %s without changing reviewed presentation",(operation,payload,Glyph)=>{
+    const before=commandPresentation(operation,payload);
+    expect(commandGlyph(operation,payload)).toBe(Glyph);
+    expect(renderToStaticMarkup(<Disclosure label="Операция" variant="action" {...before} icon={commandGlyph(operation,payload)}>Данные</Disclosure>)).toContain(renderToStaticMarkup(<Glyph size={18}/>));
+    expect(commandPresentation(operation,payload)).toEqual(before);
   });
 });

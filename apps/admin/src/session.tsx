@@ -1,4 +1,5 @@
-import { BrandMark, Button, CodeDisplay, FormField, Icon, Input, PasswordInput, passkeysSupported, BrandOpening, playEntry, SignatureScene } from "@vpn/ui";
+import { UserIcon, FingerprintIcon } from "@vpn/ui/atelier";
+import { BrandMark, Button, CodeDisplay, FormField, Input, PasswordInput, passkeysSupported, BrandOpening, playEntry, SignatureScene } from "@vpn/ui";
 import { passkeyPresentation } from "@vpn/ui/passkey-error";
 import { ErrorSignal, type ErrorSignalPresentation } from "@vpn/ui/error-signal";
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent } from "react";
@@ -103,7 +104,7 @@ export function Login({ invitation = false }: { invitation?: boolean }) {
       <Button onClick={() => { setCodes([]); void entered().catch(error => setIssue(adminError(error, "authentication"))); }}>Коды сохранены</Button>
     </> : <form onSubmit={event => void submit(event)} key={stage?.token ?? "login"}>
       {invitation && <label>Код приглашения<Input name="token" required autoComplete="off" /></label>}
-      {!stage && <label>Имя пользователя<span className="mz-input-icon"><Icon name="users" size={19} />
+      {!stage && <label>Имя пользователя<span className="mz-input-icon"><UserIcon size={19} />
         <Input name="username" required minLength={3} maxLength={48} pattern={"[A-Za-z0-9][A-Za-z0-9._\\-]{2,47}"}
           autoComplete="username" autoCapitalize="none" spellCheck={false} /></span></label>}
       {(!stage || changing) && <label>{changing ? "Новый пароль" : "Пароль"}<PasswordInput name="password" required minLength={changing || invitation ? 12 : undefined} maxLength={128}
@@ -120,7 +121,7 @@ export function Login({ invitation = false }: { invitation?: boolean }) {
     </form>}
     {passkeysEnabled && !invitation && !stage && !recoveryCodes.length &&
       <Button variant="secondary" disabled={pending || !passkeysSupported()} onClick={() => void passkey()}>
-        <Icon name="key" size={17} />Войти с ключом доступа
+        <FingerprintIcon size={17} />Войти с ключом доступа
       </Button>}
     {passkeysEnabled && !invitation && !stage && !passkeysSupported() && <p>Браузер не поддерживает вход с ключом доступа.</p>}
     {!stage && !recoveryCodes.length && <Link to={invitation ? "/login" : "/invitation"}>{invitation ? "Ко входу" : "У меня есть приглашение"}</Link>}

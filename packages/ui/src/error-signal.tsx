@@ -1,5 +1,5 @@
 import type { ReactNode, ComponentType } from "react";
-import { AlertTriangleIcon } from "./atelier";
+import { AlertTriangleIcon, ShieldIcon } from "./atelier";
 import { QuietSignal, type QuietSignalTone, type IconName } from "./index";
 
 /** Structural presentation boundary: UI does not depend on the domain catalog. */
@@ -10,7 +10,7 @@ function issueIcon(presentation: ErrorSignalPresentation): IconName | ComponentT
   if (presentation.tone === "waiting") return "clock";
   if (presentation.kind === "restriction") return presentation.tone === "attention" ? AlertTriangleIcon : "lock";
   if (presentation.kind === "cancelled") return "close";
-  if (presentation.kind === "authentication" && presentation.tone === "working") return "shield";
+  if (presentation.kind === "authentication" && presentation.tone === "working") return ShieldIcon;
   if (presentation.kind === "conflict") return "refresh";
   if (presentation.kind === "availability") return "unlink";
   return AlertTriangleIcon;

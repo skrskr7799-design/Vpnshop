@@ -1,3 +1,4 @@
+import { LockIcon } from "@vpn/ui/atelier";
 import { mztNameSchema } from "@vpn/shared/mzt-name";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
@@ -5,7 +6,7 @@ import { request } from "../../api/client";
 import { Button } from "../../components/Button/Button";
 import { ErrorSignal } from "@vpn/ui/error-signal";
 import { securityError, securityReadError } from "./security-errors";
-import { FormField, Icon, LivingInput, type FieldFeedback } from "@vpn/ui";
+import { FormField, LivingInput, type FieldFeedback } from "@vpn/ui";
 import { useMe } from "./queries";
 
 type NameCheck = { name: string; signedIn: boolean; state: "checking" | "available" | "taken" | "unavailable"; message?: string };
@@ -45,7 +46,7 @@ export function NameField({ value, onChange, error, signedIn = false }: { value:
         onChange={event => { setResult(undefined); onChange(event.target.value); }}
         placeholder="Укажите имя" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={24} />
     }</FormField>
-    <p className="auth-name-lock"><Icon name="lock" size={14} />После сохранения имя изменить нельзя</p>
+    <p className="auth-name-lock"><LockIcon size={14} />После сохранения имя изменить нельзя</p>
   </>;
 }
 

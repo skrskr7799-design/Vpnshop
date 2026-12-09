@@ -1,3 +1,4 @@
+import { UserIcon, LockIcon, MailIcon, ShieldIcon, SlidersHorizontalIcon, SlidersVerticalIcon, MonitorIcon, SmartphoneIcon, LogOutIcon } from "@vpn/ui/atelier";
 import { Identity, RecordFacts, type RecordFact } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
 import "./security-layout.css";
@@ -9,7 +10,7 @@ import { securityError } from "../security-errors";
 import { Status } from "@vpn/ui/status";
 import { emailState, sessionContext } from "@vpn/ui/status/registry/security";
 import { NameSelection } from "../NameSelection";
-import { CommandDock, SecuritySymbol, securityCount, Button, Card, ConfirmDialog, EmptyState, Icon, IconButton, PageHeader, Switch, Tooltip } from "@vpn/ui";
+import { CommandDock, SecuritySymbol, securityCount, Button, Card, ConfirmDialog, EmptyState, IconButton, PageHeader, Switch, Tooltip } from "@vpn/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
 import { useEffect, useRef, useState } from "react";
@@ -81,20 +82,20 @@ export function SecurityPage() {
   return <>
     <PageHeader title="Профиль" />
     <section className="mz-card mzt-panel mzt-account-identity" {...geometryAttributes("cipher-duo", "panel")} aria-labelledby="account-identity-title">
-      <h2 className="mzt-section-title" id="account-identity-title"><Icon name="users" size={20}/>Аккаунт</h2>
+      <h2 className="mzt-section-title" id="account-identity-title"><UserIcon size={20}/>Аккаунт</h2>
       <Identity className="mzt-profile-identity mzt-account-name" appearance="signature" embedded name={user?.mztName}
         label="Имя" missingName="Не выбрано"
-        action={user?.mztName ? <span className="mzt-account-name-lock"><Tooltip text="После сохранения имя изменить нельзя">{id => <IconButton icon="lock" label="Имя нельзя изменить" aria-describedby={id}/>}</Tooltip></span> : undefined}/>
+        action={user?.mztName ? <span className="mzt-account-name-lock"><Tooltip text="После сохранения имя изменить нельзя">{id => <IconButton icon={LockIcon} label="Имя нельзя изменить" aria-describedby={id}/>}</Tooltip></span> : undefined}/>
       {!user?.mztName && params.get("purchaseName") === "1" && <p>Для первой покупки выберите имя.</p>}
       {!user?.mztName && <NameSelection />}
       <div className="mzt-profile-identity mzt-account-email">
-        <span className="mzt-profile-icon"><Icon name="mail" size={20} /></span>
+        <span className="mzt-profile-icon"><MailIcon size={20} /></span>
         <div><span className="mz-muted">Электронная почта</span><strong>{user?.email ?? "Не добавлена"}</strong>
           {user?.email && <Status registry={emailState} value={user.emailVerified ? "VERIFIED" : "UNVERIFIED"} />}
         </div>
       </div>
     </section>
-    <section className="mz-card mzt-panel mzt-security-panel" aria-labelledby="security-panel-title"><h2 className="mzt-section-title" id="security-panel-title"><Icon name="shield" size={20}/>Безопасность</h2>
+    <section className="mz-card mzt-panel mzt-security-panel" aria-labelledby="security-panel-title"><h2 className="mzt-section-title" id="security-panel-title"><ShieldIcon size={20}/>Безопасность</h2>
       <CommandDock className="mz-security-dock" label="Безопасность аккаунта" openId={securityOpen} onOpenChange={setSecurityOpen} items={[
         { id:"methods", label:"Способы входа", value: methods.isError ? "Нет данных" : usableCount === undefined ? "Загрузка" : securityCount(usableCount, ["способ","способа","способов"]), icon:<SecuritySymbol kind="methods" state={usableCount === undefined ? "unknown" : usableCount ? "connected" : "attention"}/>, content:<LoginMethods embedded/> },
         ...(passkeys.available ? [{ id:"passkeys", label:"Ключи доступа", value: passkeys.keys.isError ? "Нет данных" : keyCount === undefined ? "Загрузка" : securityCount(keyCount, ["ключ","ключа","ключей"]), icon:<SecuritySymbol kind="passkey" state={keyCount === undefined ? "unknown" : keyCount ? "connected" : "empty"}/>, content:<Passkeys embedded/> }] : []),
@@ -102,10 +103,10 @@ export function SecurityPage() {
       <h2 className="mz-visually-hidden" id="sessions-title">Активные устройства</h2>
       <p className="mz-muted">Устройства, на которых выполнен вход в кабинет. Не список VPN-подключений.</p>
       <LoadState pending={devices.isPending} error={devices.error} retry={devices.refetch} />
-      {!devices.isError && devices.data?.sessions.length === 0 && <EmptyState title="Активных сеансов нет" icon="monitor" />}
+      {!devices.isError && devices.data?.sessions.length === 0 && <EmptyState title="Активных сеансов нет" icon={MonitorIcon} />}
       {!devices.isError && !!devices.data?.sessions.length && <ul className="mzt-session-list">{devices.data.sessions.map(device => <li className="mzt-device-card" key={device.id}>
         <div className="mzt-device-heading">
-          <span className="mzt-profile-icon"><Icon name={device.client?.deviceType === "mobile" || device.client?.deviceType === "tablet" ? "phone" : "monitor"} size={22} /></span>
+          <span className="mzt-profile-icon">{device.client?.deviceType === "mobile" || device.client?.deviceType === "tablet" ? <SmartphoneIcon size={22}/> : <MonitorIcon size={22}/>}</span>
           <div><strong>{deviceTitle(device)}</strong>
             <p className="mz-muted">{[device.client?.browser, device.client?.os].filter(Boolean).join(" · ") || "Браузер и система не определены"}</p>
             {device.current && <Status registry={sessionContext} value="CURRENT" mode="compact"/>}
@@ -117,8 +118,8 @@ export function SecurityPage() {
           ...(device.createdAt ? [{key:"created",label:"Вход",value:<time dateTime={device.createdAt}>{sessionDate(device.createdAt)}</time>}] : []),
           {key:"seen",label:"Последняя активность",value:<time dateTime={device.lastSeenAt}>{sessionDate(device.lastSeenAt)}</time>},
         ] satisfies readonly RecordFact[]}/>
-        <div className="mzt-device-action">{device.current ? <Button variant="quiet" onClick={() => logout.mutate()}><Icon name="out" size={16} />Выйти с этого устройства</Button> :
-          <Button variant="quiet" onClick={() => { setError(null); setTarget(device); }}><Icon name="out" size={16} />Завершить сеанс</Button>}</div>
+        <div className="mzt-device-action">{device.current ? <Button variant="quiet" onClick={() => logout.mutate()}><LogOutIcon size={16} />Выйти с этого устройства</Button> :
+          <Button variant="quiet" onClick={() => { setError(null); setTarget(device); }}><LogOutIcon size={16} />Завершить сеанс</Button>}</div>
       </li>)}</ul>}
       {!devices.isError && (devices.data?.sessions.length ?? 0) > 1 && <Button variant="danger" onClick={() => { setError(null); setTarget("others"); }}>Завершить остальные сеансы</Button>}
       <p className="mz-muted mzt-device-note">Тип устройства определяется приблизительно. Сеть показана в сокращённом виде по данным сеанса.</p>
@@ -126,9 +127,9 @@ export function SecurityPage() {
       ]}/>
     </section>
     <Card className="mzt-panel mzt-profile-preferences" aria-labelledby="profile-preferences-title">
-      <h2 className="mzt-section-title" id="profile-preferences-title"><svg viewBox="0 0 24 24" width={20} height={20} stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" fill="none" aria-hidden="true" focusable="false"><path d="M3 6h6m4 0h8M3 12h12m4 0h2M3 18h3m4 0h11M9 3v6m6 0v6M6 15v6"/></svg>Настройки</h2>
+      <h2 className="mzt-section-title" id="profile-preferences-title"><SlidersHorizontalIcon size={20}/>Настройки</h2>
       <section className="mzt-preference-section" aria-labelledby="display-preferences-title">
-        <h3 className="mzt-preference-heading" id="display-preferences-title"><Icon name="pulse" size={16}/>Внешний вид</h3>
+        <h3 className="mzt-preference-heading" id="display-preferences-title"><SlidersVerticalIcon size={16}/>Внешний вид</h3>
         <Switch checked={reducedMotion} onChange={event => {
           setReducedMotion(event.target.checked);
           setMotionDisabled(event.target.checked);
