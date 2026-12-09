@@ -364,6 +364,25 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         assert.equal(record.state, screen.id==="orders-long"?"Частичный возврат":"Ждёт оплаты", context);
       }
       if ((site === "web" && ["order","orders-long","subscription","security"].includes(screen.id)) || (site === "admin" && ["user-details","staff-details","staff-sessions","security","operations","operations-unavailable"].includes(screen.id))) {
+        // Session rows intentionally hide their facts until expanded. Verify both states,
+        // then restore the collapsed layout before capturing its visual evidence.
+        const sessionScreen = site === "admin" && ["staff-sessions","security"].includes(screen.id);
+        if (sessionScreen) {
+          assert.ok(await evaluate(`(() => {
+            const history=document.querySelector(".admin-session-history");
+            const rows=[...document.querySelectorAll(".admin-session-detail")];
+            const current=document.querySelector(".admin-session-card[data-current] .admin-session-detail > summary");
+            const closed=[history,...rows];
+            return !!history&&rows.length===2&&closed.every(node=>!node.open)
+              &&!!current&&current.checkVisibility()&&current.offsetHeight>=44&&current.offsetWidth>=44
+              &&history.querySelector(":scope > summary").checkVisibility()
+              &&[...document.querySelectorAll(".admin-session-facts")].every(list=>!list.checkVisibility()||list.getBoundingClientRect().height===0);
+          })()`), `Collapsed session rows at ${width}px (${screen.id})`);
+          await evaluate('document.querySelectorAll(".admin-session-history,.admin-session-detail").forEach(node=>node.open=true)');
+          await until(`[...document.querySelectorAll(".admin-session-history,.admin-session-detail")].every(node =>
+            node.open && !node.querySelector(":scope > .mz-disclosure-reveal").getAnimations().some(a=>a.playState==="running"||a.pending))`);
+        }
+        try {
         const facts = await evaluate(`(() => {
           const lists=[...document.querySelectorAll("main dl.mz-record-facts")].filter(e=>e.getBoundingClientRect().width>0&&e.getBoundingClientRect().height>0&&e.checkVisibility());
           const failures=[];
@@ -387,6 +406,29 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         if(site==="web" && screen.id==="orders-long"){
           assert.equal(facts.orderPairs,5,context);
           assert.equal(facts.fullReference,"order-smoke",context);
+        }
+        if (sessionScreen) {
+        const sessions=await evaluate(`(() => [...document.querySelectorAll(".admin-session-card")].map(card=>{
+          const list=card.querySelector("dl.mz-record-facts.admin-session-facts");
+          return {labels:[...(list?.querySelectorAll(":scope > .mz-record-fact > dt")??[])].map(n=>n.textContent),
+            current:card.querySelector(".admin-session-current .mz-semantic-status[data-tone=neutral] .mz-semantic-status__label")?.textContent??null,
+            network:card.textContent.includes("192.0.2.0/24"),raw:card.textContent.includes("Raw fixture UA must not render"),
+            fits:!!list&&list.checkVisibility()&&list.getBoundingClientRect().width>0&&list.getBoundingClientRect().height>0&&list.scrollWidth<=list.clientWidth+1&&card.scrollWidth<=card.clientWidth+1};
+        }))()`);
+        assert.deepEqual(sessions,[
+          {labels:["Последняя активность","Истекает","Сеть при входе"],current:"Текущий сеанс",network:true,raw:false,fits:true},
+          {labels:["Последняя активность","Истекает"],current:null,network:false,raw:false,fits:true}
+        ],`MZT admin session facts at ${width}px (${screen.id}): ${JSON.stringify(sessions)}`);
+        }
+
+        if (sessionScreen) {
+          assert.ok(await evaluate(`(() => {
+            const controls=[...document.querySelectorAll(".admin-session-groups summary,.admin-session-groups button")].filter(node=>node.checkVisibility());
+            return document.documentElement.scrollWidth<=innerWidth&&controls.length>=3&&controls.every(node=>node.offsetHeight>=44&&node.offsetWidth>=44);
+          })()`), `Expanded session bounds and targets at ${width}px (${screen.id})`);
+        }
+        } finally {
+          if (sessionScreen) await evaluate('document.querySelectorAll(".admin-session-history,.admin-session-detail").forEach(node=>node.open=false)');
         }
       }
       if (site === "web" && screen.id === "subscription") {
@@ -459,19 +501,6 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
             fits:!!identity&&identity.scrollWidth<=identity.clientWidth+1};
         })()`);
         assert.deepEqual(identity,{embedded:true,host:"cipher-duo",inner:false,avatar:"T",heading:"team-operator",role:true,state:"Активен",fits:true},`MZT staff Identity at ${width}px: ${JSON.stringify(identity)}`);
-      }
-      if (site === "admin" && ["staff-sessions","security"].includes(screen.id)) {
-        const sessions=await evaluate(`(() => {const details=[...document.querySelectorAll(".admin-session-history,.admin-session-detail")]; const initial=details.map(node=>node.open); details.forEach(node=>node.open=true); const result=[...document.querySelectorAll(".admin-session-card")].map(card=>{
-          const list=card.querySelector("dl.mz-record-facts.admin-session-facts");
-          return {labels:[...(list?.querySelectorAll(":scope > .mz-record-fact > dt")??[])].map(n=>n.textContent),
-            current:card.querySelector(".admin-session-current .mz-semantic-status[data-tone=neutral] .mz-semantic-status__label")?.textContent??null,
-            network:card.textContent.includes("192.0.2.0/24"),raw:card.textContent.includes("Raw fixture UA must not render"),
-            fits:!!list&&list.scrollWidth<=list.clientWidth+1&&card.scrollWidth<=card.clientWidth+1};
-        }); details.forEach((node,index)=>node.open=initial[index]); return result;})()`);
-        assert.deepEqual(sessions,[
-          {labels:["Последняя активность","Истекает","Сеть при входе"],current:"Текущий сеанс",network:true,raw:false,fits:true},
-          {labels:["Последняя активность","Истекает"],current:null,network:false,raw:false,fits:true}
-        ],`MZT admin session facts at ${width}px (${screen.id}): ${JSON.stringify(sessions)}`);
       }
       if (site === "admin" && ["operations","operations-unavailable"].includes(screen.id)) {
         const configuration=await evaluate(`(() => {
