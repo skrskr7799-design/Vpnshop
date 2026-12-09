@@ -50,3 +50,7 @@ Admin desktop and Deck share permission-filtered groups. Customer desktop and De
 ## Acceptance baseline
 
 CI 48238446984: 515 unit / 10 contract / 287 DB integration tests, 410 web + 650 admin viewport checks; both touch captures and Quick Connect green. Dashboard JS reported by CI: web 199586 bytes, admin 209585 bytes; median LCP 2652/2352ms; CLS 0.0000/0.0071. Not gzip figures. No screenshots in baseline; final screenshot, physical Safari/WebKit and image/deployment verification pending. No public archive/source or public image layer publication. No merge until owner approval.
+
+## A01 shell implementation candidate
+
+C01–C09 and A01–A16 now implemented via explicit named components in shell route registries and controls; two retired burgers remain absent. Shared Deck More/Close and local time extensions implemented. T01–T07 deferred for separate protected capsule source review; no guard changes. Existing legacy IconName support remains for other groups. Fast CI and visual evidence pending; first full workflow-infrastructure acceptance also pending. No release/merge.

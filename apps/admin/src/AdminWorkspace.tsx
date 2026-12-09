@@ -1,5 +1,7 @@
 import { ReadListToolbar, readDenied } from "./ReadListToolbar";
 import { MobileCommandDeck } from "@vpn/ui/mobile-command-deck";
+import { DashboardIcon, UsersIcon, ReceiptIcon, WalletIcon, SubscriptionIcon, TagIcon, HeadsetIcon, UsersGroupIcon, ServerIcon, QueueIcon, LogListIcon, UserCogIcon, SessionIcon, SearchIcon, LogOutIcon, ClockIcon } from "@vpn/ui/atelier";
+import type { ComponentType } from "react";
 import "@vpn/ui/mobile-command-deck/style.css";
 import { ProcessingProgress, processingFraction } from "@vpn/ui/progress";
 import "@vpn/ui/progress/style.css";
@@ -39,13 +41,13 @@ import { Session, useCan, useSession, type Principal } from "./session";
 import { Dashboard, Detail, Facts, jobColumns, jobFilters, List, orderColumns, orderFilters, PlanDetail,
   RequestState, SupportDetail, SupportTicketRecord, SessionCards, Freshness, type Row, ticketColumns, ticketFilters, useAdmin, valueText } from "./views";
 
-const groups: { title: string; links: [path: string, title: string, permission: string, icon: IconName][] }[] = [
-  { title: "Управление магазином", links: [["/", "Обзор", "dashboard:read", "grid"], ["/users", "Пользователи", "users:read", "users"],
-    ["/orders", "Заказы", "orders:read", "receipt"], ["/payments", "Финансы", "finance:read", "money"],
-    ["/subscriptions", "Подписки", "users:read", "layers"], ["/plans", "Тарифы", "plans:read", "layers"]] },
-  { title: "Коммуникации", links: [["/support", "Поддержка", "support:read", "support"], ["/segments", "Аудитории", "users:write", "users"]] },
-  { title: "Система", links: [["/operations", "Сервисы", "ops:read", "pulse"], ["/jobs", "Выдача", "jobs:read", "connect"],
-    ["/audit", "Журнал действий", "audit:read", "receipt"], ["/staff", "Сотрудники", "staff:read", "users"], ["/security", "Сессии", "", "key"]] },
+const groups: { title: string; links: [path: string, title: string, permission: string, icon: ComponentType<{ size?: number } >][] }[] = [
+  { title: "Управление магазином", links: [["/", "Обзор", "dashboard:read", DashboardIcon], ["/users", "Пользователи", "users:read", UsersIcon],
+    ["/orders", "Заказы", "orders:read", ReceiptIcon], ["/payments", "Финансы", "finance:read", WalletIcon],
+    ["/subscriptions", "Подписки", "users:read", SubscriptionIcon], ["/plans", "Тарифы", "plans:read", TagIcon]] },
+  { title: "Коммуникации", links: [["/support", "Поддержка", "support:read", HeadsetIcon], ["/segments", "Аудитории", "users:write", UsersGroupIcon]] },
+  { title: "Система", links: [["/operations", "Сервисы", "ops:read", ServerIcon], ["/jobs", "Выдача", "jobs:read", QueueIcon],
+    ["/audit", "Журнал действий", "audit:read", LogListIcon], ["/staff", "Сотрудники", "staff:read", UserCogIcon], ["/security", "Сессии", "", SessionIcon]] },
 ];
 
 function Guard() {
@@ -121,7 +123,7 @@ function CustomerSearch() {
 
   return <>
     <Button className="admin-search-trigger mz-shell-control" variant="secondary" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label="Поиск клиентов">
-      <Icon name="search" size={18} /><span className="admin-search-label">Поиск клиентов</span><kbd aria-hidden="true">Ctrl / ⌘ K</kbd>
+      <SearchIcon size={18} /><span className="admin-search-label">Поиск клиентов</span><kbd aria-hidden="true">Ctrl / ⌘ K</kbd>
     </Button>
     <Dialog open={open} title="Поиск клиентов" onClose={close} className="admin-command-palette">
       <div onKeyDown={event => {
@@ -137,7 +139,7 @@ function CustomerSearch() {
         <label htmlFor="admin-search-query">Почта, имя, Telegram ID, заказ, платёж или UUID подписки</label>
         <Input ref={input} id="admin-search-query" value={term} onChange={event => setTerm(event.target.value)}
           autoComplete="off" maxLength={160} minLength={2} required />
-        <Button type="submit" disabled={term.trim().length < 2} loading={pending}><Icon name="search" size={18} />Найти</Button>
+        <Button type="submit" disabled={term.trim().length < 2} loading={pending}><SearchIcon size={18} />Найти</Button>
       </form>
       {error && <ErrorSignal presentation={error} />}
       {result && <div aria-live="polite">
@@ -203,17 +205,17 @@ function Shell() {
   const navigation = (close?: () => void) => <nav className="admin-nav" aria-label="Разделы администрирования">
     {visibleGroups.filter(group => group.links.length).map(group => <section key={group.title}>
       <p>{group.title}</p>
-      {group.links.map(([path, title, , icon]) => <NavLink end={path === "/"} key={path} to={path} className="mz-nav-link" onClick={close}>
-        <Icon name={icon} size={18} />{title}</NavLink>)}
+      {group.links.map(([path, title, , NavIcon]) => <NavLink end={path === "/"} key={path} to={path} className="mz-nav-link" onClick={close}>
+        <NavIcon size={18} />{title}</NavLink>)}
     </section>)}
   </nav>;
   const timeContext = adminTimeContext(new Date().toISOString());
   const profile = <div className="admin-rail-profile"><span className="admin-rail-name" title={session.user.username ?? session.user.email ?? undefined}>{session.user.username ?? session.user.email}</span>
     <Badge tone="accent">{session.user.role}</Badge>
     <div className="admin-time-context" title="Локальное время браузера. Смещение указано на текущий момент; исторические записи учитывают часовой пояс на дату события. Фильтры с отметкой UTC принимают UTC.">
-      <Icon name="clock" size={15}/><span>Локальное время<br/><span>{timeContext.zone}{timeContext.offset ? ` · ${timeContext.offset}` : ""}</span></span>
+      <ClockIcon size={15}/><span>Локальное время<br/><span>{timeContext.zone}{timeContext.offset ? ` · ${timeContext.offset}` : ""}</span></span>
     </div>
-    <Button variant="quiet" onClick={() => void logout()}><Icon name="out" size={16} />Выйти</Button></div>;
+    <Button variant="quiet" onClick={() => void logout()}><LogOutIcon size={16} />Выйти</Button></div>;
   return hidden ? <SignatureScene brand={<BrandMark />}>
     <div className="admin-signin"><h1>Выход из панели</h1><p role="status">{error || "Выходим…"}</p>
       {error && <Button variant="secondary" onClick={() => void logout()}>Повторить выход</Button>}</div>
@@ -232,8 +234,8 @@ function Shell() {
       open={menu} onOpenChange={setMenu} onNavigate={navigateDeck}
       profile={<div className="admin-deck-profile">
         <Identity name={session.user.username ?? session.user.email} contact={session.user.role === "OWNER" ? "Владелец" : session.user.role === "ADMIN" ? "Администратор" : "Поддержка"} embedded />
-        <div className="admin-time-context"><Icon name="clock" size={15}/><span>Локальное время<br/>{timeContext.zone}{timeContext.offset ? ` · ${timeContext.offset}` : ""}</span></div>
-        <Button variant="secondary" onClick={() => void logout()}><Icon name="out" size={16}/>Выйти</Button>
+        <div className="admin-time-context"><ClockIcon size={15}/><span>Локальное время<br/>{timeContext.zone}{timeContext.offset ? ` · ${timeContext.offset}` : ""}</span></div>
+        <Button variant="secondary" onClick={() => void logout()}><LogOutIcon size={16}/>Выйти</Button>
       </div>}/>
   </div>;
 }

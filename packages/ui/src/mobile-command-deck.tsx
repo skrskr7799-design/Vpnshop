@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { Icon } from "./icons";
+import { MoreHorizontalIcon, XIcon } from "./atelier";
 import { deckNavigation, type DeckGroup, type DeckLink, type DeckCloseReason } from "./mobile-command-deck-core";
 export type { DeckGroup, DeckLink, DeckCloseReason } from "./mobile-command-deck-core";
 
@@ -102,9 +103,12 @@ export function MobileCommandDeck({ label, context, groups, quickPaths, pathname
     const start=drag.current;drag.current=null;
     if(start?.id===event.pointerId&&event.clientY-start.start>=44){suppressGripClick.current=true;close("gesture");}
   }
-  const linkNode=(link:DeckLink,quick=false)=><a key={link.path} href={link.path}
-    className={quick?"mz-deck-quick":"mz-deck-tile"} aria-current={nav.active?.path===link.path?"page":undefined}
-    onClick={event=>select(event,link)}><Icon name={link.icon} size={quick?22:19}/><span>{quick?link.quickLabel??link.label:link.label}</span></a>;
+  const linkNode=(link:DeckLink,quick=false)=>{
+    const Glyph=link.icon;
+    return <a key={link.path} href={link.path}
+      className={quick?"mz-deck-quick":"mz-deck-tile"} aria-current={nav.active?.path===link.path?"page":undefined}
+      onClick={event=>select(event,link)}>{typeof Glyph==="string"?<Icon name={Glyph} size={quick?22:19}/>:<Glyph size={quick?22:19}/>}<span>{quick?link.quickLabel??link.label:link.label}</span></a>;
+  };
   return <div className="mz-command-deck-root" data-open={open}>
     <div className="mz-deck-veil" aria-hidden="true" onClick={()=>close("backdrop")}/>
     <div ref={host} className="mz-command-deck" role={open?"dialog":undefined} aria-modal={open||undefined}
@@ -130,7 +134,7 @@ export function MobileCommandDeck({ label, context, groups, quickPaths, pathname
         <button ref={more} className="mz-deck-quick mz-deck-more" type="button" aria-expanded={open} aria-controls={bodyId}
           data-current={nav.overflowActive||undefined} title={!open&&nav.overflowActive?nav.active?.label:undefined}
           onClick={()=>open?close("toggle"):onOpenChange(true,"toggle")}>
-          <span className="mz-deck-morph" aria-hidden="true"><span className="mz-deck-dots"><Icon name="more" size={22}/></span><span className="mz-deck-cross"><Icon name="close" size={22}/></span></span>
+          <span className="mz-deck-morph" aria-hidden="true"><span className="mz-deck-dots"><MoreHorizontalIcon size={22}/></span><span className="mz-deck-cross"><XIcon size={22}/></span></span>
           <span>{open?"Закрыть":"Ещё"}</span>
         </button>
       </nav>

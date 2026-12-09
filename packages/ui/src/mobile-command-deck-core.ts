@@ -1,6 +1,7 @@
 import type { IconName } from "./icons";
+import type { ComponentType } from "react";
 
-export type DeckLink = { path: string; label: string; icon: IconName; quickLabel?: string };
+export type DeckLink = { path: string; label: string; icon: IconName | ComponentType<{ size?: number }>; quickLabel?: string };
 export type DeckGroup = { title: string; links: readonly DeckLink[] };
 export type DeckCloseReason = "toggle" | "backdrop" | "escape" | "gesture" | "route" | "desktop";
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { deckNavigation, type DeckGroup } from "./mobile-command-deck-core";
 import { MobileCommandDeck } from "./mobile-command-deck";
+import { DashboardIcon, MoreHorizontalIcon, XIcon } from "./atelier";
 
 const groups:DeckGroup[]=[
   {title:"Магазин",links:[{path:"/",label:"Обзор",icon:"grid"},{path:"/users",label:"Пользователи",quickLabel:"Клиенты",icon:"users"},{path:"/orders",label:"Заказы",icon:"receipt"}]},
@@ -42,6 +43,15 @@ describe("MobileCommandDeck V1",()=>{
     expect(html).toContain('aria-expanded="true"');
     expect(html).toContain("Закрыть");
     expect(html).not.toContain('inert=""');
+  });
+  it("renders the same named Atelier route component in tile and quick slots with existing sizes",()=>{
+    const named:DeckGroup[]=[{title:"Кабинет",links:[{path:"/account",label:"Обзор",quickLabel:"Главная",icon:DashboardIcon}]}];
+    const html=renderToStaticMarkup(<MobileCommandDeck label="Кабинет" context="MZT / ACCOUNT" groups={named} quickPaths={["/account"]} pathname="/account" open onOpenChange={()=>{}} onNavigate={()=>{}}/>);
+    expect(html).toContain(renderToStaticMarkup(<DashboardIcon size={19}/>));
+    expect(html).toContain(renderToStaticMarkup(<DashboardIcon size={22}/>));
+    expect(html).toContain(renderToStaticMarkup(<MoreHorizontalIcon size={22}/>));
+    expect(html).toContain(renderToStaticMarkup(<XIcon size={22}/>));
+    expect(html.match(/aria-current="page"/g)).toHaveLength(2);
   });
   it("marks overflow active without falsely marking a quick destination",()=>{
     const html=markup(false,"/orders/123");

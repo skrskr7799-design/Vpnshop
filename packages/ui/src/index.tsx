@@ -2,7 +2,7 @@ import { geometryAttributes, type GeometryFamily, type GeometrySize } from "./ge
 import type { StatusTone } from "./status/core";
 import { actionVariant, executionPresentation, type ExecutionState, type ActionVariant, type ActionCluster, type ActionImpact } from "./actions/core";
 export type { ActionVariant, ActionCluster, ExecutionState, ExecutionPhase } from "./actions/core";
-import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentPropsWithRef, type HTMLAttributes,
+import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentPropsWithRef, type ComponentType, type HTMLAttributes,
   type DetailsHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { Icon, type IconName } from "./icons";
 import { LabyrinthBackground } from "./maze";
@@ -45,8 +45,8 @@ export function LivingActionStatus({ state, appearance = "edge" }: { state: Exec
     </QuietSignal>}
   </div>;
 }
-export function IconButton({ icon, label, variant = "quiet", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string; variant?: ActionVariant }) {
-  return <Button variant={variant} {...props} className={"mz-icon-button " + (props.className ?? "")} aria-label={label}><Icon name={icon} /></Button>;
+export function IconButton({ icon: Glyph, label, variant = "quiet", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName | ComponentType<{ size?: number }>; label: string; variant?: ActionVariant }) {
+  return <Button variant={variant} {...props} className={"mz-icon-button " + (props.className ?? "")} aria-label={label}>{typeof Glyph==="string"?<Icon name={Glyph} />:<Glyph size={20} />}</Button>;
 }
 /** Native disclosure preserves keyboard, toggle and expanded state semantics. */
 export function Disclosure({ label, icon, variant = "info", danger = false, description, lockedOpen = false, priority, impact, iconOnly = false, triggerLabel, className = "", children, onToggle, ...props }:

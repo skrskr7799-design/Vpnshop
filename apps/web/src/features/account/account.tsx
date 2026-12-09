@@ -7,12 +7,13 @@ import { formatMinorAmount } from "@vpn/shared/money-display";
 import { formatInstant } from "@vpn/shared/format/temporal";
 import type { OwnerSubscription } from "@vpn/shared";
 import { skipToken, useQuery } from "@tanstack/react-query";
-import { BrandMark, Button, Icon, LabyrinthBackground, NotificationCount, PageHeaderAside, useMobileKeyboard, type IconName } from "@vpn/ui";
+import { BrandMark, Button, Icon, LabyrinthBackground, NotificationCount, PageHeaderAside, useMobileKeyboard } from "@vpn/ui";
+import { DashboardIcon, TagIcon, SubscriptionIcon, VpnIcon, ReceiptIcon, HeadsetIcon, UserIcon, BellIcon, LogOutIcon } from "@vpn/ui/atelier";
 import { MobileCommandDeck, type DeckGroup } from "@vpn/ui/mobile-command-deck";
 import "@vpn/ui/mobile-command-deck/style.css";
 import { Identity } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { request } from "../../api/client";
 import { accountError } from "./errors";
@@ -43,17 +44,17 @@ export function amount(minor: number | string, currency: string) {
 
 export { deviceCountText } from "./language";
 
-const navigation: { path: string; title: string; icon: IconName }[] = [
-  { path: "/account", title: "Обзор", icon: "grid" },
-  { path: "/account/plans", title: "Тарифы", icon: "layers" },
-  { path: "/account/subscription", title: "Подписка", icon: "pulse" },
-  { path: "/account/connect", title: "Подключение", icon: "connect" },
-  { path: "/account/orders", title: "Заказы", icon: "receipt" },
-  { path: "/account/support", title: "Поддержка", icon: "support" },
-  { path: "/account/security", title: "Профиль", icon: "users" },
+const navigation: { path: string; title: string; icon: ComponentType<{ size?: number }> }[] = [
+  { path: "/account", title: "Обзор", icon: DashboardIcon },
+  { path: "/account/plans", title: "Тарифы", icon: TagIcon },
+  { path: "/account/subscription", title: "Подписка", icon: SubscriptionIcon },
+  { path: "/account/connect", title: "Подключение", icon: VpnIcon },
+  { path: "/account/orders", title: "Заказы", icon: ReceiptIcon },
+  { path: "/account/support", title: "Поддержка", icon: HeadsetIcon },
+  { path: "/account/security", title: "Профиль", icon: UserIcon },
 ];
 
-const noticeRoute = { path: "/account/notices", label: "Уведомления", icon: "bell" } as const;
+const noticeRoute = { path: "/account/notices", label: "Уведомления", icon: BellIcon } as const;
 const deckLinks = navigation.map(({ path, title, icon }) => ({
   path, label: title, icon, quickLabel: path === "/account" ? "Главная" : undefined,
 }));
@@ -98,12 +99,12 @@ export function AccountShell() {
     navigate(path);
     requestAnimationFrame(() => main.current?.focus({ preventScroll: true }));
   }
-  const links = (close?: () => void) => <nav className="mzt-nav" aria-label="Разделы кабинета">{navigation.map(({ path, title, icon }) =>
-    <NavLink end={path === "/account"} key={path} to={path} className="mz-nav-link" onClick={close}><Icon name={icon} size={18} />{title}</NavLink>)}</nav>;
-  const exit = <Button variant="quiet" onClick={() => logout.mutate()}><Icon name="out" size={17} />Выйти</Button>;
+  const links = (close?: () => void) => <nav className="mzt-nav" aria-label="Разделы кабинета">{navigation.map(({ path, title, icon: NavIcon }) =>
+    <NavLink end={path === "/account"} key={path} to={path} className="mz-nav-link" onClick={close}><NavIcon size={18} />{title}</NavLink>)}</nav>;
+  const exit = <Button variant="quiet" onClick={() => logout.mutate()}><LogOutIcon size={17} />Выйти</Button>;
   const notice = <Link to={noticeRoute.path} className="mzt-notice-link mz-shell-control"
             aria-label={unread ? "Уведомления, непрочитано: " + unread : "Уведомления"}>
-            <Icon name="bell" size={20} />
+            <noticeRoute.icon size={20} />
             <NotificationCount count={unread} />
           </Link>;
   if (data?.mztNameRequired) return <AuthPage title="Выберите имя"><NameSelection>{exit}</NameSelection></AuthPage>;
@@ -115,7 +116,7 @@ export function AccountShell() {
       <header className="mzt-top mz-mobile-topbar">
         <div className="mzt-top__mobile">
           <NavLink to={connectionLink.path} end className="mzt-quick-connect mz-shell-control" aria-label="Подключение">
-            <Icon name={connectionLink.icon} size={20} />
+            <connectionLink.icon size={20} />
           </NavLink>
           <Link to="/account" className="mz-brand-home"><BrandMark /></Link>
         </div>
@@ -139,7 +140,7 @@ export function AccountShell() {
       open={menu} onOpenChange={setMenu} onNavigate={navigateDeck}
       profile={<div className="mzt-deck-profile">
         <Identity name={data?.mztName ?? data?.email} contact="Личный кабинет" embedded />
-        <Button variant="secondary" onClick={() => logout.mutate()}><Icon name="out" size={17} />Выйти</Button>
+        <Button variant="secondary" onClick={() => logout.mutate()}><LogOutIcon size={17} />Выйти</Button>
       </div>}/>
   </div>;
 }

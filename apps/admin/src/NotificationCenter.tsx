@@ -3,6 +3,7 @@ import { Status } from "@vpn/ui/status";
 import { supportPriority } from "@vpn/ui/status/registry/support";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Dialog, Icon, IconButton, NotificationCount } from "@vpn/ui";
+import { BellIcon } from "@vpn/ui/atelier";
 import { EmptyState } from "@vpn/ui/empty";
 import { StructuralSkeleton } from "@vpn/ui/loading";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -96,7 +97,7 @@ export function NotificationCenter() {
 
   return <div className="admin-notification-center" ref={anchor}>
     <div className="admin-notification-trigger" data-stale={stale || undefined}>
-      <IconButton className="mz-shell-control" icon="bell" label={"Уведомления · " + caption} aria-haspopup="dialog" aria-expanded={open}
+      <IconButton className="mz-shell-control" icon={BellIcon} label={"Уведомления · " + caption} aria-haspopup="dialog" aria-expanded={open}
         onClick={() => { setOpen(true); void latest.refetch(); }} />
       <NotificationCount count={stale && count === undefined ? "!" : count} className="admin-notification-badge" />
     </div>
