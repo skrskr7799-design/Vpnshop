@@ -113,7 +113,12 @@ export function AccountShell() {
     <aside className="mzt-rail mz-floating-rail" inert={menu} {...geometryAttributes("cipher-duo", "panel")}><div className="mzt-rail__brand"><Link to="/account" className="mz-brand-home"><BrandMark variant="wordmark" /></Link><p className="mzt-product-brand">Личный кабинет</p></div>{links()}<div className="mzt-rail-exit"><p title={data?.mztName ?? data?.email ?? undefined}>{data?.mztName ?? data?.email}</p>{exit}</div></aside>
     <div className="mzt-workspace" inert={menu}>
       <header className="mzt-top mz-mobile-topbar">
-        <div className="mzt-top__mobile"><Link to="/account" className="mz-brand-home"><BrandMark /></Link></div>
+        <div className="mzt-top__mobile">
+          <NavLink to={connectionLink.path} end className="mzt-quick-connect mz-shell-control" aria-label="Подключение">
+            <Icon name={connectionLink.icon} size={20} />
+          </NavLink>
+          <Link to="/account" className="mz-brand-home"><BrandMark /></Link>
+        </div>
         <div className="mzt-top__right mz-mobile-tools">
           {notice}
         </div>

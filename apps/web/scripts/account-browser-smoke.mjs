@@ -363,8 +363,17 @@ try {
   console.log("MZT dashboard: early local fonts and stable device-count handoff");
   await verifyMobileCommandDeck({ send, evaluate, until, rail: ".mzt-rail", main: "#account-main" });
   assert.deepEqual(await evaluate('Array.from(document.querySelectorAll(".mz-deck-bar a"),a=>[a.getAttribute("href"),a.textContent.trim()])'), [["/account","Главная"],["/account/subscription","Подписка"],["/account/support","Поддержка"]]);
-  assert.ok(await evaluate('(()=>{const top=document.querySelector(".mzt-top"),brand=top.querySelector(".mz-brand-home").getBoundingClientRect(),bounds=top.getBoundingClientRect(),notice=top.querySelector(".mzt-notice-link").getBoundingClientRect();return Math.abs((brand.left+brand.right-bounds.left-bounds.right)/2)<=1&&notice.width>=44&&notice.height>=44&&!top.querySelector(".mz-mobile-menu")&&!document.querySelector(".mz-mobile-sidebar,.mz-mobile-nav");})()'), "Client header preserves centered brand and notification target without legacy mobile navigation");
+  for (const [width,height] of [[320,800],[375,800],[430,440],[768,900]]) {
+    await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:true});
+    await fit();
+    assert.ok(await evaluate('(()=>{const top=document.querySelector(".mzt-top"),brand=top.querySelector(".mz-brand-home").getBoundingClientRect(),bounds=top.getBoundingClientRect(),notice=top.querySelector(".mzt-notice-link").getBoundingClientRect(),link=top.querySelector(".mzt-quick-connect"),quick=link.getBoundingClientRect();return Math.abs((brand.left+brand.right-bounds.left-bounds.right)/2)<=1&&notice.width===44&&notice.height===44&&quick.width===44&&quick.height===44&&Math.abs(quick.top-notice.top)<=1&&Math.abs((quick.left-bounds.left)-(bounds.right-notice.right))<=1&&quick.right<=brand.left&&brand.right<=notice.left&&link.getAttribute("href")==="/account/connect"&&link.getAttribute("aria-label")==="Подключение"&&!link.hasAttribute("aria-current")&&!top.querySelector(".mz-mobile-menu")&&!document.querySelector(".mz-mobile-sidebar,.mz-mobile-nav");})()'), "Symmetric client header, exact Quick Connect and notification targets at "+width);
+  }
+  await send("Emulation.setDeviceMetricsOverride",{width:1024,height:800,deviceScaleFactor:1,mobile:false});
+  await until('!document.querySelector(".mzt-quick-connect").checkVisibility()&&document.querySelector(".mzt-rail a[href=\\\"/account/connect\\\"]").checkVisibility()');
+  await send("Emulation.setDeviceMetricsOverride",{width:360,height:800,deviceScaleFactor:1,mobile:true});
+  await until('document.querySelector(".mzt-quick-connect").checkVisibility()');
   await openDeck();
+  assert.ok(await evaluate('Boolean(document.querySelector(".mzt-quick-connect").closest("[inert]"))'), "Quick Connect is inaccessible behind the open modal deck");
   const deckPaths=await evaluate('Array.from(document.querySelectorAll(".mz-deck-groups a"),a=>a.getAttribute("href"))');
   assert.equal(deckPaths[0],"/account/connect","Connection comes first in expanded deck");
   assert.deepEqual([...deckPaths].sort(),["/account","/account/connect","/account/notices","/account/orders","/account/plans","/account/security","/account/subscription","/account/support"].sort());
@@ -600,8 +609,23 @@ try {
   await evaluate(`(${consentControl}).click()`);
   await until(`!(${consentControl}).checked && !(${consentControl}).disabled`);
   assert.equal(marketingConsent, false);
+  const beforeQuickConnect = accessRequests;
+  await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
+  await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
+  await evaluate('document.querySelector(".mzt-quick-connect").focus()');
+  assert.ok(await evaluate('document.activeElement.matches(".mzt-quick-connect:focus-visible")&&getComputedStyle(document.activeElement).outlineStyle!=="none"'),"Quick Connect has visible keyboard focus");
+  await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Enter",code:"Enter",windowsVirtualKeyCode:13});
+  await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13});
+  await until('location.pathname==="/account/connect"&&document.querySelector(".mzt-quick-connect").getAttribute("aria-current")==="page"&&document.activeElement.id==="account-main"&&document.querySelector(".mz-deck-more").dataset.current==="true"');
+  await until(text("Выберите платформу"));
+  assert.equal(accessRequests,beforeQuickConnect,"Quick Connect never requests private credentials");
+  assert.ok(await evaluate('!document.querySelector(".mzt-private,.mzt-qr")&&!document.querySelector("dialog[open]")&&document.querySelector(".mz-command-deck").dataset.open==="false"'),"Direct connection route does not reveal QR, open a dialog or expand the deck");
+  await evaluate('history.back()');
+  await until('location.pathname==="/account/security"&&!document.querySelector(".mzt-quick-connect").hasAttribute("aria-current")&&!document.querySelector("#account-main").closest("[inert]")');
   await menu("Подключение");
   await until(text("Выберите платформу"));
+  await until('document.querySelector(".mzt-quick-connect").getAttribute("aria-current")==="page"');
+  console.log("MZT Quick Connect: four header widths, desktop rail, keyboard route/focus, back navigation, deck route and credential safety passed");
   const platformCases = [["ios", "iPhone и iPad", "App Store"], ["android", "Android", "Google Play"], ["windows", "Windows", "сайта разработчика"], ["mac", "macOS", "App Store или сайта разработчика"], ["androidTv", "Android TV", "Google Play на телевизоре"], ["appleTv", "Apple TV", "App Store на Apple TV"]];
   const beforePlatforms = accessRequests;
   for (const width of [320, 360, 390, 768, 1280]) {

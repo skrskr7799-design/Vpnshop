@@ -102,6 +102,14 @@ export async function verifyMobileCommandDeck({send,evaluate,until,rail,main}){
     for(const edge of ["top","bottom","left","right"])assert.ok(Math.abs(before[edge]-state[edge])<=1,"Deck base stays fixed at "+width+" "+edge+" "+JSON.stringify({before,state}));
     assert.ok(state.targets&&state.scroll&&state.inert&&!state.burger&&state.active===2,"Deck targets, active links and inert background at "+width+": "+JSON.stringify(state));
     assert.ok(await evaluate('document.activeElement===document.querySelector(".mz-deck-heading h2")'),"Deck opens with heading focus");
+    assert.ok(await evaluate('(()=>{const d=document.querySelector(".mz-command-deck"),b=d.querySelector(".mz-deck-more"),c=d.querySelector(".mz-deck-clip");return d.getAttribute("role")==="dialog"&&d.getAttribute("aria-modal")==="true"&&document.getElementById(d.getAttribute("aria-labelledby"))===d.querySelector("h2")&&document.getElementById(b.getAttribute("aria-controls"))===c&&!c.inert;})()'),"Deck modal semantics and controlled body");
+    if(height===440){
+      assert.ok(await evaluate('(()=>{const s=document.querySelector(".mz-deck-scroll");return s.scrollHeight>s.clientHeight+1;})()'),"Short viewport has genuine internal scrolling");
+      await evaluate('document.querySelector(".mz-deck-scroll").scrollTo({top:100000,behavior:"instant"})');
+      await until('document.querySelector(".mz-deck-clip").dataset.top==="true"&&document.querySelector(".mz-deck-clip").dataset.bottom==="false"');
+      await evaluate('document.querySelector(".mz-deck-scroll").scrollTo({top:0,behavior:"instant"})');
+      await until('document.querySelector(".mz-deck-clip").dataset.top==="false"&&document.querySelector(".mz-deck-clip").dataset.bottom==="true"');
+    }
     await key("Tab");
     await until('document.activeElement===document.querySelector(".mz-deck-grip")&&document.activeElement.matches(":focus-visible")');
     await key("Tab","Tab",9,8);
@@ -119,6 +127,17 @@ export async function verifyMobileCommandDeck({send,evaluate,until,rail,main}){
   await send("Input.dispatchMouseEvent",{type:"mousePressed",x:3,y:25,button:"left",clickCount:1});
   await send("Input.dispatchMouseEvent",{type:"mouseReleased",x:3,y:25,button:"left",clickCount:1});
   await closed();
+  await settled();
+  await open();
+  await settled();
+  const grip=await evaluate('(()=>{const r=document.querySelector(".mz-deck-grip").getBoundingClientRect();return {x:Math.round((r.left+r.right)/2),y:Math.round((r.top+r.bottom)/2)};})()');
+  await send("Input.dispatchMouseEvent",{type:"mousePressed",x:grip.x,y:grip.y,button:"left",buttons:1,clickCount:1});
+  await send("Input.dispatchMouseEvent",{type:"mouseMoved",x:grip.x,y:grip.y+24,button:"none",buttons:1});
+  await send("Input.dispatchMouseEvent",{type:"mouseMoved",x:grip.x,y:grip.y+60,button:"none",buttons:1});
+  await send("Input.dispatchMouseEvent",{type:"mouseReleased",x:grip.x,y:grip.y+60,button:"left",buttons:0,clickCount:1});
+  await closed();
+  await settled();
+  await until('document.activeElement===document.querySelector(".mz-deck-more")&&document.querySelector(".mz-deck-clip").inert');
   await open();
   await send("Emulation.setDeviceMetricsOverride",{width:1024,height:800,deviceScaleFactor:1,mobile:false});
   await closed();
@@ -132,5 +151,5 @@ export async function verifyMobileCommandDeck({send,evaluate,until,rail,main}){
   await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
   assert.ok(await evaluate('parseFloat(getComputedStyle(document.querySelector(".mz-deck-clip")).transitionDuration)<=.001'));
   await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"no-preference"}]});
-  console.log("MZT MobileCommandDeck: fixed base, short viewport, 44px targets, active route, focus trap, Escape/backdrop, desktop resize and reduced motion passed");
+  console.log("MZT MobileCommandDeck: fixed base, short viewport scrolling/edge hints, 44px targets, active route, modal semantics, focus trap, Escape/backdrop/drag, desktop resize and reduced motion passed");
 }
