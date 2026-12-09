@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { launchChromium } from "../../../scripts/smoke-chromium.mjs";
 import { serveAsset, visualQa } from "../../../scripts/visual-qa.mjs";
-import { verifyMobileSidebar, verifyMobileNavMotion } from "../../../scripts/smoke-mobile-sidebar.mjs";
+import { verifyMobileCommandDeck } from "../../../scripts/smoke-mobile-sidebar.mjs";
 import { verifyComposerMotion } from "../../../scripts/smoke-composer-motion.mjs";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -319,16 +319,25 @@ try {
   }
   const text = value => "Boolean(document.body?.innerText.includes(" + JSON.stringify(value) + "))";
   async function click(value) {
-    const target = `[...document.querySelectorAll("a,button")].find(e => e.checkVisibility() && !e.disabled &&
+    const target = `[...document.querySelectorAll("a,button")].find(e => e.checkVisibility() && !e.disabled && !e.closest("[inert]") &&
       (!document.querySelector("dialog[open]") || e.closest("dialog[open]") === [...document.querySelectorAll("dialog[open]")].at(-1))
       && e.textContent.trim() === ${JSON.stringify(value)})`;
     // The route heading may be ready before an API-backed action is rendered.
     await until(`(() => { const control = ${target}; if (!control) return false; control.click(); return true; })()`);
   }
+  const openDeck = async () => {
+    await until('(()=>{const b=document.querySelector(".mz-deck-more");return Boolean(b?.checkVisibility()&&!document.querySelector("dialog[open]")&&!document.querySelector(".mz-deck-clip").getAnimations().some(a=>a.playState==="running"||a.pending));})()');
+    if (await evaluate('document.querySelector(".mz-deck-more").getAttribute("aria-expanded")!=="true"')) {
+      await evaluate('document.querySelector(".mz-deck-more").click()');
+    }
+    await until('document.querySelector(".mz-command-deck")?.dataset.open==="true"&&Boolean(document.querySelector("#account-main").closest("[inert]"))');
+  };
   const menu = async value => {
-    await evaluate('document.querySelector(`button[aria-label="Открыть меню"]`).click()');
-    await until('Boolean(document.querySelector("dialog[open]"))');
-    await click(value);
+    await openDeck();
+    const destination = await evaluate("(()=>{const b=[...document.querySelectorAll('.mz-deck-clip a,.mz-deck-profile button')].find(e=>e.textContent.trim()==="+JSON.stringify(value)+");return b?{href:b.getAttribute('href')}:null;})()");
+    assert.ok(destination, "Missing client deck destination "+value);
+    await until("(()=>{const b=[...document.querySelectorAll('.mz-deck-clip a,.mz-deck-profile button')].find(e=>e.textContent.trim()==="+JSON.stringify(value)+"&&!e.closest('[inert]')&&e.checkVisibility());if(!b)return false;b.scrollIntoView({block:'nearest',behavior:'instant'});b.click();return true;})()");
+    if(destination.href) await until('location.pathname==='+JSON.stringify(destination.href)+'&&document.querySelector(".mz-command-deck")?.dataset.open==="false"&&!document.querySelector("#account-main").closest("[inert]")');
   };
   const fit = () => until("Boolean(document.documentElement && document.documentElement.scrollWidth <= innerWidth)");
   const fillAuth = values => evaluate(`for (const [name,value] of ${JSON.stringify(Object.entries(values))}) {
@@ -352,7 +361,16 @@ try {
   assert.ok(beforeDeviceCount.every((rect,i)=>rect.every((value,k)=>Math.abs(value-afterDeviceCount[i][k])<1)), "Real registered-device response keeps hero action and following card stationary: "+JSON.stringify({beforeDeviceCount,afterDeviceCount}));
   await fit();
   console.log("MZT dashboard: early local fonts and stable device-count handoff");
-  await verifyMobileSidebar({ send, evaluate, until, rail: ".mzt-rail", main: "#account-main" });
+  await verifyMobileCommandDeck({ send, evaluate, until, rail: ".mzt-rail", main: "#account-main" });
+  assert.deepEqual(await evaluate('Array.from(document.querySelectorAll(".mz-deck-bar a"),a=>[a.getAttribute("href"),a.textContent.trim()])'), [["/account","Главная"],["/account/subscription","Подписка"],["/account/support","Поддержка"]]);
+  assert.ok(await evaluate('(()=>{const top=document.querySelector(".mzt-top"),brand=top.querySelector(".mz-brand-home").getBoundingClientRect(),bounds=top.getBoundingClientRect(),notice=top.querySelector(".mzt-notice-link").getBoundingClientRect();return Math.abs((brand.left+brand.right-bounds.left-bounds.right)/2)<=1&&notice.width>=44&&notice.height>=44&&!top.querySelector(".mz-mobile-menu")&&!document.querySelector(".mz-mobile-sidebar,.mz-mobile-nav");})()'), "Client header preserves centered brand and notification target without legacy mobile navigation");
+  await openDeck();
+  const deckPaths=await evaluate('Array.from(document.querySelectorAll(".mz-deck-groups a"),a=>a.getAttribute("href"))');
+  assert.equal(deckPaths[0],"/account/connect","Connection comes first in expanded deck");
+  assert.deepEqual([...deckPaths].sort(),["/account","/account/connect","/account/notices","/account/orders","/account/plans","/account/security","/account/subscription","/account/support"].sort());
+  await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+  await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+  await until('document.querySelector(".mz-command-deck").dataset.open==="false"&&!document.querySelector("#account-main").closest("[inert]")');
   await evaluate(`document.querySelector('button[aria-label="Как рассчитан срок"]').click()`);
   await until('Boolean(document.querySelector("[role=tooltip]:popover-open"))');
   assert.ok(await evaluate('["above", "below"].includes(document.querySelector("[role=tooltip]:popover-open").dataset.placement)'));
@@ -363,7 +381,7 @@ try {
   await until('!document.querySelector("[role=tooltip]:popover-open")');
   assert.equal(accessRequests, 0);
   assert.equal(await evaluate(text(url)), false);
-  await evaluate(`document.querySelector(".mz-mobile-nav a[href='/account/subscription']").click()`);
+  await evaluate(`document.querySelector(".mz-deck-bar a[href='/account/subscription']").click()`);
   await until(text("Состояние подписки"));
   await until(text("История подписки"));
   await until(`(() => {
@@ -372,14 +390,14 @@ try {
       card.querySelector(".mz-record-status .mz-semantic-status[data-tone=neutral] .mz-semantic-status__label")?.textContent==="Текущий период" &&
       !card.querySelector(".mz-record-action a");
   })()`);
-  await verifyMobileNavMotion({ send, evaluate, until }, "/account/subscription");
+  await until('document.querySelector(".mz-deck-bar a[aria-current=page]")?.getAttribute("href")==="/account/subscription"&&document.querySelector(".mz-deck-groups a[aria-current=page]")?.getAttribute("href")==="/account/subscription"');
   assert.equal(await evaluate(text("Периоды подписки")), false);
-  await evaluate(`document.querySelector(".mz-mobile-nav a[href='/account']").click()`);
+  await evaluate(`document.querySelector(".mz-deck-bar a[href='/account']").click()`);
   await until(text("Roman_With_24_Characters"));
-  await evaluate('document.querySelector(`button[aria-label="Открыть меню"]`).click()');
-  await until('Boolean(document.querySelector("dialog[open]"))');
-  await click("Тарифы");
+  await menu("Тарифы");
+  await until('document.querySelector(".mz-deck-more").dataset.current==="true"&&document.querySelector(".mz-deck-groups a[aria-current=page]")?.getAttribute("href")==="/account/plans"');
   await until(text("Выбрать"));
+  assert.ok(await evaluate('document.querySelector(".mz-command-deck").dataset.open==="false"&&!document.querySelector("#account-main").closest("[inert]")'), "Deck releases the workspace on route navigation");
   await evaluate('[...document.querySelectorAll("button")].find(button => button.textContent.trim() === "Выбрать").focus()');
   await click("Выбрать");
   await until(text("Создать заказ"));
@@ -440,6 +458,7 @@ try {
   assert.equal(ticket.subject, "Помощь с заказом для теста");
   await until(text("Помощь с заказом для теста"));
   assert.equal(verifiedReads, 1);
+  await until('document.querySelector(".mz-deck-bar a[aria-current=page]")?.getAttribute("href")==="/account/support"&&document.querySelector(".mz-deck-groups a[aria-current=page]")?.getAttribute("href")==="/account/support"');
   assert.ok(await evaluate('(() => { const h = document.querySelector(".mz-support-header"); return h?.querySelector("h1").textContent === "Обращение #case-smo" && h.querySelector(".mz-support-header-category").textContent === "Оплата" && h.querySelector(".mz-support-header-subject").textContent === "Помощь с заказом для теста" && h.querySelector(".mz-support-header-updated").textContent.startsWith("Обновлено: ") && h.querySelector(".mz-semantic-status__label")?.textContent === "Ожидание" && Boolean(h.querySelector(".mz-semantic-status svg")); })()'), "Support header preserves reference, category, complete subject, update and status");
   assert.equal(await evaluate("Boolean(window.__supportUnsafe || document.querySelector('.mz-conversation img'))"), false);
   assert.ok(await evaluate('Boolean(document.querySelector(".mz-conversation > [data-direction=outgoing] .mz-message-text"))'));
@@ -752,8 +771,7 @@ try {
   await until('Boolean(document.querySelector("svg.mzt-qr path"))');
   assert.ok(await evaluate(`[sessionStorage, localStorage].every(storage => !JSON.stringify(storage).includes(${JSON.stringify(url)}))`));
   assert.ok(requests.every(value => value.startsWith(origin) || value.startsWith("data:")));
-  await evaluate('document.querySelector(`button[aria-label="Открыть меню"]`).click()');
-  await click("Выйти");
+  await menu("Выйти");
   await until(text("Не удалось завершить сеанс"));
   assert.ok(await evaluate("!document.querySelector('.mzt-account, .mzt-qr, .auth-form')"));
   assert.equal(signedIn, true);
@@ -772,8 +790,7 @@ try {
   signedIn = true;
   await send("Page.navigate", { url: origin + "/account" });
   await until('Boolean(document.querySelector(".mzt-account"))');
-  await evaluate('document.querySelector(`button[aria-label="Открыть меню"]`).click()');
-  await click("Выйти");
+  await menu("Выйти");
   await until(text("Завершаем сеанс…"));
   await until('Boolean(document.querySelector(".auth-form"))');
   assert.equal(signedIn, false);

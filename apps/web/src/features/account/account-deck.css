@@ -1,0 +1,3 @@
+/* MobileCommandDeck client profile; leave protected account.css unchanged. */
+.mzt-deck-profile { display:grid; gap:8px; min-inline-size:0; }
+.mzt-deck-profile > .mz-button { width:100%; justify-content:flex-start; }
