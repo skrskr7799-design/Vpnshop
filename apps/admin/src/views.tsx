@@ -1,7 +1,8 @@
 import { SubscriptionIcon, ReceiptIcon, BanknoteIcon, CardIcon, QueueIcon, SmartphoneIcon, MonitorIcon, SessionIcon, TicketIcon, TagIcon, ClipboardIcon, UserCogIcon, UserIcon, CalendarIcon, ClockIcon, ServerIcon, ActivityIcon, SearchIcon, ListIcon, UsersIcon, AlertTriangleIcon, PlusIcon, FileTextIcon } from "@vpn/ui/atelier";
 import type { ComponentType } from "react";
 import { Identity, RecordReference, RecordFacts, RecordCard, RecordList, shortReference } from "@vpn/ui/records";
-import { FilterIcon, CopyIcon, RefreshIcon, ArrowLeftIcon, ArrowRightIcon } from "@vpn/ui/atelier";
+import { FilterIcon, CopyIcon, RefreshIcon, ArrowLeftIcon, ArrowRightIcon, ChevronDownIcon } from "@vpn/ui/atelier";
+import { currentOffers, sessionGroups } from "./operational-presentation";
 import "@vpn/ui/records/style.css";
 import "./list-toolbar.css";
 import { ListRefreshButton, ReadListToolbar, readDenied } from "./ReadListToolbar";
@@ -18,7 +19,7 @@ import { StatusView } from "@vpn/ui/status";
 import { lookupStatus } from "@vpn/ui/status/core";
 import { supportStatus as ticketStates, supportPriority as ticketPriorities } from "@vpn/ui/status/registry/support";
 import { financeCaseStatus as financeStates } from "@vpn/ui/status/registry/finance";
-import { sessionState, sessionContext } from "@vpn/ui/status/registry/security";
+import { sessionState } from "@vpn/ui/status/registry/security";
 import { auditOutcome } from "@vpn/ui/status/registry/audit";
 import { offerSale } from "@vpn/ui/status/registry/offers";
 import { contextualStatus, contextualCaption, nestedStatusSource } from "./status-presentation";
@@ -68,7 +69,7 @@ const labels: Record<string, string> = {
   adoptionState: "Принятие профиля", adoptionCode: "Результат принятия",
   offset: "Проверено", expectedTotal: "Всего на панели", matched: "Совпало", unbound: "Без привязки",
   conflicts: "Расхождения привязок", remoteUserId: "ID панели", errorCode: "Код ошибки",
-  purchasePauseUntil: "Ограничение покупок до", dueAt: "Запланировано на", publicationId: "Публикация",
+  purchasePauseUntil: "Ограничение покупок до", dueAt: "Запланировано на", finishedAt: "Выполнено", publicationId: "Публикация",
   registration: "Новые регистрации", payments: "Новые платежи", support: "Новые обращения", maintenance: "Обслуживание",
   runtimeConfigVersion: "Версия публичной конфигурации", remnawave: "Remnawave", smtp: "SMTP", google: "Google",
   telegram: "Telegram", platega: "Platega",
@@ -468,30 +469,49 @@ export function List({ title, path, columns, filters = [], destination, children
   </div>;
 }
 /** Server-classified login metadata only; no raw user-agent or exact address. */
-export function SessionCards({ rows, action }: { rows: Row[]; action?: (row: Row) => ReactNode }) {
-  return <ul className="admin-session-list" aria-label="Сеансы">{rows.map(row => {
+export function SessionCards({ rows, action, otherAction }: { rows: Row[]; action?: (row: Row) => ReactNode; otherAction?: ReactNode }) {
+  const groups = sessionGroups(rows);
+  const session = (row: Row) => {
     const client = row.client as { deviceType?: unknown; browser?: unknown; os?: unknown } | null | undefined;
     const network = row.network as { prefix?: unknown; source?: unknown } | null | undefined;
     const device = client?.deviceType === "mobile" ? "Телефон" : client?.deviceType === "tablet" ? "Планшет" : client?.deviceType === "desktop" ? "Компьютер" : "Устройство не определено";
     const SessionGlyph = client?.deviceType === "mobile" || client?.deviceType === "tablet" ? SmartphoneIcon : client?.deviceType === "desktop" ? MonitorIcon : SessionIcon;
     const state = row.state === "ACTIVE" ? "ACTIVE" : row.state === "EXPIRED" ? "EXPIRED" : row.state === "REVOKED" ? "REVOKED" : "UNKNOWN";
     const software = [client?.browser, client?.os].filter(value => typeof value === "string" && value).join(" · ");
-    return <li key={row.id} className="admin-session-card">
-      <div className="admin-session-heading"><span className="admin-session-icon"><SessionGlyph size={22}/></span>
-        <div className="admin-session-identity"><strong>{device}</strong><span className="admin-meta">{software || "Браузер и ОС не определены"}</span></div>
-        <StatusView presentation={lookupStatus(sessionState, state, "admin")} />
-      </div>
-      {row.current === true && <p className="admin-session-current"><StatusView presentation={lookupStatus(sessionContext, "CURRENT", "admin")} mode="compact"/></p>}
-      <RecordFacts density="compact" className="admin-session-facts" items={[
-        {key:"seen",label:"Последняя активность",value:adminTime(row.lastSeenAt, "audit"),wide:true},
-        {key:"expires",label:"Истекает",value:adminTime(row.expiresAt, "audit"),wide:true},
-        ...(state === "ACTIVE" && typeof network?.prefix === "string" && network.prefix ? [{key:"network",label:network.source === "login" ? "Сеть при входе" : "Сеть при выдаче или обновлении сеанса",value:network.prefix,wide:true}] : []),
-        ...(row.loginMethod != null ? [{key:"method",label:"Способ входа",value:valueText(row.loginMethod),wide:true}] : []),
-      ]}/>
-      <Disclosure label="Сведения о сеансе" icon={FileTextIcon}><Facts data={row} keys={["id", "createdAt", "revokedAt", "idleExpiresAt"].filter(key => Object.hasOwn(row, key))} /></Disclosure>
-      {state === "ACTIVE" && !row.revokedAt && action?.(row)}
+    return <li key={row.id} className="admin-session-card" data-current={row.current === true && state === "ACTIVE" || undefined}>
+      <details className="admin-session-detail">
+        <summary className="admin-session-heading">
+          <span className="admin-session-icon"><SessionGlyph size={22}/></span>
+          <span className="admin-session-identity"><strong>{software || device}</strong>
+            <span className="admin-meta">{row.current === true && state === "ACTIVE" ? "Этот сеанс" : device + " · " + adminTime(row.lastSeenAt, "compact")}</span></span>
+          <span className="admin-session-status"><StatusView presentation={lookupStatus(sessionState, state, "admin")} mode="compact"/></span>
+          <ChevronDownIcon size={16}/>
+        </summary>
+        <div className="admin-session-body">
+          <RecordFacts density="compact" className="admin-session-facts" items={[
+            {key:"seen",label:"Последняя активность",value:adminTime(row.lastSeenAt, "audit"),wide:true},
+            {key:"expires",label:"Истекает",value:adminTime(row.expiresAt, "audit"),wide:true},
+            ...(state === "ACTIVE" && typeof network?.prefix === "string" && network.prefix ? [{key:"network",label:network.source === "login" ? "Сеть при входе" : "Сеть при выдаче или обновлении сеанса",value:network.prefix,wide:true}] : []),
+            ...(row.loginMethod != null ? [{key:"method",label:"Способ входа",value:valueText(row.loginMethod),wide:true}] : []),
+          ]}/>
+          <Disclosure label="Технические сведения" icon={FileTextIcon}><Facts data={row} keys={["id", "createdAt", "revokedAt", "idleExpiresAt"].filter(key => Object.hasOwn(row, key))} /></Disclosure>
+          {state === "ACTIVE" && !row.revokedAt && action?.(row)}
+        </div>
+      </details>
     </li>;
-  })}</ul>;
+  };
+  const list = (items: Row[], label: string) => <ul className="admin-session-list" aria-label={label}>{items.map(session)}</ul>;
+  return <div className="admin-session-groups">
+    {groups.current.length > 0 && <section aria-label="Текущий сеанс"><h3 className="admin-session-group-title">Текущий сеанс</h3>{list(groups.current, "Текущий сеанс")}</section>}
+    <section aria-label="Другие активные сеансы"><h3 className="admin-session-group-title">Другие активные сеансы <span>{adminNumber(groups.active.length)} на странице</span></h3>
+      {groups.active.length ? list(groups.active, "Активные сеансы") : <p className="admin-meta">На этой странице других активных сеансов нет.</p>}
+    </section>
+    {otherAction}
+    {groups.history.length > 0 && <details className="admin-session-history"><summary><span><strong>История сеансов</strong><small>{adminNumber(groups.history.length)} завершённых на странице</small></span><ChevronDownIcon size={18}/></summary>
+      {list(groups.history, "Завершённые сеансы")}
+    </details>}
+    {groups.unknown.length > 0 && <section aria-label="Сеансы с неизвестным состоянием"><h3 className="admin-session-group-title">Неизвестное состояние</h3>{list(groups.unknown, "Сеансы с неизвестным состоянием")}</section>}
+  </div>;
 }
 export const orderColumns = ["id", "orderPrice", "status", "delivery", "userId", "createdAt"];
 export const jobColumns = ["status", "nextAttemptAt", "reasonCode", "attempts", "id", "revision", "leaseUntil"];
@@ -716,7 +736,7 @@ export function Detail({ title, path, children, hideTitle = false }: {
   return <><Breadcrumbs><Link to={back} state={{ focusRow: state?.focusRow }}><ArrowLeftIcon size={16} />К списку</Link></Breadcrumbs>
     {!hideTitle && <PageHeader title={title} />}<RequestState state={query} layout="detail" label="Загружаем сведения…" />{query.data && !query.isError && children(query.data, query.refetch)}</>;
 }
-export function PlanDetail({ actions }: { actions?: (plan: Row, rows: Row[], publications: Row[], section: "publication" | "management", readUnavailable: boolean) => ReactNode }) {
+export function PlanDetail({ actions }: { actions?: (plan: Row, rows: Row[], publications: Row[], section: "publication" | "schedule" | "management", readUnavailable: boolean) => ReactNode }) {
   const { id } = useParams();
   const [params, setParams] = useSearchParams();
   const cursor = params.get("cursor");
@@ -724,16 +744,39 @@ export function PlanDetail({ actions }: { actions?: (plan: Row, rows: Row[], pub
   const back = state?.returnTo && (state.returnTo === "/plans" || state.returnTo.startsWith("/plans?")) ? state.returnTo : "/plans";
   const path = "/plans/" + encodeURIComponent(id ?? "") + "/versions";
   const query = useAdmin<Page & { plan: Row; publications?: Row[] }>(path + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));
+  const data = query.data;
+  const current = currentOffers(data?.items ?? []);
+  const partial = Boolean(cursor || data?.nextCursor);
   return <><Breadcrumbs><Link to={back} state={{ focusRow: state?.focusRow }}><ArrowLeftIcon size={16} />К тарифам</Link></Breadcrumbs>
-    <PageHeader title="История предложений" description="Действующие предложения и неизменяемые версии условий." /><RequestState state={query} layout="detail" label="Загружаем историю предложений…" retryInToolbar={Boolean(query.data) && !readDenied(query)} />{query.data && !readDenied(query) && <>
+    <PageHeader title="Управление тарифом" description="Действующие условия, расписание и история."/><RequestState state={query} layout="detail" label="Загружаем историю предложений…" retryInToolbar={Boolean(data) && !readDenied(query)} />{data && !readDenied(query) && <>
     {query.isError && <p className="mz-load-stale-list" role="status">Показаны последние доступные данные. Новые операции недоступны до обновления.</p>}
-    <section className="mz-card panel" {...geometryAttributes("cipher-duo", "panel")}><Facts statusSource="/plans" data={query.data.plan} keys={["name", "code", "revision", "deviceLimit", "isActive"]} /></section>
-    {actions?.(query.data.plan, query.data.items, query.data.publications ?? [], "publication", query.isError)}
-    <ReadListToolbar label="Управление историей предложений" state={query} context={<span className="mz-data-list-count">{adminNumber(query.data.items.length)} на странице</span>}
-      onFirst={cursor ? () => setParams({}, { state }) : undefined}
-      onNext={query.data.nextCursor ? () => setParams({ cursor: query.data!.nextCursor! }, { state }) : undefined} />
-    {(query.data.items.length > 0 || (!query.isError && !query.isPending)) && <Table recordCards rows={query.data.items} paginated={Boolean(cursor)} emptyConfirmed={!query.isError && !query.isPending} columns={["id", "version", "name", "amount", "currency", "deviceLimit", "durationMonths", "publishedAt", "withdrawnAt"]} />}
-    {actions?.(query.data.plan, query.data.items, query.data.publications ?? [], "management", query.isError)}
+    <section className="mz-card panel admin-plan-overview" {...geometryAttributes("cipher-duo", "panel")}>
+      <div className="admin-plan-heading"><div><p className="admin-meta">Тариф</p><h2>{String(data.plan.name ?? "—")}</h2></div>
+        <span className="admin-meta">{data.plan.isActive === true ? "Публикация разрешена" : "Публикация отключена"}</span></div>
+      <h3>{current.length === 1 ? "Действующее предложение" : "Действующие предложения"}</h3>
+      {current.length ? <ul className="admin-plan-offers">{current.map(offer => {
+        const amount = typeof offer.amount === "number" || typeof offer.amount === "string" ? offer.amount : "";
+        const price = typeof offer.currency === "string" ? formatMinorAmount(amount, offer.currency, "symbol") : null;
+        return <li key={offer.id} className="admin-plan-offer">
+          <div className="admin-plan-offer-heading"><span>{String(offer.name ?? data.plan.name ?? "—")}</span>
+            <span className="admin-meta">{data.plan.isActive === true ? "Опубликовано" : "Тариф выключен"}</span></div>
+          <div className="admin-plan-price"><strong>{price ?? "—"}</strong><span className="admin-meta">/ {String(offer.durationMonths ?? "—")} мес.</span></div>
+          <div className="admin-plan-offer-meta"><span><MonitorIcon size={16}/> {String(offer.deviceLimit ?? "—")} устройств</span><span>Версия {String(offer.version ?? "—")}</span></div>
+        </li>;
+      })}</ul> : <p className="admin-meta">{partial ? "На этой странице нет действующих предложений." : "Действующих предложений пока нет."}</p>}
+      {partial && <p className="admin-meta">Показаны предложения из текущей страницы истории.</p>}
+      {actions?.(data.plan, data.items, data.publications ?? [], "publication", query.isError)}
+      <Disclosure label="Сведения о тарифе" icon={FileTextIcon}><Facts data={data.plan} keys={["code", "revision", "deviceLimit"]}/></Disclosure>
+    </section>
+    {actions?.(data.plan, data.items, data.publications ?? [], "schedule", query.isError)}
+    <section className="admin-plan-history" aria-label="История предложений">
+      <h2>История предложений</h2>
+      <ReadListToolbar label="Управление историей предложений" state={query} context={<span className="mz-data-list-count">{adminNumber(data.items.length)} на странице</span>}
+        onFirst={cursor ? () => setParams({}, { state }) : undefined}
+        onNext={data.nextCursor ? () => setParams({ cursor: data.nextCursor! }, { state }) : undefined} />
+      {(data.items.length > 0 || (!query.isError && !query.isPending)) && <Table recordCards rows={data.items} paginated={Boolean(cursor)} emptyConfirmed={!query.isError && !query.isPending} columns={["id", "version", "name", "amount", "deviceLimit", "durationMonths", "publishedAt", "withdrawnAt"]} />}
+    </section>
+    {actions?.(data.plan, data.items, data.publications ?? [], "management", query.isError)}
   </>}</>;
 }
 

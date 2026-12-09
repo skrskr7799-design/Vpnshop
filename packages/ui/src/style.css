@@ -875,6 +875,7 @@ html:has(.mz-mobile-sidebar[open]) { overflow: hidden; }
 @media(forced-colors:active) { .mz-command-dock-trigger[aria-expanded="true"],.mz-command-choice:has(input:checked) { border:1px solid ButtonText; } .mz-command-dock-trigger:focus-visible,.mz-command-dock-close:focus-visible,.mz-command-choice:has(input:focus-visible) { outline:2px solid Highlight; outline-offset:-3px; } }
 
 /* Security Dock: the same disclosure mechanism, complete existing forms inside. */
+.mz-command-dock[data-embedded] { border:0; background:transparent; padding:0; }
 .mz-security-dock .mz-command-dock-trigger { min-height:92px; }
 .mz-security-dock .mz-security-symbol { width:34px; height:34px; }
 .mz-security-dock .mz-command-dock-panel { padding:8px 6px 10px; }

@@ -69,7 +69,7 @@
 .table-scroll--records td:focus-within, .table-scroll--records tbody tr:hover td { background: var(--mz-hover); }
 .table-scroll--records td > a:focus-visible { outline-offset: 1px; }
 .table-scroll tr:hover td { background: var(--mz-rail); }
-.table-scroll a { display: inline-flex; align-items: center; min-height: 44px; }
+.table-scroll table a { display: inline-flex; align-items: center; min-height: 44px; }
 .facts { display: grid; gap: .35rem; margin-block: .6rem; font-size: .9rem; }
 .facts > div { display: grid; grid-template-columns: minmax(6rem,1fr) minmax(0,2fr); gap: .55rem; padding-block: .24rem; }
 .panel > .facts > div + div { border-block-start: 1px solid var(--mz-line); padding-block-start: .52rem; }
@@ -318,13 +318,13 @@
 .admin-passkey-record .admin-passkey-actions .mz-icon-button[aria-label="Отозвать"]:hover:not(:disabled) { color: var(--mz-danger); }
 .admin-support-list { min-width: 0; }
 .admin-support-list .mz-record-list { gap: var(--mz-space-1); }
-.admin-ticket-record-link { display: block; min-width: 0; min-height: 44px; color: var(--mz-text); text-decoration: none; border-radius: var(--mzt-geometry-dense); }
+.admin-ticket-record-link { display: block; inline-size: 100%; min-width: 0; min-height: 44px; color: var(--mz-text); text-decoration: none; border-radius: var(--mzt-geometry-dense); }
 .admin-ticket-record-link:hover, .admin-ticket-record-link[aria-current] { color: var(--mz-text); }
 .admin-ticket-record-link:hover .mz-record-card, .admin-ticket-record-link[aria-current] .mz-record-card {
   --mzt-geometry-fill: var(--mz-selected); --mzt-geometry-outline: var(--mz-line);
 }
 .admin-ticket-record-link:focus-visible { outline-offset: 2px; }
-.admin-ticket-record-link .mz-record-card { min-width: 0; }
+.admin-ticket-record-link .mz-record-card { inline-size: 100%; min-width: 0; box-sizing: border-box; }
 .admin-ticket-record-link .mz-record-head { grid-template-columns: minmax(0,.75fr) minmax(0,1.25fr); align-items: center; }
 .admin-ticket-record-link .mz-record-status { min-width: 0; }
 .admin-ticket-record-link .mz-record-status .mz-semantic-status { max-width: 100%; }
@@ -745,3 +745,45 @@
   .admin-topbar__identity .admin-search-trigger { grid-column:1; grid-row:1; justify-self:start; width:44px; }
   .admin-topbar__identity .admin-notification-center { grid-column:3; grid-row:1; justify-self:end; }
 }
+
+/* OA-01: compact, expandable session records; one visual frame. */
+.admin-session-groups { display:grid; gap:var(--mz-space-3); min-inline-size:0; }
+.admin-session-groups > section { display:grid; gap:var(--mz-space-1); min-inline-size:0; }
+.admin-session-group-title { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:4px 8px; color:var(--mz-secondary); font-size:.78rem; font-weight:600; margin:0; }
+.admin-session-group-title > span { font-size:.72rem; font-weight:400; }
+.admin-session-groups .admin-session-list { grid-template-columns:minmax(0,1fr); gap:0; }
+.admin-session-groups .admin-session-card { border:0; background:transparent; border-radius:0; padding:0; display:block; }
+.admin-session-groups .admin-session-card + .admin-session-card { border-block-start:1px solid var(--mz-line); }
+.admin-session-groups .admin-session-card[data-current] { background:var(--mz-raised); border-radius:var(--mzt-geometry-card); }
+.admin-session-detail, .admin-session-history { min-inline-size:0; }
+.admin-session-detail > summary, .admin-session-history > summary { list-style:none; cursor:pointer; }
+.admin-session-detail > summary::-webkit-details-marker, .admin-session-history > summary::-webkit-details-marker { display:none; }
+.admin-session-detail > summary:focus-visible, .admin-session-history > summary:focus-visible { outline:1px solid var(--mz-focus); outline-offset:-2px; border-radius:var(--mzt-geometry-dense); }
+.admin-session-detail > .admin-session-heading { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:4px 8px; min-block-size:60px; padding:8px; align-items:center; }
+.admin-session-heading > .admin-session-icon { grid-row:1 / span 2; }
+.admin-session-heading > .admin-session-identity { grid-column:2; grid-row:1; }
+.admin-session-heading > .admin-session-status { grid-column:2; grid-row:2; min-inline-size:0; }
+.admin-session-heading > svg { grid-column:3; grid-row:1 / span 2; color:var(--mz-secondary); }
+.admin-session-detail[open] > summary > svg, .admin-session-history[open] > summary > svg { transform:rotate(180deg); }
+.admin-session-body { display:grid; gap:var(--mz-space-2); padding:8px; border-block-start:1px solid var(--mz-line); }
+.admin-session-body > .mz-button { justify-self:start; max-inline-size:100%; }
+.admin-session-history { border-block-start:1px solid var(--mz-line); padding-block-start:4px; }
+.admin-session-history > summary { display:flex; align-items:center; justify-content:space-between; gap:8px; min-block-size:52px; padding:8px; color:var(--mz-text); }
+.admin-session-history > summary > span { display:grid; gap:3px; min-inline-size:0; }
+.admin-session-history > summary small { color:var(--mz-secondary); font-size:.75rem; }
+.admin-session-history > summary > svg { flex:none; color:var(--mz-secondary); }
+/* OA-01: published terms lead; technical metadata remains accessible. */
+.admin-plan-overview, .admin-plan-schedule, .admin-plan-history { display:grid; gap:var(--mz-space-3); min-inline-size:0; }
+.admin-plan-heading, .admin-plan-offer-heading, .admin-plan-offer-meta { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:var(--mz-space-2); min-inline-size:0; }
+.admin-plan-heading h2, .admin-plan-offer-heading > span:first-child { overflow-wrap:anywhere; }
+.admin-plan-overview > h3 { font-size:.85rem; color:var(--mz-secondary); }
+.admin-plan-offers { list-style:none; display:grid; gap:var(--mz-space-2); padding:0; margin:0; min-inline-size:0; }
+.admin-plan-offer { display:grid; gap:var(--mz-space-2); min-inline-size:0; padding-block:var(--mz-space-2); border-block-end:1px solid var(--mz-line); }
+.admin-plan-offer-heading > span:first-child { font-weight:650; }
+.admin-plan-price { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px; min-inline-size:0; }
+.admin-plan-price strong { font-size:clamp(1.35rem, 5vw, 2rem); font-weight:650; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.admin-plan-offer-meta { font-size:.8rem; color:var(--mz-secondary); }
+.admin-plan-offer-meta > span:first-child { display:flex; align-items:center; gap:5px; color:var(--mz-violet-hover); }
+.admin-offer-editor { display:grid; gap:var(--mz-space-2); min-inline-size:0; }
+.admin-offer-editor-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--mz-space-2); }
+@media (max-width: 340px) { .admin-offer-editor-pair { grid-template-columns:minmax(0,1fr); } }

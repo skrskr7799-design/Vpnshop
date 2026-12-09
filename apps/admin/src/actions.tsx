@@ -7,9 +7,10 @@ import { lookupStatus } from "@vpn/ui/status/core";
 import { panelAccessStatus } from "@vpn/ui/status/registry/access";
 import { permissionPresentation } from "./status-presentation";
 import { MZT_RESERVED_NAMES } from "@vpn/shared";
+import { currentOffers, offerCurrencies, offerCurrency, offerDuration, offerDurations, offerMajorInput, offerMinorInput, publicationGroups, type OfferCurrency } from "./operational-presentation";
 import { useMemo, useState, type ComponentType } from "react";
 import type { OwnerDevices, PanelAccessManagement } from "@vpn/shared";
-import { ActionPortal, ActionRail, Button, CodeDisplay, Disclosure, FormField, Input, PrecisionInput, Tabs, type CommandDockItem } from "@vpn/ui";
+import { ActionPortal, ActionRail, Button, CodeDisplay, Disclosure, FormField, Input, PrecisionInput, Select, Tabs, type CommandDockItem } from "@vpn/ui";
 import { createDraftPlanCode } from "./plan-code";
 import { describeWarningSeconds } from "./operations-presentation";
 import { Link } from "react-router";
@@ -64,49 +65,103 @@ export function PlanCreate(options: CreateActionOptions = {}) {
       </div>
     </div>} />;
 }
-export function PlanActions({ plan, versions, publications, section, readUnavailable = false }: { plan: Row; versions: Row[]; publications: Row[]; section: "publication" | "management"; readUnavailable?: boolean }) {
+function OfferEditorFields({ plan, offers, pending, scheduled = false }: { plan: Row; offers: Row[]; pending: boolean; scheduled?: boolean }) {
+  const initial = offers[0];
+  const [selected, setSelected] = useState(initial?.id ?? "new");
+  const [name, setName] = useState(String(initial?.name ?? plan.name ?? ""));
+  const [duration, setDuration] = useState(offerDuration(initial?.durationMonths));
+  const [currency, setCurrency] = useState<OfferCurrency>(offerCurrency(initial?.currency));
+  const [price, setPrice] = useState(offerMajorInput(initial?.amount, currency));
+  const [limit, setLimit] = useState(String(initial?.deviceLimit ?? plan.deviceLimit ?? 5));
+  const minor = offerMinorInput(price, currency);
+  function selectOffer(id: string) {
+    const offer = offers.find(row => row.id === id);
+    const nextCurrency = offerCurrency(offer?.currency);
+    setSelected(id);
+    setName(String(offer?.name ?? plan.name ?? ""));
+    setDuration(offerDuration(offer?.durationMonths));
+    setCurrency(nextCurrency);
+    setPrice(offerMajorInput(offer?.amount, nextCurrency));
+    setLimit(String(offer?.deviceLimit ?? plan.deviceLimit ?? 5));
+  }
+  const editing = selected !== "new";
+  const selectedMissing = editing && !offers.some(row => row.id === selected);
+  return <div className="admin-offer-editor">
+    {offers.length > 0 || editing ? <FormField label="Предложение">{control =>
+      <Select {...control} value={selected} disabled={pending} onChange={event => selectOffer(event.target.value)}>
+        {selectedMissing && <option value={selected}>Предложение изменилось · выберите заново</option>}
+        {offers.map(row => <option key={row.id} value={row.id}>{String(row.currency)} · {String(row.durationMonths)} мес.</option>)}
+        <option value="new">Добавить другой период или валюту</option>
+      </Select>}</FormField> : null}
+    <FormField label="Название">{control => <Input {...control} name="name" value={name} onChange={event => setName(event.target.value)} maxLength={80} required disabled={pending}/>}</FormField>
+    <div className="admin-offer-editor-pair">
+      <FormField label="Период">{control => <Select {...control} value={duration} disabled={pending || editing} onChange={event => setDuration(Number(event.target.value))}>
+        {offerDurations.map(months => <option key={months} value={months}>{months} мес.</option>)}
+      </Select>}</FormField>
+      <FormField label="Валюта">{control => <Select {...control} value={currency} disabled={pending || editing} onChange={event => { setCurrency(offerCurrency(event.target.value)); setPrice(""); }}>
+        {offerCurrencies.map(code => <option key={code} value={code}>{code}</option>)}
+      </Select>}</FormField>
+    </div>
+    <input type="hidden" name="durationMonths" value={duration}/>
+    <input type="hidden" name="currency" value={currency}/>
+    <FormField label={currency === "RUB" ? "Стоимость, ₽" : currency === "USD" ? "Стоимость, USD" : "Стоимость, XTR"} hint={currency === "XTR" ? "Целое количество Stars." : "Сумма в основных единицах, например 200 или 199,90."}>{control =>
+      <Input {...control} key={currency} value={price} inputMode={currency === "XTR" ? "numeric" : "decimal"} required maxLength={12} disabled={pending}
+        ref={node => { node?.setCustomValidity(selectedMissing ? "Выберите актуальное предложение." : minor === null && price ? "Укажите допустимую положительную сумму." : ""); }}
+        onChange={event => setPrice(event.target.value)}/>}</FormField>
+    <input type="hidden" name="amountMinor" value={minor ?? ""}/>
+    <FormField label="Лимит устройств">{control => <PrecisionInput {...control} name="deviceLimit" type="number" unit="шт." leadingIcon={MonitorIcon} value={limit}
+      onChange={event => setLimit(event.target.value)} min={1} max={100} step={1} required disabled={pending}/>}</FormField>
+    {!editing && offers.length > 0 && <p className="admin-meta">Совпадающие период и валюта обновят условия существующего предложения.</p>}
+    {scheduled && <FormField label="Дата и время">{control => <Input {...control} name="dueAt" type="datetime-local" required disabled={pending}/>}</FormField>}
+  </div>;
+}
+
+export function PlanActions({ plan, versions, publications, section, readUnavailable = false }: { plan: Row; versions: Row[]; publications: Row[]; section: "publication" | "schedule" | "management"; readUnavailable?: boolean }) {
   const allowed = useCan("plans:write");
   const {entry:recovery}=usePublicationRecovery(allowed ? plan.id : undefined);
   const publication=recovery?.operation==="plan.publish" ? recovery : undefined;
   const schedule=recovery?.operation==="plan.schedule" ? recovery : undefined;
   const version = String(plan.revision);
-  const pending = publications.find(row => row.status === "SCHEDULED");
+  const offers = currentOffers(versions);
+  const groups = publicationGroups(publications);
+  const pending = groups.pending[0];
   const fields = [
-    { name: "name", label: "Название", value: String(plan.name) },
-    { name: "durationMonths", label: "Месяцы", type: "number" as const, value: 1, precision: { unit: "мес.", icon: ClockIcon } },
-    { name: "currency", label: "Валюта", options: ["RUB", "USD", "XTR"] },
-    { name: "amountMinor", label: "Сумма в минимальных единицах", type: "number" as const },
-    { name: "deviceLimit", label: "Лимит устройств", type: "number" as const, value: Number(plan.deviceLimit), precision: { unit: "шт.", icon: MonitorIcon } },
+    { name: "name", label: "Название" },
+    { name: "durationMonths", label: "Период", type: "number" as const },
+    { name: "currency", label: "Валюта" },
+    { name: "amountMinor", label: "Стоимость", type: "number" as const },
+    { name: "deviceLimit", label: "Лимит устройств", type: "number" as const },
   ];
+  const baseline = (body: Record<string, unknown>) => {
+    const offer = offers.find(row => row.currency === body.currency && Number(row.durationMonths) === Number(body.durationMonths));
+    return offer && { name: offer.name, durationMonths: offer.durationMonths, amountMinor: offer.amount, currency: offer.currency, deviceLimit: offer.deviceLimit };
+  };
   if (section === "publication") return allowed ? <ActionRail label="Основные действия тарифа" appearance="hybrid" layout="disclosures">
-    {plan.isActive || publication && publication.phase!=="acknowledged" ? <Action readUnavailable={readUnavailable} key={plan.id} priority="primary" retainWhileActive triggerLabel="Опубликовать" title="Опубликовать предложение" operation="plan.publish" permission="plans:write" target={plan.id} version={version}
-      baseline={body => {
-        const offer = versions.find(row => !row.withdrawnAt && row.currency === body.currency && Number(row.durationMonths) === Number(body.durationMonths));
-        return offer && { name: offer.name, durationMonths: offer.durationMonths, amountMinor: offer.amount, currency: offer.currency, deviceLimit: offer.deviceLimit };
-      }} fields={fields} />
+    {plan.isActive || publication && publication.phase!=="acknowledged" ? <Action readUnavailable={readUnavailable} key={plan.id} priority="primary" retainWhileActive triggerLabel={offers.length ? "Изменить условия" : "Опубликовать предложение"} title={offers.length ? "Изменить условия предложения" : "Опубликовать предложение"} operation="plan.publish" permission="plans:write" target={plan.id} version={version}
+      baseline={baseline} fields={fields} renderFields={working => <OfferEditorFields plan={plan} offers={offers} pending={working}/>}/>
       : <Action readUnavailable={readUnavailable} priority="primary" retainWhileActive title="Активировать тариф для новых публикаций" operation="plan.update" permission="plans:write"
         target={plan.id} version={version} payload={{ isActive: true }} />}
-    <Action readUnavailable={readUnavailable} key={"draft-"+plan.id} retainWhileActive iconOnly title="Обновить черновик тарифа" operation="plan.update" permission="plans:write" target={plan.id} version={version}
+    <Action readUnavailable={readUnavailable} key={"draft-"+plan.id} retainWhileActive iconOnly title="Обновить черновик тарифа" operation="plan.update" permission="plans:write"
       fields={[{ name: "name", label: "Название", value: String(plan.name) },
-        { name: "deviceLimit", label: "Лимит устройств", type: "number", value: Number(plan.deviceLimit), precision: { unit: "шт.", icon: MonitorIcon } }]} />
+        { name: "deviceLimit", label: "Лимит устройств", type: "number", value: Number(plan.deviceLimit), precision: { unit: "шт.", icon: MonitorIcon } }]} target={plan.id} version={version}/>
   </ActionRail> : null;
-  return <>
-    <section className="mz-card panel">
-      <h2>Расписание публикаций</h2>
-      <p>Дата и время вводятся в часовом поясе устройства. Если тариф изменится, запланированная версия не заменит новые условия.</p>
-      {publications.length > 0 && <Table recordCards statusSource="/plans/publications" rows={publications} columns={["name", "status", "dueAt", "amountMinor", "currency", "durationMonths"]} />}
-      {(Boolean(plan.isActive) && !pending || schedule && schedule.phase!=="acknowledged") && <Action readUnavailable={readUnavailable} key={"schedule-"+plan.id} retainWhileActive title="Запланировать публикацию" operation="plan.schedule" permission="plans:write"
-        target={plan.id} version={version} fields={[...fields, { name: "dueAt", label: "Дата и время", type: "datetime-local" }]} />}
-      {pending && <Action readUnavailable={readUnavailable} retainWhileActive title="Отменить запланированную публикацию" operation="plan.cancel_schedule" permission="plans:write"
-        target={plan.id} version={version} payload={{ publicationId: pending.id }} context={String(pending.name)} />}
-    </section>
-    {allowed && (versions.some(row => !row.withdrawnAt) || Boolean(plan.isActive)) && <section className="mz-card panel">
-      <h2>Управление продажами</h2>
-      {versions.filter(row => !row.withdrawnAt).map(row => <Action readUnavailable={readUnavailable} retainWhileActive key={row.id} title={`Снять предложение · ${row.currency} · ${row.durationMonths} мес.`}
+  if (section === "schedule") return <section className="mz-card panel admin-plan-schedule">
+    <h2>Расписание публикаций</h2>
+    {groups.pending.length ? <Table recordCards statusSource="/plans/publications" rows={groups.pending} columns={["name", "status", "dueAt", "amountMinor", "durationMonths"]} />
+      : <p className="admin-meta">{publications.length >= 10 ? "В последних записях нет ожидающих публикаций." : "Нет запланированных публикаций."}</p>}
+    {(Boolean(plan.isActive) && !pending || schedule && schedule.phase!=="acknowledged") && <Action readUnavailable={readUnavailable} key={"schedule-"+plan.id} retainWhileActive title="Запланировать изменение" operation="plan.schedule" permission="plans:write"
+      target={plan.id} version={version} fields={[...fields, { name: "dueAt", label: "Дата и время", type: "datetime-local" }]}
+      renderFields={working => <><p className="admin-meta">Время устройства. Если тариф изменится, запланированная версия не заменит новые условия.</p><OfferEditorFields plan={plan} offers={offers} pending={working} scheduled/></>} />}
+    {pending && <Action readUnavailable={readUnavailable} retainWhileActive title="Отменить запланированную публикацию" operation="plan.cancel_schedule" permission="plans:write"
+      target={plan.id} version={version} payload={{ publicationId: pending.id }} context={String(pending.name)} />}
+    {groups.history.length > 0 && <Disclosure label="История запланированных публикаций"><Table recordCards statusSource="/plans/publications" rows={groups.history} columns={["name", "status", "dueAt", "finishedAt", "amountMinor", "durationMonths"]}/></Disclosure>}
+  </section>;
+  return allowed && (offers.length > 0 || Boolean(plan.isActive)) ? <section className="mz-card panel">
+    <h2>Управление продажами</h2>
+    {offers.map(row => <Action readUnavailable={readUnavailable} retainWhileActive key={row.id} title={`Снять предложение · ${row.currency} · ${row.durationMonths} мес.`}
       operation="plan.retire_offer" permission="plans:write" target={plan.id} version={version} payload={{ offerId: row.id }} />)}
     {Boolean(plan.isActive) && <Action readUnavailable={readUnavailable} retainWhileActive title="Снять все предложения тарифа" operation="plan.retire" permission="plans:write" target={plan.id} version={version} />}
-    </section>}
-  </>;
+  </section> : null;
 }
 function PanelAccessActions({ row }: { row: Row }) {
   const [showDevices, setShowDevices] = useState(false);

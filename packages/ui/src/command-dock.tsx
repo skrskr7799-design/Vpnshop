@@ -4,8 +4,8 @@ import type { ActionImpact } from "./actions/core";
 
 export type CommandDockItem = { id: string; label: string; value?: string; icon: ReactNode; content: ReactNode; group?: string; description?: string; impact?: ActionImpact };
 /** Local disclosures, not route tabs. Keep hidden bodies mounted so a retry or draft is not lost on switching. */
-export function CommandDock({ items, label, openId, onOpenChange, lockedOpen, className = "", appearance = "rail" }: {
-  items: readonly CommandDockItem[]; label: string; openId?: string | null; onOpenChange?: (id: string | null) => void; lockedOpen?: string; className?: string; appearance?: "rail" | "portal";
+export function CommandDock({ items, label, openId, onOpenChange, lockedOpen, className = "", appearance = "rail", embedded = false }: {
+  items: readonly CommandDockItem[]; label: string; openId?: string | null; onOpenChange?: (id: string | null) => void; lockedOpen?: string; className?: string; appearance?: "rail" | "portal"; embedded?: boolean;
 }) {
   const prefix = useId();
   const [internal, setInternal] = useState<string | null>(null);
@@ -42,7 +42,7 @@ export function CommandDock({ items, label, openId, onOpenChange, lockedOpen, cl
         {item.value && <span className="mz-command-dock-value">{item.value}</span>}</>}
     </button>;
   }
-  return <section className={["mz-command-dock", className].filter(Boolean).join(" ")} aria-label={label} data-appearance={appearance}>
+  return <section className={["mz-command-dock", className].filter(Boolean).join(" ")} aria-label={label} data-appearance={appearance} data-embedded={embedded || undefined}>
     {portal ? <div className="mz-command-portal-list">
       {groups.map((group,index) => <div className="mz-command-portal-group" role={group.label ? "group" : undefined} aria-label={group.label} key={index}>
         {group.label && <p className="mz-command-portal-caption" aria-hidden="true">{group.label}</p>}
