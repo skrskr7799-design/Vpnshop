@@ -6,7 +6,7 @@ import { actionVariant, type ActionImpact } from "@vpn/ui/actions";
 import { LivingActionButton, LivingActionStatus, FinancialImpact, SecurePanel, SecureConfirmationDialog, Disclosure, Button, Checkbox, CodeDisplay, DialogActions, Feedback, FormField, Input, MessageComposer, PasswordInput, PrecisionInput, Select, Switch, Textarea, type IconName } from "@vpn/ui";
 import { adminCommandPolicy } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type ComponentType } from "react";
 import { api } from "./api";
 import { commandFailure, parseCommandReceipt, type CommandReceipt } from "./command-recovery";
 import { useCan, useSession } from "./session";
@@ -19,7 +19,7 @@ import { recoveryOperation, type SavedCommand } from "./publication-recovery-sto
 
 export type Field = {
   name: string; label: string; type?: "number" | "email" | "textarea" | "checkbox" | "password" | "datetime-local";
-  precision?: { unit: string; icon?: IconName };
+  precision?: { unit: string; icon?: IconName | ComponentType<{ size?: number }> };
   booleanControl?: "switch"; options?: readonly (string | { value: string; label: string })[]; value?: string | number; required?: boolean; clearable?: boolean; hint?: string; min?: number; max?: number;
 };
 type Command = Record<string, string | number | boolean | null>;

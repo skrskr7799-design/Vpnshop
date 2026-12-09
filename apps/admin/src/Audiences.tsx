@@ -1,3 +1,4 @@
+import { ClockIcon } from "@vpn/ui/atelier";
 import { adminTime, adminNumber } from "./format-presentation";
 import { audienceStatusSource } from "./status-presentation";
 import { Button, Card, FormField, PageHeader, Select, buttonClass } from "@vpn/ui";
@@ -139,7 +140,7 @@ export function Audiences() {
         <p>До 200 клиентов · 1–30 дней. Используйте постоянный идентификатор реального инцидента, чтобы не начислить компенсацию повторно.</p>
         <Action key={selected + ":compensate"} title="Предпросмотр начисления дней" operation="audience.preview" permission="subscription:adjust"
           target={selected} version={version} payload={{ kind: "COMPENSATE" }} fields={[
-            { name: "incidentId", label: "Идентификатор инцидента", hint: "3–100 символов: латиница, цифры, точка, подчёркивание или дефис." }, { name: "days", label: "Число дней (1–30)", type: "number", min: 1, max: 30, precision: { unit: "дн.", icon: "clock" } },
+            { name: "incidentId", label: "Идентификатор инцидента", hint: "3–100 символов: латиница, цифры, точка, подчёркивание или дефис." }, { name: "days", label: "Число дней (1–30)", type: "number", min: 1, max: 30, precision: { unit: "дн.", icon: ClockIcon } },
           ]} onActivityChange={setActive} after={previewed} />
       </>}
       {!preview && (validSelection || active) && operation === "REVOKE_SESSIONS" && <>

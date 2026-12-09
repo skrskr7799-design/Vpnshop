@@ -1,4 +1,4 @@
-import { EditIcon, RefreshIcon, MonitorIcon, CalendarMinusIcon, KeyIcon, ArrowRightIcon, UserPlusIcon, UsersIcon, AlertTriangleIcon, UserIcon, KeyRoundIcon, ShieldIcon } from "@vpn/ui/atelier";
+import { EditIcon, RefreshIcon, MonitorIcon, CalendarMinusIcon, KeyIcon, ArrowRightIcon, UserPlusIcon, UsersIcon, AlertTriangleIcon, UserIcon, KeyRoundIcon, ShieldIcon, ClockIcon } from "@vpn/ui/atelier";
 import { DeviceRecord, RecordList, RecordFacts, deviceRecordIcon, shortReference } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
 import { adminTime, adminNumber } from "./format-presentation";
@@ -42,7 +42,7 @@ export function PlanCreate(options: CreateActionOptions = {}) {
         <Input {...control} name="name" value={name} onChange={event => setName(event.target.value)}
           maxLength={80} required disabled={pending} placeholder="Например, MZT Standard" />}</FormField>
       <FormField label="Лимит устройств" hint="От 1 до 100 устройств.">{control =>
-        <PrecisionInput {...control} name="deviceLimit" type="number" unit="шт." leadingIcon="monitor" min={1} max={100} step={1} value={limit}
+        <PrecisionInput {...control} name="deviceLimit" type="number" unit="шт." leadingIcon={MonitorIcon} min={1} max={100} step={1} value={limit}
           onChange={event => setLimit(event.target.value)} required disabled={pending} />}</FormField>
       <p className="admin-meta">После создания добавьте и опубликуйте предложение с ценой и сроком.</p>
       <div className="admin-plan-code">
@@ -73,10 +73,10 @@ export function PlanActions({ plan, versions, publications, section, readUnavail
   const pending = publications.find(row => row.status === "SCHEDULED");
   const fields = [
     { name: "name", label: "Название", value: String(plan.name) },
-    { name: "durationMonths", label: "Месяцы", type: "number" as const, value: 1, precision: { unit: "мес.", icon: "clock" as const } },
+    { name: "durationMonths", label: "Месяцы", type: "number" as const, value: 1, precision: { unit: "мес.", icon: ClockIcon } },
     { name: "currency", label: "Валюта", options: ["RUB", "USD", "XTR"] },
     { name: "amountMinor", label: "Сумма в минимальных единицах", type: "number" as const },
-    { name: "deviceLimit", label: "Лимит устройств", type: "number" as const, value: Number(plan.deviceLimit), precision: { unit: "шт.", icon: "monitor" as const } },
+    { name: "deviceLimit", label: "Лимит устройств", type: "number" as const, value: Number(plan.deviceLimit), precision: { unit: "шт.", icon: MonitorIcon } },
   ];
   if (section === "publication") return allowed ? <ActionRail label="Основные действия тарифа" appearance="hybrid" layout="disclosures">
     {plan.isActive || publication && publication.phase!=="acknowledged" ? <Action readUnavailable={readUnavailable} key={plan.id} priority="primary" retainWhileActive triggerLabel="Опубликовать" title="Опубликовать предложение" operation="plan.publish" permission="plans:write" target={plan.id} version={version}
@@ -88,7 +88,7 @@ export function PlanActions({ plan, versions, publications, section, readUnavail
         target={plan.id} version={version} payload={{ isActive: true }} />}
     <Action readUnavailable={readUnavailable} key={"draft-"+plan.id} retainWhileActive iconOnly title="Обновить черновик тарифа" operation="plan.update" permission="plans:write" target={plan.id} version={version}
       fields={[{ name: "name", label: "Название", value: String(plan.name) },
-        { name: "deviceLimit", label: "Лимит устройств", type: "number", value: Number(plan.deviceLimit), precision: { unit: "шт.", icon: "monitor" } }]} />
+        { name: "deviceLimit", label: "Лимит устройств", type: "number", value: Number(plan.deviceLimit), precision: { unit: "шт.", icon: MonitorIcon } }]} />
   </ActionRail> : null;
   return <>
     <section className="mz-card panel">
@@ -203,7 +203,7 @@ export function AccessActions({ row, section }: { row: Row; section: "account" |
     {Boolean(revision) && <Action title="Компенсировать время инцидента" operation="subscription.compensate"
       permission="subscription:adjust" target={row.id} version={revision} fields={[
         { name: "incidentId", label: "ID инцидента" }, { name: "affectedPeriodId", label: "ID затронутого периода" },
-        { name: "durationSeconds", type: "number", label: "Длительность в секундах", precision: { unit: "сек", icon: "clock" } },
+        { name: "durationSeconds", type: "number", label: "Длительность в секундах", precision: { unit: "сек", icon: ClockIcon } },
       ]} />}
   </>;
 }
@@ -221,7 +221,7 @@ function SubscriptionAdditionalActions({ row, revision, canChange }: { row: Row;
     items.push({ id: "devices", label: "Изменить лимит устройств", group: "Параметры подписки", icon: <MonitorIcon size={20}/>,
       content: <Action embedded title="Изменить лимит устройств" operation="subscription.change" permission="subscription:adjust"
         target={row.id} version={revision} context={subscriptionChangeContext(row)} payload={{ kind: "DEVICES" }}
-        fields={[{ name: "deviceLimit", label: "Новый лимит", type: "number", precision: { unit: "шт.", icon: "monitor" } }]} onActivityChange={activity.devices} /> });
+        fields={[{ name: "deviceLimit", label: "Новый лимит", type: "number", precision: { unit: "шт.", icon: MonitorIcon } }]} onActivityChange={activity.devices} /> });
     items.push({ id: "shorten", label: "Сократить подписку", group: "Параметры подписки", impact: "critical", icon: <CalendarMinusIcon size={20}/>,
       content: <Action embedded title="Сократить подписку" operation="subscription.change" permission="subscription:adjust"
         target={row.id} version={revision} context={subscriptionChangeContext(row)} payload={{ kind: "SHORTEN" }}
@@ -415,8 +415,8 @@ function SettingsDetail({ integrations }: { integrations?: Record<string, unknow
           {key:"payment",label:"Проверка платежа",value:describeWarningSeconds(query.data.paymentLagWarnSeconds),numeric:true},
         ]}/>
         <Action title="Изменить пороги" operation="settings.update" permission="settings:write" target="default" version={String(query.data.version)}
-          fields={[{ name: "fulfillmentLagWarnSeconds", label: "Задержка выдачи (сек)", type: "number", precision: { unit: "сек", icon: "clock" }, value: Number(query.data.fulfillmentLagWarnSeconds), min: 30, max: 86400, hint: "30–86 400 секунд. 900 секунд = 15 минут." },
-            { name: "paymentLagWarnSeconds", label: "Задержка платежа (сек)", type: "number", precision: { unit: "сек", icon: "clock" }, value: Number(query.data.paymentLagWarnSeconds), min: 30, max: 86400, hint: "30–86 400 секунд. Точные секунды сохраняются." }]} /></section>}
+          fields={[{ name: "fulfillmentLagWarnSeconds", label: "Задержка выдачи (сек)", type: "number", precision: { unit: "сек", icon: ClockIcon }, value: Number(query.data.fulfillmentLagWarnSeconds), min: 30, max: 86400, hint: "30–86 400 секунд. 900 секунд = 15 минут." },
+            { name: "paymentLagWarnSeconds", label: "Задержка платежа (сек)", type: "number", precision: { unit: "сек", icon: ClockIcon }, value: Number(query.data.paymentLagWarnSeconds), min: 30, max: 86400, hint: "30–86 400 секунд. Точные секунды сохраняются." }]} /></section>}
     </Tabs>}
   </section>;
 }

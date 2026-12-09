@@ -1,6 +1,6 @@
 import { Icon, type IconName } from "./icons";
 import { Card } from "./index";
-import { InboxIcon } from "./atelier";
+import { InboxIcon, SearchIcon, LockIcon, MonitorIcon } from "./atelier";
 import type { ReactNode, ComponentType } from "react";
 
 export type EmptyKind = "quiet" | "search" | "restricted" | "observation";
@@ -9,6 +9,9 @@ export type EmptyDensity = "regular" | "compact";
 export const emptyIcons: Record<EmptyKind, IconName> = {
   quiet: "layers", search: "search", restricted: "lock", observation: "monitor",
 };
+
+// Keep exported legacy keys for compatibility; runtime compact rendering uses reviewed components.
+const compactGlyphs = { quiet: InboxIcon, search: SearchIcon, restricted: LockIcon, observation: MonitorIcon } satisfies Record<EmptyKind, ComponentType<{ size?: number }>>;
 
 /** Decorative state illustration, not an observation, permission check or status indicator. */
 export function EmptyIllustration({ kind }: { kind: EmptyKind }) {
@@ -51,7 +54,7 @@ export function EmptyIllustration({ kind }: { kind: EmptyKind }) {
 export function EmptyState({ title, children, icon, kind, density = "regular" }: {
   title: string; children?: ReactNode; icon?: IconName | ComponentType<{ size?: number }>; kind?: EmptyKind; density?: EmptyDensity;
 }) {
-  const Glyph = icon ?? (!kind || kind === "quiet" ? InboxIcon : emptyIcons[kind]);
+  const Glyph = icon ?? (kind ? compactGlyphs[kind] : InboxIcon);
   const compactGlyph = typeof Glyph === "string" ? <Icon name={Glyph} size={22}/> : <Glyph size={22}/>;
   if (!kind) return <Card className="mz-empty mz-state"><span className="mz-state-icon">{compactGlyph}</span><div className="mz-state-copy"><h2>{title}</h2>{children}</div></Card>;
   return <Card className="mz-empty mz-state" geometrySize={density === "compact" ? "dense" : "card"} data-empty-kind={kind} data-empty-density={density}>

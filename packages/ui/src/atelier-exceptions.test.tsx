@@ -5,7 +5,7 @@ import { ErrorSignal } from "./error-signal";
 import { EmptyState } from "./empty-state";
 import { executionPresentation } from "./actions/core";
 import { Icon } from "./icons";
-import { AlertCircleIcon, InfoIcon, CircleCheckIcon, LoadingIcon, SearchIcon, CircleXIcon, RefreshIcon, InboxIcon, AlertTriangleIcon, MonitorIcon, ShieldIcon } from "./atelier";
+import { AlertCircleIcon, InfoIcon, CircleCheckIcon, LoadingIcon, SearchIcon, CircleXIcon, RefreshIcon, InboxIcon, AlertTriangleIcon, MonitorIcon, ShieldIcon, ClockIcon } from "./atelier";
 
 describe("Atelier final contextual exceptions",()=>{
   it.each([["acknowledged",InfoIcon],["verified",CircleCheckIcon],["working",LoadingIcon],["unknown",SearchIcon],["rejected",CircleXIcon],["conflict",RefreshIcon],["preflight-failed",AlertTriangleIcon],["ready",InfoIcon]] as const)("renders the exact %s phase glyph without changing copy or tone",(phase,Glyph)=>{
@@ -20,7 +20,7 @@ describe("Atelier final contextual exceptions",()=>{
   });
   it("keeps external waiting and refresh warning separate from verified completion",()=>{
     const html=renderToStaticMarkup(<LivingActionStatus state={{phase:"external-waiting",refresh:"failed"}}/>);
-    expect(html).toContain(renderToStaticMarkup(<Icon name="clock" size={16}/>));
+    expect(html).toContain(renderToStaticMarkup(<ClockIcon size={16}/>));
     expect(html).toContain(renderToStaticMarkup(<AlertTriangleIcon size={16}/>));
     expect(html).not.toContain(renderToStaticMarkup(<CircleCheckIcon size={16}/>));
     expect(html).toContain("не создавая повторную команду");
@@ -37,7 +37,7 @@ describe("Atelier final contextual exceptions",()=>{
     expect(html).toContain(renderToStaticMarkup(<AlertCircleIcon size={16}/>));
     expect(html).not.toContain(renderToStaticMarkup(<Icon name="unlink" size={16}/>));
     const waiting=renderToStaticMarkup(<ErrorSignal presentation={{...props,tone:"waiting"}}/>);
-    expect(waiting).toContain(renderToStaticMarkup(<Icon name="clock" size={16}/>));
+    expect(waiting).toContain(renderToStaticMarkup(<ClockIcon size={16}/>));
     expect(waiting).not.toContain(renderToStaticMarkup(<AlertCircleIcon size={16}/>));
     const auth=renderToStaticMarkup(<ErrorSignal presentation={{...props,kind:"authentication",tone:"working"}}/>);
     expect(auth).toContain(renderToStaticMarkup(<ShieldIcon size={16}/>));

@@ -5,7 +5,7 @@ export type { ActionVariant, ActionCluster, ExecutionState, ExecutionPhase } fro
 import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentPropsWithRef, type ComponentType, type HTMLAttributes,
   type DetailsHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { Icon, type IconName } from "./icons";
-import { XIcon, ChevronDownIcon, MoreHorizontalIcon, CheckIcon, AlertTriangleIcon, EyeIcon, EyeOffIcon, InfoIcon, RefreshIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, CopyIcon, FingerprintIcon, ShieldLockIcon, TicketIcon, CircleCheckIcon, LoadingIcon, SearchIcon, CircleXIcon, InboxIcon } from "./atelier";
+import { XIcon, ChevronDownIcon, MoreHorizontalIcon, CheckIcon, AlertTriangleIcon, EyeIcon, EyeOffIcon, InfoIcon, RefreshIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, CopyIcon, FingerprintIcon, ShieldLockIcon, TicketIcon, CircleCheckIcon, LoadingIcon, SearchIcon, CircleXIcon, InboxIcon, ClockIcon, BanknoteIcon } from "./atelier";
 import { LabyrinthBackground } from "./maze";
 import "./passkey-login.css";
 export { Icon, type IconName } from "./icons";
@@ -130,10 +130,10 @@ export function LivingInput({ feedbackState, "aria-invalid": invalid, ...props }
 }
 /** A native input with a short visible unit. The unit is also part of its accessible description. */
 export function PrecisionInput({ unit, leadingIcon, "aria-describedby": describedBy, type = "text", ...props }:
-  Omit<ComponentPropsWithRef<"input">, "type"> & { unit: string; leadingIcon?: IconName; type?: "text" | "number" }) {
+  Omit<ComponentPropsWithRef<"input">, "type"> & { unit: string; leadingIcon?: IconName | ComponentType<{ size?: number }>; type?: "text" | "number" }) {
   const unitId = useId();
   return <span className="mz-precision-input" data-leading-icon={leadingIcon ? true : undefined}>
-    {leadingIcon && <span className="mz-precision-icon"><Icon name={leadingIcon} size={18} /></span>}
+    {leadingIcon && <span className="mz-precision-icon"><ActionGlyph icon={leadingIcon} size={18}/></span>}
     <Input {...props} type={type} aria-describedby={[describedBy, unitId].filter(Boolean).join(" ")} />
     <span className="mz-precision-unit" id={unitId}>{unit}</span>
   </span>;
@@ -437,7 +437,7 @@ export function ConfirmDialog({ confirmLabel, onConfirm, busy, impact = "critica
 }
 /** Controlled inline presentation. Caller owns the stable target, key, outcome and open lifetime. */
 export function ConfirmationBridge({ open, title, icon, context, children, onClose, ...controls }:
-  ConfirmationControls & { open: boolean; title: string; icon?: IconName; context?: ReactNode; children: ReactNode; onClose: () => void }) {
+  ConfirmationControls & { open: boolean; title: string; icon?: IconName | ComponentType<{ size?: number }>; context?: ReactNode; children: ReactNode; onClose: () => void }) {
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -455,7 +455,7 @@ export function ConfirmationBridge({ open, title, icon, context, children, onClo
       event.preventDefault(); event.stopPropagation(); onClose();
     }}>
     <div className="mz-confirmation-heading">
-      {icon && <span className="mz-confirmation-icon"><Icon name={icon} size={20}/></span>}
+      {icon && <span className="mz-confirmation-icon"><ActionGlyph icon={icon} size={20}/></span>}
       <div className="mz-confirmation-heading-copy"><h3 id={id} ref={heading} tabIndex={-1}>{title}</h3>
         {context && <div className="mz-confirmation-context">{context}</div>}</div>
     </div>
@@ -501,7 +501,7 @@ export function ImpactPreview({ rows, appearance = "table" }: { rows: readonly I
         {differences.map(row=><div className="mz-impact-row" data-impact-field={row.key} data-comparison-state={row.state} key={row.key}>
           <div className="mz-impact-row-heading"><strong>{row.label}</strong>{row.delta && <span className="mz-impact-delta">{row.delta}</span>}</div>
           <div className="mz-impact-values"><div><span>Текущее</span><div>{row.prior}</div></div>
-            <Icon name="arrow" size={18}/><div><span>Предлагаемое</span><div>{row.next}</div></div></div>
+            <ArrowRightIcon size={18}/><div><span>Предлагаемое</span><div>{row.next}</div></div></div>
           {row.state==="unknown" && <p className="mz-impact-note">Изменение нельзя точно сравнить.</p>}
         </div>)}
       </div>
@@ -509,7 +509,7 @@ export function ImpactPreview({ rows, appearance = "table" }: { rows: readonly I
       {rows.length>0 && <Disclosure variant="compact" label="Все параметры">{table}</Disclosure>}
     </> : <div className="mz-impact-versions">
       {(["prior","next"] as const).map((side,index)=><Fragment key={side}>
-        {index===1 && <span className="mz-impact-flow-arrow"><Icon name="arrow" size={20}/></span>}
+        {index===1 && <span className="mz-impact-flow-arrow"><ArrowRightIcon size={20}/></span>}
         <section className="mz-impact-version" data-side={side}><h3>{side==="prior"?"Текущая версия":"Предлагаемая версия"}</h3>
           <dl>{rows.map(row=><div key={row.key}><dt>{row.label}</dt><dd>{row[side]}</dd></div>)}</dl></section>
       </Fragment>)}
@@ -518,7 +518,7 @@ export function ImpactPreview({ rows, appearance = "table" }: { rows: readonly I
 }
 export function FinancialImpact({ label, amount, context, children }: { label: string; amount: string | null; context?: ReactNode; children: ReactNode }) {
   return <section className="mz-financial-impact" aria-label={label}>
-    <div className="mz-financial-heading"><Icon name="money" size={22}/><div><h3>{label}</h3>{context && <p>{context}</p>}</div></div>
+    <div className="mz-financial-heading"><BanknoteIcon size={22}/><div><h3>{label}</h3>{context && <p>{context}</p>}</div></div>
     <div className="mz-financial-amount">{amount ?? "Сумма не подтверждена"}</div>
     <div className="mz-financial-note">{children}</div>
   </section>;
@@ -598,8 +598,8 @@ export function QuietSignal({ tone = "info", appearance = "bare", children, titl
   tone?: QuietSignalTone; appearance?: "bare" | "edge"; children: ReactNode; title?: ReactNode; className?: string;
   icon?: IconName | ComponentType<{ size?: number }>; announce?: "alert" | "status";
 }) {
-  const symbol = icon ?? (tone === "success" ? "check" : tone === "danger" || tone === "attention" ? AlertTriangleIcon :
-    tone === "waiting" ? "clock" : tone === "working" ? "refresh" : InfoIcon);
+  const symbol = icon ?? (tone === "success" ? CheckIcon : tone === "danger" || tone === "attention" ? AlertTriangleIcon :
+    tone === "waiting" ? ClockIcon : tone === "working" ? LoadingIcon : InfoIcon);
   return <div className={["mz-quiet-signal", className].filter(Boolean).join(" ")} data-tone={tone} data-appearance={appearance}
     role={announce ?? (tone === "danger" ? "alert" : "status")}>
     <ActionGlyph icon={symbol} size={16} />

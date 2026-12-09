@@ -124,7 +124,7 @@ export function RecordList({ children }: { children: ReactNode }) {
 }
 
 export type RecordFact = Readonly<{
-  key: string; label: ReactNode; value: ReactNode; icon?: IconName;
+  key: string; label: ReactNode; value: ReactNode; icon?: IconName | ComponentType<{ size?: number }>;
   wide?: boolean; numeric?: boolean;
 }>;
 
@@ -135,7 +135,7 @@ export function RecordFacts({ items, density = "balanced", className = "", divid
 }) {
   return <dl className={["mz-record-facts", className].filter(Boolean).join(" ")} data-density={density} data-divided={divided || undefined}>
     {items.map(item => <div className="mz-record-fact" key={item.key} data-fact-wide={item.wide || undefined} data-numeric={item.numeric || undefined}>
-      <dt>{item.icon && <Icon name={item.icon} size={16}/>}<span>{item.label}</span></dt>
+      <dt>{item.icon && (typeof item.icon === "string" ? <Icon name={item.icon} size={16}/> : <item.icon size={16}/>)}<span>{item.label}</span></dt>
       <dd>{item.value ?? "—"}</dd>
     </div>)}
   </dl>;
