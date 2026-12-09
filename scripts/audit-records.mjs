@@ -68,6 +68,7 @@ const remainingAdminFacts=[...admin.matchAll(/<dl className="([^"]+)"/g)].map(ma
 assert.deepEqual(remainingAdminFacts,["admin-support-primary","admin-support-facts"],"Only owner-approved support composition retains local description lists");
 // Owner-protected capsule: approved E2 (906786d) source, independently compared with F1.
 // RF-04 A01 T01–T07: only icon component type/render slots and seven contextual glyph references updated.
+// RF-04 checkpoint: S05 overflow and S12 selected check glyphs only.
 const capsuleUI=await read("packages/ui/src/index.tsx");
 function protectedSlice(source,start,end) {
   const a=source.indexOf(start),b=source.indexOf(end,a+start.length);
@@ -81,7 +82,7 @@ const capsuleSections=[
   workspace.split("\n").find(line=>line.includes('<Tabs capsule label="Разделы карточки пользователя"')),
   protectedSlice(actions,"  const categories: { value: string; label: string; icon: IconName }[] = [",'      {category === "identity"'),
 ];
-const capsuleExpected=[{"length":5773,"hash":"2b11025862a5c303"},{"length":614,"hash":"8e39aca9a6fe655d"},{"length":416,"hash":"1a54a7577bd7f844"},{"length":99,"hash":"ee45abb3c6417725"},{"length":601,"hash":"b3c98c08c1dca7a9"}];
+const capsuleExpected=[{"length":5789,"hash":"810b9c56bd1f0e41"},{"length":614,"hash":"8e39aca9a6fe655d"},{"length":416,"hash":"1a54a7577bd7f844"},{"length":99,"hash":"ee45abb3c6417725"},{"length":601,"hash":"b3c98c08c1dca7a9"}];
 for(const [i,source] of capsuleSections.entries()){
   assert.ok(source,"Protected capsule source missing");
   let hash=14695981039346656037n;

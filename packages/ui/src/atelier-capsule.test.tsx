@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SectionCapsule } from "./index";
-import { DashboardIcon, SubscriptionIcon, MonitorIcon, ShieldIcon, WalletIcon, MessageCircleIcon, HistoryIcon } from "./atelier";
+import { DashboardIcon, SubscriptionIcon, MonitorIcon, ShieldIcon, WalletIcon, MessageCircleIcon, HistoryIcon, MoreHorizontalIcon } from "./atelier";
 
 const items = [
   {value:"overview",label:"Обзор",icon:DashboardIcon},
@@ -22,6 +22,15 @@ describe("Atelier section capsule",()=>{
       expect(html).toContain(item.overflow?'data-current="true"':'aria-pressed="true"');
     });
   }
+  it("renders MoreHorizontal only when no overflow item is selected",()=>{
+    const common={label:"Разделы",items,onChange:()=>{},panelId:"panel"};
+    const primary=renderToStaticMarkup(<SectionCapsule {...common} value="overview"/>);
+    const selected=renderToStaticMarkup(<SectionCapsule {...common} value="journal"/>);
+    expect(primary).toContain(renderToStaticMarkup(<MoreHorizontalIcon size={21}/>));
+    expect(selected).not.toContain(renderToStaticMarkup(<MoreHorizontalIcon size={21}/>));
+    expect(selected).toContain(renderToStaticMarkup(<HistoryIcon size={21}/>));
+    expect(selected).toContain('data-current="true"');
+  });
   it("retains the legacy glyph path for unmigrated consumers",()=>{
     const html=renderToStaticMarkup(<SectionCapsule label="Разделы" items={[{value:"legacy",label:"Раздел",icon:"grid"}]} value="legacy" onChange={()=>{}} panelId="panel"/>);
     expect(html).toContain('aria-label="Раздел"');

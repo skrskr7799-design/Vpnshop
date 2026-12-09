@@ -1,4 +1,4 @@
-import { ReceiptIcon, CardIcon, ClockIcon, HeadsetIcon, HistoryIcon, CalendarIcon, ArrowRightIcon, ArrowLeftIcon } from "@vpn/ui/atelier";
+import { ReceiptIcon, CardIcon, ClockIcon, HeadsetIcon, HistoryIcon, CalendarIcon, ArrowRightIcon, ArrowLeftIcon, MonitorIcon } from "@vpn/ui/atelier";
 import { RecordCard, RecordList, RecordReference, RecordFacts, shortReference } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
 import { formatDuration } from "@vpn/shared/format/duration";
@@ -19,7 +19,7 @@ import { useProductConfig } from "../../config";
 import { EmptyState } from "@vpn/ui/empty";
 import "@vpn/ui/empty/style.css";
 import { ProductLinks } from "../../components/ProductLinks";
-import { Disclosure, Breadcrumbs, Button, Card, Dialog, Icon, InfoTip, PageHeader, Pagination,
+import { Disclosure, Breadcrumbs, Button, Card, Dialog, InfoTip, PageHeader, Pagination,
   SubscriptionChronograph, Timeline, LivingActionButton, LivingActionStatus, buttonClass, type IconName } from "@vpn/ui";
 import type { Offer, OwnerDevices, OwnerOrderDetail, OwnerOrderSummary, OwnerPayment, OwnerPeriod, OwnerSubscription, Page, PaymentChannel, RenewalPreview } from "@vpn/shared";
 import { useRef, useState, type ReactNode } from "react";
@@ -89,7 +89,7 @@ function SubscriptionHero({ summary, orders = [], onSubscription = false }: {
       <StatusView presentation={subscriptionHeroStatus(sub?.rightStatus, delivery, expiring, pendingOrder?.moneyStatus)} />
       <h2>{headline}</h2>
       <p className="mz-muted">{detail}</p>
-      {period && <div className="mzt-hero-devices"><Icon name="monitor" size={18} />
+      {period && <div className="mzt-hero-devices"><MonitorIcon size={18} />
         <span className="mzt-hero-devices__label">{deviceCount === undefined ? `Лимит устройств: ${period.deviceLimit}`
           : `Зарегистрировано устройств: ${deviceCount} из ${devices.data?.limit ?? period.deviceLimit}`}</span>
         <InfoTip label="Как учитываются устройства" text="Здесь показаны регистрации устройств. Количество подключений к VPN может отличаться." />

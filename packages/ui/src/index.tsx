@@ -223,7 +223,7 @@ export function SectionCapsule({ label, items, value, onChange, panelId }: {
       </button>)}
       {more.length > 0 && <button className="mz-section-capsule-button" type="button" aria-label="Другие разделы" aria-haspopup="dialog" aria-expanded={open}
         data-current={overflowSelected || undefined} onClick={() => setOpen(true)}>
-        <CapsuleGlyph icon={overflowSelected ? selected?.icon ?? "more" : "more"} size={21} /><span className="mz-section-capsule-sr">Другие разделы</span>
+        <CapsuleGlyph icon={overflowSelected ? selected?.icon ?? MoreHorizontalIcon : MoreHorizontalIcon} size={21} /><span className="mz-section-capsule-sr">Другие разделы</span>
       </button>}
     </div>
     <div className="mz-section-capsule-caption" aria-live="polite"><span key={value}>{selected?.label}</span></div>
@@ -231,7 +231,7 @@ export function SectionCapsule({ label, items, value, onChange, panelId }: {
       <div className="mz-section-capsule-options">{more.map(item => <button className="mz-section-capsule-option" type="button" key={item.value}
         aria-pressed={value === item.value} onClick={() => { onChange(item.value); setOpen(false); }}>
         <CapsuleGlyph icon={item.icon ?? "grid"} size={20} /><span>{item.label}</span>
-        {value === item.value && <Icon name="check" size={18} />}
+        {value === item.value && <CheckIcon size={18} />}
       </button>)}</div>
     </Dialog>}
   </div>;

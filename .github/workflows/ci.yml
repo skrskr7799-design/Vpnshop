@@ -18,7 +18,7 @@ jobs:
   checks:
     name: Install, generate, lint, build and test
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
 
     services:
       postgres:
@@ -109,6 +109,8 @@ jobs:
         run: pnpm build
 
       - name: Unit tests
+        env:
+          MZT_ATELIER_STATUS_LAB: ${{ runner.temp }}/mzt-visual/atelier-status-lab.html
         run: pnpm test:unit
 
       - name: MZT error source inventory

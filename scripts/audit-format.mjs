@@ -25,8 +25,9 @@ assert.ok(start>=0 && end>start);
 const hero=commerce.slice(start,end);
 let heroFingerprint=14695981039346656037n;
 for(let i=0;i<hero.length;i++) heroFingerprint=BigInt.asUintN(64,(heroFingerprint^BigInt(hero.charCodeAt(i)))*1099511628211n);
-assert.equal(hero.length,5037,"Protected SubscriptionHero length changed");
-assert.equal(heroFingerprint.toString(16),"c6f2702a8fe6fa03","Protected SubscriptionHero source changed");
+// RF-04 F10: static MonitorIcon slot only; surrounding source remains protected.
+assert.equal(hero.length,5029,"Protected SubscriptionHero length changed");
+assert.equal(heroFingerprint.toString(16),"ef05658ea90c9ac3","Protected SubscriptionHero source changed");
 const matches=[], sharedImports=[];
 let files=0;
 async function scan(dir){
