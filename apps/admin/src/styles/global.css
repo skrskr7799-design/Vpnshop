@@ -787,3 +787,6 @@
 .admin-offer-editor { display:grid; gap:var(--mz-space-2); min-inline-size:0; }
 .admin-offer-editor-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--mz-space-2); }
 @media (max-width: 340px) { .admin-offer-editor-pair { grid-template-columns:minmax(0,1fr); } }
+
+/* Embedded dock uses the host panel, not a second visual shell. */
+.mz-command-dock[data-embedded] { border:0; background:transparent; padding:0; }

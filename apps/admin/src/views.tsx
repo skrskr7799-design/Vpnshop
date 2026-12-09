@@ -19,9 +19,9 @@ import { StatusView } from "@vpn/ui/status";
 import { lookupStatus } from "@vpn/ui/status/core";
 import { supportStatus as ticketStates, supportPriority as ticketPriorities } from "@vpn/ui/status/registry/support";
 import { financeCaseStatus as financeStates } from "@vpn/ui/status/registry/finance";
-import { sessionState } from "@vpn/ui/status/registry/security";
+import { sessionState, sessionContext } from "@vpn/ui/status/registry/security";
 import { auditOutcome } from "@vpn/ui/status/registry/audit";
-import { offerSale } from "@vpn/ui/status/registry/offers";
+import { offerSale, offerPublication } from "@vpn/ui/status/registry/offers";
 import { contextualStatus, contextualCaption, nestedStatusSource } from "./status-presentation";
 import { Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, FormField, Icon, IconButton, InfoTip, Input, Select, MetricCard, PageHeader, Pagination,
   Timeline, Conversation, ConversationDay, ConversationMessage, ActionRail, DataListHeader, EventLog, ImpactPreview, type ImpactAppearance, type IconName } from "@vpn/ui";
@@ -483,7 +483,7 @@ export function SessionCards({ rows, action, otherAction }: { rows: Row[]; actio
         <summary className="admin-session-heading">
           <span className="admin-session-icon"><SessionGlyph size={22}/></span>
           <span className="admin-session-identity"><strong>{software || device}</strong>
-            <span className="admin-meta">{row.current === true && state === "ACTIVE" ? "Этот сеанс" : device + " · " + adminTime(row.lastSeenAt, "compact")}</span></span>
+            {row.current === true && state === "ACTIVE" ? <span className="admin-session-current"><StatusView presentation={lookupStatus(sessionContext, "CURRENT", "admin")} mode="compact"/></span> : <span className="admin-meta">{device + " · " + adminTime(row.lastSeenAt, "compact")}</span>}</span>
           <span className="admin-session-status"><StatusView presentation={lookupStatus(sessionState, state, "admin")} mode="compact"/></span>
           <ChevronDownIcon size={16}/>
         </summary>
@@ -759,7 +759,7 @@ export function PlanDetail({ actions }: { actions?: (plan: Row, rows: Row[], pub
         const price = typeof offer.currency === "string" ? formatMinorAmount(amount, offer.currency, "symbol") : null;
         return <li key={offer.id} className="admin-plan-offer">
           <div className="admin-plan-offer-heading"><span>{String(offer.name ?? data.plan.name ?? "—")}</span>
-            <span className="admin-meta">{data.plan.isActive === true ? "Опубликовано" : "Тариф выключен"}</span></div>
+            {data.plan.isActive === true ? <StatusView presentation={lookupStatus(offerPublication, "PUBLISHED", "admin")} mode="compact"/> : <span className="admin-meta">Тариф выключен</span>}</div>
           <div className="admin-plan-price"><strong>{price ?? "—"}</strong><span className="admin-meta">/ {String(offer.durationMonths ?? "—")} мес.</span></div>
           <div className="admin-plan-offer-meta"><span><MonitorIcon size={16}/> {String(offer.deviceLimit ?? "—")} устройств</span><span>Версия {String(offer.version ?? "—")}</span></div>
         </li>;

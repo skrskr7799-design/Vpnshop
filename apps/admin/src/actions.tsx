@@ -95,7 +95,7 @@ function OfferEditorFields({ plan, offers, pending, scheduled = false }: { plan:
       </Select>}</FormField> : null}
     <FormField label="Название">{control => <Input {...control} name="name" value={name} onChange={event => setName(event.target.value)} maxLength={80} required disabled={pending}/>}</FormField>
     <div className="admin-offer-editor-pair">
-      <FormField label="Период">{control => <Select {...control} value={duration} disabled={pending || editing} onChange={event => setDuration(Number(event.target.value))}>
+      <FormField label="Период">{control => <Select {...control} data-offer-period value={duration} disabled={pending || editing} onChange={event => setDuration(Number(event.target.value))}>
         {offerDurations.map(months => <option key={months} value={months}>{months} мес.</option>)}
       </Select>}</FormField>
       <FormField label="Валюта">{control => <Select {...control} value={currency} disabled={pending || editing} onChange={event => { setCurrency(offerCurrency(event.target.value)); setPrice(""); }}>
@@ -105,7 +105,7 @@ function OfferEditorFields({ plan, offers, pending, scheduled = false }: { plan:
     <input type="hidden" name="durationMonths" value={duration}/>
     <input type="hidden" name="currency" value={currency}/>
     <FormField label={currency === "RUB" ? "Стоимость, ₽" : currency === "USD" ? "Стоимость, USD" : "Стоимость, XTR"} hint={currency === "XTR" ? "Целое количество Stars." : "Сумма в основных единицах, например 200 или 199,90."}>{control =>
-      <Input {...control} key={currency} value={price} inputMode={currency === "XTR" ? "numeric" : "decimal"} required maxLength={12} disabled={pending}
+      <Input {...control} key={currency} name="amountMajor" value={price} inputMode={currency === "XTR" ? "numeric" : "decimal"} required maxLength={12} disabled={pending}
         ref={node => { node?.setCustomValidity(selectedMissing ? "Выберите актуальное предложение." : minor === null && price ? "Укажите допустимую положительную сумму." : ""); }}
         onChange={event => setPrice(event.target.value)}/>}</FormField>
     <input type="hidden" name="amountMinor" value={minor ?? ""}/>
