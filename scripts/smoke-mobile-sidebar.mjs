@@ -130,12 +130,25 @@ export async function verifyMobileCommandDeck({send,evaluate,until,rail,main}){
   await settled();
   await open();
   await settled();
-  const grip=await evaluate('(()=>{const r=document.querySelector(".mz-deck-grip").getBoundingClientRect();return {x:Math.round((r.left+r.right)/2),y:Math.round((r.top+r.bottom)/2)};})()');
-  await send("Input.dispatchMouseEvent",{type:"mousePressed",x:grip.x,y:grip.y,button:"left",buttons:1,clickCount:1});
-  await send("Input.dispatchMouseEvent",{type:"mouseMoved",x:grip.x,y:grip.y+24,button:"none",buttons:1});
-  await send("Input.dispatchMouseEvent",{type:"mouseMoved",x:grip.x,y:grip.y+60,button:"none",buttons:1});
-  await send("Input.dispatchMouseEvent",{type:"mouseReleased",x:grip.x,y:grip.y+60,button:"left",buttons:0,clickCount:1});
-  await closed();
+  // A mobile drag must exercise touch pointer capture, not the CDP mouse
+  // sequence (which can lose capture when leaving the grip in mobile mode).
+  const grip=await evaluate('(()=>{const g=document.querySelector(".mz-deck-grip"),r=g.getBoundingClientRect();const x=Math.round((r.left+r.right)/2),y=Math.round((r.top+r.bottom)/2);return {x,y,hit:g.contains(document.elementFromPoint(x,y))};})()');
+  assert.ok(grip.hit,"Drag starts on the real grip");
+  await evaluate('(()=>{const g=document.querySelector(".mz-deck-grip"),trace=[];window.__deckTouchTrace=trace;for(const type of ["pointerdown","gotpointercapture","pointermove","pointerup","pointercancel"])g.addEventListener(type,e=>trace.push({type,pointerType:e.pointerType,y:e.clientY}),{passive:true});})()');
+  await send("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1});
+  try {
+    await send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:grip.x,y:grip.y,id:0}]});
+    await send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:grip.x,y:grip.y+24,id:0}]});
+    await send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:grip.x,y:grip.y+60,id:0}]});
+    await send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    const trace=await evaluate("window.__deckTouchTrace");
+    const down=trace.find(e=>e.type==="pointerdown"),up=trace.find(e=>e.type==="pointerup");
+    assert.ok(down?.pointerType==="touch"&&up?.pointerType==="touch"&&up.y-down.y>=44&&trace.some(e=>e.type==="gotpointercapture")&&!trace.some(e=>e.type==="pointercancel"),"Captured touch drag on grip: "+JSON.stringify(trace));
+    await closed();
+    console.log("MZT deck touch gesture: "+JSON.stringify(trace));
+  } finally {
+    await send("Emulation.setTouchEmulationEnabled",{enabled:false});
+  }
   await settled();
   await until('document.activeElement===document.querySelector(".mz-deck-more")&&document.querySelector(".mz-deck-clip").inert');
   await open();
