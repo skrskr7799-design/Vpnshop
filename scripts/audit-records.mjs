@@ -40,7 +40,22 @@ assert.ok(notices.includes('<PageList<Notice> path="/me/notices" records') && no
 assert.doesNotMatch(webSmoke,/main \.mzt-panel-heading time/,"Notification smoke must target migrated reference");
 assert.ok(workspace.includes('<Identity appearance="signature" embedded') && workspace.includes('heading={<PageHeader title={name}'),"Admin client header uses shared Identity and preserves PageHeader");
 assert.ok(connection.includes('deviceRecordIcon(item.platform)') && actions.includes('deviceRecordIcon(device.platform)') && !connection.includes('function deviceIcon('),"Both apps share platform glyph selection");
-assert.ok(actions.includes('<DeviceRecord') && actions.includes('status={query.isError ? "STALE" : "REGISTERED"}') && actions.includes('action={!blocked && device.selector ? <Action title="Отвязать устройство" iconOnly operation="user.panel_access.request"') && actions.includes('permission="access:write" target={row.id} version={version} payload={{ kind: "UNLINK_ONE", selector: device.selector }}'),"Admin device record preserves blocked/selector/command authorization");
+// RF-03C: check the actual device adapter, including parent-read freshness.
+const deviceAdapter=actions.slice(actions.indexOf("function PanelDeviceActions("),actions.indexOf("function subscriptionChangeContext("));
+assert.ok(deviceAdapter.startsWith("function PanelDeviceActions(") && deviceAdapter.includes("<DeviceRecord"),"Admin device adapter retains shared record");
+assert.ok(actions.includes('parentUnavailable={unavailable}') && deviceAdapter.includes('const unavailable = parentUnavailable || query.isError;'),"Device freshness includes both connection and device reads");
+assert.ok(deviceAdapter.includes('const data = readDenied(query) ? undefined : query.data;') && deviceAdapter.includes('{data && data.items.length > 0 && <RecordList>'),"Denied device data must not be rendered from cache");
+assert.ok(deviceAdapter.includes('status={unavailable ? "STALE" : "REGISTERED"}'),"Device observation preserves stale status");
+const unlinkAction=deviceAdapter.match(/action=\{!blocked && device\.selector \? <Action\s+([\s\S]*?)\/> : undefined\}/)?.[1];
+assert.ok(unlinkAction,"Single-device unlink requires no blocking operation and a real selector");
+for(const prop of ['readUnavailable={unavailable}','title="Отвязать устройство"','iconOnly','operation="user.panel_access.request"','permission="access:write"','target={row.id}','version={version}','payload={{ kind: "UNLINK_ONE", selector: device.selector }}']){
+  assert.ok(unlinkAction.includes(prop),"Single-device unlink must preserve "+prop);
+}
+const commandSource=await read("apps/admin/src/commands.tsx");
+assert.ok(commandSource.includes('if (sending.current || getSaved() || isBlocked() || readUnavailableRef.current) return;') &&
+  commandSource.includes('(readUnavailableRef.current && !getSaved())') &&
+  commandSource.includes('if (readUnavailableRef.current || !mounted.current || (scopeStore && isBlocked())) return;'),
+  "Unavailable reads must block new commands and post-step-up dispatch without preventing identical-key recovery");
 assert.ok(workspace.includes('role={valueText(row.role)} status={<StatusView presentation={lookupStatus(staffStatus, row.status, "admin")}/>}') && workspace.includes('<StaffProfile row={row} />'),"Staff Identity must use actual role and semantic status");
 assert.ok(admin.includes('<RecordFacts density="compact" className="admin-session-facts"') && admin.includes('lookupStatus(sessionContext, "CURRENT", "admin")'),"Admin session context and facts must use shared primitives");
 assert.ok(admin.includes('state === "ACTIVE" && typeof network?.prefix === "string" && network.prefix ?') && admin.includes('state === "ACTIVE" && !row.revokedAt && action?.(row)'),"Session privacy and action availability must remain independent of presentation");
@@ -52,6 +67,9 @@ assert.doesNotMatch(actions,/<dl\b/,"Settings/actions must use shared Facts");
 const remainingAdminFacts=[...admin.matchAll(/<dl className="([^"]+)"/g)].map(match=>match[1]);
 assert.deepEqual(remainingAdminFacts,["admin-support-primary","admin-support-facts"],"Only owner-approved support composition retains local description lists");
 // Owner-protected capsule: approved E2 (906786d) source, independently compared with F1.
+// RF-04 A01 T01–T07: only icon component type/render slots and seven contextual glyph references updated.
+// RF-04 checkpoint: S05 overflow and S12 selected check glyphs only.
+// RF-04B settings category slice: four glyph slots and component type only.
 const capsuleUI=await read("packages/ui/src/index.tsx");
 function protectedSlice(source,start,end) {
   const a=source.indexOf(start),b=source.indexOf(end,a+start.length);
@@ -63,9 +81,9 @@ const capsuleSections=[
   protectedSlice(workspace,"const customerTabs:","function UserDetails()"),
   protectedSlice(workspace,"  const tabs = customerTabs.filter",'  return <article className="admin-customer">'),
   workspace.split("\n").find(line=>line.includes('<Tabs capsule label="Разделы карточки пользователя"')),
-  protectedSlice(actions,"  const categories: { value: string; label: string; icon: IconName }[] = [",'      {category === "identity"'),
+  protectedSlice(actions,"  const categories: { value: string; label: string; icon: ComponentType<{ size?: number }> }[] = [",'      {category === "identity"'),
 ];
-const capsuleExpected=[{"length":5714,"hash":"3cf9504434f42241"},{"length":556,"hash":"9b7cf5f176450578"},{"length":416,"hash":"1a54a7577bd7f844"},{"length":99,"hash":"ee45abb3c6417725"},{"length":601,"hash":"b3c98c08c1dca7a9"}];
+const capsuleExpected=[{"length":5789,"hash":"810b9c56bd1f0e41"},{"length":614,"hash":"8e39aca9a6fe655d"},{"length":416,"hash":"1a54a7577bd7f844"},{"length":99,"hash":"ee45abb3c6417725"},{"length":639,"hash":"14d866af46e411b3"}];
 for(const [i,source] of capsuleSections.entries()){
   assert.ok(source,"Protected capsule source missing");
   let hash=14695981039346656037n;
@@ -73,6 +91,13 @@ for(const [i,source] of capsuleSections.entries()){
   assert.deepEqual({length:source.length,hash:hash.toString(16)},capsuleExpected[i],"Protected capsule implementation/configuration changed; owner approval required (section "+i+")");
 }
 // Foundation CSS including capsule styles already has an exact blob guard in audit-format.
+assert.ok(admin.includes("export function SupportTicketRecord(") && admin.includes('<RecordCard density="compact" reference={<TicketReference') && admin.includes('<Identity className="admin-ticket-customer"') && workspace.includes('<SupportTicketRecord ticket={ticket}'), "Main and nested ticket queues share the approved Record and Identity primitives");
+assert.ok(admin.includes('id={"compact-row-" + ticket.id}') && admin.includes('document.getElementById("compact-row-" + state.focusRow)'), "Responsive ticket queue keeps focus restoration");
+const staffPasskeys=await read("apps/admin/src/StaffPasskeys.tsx");
+assert.ok(staffPasskeys.includes('<RecordCard density="compact"') && staffPasskeys.includes('<RecordFacts density="compact"') && staffPasskeys.includes('<SecuritySymbol kind="passkey"'), "Staff passkey records use shared cards, facts and biometric symbol");
+assert.ok(workspace.includes('<ProcessingProgress label="Прогресс сверки"') && !workspace.includes('<progress aria-label="Прогресс сверки"'), "Inventory uses shared processing progress");
+assert.ok(admin.includes('recordCards={compactRecords}') && admin.includes('!["/users", "/staff", "/plans", "/support/cases", "/audit"].includes(path)'), "Ordinary List records use shared compact geometry without overriding specialized records");
+assert.ok(workspace.includes('priority={["code", "remoteUserId", "userId", "adoptionState"]}') && workspace.includes('className="admin-diagnostic-actions"'), "Inventory finding density retains protected action groups");
 console.log("MZT record guard: shared records, protected device command and five capsule source sections and admin Facts coverage verified");
 
 // Final MF-04 coverage inventory: lexical, not a semantic or dead-CSS proof.
@@ -98,7 +123,8 @@ assert.deepEqual(coverage,[{path:"apps/admin/src/views.tsx",localFacts:['<dl cla
 
 // Auth capsule source is also owner-protected; auth CSS is intentionally not
 // blanket-frozen because MF-05 will need unrelated field/loading styles.
+// RF-04 K08/K09: original login glyph retained; only registration slot replaced.
 const authCapsule=await read("apps/web/src/components/AuthPage/AuthModeCapsule.tsx");
 let authHash=14695981039346656037n;
 for(let i=0;i<authCapsule.length;i++)authHash=BigInt.asUintN(64,(authHash^BigInt(authCapsule.charCodeAt(i)))*1099511628211n);
-assert.deepEqual({length:authCapsule.length,hash:authHash.toString(16)},{"length":1437,"hash":"aa248fc84ea9ca47"},"Protected auth capsule source changed");
+assert.deepEqual({length:authCapsule.length,hash:authHash.toString(16)},{"length":1547,"hash":"af3a0106f617cf7d"},"Protected auth capsule source changed");

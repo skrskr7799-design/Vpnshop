@@ -60,10 +60,33 @@ try {
       await writeFile(join(output,"geometry-lab.png"),Buffer.from(data,"base64"));
     }
   }
+  // Exercise the real fallback stylesheet with shape support disabled, not a spoofed user agent.
+  const fallbackCss = css.replace(/@supports \(clip-path: shape\([^\n]+\)\) \{/, "@supports (clip-path: invalid-geometry) {");
+  assert.notEqual(fallbackCss, css);
+  await send("Page.setDocumentContent", {frameId:frameTree.frame.id,html:lab.replace('<link rel="stylesheet" href="../../packages/ui/src/geometry/geometry.css">', "<style>"+fallbackCss+"</style>")});
+  const fallbackResults = [];
+  for (const dpr of [1,2,3]) for (const width of [320,390,768,1440]) {
+    await send("Emulation.setDeviceMetricsOverride",{width,height:1000,deviceScaleFactor:dpr,mobile:false});
+    const state = await evaluate(`(() => ({
+      overflow:document.documentElement.scrollWidth>innerWidth,
+      shapes:[...document.querySelectorAll('[data-mzt-geometry="cipher-duo"],[data-mzt-geometry="cipher-quad"]')].filter(e=>!e.hasAttribute("data-mzt-geometry-small")).map(e=>[getComputedStyle(e,"::before").clipPath,getComputedStyle(e,"::after").clipPath,getComputedStyle(e).clipPath]),
+      small:getComputedStyle(document.querySelector("[data-mzt-geometry-small]"),"::before").content
+    }))()`);
+    assert.equal(state.overflow,false);
+    assert.equal(state.small,"none");
+    assert.equal(state.shapes.length,4);
+    assert.ok(state.shapes.every(([fill,ring,root])=>fill==="none"&&ring==="none"&&root==="none"));
+    fallbackResults.push({width,dpr});
+    if (output && process.env.MZT_CAPTURE_SCREENSHOTS !== "false" && width===390 && dpr===2) {
+      const {data}=await send("Page.captureScreenshot",{format:"png",captureBeyondViewport:false});
+      await writeFile(join(output,"geometry-rounded-fallback.png"),Buffer.from(data,"base64"));
+    }
+  }
+  await send("Page.setDocumentContent", {frameId:frameTree.frame.id,html});
   await send("Emulation.setEmulatedMedia",{features:[{name:"forced-colors",value:"active"}]});
   assert.equal(await evaluate('getComputedStyle(document.querySelector(".sample[data-mzt-geometry=cipher-duo]"),"::before").content'),"none");
-  if (output) await writeFile(join(output,"qa.json"),JSON.stringify({results,forcedColorsFallback:true},null,2));
-  console.log("MZT Geometry: 12 viewport/DPR combinations; forced-colors fallback; shape support:",supported);
+  if (output) await writeFile(join(output,"qa.json"),JSON.stringify({results,fallbackResults,forcedColorsFallback:true},null,2));
+  console.log("MZT Geometry: 12 modern + 12 rounded fallback viewport/DPR combinations; forced-colors fallback; shape support:",supported);
 } finally {
   browser?.ws.close();
   await browser?.close();

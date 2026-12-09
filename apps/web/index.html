@@ -9,6 +9,10 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/mzt-icon-192.png?v=mzt-v5" />
     <link rel="icon" type="image/png" sizes="32x32" href="../../packages/ui/src/assets/mzt-favicon-32.png" />
+    <!-- Start the existing local fonts before lazy account content mounts.
+         Same resources as the shared @font-face declarations; no new fonts. -->
+    <link rel="preload" href="../../packages/ui/src/assets/fonts/manrope-cyrillic.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="../../packages/ui/src/assets/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin />
     <title>MZT</title>
   </head>
   <body>

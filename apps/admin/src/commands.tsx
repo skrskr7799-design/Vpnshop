@@ -6,19 +6,20 @@ import { actionVariant, type ActionImpact } from "@vpn/ui/actions";
 import { LivingActionButton, LivingActionStatus, FinancialImpact, SecurePanel, SecureConfirmationDialog, Disclosure, Button, Checkbox, CodeDisplay, DialogActions, Feedback, FormField, Input, MessageComposer, PasswordInput, PrecisionInput, Select, Switch, Textarea, type IconName } from "@vpn/ui";
 import { adminCommandPolicy } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type ComponentType } from "react";
 import { api } from "./api";
 import { commandFailure, parseCommandReceipt, type CommandReceipt } from "./command-recovery";
 import { useCan, useSession } from "./session";
 import { FactComparison, Facts, optionCaption, valueText } from "./views";
-import { commandPresentation } from "./command-presentation";
+import { commandPresentation, commandGlyph } from "./command-presentation";
+import { MoreHorizontalIcon } from "@vpn/ui/atelier";
 import { financialPreviewAmount } from "./impact-presentation";
 import { usePublicationRecovery } from "./publication-recovery";
 import { recoveryOperation, type SavedCommand } from "./publication-recovery-store";
 
 export type Field = {
   name: string; label: string; type?: "number" | "email" | "textarea" | "checkbox" | "password" | "datetime-local";
-  precision?: { unit: string; icon?: IconName };
+  precision?: { unit: string; icon?: IconName | ComponentType<{ size?: number }> };
   booleanControl?: "switch"; options?: readonly (string | { value: string; label: string })[]; value?: string | number; required?: boolean; clearable?: boolean; hint?: string; min?: number; max?: number;
 };
 type Command = Record<string, string | number | boolean | null>;
@@ -27,9 +28,9 @@ type Envelope = {
 };
 type Preview = Omit<Envelope, "confirmationId"> & { targetId: string };
 export type Result = CommandReceipt;
-export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, financialFacts, after, context, inlineReply = false, embedded = false, renderFields, onActivityChange, retainWhileActive = false, priority, triggerLabel, iconOnly = false }: {
+export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, financialFacts, after, context, inlineReply = false, embedded = false, renderFields, onActivityChange, retainWhileActive = false, priority, triggerLabel, iconOnly = false, readUnavailable = false }: {
   title: string; operation: string; permission: string; target: string | ((body: Command) => string);
-  version: string | number; fields?: Field[]; payload?: Command; baseline?: (command: Command) => Record<string, unknown> | undefined; financialFacts?: { amountMinor: unknown; currency: unknown }; after?: (response: Result, command: Command) => unknown; context?: string; inlineReply?: boolean; embedded?: boolean; renderFields?: (pending: boolean) => ReactNode; onActivityChange?: (active: boolean) => void; retainWhileActive?: boolean; priority?: "primary" | "secondary"; triggerLabel?: string; iconOnly?: boolean;
+  version: string | number; fields?: Field[]; payload?: Command; baseline?: (command: Command) => Record<string, unknown> | undefined; financialFacts?: { amountMinor: unknown; currency: unknown }; after?: (response: Result, command: Command) => unknown; context?: string; inlineReply?: boolean; embedded?: boolean; renderFields?: (pending: boolean) => ReactNode; onActivityChange?: (active: boolean) => void; retainWhileActive?: boolean; priority?: "primary" | "secondary"; triggerLabel?: string; iconOnly?: boolean; readUnavailable?: boolean;
 }) {
   const allowed = useCan(permission);
   const policy = adminCommandPolicy(operation, payload);
@@ -60,6 +61,8 @@ export function Action({ title, operation, permission, target, version, fields =
   const sending = useRef(false);
   const saved = useRef<SavedCommand | null>(null);
   const mounted=useRef(false);
+  const readUnavailableRef=useRef(readUnavailable);
+  useLayoutEffect(()=>{readUnavailableRef.current=readUnavailable;},[readUnavailable]);
   useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
   const getSaved=()=>{
     if (!store || typeof target!=="string") return saved.current;
@@ -76,7 +79,7 @@ export function Action({ title, operation, permission, target, version, fields =
   if (!allowed) return null;
   function prepare(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (sending.current || getSaved() || isBlocked()) return;
+    if (sending.current || getSaved() || isBlocked() || readUnavailableRef.current) return;
     if (store && typeof target==="string") store.dismiss(target);
     const values = new FormData(event.currentTarget);
     const command = { ...payload };
@@ -113,7 +116,7 @@ export function Action({ title, operation, permission, target, version, fields =
   }
   async function execute(prepared = preview, event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
-    if (!prepared || sending.current || retryBlocked || isBlocked()) return;
+    if (!prepared || sending.current || retryBlocked || isBlocked() || (readUnavailableRef.current && !getSaved())) return;
     if (store && typeof target==="string" && store.getSnapshot().get(target)?.phase==="sending") return;
     sending.current = true;
     setPending(true);
@@ -132,7 +135,7 @@ export function Action({ title, operation, permission, target, version, fields =
           const { confirmationId } = await api<{ confirmationId: string }>("/auth/step-up", {
             method: "POST", body: { ...prepared, operation, permission, password: values.get("password"), ...(needsCode && { code: values.get("code") }) },
           });
-          if (scopeStore && (!mounted.current || isBlocked())) return;
+          if (readUnavailableRef.current || !mounted.current || (scopeStore && isBlocked())) return;
           attempt = { targetId, key: crypto.randomUUID(), envelope: { ...envelope, confirmationId } };
         } else {
           attempt = { targetId, key: crypto.randomUUID(), envelope };
@@ -209,7 +212,7 @@ export function Action({ title, operation, permission, target, version, fields =
       {!waiting && (result.result.status != null || result.result.state != null) &&
         <p className="admin-meta">Состояние: {resultStatus ? <StatusView presentation={resultStatus} /> : valueText(result.result.status ?? result.result.state)}</p>}
       {result.invitationToken && <p>Одноразовый код для защищённой передачи <CodeDisplay>{result.invitationToken}</CodeDisplay></p>}
-      <Disclosure label="Подробности операции" icon="more">
+      <Disclosure label="Подробности операции" icon={MoreHorizontalIcon}>
         <Facts data={{ commandId: result.commandId }} />
         <Facts statusSource={resultSource} data={result.result} keys={Object.keys(result.result).filter(key => key !== "outcomes")} />
       </Disclosure>
@@ -237,10 +240,11 @@ export function Action({ title, operation, permission, target, version, fields =
       </FormField>)}
       {policy.reason && <FormField label="Причина изменения" hint="Укажите причину для журнала действий.">{control =>
         <Textarea {...control} name="reason" minLength={5} maxLength={500} rows={2} required />}</FormField>}
-      {!inlineReply && <LivingActionButton type="submit" variant={presentation.danger && !policy.stepUp ? "danger" : "secondary"} working={pending} label={policy.stepUp ? "Проверить изменения" : title}/>}
+      {readUnavailable && <p className="admin-meta" role="status">Обновите сведения перед новой операцией.</p>}
+      {!inlineReply && <LivingActionButton disabled={readUnavailable} type="submit" variant={presentation.danger && !policy.stepUp ? "danger" : "secondary"} working={pending} label={policy.stepUp ? "Проверить изменения" : title}/>}
     </form>}
     <SecureConfirmationDialog open={previewOpen} onClose={closePreview} title={title} busy={pending} className="command-confirm"
-      headerIcon={reviewedPresentation.icon} impact={confirmationImpact}>
+      headerIcon={commandGlyph(operation, preview?.command ?? payload)} impact={confirmationImpact}>
       {preview && <>
         <section className="mz-secure-review" aria-label="Проверка изменений">
           <div className="mz-secure-target"><p>Объект <CodeDisplay>{review?.context ?? preview.targetId}</CodeDisplay> · версия {preview.expectedVersion}</p></div>
@@ -267,12 +271,13 @@ export function Action({ title, operation, permission, target, version, fields =
             </SecurePanel>
             <DialogActions>
               <Button variant="secondary" disabled={pending} onClick={closePreview}>Отмена</Button>
-              <LivingActionButton variant={actionVariant("primary", confirmationImpact)} type="submit" working={pending} label="Подтвердить и выполнить" />
+              {readUnavailable && <p className="admin-meta" role="status">Обновите сведения перед новой операцией.</p>}
+              <LivingActionButton disabled={readUnavailable} variant={actionVariant("primary", confirmationImpact)} type="submit" working={pending} label="Подтвердить и выполнить" />
             </DialogActions>
           </form>}
       </>}
     </SecureConfirmationDialog>
   </>;
   return inlineReply ? <section className="command admin-support-composer" aria-label="Ответ клиенту">{content}</section> : embedded ? <section className="command mz-command-embedded" aria-label={title}>{content}</section> :
-    <Disclosure className="command" variant="action" label={title} {...presentation} priority={priority} triggerLabel={triggerLabel} iconOnly={iconOnly} open={entry ? true : undefined} lockedOpen={retainWhileActive && active} onToggle={event => { if (!event.currentTarget.open) { setResult(undefined); if (store && typeof target==="string" && store.getSnapshot().get(target)?.operation===tracked) store.dismiss(target); } }}>{content}</Disclosure>;
+    <Disclosure className="command" variant="action" label={title} {...presentation} icon={commandGlyph(operation, payload)} priority={priority} triggerLabel={triggerLabel} iconOnly={iconOnly} open={entry ? true : undefined} lockedOpen={retainWhileActive && active} onToggle={event => { if (!event.currentTarget.open) { setResult(undefined); if (store && typeof target==="string" && store.getSnapshot().get(target)?.operation===tracked) store.dismiss(target); } }}>{content}</Disclosure>;
 }

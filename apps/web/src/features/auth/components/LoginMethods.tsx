@@ -1,9 +1,10 @@
+import { KeyRoundIcon } from "@vpn/ui/atelier";
 import { ErrorSignal } from "@vpn/ui/error-signal";
 import type { ErrorPresentation } from "@vpn/shared/errors/core";
 import { proofError, securityError, securityReadError, type SecurityOperation } from "../security-errors";
 import { Status } from "@vpn/ui/status";
 import { identityUsability } from "@vpn/ui/status/registry/security";
-import { Button, Dialog, SecurePanel, FormField, Icon, Input, PasswordInput, Select, Toast } from "@vpn/ui";
+import { Button, Dialog, SecurePanel, FormField, Input, PasswordInput, Select, Toast } from "@vpn/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AuthProvider } from "@vpn/shared";
 import { useState, type FormEvent } from "react";
@@ -121,7 +122,7 @@ export function LoginMethods({ embedded = false }: { embedded?: boolean } = {}) 
   }
 
   return <section className="mzt-auth-methods" aria-labelledby="methods-title">
-    <h2 id="methods-title" className={embedded ? "mz-visually-hidden" : "mzt-section-title"}><Icon name="key" size={20} />Способы входа</h2>
+    <h2 id="methods-title" className={embedded ? "mz-visually-hidden" : "mzt-section-title"}><KeyRoundIcon size={20} />Способы входа</h2>
     {sent && <Toast tone="waiting">Запрос принят. Откройте письмо в этом браузере.</Toast>}
     <p>{user?.emailVerified ? "Почта подтверждена." : user?.email ? "Почта ожидает подтверждения." : "Адрес электронной почты не добавлен."}</p>
     {!user?.emailVerified && enabled.data?.emailAvailable === false && <p className="mz-muted">Подтверждение по почте сейчас недоступно.</p>}

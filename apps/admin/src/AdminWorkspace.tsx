@@ -1,5 +1,13 @@
+import { ReadListToolbar, readDenied } from "./ReadListToolbar";
+import { MobileCommandDeck } from "@vpn/ui/mobile-command-deck";
+import { DashboardIcon, UsersIcon, ReceiptIcon, WalletIcon, SubscriptionIcon, TagIcon, HeadsetIcon, UsersGroupIcon, ServerIcon, QueueIcon, LogListIcon, UserCogIcon, SessionIcon, SearchIcon, LogOutIcon, ClockIcon, MonitorIcon, ShieldIcon, MessageCircleIcon, HistoryIcon, ArrowRightIcon, ArrowLeftIcon, TerminalSquareIcon, UserPlusIcon } from "@vpn/ui/atelier";
+import type { ComponentType } from "react";
+import "@vpn/ui/mobile-command-deck/style.css";
+import { ProcessingProgress, processingFraction } from "@vpn/ui/progress";
+import "@vpn/ui/progress/style.css";
+import { WorkspaceOpening } from "./WorkspaceOpening";
 import { productDiagnosticFacts, serviceDiagnosticFacts } from "./diagnostic-presentation";
-import { Identity, RecordFacts, shortReference } from "@vpn/ui/records";
+import { Identity, RecordFacts, RecordList, shortReference } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
 import { adminTime, adminNumber, adminTimeContext } from "./format-presentation";
 import { parseDisplayInstant } from "@vpn/shared/format/temporal";
@@ -18,10 +26,10 @@ import { StaffPasskeys, useStaffPasskeyData } from "./StaffPasskeys";
 import { EmptyState as SemanticEmptyState } from "@vpn/ui/empty";
 import "@vpn/ui/empty/style.css";
 import { useProductBrand } from "./config";
-import { CommandDock, SecuritySymbol, securityCount, SupportChoice, type CommandDockItem, Badge, BrandMark, Button, Disclosure, CodeDisplay, Dialog, MobileSidebar, EmptyState, Icon, IconButton, InfoTip, Input, LabyrinthBackground, MobileNavigation, PageHeader, SignatureScene, Tabs, Timeline, buttonClass, type IconName } from "@vpn/ui";
+import { CommandDock, SecuritySymbol, securityCount, SupportChoice, type CommandDockItem, Badge, BrandMark, Button, Disclosure, CodeDisplay, Dialog, EmptyState, InfoTip, Input, LabyrinthBackground, useMobileKeyboard, PageHeader, SignatureScene, Tabs, Timeline, buttonClass } from "@vpn/ui";
 import { supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { Audiences } from "./Audiences";
 import { Action } from "./commands";
@@ -31,15 +39,15 @@ import { api, ApiError, adminError } from "./api";
 import { ErrorSignal, type ErrorSignalPresentation } from "@vpn/ui/error-signal";
 import { Session, useCan, useSession, type Principal } from "./session";
 import { Dashboard, Detail, Facts, jobColumns, jobFilters, List, orderColumns, orderFilters, PlanDetail,
-  RequestState, SupportDetail, SupportTicketIdentity, SessionCards, Freshness, type Row, ticketColumns, ticketFilters, useAdmin, valueText } from "./views";
+  RequestState, SupportDetail, SupportTicketRecord, SessionCards, Freshness, type Row, ticketColumns, ticketFilters, useAdmin, valueText } from "./views";
 
-const groups: { title: string; links: [path: string, title: string, permission: string, icon: IconName][] }[] = [
-  { title: "Управление магазином", links: [["/", "Обзор", "dashboard:read", "grid"], ["/users", "Пользователи", "users:read", "users"],
-    ["/orders", "Заказы", "orders:read", "receipt"], ["/payments", "Финансы", "finance:read", "money"],
-    ["/subscriptions", "Подписки", "users:read", "layers"], ["/plans", "Тарифы", "plans:read", "layers"]] },
-  { title: "Коммуникации", links: [["/support", "Поддержка", "support:read", "support"], ["/segments", "Аудитории", "users:write", "users"]] },
-  { title: "Система", links: [["/operations", "Сервисы", "ops:read", "pulse"], ["/jobs", "Выдача", "jobs:read", "connect"],
-    ["/audit", "Журнал действий", "audit:read", "receipt"], ["/staff", "Сотрудники", "staff:read", "users"], ["/security", "Сессии", "", "key"]] },
+const groups: { title: string; links: [path: string, title: string, permission: string, icon: ComponentType<{ size?: number } >][] }[] = [
+  { title: "Управление магазином", links: [["/", "Обзор", "dashboard:read", DashboardIcon], ["/users", "Пользователи", "users:read", UsersIcon],
+    ["/orders", "Заказы", "orders:read", ReceiptIcon], ["/payments", "Финансы", "finance:read", WalletIcon],
+    ["/subscriptions", "Подписки", "users:read", SubscriptionIcon], ["/plans", "Тарифы", "plans:read", TagIcon]] },
+  { title: "Коммуникации", links: [["/support", "Поддержка", "support:read", HeadsetIcon], ["/segments", "Аудитории", "users:write", UsersGroupIcon]] },
+  { title: "Система", links: [["/operations", "Сервисы", "ops:read", ServerIcon], ["/jobs", "Выдача", "jobs:read", QueueIcon],
+    ["/audit", "Журнал действий", "audit:read", LogListIcon], ["/staff", "Сотрудники", "staff:read", UserCogIcon], ["/security", "Сессии", "", SessionIcon]] },
 ];
 
 function Guard() {
@@ -49,7 +57,8 @@ function Guard() {
       catch (error) { if (error instanceof ApiError && error.status === 401) return null; throw error; }
     }, retry: false, refetchInterval: 30_000,
   });
-  if (me.isPending || me.isError) return <SignatureScene brand={<BrandMark />}>
+  if (me.isPending) return <WorkspaceOpening />;
+  if (me.isError) return <SignatureScene brand={<BrandMark />}>
     <div className="admin-signin"><h1>Администрирование</h1><RequestState state={me} /></div>
   </SignatureScene>;
   if (!me.data) return <Navigate to="/login" replace />;
@@ -73,7 +82,7 @@ function CustomerSearch() {
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k" || event.repeat) return;
-      if (document.querySelector("dialog[open]:not(.admin-command-palette)")) return;
+      if (document.querySelector("dialog[open]:not(.admin-command-palette),.mz-command-deck[data-open=true]")) return;
       event.preventDefault();
       setOpen(true);
       input.current?.focus();
@@ -114,7 +123,7 @@ function CustomerSearch() {
 
   return <>
     <Button className="admin-search-trigger mz-shell-control" variant="secondary" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label="Поиск клиентов">
-      <Icon name="search" size={18} /><span className="admin-search-label">Поиск клиентов</span><kbd aria-hidden="true">Ctrl / ⌘ K</kbd>
+      <SearchIcon size={18} /><span className="admin-search-label">Поиск клиентов</span><kbd aria-hidden="true">Ctrl / ⌘ K</kbd>
     </Button>
     <Dialog open={open} title="Поиск клиентов" onClose={close} className="admin-command-palette">
       <div onKeyDown={event => {
@@ -130,7 +139,7 @@ function CustomerSearch() {
         <label htmlFor="admin-search-query">Почта, имя, Telegram ID, заказ, платёж или UUID подписки</label>
         <Input ref={input} id="admin-search-query" value={term} onChange={event => setTerm(event.target.value)}
           autoComplete="off" maxLength={160} minLength={2} required />
-        <Button type="submit" disabled={term.trim().length < 2} loading={pending}><Icon name="search" size={18} />Найти</Button>
+        <Button type="submit" disabled={term.trim().length < 2} loading={pending}><SearchIcon size={18} />Найти</Button>
       </form>
       {error && <ErrorSignal presentation={error} />}
       {result && <div aria-live="polite">
@@ -156,17 +165,32 @@ function Shell() {
   const navigate = useNavigate();
   const [hidden, hide] = useState(false);
   const [error, setError] = useState("");
-  const [menu, setMenu] = useState(false);
+  useMobileKeyboard();
   const location = useLocation();
+  // A new history entry starts closed in the same render, not in a delayed
+  // effect that could cancel a user's next opening after navigation.
+  const [deckState, setDeckState] = useState({ key: location.key, open: false });
+  if (deckState.key !== location.key) setDeckState({ key: location.key, open: false });
+  const menu = deckState.key === location.key && deckState.open;
+  function setMenu(open: boolean) { setDeckState({ key: location.key, open }); }
   const main = useRef<HTMLElement>(null);
   const visibleGroups = groups.map(group => ({ ...group, links: group.links.filter(([, , perm]) => !perm || session.permissions.includes(perm)) }));
   const visibleLinks = visibleGroups.flatMap(group => group.links);
-  const quickLinks = ["/", "/users", "/operations"].flatMap(path => visibleLinks.filter(link => link[0] === path));
+  const deckGroups = visibleGroups.map(group => ({ title: group.title, links: group.links.map(([path, label, , icon]) => ({ path, label, icon, quickLabel: path === "/users" ? "Клиенты" : undefined })) }));
   const active = visibleLinks.find(([path]) => path !== "/" && location.pathname.startsWith(path))?.[1] ?? "Обзор";
-  useEffect(() => {
+  // Only a page transition owns main focus. Query/hash navigation (including
+  // keyboard-operated tabs) keeps focus with the initiating control.
+  useLayoutEffect(() => {
     main.current?.focus({ preventScroll: true });
+  }, [location.pathname]);
+  useEffect(() => {
     document.title = active + " — " + brand;
-  }, [active, location.pathname, brand]);
+  }, [active, brand]);
+  function navigateDeck(path: string) {
+    setMenu(false);
+    navigate(path);
+    requestAnimationFrame(() => main.current?.focus({ preventScroll: true }));
+  }
   async function logout() {
     recovery?.close();
     hide(true); setError("");
@@ -181,40 +205,38 @@ function Shell() {
   const navigation = (close?: () => void) => <nav className="admin-nav" aria-label="Разделы администрирования">
     {visibleGroups.filter(group => group.links.length).map(group => <section key={group.title}>
       <p>{group.title}</p>
-      {group.links.map(([path, title, , icon]) => <NavLink end={path === "/"} key={path} to={path} className="mz-nav-link" onClick={close}>
-        <Icon name={icon} size={18} />{title}</NavLink>)}
+      {group.links.map(([path, title, , NavIcon]) => <NavLink end={path === "/"} key={path} to={path} className="mz-nav-link" onClick={close}>
+        <NavIcon size={18} />{title}</NavLink>)}
     </section>)}
   </nav>;
   const timeContext = adminTimeContext(new Date().toISOString());
   const profile = <div className="admin-rail-profile"><span className="admin-rail-name" title={session.user.username ?? session.user.email ?? undefined}>{session.user.username ?? session.user.email}</span>
     <Badge tone="accent">{session.user.role}</Badge>
     <div className="admin-time-context" title="Локальное время браузера. Смещение указано на текущий момент; исторические записи учитывают часовой пояс на дату события. Фильтры с отметкой UTC принимают UTC.">
-      <Icon name="clock" size={15}/><span>Локальное время<br/><span>{timeContext.zone}{timeContext.offset ? ` · ${timeContext.offset}` : ""}</span></span>
+      <ClockIcon size={15}/><span>Локальное время<br/><span>{timeContext.zone}{timeContext.offset ? ` · ${timeContext.offset}` : ""}</span></span>
     </div>
-    <Button variant="quiet" onClick={() => void logout()}><Icon name="out" size={16} />Выйти</Button></div>;
+    <Button variant="quiet" onClick={() => void logout()}><LogOutIcon size={16} />Выйти</Button></div>;
   return hidden ? <SignatureScene brand={<BrandMark />}>
     <div className="admin-signin"><h1>Выход из панели</h1><p role="status">{error || "Выходим…"}</p>
       {error && <Button variant="secondary" onClick={() => void logout()}>Повторить выход</Button>}</div>
   </SignatureScene> : <div className="shell">
     <LabyrinthBackground scene="admin" />
-    <a className="skip" href="#main">Перейти к содержимому</a>
-    <aside className="sidebar mz-floating-rail" {...geometryAttributes("cipher-duo", "panel")}><div className="admin-brand"><Link to="/" className="mz-brand-home"><BrandMark variant="wordmark" /></Link><span className="admin-product-brand">Управление</span></div>{navigation()}{profile}</aside>
-    <div className="body"><header className="admin-topbar mz-mobile-topbar">
-      <div className="admin-topbar__mobile"><IconButton className="mz-shell-control mz-mobile-menu" icon="menu" label="Открыть меню" aria-expanded={menu} onClick={() => setMenu(true)} />
-        <Link to="/" className="mz-brand-home"><BrandMark /></Link></div>
+    <a className="skip" href="#main" inert={menu}>Перейти к содержимому</a>
+    <aside className="sidebar mz-floating-rail" inert={menu} {...geometryAttributes("cipher-duo", "panel")}><div className="admin-brand"><Link to="/" className="mz-brand-home"><BrandMark variant="wordmark" /></Link><span className="admin-product-brand">Управление</span></div>{navigation()}{profile}</aside>
+    <div className="body" inert={menu}><header className="admin-topbar mz-mobile-topbar">
+      <div className="admin-topbar__mobile"><Link to="/" className="mz-brand-home"><BrandMark /></Link></div>
       <span className="admin-topbar__context">{active}</span>
       <div className="admin-topbar__identity mz-mobile-tools">{session.permissions.includes("users:read") && <CustomerSearch />}<NotificationCenter /></div>
     </header>
-      <MobileSidebar open={menu} title="Администрирование" onClose={() => setMenu(false)}>{navigation(() => {
-        setMenu(false);
-        requestAnimationFrame(() => main.current?.focus({ preventScroll: true }));
-      })}{profile}</MobileSidebar>
       <main id="main" className="admin-main" ref={main} tabIndex={-1}><PublicationRecoveryNotice /><Outlet /></main></div>
-    <MobileNavigation label="Быстрые разделы админки" expanded={menu} onMore={() => setMenu(true)}>
-      {quickLinks.map(([path, title, , icon]) => <NavLink end={path === "/"} key={path} to={path} aria-label={title}>
-        <Icon name={icon} size={19} />{path === "/users" ? "Клиенты" : title}
-      </NavLink>)}
-    </MobileNavigation>
+    <MobileCommandDeck label="Разделы администрирования" context="MZT / ADMIN"
+      groups={deckGroups} quickPaths={["/", "/users", "/operations"]} pathname={location.pathname}
+      open={menu} onOpenChange={setMenu} onNavigate={navigateDeck}
+      profile={<div className="admin-deck-profile">
+        <Identity name={session.user.username ?? session.user.email} contact={session.user.role === "OWNER" ? "Владелец" : session.user.role === "ADMIN" ? "Администратор" : "Поддержка"} embedded />
+        <div className="admin-time-context"><ClockIcon size={15}/><span>Локальное время<br/>{timeContext.zone}{timeContext.offset ? ` · ${timeContext.offset}` : ""}</span></div>
+        <Button variant="secondary" onClick={() => void logout()}><LogOutIcon size={16}/>Выйти</Button>
+      </div>}/>
   </div>;
 }
 
@@ -254,15 +276,15 @@ function Users() {
       ["registeredTo", "Конец периода регистрации (UTC)"], ...(canSeeFinance ?
         [["paidInWindow", "Оплатили в периоде", ["true"]] as [string, string, string[]]] : [])]}
     destination={row => "/users/" + row.id + search}
-    footer={canCreate && <section className="admin-manual-registration"><h2>Ручная регистрация</h2><p className="admin-meta">Создаёт заявку, а не активный аккаунт. Клиент самостоятельно завершает регистрацию.</p><UserCreate /></section>}>
+    creation={canCreate ? { label: "Ручная регистрация", icon: UserPlusIcon, render: onActivityChange => <section className="admin-manual-registration"><h2>Ручная регистрация</h2><p className="admin-meta">Создаёт заявку, а не активный аккаунт. Клиент самостоятельно завершает регистрацию.</p><UserCreate embedded onActivityChange={onActivityChange} /></section> } : undefined}>
     {canActivate && <CustomerListNavigation />}
   </List></div><Outlet /></>;
 }
-const customerTabs: { value: string; label: string; icon: IconName; overflow?: boolean }[] = [
-  { value: "overview", label: "Обзор", icon: "grid" }, { value: "subscription", label: "Подписка", icon: "layers" },
-  { value: "devices", label: "Устройства", icon: "monitor" }, { value: "finance", label: "Финансы", icon: "money", overflow: true },
-  { value: "security", label: "Безопасность", icon: "shield" }, { value: "contact", label: "Связь", icon: "support", overflow: true },
-  { value: "journal", label: "Журнал", icon: "clock", overflow: true },
+const customerTabs: { value: string; label: string; icon: ComponentType<{ size?: number }>; overflow?: boolean }[] = [
+  { value: "overview", label: "Обзор", icon: DashboardIcon }, { value: "subscription", label: "Подписка", icon: SubscriptionIcon },
+  { value: "devices", label: "Устройства", icon: MonitorIcon }, { value: "finance", label: "Финансы", icon: WalletIcon, overflow: true },
+  { value: "security", label: "Безопасность", icon: ShieldIcon }, { value: "contact", label: "Связь", icon: MessageCircleIcon, overflow: true },
+  { value: "journal", label: "Журнал", icon: HistoryIcon, overflow: true },
 ];
 
 function UserDetails() {
@@ -302,7 +324,7 @@ function CustomerDetails({ row }: { row: Row }) {
       </div>
       {coverage && <div className="customer-summary__coverage">
         {days !== null && <span><strong>{adminNumber(days)}</strong> дн. · до {adminTime(coverage.endsAt, "audit")}</span>}
-        {coverage.deviceLimit != null && <span><Icon name="monitor" size={18} />Лимит устройств: {adminNumber(coverage.deviceLimit)}</span>}
+        {coverage.deviceLimit != null && <span><MonitorIcon size={18} />Лимит устройств: {adminNumber(coverage.deviceLimit)}</span>}
       </div>}
     </section>
     <Tabs capsule label="Разделы карточки пользователя" items={tabs} value={tab} onChange={setTab}>
@@ -323,11 +345,15 @@ function CustomerDetails({ row }: { row: Row }) {
           <p>Всего заказов: {valueText(counts.orders)}</p>}
         {canSeeOrders && <Link className={buttonClass("secondary")} to={`/orders?userId=${row.id}`}>Заказы клиента</Link>}
       </section>}
-      {tab === "security" && <section className="mz-card panel"><h2>Способы входа и сессии</h2>
-        <CustomerCredentials row={row} />
-        {canSeeSessions && <><Link className={buttonClass("secondary")} to={`/users/${row.id}/sessions`}>Сессии клиента</Link>
-          <Action title="Завершить все сессии клиента" operation="user.sessions.revoke" permission="users:write"
-            target={row.id} version={String(row.version)} context={String(row.email ?? row.id)} /></>}
+      {tab === "security" && <section className="mz-card panel admin-customer-security"><h2>Способы входа и сессии</h2>
+        {canSeeSessions ? <>
+          <CustomerCredentials row={row} />
+          <section className="admin-customer-session-actions"><h3>Сеансы клиента</h3>
+            <Link className={buttonClass("secondary")} to={`/users/${row.id}/sessions`}>Сессии клиента</Link>
+            <Action title="Завершить все сессии клиента" operation="user.sessions.revoke" permission="users:write"
+              target={row.id} version={String(row.version)} context={String(row.email ?? row.id)} />
+          </section>
+        </> : <SemanticEmptyState kind="restricted" density="compact" title="Управление доступом и сеансами недоступно для вашей роли"/>}
       </section>}
       {tab === "contact" && <section className="mz-card panel"><h2>Обращения и сообщения</h2>
         <div className="mz-actions">
@@ -353,12 +379,12 @@ function OrderDetails() {
     <section className="mz-card panel"><h2>От оплаты до подключения</h2>
       <div className="admin-trace"><Timeline>
         <li><h3>Попытки оплаты</h3><Facts statusSource="/orders" data={row} keys={["attempts"]} />
-          {finance && <Link to={"/orders/" + row.id + "/finance"}>Финансовые операции заказа</Link>}</li>
+          {finance && <Link className={buttonClass("secondary")} to={"/orders/" + row.id + "/finance"}>Финансовые операции заказа <ArrowRightIcon size={16}/></Link>}</li>
         <li><h3>Распределение денег и период</h3><Facts data={row} keys={["allocation", "period"]} /></li>
         <li><h3>Задача выдачи</h3><Facts statusSource="/orders" data={row} keys={["job"]} /></li>
         <li><h3>Наблюдения панели</h3><Facts data={row} keys={["observations"]} /></li>
       </Timeline></div>
-      <Link to={"/support?orderId=" + row.id}>Обращения по заказу</Link></section>
+      <Link className={buttonClass("secondary")} to={"/support?orderId=" + row.id}>Обращения по заказу <ArrowRightIcon size={16}/></Link></section>
     <OrderActions row={row} />
   </>}</Detail>;
 }
@@ -382,7 +408,7 @@ function OrderFinance({ id }: { id: string }) {
     emptyTitle={attempts ? "Попыток оплаты пока нет" : "Финансовых операций пока нет"}
     filters={[["kind", "Тип записи", [{ value: "transactions", label: "Все денежные операции" },
       { value: "refunds", label: "Возвраты" }, { value: "disputes", label: "Споры по оплате" }, { value: "attempts", label: "Попытки оплаты" }]]]}>
-    <Link to={`/orders/${id}`}>К заказу</Link>
+    <Link className="mz-navigation-link" to={`/orders/${id}`}><ArrowLeftIcon size={16}/>К заказу</Link>
     <p className="admin-meta">Попытки оплаты не являются подтверждёнными денежными операциями.</p>
   </List>;
 }
@@ -402,13 +428,30 @@ function StaffProfile({ row }: { row: Row }) {
     <Facts statusSource="/staff" data={row} keys={staffProfileFields.filter(key => Object.hasOwn(row,key))} />
   </section>;
 }
-function StaffOnboarding() {
+function StaffOnboarding({ onActivityChange }: { onActivityChange: (active: boolean) => void }) {
   const allowed = useCan("staff:write");
+  const [creating, setCreating] = useState(false);
+  const [inviting, setInviting] = useState(false);
+  useEffect(() => { onActivityChange(creating || inviting); }, [creating, inviting, onActivityChange]);
+  useEffect(() => () => onActivityChange(false), [onActivityChange]);
   if (!allowed) return null;
   return <section className="admin-manual-registration"><h2>Добавление сотрудника</h2>
     <p className="admin-meta">Создайте учётную запись с временным паролем или сформируйте приглашение.</p>
-    <div className="admin-staff-onboarding"><StaffCreate /><Invite /></div>
+    <div className="admin-staff-onboarding"><div inert={inviting}><StaffCreate onActivityChange={setCreating} /></div><div inert={creating}><Invite onActivityChange={setInviting} /></div></div>
   </section>;
+}
+function PlansList() {
+  const allowed = useCan("plans:write");
+  return <List title="Тарифы" path="/plans" columns={["name", "deviceLimit", "isActive", "code", "revision"]}
+    filters={[["active", "В продаже", ["true", "false"]]]} destination={row => "/plans/" + row.id}
+    creation={allowed ? {label:"Создание тарифа", render:onActivityChange => <section className="admin-manual-registration"><h2>Создание тарифа</h2><PlanCreate embedded onActivityChange={onActivityChange}/></section>} : undefined} />;
+}
+function StaffList() {
+  const allowed = useCan("staff:write");
+  return <List title="Сотрудники" path="/staff"
+    columns={["username", "role", "status", "activeSessions", "displayName", "enrollmentState", "createdAt", "lastLoginAt"]}
+    filters={[["q", "Имя пользователя"], ["role", "Роль", ["OWNER", "ADMIN", "SUPPORT"]], ["status", "Статус", ["ACTIVE", "BLOCKED", "DEACTIVATED"]]]}
+    destination={row => "/staff/" + row.id} creation={allowed ? {label:"Добавление сотрудника", icon:UserPlusIcon, render:onActivityChange => <StaffOnboarding onActivityChange={onActivityChange}/>} : undefined} />;
 }
 function OwnSessions() {
   const [securityOpen, setSecurityOpen] = useState<string | null>("sessions");
@@ -467,7 +510,7 @@ function OwnSessions() {
         <p>Добавьте ключ в приложение-аутентификатор. <CodeDisplay>{setup.secret}</CodeDisplay></p>
         <label>Код приложения<Input name="code" required autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" /></label>
         <Button type="submit" loading={busy}>Подключить</Button>
-        <Button variant="quiet" onClick={() => setSetup(undefined)}>Отмена</Button>
+        <Button variant="secondary" onClick={() => setSetup(undefined)}>Отмена</Button>
       </form>}
       {codes.length > 0 && <><p>Сохраните резервные коды. Они показаны один раз.</p>
         <ul>{codes.map(code => <li key={code}><CodeDisplay>{code}</CodeDisplay></li>)}</ul>
@@ -504,8 +547,8 @@ function Operations() {
   const diagnosticProduct = productDiagnosticFacts(product);
   const configuration = service.isError ? undefined : diagnosticProduct;
   return <><PageHeader title="Сервисы" description="Состояние фоновых процессов и внешних зависимостей." />
-    <RequestState state={service} layout="compact-records" label="Получаем состояние сервисов…" />
-    {snapshot && <><p className="admin-meta"><time dateTime={snapshot.asOf}>Обновлено {adminTime(snapshot.asOf)}</time>{service.isError && " · Последние известные данные"}</p>
+    <RequestState state={service} layout="compact-records" label="Получаем состояние сервисов…" retryInToolbar={Boolean(snapshot)} />
+    {snapshot && <><ReadListToolbar label="Управление наблюдениями сервисов" state={service} context={<p className="admin-meta"><time dateTime={snapshot.asOf}>Обновлено {adminTime(snapshot.asOf)}</time>{service.isError && " · Последние известные данные"}</p>} />
       <section className="mz-card panel admin-service-section"><h2>Состояние сервисов</h2>
         <p className="admin-meta">Результаты проверок, а не настройки установки.</p>
         {!service.isError && !service.isPending && !snapshot.services.length && <SemanticEmptyState kind="observation" title="Наблюдений пока нет"><p className="admin-meta">Нет данных для оценки.</p></SemanticEmptyState>}
@@ -545,22 +588,23 @@ function Inventory() {
   const health = useAdmin<OperationsStatus>("/operations/status", 30_000);
   const panelHealth = health.data?.services.find(source => source.key === "panel");
   const canStart = Boolean(state.data?.configured && !state.isError && !health.isError && panelHealth?.state === "FRESH" && panelHealth.reasonCode !== "PANEL_DISABLED");
-  const current = state.data?.items.find(row => ["QUEUED", "RUNNING"].includes(String(row.status)));
-  const checked = typeof current?.offset === "number" && Number.isInteger(current.offset) && current.offset >= 0 ? current.offset : null;
-  const total = current?.expectedTotal == null ? null : Number(current.expectedTotal);
-  const measured = total !== null && Number.isInteger(total) && total > 0 && checked !== null && checked <= total;
+  const current = readDenied(state) ? undefined : state.data?.items.find(row => ["QUEUED", "RUNNING"].includes(String(row.status)));
+  const checked = typeof current?.offset === "number" && Number.isSafeInteger(current.offset) && current.offset >= 0 ? current.offset : null;
+  const total = typeof current?.expectedTotal === "number" ? current.expectedTotal : typeof current?.expectedTotal === "string" && current.expectedTotal.trim() ? Number(current.expectedTotal) : null;
+  const measured = processingFraction(checked, total) !== null;
   return <><PageHeader title="Сверка с Remnawave" description="Чтение профилей и поиск расхождений в привязках. Применение изменений выполняется отдельно." />
     <RequestState state={state} label="Получаем состояние сверки…" />
-    {state.data && <section className="mz-card panel">
+    {state.data && !readDenied(state) && <section className="mz-card panel">
       <div className="admin-panel-title"><h2>Текущий процесс</h2>
         <InfoTip label="Как считаются расхождения" text="Сверка сравнивает полученную страницу профилей с локальными привязками. Подтверждение контактов и конфликтов выполняется отдельно." />
       </div>
       <p className="admin-meta">До {state.data.pageSize} записей на запрос с паузой от {state.data.cadenceSeconds} с.</p>
       {current && <div className="admin-inventory-progress">
-        <p role="status">Проверено {checked ?? "—"}{measured ? ` из ${total}` : ""} · <StatusView presentation={lookupStatus(panelInventory, current.status, "admin")} mode="compact" /></p>
-        <progress aria-label="Прогресс сверки" max={measured ? total : undefined} value={measured ? checked ?? undefined : undefined} />
+        <ProcessingProgress label="Прогресс сверки" value={checked} total={total}
+          summary={<>Проверено {checked === null ? "—" : adminNumber(checked)}{measured && total !== null ? " из " + adminNumber(total) : ""}</>}
+          status={<StatusView presentation={lookupStatus(panelInventory, current.status, "admin")} mode="compact" />} />
         <Facts data={current} keys={["matched", "unbound", "conflicts", "purchasePauseUntil"]} />
-        <Link to={`/operations/inventory/${current.id}`}>Посмотреть расхождения</Link>
+        <Link className={buttonClass("secondary")} to={`/operations/inventory/${current.id}`}>Посмотреть расхождения <ArrowRightIcon size={16}/></Link>
       </div>}
       {!state.data.configured ? <p className="admin-meta">Сверка не настроена. Подключите чтение профилей в конфигурации VPS. История остаётся доступна.</p> :
         !canStart && <p className="admin-meta">Новый запуск недоступен до успешной проверки Remnawave. История остаётся доступна.</p>}
@@ -570,7 +614,7 @@ function Inventory() {
     </section>}
     <List title="История сверок" path="/operations/inventory" nested polling={5_000} listTitle="Запуски сверки" emptyTitle="Сверок пока нет" columns={["status", "offset", "expectedTotal", "matched", "unbound", "conflicts", "purchasePauseUntil", "errorCode", "createdAt"]}
       destination={row => `/operations/inventory/${row.id}`}
-      actions={rows => rows.map(row => <section key={row.id}>
+      actions={rows => rows.filter(row => row.adoptionAvailable === true || Number(row.adoptionQueued) > 0).map(row => <section key={row.id} className="admin-diagnostic-actions" aria-label={"Действия сверки · " + shortReference(row.id)}>
         {row.adoptionAvailable === true && <Action title={"Применить подтверждаемые совпадения · " + shortReference(row.id)}
           operation="inventory.apply_candidates" permission="bindings:write" target={row.id} version={0}
           context="Каждый профиль проверяется отдельно. Записи с конфликтом остаются на ручной сверке." />}
@@ -607,12 +651,12 @@ export default function AdminWorkspace() {
       <Route path="users/:id/notices" element={<Permit permission="users:write"><ForId render={id =>
         <List title="Сервисные сообщения клиента" path={`/users/${id}/notices`}
           columns={["title", "body", "createdAt", "readAt"]}>
-          <Link to={`/users/${id}`}>К карточке клиента</Link>
+          <Link className="mz-navigation-link" to={`/users/${id}`}><ArrowLeftIcon size={16}/>К карточке клиента</Link>
         </List>} /></Permit>} />
       <Route path="users/:id/sessions" element={<Permit permission="users:write"><ForId render={id =>
         <List title="Сессии клиента" path={`/users/${id}/sessions`}
           columns={[]} listTitle="Сеансы клиента" emptyTitle="Сеансов пока нет" renderRows={rows => <SessionCards rows={rows} />}>
-          <Link to={`/users/${id}`}>К карточке клиента</Link>
+          <Link className="mz-navigation-link" to={`/users/${id}`}><ArrowLeftIcon size={16}/>К карточке клиента</Link>
         </List>} /></Permit>} />
       <Route path="orders" element={<List title="Заказы" path="/orders" columns={orderColumns} filters={orderFilters}
         destination={row => "/orders/" + row.id} />} />
@@ -621,7 +665,7 @@ export default function AdminWorkspace() {
       <Route path="payments" element={<Permit permission="finance:read"><List title="Финансовые операции" path="/payments/transactions"
         columns={movementColumns}
         filters={[["currency", "Валюта", ["RUB", "USD", "XTR"]], ["unallocated", "Не распределено", ["true"]]]}>
-        <FinanceNavigation /><p className="admin-meta">Денежные операции по каждой валюте отдельно. Поступления, возвраты и споры не смешиваются с попытками оплаты.</p><Link className={buttonClass("quiet")} to="/payments/attempts?stuck=true">Платежи, требующие проверки <Icon name="arrow" size={16} /></Link></List></Permit>} />
+        <FinanceNavigation /><p className="admin-meta">Денежные операции по каждой валюте отдельно. Поступления, возвраты и споры не смешиваются с попытками оплаты.</p><Link className={buttonClass("secondary")} to="/payments/attempts?stuck=true">Платежи, требующие проверки <ArrowRightIcon size={16}/></Link></List></Permit>} />
       <Route path="payments/attempts" element={<Permit permission="finance:read">
         <List title="Попытки оплаты" path="/payments/attempts"
           columns={["id", "orderId", "status", "amount", "currency", "reasonCode", "channel", "updatedAt", "nextCheckAt"]}
@@ -648,9 +692,8 @@ export default function AdminWorkspace() {
         {row.revision !== null && row.currentRevision === row.revision && <Action title="Запросить повторную проверку"
           operation="job.requeue" permission="jobs:write" target={row.id} version={String(row.revision)} />}
       </>}</Detail>} />
-      <Route path="plans" element={<List title="Тарифы" path="/plans" columns={["name", "deviceLimit", "isActive", "code", "revision"]}
-        filters={[["active", "В продаже", ["true", "false"]]]} destination={row => "/plans/" + row.id}><PlanCreate /></List>} />
-      <Route path="plans/:id" element={<PlanDetail actions={(plan, versions, publications, section) => <PlanActions plan={plan} versions={versions} publications={publications} section={section} />} />} />
+      <Route path="plans" element={<PlansList />} />
+      <Route path="plans/:id" element={<PlanDetail actions={(plan, versions, publications, section, readUnavailable) => <PlanActions plan={plan} versions={versions} publications={publications} section={section} readUnavailable={readUnavailable} />} />} />
       <Route path="support" element={<SupportQueue />}>
         <Route path=":id" element={<SupportDetail command={(ticket, _refresh, history) => <SupportActions key={ticket.id} ticket={ticket} history={history} />} />} />
       </Route>
@@ -660,13 +703,10 @@ export default function AdminWorkspace() {
       <Route path="audit/:id" element={<Permit permission="audit:read"><Detail title="Запись аудита" path="/audit">
         {row => <section className="mz-card panel"><Facts statusSource="/audit" data={row} /></section>}
       </Detail></Permit>} />
-      <Route path="staff" element={<Permit permission="staff:read"><List title="Сотрудники" path="/staff"
-        columns={["username", "role", "status", "activeSessions", "displayName", "enrollmentState", "createdAt", "lastLoginAt"]}
-        filters={[["q", "Имя пользователя"], ["role", "Роль", ["OWNER", "ADMIN", "SUPPORT"]], ["status", "Статус", ["ACTIVE", "BLOCKED", "DEACTIVATED"]]]}
-        destination={row => "/staff/" + row.id} footer={<StaffOnboarding />} /></Permit>} />
+      <Route path="staff" element={<Permit permission="staff:read"><StaffList /></Permit>} />
       <Route path="staff/:id" element={<Permit permission="staff:read"><Detail title="Сотрудник" path="/staff" hideTitle>{row => <>
         <StaffProfile row={row} /><StaffActions key={row.id} row={row} />
-        <Disclosure variant="group" icon="terminal" label="Техническая информация" description="Идентификаторы и служебные данные">
+        <Disclosure variant="group" icon={TerminalSquareIcon} label="Техническая информация" description="Идентификаторы и служебные данные">
           <Facts statusSource="/staff" data={row} keys={Object.keys(row).filter(key => !staffProfileFields.includes(key) && key !== "role" && key !== "status")} />
         </Disclosure>
       </>}</Detail></Permit>} />
@@ -681,11 +721,11 @@ export default function AdminWorkspace() {
       <Route path="operations" element={<Operations />} />
       <Route path="operations/inventory" element={<Permit permission="jobs:write"><Inventory /></Permit>} />
       <Route path="operations/inventory/:id" element={<Permit permission="jobs:write"><ForId render={id =>
-        <List title="Расхождения панели" path={`/operations/inventory/${id}/findings`} polling={5_000} columns={["code", "remoteUserId", "userId", "adoptionState", "adoptionCode", "createdAt"]}
+        <List title="Расхождения панели" path={`/operations/inventory/${id}/findings`} polling={5_000} columns={["code", "remoteUserId", "userId", "adoptionState", "adoptionCode", "createdAt"]} priority={["code", "remoteUserId", "userId", "adoptionState"]}
           actions={rows => rows.filter(row => row.adoptionAvailable === true).map(row => {
             const preview = row.adoptionPreview as { approval: string; resolvable: boolean; panelExpiresAt: string;
               paidEndsAt: string | null; localEndAt: string | null; resultEndsAt: string; deviceLimit: number } | null;
-            return <section key={row.id}>
+            return <section key={row.id} className="admin-diagnostic-actions" aria-label={"Действия расхождения · " + shortReference(row.id)}>
               {preview && <Facts data={{ panelExpiresAt: preview.panelExpiresAt, paidEndsAt: preview.paidEndsAt,
                 localEndAt: preview.localEndAt, resultEndsAt: preview.resultEndsAt, deviceLimit: preview.deviceLimit }} />}
               <Action title={(row.code === "PANEL_CONTACT_LOCAL_SUBSCRIPTION" || preview ? "Перепроверить конфликт" : "Принять профиль") + " · " + shortReference(row.id)}
@@ -696,7 +736,7 @@ export default function AdminWorkspace() {
                 context="Локальные оплаченные периоды сохранятся. При необходимости срок профиля будет увеличен." />}
             </section>;
           })}>
-          <Link to="/operations/inventory">Все запуски</Link>
+          <Link className="mz-navigation-link" to="/operations/inventory"><ArrowLeftIcon size={16}/>Все запуски</Link>
         </List>} /></Permit>} />
       <Route path="operations/panel-access" element={<Permit permission="access:write">
         <List title="История операций подключения" path="/operations/panel-access" listTitle="Операции подключения" emptyTitle="Операций подключения пока нет"
@@ -745,18 +785,13 @@ function SupportRail() {
   return <section className="mz-card panel">
     <h2>Обращения</h2>
     <RequestState state={query} />
-    {query.data && !query.isError && (query.data.items.length ? <ul className="admin-support-list">
+    {query.data && !query.isError && <ReadListToolbar label="Управление очередью обращений" state={query} context={<span className="mz-data-list-count">{adminNumber(query.data.items.length)} на странице</span>} />}
+    {query.data && !query.isError && (query.data.items.length ? <div className="admin-support-list"><RecordList>
       {query.data.items.map(ticket => {
         const to = "/support/" + ticket.id;
-        return <li key={ticket.id}><Link to={to} state={{ returnTo, focusRow: ticket.id }}
-          aria-current={pathname === to ? "page" : undefined}>
-          <SupportTicketIdentity ticket={ticket} />
-          <span><StatusView presentation={lookupStatus(ticketStates, ticket.status, "admin")} mode="compact" /></span>
-          {typeof ticket.customer === "string" && ticket.customer && <small className="admin-meta">{ticket.customer}</small>}
-          <small className="admin-meta">{adminTime(ticket.updatedAt)}{typeof ticket.unread === "number" && ticket.unread > 0 ? ` · Новых: ${ticket.unread}` : ""}</small>
-        </Link></li>;
+        return <li key={ticket.id}><SupportTicketRecord ticket={ticket} to={to} returnTo={returnTo} selected={pathname === to}/></li>;
       })}
-    </ul> : <p className="admin-meta">Обращений нет.</p>)}
+    </RecordList></div> : <p className="admin-meta">Обращений нет.</p>)}
   </section>;
 }
 
@@ -787,11 +822,11 @@ function SupportActions({ ticket, history }: { ticket: { id: string; [key: strin
           fields={[{ name: "priority", label: "Приоритет", options: ["LOW", "NORMAL", "HIGH", "URGENT"], value: String(ticket.priority ?? "NORMAL") }]}
           renderFields={pending => <SupportChoice key={String(ticket.priority)} name="priority" label="Приоритет" disabled={pending} value={String(ticket.priority ?? "NORMAL")} options={["LOW", "NORMAL", "HIGH", "URGENT"].map(priority => ({ value: priority, label: lookupStatus(ticketPriorities, priority, "admin").label, icon: <StatusSymbol symbol={lookupStatus(ticketPriorities, priority, "admin").symbol}/> }))}/>} />
       }, {
-        id: "operator", label: "Оператор", value: typeof ticket.assignee === "string" && ticket.assignee ? ticket.assignee : "Не назначен", icon: <Icon name="users" size={28}/>,
+        id: "operator", label: "Оператор", value: typeof ticket.assignee === "string" && ticket.assignee ? ticket.assignee : "Не назначен", icon: <UserCogIcon size={28}/>,
         content: <><RequestState state={staff}/>{staff.data && <Action key={assigned} {...common} embedded title="Назначить ответственного" operation="support.action" permission="support:write"
           fields={[{ name: "assigneeId", label: "Ответственный", options, required: false, clearable: true, value: assigned }]} />}</>
       }] : []),
-      { id: "history", label: "История", icon: <Icon name="clock" size={28}/>, content: history },
+      { id: "history", label: "История", icon: <HistoryIcon size={28}/>, content: history },
     ] satisfies CommandDockItem[]} />
   </>;
 }

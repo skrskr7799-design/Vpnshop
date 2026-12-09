@@ -1,4 +1,5 @@
-import { BrandMark, Button, CodeDisplay, FormField, Icon, Input, PasswordInput, passkeysSupported, BrandOpening, playEntry, SignatureScene } from "@vpn/ui";
+import { UserIcon } from "@vpn/ui/atelier";
+import { BrandMark, Button, CodeDisplay, FormField, Input, PasswordInput, passkeysSupported, BrandOpening, playEntry, SignatureScene, PasskeyLoginButton } from "@vpn/ui";
 import { passkeyPresentation } from "@vpn/ui/passkey-error";
 import { ErrorSignal, type ErrorSignalPresentation } from "@vpn/ui/error-signal";
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent } from "react";
@@ -27,6 +28,7 @@ export function Login({ invitation = false }: { invitation?: boolean }) {
   const [issue, setIssue] = useState<ErrorSignalPresentation | null>(null);
   const [passwordMismatch, setPasswordMismatch] = useState(false);
   const [pending, setPending] = useState(false);
+  const [passkeyPending, setPasskeyPending] = useState(false);
   const [recover, setRecover] = useState(false);
   const [opening, setOpening] = useState(false);
   const entry = useRef<AbortController>(null);
@@ -85,10 +87,10 @@ export function Login({ invitation = false }: { invitation?: boolean }) {
   }
   async function passkey() {
     if (pending) return;
-    setPending(true); setIssue(null);
+    setPending(true); setPasskeyPending(true); setIssue(null);
     try { await advance(await staffPasskeyLogin()); }
     catch (error) { setIssue(passkeyPresentation(error, "authentication", value => adminError(value, "authentication"))); }
-    finally { setPending(false); }
+    finally { setPasskeyPending(false); setPending(false); }
   }
   const changing = stage?.step === "change_password";
   return <>{opening && <BrandOpening />}<div className="mz-entry-content" inert={opening}><SignatureScene brand={<BrandMark />}>
@@ -103,7 +105,7 @@ export function Login({ invitation = false }: { invitation?: boolean }) {
       <Button onClick={() => { setCodes([]); void entered().catch(error => setIssue(adminError(error, "authentication"))); }}>Коды сохранены</Button>
     </> : <form onSubmit={event => void submit(event)} key={stage?.token ?? "login"}>
       {invitation && <label>Код приглашения<Input name="token" required autoComplete="off" /></label>}
-      {!stage && <label>Имя пользователя<span className="mz-input-icon"><Icon name="users" size={19} />
+      {!stage && <label>Имя пользователя<span className="mz-input-icon"><UserIcon size={19} />
         <Input name="username" required minLength={3} maxLength={48} pattern={"[A-Za-z0-9][A-Za-z0-9._\\-]{2,47}"}
           autoComplete="username" autoCapitalize="none" spellCheck={false} /></span></label>}
       {(!stage || changing) && <label>{changing ? "Новый пароль" : "Пароль"}<PasswordInput name="password" required minLength={changing || invitation ? 12 : undefined} maxLength={128}
@@ -112,16 +114,14 @@ export function Login({ invitation = false }: { invitation?: boolean }) {
       {stage?.secret && <p>Добавьте ключ в приложение-аутентификатор. <CodeDisplay>{stage.secret}</CodeDisplay></p>}
       {stage && !changing && <label>{recover ? "Резервный код" : "Код приложения"}<Input name="code" required autoComplete="one-time-code"
         inputMode={recover ? "text" : "numeric"} pattern={recover ? undefined : "[0-9]{6}"} /></label>}
-      <Button type="submit" loading={pending}>{changing ? "Сменить пароль" : stage ? "Подтвердить" : invitation ? "Активировать" : "Продолжить"}</Button>
+      <Button type="submit" disabled={pending} loading={pending && !passkeyPending}>{changing ? "Сменить пароль" : stage ? "Подтвердить" : invitation ? "Активировать" : "Продолжить"}</Button>
       {stage && <div className="actions">
         {!stage.secret && !changing && <Button variant="secondary" onClick={() => setRecover(!recover)}>{recover ? "Код приложения" : "Использовать резервный код"}</Button>}
         <Button variant="quiet" onClick={() => { setStage(undefined); setRecover(false); setPasswordMismatch(false); setIssue(null); }}>Начать заново</Button>
       </div>}
     </form>}
     {passkeysEnabled && !invitation && !stage && !recoveryCodes.length &&
-      <Button variant="secondary" disabled={pending || !passkeysSupported()} onClick={() => void passkey()}>
-        <Icon name="key" size={17} />Войти с ключом доступа
-      </Button>}
+      <PasskeyLoginButton disabled={pending || !passkeysSupported()} loading={passkeyPending} onClick={() => void passkey()}/>}
     {passkeysEnabled && !invitation && !stage && !passkeysSupported() && <p>Браузер не поддерживает вход с ключом доступа.</p>}
     {!stage && !recoveryCodes.length && <Link to={invitation ? "/login" : "/invitation"}>{invitation ? "Ко входу" : "У меня есть приглашение"}</Link>}
   </section></SignatureScene></div></>;

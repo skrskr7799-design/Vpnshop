@@ -1,0 +1,86 @@
+/* RF-02A — existing ActionRail, independent list actions, no navigation tab changes. */
+.admin-list-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+}
+.admin-list-toolbar-label { display: grid; gap: 2px; min-width: 0; }
+.admin-list-toolbar > .mz-action-rail { margin-inline-start: auto; max-width: 100%; }
+.admin-list-toolbar > .mz-action-rail[data-appearance="unified"] { border-radius: var(--mz-soft-rail-radius); }
+.admin-list-toolbar > .mz-action-rail[data-appearance="unified"] > .mz-icon-button { border-radius: var(--mz-soft-active-radius); }
+.admin-list-toolbar > .mz-action-rail[data-appearance="individual"] > .mz-icon-button {
+  background: var(--mz-raised); border-color: var(--mz-line);
+}
+.admin-list-toolbar .mz-action-rail > .mz-icon-button {
+  position: relative; min-width: 44px; min-height: 44px; color: var(--mz-secondary);
+}
+.admin-list-toolbar .mz-action-rail > .mz-icon-button:is([aria-expanded="true"],[aria-pressed="true"],[data-selected="true"]):not(:disabled) {
+  background: var(--mz-focus-surface); color: var(--mz-violet);
+}
+.admin-list-toolbar .mz-icon-button[data-selected="true"]::after {
+  content: ""; position: absolute; inset-block-end: 4px; inset-inline: 35%;
+  height: 2px; border-radius: var(--mzt-geometry-marker); background: currentColor;
+}
+.admin-list-toolbar .admin-list-refresh > .mz-living-refresh {
+  position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none;
+}
+.admin-list-toolbar .admin-list-refresh .mz-refresh-current,
+.admin-list-toolbar .admin-list-refresh .mz-refresh-reserve { font-size: 0; gap: 0; }
+.admin-list-toolbar .admin-list-refresh:has([data-refresh-active="true"]) > svg { visibility: hidden; }
+.admin-list-panel[hidden] { display: none !important; }
+.admin-list-panel { min-width: 0; }
+.admin-list-panel .filters { width: 100%; }
+@media (min-width: 820px) {
+  .admin-list-toolbar .mz-icon-button[aria-pressed] { display: none; }
+  .admin-list-toolbar > .mz-action-rail[data-appearance="unified"]:has(> .mz-icon-button[aria-pressed]):has(> .mz-icon-button:nth-child(2)):not(:has(> .mz-icon-button:nth-child(3))) {
+    padding: 0; border: 0; background: transparent;
+  }
+  .admin-list-toolbar > .mz-action-rail[data-appearance="unified"]:has(> .mz-icon-button[aria-pressed]):has(> .mz-icon-button:nth-child(2)):not(:has(> .mz-icon-button:nth-child(3))) > .mz-icon-button:not([aria-pressed]) {
+    border-radius: var(--mzt-geometry-control); border-color: var(--mz-line); background: var(--mz-raised);
+  }
+}
+@media (forced-colors: active) {
+  .admin-list-toolbar .mz-icon-button:is([aria-expanded="true"],[aria-pressed="true"],[data-selected="true"]) {
+    outline: 1px solid Highlight; outline-offset: -2px;
+  }
+}
+
+/* RF-02B: creation uses the same rail and the original command confirmation engine. */
+.admin-list-creation > .admin-manual-registration { border: 1px solid var(--mz-line); border-radius: var(--mzt-geometry-card); padding: 12px; background: var(--mz-surface); }
+.admin-list-creation .command form { margin-block: 4px 0; }
+.admin-list-creation .admin-staff-onboarding > div { min-width: 0; }
+.admin-identity-records .mz-record-identity { width: 100%; gap: 8px; }
+:is(.admin-identity-records,.admin-compact-records) td:first-child > a { width: 100%; min-width: 0; }
+.admin-density-customer.admin-density-customer { grid-template-columns: minmax(0,1fr) auto; gap: 0 8px; }
+.admin-density-customer .admin-density-customer-time { grid-column: 1 / -1; padding-inline-start: 44px; }
+.admin-density-customer .admin-density-customer-status { grid-column: 2; }
+.admin-density-customer-link .mz-record-identity { width: 100%; gap: 8px; }
+@media (max-width: 819px) {
+  :is(.admin-identity-records,.admin-compact-records) .mz-table-scroll { border: 0; background: transparent; }
+  :is(.admin-identity-records,.admin-compact-records) tbody { display: grid; gap: 8px; }
+  :is(.admin-identity-records,.admin-compact-records) tbody tr { border: 1px solid var(--mz-line); border-radius: var(--mzt-geometry-card); grid-template-columns: minmax(0,1fr) minmax(0,1fr); padding: 10px 12px; }
+  :is(.admin-identity-records,.admin-compact-records) tbody tr:last-child { border-block-end: 1px solid var(--mz-line); }
+  :is(.admin-identity-records,.admin-compact-records) tbody tr td, :is(.admin-identity-records,.admin-compact-records) tbody tr:nth-child(even) td, :is(.admin-identity-records,.admin-compact-records) tbody tr:hover td { min-width: 0; background: transparent; }
+  :is(.admin-identity-records,.admin-compact-records) td:first-child > a { min-height: 44px; }
+  .admin-identity-records:not([data-all-columns]) td[data-column="status"]::before, .admin-identity-records:not([data-all-columns]) td[data-column="isActive"]::before { content: none; }
+  .admin-identity-records:not([data-all-columns]) td[data-column="status"], .admin-identity-records:not([data-all-columns]) td[data-column="isActive"] { grid-column: 2; grid-row: 2; justify-items: end; align-content: center; }
+  .admin-identity-records[data-record-kind="staff"]:not([data-all-columns]) td[data-column="activeSessions"] { grid-column: 1/-1; }
+}
+
+/* RF-02C3C: ordinary record tables keep one surface per row at mobile widths.
+   Diagnostic action groups are deliberately separate from the read table:
+   protected commands retain their own disclosure, proof and target. */
+.admin-diagnostic-actions { display: grid; gap: var(--mz-space-2); min-width: 0; }
+.admin-diagnostic-actions:empty { display: none; }
+.admin-diagnostic-actions > .facts { margin: 0; min-width: 0; }
+.admin-inventory-progress > a.mz-button { justify-self: start; max-width: 100%; white-space: normal; }
+.admin-trace a.mz-button { max-width: 100%; white-space: normal; }
+.admin-list-layout > a.mz-navigation-link { justify-self: start; width: fit-content; max-width: 100%; min-height: 44px; display: inline-flex; align-items: center; gap: var(--mz-space-2); }
+@media (max-width: 819px) {
+  .admin-compact-records td[data-column="allocation"], .admin-compact-records td[data-column="body"] { grid-column: 1/-1; }
+  .admin-compact-records td[data-column="amountMinor"] .admin-money { font-size: 1rem; font-weight: 650; }
+  .admin-compact-records td[data-column="code"] { grid-column: 1/-1; }
+}

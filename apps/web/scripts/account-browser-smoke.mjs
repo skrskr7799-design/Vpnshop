@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { launchChromium } from "../../../scripts/smoke-chromium.mjs";
 import { serveAsset, visualQa } from "../../../scripts/visual-qa.mjs";
-import { verifyMobileSidebar, verifyMobileNavMotion } from "../../../scripts/smoke-mobile-sidebar.mjs";
+import { verifyMobileCommandDeck } from "../../../scripts/smoke-mobile-sidebar.mjs";
+import { captureAtelierNavigation } from "../../../scripts/atelier-fast-browser.mjs";
 import { verifyComposerMotion } from "../../../scripts/smoke-composer-motion.mjs";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -52,10 +53,13 @@ let subscriptionState = "ACTIVE";
 let longOrderRecord = false;
 const longOrderName = "MZT Corporate International Extended Subscription";
 let registeredDevices = 1;
+let holdInitialDevices = false;
 let managementCalls=0, managementKey, managementBody, managementAction, failManagementRead=false;
 let holdManagementResponse;
 let accessRequests = 0;
 let slowOverview = false;
+let longSessionFacts = false;
+let holdOpeningSession = false;
 let oauthEnabled = false;
 let mailEnabled = true;
 let productState;
@@ -118,6 +122,7 @@ const server = createServer(async (req, res) => {
     return json(nameAvailability);
   }
   if (path === "/api/auth/me") {
+    for (let i = 0; holdOpeningSession && i < 200; i++) await delay(50);
     const profileUser = profileVariant === "verified" ? { ...user, emailVerified: true } :
       profileVariant === "no-email" ? { ...user, email: null, emailVerified: false } :
       profileVariant === "no-name" ? { ...user, mztName: null } : user;
@@ -192,8 +197,8 @@ const server = createServer(async (req, res) => {
     } catch { return json({ error: { code: "PASSKEY_FAILED" } }, 401); }
   }
   if (path === "/api/auth/sessions") return json({ sessions: [{ id: sessionId, device: "RAW_USER_AGENT_FIXTURE", current: true,
-    createdAt: now, lastSeenAt: now, expiresAt: later, client: { deviceType: "mobile", browser: "Safari", os: "iOS" },
-    network: { prefix: "203.0.113.0/24", source: "session_issue_or_refresh", approximateCity: null } }] });
+    createdAt: now, lastSeenAt: now, expiresAt: later, ...(longSessionFacts ? {loginMethod:"PASSKEY"} : {}), client: { deviceType: "mobile", browser: longSessionFacts ? "SyntheticBrowserWithAVeryLongNameWithoutSpaces" : "Safari", os: "iOS" },
+    network: { prefix: longSessionFacts ? "2001:db8:1234:5678::/64" : "203.0.113.0/24", source: "session_issue_or_refresh", approximateCity: null } }] });
   if (path === "/api/plans") {
     for (let i = 0; slowCatalog && i < 200; i++) await delay(50);
     if (failCatalog) return json({ error: { code: "INTERNAL" } }, 503);
@@ -237,7 +242,10 @@ const server = createServer(async (req, res) => {
     if(failManagementRead) {failManagementRead=false;return json({error:{code:"UNAVAILABLE"}},503);}
     return json({enabled:true,linkAllowed:true,remaining:2,version:now,actions:managementAction?[managementAction]:[]});
   }
-  if (path === "/api/me/subscription/devices") return json({ total: registeredDevices, limit: 3, items: registeredDevices ? [{ selector: "a".repeat(64), platform: "Android", model: "Synthetic device", registeredAt: now, updatedAt: now }] : [] });
+  if (path === "/api/me/subscription/devices") {
+    for (let i = 0; holdInitialDevices && i < 200; i++) await delay(50);
+    return json({ total: registeredDevices, limit: 3, items: registeredDevices ? [{ selector: "a".repeat(64), platform: "Android", model: "Synthetic device", registeredAt: now, updatedAt: now }] : [] });
+  }
   if (path === "/api/me/subscription/renewal") return json({ estimatedEndAt: later });
   if (path === "/api/me/subscription") {
     for (let i = 0; slowOverview && i < 200; i++) await delay(50);
@@ -278,6 +286,7 @@ const server = createServer(async (req, res) => {
 
 let chromium;
 try {
+  browserSmoke: {
   await readFile(join(dist, "index.html"));
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -312,16 +321,25 @@ try {
   }
   const text = value => "Boolean(document.body?.innerText.includes(" + JSON.stringify(value) + "))";
   async function click(value) {
-    const target = `[...document.querySelectorAll("a,button")].find(e => e.checkVisibility() && !e.disabled &&
+    const target = `[...document.querySelectorAll("a,button")].find(e => e.checkVisibility() && !e.disabled && !e.closest("[inert]") &&
       (!document.querySelector("dialog[open]") || e.closest("dialog[open]") === [...document.querySelectorAll("dialog[open]")].at(-1))
       && e.textContent.trim() === ${JSON.stringify(value)})`;
     // The route heading may be ready before an API-backed action is rendered.
     await until(`(() => { const control = ${target}; if (!control) return false; control.click(); return true; })()`);
   }
+  const openDeck = async () => {
+    await until('(()=>{const b=document.querySelector(".mz-deck-more");return Boolean(b?.checkVisibility()&&!document.querySelector("dialog[open]")&&!document.querySelector(".mz-deck-clip").getAnimations().some(a=>a.playState==="running"||a.pending));})()');
+    if (await evaluate('document.querySelector(".mz-deck-more").getAttribute("aria-expanded")!=="true"')) {
+      await evaluate('document.querySelector(".mz-deck-more").click()');
+    }
+    await until('document.querySelector(".mz-command-deck")?.dataset.open==="true"&&Boolean(document.querySelector("#account-main").closest("[inert]"))');
+  };
   const menu = async value => {
-    await evaluate('document.querySelector(`button[aria-label="Открыть меню"]`).click()');
-    await until('Boolean(document.querySelector("dialog[open]"))');
-    await click(value);
+    await openDeck();
+    const destination = await evaluate("(()=>{const b=[...document.querySelectorAll('.mz-deck-clip a,.mz-deck-profile button')].find(e=>e.textContent.trim()==="+JSON.stringify(value)+");return b?{href:b.getAttribute('href')}:null;})()");
+    assert.ok(destination, "Missing client deck destination "+value);
+    await until("(()=>{const b=[...document.querySelectorAll('.mz-deck-clip a,.mz-deck-profile button')].find(e=>e.textContent.trim()==="+JSON.stringify(value)+"&&!e.closest('[inert]')&&e.checkVisibility());if(!b)return false;b.scrollIntoView({block:'nearest',behavior:'instant'});b.click();return true;})()");
+    if(destination.href) await until('location.pathname==='+JSON.stringify(destination.href)+'&&document.querySelector(".mz-command-deck")?.dataset.open==="false"&&!document.querySelector("#account-main").closest("[inert]")');
   };
   const fit = () => until("Boolean(document.documentElement && document.documentElement.scrollWidth <= innerWidth)");
   const fillAuth = values => evaluate(`for (const [name,value] of ${JSON.stringify(Object.entries(values))}) {
@@ -331,10 +349,50 @@ try {
   }`);
   await send("Network.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
+  holdInitialDevices = true;
   await send("Page.navigate", { url: origin + "/account" });
+  await until(text("Лимит устройств: 3"));
+  await until("document.fonts.status === 'loaded'");
+  await until('Boolean(document.querySelector(".mzt-hero-devices") && document.querySelector(".mzt-subscription-summary__actions") && document.querySelector(".mzt-overview-connection"))');
+  const heroSlots = '(() => [".mzt-hero-devices",".mzt-hero-devices .mz-tooltip",".mzt-subscription-summary__actions",".mzt-overview-connection"].map(selector=>{const r=document.querySelector(selector).getBoundingClientRect();return [r.x,r.y,r.width,r.height];}))()';
+  const beforeDeviceCount = await evaluate(heroSlots);
+  assert.ok(await evaluate('(() => { const links=[...document.querySelectorAll("link[rel=preload][as=font]")]; return links.length===2 && links.every(l=>l.crossOrigin==="anonymous" && new URL(l.href).origin===location.origin && performance.getEntriesByName(l.href).length>0); })()'), "Both local font preloads are used");
+  holdInitialDevices = false;
   await until(text("Зарегистрировано устройств: 1 из 3"));
+  const afterDeviceCount = await evaluate(heroSlots);
+  assert.ok(beforeDeviceCount.every((rect,i)=>rect.every((value,k)=>Math.abs(value-afterDeviceCount[i][k])<1)), "Real registered-device response keeps hero action and following card stationary: "+JSON.stringify({beforeDeviceCount,afterDeviceCount}));
   await fit();
-  await verifyMobileSidebar({ send, evaluate, until, rail: ".mzt-rail", main: "#account-main" });
+  console.log("MZT dashboard: early local fonts and stable device-count handoff");
+  await verifyMobileCommandDeck({ send, evaluate, until, rail: ".mzt-rail", main: "#account-main" });
+  assert.deepEqual(await evaluate('Array.from(document.querySelectorAll(".mz-deck-bar a"),a=>[a.getAttribute("href"),a.textContent.trim()])'), [["/account","Главная"],["/account/subscription","Подписка"],["/account/support","Поддержка"]]);
+  for (const [width,height] of [[320,800],[375,800],[430,440],[768,900]]) {
+    await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:true});
+    await fit();
+    assert.ok(await evaluate('(()=>{const top=document.querySelector(".mzt-top"),brand=top.querySelector(".mz-brand-home").getBoundingClientRect(),bounds=top.getBoundingClientRect(),notice=top.querySelector(".mzt-notice-link").getBoundingClientRect(),link=top.querySelector(".mzt-quick-connect"),quick=link.getBoundingClientRect();return Math.abs((brand.left+brand.right-bounds.left-bounds.right)/2)<=1&&notice.width===44&&notice.height===44&&quick.width===44&&quick.height===44&&Math.abs(quick.top-notice.top)<=1&&Math.abs((quick.left-bounds.left)-(bounds.right-notice.right))<=1&&quick.right<=brand.left&&brand.right<=notice.left&&link.getAttribute("href")==="/account/connect"&&link.getAttribute("aria-label")==="Подключение"&&!link.hasAttribute("aria-current")&&!top.querySelector(".mz-mobile-menu")&&!document.querySelector(".mz-mobile-sidebar,.mz-mobile-nav");})()'), "Symmetric client header, exact Quick Connect and notification targets at "+width);
+  }
+  await send("Emulation.setDeviceMetricsOverride",{width:1024,height:800,deviceScaleFactor:1,mobile:false});
+  await until('!document.querySelector(".mzt-quick-connect").checkVisibility()&&document.querySelector(".mzt-rail a[href=\\\"/account/connect\\\"]").checkVisibility()');
+  await send("Emulation.setDeviceMetricsOverride",{width:360,height:800,deviceScaleFactor:1,mobile:true});
+  await until('document.querySelector(".mzt-quick-connect").checkVisibility()');
+  await openDeck();
+  assert.ok(await evaluate('Boolean(document.querySelector(".mzt-quick-connect").closest("[inert]"))'), "Quick Connect is inaccessible behind the open modal deck");
+  const deckPaths=await evaluate('Array.from(document.querySelectorAll(".mz-deck-groups a"),a=>a.getAttribute("href"))');
+  assert.equal(deckPaths[0],"/account/connect","Connection comes first in expanded deck");
+  assert.deepEqual([...deckPaths].sort(),["/account","/account/connect","/account/notices","/account/orders","/account/plans","/account/security","/account/subscription","/account/support"].sort());
+  await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+  await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+  await until('document.querySelector(".mz-command-deck").dataset.open==="false"&&!document.querySelector("#account-main").closest("[inert]")');
+  if (process.argv.includes("--atelier-fast")) {
+    await captureAtelierNavigation({site:"web",send,evaluate,until,rail:".mzt-rail"});
+    const before=accessRequests;
+    await evaluate('document.querySelector(".mzt-quick-connect").click()');
+    await until('location.pathname==="/account/connect"&&document.querySelector(".mzt-quick-connect").getAttribute("aria-current")==="page"');
+    await until(text("Выберите платформу"));
+    assert.equal(accessRequests,before,"Fast Quick Connect does not expose credentials");
+    assert.ok(await evaluate('!document.querySelector(".mzt-private,.mzt-qr")'));
+    console.log("Atelier Fast web: real shell, Quick Connect and shared navigation checks");
+    break browserSmoke;
+  }
   await evaluate(`document.querySelector('button[aria-label="Как рассчитан срок"]').click()`);
   await until('Boolean(document.querySelector("[role=tooltip]:popover-open"))');
   assert.ok(await evaluate('["above", "below"].includes(document.querySelector("[role=tooltip]:popover-open").dataset.placement)'));
@@ -345,7 +403,7 @@ try {
   await until('!document.querySelector("[role=tooltip]:popover-open")');
   assert.equal(accessRequests, 0);
   assert.equal(await evaluate(text(url)), false);
-  await evaluate(`document.querySelector(".mz-mobile-nav a[href='/account/subscription']").click()`);
+  await evaluate(`document.querySelector(".mz-deck-bar a[href='/account/subscription']").click()`);
   await until(text("Состояние подписки"));
   await until(text("История подписки"));
   await until(`(() => {
@@ -354,14 +412,14 @@ try {
       card.querySelector(".mz-record-status .mz-semantic-status[data-tone=neutral] .mz-semantic-status__label")?.textContent==="Текущий период" &&
       !card.querySelector(".mz-record-action a");
   })()`);
-  await verifyMobileNavMotion({ send, evaluate, until }, "/account/subscription");
+  await until('document.querySelector(".mz-deck-bar a[aria-current=page]")?.getAttribute("href")==="/account/subscription"&&document.querySelector(".mz-deck-groups a[aria-current=page]")?.getAttribute("href")==="/account/subscription"');
   assert.equal(await evaluate(text("Периоды подписки")), false);
-  await evaluate(`document.querySelector(".mz-mobile-nav a[href='/account']").click()`);
+  await evaluate(`document.querySelector(".mz-deck-bar a[href='/account']").click()`);
   await until(text("Roman_With_24_Characters"));
-  await evaluate('document.querySelector(`button[aria-label="Открыть меню"]`).click()');
-  await until('Boolean(document.querySelector("dialog[open]"))');
-  await click("Тарифы");
+  await menu("Тарифы");
+  await until('document.querySelector(".mz-deck-more").dataset.current==="true"&&document.querySelector(".mz-deck-groups a[aria-current=page]")?.getAttribute("href")==="/account/plans"');
   await until(text("Выбрать"));
+  assert.ok(await evaluate('document.querySelector(".mz-command-deck").dataset.open==="false"&&!document.querySelector("#account-main").closest("[inert]")'), "Deck releases the workspace on route navigation");
   await evaluate('[...document.querySelectorAll("button")].find(button => button.textContent.trim() === "Выбрать").focus()');
   await click("Выбрать");
   await until(text("Создать заказ"));
@@ -401,6 +459,15 @@ try {
   await click("Помощь с заказом");
   await until(text("Новое обращение"));
   await fit();
+  for (const [width,height] of [[320,480],[375,550]]) {
+    await send("Emulation.setDeviceMetricsOverride", {width,height,deviceScaleFactor:1,mobile:true});
+    await until('(() => { const d=document.querySelector("dialog[open].mzt-ticket-create"); if(!d)return false; const r=d.getBoundingClientRect(); return r.top>=0 && r.bottom<=innerHeight+1 && getComputedStyle(d).overflowY==="hidden"; })()');
+    await evaluate('document.querySelector("dialog[open].mzt-ticket-create button[type=submit]").scrollIntoView({block:"end"})');
+    await until('(() => {const d=document.querySelector("dialog[open].mzt-ticket-create"), b=d.querySelector(".mz-dialog-body"), h=d.querySelector(".mz-dialog-header"), s=d.querySelector("button[type=submit]"); const br=b.getBoundingClientRect(),hr=h.getBoundingClientRect(),sr=s.getBoundingClientRect(); return b.scrollTop>0 && Math.abs(hr.top-br.top)<2 && Math.abs(hr.left-br.left)<2 && Math.abs(hr.width-b.clientWidth)<2 && getComputedStyle(h).backgroundColor===getComputedStyle(d).backgroundColor && sr.bottom<=br.bottom+1 && sr.top>=hr.bottom-1; })()');
+    await fit();
+  }
+  await send("Emulation.setDeviceMetricsOverride", {width:360,height:800,deviceScaleFactor:1,mobile:true});
+  await evaluate('document.querySelector("dialog[open].mzt-ticket-create .mz-dialog-body").scrollTop=0');
   assert.ok(await evaluate('(() => { const fields = [...document.querySelectorAll("dialog[open] .mzt-form :is(input,select,textarea)")]; return fields.length === 4 && fields.every(f => f.classList.contains("mz-control") && f.closest(".mz-field") && f.id && f.labels.length === 1 && f.labels[0].htmlFor === f.id); })()'), "New support case uses shared fields");
   await evaluate('document.querySelector(`input[name="subject"]`).focus()');
   await until('getComputedStyle(document.querySelector(`input[name="subject"]`)).backgroundColor === "rgb(40, 32, 51)"');
@@ -413,6 +480,7 @@ try {
   assert.equal(ticket.subject, "Помощь с заказом для теста");
   await until(text("Помощь с заказом для теста"));
   assert.equal(verifiedReads, 1);
+  await until('document.querySelector(".mz-deck-bar a[aria-current=page]")?.getAttribute("href")==="/account/support"&&document.querySelector(".mz-deck-groups a[aria-current=page]")?.getAttribute("href")==="/account/support"');
   assert.ok(await evaluate('(() => { const h = document.querySelector(".mz-support-header"); return h?.querySelector("h1").textContent === "Обращение #case-smo" && h.querySelector(".mz-support-header-category").textContent === "Оплата" && h.querySelector(".mz-support-header-subject").textContent === "Помощь с заказом для теста" && h.querySelector(".mz-support-header-updated").textContent.startsWith("Обновлено: ") && h.querySelector(".mz-semantic-status__label")?.textContent === "Ожидание" && Boolean(h.querySelector(".mz-semantic-status svg")); })()'), "Support header preserves reference, category, complete subject, update and status");
   assert.equal(await evaluate("Boolean(window.__supportUnsafe || document.querySelector('.mz-conversation img'))"), false);
   assert.ok(await evaluate('Boolean(document.querySelector(".mz-conversation > [data-direction=outgoing] .mz-message-text"))'));
@@ -439,8 +507,17 @@ try {
   assert.ok(await evaluate('Boolean(document.querySelector(".mz-command-dock[data-appearance=rail] .mz-command-dock-rail")) && !document.querySelector(".mz-command-portal-list")'));
   await evaluate('(() => { const panel = document.querySelector(".mz-command-dock-panel:not([hidden])"); const close = panel.querySelector("button[aria-label=Свернуть]"); close.focus(); close.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true})); })()');
   await until('document.querySelectorAll(".mz-command-dock-panel:not([hidden])").length === 0 && document.activeElement.matches(".mz-command-dock-trigger[aria-label^=Сведения]")');
+  await evaluate('document.querySelector(".mz-command-dock-trigger[aria-label^=История]").click()');
+  await until(text("Изменений статуса пока нет."));
+  assert.equal(await evaluate(`document.querySelectorAll('.mz-action-rail[aria-label="Навигация по истории"],.mz-action-rail[aria-label="Навигация по переписке"]').length`),0,"No empty customer support pagination rails");
   await evaluate('document.querySelector(".mz-command-dock-trigger[aria-label^=Статус]").click()');
   await until('document.querySelectorAll(".mz-command-dock-panel:not([hidden])").length === 1');
+  for (const width of [320,360,390,768,1280]) {
+    await send("Emulation.setDeviceMetricsOverride", {width,height:800,deviceScaleFactor:1,mobile:width<820});
+    await fit();
+    assert.ok(await evaluate(`(() => {const rail=document.querySelector('.mz-action-rail[aria-label="Действия с обращением"]'),b=[...rail.querySelectorAll('button')].find(e=>e.textContent.trim()==='Закрыть обращение'),r=b.getBoundingClientRect(),s=getComputedStyle(b);return b.checkVisibility()&&b.classList.contains('mz-button--secondary')&&!b.classList.contains('mz-button--danger')&&r.width>=44&&r.height>=44&&r.left>=-1&&r.right<=innerWidth+1&&s.borderLeftWidth==='1px'&&s.borderLeftColor!=='rgba(0, 0, 0, 0)'&&s.backgroundColor!=='rgba(0, 0, 0, 0)';})()`),"Visible non-destructive close-ticket action at "+width);
+  }
+  await send("Emulation.setDeviceMetricsOverride", {width:360,height:800,deviceScaleFactor:1,mobile:true});
   await evaluate('[...document.querySelectorAll("button")].find(e=>e.checkVisibility() && e.textContent.trim()==="Закрыть обращение").focus()');
   await click("Закрыть обращение");
   await until('Boolean(document.querySelector("dialog[open].mz-confirmation--quiet .mz-button--primary")) && document.activeElement.matches("dialog[open] h2")');
@@ -490,8 +567,9 @@ try {
   assert.equal(await evaluate('document.querySelectorAll(".mz-security-dock .mz-command-dock-panel:not([hidden])").length'),1);
   await evaluate('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Сеансы]").click()');
   await until(text("203.0.113.0/24"));
-  for (const width of [320, 390, 768, 1280]) {
+  for (const width of [320, 360, 390, 768, 1280, 1920]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 820 });
+    await fit();
     await until(`(() => {
       const card = document.querySelector(".mzt-session-list .mzt-device-card");
       const facts = card?.querySelector("dl.mz-record-facts.mzt-device-facts");
@@ -507,6 +585,32 @@ try {
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   await until(text("203.0.113.0/24"));
   assert.equal(await evaluate(text("RAW_USER_AGENT_FIXTURE")), false);
+  longSessionFacts = true;
+  await send("Page.navigate", {url: origin + "/account/security"});
+  await until(text("2001:db8:1234:5678::/64"));
+  for (const width of [320, 360, 390, 768, 1280, 1920]) {
+    await send("Emulation.setDeviceMetricsOverride", {width,height:844,deviceScaleFactor:1,mobile:width<820});
+    await fit();
+    await until(`(() => {
+      const host=document.querySelector(".mzt-security-panel"), dock=host?.querySelector(".mz-security-dock"), rail=dock?.querySelector(".mz-command-dock-rail"), panel=dock?.querySelector(".mz-command-dock-panel:not([hidden])"), card=panel?.querySelector(".mzt-device-card"), facts=card?.querySelector(".mzt-device-facts"), button=card?.querySelector(".mzt-device-action button");
+      if(!card||!facts||!button||!rail)return false;
+      const r=card.getBoundingClientRect(), pr=panel.getBoundingClientRect(), br=button.getBoundingClientRect();
+      const inside=(el,outer)=>{const b=el.getBoundingClientRect();return b.left>=outer.left-1&&b.right<=outer.right+1;};
+      return getComputedStyle(dock).borderTopWidth==="0px" &&
+        getComputedStyle(rail).borderTopWidth==="1px" &&
+        Math.abs(pr.width-dock.getBoundingClientRect().width)<1 &&
+        inside(card,pr) && inside(button,r) && br.height>=44 &&
+        facts.querySelectorAll(".mz-record-fact").length===4 &&
+        facts.textContent.includes("Ключ доступа") &&
+        [...card.querySelectorAll(".mzt-device-heading strong,.mzt-device-heading p,.mz-record-fact dt,.mz-record-fact dd")].every(el=>inside(el,r)&&el.scrollWidth<=el.clientWidth+1);
+    })()`);
+  }
+  await send("Emulation.setDeviceMetricsOverride", {width:360,height:800,deviceScaleFactor:1,mobile:true});
+  longSessionFacts = false;
+  await send("Page.navigate", {url: origin + "/account/security"});
+  await until(text("203.0.113.0/24"));
+  console.log("MZT profile: flat security dock, normal and long session facts, six widths, accessible logout");
+  assert.equal(await evaluate(text("RAW_USER_AGENT_FIXTURE")), false);
   await until(text("Новости и предложения"));
   await until('document.querySelectorAll(".mzt-profile-preferences .mz-switch input[role=switch]").length === 2');
   assert.ok(await evaluate('document.querySelectorAll(".mzt-profile-preferences .mzt-preference-section").length === 2 && document.querySelector(".mzt-preference-note").innerText.includes("независимо от этой настройки")'));
@@ -518,8 +622,23 @@ try {
   await evaluate(`(${consentControl}).click()`);
   await until(`!(${consentControl}).checked && !(${consentControl}).disabled`);
   assert.equal(marketingConsent, false);
+  const beforeQuickConnect = accessRequests;
+  await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
+  await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
+  await evaluate('document.querySelector(".mzt-quick-connect").focus()');
+  assert.ok(await evaluate('document.activeElement.matches(".mzt-quick-connect:focus-visible")&&getComputedStyle(document.activeElement).outlineStyle!=="none"'),"Quick Connect has visible keyboard focus");
+  await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Enter",code:"Enter",windowsVirtualKeyCode:13});
+  await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13});
+  await until('location.pathname==="/account/connect"&&document.querySelector(".mzt-quick-connect").getAttribute("aria-current")==="page"&&document.activeElement.id==="account-main"&&document.querySelector(".mz-deck-more").dataset.current==="true"');
+  await until(text("Выберите платформу"));
+  assert.equal(accessRequests,beforeQuickConnect,"Quick Connect never requests private credentials");
+  assert.ok(await evaluate('!document.querySelector(".mzt-private,.mzt-qr")&&!document.querySelector("dialog[open]")&&document.querySelector(".mz-command-deck").dataset.open==="false"'),"Direct connection route does not reveal QR, open a dialog or expand the deck");
+  await evaluate('history.back()');
+  await until('location.pathname==="/account/security"&&!document.querySelector(".mzt-quick-connect").hasAttribute("aria-current")&&!document.querySelector("#account-main").closest("[inert]")');
   await menu("Подключение");
   await until(text("Выберите платформу"));
+  await until('document.querySelector(".mzt-quick-connect").getAttribute("aria-current")==="page"');
+  console.log("MZT Quick Connect: four header widths, desktop rail, keyboard route/focus, back navigation, deck route and credential safety passed");
   const platformCases = [["ios", "iPhone и iPad", "App Store"], ["android", "Android", "Google Play"], ["windows", "Windows", "сайта разработчика"], ["mac", "macOS", "App Store или сайта разработчика"], ["androidTv", "Android TV", "Google Play на телевизоре"], ["appleTv", "Apple TV", "App Store на Apple TV"]];
   const beforePlatforms = accessRequests;
   for (const width of [320, 360, 390, 768, 1280]) {
@@ -689,8 +808,7 @@ try {
   await until('Boolean(document.querySelector("svg.mzt-qr path"))');
   assert.ok(await evaluate(`[sessionStorage, localStorage].every(storage => !JSON.stringify(storage).includes(${JSON.stringify(url)}))`));
   assert.ok(requests.every(value => value.startsWith(origin) || value.startsWith("data:")));
-  await evaluate('document.querySelector(`button[aria-label="Открыть меню"]`).click()');
-  await click("Выйти");
+  await menu("Выйти");
   await until(text("Не удалось завершить сеанс"));
   assert.ok(await evaluate("!document.querySelector('.mzt-account, .mzt-qr, .auth-form')"));
   assert.equal(signedIn, true);
@@ -709,8 +827,7 @@ try {
   signedIn = true;
   await send("Page.navigate", { url: origin + "/account" });
   await until('Boolean(document.querySelector(".mzt-account"))');
-  await evaluate('document.querySelector(`button[aria-label="Открыть меню"]`).click()');
-  await click("Выйти");
+  await menu("Выйти");
   await until(text("Завершаем сеанс…"));
   await until('Boolean(document.querySelector(".auth-form"))');
   assert.equal(signedIn, false);
@@ -955,8 +1072,14 @@ try {
   await until(text("Предварительная дата окончания"));
   await click("Отмена");
   slowOverview = true;
+  holdOpeningSession = true;
   await send("Page.navigate", { url: origin + "/account" });
+  await until('Boolean(document.querySelector(".page-status[role=status] > .spinner"))');
+  assert.ok(await evaluate('(() => { const p=document.querySelector(".page-status"), r=p.querySelector(".spinner").getBoundingClientRect(); return Math.abs(r.left+r.width/2-innerWidth/2)<2 && Math.abs(r.top+r.height/2-innerHeight/2)<2 && !document.querySelector(".mz-skeleton.mz-state"); })()'), "Opening is centered, not a legacy corner loader");
+  holdOpeningSession = false;
   await until('Boolean(document.querySelector("main [data-load-layout=subscription] .mz-load-clock"))');
+  assert.ok(await evaluate('!document.querySelector(".page-status") && !document.querySelector(".mz-skeleton.mz-state")'), "Shell replaces opening with contextual skeleton");
+  console.log("MZT opening: delayed session to contextual subscription skeleton");
   assert.ok(await evaluate('!document.querySelector("[data-load-layout=subscription] .mz-chronograph")'), "Subscription placeholder never mounts live chronograph");
   assert.equal(await evaluate(text("Последние заказы")), false);
   for (const width of [320, 360, 390, 768, 1280]) {
@@ -1057,7 +1180,7 @@ try {
   await until('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Ключи]").getAttribute("aria-label").includes("1 ключ")');
   signedIn = false;
   await send("Page.navigate", { url: webauthnOrigin + "/login" });
-  await click("Войти с ключом доступа");
+  await until(`(() => { const b=document.querySelector('button.mz-passkey-login[aria-label="Войти с ключом доступа"]');if(!b?.checkVisibility()||b.disabled||b.closest("[inert]"))return false;b.click();return true;})()`);
   await until("location.pathname === '/account'");
   assert.equal(loginMethod, "passkey");
   await send("WebAuthn.removeVirtualAuthenticator", { authenticatorId });
@@ -1083,6 +1206,10 @@ try {
         if (screen.id === "notices" || screen.id === "notices-unread") noticeRead = screen.id === "notices";
       },
       afterLoad: async screen => {
+        if (screen.id === "passkey-login") {
+          await until('Boolean(document.querySelector("button.mz-passkey-login")?.checkVisibility())');
+          return;
+        }
         if (screen.id === "checkout-multi") {
           await until(`(() => {const card=[...document.querySelectorAll(".mzt-offer")].find(n=>n.querySelector("h2")?.textContent===${JSON.stringify("MZT · 3 месяца")});const button=card?.querySelector("button");if(!button?.checkVisibility()||button.disabled)return false;button.click();return true;})()`);
           await until('Boolean(document.querySelector("dialog[open] .mz-record-facts"))');
@@ -1137,7 +1264,7 @@ try {
       },
       screens: [
         { id: "login", path: "/login", ready: "Войти в кабинет", guest: true, measure: true },
-        { id: "passkey-login", path: "/login", ready: "Войти с ключом доступа", guest: true, passkeys: true },
+        { id: "passkey-login", path: "/login", ready: "Вход", guest: true, passkeys: true, afterLoad: true },
         { id: "passkey-security", path: "/account/security", ready: "Ключи доступа", passkeys: true, afterLoad: true },
         { id: "security-methods", path: "/account/security", ready: "Способы входа", afterLoad: true },
         { id: "maintenance", path: "/maintenance", ready: "Техническое обслуживание", guest: true, product: "maintenance" },
@@ -1178,6 +1305,7 @@ try {
         { id: "profile-no-email", path: "/account/security", ready: "Не добавлена", profileVariant: "no-email" },
         { id: "profile-no-name", path: "/account/security?purchaseName=1", ready: "Сохранить имя", profileVariant: "no-name" },
       ] });
+  }
   }
 } finally {
   chromium?.ws.close();

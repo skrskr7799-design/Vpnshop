@@ -1,0 +1,56 @@
+name: Atelier Fast
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    if: github.ref == 'refs/heads/work/atelier-integration'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320
+      - name: Verify vendored SDK and lockfile
+        run: |
+          (cd vendor/atelier && sha256sum -c SHA256SUMS)
+          PRISMA_SKIP_POSTINSTALL_GENERATE=true pnpm install --frozen-lockfile
+      - name: Frontend and shared typecheck, lint and guards
+        run: |
+          pnpm --filter @vpn/shared --filter @vpn/ui --filter @vpn/web --filter @vpn/admin typecheck
+          pnpm lint
+          node scripts/audit-geometry.mjs
+          node scripts/audit-actions.mjs
+          node scripts/audit-records.mjs
+          node scripts/audit-fields.mjs
+          node scripts/audit-format.mjs
+          node packages/ui/src/geometry/generate.mjs --check
+      - name: Build frontend and run frontend/shared unit tests
+        run: |
+          pnpm --filter @vpn/web --filter @vpn/admin build
+          pnpm --filter @vpn/shared --filter @vpn/ui --filter @vpn/web --filter @vpn/admin test
+      - name: Record frontend asset sizes
+        run: node scripts/atelier-bundle-evidence.mjs "$RUNNER_TEMP/atelier-evidence/bundles.json"
+      - name: Targeted browser smoke
+        env:
+          MZT_ATELIER_EVIDENCE: ${{ runner.temp }}/atelier-evidence
+        run: |
+          export CHROMIUM_BIN="$(command -v google-chrome || command -v chromium)"
+          test -x "$CHROMIUM_BIN"
+          node scripts/smoke-geometry.mjs
+          node apps/web/scripts/account-browser-smoke.mjs --atelier-fast
+          node apps/admin/scripts/admin-browser-smoke.mjs --atelier-fast
+      - name: Upload targeted evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: atelier-fast-${{ github.sha }}
+          path: ${{ runner.temp }}/atelier-evidence
+          if-no-files-found: warn

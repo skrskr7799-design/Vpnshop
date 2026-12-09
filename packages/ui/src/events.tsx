@@ -19,7 +19,7 @@ export function TimelineEntry({ title, presentation, dateTime, timeLabel, childr
 }) {
   return <li className="mz-activity-entry" data-tone={presentation?.tone}>
     <span className="mz-activity-icon" aria-hidden="true" style={presentation ? { color: `var(${statusToneTokens[presentation.tone]})` } : undefined}>
-      <StatusSymbol symbol={presentation?.symbol ?? "clock"} size={20} />
+      <StatusSymbol symbol={presentation?.symbol ?? "clock"} shieldVariant={presentation?.shieldVariant} size={20} />
     </span>
     <div className="mz-activity-copy"><strong>{presentation?.label ?? title}</strong>{children}</div>
     <time dateTime={dateTime} className="mz-activity-time">{timeLabel}</time></li>;

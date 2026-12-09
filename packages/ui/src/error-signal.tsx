@@ -1,18 +1,19 @@
-import type { ReactNode } from "react";
-import { QuietSignal, type QuietSignalTone, type IconName } from "./index";
+import type { ReactNode, ComponentType } from "react";
+import { AlertTriangleIcon, ShieldIcon, AlertCircleIcon, ClockIcon, LockIcon, XIcon, RefreshIcon } from "./atelier";
+import { QuietSignal, type QuietSignalTone } from "./index";
 
 /** Structural presentation boundary: UI does not depend on the domain catalog. */
 export type ErrorSignalPresentation = Readonly<{
   title: string; description: string; kind: string; tone: Exclude<QuietSignalTone, "info" | "success">;
 }>;
-function issueIcon(presentation: ErrorSignalPresentation): IconName {
-  if (presentation.tone === "waiting") return "clock";
-  if (presentation.kind === "restriction") return presentation.tone === "attention" ? "warning" : "lock";
-  if (presentation.kind === "cancelled") return "close";
-  if (presentation.kind === "authentication" && presentation.tone === "working") return "shield";
-  if (presentation.kind === "conflict") return "refresh";
-  if (presentation.kind === "availability") return "unlink";
-  return "warning";
+function issueIcon(presentation: ErrorSignalPresentation): ComponentType<{ size?: number }> {
+  if (presentation.tone === "waiting") return ClockIcon;
+  if (presentation.kind === "restriction") return presentation.tone === "attention" ? AlertTriangleIcon : LockIcon;
+  if (presentation.kind === "cancelled") return XIcon;
+  if (presentation.kind === "authentication" && presentation.tone === "working") return ShieldIcon;
+  if (presentation.kind === "conflict") return RefreshIcon;
+  if (presentation.kind === "availability") return AlertCircleIcon;
+  return AlertTriangleIcon;
 }
 
 export function ErrorSignal({ presentation, appearance = "bare", children }: {

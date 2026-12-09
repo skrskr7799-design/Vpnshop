@@ -1,3 +1,4 @@
+import { MailIcon, LockIcon, ArrowRightIcon } from "@vpn/ui/atelier";
 import type { LoginInput } from "@vpn/shared/auth";
 import { deferredLoginResolver } from "../login-validation";
 import { useForm } from "react-hook-form";
@@ -16,7 +17,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useConfirmedLogin, useLogin, useLogout, useLogoutState } from "../queries";
 import { getRedirectTarget } from "../redirect";
 import { loginWithPasskey, usePasskeyCapability } from "../passkeys";
-import { Icon, BrandOpening, passkeysSupported } from "@vpn/ui";
+import { BrandOpening, passkeysSupported, PasskeyLoginButton } from "@vpn/ui";
 import { playEntry, readEntryMethod } from "../entry";
 
 const RegisterPage = lazy(() => import("./RegisterPage").then(m => ({ default: m.RegisterPage })));
@@ -120,7 +121,7 @@ export function LoginPage() {
         {!login.isError && oauthError && <Suspense fallback={<p role="status">Загрузка подробностей…</p>}><LoginIssue code={oauthError} /></Suspense>}
         <Field
           label="Электронная почта"
-          icon="mail"
+          icon={MailIcon}
           placeholder=" "
           type="email"
           autoComplete="username"
@@ -137,7 +138,7 @@ export function LoginPage() {
         }}>Изменить почту</button></div>
         <PasswordField
           label="Пароль"
-          icon="lock"
+          icon={LockIcon}
           placeholder=" "
           autoComplete="current-password"
           error={errors.password?.message}
@@ -148,13 +149,12 @@ export function LoginPage() {
           <Link to="/activation">Подтверждение и активация</Link>}
         </>}
         <Button type="submit" disabled={logoutPending} loading={login.isPending}>
-          {stage === "email" ? "Продолжить" : "Войти"} <Icon name="arrow" size={17} />
+          {stage === "email" ? "Продолжить" : "Войти"} <ArrowRightIcon size={17} />
         </Button>
       </form>
-      {passkeysEnabled && <Button type="button" variant="secondary" loading={passkey.isPending}
-        disabled={login.isPending || !passkeysSupported()} onClick={() => passkey.mutate(undefined, { onError: () => setOpening(false) })}>
-        <Icon name="key" size={17} />Войти с ключом доступа
-      </Button>}
+      {passkeysEnabled && <PasskeyLoginButton loading={passkey.isPending}
+        disabled={login.isPending || !passkeysSupported()} onClick={() => passkey.mutate(undefined, { onError: () => setOpening(false) })}/>}
+
       {passkeysEnabled && !passkeysSupported() && <p className="mz-muted">Браузер не поддерживает вход с ключом доступа.</p>}
       {passkey.isError && <Suspense fallback={<p role="status">Загрузка подробностей…</p>}><PasskeyIssue error={passkey.error} /></Suspense>}
       {emailFirst && providers}

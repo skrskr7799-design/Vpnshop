@@ -1,6 +1,7 @@
+import { FingerprintIcon } from "@vpn/ui/atelier";
 import { formatInstant } from "@vpn/shared/format/temporal";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Card, Dialog, SecurePanel, Icon, Input, PasskeyList, PasswordInput, Select,
+import { Button, Card, Dialog, SecurePanel, Input, PasskeyList, PasswordInput, Select,
   passkeysSupported, type PasskeySummary } from "@vpn/ui";
 import { passkeyPresentation } from "@vpn/ui/passkey-error";
 import { ErrorSignal, type ErrorSignalPresentation } from "@vpn/ui/error-signal";
@@ -94,7 +95,7 @@ export function Passkeys({ embedded = false }: { embedded?: boolean } = {}) {
 
   const Surface = embedded ? "section" : Card;
   return <Surface className={embedded ? "mz-security-content" : "mzt-panel"}>
-    <h2 className={embedded ? "mz-visually-hidden" : "mzt-section-title"}><Icon name="key" size={20} />Ключи доступа</h2>
+    <h2 className={embedded ? "mz-visually-hidden" : "mzt-section-title"}><FingerprintIcon size={20} />Ключи доступа</h2>
     {keys.isPending && <p role="status">Загружаем ключи…</p>}
     {keys.isError && <ErrorSignal presentation={passkeyPresentation(keys.error, "read", value => accountError(value, "read"))} appearance="block"><Button variant="quiet" onClick={() => void keys.refetch()}>Повторить</Button></ErrorSignal>}
     {keys.data && !keys.isError && <PasskeyList formatTime={value => formatInstant(value, "audit") ?? "—"} items={keys.data.items} onRename={key => open({ kind: "rename", key })}

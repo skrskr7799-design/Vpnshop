@@ -307,13 +307,53 @@
 .admin-identifier small { flex-basis: 100%; overflow-wrap: anywhere; }
 .admin-filter-values { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .admin-inventory-progress { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
-.admin-inventory-progress progress { width: min(100%, 30rem); accent-color: var(--mz-violet); }
-.admin-support-list { list-style: none; display: grid; gap: 4px; padding: 0; margin: 0; }
-.admin-support-list a {
-  display: grid; gap: 5px; padding: 9px 10px; min-height: 44px; border-radius: var(--mzt-geometry-dense);
-  border: 1px solid transparent; color: var(--mz-text); text-decoration: none; overflow-wrap: break-word;
+.admin-inventory-progress .mz-processing-progress { padding: var(--mz-space-2); }
+.admin-passkey-panel { min-width: 0; }
+.admin-passkey-record .mz-record-head { grid-template-columns: minmax(0,1fr); }
+.admin-passkey-symbol { display: inline-flex; align-items: center; gap: var(--mz-space-2); }
+.admin-passkey-symbol .mz-security-symbol { inline-size: 24px; block-size: 24px; color: var(--mz-violet); }
+.admin-passkey-record .mz-record-content-copy h2 { font-size: .95rem; }
+.admin-passkey-record .mz-record-facts { font-size: .8rem; }
+.admin-passkey-record .admin-passkey-actions { margin-block-start: var(--mz-space-2); padding-block-start: var(--mz-space-2); border-block-start: 1px solid var(--mz-line); }
+.admin-passkey-record .admin-passkey-actions .mz-icon-button[aria-label="Отозвать"]:hover:not(:disabled) { color: var(--mz-danger); }
+.admin-support-list { min-width: 0; }
+.admin-support-list .mz-record-list { gap: var(--mz-space-1); }
+.admin-ticket-record-link { display: block; min-width: 0; min-height: 44px; color: var(--mz-text); text-decoration: none; border-radius: var(--mzt-geometry-dense); }
+.admin-ticket-record-link:hover, .admin-ticket-record-link[aria-current] { color: var(--mz-text); }
+.admin-ticket-record-link:hover .mz-record-card, .admin-ticket-record-link[aria-current] .mz-record-card {
+  --mzt-geometry-fill: var(--mz-selected); --mzt-geometry-outline: var(--mz-line);
 }
-.admin-support-list a:hover, .admin-support-list a[aria-current] { background: var(--mz-selected); border-color: var(--mz-line); }
+.admin-ticket-record-link:focus-visible { outline-offset: 2px; }
+.admin-ticket-record-link .mz-record-card { min-width: 0; }
+.admin-ticket-record-link .mz-record-head { grid-template-columns: minmax(0,.75fr) minmax(0,1.25fr); align-items: center; }
+.admin-ticket-record-link .mz-record-status { min-width: 0; }
+.admin-ticket-record-link .mz-record-status .mz-semantic-status { max-width: 100%; }
+.admin-ticket-record-link .mz-record-content-copy h2 { font-size: .9rem; line-height: 1.3; margin: 0; }
+.admin-ticket-record-link .mz-record-content-copy h2 > span {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
+}
+.admin-ticket-record-customer { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: var(--mz-space-2); align-items: center; min-width: 0; }
+.admin-ticket-record-customer:not(:has(.admin-ticket-unread)) { grid-template-columns: minmax(0,1fr); }
+.admin-ticket-customer.mz-record-identity { gap: var(--mz-space-2); min-width: 0; }
+.admin-ticket-customer .mz-record-avatar { inline-size: 32px; block-size: 32px; font-size: .95rem; }
+.admin-ticket-customer .mz-record-identity-body { gap: 0; }
+.admin-ticket-customer .mz-record-identity-body strong { font-size: .85rem; line-height: 1.3; }
+.admin-ticket-customer .mz-record-identity-body > :is(strong,.mz-record-secondary) { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.admin-ticket-customer .mz-record-secondary { font-size: .72rem; line-height: 1.25; }
+.admin-ticket-record-meta { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--mz-space-1) var(--mz-space-2); border-block-start: 1px solid var(--mz-line); padding-block-start: var(--mz-space-2); margin-block-start: var(--mz-space-2); font-size: .75rem; min-width: 0; }
+.admin-ticket-record-meta > time { margin-inline-start: auto; overflow-wrap: anywhere; }
+.admin-support-list .admin-ticket-record-link .mz-record-card { --record-gap: var(--mz-space-1); }
+.admin-support-list .admin-ticket-record-meta { padding-block-start: var(--mz-space-1); margin-block-start: var(--mz-space-1); }
+.admin-ticket-compact-list { display: none; }
+@media (min-width: 820px) { .admin-ticket-table td[data-column="customer"] { min-width: 11rem; } }
+@media (max-width: 819px) {
+  .admin-ticket-table:not([data-all-columns]) > .mz-table-scroll { display: none; }
+  .admin-ticket-table:not([data-all-columns]) > .admin-ticket-compact-list { display: block; }
+  .admin-ticket-compact-list .mz-record-card { --record-padding: var(--mz-space-3); --record-gap: var(--mz-space-2); }
+}
+@media (forced-colors: active) {
+  .admin-ticket-record-link[aria-current] .mz-record-card { outline: 2px solid Highlight; outline-offset: -2px; }
+}
 @media (min-width: 1200px) {
   .admin-support-workspace { grid-template-columns: minmax(220px, .9fr) minmax(0, 2.1fr); }
 }
@@ -325,7 +365,10 @@
   .admin-table-responsive thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
   .admin-table-responsive tbody { display: block; min-width: 0; }
   .admin-table-responsive tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-block-end: 1px solid var(--mz-line); }
-  .admin-table-responsive tbody tr td { display: grid; gap: 2px; min-width: 0; max-width: none; border: 0; overflow-wrap: anywhere; }
+  /* Desktop column minimums must not leak into grid-based mobile records.
+     Keep real scrolling behavior: do not hide or clip horizontal overflow. */
+  .admin-table-responsive .mz-table-scroll tbody tr td[data-column] { min-width: 0; max-width: 100%; }
+  .admin-table-responsive tbody tr td { display: grid; grid-template-columns: minmax(0,1fr); gap: 2px; min-width: 0; max-width: 100%; border: 0; overflow-wrap: anywhere; }
   .admin-table-responsive td:is(:first-child,[data-wide]) { grid-column: 1 / -1; }
   .admin-table-responsive:not([data-all-columns]) td:not([data-priority]) { display: none; }
   .admin-table-responsive td::before { content: attr(data-label); font-size: .72rem; color: var(--mz-secondary); }
@@ -433,12 +476,11 @@
 .admin-main .mz-command-choices .mz-command-choice { display:flex; align-items:center; gap:8px; }
 .admin-main .mz-command-choices input[type="radio"] { min-height:0; padding:0; border:0; }
 
-/* P04-C: subject-first ticket navigation, one visual identity in both lists. */
+/* RF-02C3: shared reference-first ticket navigation. */
 .admin-ticket-identity { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .admin-ticket-identity > strong { font-weight: 650; color: var(--mz-text); }
-.admin-ticket-identity > small { font-size: .72rem; font-weight: 450; }
+.admin-ticket-reference { color: var(--mz-secondary); font-size: .72rem; font-weight: 550; overflow-wrap: anywhere; }
 .admin-ticket-unread { display: inline-grid; place-items: center; justify-self: start; inline-size: max-content; min-inline-size: 22px; min-block-size: 22px; border-radius: var(--mzt-geometry-chip); padding-inline: 5px; color: var(--mz-violet-hover); background: var(--mz-selected); font-size: .75rem; font-variant-numeric: tabular-nums; }
-.admin-support-list a .admin-ticket-identity { gap: 3px; }
 @media (max-width: 819px) {
   .admin-ticket-table td[data-column="subject"] { grid-column: 1 / -1; }
   .admin-ticket-table td[data-column="unread"]:empty { display: none; }
@@ -478,7 +520,14 @@
 .admin-plan-code { border-block-start: 1px solid var(--mz-line); padding-block-start: 10px; }
 .admin-plan-code-value { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; font-size: .82rem; color: var(--mz-secondary); }
 .admin-plan-code-value .mz-code { overflow-wrap: anywhere; }
-.admin-plan-code .mz-actions { gap: 4px; }
+.admin-plan-code > .mz-action-rail { justify-self: start; max-width: 100%; }
+.admin-plan-code > .mz-action-rail[data-appearance="unified"] { border-radius: var(--mz-soft-rail-radius); }
+.admin-plan-code > .mz-action-rail[data-appearance="unified"] > .mz-button { border-radius: var(--mz-soft-active-radius); }
+.admin-plan-code > .mz-action-rail > .mz-button { min-width: 44px; min-height: 44px; white-space: normal; }
+@media (max-width: 480px) {
+  .admin-plan-code > .mz-action-rail[data-appearance="unified"] { width: 100%; }
+  .admin-plan-code > .mz-action-rail[data-appearance="unified"] > .mz-button { flex: 1 1 100%; justify-content: flex-start; text-align: start; }
+}
 
 /* P05-D: quiet audit ledger and compact device cards from server classifications. */
 .admin-audit-day { list-style: none; padding: 7px 2px 5px; font-size: .75rem; color: var(--mz-secondary); border-block-end: 1px solid var(--mz-line); }
@@ -679,4 +728,20 @@
   .admin-dashboard .admin-dashboard-source .mz-observation > .mz-semantic-status { grid-column: 1; grid-row: auto; }
   .admin-density-customer { grid-template-columns: 19px minmax(0,1fr); }
   .admin-density-customer-status { grid-column: 2; }
+}
+
+/* RF-03C: one customer security frame; nested content is structural, not another card. */
+.admin-customer-credentials, .admin-customer-session-actions, .admin-panel-devices { display: grid; gap: 12px; min-width: 0; }
+.admin-customer-credentials + .admin-customer-session-actions { border-block-start: 1px solid var(--mz-line); padding-block-start: 12px; }
+.admin-customer-security h3 { font-size: 1rem; }
+.admin-panel-devices { border-block-start: 1px solid var(--mz-line); padding-block-start: 12px; }
+
+/* RF-03N admin only: search left, original Master centered, notifications right. */
+.admin-deck-profile { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:center; }
+.admin-deck-profile .admin-time-context { grid-column:1; grid-row:2; }
+.admin-deck-profile > .mz-button { grid-column:2; grid-row:1 / 3; padding-inline:8px; }
+@media(max-width:819px) {
+  .admin-topbar .admin-topbar__identity { display:contents; }
+  .admin-topbar__identity .admin-search-trigger { grid-column:1; grid-row:1; justify-self:start; width:44px; }
+  .admin-topbar__identity .admin-notification-center { grid-column:3; grid-row:1; justify-self:end; }
 }

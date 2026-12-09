@@ -18,6 +18,8 @@ describe("admin format roles", () => {
   it("distinguishes literal fields and invalid instants", () => {
     expect(isRecordTimeField("providerTime")).toBe(true);
     expect(isRecordTimeField("createdAt")).toBe(true);
+    expect(isRecordTimeField("releasedAt")).toBe(true);
+    expect(isRecordTimeField("confirmedAt")).toBe(true);
     for (const key of ["id", "name", "subject", "message", "body", "code"]) expect(isRecordTimeField(key)).toBe(false);
     expect(adminTime(null)).toBe("—");
     expect(adminTime("2026-02-30T01:00:00Z")).toBe("—");

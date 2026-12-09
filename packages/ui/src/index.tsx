@@ -2,10 +2,12 @@ import { geometryAttributes, type GeometryFamily, type GeometrySize } from "./ge
 import type { StatusTone } from "./status/core";
 import { actionVariant, executionPresentation, type ExecutionState, type ActionVariant, type ActionCluster, type ActionImpact } from "./actions/core";
 export type { ActionVariant, ActionCluster, ExecutionState, ExecutionPhase } from "./actions/core";
-import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentPropsWithRef, type HTMLAttributes,
+import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentPropsWithRef, type ComponentType, type HTMLAttributes,
   type DetailsHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { Icon, type IconName } from "./icons";
+import { XIcon, ChevronDownIcon, MoreHorizontalIcon, CheckIcon, AlertTriangleIcon, EyeIcon, EyeOffIcon, InfoIcon, RefreshIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, CopyIcon, FingerprintIcon, ShieldLockIcon, TicketIcon, CircleCheckIcon, LoadingIcon, SearchIcon, CircleXIcon, InboxIcon, ClockIcon, BanknoteIcon } from "./atelier";
 import { LabyrinthBackground } from "./maze";
+import "./passkey-login.css";
 export { Icon, type IconName } from "./icons";
 export { FormFeedback } from "./form-feedback";
 export { ActionPortal, CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, type CommandDockItem } from "./command-dock";
@@ -26,6 +28,13 @@ export function Button({ variant = "primary", block, loading, disabled, type = "
     {loading && <span className="mz-spinner" aria-hidden="true" />}{children}
   </button>;
 }
+/** Shared icon-only alternate sign-in action. The caller owns capability and authentication. */
+export function PasskeyLoginButton({ disabled, loading, onClick }: { disabled?: boolean; loading?: boolean; onClick: () => void }) {
+  return <Button type="button" variant="secondary" className="mz-passkey-login" aria-label="Войти с ключом доступа" title="Войти с ключом доступа"
+    disabled={disabled} loading={loading} onClick={onClick}>
+    {!loading && <FingerprintIcon size={26}/>}
+  </Button>;
+}
 /** Keeps the existing Button submit/disabled/loading behavior. Reserves both label sizes in CSS. */
 export function LivingActionButton({ label, workingLabel = "Выполняем…", working = false, className = "", ...props }:
   Omit<ComponentPropsWithRef<"button">, "children" | "aria-label"> & { label: string; workingLabel?: string; working?: boolean; variant?: ActionVariant; block?: boolean }) {
@@ -38,19 +47,26 @@ export function LivingActionButton({ label, workingLabel = "Выполняем�
 /** Noninteractive state presentation. Recovery controls and their eligibility stay with the caller. */
 export function LivingActionStatus({ state, appearance = "edge" }: { state: ExecutionState; appearance?: "bare" | "edge" }) {
   const presentation=executionPresentation(state);
+  // The established phase, not merely its color, selects the reviewed glyph.
+  const glyph = state.phase === "verified" ? CircleCheckIcon : state.phase === "working" ? LoadingIcon :
+    state.phase === "unknown" ? SearchIcon : state.phase === "rejected" ? CircleXIcon :
+    state.phase === "conflict" ? RefreshIcon : undefined;
   return <div className="mz-living-action-status" data-execution-phase={state.phase}>
-    <QuietSignal tone={presentation.tone} appearance={appearance} title={presentation.title} announce="status">{presentation.description}</QuietSignal>
+    <QuietSignal tone={presentation.tone} icon={glyph} appearance={appearance} title={presentation.title} announce="status">{presentation.description}</QuietSignal>
     {presentation.refreshWarning && <QuietSignal tone={presentation.refreshWarning.tone} appearance={appearance} title={presentation.refreshWarning.title} announce="status">
       {presentation.refreshWarning.description}
     </QuietSignal>}
   </div>;
 }
-export function IconButton({ icon, label, variant = "quiet", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string; variant?: ActionVariant }) {
-  return <Button variant={variant} {...props} className={"mz-icon-button " + (props.className ?? "")} aria-label={label}><Icon name={icon} /></Button>;
+export function IconButton({ icon: Glyph, label, variant = "quiet", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName | ComponentType<{ size?: number }>; label: string; variant?: ActionVariant }) {
+  return <Button variant={variant} {...props} className={"mz-icon-button " + (props.className ?? "")} aria-label={label}>{typeof Glyph==="string"?<Icon name={Glyph} />:<Glyph size={20} />}</Button>;
 }
 /** Native disclosure preserves keyboard, toggle and expanded state semantics. */
+function ActionGlyph({ icon: Glyph, size }: { icon: IconName | ComponentType<{ size?: number }>; size: number }) {
+  return typeof Glyph === "string" ? <Icon name={Glyph} size={size} /> : <Glyph size={size} />;
+}
 export function Disclosure({ label, icon, variant = "info", danger = false, description, lockedOpen = false, priority, impact, iconOnly = false, triggerLabel, className = "", children, onToggle, ...props }:
-  DetailsHTMLAttributes<HTMLDetailsElement> & { label: string; icon?: IconName; variant?: "info" | "action" | "menu" | "compact" | "group"; danger?: boolean; description?: string; lockedOpen?: boolean; priority?: "primary" | "secondary"; impact?: ActionImpact; iconOnly?: boolean; triggerLabel?: string }) {
+  DetailsHTMLAttributes<HTMLDetailsElement> & { label: string; icon?: IconName | ComponentType<{ size?: number }>; variant?: "info" | "action" | "menu" | "compact" | "group"; danger?: boolean; description?: string; lockedOpen?: boolean; priority?: "primary" | "secondary"; impact?: ActionImpact; iconOnly?: boolean; triggerLabel?: string }) {
   const compactIcon = variant === "action" && iconOnly && Boolean(icon);
   const actionAppearance = variant === "action" ? actionVariant(priority ?? "secondary", danger ? "critical" : impact) : undefined;
   return <details {...props} className={`mz-disclosure mz-disclosure--${variant} ${className}`} data-danger={danger || actionAppearance === "danger" || undefined}
@@ -61,11 +77,11 @@ export function Disclosure({ label, icon, variant = "info", danger = false, desc
     }}>
     <summary className="mz-disclosure-trigger" aria-label={variant === "menu" || compactIcon ? label : undefined} title={compactIcon ? label : undefined}
       aria-disabled={lockedOpen || undefined} onClick={event => { if (lockedOpen) event.preventDefault(); }}>
-      {(icon || variant === "menu") && <span className="mz-disclosure-icon"><Icon name={icon ?? "more"} size={variant === "group" ? 22 : 18} /></span>}
+      {(icon || variant === "menu") && <span className="mz-disclosure-icon">{variant === "menu" && (icon === undefined || icon === "more") ? <MoreHorizontalIcon size={18} /> : <ActionGlyph icon={icon ?? "more"} size={variant === "group" ? 22 : 18} />}</span>}
       {variant === "group" ? <span className="mz-disclosure-group-copy"><span className="mz-disclosure-label">{label}</span>
         {description && <span className="mz-disclosure-description">{description}</span>}</span>
         : variant !== "menu" && !compactIcon && <span className="mz-disclosure-label">{triggerLabel ?? label}</span>}
-      {variant !== "menu" && !compactIcon && <span className="mz-disclosure-chevron"><Icon name="chevronDown" size={16} /></span>}
+      {variant !== "menu" && !compactIcon && <span className="mz-disclosure-chevron"><ChevronDownIcon size={16} /></span>}
     </summary>
     <div className="mz-disclosure-reveal"><div className="mz-disclosure-content">{children}</div></div>
   </details>;
@@ -107,17 +123,17 @@ export function LivingInput({ feedbackState, "aria-invalid": invalid, ...props }
     <Input {...props} aria-invalid={invalid} />
     <span className="mz-living-input-indicator" aria-hidden="true">
       {state === "checking" ? <span className="mz-spinner" /> :
-        state === "confirmed" ? <Icon name="check" size={18} /> :
-        state === "invalid" || state === "unavailable" ? <Icon name="warning" size={18} /> : null}
+        state === "confirmed" ? <CheckIcon size={18} /> :
+        state === "invalid" || state === "unavailable" ? <AlertTriangleIcon size={18} /> : null}
     </span>
   </span>;
 }
 /** A native input with a short visible unit. The unit is also part of its accessible description. */
 export function PrecisionInput({ unit, leadingIcon, "aria-describedby": describedBy, type = "text", ...props }:
-  Omit<ComponentPropsWithRef<"input">, "type"> & { unit: string; leadingIcon?: IconName; type?: "text" | "number" }) {
+  Omit<ComponentPropsWithRef<"input">, "type"> & { unit: string; leadingIcon?: IconName | ComponentType<{ size?: number }>; type?: "text" | "number" }) {
   const unitId = useId();
   return <span className="mz-precision-input" data-leading-icon={leadingIcon ? true : undefined}>
-    {leadingIcon && <span className="mz-precision-icon"><Icon name={leadingIcon} size={18} /></span>}
+    {leadingIcon && <span className="mz-precision-icon"><ActionGlyph icon={leadingIcon} size={18}/></span>}
     <Input {...props} type={type} aria-describedby={[describedBy, unitId].filter(Boolean).join(" ")} />
     <span className="mz-precision-unit" id={unitId}>{unit}</span>
   </span>;
@@ -126,7 +142,7 @@ export function PasswordInput({ className = "", ...props }: Omit<InputHTMLAttrib
   const [visible, setVisible] = useState(false);
   return <span className="mz-password"><Input {...props} className={className} type={visible ? "text" : "password"} />
     <button className="mz-password-toggle" type="button" aria-label={visible ? "Скрыть пароль" : "Показать пароль"}
-      onClick={() => setVisible(value => !value)}><Icon name={visible ? "eyeOff" : "eye"} size={18} /></button>
+      onClick={() => setVisible(value => !value)}>{visible ? <EyeOffIcon size={18} /> : <EyeIcon size={18} />}</button>
   </span>;
 }
 type CheckProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "role">;
@@ -142,7 +158,10 @@ export function Switch({ children, className = "", ...props }: CheckProps) {
       <span className="mz-switch-track" aria-hidden="true" /></span>
   </label>;
 }
-type TabItem = { value: string; label: string; icon?: IconName; overflow?: boolean };
+function CapsuleGlyph({ icon: Glyph, size }: { icon: IconName | ComponentType<{ size?: number }>; size: number }) {
+  return typeof Glyph === "string" ? <Icon name={Glyph} size={size} /> : <Glyph size={size} />;
+}
+type TabItem = { value: string; label: string; icon?: IconName | ComponentType<{ size?: number }>; overflow?: boolean };
 export function Tabs({ label, items, value, onChange, children, capsule = false }: { label: string; items: TabItem[];
   value: string; onChange: (value: string) => void; children: ReactNode; capsule?: boolean }) {
   const id = useId();
@@ -212,19 +231,19 @@ export function SectionCapsule({ label, items, value, onChange, panelId }: {
         style={{ width: "calc((100% - 8px) / " + count + ")", transform: "translateX(" + active * 100 + "%)" }} />}
       {primary.map(item => <button className="mz-section-capsule-button" type="button" key={item.value} aria-label={item.label}
         aria-controls={panelId} aria-pressed={value === item.value} onClick={() => onChange(item.value)}>
-        <Icon name={item.icon ?? "grid"} size={21} /><span className="mz-section-capsule-sr">{item.label}</span>
+        <CapsuleGlyph icon={item.icon ?? "grid"} size={21} /><span className="mz-section-capsule-sr">{item.label}</span>
       </button>)}
       {more.length > 0 && <button className="mz-section-capsule-button" type="button" aria-label="Другие разделы" aria-haspopup="dialog" aria-expanded={open}
         data-current={overflowSelected || undefined} onClick={() => setOpen(true)}>
-        <Icon name={overflowSelected ? selected?.icon ?? "more" : "more"} size={21} /><span className="mz-section-capsule-sr">Другие разделы</span>
+        <CapsuleGlyph icon={overflowSelected ? selected?.icon ?? MoreHorizontalIcon : MoreHorizontalIcon} size={21} /><span className="mz-section-capsule-sr">Другие разделы</span>
       </button>}
     </div>
     <div className="mz-section-capsule-caption" aria-live="polite"><span key={value}>{selected?.label}</span></div>
     {more.length > 0 && <Dialog open={open} title="Другие разделы" onClose={() => setOpen(false)} dismissOnBackdrop className="mz-section-capsule-sheet">
       <div className="mz-section-capsule-options">{more.map(item => <button className="mz-section-capsule-option" type="button" key={item.value}
         aria-pressed={value === item.value} onClick={() => { onChange(item.value); setOpen(false); }}>
-        <Icon name={item.icon ?? "grid"} size={20} /><span>{item.label}</span>
-        {value === item.value && <Icon name="check" size={18} />}
+        <CapsuleGlyph icon={item.icon ?? "grid"} size={20} /><span>{item.label}</span>
+        {value === item.value && <CheckIcon size={18} />}
       </button>)}</div>
     </Dialog>}
   </div>;
@@ -251,8 +270,8 @@ export function StatusIndicator({ status, tone = statusTone(status), appearance 
 export function Card({ className = "", geometry = "rounded", geometrySize = "card", ...props }: HTMLAttributes<HTMLElement> & { geometry?: GeometryFamily; geometrySize?: GeometrySize }) {
   return <section {...props} {...geometryAttributes(geometry, geometrySize)} className={"mz-card " + className} />;
 }
-export function MetricCard({ label, value, icon, children, compact = false }: { label: string; value: ReactNode; icon?: IconName; children?: ReactNode; compact?: boolean }) {
-  return <Card className={"mz-metric" + (compact ? " mz-metric--compact" : "")}>{icon && <span className="mz-metric-icon"><Icon name={icon} /></span>}
+export function MetricCard({ label, value, icon, children, compact = false }: { label: string; value: ReactNode; icon?: IconName | ComponentType<{ size?: number }>; children?: ReactNode; compact?: boolean }) {
+  return <Card className={"mz-metric" + (compact ? " mz-metric--compact" : "")}>{icon && <span className="mz-metric-icon"><ActionGlyph icon={icon} size={20}/></span>}
     <div className="mz-metric-body"><h2>{label}</h2><div className="mz-metric-value">{value}</div>{children}</div></Card>;
 }
 /** Observation freshness is distinct from whether an integration is configured. */
@@ -280,7 +299,7 @@ export function SignatureScene({ brand, children, mainId, className }: { brand: 
   </div>;
 }
 /** Hide fixed navigation when a focused editor is covered by a software keyboard. */
-function useMobileKeyboard() {
+export function useMobileKeyboard() {
   useEffect(() => {
     const viewport = window.visualViewport;
     if (!viewport) return;
@@ -357,7 +376,7 @@ export function MobileNavigation({ label, expanded, onMore, children }: {
     {onMore && <button className="mz-mobile-nav-more" type="button" aria-expanded={expanded} onClick={onMore}><Icon name="more" size={19} />Ещё</button>}
   </nav>;
 }
-type DialogProps = { open: boolean; title: string; onClose: () => void; children: ReactNode; busy?: boolean; className?: string; dismissOnBackdrop?: boolean; focusTitle?: boolean; geometry?: GeometryFamily; headerIcon?: IconName; headerContext?: ReactNode };
+type DialogProps = { open: boolean; title: string; onClose: () => void; children: ReactNode; busy?: boolean; className?: string; dismissOnBackdrop?: boolean; focusTitle?: boolean; geometry?: GeometryFamily; headerIcon?: IconName | ComponentType<{ size?: number }>; headerContext?: ReactNode };
 export function Dialog({ open, title, onClose, children, busy, className = "", dismissOnBackdrop = false, focusTitle = false, geometry = "rounded", headerIcon, headerContext }: DialogProps) {
   const id = useId();
   const ref = useRef<HTMLDialogElement>(null);
@@ -389,11 +408,11 @@ export function Dialog({ open, title, onClose, children, busy, className = "", d
       outsideStart.current = false;
     }}>
     {open && <div className="mz-dialog-body"><header className="mz-dialog-header">{headerIcon || headerContext ? <div className="mz-confirmation-heading">
-      {headerIcon && <span className="mz-confirmation-icon"><Icon name={headerIcon} size={22}/></span>}
+      {headerIcon && <span className="mz-confirmation-icon"><ActionGlyph icon={headerIcon} size={22}/></span>}
       <div className="mz-confirmation-heading-copy"><h2 id={id} tabIndex={focusTitle ? -1 : undefined}>{title}</h2>
         {headerContext && <div className="mz-confirmation-context">{headerContext}</div>}</div>
       </div> : <h2 id={id} tabIndex={focusTitle ? -1 : undefined}>{title}</h2>}
-      <IconButton icon="close" label="Закрыть" disabled={busy} onClick={onClose} /></header>{children}</div>}
+      <IconButton icon={XIcon} label="Закрыть" disabled={busy} onClick={onClose} /></header>{children}</div>}
   </dialog>;
 }
 export function DialogActions({ children }: { children: ReactNode }) {
@@ -418,7 +437,7 @@ export function ConfirmDialog({ confirmLabel, onConfirm, busy, impact = "critica
 }
 /** Controlled inline presentation. Caller owns the stable target, key, outcome and open lifetime. */
 export function ConfirmationBridge({ open, title, icon, context, children, onClose, ...controls }:
-  ConfirmationControls & { open: boolean; title: string; icon?: IconName; context?: ReactNode; children: ReactNode; onClose: () => void }) {
+  ConfirmationControls & { open: boolean; title: string; icon?: IconName | ComponentType<{ size?: number }>; context?: ReactNode; children: ReactNode; onClose: () => void }) {
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -436,7 +455,7 @@ export function ConfirmationBridge({ open, title, icon, context, children, onClo
       event.preventDefault(); event.stopPropagation(); onClose();
     }}>
     <div className="mz-confirmation-heading">
-      {icon && <span className="mz-confirmation-icon"><Icon name={icon} size={20}/></span>}
+      {icon && <span className="mz-confirmation-icon"><ActionGlyph icon={icon} size={20}/></span>}
       <div className="mz-confirmation-heading-copy"><h3 id={id} ref={heading} tabIndex={-1}>{title}</h3>
         {context && <div className="mz-confirmation-context">{context}</div>}</div>
     </div>
@@ -451,14 +470,14 @@ export function SecurePanel({ title = "Подтверждение личност
   const id=useId(), descriptionId=useId();
   return <section className="mz-secure-panel" aria-labelledby={id} aria-describedby={description ? descriptionId : undefined}>
     <div className="mz-secure-heading">
-      <span className="mz-secure-icon"><Icon name="shield" size={22}/></span>
+      <span className="mz-secure-icon"><ShieldLockIcon size={22}/></span>
       <div><h3 id={id}>{title}</h3>{description && <p id={descriptionId}>{description}</p>}</div>
     </div>
     <div className="mz-secure-fields">{children}</div>
   </section>;
 }
 /** One native dialog, not a second authentication step. Impact is visual only. */
-export function SecureConfirmationDialog({ impact = "ordinary", className = "", headerIcon = "shield", headerContext = "Защищённая операция", ...props }:
+export function SecureConfirmationDialog({ impact = "ordinary", className = "", headerIcon = ShieldLockIcon, headerContext = "Защищённая операция", ...props }:
   DialogProps & { impact?: ActionImpact }) {
   return <Dialog {...props} geometry={props.geometry ?? "cipher-duo"} focusTitle
     headerIcon={headerIcon} headerContext={headerContext}
@@ -482,7 +501,7 @@ export function ImpactPreview({ rows, appearance = "table" }: { rows: readonly I
         {differences.map(row=><div className="mz-impact-row" data-impact-field={row.key} data-comparison-state={row.state} key={row.key}>
           <div className="mz-impact-row-heading"><strong>{row.label}</strong>{row.delta && <span className="mz-impact-delta">{row.delta}</span>}</div>
           <div className="mz-impact-values"><div><span>Текущее</span><div>{row.prior}</div></div>
-            <Icon name="arrow" size={18}/><div><span>Предлагаемое</span><div>{row.next}</div></div></div>
+            <ArrowRightIcon size={18}/><div><span>Предлагаемое</span><div>{row.next}</div></div></div>
           {row.state==="unknown" && <p className="mz-impact-note">Изменение нельзя точно сравнить.</p>}
         </div>)}
       </div>
@@ -490,7 +509,7 @@ export function ImpactPreview({ rows, appearance = "table" }: { rows: readonly I
       {rows.length>0 && <Disclosure variant="compact" label="Все параметры">{table}</Disclosure>}
     </> : <div className="mz-impact-versions">
       {(["prior","next"] as const).map((side,index)=><Fragment key={side}>
-        {index===1 && <span className="mz-impact-flow-arrow"><Icon name="arrow" size={20}/></span>}
+        {index===1 && <span className="mz-impact-flow-arrow"><ArrowRightIcon size={20}/></span>}
         <section className="mz-impact-version" data-side={side}><h3>{side==="prior"?"Текущая версия":"Предлагаемая версия"}</h3>
           <dl>{rows.map(row=><div key={row.key}><dt>{row.label}</dt><dd>{row[side]}</dd></div>)}</dl></section>
       </Fragment>)}
@@ -499,7 +518,7 @@ export function ImpactPreview({ rows, appearance = "table" }: { rows: readonly I
 }
 export function FinancialImpact({ label, amount, context, children }: { label: string; amount: string | null; context?: ReactNode; children: ReactNode }) {
   return <section className="mz-financial-impact" aria-label={label}>
-    <div className="mz-financial-heading"><Icon name="money" size={22}/><div><h3>{label}</h3>{context && <p>{context}</p>}</div></div>
+    <div className="mz-financial-heading"><BanknoteIcon size={22}/><div><h3>{label}</h3>{context && <p>{context}</p>}</div></div>
     <div className="mz-financial-amount">{amount ?? "Сумма не подтверждена"}</div>
     <div className="mz-financial-note">{children}</div>
   </section>;
@@ -566,7 +585,7 @@ export function Tooltip({ text, children }: { text: string; children: (id: strin
 }
 
 export function InfoTip({ label, text }: { label: string; text: string }) {
-  return <Tooltip text={text}>{id => <IconButton icon="help" label={label} aria-describedby={id} />}</Tooltip>;
+  return <Tooltip text={text}>{id => <IconButton icon={InfoIcon} label={label} aria-describedby={id} />}</Tooltip>;
 }
 /** Only the displayed count is keyed: unchanged polling results never restart the entrance. */
 export function NotificationCount({ count, className = "" }: { count: number | "!" | undefined; className?: string }) {
@@ -577,13 +596,13 @@ export function NotificationCount({ count, className = "" }: { count: number | "
 export type QuietSignalTone = StatusTone | "info";
 export function QuietSignal({ tone = "info", appearance = "bare", children, title, className, icon, announce }: {
   tone?: QuietSignalTone; appearance?: "bare" | "edge"; children: ReactNode; title?: ReactNode; className?: string;
-  icon?: IconName; announce?: "alert" | "status";
+  icon?: IconName | ComponentType<{ size?: number }>; announce?: "alert" | "status";
 }) {
-  const symbol: IconName = icon ?? (tone === "success" ? "check" : tone === "danger" || tone === "attention" ? "warning" :
-    tone === "waiting" ? "clock" : tone === "working" ? "refresh" : "support");
+  const symbol = icon ?? (tone === "success" ? CheckIcon : tone === "danger" || tone === "attention" ? AlertTriangleIcon :
+    tone === "waiting" ? ClockIcon : tone === "working" ? LoadingIcon : InfoIcon);
   return <div className={["mz-quiet-signal", className].filter(Boolean).join(" ")} data-tone={tone} data-appearance={appearance}
     role={announce ?? (tone === "danger" ? "alert" : "status")}>
-    <Icon name={symbol} size={16} />
+    <ActionGlyph icon={symbol} size={16} />
     <div className="mz-quiet-signal-copy">{title && <strong>{title}</strong>}<div>{children}</div></div>
   </div>;
 }
@@ -596,12 +615,12 @@ export function LoadingIndicator({ children = "Загрузка…" }: { childre
 export function Skeleton() {
   return <div className="mz-skeleton mz-state" {...geometryAttributes()}><LoadingIndicator /></div>;
 }
-export function EmptyState({ title, children, icon = "layers" }: { title: string; children?: ReactNode; icon?: IconName }) {
-  return <Card className="mz-empty mz-state"><span className="mz-state-icon"><Icon name={icon} size={22} /></span><div className="mz-state-copy"><h2>{title}</h2>{children}</div></Card>;
+export function EmptyState({ title, children, icon = InboxIcon }: { title: string; children?: ReactNode; icon?: IconName | ComponentType<{ size?: number }> }) {
+  return <Card className="mz-empty mz-state"><span className="mz-state-icon"><ActionGlyph icon={icon} size={22}/></span><div className="mz-state-copy"><h2>{title}</h2>{children}</div></Card>;
 }
 export function ErrorState({ message, retry }: { message: string; retry?: () => unknown }) {
-  return <div className="mz-error-state mz-state"><span className="mz-state-icon"><Icon name="warning" size={22} /></span><div className="mz-state-copy"><p role="alert">{message}</p>
-    {retry && <Button variant="secondary" onClick={() => void retry()}><Icon name="refresh" size={16} />Обновить</Button>}</div></div>;
+  return <div className="mz-error-state mz-state"><span className="mz-state-icon"><AlertTriangleIcon size={22} /></span><div className="mz-state-copy"><p role="alert">{message}</p>
+    {retry && <Button variant="secondary" onClick={() => void retry()}><RefreshIcon size={16} />Обновить</Button>}</div></div>;
 }
 /** Count describes only the loaded page, never a fabricated global total. */
 export function DataListHeader({ title, count, children, formatCount }: { title: string; count: number; children?: ReactNode; formatCount?: (value: number) => string }) {
@@ -622,8 +641,8 @@ export function DataTable({ label, columns, children }: { label: string; columns
 export function Pagination({ onFirst, onNext }: { onFirst?: () => void; onNext?: () => void }) {
   if (!onFirst && !onNext) return null;
   return <nav aria-label="Страницы результатов" className="mz-actions mz-pagination">
-    {onFirst && <Button variant="secondary" onClick={onFirst}><Icon name="back" size={16} />К началу</Button>}
-    {onNext && <Button variant="secondary" onClick={onNext}>Следующая страница<Icon name="arrow" size={16} /></Button>}
+    {onFirst && <Button variant="secondary" onClick={onFirst}><ArrowLeftIcon size={16} />К началу</Button>}
+    {onNext && <Button variant="secondary" onClick={onNext}>Следующая страница<ArrowRightIcon size={16} /></Button>}
   </nav>;
 }
 export function Breadcrumbs({ children }: { children: ReactNode }) {
@@ -638,7 +657,7 @@ export function SupportHeader({ reference, category, subject, updated, status, r
   return <header className="mz-support-header">
     <div className="mz-support-header-top">
       <div className="mz-support-header-identity">
-        <span className="mz-support-header-icon"><Icon name="support" size={22}/></span>
+        <span className="mz-support-header-icon"><TicketIcon size={22}/></span>
         <div className="mz-support-header-reference">
           <div className="mz-support-header-title-row">
             <h1 className="mz-support-heading-title" tabIndex={-1} title={reference}>Обращение #{reference.slice(0,8)}</h1>
@@ -729,7 +748,7 @@ export function MessageComposer({ name, value, onChange, label, hint, sendLabel,
     <div className="mz-composer-tools">
       <InfoTip label="Кому будет видно сообщение" text={hint} />
       <Button className="mz-composer-send" type="submit" loading={pending} disabled={!value.trim()}>
-        {!pending && <Icon name="arrowUp" size={21} />}<span className="mz-visually-hidden">{sendLabel}</span>
+        {!pending && <ArrowUpIcon size={21} />}<span className="mz-visually-hidden">{sendLabel}</span>
       </Button>
     </div>
   </div>;
@@ -763,7 +782,7 @@ export function CopyField({ label, value }: { label: string; value: string }) {
   }
   return <div className="mz-copy"><FormField label={label}>{props => <Input {...props} readOnly value={value} />}</FormField>
     <Button variant="secondary" onClick={() => void copy()}>
-      <Icon name="copy" size={16} />Копировать
+      <CopyIcon size={16} />Копировать
     </Button>{feedback && <Toast>{feedback}</Toast>}</div>;
 }
 
@@ -780,7 +799,7 @@ export function PasskeyList({ items, onRename, onRemove, formatTime }: {
   return <ul className="mz-passkey-list">{items.map(key =>
     <li key={key.id}>
       <div className="mz-passkey-details">
-        <strong><Icon name="key" size={16} /> {key.label}</strong>
+        <strong><FingerprintIcon size={16} /> {key.label}</strong>
         <span className="mz-muted">Добавлен {time(key.createdAt)}</span>
         <span className="mz-muted">Последнее использование {key.lastUsedAt ? time(key.lastUsedAt) : "—"}</span>
       </div>

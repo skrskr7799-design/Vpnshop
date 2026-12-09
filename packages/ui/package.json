@@ -24,7 +24,12 @@
     "./geometry/style.css": "./src/geometry/geometry.css",
     "./actions": "./src/actions/core.ts",
     "./records": "./src/records.tsx",
-    "./records/style.css": "./src/records.css"
+    "./records/style.css": "./src/records.css",
+    "./progress": "./src/progress.tsx",
+    "./progress/style.css": "./src/progress.css",
+    "./mobile-command-deck": "./src/mobile-command-deck.tsx",
+    "./mobile-command-deck/style.css": "./src/mobile-command-deck.css",
+    "./atelier": "./src/atelier.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -40,5 +45,8 @@
     "react-dom": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "vitest": "^5.1.0"
+  },
+  "dependencies": {
+    "@atelier/icons": "file:../../vendor/atelier/atelier-icons-1.0.0.tgz"
   }
 }

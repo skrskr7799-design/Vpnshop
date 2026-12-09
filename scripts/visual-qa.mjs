@@ -60,7 +60,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
   await send("Page.enable");
   await send("Page.addScriptToEvaluateOnNewDocument", { source: monitor });
   const captureScreenshots = process.env.MZT_CAPTURE_SCREENSHOTS !== "false";
-  const metrics = { responsive: [], performance: [], assets: {}, accessibility: {}, screenshots: { enabled: captureScreenshots, count: 0 } };
+  const metrics = { responsive: [], listActions: [], performance: [], assets: {}, accessibility: {}, screenshots: { enabled: captureScreenshots, count: 0, supplemental: [] } };
   console.log(`${site}: screenshot capture ${captureScreenshots ? "enabled" : "disabled (all responsive and performance checks retained)"}`);
   const viewport = (width, height = 900) => send("Emulation.setDeviceMetricsOverride", {
     width, height, deviceScaleFactor: 1, mobile: width < 768,
@@ -130,7 +130,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         })(),
         unlabeled: [...document.querySelectorAll('input,select,textarea')].filter(x => x.checkVisibility() &&
           !x.labels?.length && !x.getAttribute('aria-label') && !x.hasAttribute('aria-labelledby')).map(x => x.name),
-        narrow: [...document.querySelectorAll('.mz-button, .mz-disclosure-trigger, .mz-mobile-nav > a, .mz-mobile-nav > button')].filter(x => x.checkVisibility() &&
+        narrow: [...document.querySelectorAll('.mz-button, .mz-disclosure-trigger, .mz-mobile-nav > a, .mz-mobile-nav > button, .mz-deck-bar > a, .mz-deck-bar > button')].filter(x => x.checkVisibility() &&
           (x.offsetHeight < 44 || x.offsetWidth < 44)).map(x => x.textContent.trim())
       })`);
       assert.ok(geometry.root <= width && geometry.viewport === width, `${site} ${screen.id} overflow at ${width}: ${JSON.stringify(geometry)}`);
@@ -169,6 +169,17 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
               r.height >= 44 && r.width >= 44 && item.scrollWidth <= item.clientWidth + 1; }) &&
             Boolean(capsule.querySelector("button:disabled")) === ${screen.id === "login-registration-closed"};
         })()`), `Web PP-08 auth capsule fits and exposes correct mode at ${width}px (${screen.id})`);
+      }
+      if ((site === "web" && screen.id === "passkey-login") || (site === "admin" && screen.id === "login")) {
+        assert.ok(await evaluate(`(() => {
+          const buttons=[...document.querySelectorAll("button.mz-passkey-login")].filter(b=>b.checkVisibility());
+          if(buttons.length!==1)return false;
+          const b=buttons[0],r=b.getBoundingClientRect(),p=b.parentElement.getBoundingClientRect(),svg=b.querySelector("svg");
+          return b.type==="button" && b.getAttribute("aria-label")==="Войти с ключом доступа" && b.title===b.getAttribute("aria-label") &&
+            b.textContent.trim()==="" && !!svg && svg.getAttribute("width")==="26" && svg.getAttribute("aria-hidden")==="true" &&
+            r.width>=56 && r.width<=64 && r.height>=48 && Math.abs((r.left+r.right)-(p.left+p.right))<=4 &&
+            b.scrollWidth<=b.clientWidth+1 && r.left>=p.left-1 && r.right<=p.right+1;
+        })()`), `${site} shared icon-only passkey sign-in at ${width}px`);
       }
       if (site === "web" && screen.path === "/account/connect") {
         assert.ok(await evaluate(`(() => {
@@ -256,7 +267,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
               Math.min(status.bottom, updated.bottom) > Math.max(status.top, updated.top);
           })()`), `Customer support uses a compact metadata row at ${width}px`);
           const composerClearance = await evaluate(`(() => {
-            const nav = document.querySelector(".mz-mobile-nav");
+            const nav = document.querySelector(".mz-command-deck, .mz-mobile-nav");
             const composer = document.querySelector(".mzt-thread-form .mz-composer-input");
             const send = document.querySelector(".mzt-thread-form button[type=submit]");
             if (!nav?.checkVisibility() || !composer?.checkVisibility() || !send?.checkVisibility()) return null;
@@ -292,6 +303,35 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
       assert.ok(geometry.modal, `${site} ${screen.id} dialog placement at ${width}px`);
       assert.deepEqual(geometry.unlabeled, [], `${site} ${screen.id} field labels`);
       assert.deepEqual(geometry.narrow, [], `${site} ${screen.id} control targets`);
+      if (site === "admin" && screen.listActions) {
+        const expected = screen.listActions.filter(label => width < 820 || label !== "Все поля");
+        await until(`(() => {
+          const lists=[...document.querySelectorAll('.admin-list-layout')].filter(e=>e.checkVisibility());
+          return lists.length===1 && Boolean(lists[0].querySelector(':scope > .admin-list-results'));
+        })()`);
+        const actions = await evaluate(`(() => {
+          const list=[...document.querySelectorAll('.admin-list-layout')].find(e=>e.checkVisibility());
+          const toolbars=[...list.querySelectorAll(':scope > .admin-list-toolbar')].filter(e=>e.checkVisibility());
+          const rail=toolbars[0]?.querySelector(':scope > .mz-action-rail');
+          const controls=rail?[...rail.querySelectorAll(':scope > button')].filter(e=>e.checkVisibility()):[];
+          const bounds=rail?.getBoundingClientRect();
+          return { toolbarCount:toolbars.length, names:controls.map(e=>e.getAttribute('aria-label')),
+            border:rail?getComputedStyle(rail).borderLeftWidth:null,
+            targets:controls.every(e=>{const r=e.getBoundingClientRect();return r.width>=44&&r.height>=44&&r.left>=bounds.left-1&&r.right<=bounds.right+1&&r.top>=bounds.top-1&&r.bottom<=bounds.bottom+1;}),
+            variants:controls.every(e=>e.classList.contains('mz-button')&&e.classList.contains('mz-icon-button')&&e.type==='button'&&Boolean(e.title)),
+            panelReferences:controls.every(e=>!e.hasAttribute('aria-controls')||(e.getAttribute('aria-expanded')==='false'&&document.getElementById(e.getAttribute('aria-controls'))?.hidden===true)),
+            density:controls.every(e=>!e.hasAttribute('aria-pressed')||e.getAttribute('aria-pressed')==='false'),
+            singleton:controls.length!==1||getComputedStyle(controls[0]).borderLeftWidth==='1px',
+            count:!!toolbars[0]?.querySelector('.mz-data-list-count'),
+            duplicateHeader:!!list.querySelector(':scope > .admin-list-results > .mz-data-list-header')
+          };
+        })()`);
+        assert.deepEqual(actions.names, expected, `Admin RF-02D ${screen.id} actions at ${width}`);
+        assert.equal(actions.toolbarCount, expected.length ? 1 : 0, `Admin RF-02D ${screen.id} toolbar count at ${width}`);
+        assert.ok(actions.targets && actions.variants && actions.panelReferences && actions.density && actions.count && !actions.duplicateHeader, `Admin RF-02D ${screen.id} accessible action contract at ${width}: ${JSON.stringify(actions)}`);
+        assert.ok(expected.length>1 ? actions.border==="1px" : actions.border==="0px" && actions.singleton, `Admin RF-02D ${screen.id} actual capsule/singleton styling at ${width}: ${JSON.stringify(actions)}`);
+        metrics.listActions.push({screen:screen.id,width,actions:actions.names,appearance:expected.length>1?"unified":"individual"});
+      }
       if (site === "web" && ["orders","orders-long"].includes(screen.id)) {
         const record = await evaluate(`(() => {
           const card=document.querySelector(".mz-record-card[data-density=balanced]");
@@ -471,7 +511,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
       if ([320,390].includes(width) && (site === "web" && ["plans","support-thread"].includes(screen.id) ||
           site === "admin" && screen.id === "user-details")) {
         const clearance = await evaluate(`(() => {
-          const nav = document.querySelector(".mz-mobile-nav");
+          const nav = document.querySelector(".mz-command-deck, .mz-mobile-nav");
           const controls = [...document.querySelectorAll("main a, main button, main input, main textarea, main summary")]
             .filter(x => x.checkVisibility() && !x.closest("dialog"));
           const last = controls.at(-1);
@@ -484,19 +524,62 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
           `${site} ${screen.id} bottom navigation clearance at ${width}: ${JSON.stringify(clearance)}`);
         await evaluate("window.scrollTo(0,0)");
       }
+      if (site === "admin" && width < 820) {
+        const recordOverflow = await evaluate(`(() => {
+          const failures=[];
+          for(const host of document.querySelectorAll(".admin-table-responsive .mz-table-scroll")){
+            if(!host.checkVisibility())continue;
+            if(host.scrollWidth>host.clientWidth+1)failures.push({kind:"scroll",width:host.clientWidth,scroll:host.scrollWidth});
+            for(const row of host.querySelectorAll("tbody tr")){
+              if(!row.checkVisibility())continue;
+              const r=row.getBoundingClientRect();
+              for(const cell of row.querySelectorAll("td[data-column]")){
+                if(!cell.checkVisibility())continue;
+                const c=cell.getBoundingClientRect();
+                if(c.left<r.left-1||c.right>r.right+1||cell.scrollWidth>cell.clientWidth+1)failures.push({kind:"cell",column:cell.dataset.column,width:cell.clientWidth,scroll:cell.scrollWidth});
+                for(const status of cell.querySelectorAll(".mz-semantic-status")){
+                  const s=status.getBoundingClientRect();
+                  if(status.checkVisibility()&&(s.left<c.left-1||s.right>c.right+1||status.scrollWidth>status.clientWidth+1))failures.push({kind:"status",column:cell.dataset.column});
+                }
+              }
+            }
+          }
+          return failures;
+        })()`);
+        assert.deepEqual(recordOverflow,[],`Admin mobile record overflow at ${width}px (${screen.id})`);
+      }
+      if(site==="admin"&&screen.id==="user-subscription"){
+        const labels=await evaluate(`[...document.querySelectorAll(".admin-customer [role=tabpanel] dl dt")].map(e=>e.textContent.trim())`);
+        for(const label of ["Изменения на панели разрешены","Привязка к панели","Удержания доступа","Привязка подтверждена","Подтверждённая ревизия"])assert.ok(labels.includes(label),"Missing subscription label: "+label);
+        for(const label of ["canChange","binding","holds","confirmedAt","confirmedRevision"])assert.ok(!labels.includes(label),"Raw subscription field: "+label);
+      }
       metrics.responsive.push({ screen: screen.id, width });
       if (captureScreenshots && snapshotWidths.includes(width)) {
-        await evaluate("window.scrollTo(0,0)");
+        if (screen.captureSelector) {
+          const selector=JSON.stringify(screen.captureSelector);
+          assert.ok(await evaluate("(() => {const node=document.querySelector("+selector+");if(!node?.checkVisibility())return false;node.scrollIntoView({block:'start',inline:'nearest',behavior:'instant'});window.scrollBy(0,-64);return true;})()"),site+" "+screen.id+" capture target is visible");
+        } else await evaluate("window.scrollTo(0,0)");
         await delay(200);
         const screenshot = await send("Page.captureScreenshot", { format: "png" });
         await writeFile(join(output, `${screen.id}-${width}.png`), Buffer.from(screenshot.data, "base64"));
         metrics.screenshots.count++;
+        // Keep the original viewport evidence. Capture the form end separately
+        // at representative narrow/desktop widths, only when requested.
+        if(screen.captureEnd && [320,390,1440].includes(width)){
+          const selector=JSON.stringify(screen.captureSelector);
+          const target=await evaluate("(() => {const host=document.querySelector("+selector+");const submit=[...host.querySelectorAll('button[type=submit]')].filter(e=>e.checkVisibility()).at(-1);const end=submit??host;end.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});const r=end.getBoundingClientRect();return {top:r.top,bottom:r.bottom,viewport:innerHeight,submit:!!submit};})()");
+          assert.ok(target.submit && target.top>=-1 && target.bottom<=target.viewport+1,site+" "+screen.id+" form submit reachable: "+JSON.stringify(target));
+          const extra=await send("Page.captureScreenshot",{format:"png"});
+          const file=`${screen.id}-${width}-end.png`;
+          await writeFile(join(output,file),Buffer.from(extra.data,"base64"));
+          metrics.screenshots.supplemental.push({screen:screen.id,width,file});
+        }
       }
     }
     const evidence = captureScreenshots
       ? snapshotWidths.map(width => `[${width} px](${screen.id}-${width}.png)`).join(" | ")
       : String(viewports.length);
-    screenIndex.push(`| ${screen.id} | \`${new URL(screen.path, origin).pathname}\` | ${evidence} |`);
+    screenIndex.push(`| ${screen.id} | \`${screen.path}\` | ${evidence} |`);
     await writeFile(join(output, "INDEX.md"), screenIndex.join("\n") + "\n");
   }
 
@@ -589,12 +672,24 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
   await send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
   await writeFile(join(output, "qa.json"), JSON.stringify(metrics, null, 2) + "\n");
   if (site === "web") {
+    const dashboard = metrics.performance.find(result => result.screen === "dashboard");
+    assert.ok(dashboard && dashboard.median.cls <= 0.05, `Client dashboard CLS regression budget exceeded: ${JSON.stringify(dashboard)}`);
     for (const id of ["login", "oauth-login"]) {
       const login = metrics.performance.find(result => result.screen === id);
       assert.ok(login && login.median.cls <= 0.1, `Client ${id} CLS budget exceeded: ${JSON.stringify(login)}`);
     }
   }
   assert.equal(metrics.responsive.length, screens.length * viewports.length, "Full responsive matrix retained");
+  if (site === "admin") {
+    assert.equal(screens.filter(screen=>screen.listActions).length,22,"All 21 List sites plus nested finance attempt variant must remain in the action matrix");
+    assert.equal(metrics.listActions.length,22*viewports.length,"Full List action matrix retained");
+    console.log(`Admin RF-02D: ${metrics.listActions.length} scoped action checks across 21 List sites plus finance variant`);
+  }
   assert.equal(metrics.screenshots.count, captureScreenshots ? screens.length * snapshotWidths.length : 0, "Screenshot mode evidence count");
+  assert.equal(metrics.screenshots.supplemental.length,captureScreenshots?screens.filter(s=>s.captureEnd).length*3:0,"Supplemental form-end evidence count");
+  if(metrics.screenshots.supplemental.length){
+    await writeFile(join(output,"FORM-ENDS.md"),"# Supplemental form ends\n\n"+metrics.screenshots.supplemental.map(x=>`- [${x.screen} · ${x.width}px](${x.file})`).join("\n")+"\n");
+    console.log(site+": "+metrics.screenshots.supplemental.length+" supplemental form-end screenshots");
+  }
   console.log(`${site}: ${metrics.responsive.length} viewport checks; ${metrics.screenshots.count} screenshots; QA and performance evidence in ${output}`);
 }

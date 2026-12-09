@@ -32,7 +32,7 @@ export const connectionState = {
 
 export const linkPolicy = {
   INHERIT: entry("По умолчанию", "Применяется общая политика получения ссылки.", "neutral", "layers"),
-  ALLOW: entry("Разрешено", "Получение ссылки разрешено.", "success", "shield"),
+  ALLOW: { ...entry("Разрешено", "Получение ссылки разрешено.", "success", "shield"), shieldVariant: "check" },
   DENY: entry("Запрещено", "Получение ссылки запрещено.", "danger", "lock"),
 } as const satisfies StatusRegistry;
 

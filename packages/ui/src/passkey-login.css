@@ -1,0 +1,12 @@
+/* Shared alternate sign-in target; base Button owns focus, colors and disabled state. */
+.mz-button.mz-passkey-login {
+  inline-size: 60px;
+  min-block-size: 48px;
+  justify-self: center;
+  padding: 0;
+  flex: none;
+}
+.mz-passkey-login > .mz-spinner { inline-size: 24px; block-size: 24px; }
+@media (prefers-reduced-motion: reduce) {
+  .mz-passkey-login > .mz-spinner { animation: none; }
+}

@@ -1,6 +1,8 @@
-import type { StatusSymbol as SymbolName } from "./core";
+import type { StatusSymbol as SymbolName, StatusShieldVariant } from "./core";
+import type { ComponentType } from "react";
+import { ClockIcon, MessageSquareIcon, LoadingIcon, CircleCheckIcon, CirclePauseIcon, SearchIcon, CircleXIcon, LockIcon, HelpCircleIcon, WalletIcon, HourglassIcon, RefundIcon, FolderIcon, CirclePlusIcon, SendIcon, ArchiveIcon, RefreshIcon, AlertTriangleIcon, LayersIcon, CalendarIcon, LinkIcon, CircleMinusIcon, UserIcon, KeyIcon, MailIcon, MonitorIcon, ShieldIcon, PowerIcon, SettingsIcon, ShieldCheckIcon, ShieldXIcon, ShieldAlertIcon, type IconProps } from "../atelier";
 
-/** MZT semantic line geometry. Static; no animation or external assets. */
+/** Original MZT geometry retained for the historical Status Lab and the five explicitly preserved symbols. */
 export const statusSymbolPaths = {
   "clock": "M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17ZM12 7.2v5.1l3.4 2",
   "message": "M5 5.5h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2ZM7.5 10h9M7.5 13h5",
@@ -38,6 +40,41 @@ export const statusSymbolPaths = {
   "priorityUrgent": "M4 19v-4M9.3 19v-8M14.7 19V7M20 19V3"
 } as const satisfies Record<SymbolName, string>;
 
-export function StatusSymbol({ symbol, size = 16 }: { symbol: SymbolName; size?: 14 | 16 | 20 }) {
+// Approved Q01–Q34. Only these named families are reachable from the status renderer.
+const statusGlyphs: Readonly<Partial<Record<SymbolName, ComponentType<IconProps>>>> = {
+  clock: ClockIcon,
+  message: MessageSquareIcon,
+  progress: LoadingIcon,
+  check: CircleCheckIcon,
+  pause: CirclePauseIcon,
+  search: SearchIcon,
+  cancel: CircleXIcon,
+  lock: LockIcon,
+  unknown: HelpCircleIcon,
+  wallet: WalletIcon,
+  hourglass: HourglassIcon,
+  refund: RefundIcon,
+  folder: FolderIcon,
+  plus: CirclePlusIcon,
+  send: SendIcon,
+  archive: ArchiveIcon,
+  refresh: RefreshIcon,
+  alert: AlertTriangleIcon,
+  layers: LayersIcon,
+  calendar: CalendarIcon,
+  link: LinkIcon,
+  minus: CircleMinusIcon,
+  user: UserIcon,
+  key: KeyIcon,
+  mail: MailIcon,
+  monitor: MonitorIcon,
+  shield: ShieldIcon,
+  power: PowerIcon,
+  settings: SettingsIcon,
+};
+const shieldGlyphs = { check: ShieldCheckIcon, x: ShieldXIcon, alert: ShieldAlertIcon } satisfies Record<StatusShieldVariant, ComponentType<IconProps>>;
+export function StatusSymbol({ symbol, size = 16, shieldVariant }: { symbol: SymbolName; size?: 14 | 16 | 20; shieldVariant?: StatusShieldVariant }) {
+  const Glyph = symbol === "shield" && shieldVariant ? shieldGlyphs[shieldVariant] : statusGlyphs[symbol];
+  if (Glyph) return <Glyph className="mz-semantic-status__symbol" size={size} weight="regular" aria-hidden="true" focusable="false"/>;
   return <svg className="mz-semantic-status__symbol" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d={statusSymbolPaths[symbol]} /></svg>;
 }

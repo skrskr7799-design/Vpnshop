@@ -5,7 +5,7 @@ import { statusToneTokens } from "./tokens";
 export type StatusMode = "semantic" | "compact" | "detailed";
 export function StatusView({ presentation, mode = "semantic" }: { presentation: StatusPresentation; mode?: StatusMode }) {
   return <span className="mz-semantic-status" data-mode={mode} data-tone={presentation.tone} data-known={presentation.known} style={{ color: `var(${statusToneTokens[presentation.tone]})` }}>
-    <StatusSymbol symbol={presentation.symbol} size={mode === "compact" ? 14 : mode === "detailed" ? 20 : 16} />
+    <StatusSymbol symbol={presentation.symbol} shieldVariant={presentation.shieldVariant} size={mode === "compact" ? 14 : mode === "detailed" ? 20 : 16} />
     <span className="mz-semantic-status__copy">
       <span className="mz-semantic-status__label">{presentation.label}</span>
       {mode === "detailed" && <span className="mz-semantic-status__description">{presentation.description}</span>}

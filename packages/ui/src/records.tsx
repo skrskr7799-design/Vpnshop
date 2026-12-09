@@ -1,6 +1,7 @@
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode, type ComponentType } from "react";
 import { Disclosure, IconButton, CodeDisplay } from "./index";
 import { Icon, type IconName } from "./icons";
+import { CopyIcon, SmartphoneIcon, LaptopIcon, MonitorIcon } from "./atelier";
 import { geometryAttributes } from "./geometry/core";
 import { Status } from "./status/Status";
 import { deviceObservationStatus } from "./status/registry/access";
@@ -45,7 +46,7 @@ function ReferenceValue({ value, label, compact, copy, showLabel }: {
     {showLabel && <span className="mz-record-reference-label">{label}</span>}
     <div className="mz-record-reference-line">
       <span title={value}><CodeDisplay>{compact ? shortReference(value) : value}</CodeDisplay></span>
-      {copy && <IconButton icon="copy" label={"Копировать " + label.toLocaleLowerCase("ru-RU")} title="Копировать полный идентификатор" onClick={() => {
+      {copy && <IconButton icon={CopyIcon} label={"Копировать " + label.toLocaleLowerCase("ru-RU")} title="Копировать полный идентификатор" onClick={() => {
         void (async () => {
           try { await navigator.clipboard.writeText(value); setFeedback("Скопировано"); }
           catch { setFeedback("Не удалось скопировать. Скопируйте полный идентификатор вручную."); }
@@ -64,20 +65,20 @@ export function RecordReference({ value, label = "Идентификатор", c
 }
 
 /** Shared platform glyph selection; no inference of connectivity or actual model. */
-export function deviceRecordIcon(platform: string | null | undefined): IconName {
+export function deviceRecordIcon(platform: string | null | undefined): IconName | ComponentType<{ size?: number }> {
   if (/tv/i.test(platform ?? "")) return "tv";
-  if (/ios|android/i.test(platform ?? "")) return "phone";
-  if (/mac|windows/i.test(platform ?? "")) return "laptop";
-  return "monitor";
+  if (/ios|android/i.test(platform ?? "")) return SmartphoneIcon;
+  if (/mac|windows/i.test(platform ?? "")) return LaptopIcon;
+  return MonitorIcon;
 }
 
 /** Device record is not an access controller. Only the caller may supply an action or registration state. */
-export function DeviceRecord({ name, icon, platform, registered, updated, status, action }: {
-  name: string; icon: IconName; platform?: string | null; registered: ReactNode;
+export function DeviceRecord({ name, icon: Glyph, platform, registered, updated, status, action }: {
+  name: string; icon: IconName | ComponentType<{ size?: number }>; platform?: string | null; registered: ReactNode;
   updated?: ReactNode; status?: StatusCode<typeof deviceObservationStatus>; action?: ReactNode;
 }) {
   return <div className="mz-device-record" data-has-action={action != null || undefined} {...geometryAttributes("cipher-duo", "card")}>
-    <span className="mz-device-record-icon"><Icon name={icon} size={24}/></span>
+    <span className="mz-device-record-icon">{typeof Glyph === "string" ? <Icon name={Glyph} size={24}/> : <Glyph size={24}/>}</span>
     <div className="mz-device-record-content">
       <strong>{name}</strong>
       {platform && <span className="mz-record-secondary">{platform}</span>}
@@ -94,7 +95,7 @@ export type RecordDensity = "compact" | "balanced" | "detailed";
 /** The four approved zones. Domain labels, status, amounts, links and details
  * are supplied by the caller. Density changes spacing, not data visibility. */
 export function RecordCard({ reference, status, title, icon, meta, body, value, action, details, density = "balanced" }: {
-  reference: ReactNode; status?: ReactNode; title: ReactNode; icon?: IconName;
+  reference: ReactNode; status?: ReactNode; title: ReactNode; icon?: IconName | ComponentType<{ size?: number }>;
   meta?: ReactNode; body?: ReactNode; value?: ReactNode; action?: ReactNode; details?: ReactNode; density?: RecordDensity;
 }) {
   return <div className="mz-record-card" data-density={density} {...geometryAttributes("rounded", density === "compact" ? "dense" : "card")}>
@@ -103,7 +104,7 @@ export function RecordCard({ reference, status, title, icon, meta, body, value, 
       {status != null && <div className="mz-record-status">{status}</div>}
     </div>
     <div className="mz-record-content" data-has-icon={icon ? true : undefined}>
-      {icon && <span className="mz-record-avatar mz-record-glyph"><Icon name={icon} size={22}/></span>}
+      {icon && <span className="mz-record-avatar mz-record-glyph">{typeof icon === "string" ? <Icon name={icon} size={22}/> : (()=>{const Glyph=icon;return <Glyph size={22}/>;})()}</span>}
       <div className="mz-record-content-copy">
         <h2>{title}</h2>
         {meta != null && <div className="mz-record-secondary">{meta}</div>}
@@ -123,7 +124,7 @@ export function RecordList({ children }: { children: ReactNode }) {
 }
 
 export type RecordFact = Readonly<{
-  key: string; label: ReactNode; value: ReactNode; icon?: IconName;
+  key: string; label: ReactNode; value: ReactNode; icon?: IconName | ComponentType<{ size?: number }>;
   wide?: boolean; numeric?: boolean;
 }>;
 
@@ -134,7 +135,7 @@ export function RecordFacts({ items, density = "balanced", className = "", divid
 }) {
   return <dl className={["mz-record-facts", className].filter(Boolean).join(" ")} data-density={density} data-divided={divided || undefined}>
     {items.map(item => <div className="mz-record-fact" key={item.key} data-fact-wide={item.wide || undefined} data-numeric={item.numeric || undefined}>
-      <dt>{item.icon && <Icon name={item.icon} size={16}/>}<span>{item.label}</span></dt>
+      <dt>{item.icon && (typeof item.icon === "string" ? <Icon name={item.icon} size={16}/> : <item.icon size={16}/>)}<span>{item.label}</span></dt>
       <dd>{item.value ?? "—"}</dd>
     </div>)}
   </dl>;

@@ -1,7 +1,11 @@
+import { ClockIcon } from "@vpn/ui/atelier";
 import { adminTime, adminNumber } from "./format-presentation";
 import { audienceStatusSource } from "./status-presentation";
-import { Button, Card, FormField, PageHeader, Select } from "@vpn/ui";
-import { useState } from "react";
+import { Button, Card, FormField, PageHeader, Select, buttonClass } from "@vpn/ui";
+import { useId, useState } from "react";
+import { ProcessingProgress } from "@vpn/ui/progress";
+import "@vpn/ui/progress/style.css";
+import { ReadListToolbar, readDenied } from "./ReadListToolbar";
 import { Action, type Field } from "./commands";
 import { useCan } from "./session";
 import { RequestState, Table, useAdmin, valueText, type Page, type Row } from "./views";
@@ -37,9 +41,9 @@ function Confirmation({ preview, onResult, onActivityChange, active }: { preview
     {query.data && (!query.isError || active) && <>
       <p>Подтверждение доступно до {adminTime(query.data.expiresAt, "audit")}.</p>
       <p className="admin-meta">Перед выполнением сервер повторно проверит состав аудитории и применимость операции.</p>
-      <a className="mz-button" href={`/api/segments/preview/${preview.id}/export`}>Скачать CSV</a>
+      <a className={buttonClass("secondary")} href={`/api/segments/preview/${preview.id}/export`}>Скачать CSV</a>
       {preview.count > query.data.recipients.length && <p>В таблице первые {query.data.recipients.length} получателей. Полный список доступен в CSV.</p>}
-      <Table rows={query.data.recipients} emptyConfirmed={!query.isError && !query.isPending && preview.count > 0} emptyTitle="В полученном списке нет записей" columns={compensation ? ["id", "status"] : ["id"]} />
+      <Table recordCards rows={query.data.recipients} emptyConfirmed={!query.isError && !query.isPending && preview.count > 0} emptyTitle="В полученном списке нет записей" columns={compensation ? ["id", "status"] : ["id"]} />
       {preview.count === 0 && !query.isPending && !query.isError && <p role="status">Нет получателей. Измените аудиторию или параметры операции.</p>}
       {preview.count > 0 && (!compensation || canAdjust) && <Action title={action} operation="audience.apply" permission="users:write" onActivityChange={onActivityChange}
         target={preview.id} version={preview.version} payload={preview.command} context={`Получателей: ${preview.count}`}
@@ -53,14 +57,17 @@ function CampaignResults({ id }: { id: string }) {
   const query = useAdmin<{ items: Row[]; total: number; processed: number; completedAt: string | null; next: string | null }>(
     "/segments/campaign/" + id + (after ? "?after=" + encodeURIComponent(after) : ""), 4000);
   return <Card className="panel"><h2>Результаты рассылки</h2>
-    <RequestState state={query} layout="compact-records" label="Получаем результаты рассылки…" />
-    {query.data && <>
-      <p>{query.data.completedAt ? "Завершена" : "В обработке"} · {query.data.processed} из {query.data.total}</p>
-      <Table statusSource="audience-notice" rows={query.data.items} emptyConfirmed={!query.isPending && !query.isError} paginated={Boolean(after)} emptyTitle="Результатов обработки пока нет" columns={["id", "status"]} />
-      <div className="mz-actions">
-        {after && <Button variant="secondary" onClick={() => setAfter(undefined)}>К началу списка</Button>}
-        {query.data.next && <Button variant="secondary" onClick={() => setAfter(query.data?.next ?? undefined)}>Далее</Button>}
-      </div>
+    <RequestState state={query} layout="compact-records" label="Получаем результаты рассылки…" retryInToolbar={!readDenied(query)} />
+    {!readDenied(query) && <ReadListToolbar label="Управление результатами рассылки" state={query} refreshLabel="Обновить результаты рассылки"
+      context={query.data && <span className="mz-data-list-count">{adminNumber(query.data.items.length)} на странице</span>}
+      onFirst={after ? () => setAfter(undefined) : undefined} firstLabel="К началу списка"
+      onNext={query.data?.next ? () => setAfter(query.data?.next ?? undefined) : undefined} nextLabel="Далее" />}
+    {query.data && !readDenied(query) && <>
+      {query.isError && <p className="mz-load-stale-list" role="status">Показаны последние доступные данные.</p>}
+      <ProcessingProgress label="Обработка получателей" value={query.data.processed} total={query.data.total}
+        summary={adminNumber(query.data.processed) + " из " + adminNumber(query.data.total)}
+        status={query.data.completedAt ? "Завершена" : "В обработке"} />
+      <Table recordCards statusSource="audience-notice" rows={query.data.items} emptyConfirmed={!query.isPending && !query.isError} paginated={Boolean(after)} emptyTitle="Результатов обработки пока нет" columns={["id", "status"]} />
     </>}
   </Card>;
 }
@@ -70,6 +77,12 @@ export function Audiences() {
   const [operation, setOperation] = useState<Operation>("");
   const [active, setActive] = useState(false);
   const canAdjust = useCan("subscription:adjust");
+  const canCreate = useCan("users:write");
+  const [creationOpen, setCreationOpen] = useState(false);
+  const [creationActive, setCreationActive] = useState(false);
+  const [archiveActive, setArchiveActive] = useState(false);
+  const segmentActive = creationActive || archiveActive;
+  const creationId = useId();
   const [cursor, setCursor] = useState<string>();
   const [preview, setPreview] = useState<Preview>();
   const [outcomes, setOutcomes] = useState<Row[]>();
@@ -77,7 +90,8 @@ export function Audiences() {
   const [campaign, setCampaign] = useState<string>();
   const campaigns = useAdmin<{ items: Row[] }>("/segments/campaign");
   const segments = useAdmin<Page>("/segments" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));
-  const segment = segments.data?.items.find(row => row.id === selected);
+  const segmentRows = readDenied(segments) ? undefined : segments.data?.items;
+  const segment = segmentRows?.find(row => row.id === selected);
   const version = Number(segment?.revision ?? 0);
   const audience = selected === "all" ? "Все активные клиенты" : String(segment?.name ?? "");
   const validSelection = !segments.isPending && !segments.isError && (selected === "all" || Boolean(segment));
@@ -90,22 +104,25 @@ export function Audiences() {
   }
   return <>
     <PageHeader title="Аудитории" description="Проверьте состав аудитории перед отправкой сообщения, отзывом сессий или начислением дней." />
-    <RequestState state={segments} />
+    <RequestState state={segments} retryInToolbar={!readDenied(segments) && !segmentActive && !blocked} />
     <section inert={blocked} className="admin-audience-selection"><Card className="panel"><h2>Сохранённые сегменты</h2>
-      <Action title="Сохранить сегмент" operation="segment.create" permission="users:write" target="new" version={0}
-        fields={[{ name: "name", label: "Название" }, { name: "kind", label: "Фильтр", options: audiences }]} />
-      <FormField label="Аудитория">{control => <Select {...control} value={selected} onChange={event => reset(event.target.value)}>
+      <ReadListToolbar label="Управление сегментами" state={segments} refreshLabel="Обновить сегменты" disabled={segmentActive}
+        context={segmentRows && <span className="mz-data-list-count">{adminNumber(segmentRows.length)} на странице</span>}
+        onFirst={cursor ? () => { setCursor(undefined); reset(); } : undefined} firstLabel="К первой странице сегментов"
+        onNext={segments.data?.nextCursor ? () => { setCursor(segments.data!.nextCursor!); reset(); } : undefined} nextLabel="Следующие сегменты"
+        creation={canCreate ? { label: "Сохранить сегмент", expanded: creationOpen, controls: creationId, onToggle: () => setCreationOpen(value => !value) } : undefined} />
+      {canCreate && <div id={creationId} className="admin-list-panel" hidden={!creationOpen} inert={archiveActive}>
+        <Action embedded onActivityChange={setCreationActive} title="Сохранить сегмент" operation="segment.create" permission="users:write" target="new" version={0}
+          fields={[{ name: "name", label: "Название" }, { name: "kind", label: "Фильтр", options: audiences }]} />
+      </div>}
+      <FormField label="Аудитория">{control => <Select {...control} value={selected} disabled={segmentActive || readDenied(segments)} onChange={event => reset(event.target.value)}>
         <option value="all">Все активные клиенты</option>
-        {segments.data?.items.map(row => <option key={row.id} value={row.id}>{String(row.name)}</option>)}
+        {segmentRows?.map(row => <option key={row.id} value={row.id}>{String(row.name)}</option>)}
       </Select>}</FormField>
-      <div className="mz-actions">
-        {cursor && <Button variant="secondary" onClick={() => { setCursor(undefined); reset(); }}>К первой странице сегментов</Button>}
-        {segments.data?.nextCursor && <Button variant="secondary" onClick={() => { setCursor(segments.data!.nextCursor!); reset(); }}>Следующие сегменты</Button>}
-      </div>
-      {segment && <Action title="Архивировать сегмент" operation="segment.archive" permission="users:write"
-        target={segment.id} version={version} after={() => reset()} />}
+      {segment && <div inert={creationActive}><Action readUnavailable={segments.isError} retainWhileActive onActivityChange={setArchiveActive} title="Архивировать сегмент" operation="segment.archive" permission="users:write"
+        target={segment.id} version={version} after={() => reset()} /></div>}
     </Card></section>
-    <Card className="panel" key={selected}><h2>Операция</h2>
+    <Card className="panel" key={selected} inert={segmentActive}><h2>Операция</h2>
       <FormField label="Выберите операцию">{control => <Select {...control} value={operation} disabled={blocked || !validSelection} onChange={event => { setOperation(event.target.value as Operation); setOutcomes(undefined); }}>
         <option value="">Выберите операцию</option>
         <option value="NOTICE">Отправить уведомление</option>
@@ -123,7 +140,7 @@ export function Audiences() {
         <p>До 200 клиентов · 1–30 дней. Используйте постоянный идентификатор реального инцидента, чтобы не начислить компенсацию повторно.</p>
         <Action key={selected + ":compensate"} title="Предпросмотр начисления дней" operation="audience.preview" permission="subscription:adjust"
           target={selected} version={version} payload={{ kind: "COMPENSATE" }} fields={[
-            { name: "incidentId", label: "Идентификатор инцидента", hint: "3–100 символов: латиница, цифры, точка, подчёркивание или дефис." }, { name: "days", label: "Число дней (1–30)", type: "number", min: 1, max: 30, precision: { unit: "дн.", icon: "clock" } },
+            { name: "incidentId", label: "Идентификатор инцидента", hint: "3–100 символов: латиница, цифры, точка, подчёркивание или дефис." }, { name: "days", label: "Число дней (1–30)", type: "number", min: 1, max: 30, precision: { unit: "дн.", icon: ClockIcon } },
           ]} onActivityChange={setActive} after={previewed} />
       </>}
       {!preview && (validSelection || active) && operation === "REVOKE_SESSIONS" && <>
@@ -141,16 +158,20 @@ export function Audiences() {
       setOperation("");
     }} />}
     {outcomes && <Card className="panel"><h2>Результаты по клиентам</h2><p>Обработано: {outcomes.length}</p>
-      <Table statusSource={outcomeSource} rows={outcomes} emptyConfirmed emptyTitle="Результатов обработки нет" columns={["id", "status"]} />
+      <Table recordCards statusSource={outcomeSource} rows={outcomes} emptyConfirmed emptyTitle="Результатов обработки нет" columns={["id", "status"]} />
     </Card>}
-    {(campaigns.data?.items.length ?? 0) > 0 && <Card className="panel"><h2>Последние рассылки</h2>
-      <FormField label="Кампания">{control => <Select {...control} value={campaign ?? ""} onChange={event => setCampaign(event.target.value || undefined)}>
+    {!readDenied(campaigns) && <Card className="panel"><h2>Последние рассылки</h2>
+      <ReadListToolbar label="Управление списком рассылок" state={campaigns} refreshLabel="Обновить рассылки"
+        context={campaigns.data && <span className="mz-data-list-count">{adminNumber(campaigns.data.items.length)} на странице</span>} />
+      <RequestState state={campaigns} label="Получаем список рассылок…" retryInToolbar />
+      {campaigns.data && campaigns.data.items.length === 0 && !campaigns.isError && <p className="admin-meta">Рассылок пока нет.</p>}
+      {(campaigns.data?.items.length ?? 0) > 0 && <FormField label="Кампания">{control => <Select {...control} value={campaign ?? ""} onChange={event => setCampaign(event.target.value || undefined)}>
         <option value="">Выберите рассылку</option>
         {campaigns.data?.items.map(row => <option key={row.id} value={row.id}>
           {adminTime(row.queuedAt, "audit")} · {typeof row.total === "number" ? adminNumber(row.total) : String(row.total)} получателей
         </option>)}
-      </Select>}</FormField>
+      </Select>}</FormField>}
     </Card>}
-    {campaign && <CampaignResults key={campaign} id={campaign} />}
+    {campaign && !readDenied(campaigns) && <CampaignResults key={campaign} id={campaign} />}
   </>;
 }

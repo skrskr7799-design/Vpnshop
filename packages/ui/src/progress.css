@@ -1,0 +1,11 @@
+/* Shared MZT processing progress; no domain-specific palette or motion. */
+.mz-processing-progress { display: grid; gap: var(--mz-space-2); min-width: 0; padding: var(--mz-space-3); border: 1px solid var(--mz-line); border-radius: var(--mzt-geometry-card); background: var(--mz-raised); }
+.mz-processing-progress-header, .mz-processing-progress-values { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: var(--mz-space-1) var(--mz-space-2); min-width: 0; }
+.mz-processing-progress-header, .mz-processing-progress-unavailable { color: var(--mz-secondary); font-size: .8rem; }
+.mz-processing-progress-values { color: var(--mz-violet); font-variant-numeric: tabular-nums; }
+.mz-processing-progress-values strong { color: var(--mz-text); font-size: 1.35rem; font-weight: 650; overflow-wrap: anywhere; }
+.mz-processing-progress progress { appearance: none; display: block; inline-size: 100%; block-size: 5px; border: 0; overflow: hidden; border-radius: var(--mzt-geometry-marker); background: var(--mz-line); color: var(--mz-violet); }
+.mz-processing-progress progress::-webkit-progress-bar { background: var(--mz-line); border-radius: var(--mzt-geometry-marker); }
+.mz-processing-progress progress::-webkit-progress-value { background: var(--mz-violet); border-radius: var(--mzt-geometry-marker); }
+.mz-processing-progress progress::-moz-progress-bar { background: var(--mz-violet); border-radius: var(--mzt-geometry-marker); }
+@media (forced-colors: active) { .mz-processing-progress progress { appearance: auto; } }

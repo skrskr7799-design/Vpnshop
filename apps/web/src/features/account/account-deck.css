@@ -1,0 +1,10 @@
+/* MobileCommandDeck client profile; leave protected account.css unchanged. */
+.mzt-deck-profile { display:grid; gap:8px; min-inline-size:0; }
+.mzt-deck-profile > .mz-button { width:100%; justify-content:flex-start; }
+
+/* Quick Connect: same mobile header control geometry as notifications. */
+@media (max-width:819px) {
+  .mzt-top .mzt-quick-connect { display:grid; place-items:center; grid-column:1; grid-row:1; justify-self:start; width:44px; height:44px; color:var(--mz-violet-hover); text-decoration:none; }
+  .mzt-top .mzt-quick-connect[aria-current=page] { background:var(--mz-selected); border-color:var(--mzt-border-accent); color:var(--mz-on-selected); }
+  .mzt-top .mzt-quick-connect:focus-visible { outline:2px solid var(--mz-focus); outline-offset:-3px; }
+}

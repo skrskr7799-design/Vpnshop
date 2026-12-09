@@ -1,0 +1,24 @@
+/* LIVE-20: reserve intrinsic space before image/device data arrive.
+   The protected subscription hero, chronograph and navigation markup are unchanged. */
+.mzt-account .mz-brand-mark:not(.mz-brand-mark--wordmark) {
+  aspect-ratio: 1 / 1;
+}
+.mzt-account .mz-brand-mark--wordmark {
+  aspect-ratio: 747 / 250;
+}
+.mzt-account .mzt-hero-devices {
+  width: 100%;
+  min-block-size: 44px;
+}
+.mzt-account .mzt-hero-devices__label {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 550px) {
+  .mzt-account .mzt-hero-devices__label {
+    /* Both limit and registered-count captions share the same two-line slot. */
+    min-block-size: 2lh;
+    display: flex;
+    align-items: center;
+  }
+}

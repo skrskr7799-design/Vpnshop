@@ -7,9 +7,14 @@ import { formatMinorAmount } from "@vpn/shared/money-display";
 import { formatInstant } from "@vpn/shared/format/temporal";
 import type { OwnerSubscription } from "@vpn/shared";
 import { skipToken, useQuery } from "@tanstack/react-query";
-import { BrandMark, Button, MobileSidebar, Icon, IconButton, LabyrinthBackground, MobileNavigation, NotificationCount, PageHeaderAside, type IconName } from "@vpn/ui";
-import { useEffect, useRef, useState } from "react";
-import { Link, NavLink, Outlet, useLocation } from "react-router";
+import { BrandMark, Button, LabyrinthBackground, NotificationCount, PageHeaderAside, useMobileKeyboard } from "@vpn/ui";
+import { DashboardIcon, TagIcon, SubscriptionIcon, VpnIcon, ReceiptIcon, HeadsetIcon, UserIcon, BellIcon, LogOutIcon, RefreshIcon } from "@vpn/ui/atelier";
+import { MobileCommandDeck, type DeckGroup } from "@vpn/ui/mobile-command-deck";
+import "@vpn/ui/mobile-command-deck/style.css";
+import { Identity } from "@vpn/ui/records";
+import "@vpn/ui/records/style.css";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from "react";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { request } from "../../api/client";
 import { accountError } from "./errors";
 import { AccessRecoveryProvider, AccessRecoveryNotice } from "./access-recovery";
@@ -19,6 +24,8 @@ import "@vpn/ui/status/style.css";
 import { QuietLoad, StructuralSkeleton, type SkeletonLayout } from "@vpn/ui/loading";
 import "@vpn/ui/loading/style.css";
 import "./account.css";
+import "./account-stability.css";
+import "./account-deck.css";
 
 export function useOwner<T>(path: string | null, refetchInterval?: number) {
   const { data } = useMe();
@@ -37,18 +44,27 @@ export function amount(minor: number | string, currency: string) {
 
 export { deviceCountText } from "./language";
 
-const navigation: { path: string; title: string; icon: IconName }[] = [
-  { path: "/account", title: "Обзор", icon: "grid" },
-  { path: "/account/plans", title: "Тарифы", icon: "layers" },
-  { path: "/account/subscription", title: "Подписка", icon: "pulse" },
-  { path: "/account/connect", title: "Подключение", icon: "connect" },
-  { path: "/account/orders", title: "Заказы", icon: "receipt" },
-  { path: "/account/support", title: "Поддержка", icon: "support" },
-  { path: "/account/security", title: "Профиль", icon: "users" },
+const navigation: { path: string; title: string; icon: ComponentType<{ size?: number }> }[] = [
+  { path: "/account", title: "Обзор", icon: DashboardIcon },
+  { path: "/account/plans", title: "Тарифы", icon: TagIcon },
+  { path: "/account/subscription", title: "Подписка", icon: SubscriptionIcon },
+  { path: "/account/connect", title: "Подключение", icon: VpnIcon },
+  { path: "/account/orders", title: "Заказы", icon: ReceiptIcon },
+  { path: "/account/support", title: "Поддержка", icon: HeadsetIcon },
+  { path: "/account/security", title: "Профиль", icon: UserIcon },
 ];
 
-const quickLinks = ["/account", "/account/connect", "/account/subscription", "/account/support", "/account/security"]
-  .map(path => navigation.find(item => item.path === path)!);
+const noticeRoute = { path: "/account/notices", label: "Уведомления", icon: BellIcon } as const;
+const deckLinks = navigation.map(({ path, title, icon }) => ({
+  path, label: title, icon, quickLabel: path === "/account" ? "Главная" : undefined,
+}));
+const connectionLink = deckLinks.find(link => link.path === "/account/connect")!;
+const contactPaths = new Set(["/account/support", "/account/security"]);
+const deckGroups: DeckGroup[] = [
+  { title: "Кабинет", links: [connectionLink, ...deckLinks.filter(link => link !== connectionLink && !contactPaths.has(link.path))] },
+  { title: "Связь и профиль", links: [...deckLinks.filter(link => contactPaths.has(link.path)), noticeRoute] },
+];
+const quickPaths = ["/account", "/account/subscription", "/account/support"];
 
 export function displayDelivery(subscription: NonNullable<OwnerSubscription["subscription"]>) {
   return subscription.delivery.status === "READY" && !subscription.delivery.observationFresh ? "WAITING" : subscription.delivery.status;
@@ -61,39 +77,53 @@ export function AccountShell() {
   const unread = notices.isError ? 0 : notices.data?.unread ?? 0;
   const product = useProductConfig().data;
   const brand = product?.product.brandName ?? "MZT";
-  const { pathname } = useLocation();
-  const [menu, setMenu] = useState(false);
+  const location = useLocation();
+  const { pathname } = location;
+  const navigate = useNavigate();
+  useMobileKeyboard();
+  // A history entry always starts closed; same-page navigation must not steal tab focus.
+  const [deckState, setDeckState] = useState({ key: location.key, open: false });
+  if (deckState.key !== location.key) setDeckState({ key: location.key, open: false });
+  const menu = deckState.key === location.key && deckState.open;
+  function setMenu(open: boolean) { setDeckState({ key: location.key, open }); }
   const main = useRef<HTMLElement>(null);
   const active = navigation.find(item => item.path !== "/account" && pathname.startsWith(item.path)) ?? navigation[0]!;
-  useEffect(() => {
+  useLayoutEffect(() => {
     main.current?.focus({ preventScroll: true });
-    document.title = (pathname === "/account/notices" ? "Уведомления" : active.title) + " — " + brand;
+  }, [pathname]);
+  useEffect(() => {
+    document.title = (pathname === noticeRoute.path ? noticeRoute.label : active.title) + " — " + brand;
   }, [pathname, active.title, brand]);
-  const links = (close?: () => void) => <nav className="mzt-nav" aria-label="Разделы кабинета">{navigation.map(({ path, title, icon }) =>
-    <NavLink end={path === "/account"} key={path} to={path} className="mz-nav-link" onClick={close}><Icon name={icon} size={18} />{title}</NavLink>)}</nav>;
-  const exit = <Button variant="quiet" onClick={() => logout.mutate()}><Icon name="out" size={17} />Выйти</Button>;
-  const notice = <Link to="/account/notices" className="mzt-notice-link mz-shell-control"
+  function navigateDeck(path: string) {
+    setMenu(false);
+    navigate(path);
+    requestAnimationFrame(() => main.current?.focus({ preventScroll: true }));
+  }
+  const links = (close?: () => void) => <nav className="mzt-nav" aria-label="Разделы кабинета">{navigation.map(({ path, title, icon: NavIcon }) =>
+    <NavLink end={path === "/account"} key={path} to={path} className="mz-nav-link" onClick={close}><NavIcon size={18} />{title}</NavLink>)}</nav>;
+  const exit = <Button variant="quiet" onClick={() => logout.mutate()}><LogOutIcon size={17} />Выйти</Button>;
+  const notice = <Link to={noticeRoute.path} className="mzt-notice-link mz-shell-control"
             aria-label={unread ? "Уведомления, непрочитано: " + unread : "Уведомления"}>
-            <Icon name="bell" size={20} />
+            <noticeRoute.icon size={20} />
             <NotificationCount count={unread} />
           </Link>;
   if (data?.mztNameRequired) return <AuthPage title="Выберите имя"><NameSelection>{exit}</NameSelection></AuthPage>;
   return <div className="mzt-account">
     <LabyrinthBackground />
-    <a className="mz-skip" href="#account-main">Перейти к содержимому</a>
-    <aside className="mzt-rail mz-floating-rail" {...geometryAttributes("cipher-duo", "panel")}><div className="mzt-rail__brand"><Link to="/account" className="mz-brand-home"><BrandMark variant="wordmark" /></Link><p className="mzt-product-brand">Личный кабинет</p></div>{links()}<div className="mzt-rail-exit"><p title={data?.mztName ?? data?.email ?? undefined}>{data?.mztName ?? data?.email}</p>{exit}</div></aside>
-    <div className="mzt-workspace">
+    <a className="mz-skip" href="#account-main" inert={menu}>Перейти к содержимому</a>
+    <aside className="mzt-rail mz-floating-rail" inert={menu} {...geometryAttributes("cipher-duo", "panel")}><div className="mzt-rail__brand"><Link to="/account" className="mz-brand-home"><BrandMark variant="wordmark" /></Link><p className="mzt-product-brand">Личный кабинет</p></div>{links()}<div className="mzt-rail-exit"><p title={data?.mztName ?? data?.email ?? undefined}>{data?.mztName ?? data?.email}</p>{exit}</div></aside>
+    <div className="mzt-workspace" inert={menu}>
       <header className="mzt-top mz-mobile-topbar">
-        <div className="mzt-top__mobile"><IconButton className="mz-shell-control mz-mobile-menu" icon="menu" label="Открыть меню" aria-expanded={menu} onClick={() => setMenu(true)} />
-          <Link to="/account" className="mz-brand-home"><BrandMark /></Link></div>
+        <div className="mzt-top__mobile">
+          <NavLink to={connectionLink.path} end className="mzt-quick-connect mz-shell-control" aria-label="Подключение">
+            <connectionLink.icon size={20} />
+          </NavLink>
+          <Link to="/account" className="mz-brand-home"><BrandMark /></Link>
+        </div>
         <div className="mzt-top__right mz-mobile-tools">
           {notice}
         </div>
       </header>
-      <MobileSidebar open={menu} title="Личный кабинет" onClose={() => setMenu(false)}>{links(() => {
-        setMenu(false);
-        requestAnimationFrame(() => main.current?.focus({ preventScroll: true }));
-      })}<div className="mzt-rail-exit">{exit}</div></MobileSidebar>
       <main id="account-main" className="mzt-content" ref={main} tabIndex={-1}>
         {product?.availability.maintenance && <p><Link to="/maintenance">Техническое обслуживание</Link></p>}
         <PageHeaderAside.Provider value={<span className="mzt-heading-notice">{notice}</span>}>
@@ -105,16 +135,18 @@ export function AccountShell() {
         <footer><ProductLinks kind="legal" /></footer>
       </main>
     </div>
-    <MobileNavigation label="Быстрые разделы кабинета">
-      {quickLinks.map(({ path, title, icon }) => <NavLink key={path} end={path === "/account"} to={path} aria-label={title}>
-        <Icon name={icon} size={19} />{path === "/account/connect" ? "Доступ" : path === "/account/support" ? "Помощь" : title}
-      </NavLink>)}
-    </MobileNavigation>
+    <MobileCommandDeck label="Разделы кабинета" context="MZT / ACCOUNT"
+      groups={deckGroups} quickPaths={quickPaths} pathname={pathname}
+      open={menu} onOpenChange={setMenu} onNavigate={navigateDeck}
+      profile={<div className="mzt-deck-profile">
+        <Identity name={data?.mztName ?? data?.email} contact="Личный кабинет" embedded />
+        <Button variant="secondary" onClick={() => logout.mutate()}><LogOutIcon size={17} />Выйти</Button>
+      </div>}/>
   </div>;
 }
 
 export function LoadState({ pending, error, retry, layout, label }: { pending: boolean; error: unknown; retry: () => unknown; layout?: SkeletonLayout; label?: string }) {
   if (pending) return layout ? <StructuralSkeleton layout={layout} label={label} /> : <QuietLoad label={label} />;
-  if (error) return <ErrorSignal presentation={accountError(error, "read")} appearance="block"><Button variant="secondary" onClick={() => void retry()}><Icon name="refresh" size={16} />Обновить</Button></ErrorSignal>;
+  if (error) return <ErrorSignal presentation={accountError(error, "read")} appearance="block"><Button variant="secondary" onClick={() => void retry()}><RefreshIcon size={16} />Обновить</Button></ErrorSignal>;
   return null;
 }

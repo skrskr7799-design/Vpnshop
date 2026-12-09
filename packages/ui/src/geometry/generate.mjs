@@ -50,6 +50,7 @@ function geometryCss(){
   --mzt-geometry-private-chat: 15px;
   --mzt-geometry-private-tail: 5px;
   --mzt-geometry-sheet: 22px;
+  --mzt-geometry-deck-expanded: 25px;
   --mzt-geometry-marker: 2px;
   --mzt-geometry-qr: .25rem;
   --mzt-geometry-pill: 999px;

@@ -1,3 +1,4 @@
+import { ReceiptIcon, CardIcon, ClockIcon, HeadsetIcon, HistoryIcon, CalendarIcon, ArrowRightIcon, ArrowLeftIcon, MonitorIcon, LinkIcon } from "@vpn/ui/atelier";
 import { RecordCard, RecordList, RecordReference, RecordFacts, shortReference } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
 import { formatDuration } from "@vpn/shared/format/duration";
@@ -18,10 +19,10 @@ import { useProductConfig } from "../../config";
 import { EmptyState } from "@vpn/ui/empty";
 import "@vpn/ui/empty/style.css";
 import { ProductLinks } from "../../components/ProductLinks";
-import { Disclosure, Breadcrumbs, Button, Card, Dialog, Icon, InfoTip, PageHeader, Pagination,
+import { Disclosure, Breadcrumbs, Button, Card, Dialog, InfoTip, PageHeader, Pagination,
   SubscriptionChronograph, Timeline, LivingActionButton, LivingActionStatus, buttonClass, type IconName } from "@vpn/ui";
 import type { Offer, OwnerDevices, OwnerOrderDetail, OwnerOrderSummary, OwnerPayment, OwnerPeriod, OwnerSubscription, Page, PaymentChannel, RenewalPreview } from "@vpn/shared";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode, type ComponentType } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { request } from "../../api/client";
 import { ApiError } from "../../api/ApiError";
@@ -88,7 +89,7 @@ function SubscriptionHero({ summary, orders = [], onSubscription = false }: {
       <StatusView presentation={subscriptionHeroStatus(sub?.rightStatus, delivery, expiring, pendingOrder?.moneyStatus)} />
       <h2>{headline}</h2>
       <p className="mz-muted">{detail}</p>
-      {period && <div className="mzt-hero-devices"><Icon name="monitor" size={18} />
+      {period && <div className="mzt-hero-devices"><MonitorIcon size={18} />
         <span className="mzt-hero-devices__label">{deviceCount === undefined ? `Лимит устройств: ${period.deviceLimit}`
           : `Зарегистрировано устройств: ${deviceCount} из ${devices.data?.limit ?? period.deviceLimit}`}</span>
         <InfoTip label="Как учитываются устройства" text="Здесь показаны регистрации устройств. Количество подключений к VPN может отличаться." />
@@ -117,8 +118,8 @@ export function DashboardPage() {
     </>}
     {!overview.isPending && !orders.isPending && <div className="mzt-account-overview-bottom">
       <Card className="mzt-overview-panel mzt-overview-orders">
-        <div className="mzt-panel-heading"><h2><Icon name="receipt" size={18} />Последние заказы</h2>
-          <Link className="mzt-inline-link" to="/account/orders">Все заказы <Icon name="arrow" size={15} /></Link></div>
+        <div className="mzt-panel-heading"><h2><ReceiptIcon size={18} />Последние заказы</h2>
+          <Link className="mzt-inline-link" to="/account/orders">Все заказы <ArrowRightIcon size={15} /></Link></div>
         <LoadState pending={false} error={orders.error} retry={orders.refetch} />
         {orders.data && !orders.isError && (orders.data.items.length ? <ul className="mzt-latest-orders">
           {orders.data.items.map(order => <li key={order.id}><Link to={`/account/orders/${order.id}`}>
@@ -126,13 +127,13 @@ export function DashboardPage() {
             <span className="mzt-latest-orders__amount">{amount(order.snapshot.price.amountMinor, order.snapshot.price.currency)}
               <small><Status registry={moneyStatus} value={order.moneyStatus} mode="compact" /></small></span>
           </Link></li>)}
-        </ul> : <div className="mzt-overview-empty"><span className="mzt-overview-tile"><Icon name="receipt" size={23}/></span><div><p>Заказов пока нет.</p><p className="mz-muted">Здесь появится история покупок.</p></div></div>)}
+        </ul> : <div className="mzt-overview-empty"><span className="mzt-overview-tile"><ReceiptIcon size={23}/></span><div><p>Заказов пока нет.</p><p className="mz-muted">Здесь появится история покупок.</p></div></div>)}
       </Card>
       <Card className="mzt-overview-panel mzt-overview-support">
         <div className="mzt-overview-support-body"><span className="mzt-overview-tile">
-          <svg viewBox="0 0 32 32" width={27} height={27} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="M6 17v-3a10 10 0 0 1 20 0v3M6 16h3v8H6a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2ZM26 16h-3v8h3a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2ZM24 24v1a3 3 0 0 1-3 3h-5"/></svg>
+          <HeadsetIcon size={27}/>
         </span><div><h2>Поддержка</h2><p className="mz-muted">Поможем с заказом или подключением.</p></div></div>
-        <Link className="mzt-inline-link mzt-overview-support-link" to="/account/support">Написать в поддержку <Icon name="arrow" size={16}/></Link>
+        <Link className="mzt-inline-link mzt-overview-support-link" to="/account/support">Написать в поддержку <ArrowRightIcon size={16}/></Link>
       </Card>
     </div>}
   </div>;
@@ -206,7 +207,7 @@ export function PlansPage() {
         {renewal && <><LoadState pending={estimate.isPending} error={estimate.error} retry={estimate.refetch} />
           {estimate.data && !estimate.isError && <p>Предварительная дата окончания: {date(estimate.data.estimatedEndAt)}.
             Фактический срок определяется после подтверждения оплаты.</p>}</>}
-        <p className="mzt-checkout-note"><Icon name="clock" size={16} /><span>Цена, срок и лимит сохранятся до даты, указанной в созданном заказе. Способ оплаты выбирается после создания. Списания пока не будет.</span></p>
+        <p className="mzt-checkout-note"><ClockIcon size={16} /><span>Цена, срок и лимит сохранятся до даты, указанной в созданном заказе. Способ оплаты выбирается после создания. Списания пока не будет.</span></p>
         <ProductLinks kind="legal" />
         {salesClosed && <p role="status">Покупка временно недоступна.</p>}
         {error && <ErrorSignal presentation={error} />}
@@ -218,7 +219,7 @@ export function PlansPage() {
 }
 
 export function PageList<T extends { id: string }>({ path, empty, emptyIcon, emptyDescription, render, refetchInterval, timeline = false, compact = false, records = false }: {
-  path: string; empty: string; emptyIcon?: IconName; emptyDescription?: string; refetchInterval?: number; timeline?: boolean; compact?: boolean; records?: boolean; render: (item: T) => ReactNode;
+  path: string; empty: string; emptyIcon?: IconName | ComponentType<{ size?: number }>; emptyDescription?: string; refetchInterval?: number; timeline?: boolean; compact?: boolean; records?: boolean; render: (item: T) => ReactNode;
 }) {
   const [cursor, setCursor] = useState<string>();
   const suffix = cursor ? `?${new URLSearchParams({ cursor })}` : "";
@@ -248,11 +249,11 @@ export function OrdersPage() {
   return <><PageHeader title="Заказы" description="История покупок, оплаты и выдачи доступа." /><PageList<OwnerOrderSummary> path="/orders" records empty="Заказов пока нет." render={order =>
     <RecordCard density="balanced" reference={<span title={order.id}>Заказ / № {shortReference(order.id)}</span>}
       status={<Status registry={moneyStatus} value={order.moneyStatus} mode="compact"/>}
-      title={titleOf(order.snapshot)} icon="receipt"
+      title={titleOf(order.snapshot)} icon={ReceiptIcon}
       meta={<>{formatDuration(order.snapshot.durationMonths, "month", "compact") ?? "—"} · до {deviceCountText(order.snapshot.deviceLimit)}<br/>{date(order.createdAt)}</>}
       value={amount(order.snapshot.price.amountMinor, order.snapshot.price.currency)}
-      action={<Link className="mzt-record-link" to={`/account/orders/${order.id}`} aria-label={"Подробнее о заказе "+titleOf(order.snapshot)}>Подробнее <Icon name="arrow" size={16}/></Link>}
-      details={<Disclosure className="mzt-disclosure" icon="receipt" label="Детали заказа"><RecordReference value={order.id} label="Идентификатор заказа" copy/><OrderFacts order={order}/></Disclosure>}
+      action={<Link className="mzt-record-link" to={`/account/orders/${order.id}`} aria-label={"Подробнее о заказе "+titleOf(order.snapshot)}>Подробнее <ArrowRightIcon size={16}/></Link>}
+      details={<Disclosure className="mzt-disclosure" icon={ReceiptIcon} label="Детали заказа"><RecordReference value={order.id} label="Идентификатор заказа" copy/><OrderFacts order={order}/></Disclosure>}
     />} /></>;
 }
 
@@ -307,7 +308,7 @@ function OrderDetail({id}:{id:string}) {
       }
     } finally {sending.current=false;setPending(false);}
   }
-  return <><Breadcrumbs><Link to="/account/orders"><Icon name="back" size={16} />Все заказы</Link></Breadcrumbs>
+  return <><Breadcrumbs><Link to="/account/orders"><ArrowLeftIcon size={16} />Все заказы</Link></Breadcrumbs>
     <PageHeader title="Заказ" description="Условия предложения, оплата и состояние выдачи." />
     {needsName && <ErrorSignal appearance="edge" presentation={{ kind: "validation", tone: "attention",
       title: "Требуется имя", description: "Перед оплатой выберите имя." }}>
@@ -323,13 +324,13 @@ function OrderDetail({id}:{id:string}) {
       <Panel><div className="mzt-feature-row"><div><h2>{titleOf(order.snapshot)}</h2><p className="mz-muted">{formatDuration(order.snapshot.durationMonths, "month", "compact") ?? "—"} · до {deviceCountText(order.snapshot.deviceLimit)}</p></div>
         <p className="mzt-price">{amount(order.snapshot.price.amountMinor, order.snapshot.price.currency)}</p></div>
         <OrderFacts order={order} />
-        <div className="mz-actions"><Link className={buttonClass("secondary")} to={`/account/support?orderId=${order.id}`}><Icon name="support" size={17} />Помощь с заказом</Link></div>
-        {order.allowedChannels.length === 0 && <div className="mzt-notice"><Icon name="clock" size={18} /><p>Оплата сейчас недоступна.</p></div>}
+        <div className="mz-actions"><Link className={buttonClass("secondary")} to={`/account/support?orderId=${order.id}`}><HeadsetIcon size={17} />Помощь с заказом</Link></div>
+        {order.allowedChannels.length === 0 && <div className="mzt-notice"><ClockIcon size={18} /><p>Оплата сейчас недоступна.</p></div>}
         {order.canStartPayment && order.allowedChannels.map(channel =>
           <LivingActionButton key={channel} working={pending} disabled={paymentBlocked || refreshFailed || Boolean(unknownChannel && unknownChannel!==channel)} onClick={()=>void startPayment(channel)} label={unknownChannel===channel?"Повторить тот же запрос":channel==="SBP"?"СБП":"Карта"}/>)}
         {order.refunds.map(refund => <p key={refund.id}>Возврат {amount(refund.amountMinor, refund.currency)} · {date(refund.confirmedAt)}</p>)}
       </Panel>
-      <h2 className="mzt-section-title"><Icon name="receipt" size={19} />Попытки оплаты</h2>
+      <h2 className="mzt-section-title"><CardIcon size={19} />Попытки оплаты</h2>
       <PageList<OwnerPayment> key={order.id} path={path + "/payments"} timeline empty="Платёжных попыток пока нет." render={attempt => <>
         <p><Status registry={paymentAttemptStatus} value={attempt.status} /> · {date(attempt.updatedAt)}</p>
         {attempt.confirmedCaptures.map(fact => <p key={fact.id}>Поступление {amount(fact.amountMinor, fact.currency)} · {date(fact.confirmedAt)}</p>)}
@@ -348,22 +349,22 @@ export function SubscriptionPage() {
     {sub && delivery && !overview.isError && <Panel>
       <h2>Состояние подписки</h2>
       <div className="mzt-subscription-connection"><span className="mz-muted">Подключение</span><StatusView presentation={subscriptionConnectionStatus(sub.rightStatus, delivery, sub.linkAllowed)} /></div>
-      <Disclosure className="mzt-disclosure" icon="connect" label="Подробности подключения">
+      <Disclosure className="mzt-disclosure" icon={LinkIcon} label="Подробности подключения">
         <RecordFacts density="compact" items={[
           {key:"observed",label:"Последняя проверка",value:date(sub.delivery.observedAt)},
           {key:"boundary",label:"Следующее изменение",value:date(sub.nextBoundaryAt)},
         ]}/>
       </Disclosure>
     </Panel>}
-    <h2 className="mzt-section-title"><Icon name="clock" size={19} />История подписки</h2>
-    <PageList<OwnerPeriod> path="/me/subscription/periods" records empty="История пока пуста" emptyIcon="clock" emptyDescription="Здесь будут отображаться активации и продления подписки." render={period =>
+    <h2 className="mzt-section-title"><HistoryIcon size={19} />История подписки</h2>
+    <PageList<OwnerPeriod> path="/me/subscription/periods" records empty="История пока пуста" emptyIcon={HistoryIcon} emptyDescription="Здесь будут отображаться активации и продления подписки." render={period =>
       <RecordCard density="balanced" reference={<span title={period.id}>Период / № {shortReference(period.id)}</span>}
         status={sub?.currentPeriod?.id === period.id ? <Status registry={subscriptionPeriodContext} value="CURRENT" mode="compact"/> : undefined}
         title={period.snapshot ? titleOf(period.snapshot) : ({ PURCHASE: "Покупка", COMPENSATION: "Компенсация", PANEL: "Синхронизированная подписка", ADMIN: "Изменение подписки" })[period.kind]}
-        icon="clock" meta={<>{date(period.startAt)} — {date(period.effectiveEndAt)}</>}
+        icon={CalendarIcon} meta={<>{date(period.startAt)} — {date(period.effectiveEndAt)}</>}
         value={deviceCountText(period.deviceLimit, false)}
-        action={period.orderId ? <Link className="mzt-record-link" to={`/account/orders/${period.orderId}`}>Посмотреть заказ <Icon name="arrow" size={16}/></Link> : undefined}
-        details={<Disclosure className="mzt-disclosure" icon="clock" label="Сведения о периоде">
+        action={period.orderId ? <Link className="mzt-record-link" to={`/account/orders/${period.orderId}`}>Посмотреть заказ <ArrowRightIcon size={16}/></Link> : undefined}
+        details={<Disclosure className="mzt-disclosure" icon={CalendarIcon} label="Сведения о периоде">
           <RecordReference value={period.id} label="Идентификатор периода" copy/>
           {period.adjustments.map(item => <p key={item.id}>Изменение срока с {date(item.effectiveAt)}</p>)}
         </Disclosure>}
