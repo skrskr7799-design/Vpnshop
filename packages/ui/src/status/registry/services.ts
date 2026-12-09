@@ -9,7 +9,7 @@ export const observationState = {
 export const integrationConfig = {
   DISABLED: entry("Отключено", "Интеграция отключена.", "neutral", "power"),
   CONFIGURED_UNVERIFIED: entry("Не проверено", "Интеграция настроена, но рабочее состояние не подтверждено.", "attention", "settings"),
-  CONTRACT_BLOCKED: entry("Не допущено", "Контракт интеграции не подтверждён.", "danger", "shield"),
+  CONTRACT_BLOCKED: { ...entry("Не допущено", "Контракт интеграции не подтверждён.", "danger", "shield"), shieldVariant: "alert" },
   OBLIGATIONS_WITHOUT_PROVIDER: entry("Есть обязательства", "Существуют незавершённые операции без доступного провайдера.", "attention", "alert"),
 } as const satisfies StatusRegistry;
 
