@@ -914,8 +914,12 @@ try {
   assert.ok(await evaluate('(() => { const b = document.activeElement; return b.matches(".mz-section-capsule-rail > button:focus-visible") && getComputedStyle(b).outlineStyle === "none" && getComputedStyle(b, "::after").height === "2px"; })()'), "Capsule keyboard focus uses the internal marker");
   await click("Другие разделы");
   await until('Boolean(document.querySelector(".mz-section-capsule-sheet[open]"))');
+  const journalGlyph = await evaluate('(()=>{const b=[...document.querySelectorAll(".mz-section-capsule-option")].find(b=>b.textContent.trim()==="Журнал"),s=b?.querySelector("svg");return s?{geometry:s.innerHTML,hidden:s.getAttribute("aria-hidden"),width:s.getAttribute("width"),height:s.getAttribute("height")}:null;})()');
+  assert.ok(journalGlyph?.geometry&&journalGlyph.hidden==="true"&&journalGlyph.width==="20"&&journalGlyph.height==="20","Decorative journal option retains 20px slot");
   await click("Журнал");
   await until('location.hash === "#journal" && document.querySelector(".mz-section-capsule-caption").textContent === "Журнал"');
+  const overflowGlyph=await evaluate('(()=>{const s=document.querySelector(".mz-section-capsule-rail > [data-current=true] svg");return s?{geometry:s.innerHTML,hidden:s.getAttribute("aria-hidden"),width:s.getAttribute("width"),height:s.getAttribute("height")}:null;})()');
+  assert.deepEqual(overflowGlyph,{...journalGlyph,width:"21",height:"21"},"Selected overflow keeps the same contextual glyph in its 21px slot");
   assert.ok(await evaluate('Boolean(document.querySelector(".mz-section-capsule-rail > [data-current=true]"))'));
   await evaluate('document.querySelector(\'.mz-section-capsule-rail button[aria-label="Обзор"]\').click()');
   await until('location.hash === "" && document.querySelector(".mz-section-capsule-caption").textContent === "Обзор"');

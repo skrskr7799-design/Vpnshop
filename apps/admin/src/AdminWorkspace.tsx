@@ -1,6 +1,6 @@
 import { ReadListToolbar, readDenied } from "./ReadListToolbar";
 import { MobileCommandDeck } from "@vpn/ui/mobile-command-deck";
-import { DashboardIcon, UsersIcon, ReceiptIcon, WalletIcon, SubscriptionIcon, TagIcon, HeadsetIcon, UsersGroupIcon, ServerIcon, QueueIcon, LogListIcon, UserCogIcon, SessionIcon, SearchIcon, LogOutIcon, ClockIcon } from "@vpn/ui/atelier";
+import { DashboardIcon, UsersIcon, ReceiptIcon, WalletIcon, SubscriptionIcon, TagIcon, HeadsetIcon, UsersGroupIcon, ServerIcon, QueueIcon, LogListIcon, UserCogIcon, SessionIcon, SearchIcon, LogOutIcon, ClockIcon, MonitorIcon, ShieldIcon, MessageCircleIcon, HistoryIcon } from "@vpn/ui/atelier";
 import type { ComponentType } from "react";
 import "@vpn/ui/mobile-command-deck/style.css";
 import { ProcessingProgress, processingFraction } from "@vpn/ui/progress";
@@ -26,7 +26,7 @@ import { StaffPasskeys, useStaffPasskeyData } from "./StaffPasskeys";
 import { EmptyState as SemanticEmptyState } from "@vpn/ui/empty";
 import "@vpn/ui/empty/style.css";
 import { useProductBrand } from "./config";
-import { CommandDock, SecuritySymbol, securityCount, SupportChoice, type CommandDockItem, Badge, BrandMark, Button, Disclosure, CodeDisplay, Dialog, EmptyState, Icon, InfoTip, Input, LabyrinthBackground, useMobileKeyboard, PageHeader, SignatureScene, Tabs, Timeline, buttonClass, type IconName } from "@vpn/ui";
+import { CommandDock, SecuritySymbol, securityCount, SupportChoice, type CommandDockItem, Badge, BrandMark, Button, Disclosure, CodeDisplay, Dialog, EmptyState, Icon, InfoTip, Input, LabyrinthBackground, useMobileKeyboard, PageHeader, SignatureScene, Tabs, Timeline, buttonClass } from "@vpn/ui";
 import { supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -280,11 +280,11 @@ function Users() {
     {canActivate && <CustomerListNavigation />}
   </List></div><Outlet /></>;
 }
-const customerTabs: { value: string; label: string; icon: IconName; overflow?: boolean }[] = [
-  { value: "overview", label: "Обзор", icon: "grid" }, { value: "subscription", label: "Подписка", icon: "layers" },
-  { value: "devices", label: "Устройства", icon: "monitor" }, { value: "finance", label: "Финансы", icon: "money", overflow: true },
-  { value: "security", label: "Безопасность", icon: "shield" }, { value: "contact", label: "Связь", icon: "support", overflow: true },
-  { value: "journal", label: "Журнал", icon: "clock", overflow: true },
+const customerTabs: { value: string; label: string; icon: ComponentType<{ size?: number }>; overflow?: boolean }[] = [
+  { value: "overview", label: "Обзор", icon: DashboardIcon }, { value: "subscription", label: "Подписка", icon: SubscriptionIcon },
+  { value: "devices", label: "Устройства", icon: MonitorIcon }, { value: "finance", label: "Финансы", icon: WalletIcon, overflow: true },
+  { value: "security", label: "Безопасность", icon: ShieldIcon }, { value: "contact", label: "Связь", icon: MessageCircleIcon, overflow: true },
+  { value: "journal", label: "Журнал", icon: HistoryIcon, overflow: true },
 ];
 
 function UserDetails() {

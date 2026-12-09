@@ -54,3 +54,5 @@ CI 48238446984: 515 unit / 10 contract / 287 DB integration tests, 410 web + 650
 ## A01 shell implementation candidate
 
 C01–C09 and A01–A16 now implemented via explicit named components in shell route registries and controls; two retired burgers remain absent. Shared Deck More/Close and local time extensions implemented. T01–T07 deferred for separate protected capsule source review; no guard changes. Existing legacy IconName support remains for other groups. Fast CI and visual evidence pending; first full workflow-infrastructure acceptance also pending. No release/merge.
+
+A01 shell green: CI 48242548393, 406 unit tests, 81s runner elapsed, 433 deck frames / 0px drift. Artifact 16255855136 available; screenshots not independently inspected. All emitted JS raw/gzip: web 705812/231681, admin 737658/217870. T01–T07 now implemented as contextual named glyphs in protected capsule slots, with exact two reviewed fingerprints updated (other guards unchanged). Full CI required for this guard/test change. All 32 active A01 decisions implemented, two retired, final acceptance pending.

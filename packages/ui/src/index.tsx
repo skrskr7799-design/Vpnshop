@@ -142,7 +142,10 @@ export function Switch({ children, className = "", ...props }: CheckProps) {
       <span className="mz-switch-track" aria-hidden="true" /></span>
   </label>;
 }
-type TabItem = { value: string; label: string; icon?: IconName; overflow?: boolean };
+function CapsuleGlyph({ icon: Glyph, size }: { icon: IconName | ComponentType<{ size?: number }>; size: number }) {
+  return typeof Glyph === "string" ? <Icon name={Glyph} size={size} /> : <Glyph size={size} />;
+}
+type TabItem = { value: string; label: string; icon?: IconName | ComponentType<{ size?: number }>; overflow?: boolean };
 export function Tabs({ label, items, value, onChange, children, capsule = false }: { label: string; items: TabItem[];
   value: string; onChange: (value: string) => void; children: ReactNode; capsule?: boolean }) {
   const id = useId();
@@ -212,18 +215,18 @@ export function SectionCapsule({ label, items, value, onChange, panelId }: {
         style={{ width: "calc((100% - 8px) / " + count + ")", transform: "translateX(" + active * 100 + "%)" }} />}
       {primary.map(item => <button className="mz-section-capsule-button" type="button" key={item.value} aria-label={item.label}
         aria-controls={panelId} aria-pressed={value === item.value} onClick={() => onChange(item.value)}>
-        <Icon name={item.icon ?? "grid"} size={21} /><span className="mz-section-capsule-sr">{item.label}</span>
+        <CapsuleGlyph icon={item.icon ?? "grid"} size={21} /><span className="mz-section-capsule-sr">{item.label}</span>
       </button>)}
       {more.length > 0 && <button className="mz-section-capsule-button" type="button" aria-label="Другие разделы" aria-haspopup="dialog" aria-expanded={open}
         data-current={overflowSelected || undefined} onClick={() => setOpen(true)}>
-        <Icon name={overflowSelected ? selected?.icon ?? "more" : "more"} size={21} /><span className="mz-section-capsule-sr">Другие разделы</span>
+        <CapsuleGlyph icon={overflowSelected ? selected?.icon ?? "more" : "more"} size={21} /><span className="mz-section-capsule-sr">Другие разделы</span>
       </button>}
     </div>
     <div className="mz-section-capsule-caption" aria-live="polite"><span key={value}>{selected?.label}</span></div>
     {more.length > 0 && <Dialog open={open} title="Другие разделы" onClose={() => setOpen(false)} dismissOnBackdrop className="mz-section-capsule-sheet">
       <div className="mz-section-capsule-options">{more.map(item => <button className="mz-section-capsule-option" type="button" key={item.value}
         aria-pressed={value === item.value} onClick={() => { onChange(item.value); setOpen(false); }}>
-        <Icon name={item.icon ?? "grid"} size={20} /><span>{item.label}</span>
+        <CapsuleGlyph icon={item.icon ?? "grid"} size={20} /><span>{item.label}</span>
         {value === item.value && <Icon name="check" size={18} />}
       </button>)}</div>
     </Dialog>}
