@@ -5,7 +5,7 @@ export type { ActionVariant, ActionCluster, ExecutionState, ExecutionPhase } fro
 import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentPropsWithRef, type ComponentType, type HTMLAttributes,
   type DetailsHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { Icon, type IconName } from "./icons";
-import { XIcon, ChevronDownIcon, MoreHorizontalIcon, CheckIcon, AlertTriangleIcon, EyeIcon, EyeOffIcon, InfoIcon, RefreshIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, CopyIcon, FingerprintIcon, ShieldLockIcon } from "./atelier";
+import { XIcon, ChevronDownIcon, MoreHorizontalIcon, CheckIcon, AlertTriangleIcon, EyeIcon, EyeOffIcon, InfoIcon, RefreshIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, CopyIcon, FingerprintIcon, ShieldLockIcon, TicketIcon } from "./atelier";
 import { LabyrinthBackground } from "./maze";
 export { Icon, type IconName } from "./icons";
 export { FormFeedback } from "./form-feedback";
@@ -645,7 +645,7 @@ export function SupportHeader({ reference, category, subject, updated, status, r
   return <header className="mz-support-header">
     <div className="mz-support-header-top">
       <div className="mz-support-header-identity">
-        <span className="mz-support-header-icon"><Icon name="support" size={22}/></span>
+        <span className="mz-support-header-icon"><TicketIcon size={22}/></span>
         <div className="mz-support-header-reference">
           <div className="mz-support-header-title-row">
             <h1 className="mz-support-heading-title" tabIndex={-1} title={reference}>Обращение #{reference.slice(0,8)}</h1>

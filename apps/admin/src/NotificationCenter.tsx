@@ -2,7 +2,7 @@ import { adminTime, adminDayKey } from "./format-presentation";
 import { Status } from "@vpn/ui/status";
 import { supportPriority } from "@vpn/ui/status/registry/support";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Dialog, Icon, IconButton, NotificationCount } from "@vpn/ui";
+import { Button, Dialog, IconButton, NotificationCount } from "@vpn/ui";
 import { BellIcon } from "@vpn/ui/atelier";
 import { EmptyState } from "@vpn/ui/empty";
 import { StructuralSkeleton } from "@vpn/ui/loading";
@@ -111,14 +111,14 @@ export function NotificationCenter() {
         : <ErrorSignal presentation={adminError(page.error ?? latest.error, "read")} appearance="edge"/>)}
       {issue && <ErrorSignal presentation={issue} appearance="edge" />}
       {page.data && !page.data.supportAcceptingNew && <p className="admin-meta">Приём новых обращений отключён. История поддержки доступна.</p>}
-      {page.data && !page.isPending && !page.isError && !stale && !page.data.items.length && <EmptyState kind={cursor ? "search" : "quiet"} density="compact" title={cursor ? "На этой странице событий нет" : "Непрочитанных событий нет"} icon="bell" />}
+      {page.data && !page.isPending && !page.isError && !stale && !page.data.items.length && <EmptyState kind={cursor ? "search" : "quiet"} density="compact" title={cursor ? "На этой странице событий нет" : "Непрочитанных событий нет"} icon={BellIcon} />}
       {[true, false].map(currentDay => {
         const rows = page.data?.items.filter(row => (today !== null && adminDayKey(row.createdAt) === today) === currentDay) ?? [];
         return rows.length > 0 && <section className="admin-notification-group" key={String(currentDay)}>
           <h3>{currentDay ? "Сегодня" : "Ранее"}</h3>
           <ul>{rows.map(row => <li key={row.id} className="mz-notification-row">
             <div className="admin-notification-item">
-              <Icon name="bell" size={15} />
+              <BellIcon size={15} />
               <Link to={row.destination} onClick={close}>{labels[row.kind] ?? "Событие"}</Link>
               {row.priority === "URGENT" && <Status registry={supportPriority} value="URGENT" audience="admin" mode="compact" />}
               <span className="admin-meta">

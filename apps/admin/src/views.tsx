@@ -1,4 +1,4 @@
-import { SubscriptionIcon, ReceiptIcon, BanknoteIcon, CardIcon, QueueIcon, SmartphoneIcon, MonitorIcon, SessionIcon } from "@vpn/ui/atelier";
+import { SubscriptionIcon, ReceiptIcon, BanknoteIcon, CardIcon, QueueIcon, SmartphoneIcon, MonitorIcon, SessionIcon, TicketIcon, TagIcon, ClipboardIcon, UserCogIcon, UserIcon, CalendarIcon, ClockIcon, ServerIcon, ActivityIcon, SearchIcon } from "@vpn/ui/atelier";
 import type { ComponentType } from "react";
 import { Identity, RecordReference, RecordFacts, RecordCard, RecordList, shortReference } from "@vpn/ui/records";
 import { FilterIcon, CopyIcon, RefreshIcon, ArrowLeftIcon, ArrowRightIcon } from "@vpn/ui/atelier";
@@ -592,11 +592,11 @@ function DashboardServices({ dashboard }: { dashboard: DashboardData }) {
     ...(dashboard.worker ? [{ ...dashboard.worker, key: "worker" }] : []),
   ];
   return <Card className="admin-density-services">
-    <div className="admin-panel-title"><h2><Icon name="pulse" size={19} />Сервисы</h2>
+    <div className="admin-panel-title"><h2><ServerIcon size={19} />Сервисы</h2>
       <Link className="admin-inline-link" to="/operations" aria-label="Все сервисы"><Icon name="arrow" size={17} /></Link></div>
     {status.isError && <RequestState state={status} />}
     {!sources.length && !status.isError && <RequestState state={status} />}
-    {sources.map(source => <DashboardSource key={source.key} title={sourceTitle[source.key] ?? source.key} icon={source.key === "panel" ? "connect" : source.key === "worker" ? "layers" : "pulse"}
+    {sources.map(source => <DashboardSource key={source.key} title={sourceTitle[source.key] ?? source.key} icon={source.key === "panel" ? ServerIcon : source.key === "worker" ? QueueIcon : ActivityIcon}
       source={status.isError && source.state === "FRESH" ? { ...source, state: "STALE" } : source} />)}
     {status.data && !status.isPending && !status.isError && !sources.length && <SemanticEmptyState kind="observation" density="compact" title="Наблюдений пока нет." />}
   </Card>;
@@ -661,14 +661,14 @@ export function Dashboard() {
             <h3>Операционные задачи</h3>
             {jobs && <div className="admin-density-job-pair">
               <DashboardMetric href="/jobs?overdue=true" title="Задержки выдачи" icon="clock" source={data.jobs} field="overdue" severity="warning" zeroLabel="Нет просроченных задач" />
-              <DashboardMetric href="/jobs?status=NEEDS_REVIEW" title="Ошибки и сверка выдачи" icon="connect" source={data.jobs} field="errors" severity="danger" zeroLabel="Нет ошибок выдачи" />
+              <DashboardMetric href="/jobs?status=NEEDS_REVIEW" title="Ошибки и сверка выдачи" icon={SearchIcon} source={data.jobs} field="errors" severity="danger" zeroLabel="Нет ошибок выдачи" />
             </div>}
             {finance && <DashboardMetric href="/payments/attempts?stuck=true" horizontal title="Платежи, требующие проверки" icon={CardIcon} source={data.payments} field="stuck" severity="warning" zeroLabel="Нет платежей, требующих проверки" />}
           </Card>}
-          {canReadSupport && <Card className="admin-density-support"><DashboardMetric href="/support" horizontal title="Открытые обращения" icon="support" source={data.support} field="open" zeroLabel="Нет открытых обращений" /></Card>}
+          {canReadSupport && <Card className="admin-density-support"><DashboardMetric href="/support" horizontal title="Открытые обращения" icon={TicketIcon} source={data.support} field="open" zeroLabel="Нет открытых обращений" /></Card>}
         </div>
         {data.alerts.length ? <ul className="admin-alert-list">{data.alerts.map(({ kind, reasonCode }) =>
-          <li key={kind + reasonCode}><Icon name="pulse" size={16} />
+          <li key={kind + reasonCode}><ActivityIcon size={16} />
             {kind === "panel" && services ? <Link to="/operations">{reviewedReason(reasonCode) ? reasonDescription(reasonCode) : "Требуется проверка"}</Link>
               : reviewedReason(reasonCode) ? reasonDescription(reasonCode) : "Требуется проверка"}</li>)}</ul>
           : <p className="admin-meta">Нет активных предупреждений по доступным источникам.</p>}
@@ -687,7 +687,7 @@ export function Dashboard() {
       <div className="admin-balance-grid admin-balance-grid--primary">
         <div className="admin-density-work">
           <Card>
-            <div className="admin-panel-title"><h2><Icon name="pulse" size={19} />Рабочие показатели</h2></div>
+            <div className="admin-panel-title"><h2><ActivityIcon size={19} />Рабочие показатели</h2></div>
             <div className="admin-workstream">
               <DashboardSource title="Платежи" icon={CardIcon} source={data.payments} paired />
               <DashboardSource title="Выдача подписок" icon={QueueIcon} source={data.jobs} paired />
@@ -776,19 +776,19 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
         {typeof ticket.status === "string" && <StatusView presentation={lookupStatus(ticketStates, ticket.status, "admin")} />}
       </div>
       <div className="admin-support-client">
-        <span className="admin-support-avatar" aria-hidden="true">{customer ? Array.from(customer.trim())[0]?.toLocaleUpperCase("ru-RU") : <Icon name="users" size={22}/>}</span>
+        <span className="admin-support-avatar" aria-hidden="true">{customer ? Array.from(customer.trim())[0]?.toLocaleUpperCase("ru-RU") : <UserIcon size={22}/>}</span>
         <div className="admin-support-client-identity"><strong>{customer ?? "Не указан"}</strong><span className="admin-meta">Клиент</span></div>
         {canReadUsers && typeof ticket.userId === "string" && <Link className="mz-navigation-link admin-support-profile" to={"/users/" + ticket.userId} aria-label="Профиль клиента">Профиль <ArrowRightIcon size={16}/></Link>}
       </div>
       <dl className="admin-support-primary">
-        <div className="admin-support-chip"><dt className="mz-visually-hidden">Категория</dt><dd><Icon name="support" size={18}/><span>{valueText(ticket.category)}</span></dd></div>
+        <div className="admin-support-chip"><dt className="mz-visually-hidden">Категория</dt><dd><TagIcon size={18}/><span>{valueText(ticket.category)}</span></dd></div>
         <div className="admin-support-chip"><dt className="mz-visually-hidden">Приоритет</dt><dd><StatusView presentation={lookupStatus(ticketPriorities, ticket.priority, "admin")} /></dd></div>
       </dl>
-      <Disclosure icon="receipt" label="Сведения и действия" className="admin-support-details">
+      <Disclosure icon={ClipboardIcon} label="Сведения и действия" className="admin-support-details">
         <dl className="admin-support-facts">
-          <div><dt><Icon name="users" size={16}/>Ответственный</dt><dd>{ticket.assignee ? valueText(ticket.assignee) : "Не назначен"}</dd></div>
-          <div><dt><Icon name="clock" size={16}/>Обновлено</dt><dd>{adminTime(ticket.updatedAt)}</dd></div>
-          <div><dt><svg aria-hidden="true" focusable="false" width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinejoin="round" strokeLinecap="round"><path d="M4 5h16v16H4zM8 3v4m8-4v4M4 10h16"/></svg>Создано</dt><dd>{adminTime(ticket.createdAt)}</dd></div>
+          <div><dt><UserCogIcon size={16}/>Ответственный</dt><dd>{ticket.assignee ? valueText(ticket.assignee) : "Не назначен"}</dd></div>
+          <div><dt><ClockIcon size={16}/>Обновлено</dt><dd>{adminTime(ticket.updatedAt)}</dd></div>
+          <div><dt><CalendarIcon size={16}/>Создано</dt><dd>{adminTime(ticket.createdAt)}</dd></div>
         </dl>
         {typeof ticket.orderId === "string" && <Link className="mz-navigation-link admin-support-order" to={"/orders/" + ticket.orderId}><span>Связанный заказ</span><span>{ticket.orderId} <ArrowRightIcon size={16}/></span></Link>}
         <div className="admin-support-identifiers"><Facts data={ticket} keys={["id", "userId"]} fieldLabels={{id:"ID обращения",userId:"ID пользователя"}}/></div>

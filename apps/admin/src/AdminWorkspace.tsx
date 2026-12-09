@@ -822,11 +822,11 @@ function SupportActions({ ticket, history }: { ticket: { id: string; [key: strin
           fields={[{ name: "priority", label: "Приоритет", options: ["LOW", "NORMAL", "HIGH", "URGENT"], value: String(ticket.priority ?? "NORMAL") }]}
           renderFields={pending => <SupportChoice key={String(ticket.priority)} name="priority" label="Приоритет" disabled={pending} value={String(ticket.priority ?? "NORMAL")} options={["LOW", "NORMAL", "HIGH", "URGENT"].map(priority => ({ value: priority, label: lookupStatus(ticketPriorities, priority, "admin").label, icon: <StatusSymbol symbol={lookupStatus(ticketPriorities, priority, "admin").symbol}/> }))}/>} />
       }, {
-        id: "operator", label: "Оператор", value: typeof ticket.assignee === "string" && ticket.assignee ? ticket.assignee : "Не назначен", icon: <Icon name="users" size={28}/>,
+        id: "operator", label: "Оператор", value: typeof ticket.assignee === "string" && ticket.assignee ? ticket.assignee : "Не назначен", icon: <UserCogIcon size={28}/>,
         content: <><RequestState state={staff}/>{staff.data && <Action key={assigned} {...common} embedded title="Назначить ответственного" operation="support.action" permission="support:write"
           fields={[{ name: "assigneeId", label: "Ответственный", options, required: false, clearable: true, value: assigned }]} />}</>
       }] : []),
-      { id: "history", label: "История", icon: <Icon name="clock" size={28}/>, content: history },
+      { id: "history", label: "История", icon: <HistoryIcon size={28}/>, content: history },
     ] satisfies CommandDockItem[]} />
   </>;
 }

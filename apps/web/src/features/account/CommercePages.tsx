@@ -22,7 +22,7 @@ import { ProductLinks } from "../../components/ProductLinks";
 import { Disclosure, Breadcrumbs, Button, Card, Dialog, InfoTip, PageHeader, Pagination,
   SubscriptionChronograph, Timeline, LivingActionButton, LivingActionStatus, buttonClass, type IconName } from "@vpn/ui";
 import type { Offer, OwnerDevices, OwnerOrderDetail, OwnerOrderSummary, OwnerPayment, OwnerPeriod, OwnerSubscription, Page, PaymentChannel, RenewalPreview } from "@vpn/shared";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode, type ComponentType } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { request } from "../../api/client";
 import { ApiError } from "../../api/ApiError";
@@ -219,7 +219,7 @@ export function PlansPage() {
 }
 
 export function PageList<T extends { id: string }>({ path, empty, emptyIcon, emptyDescription, render, refetchInterval, timeline = false, compact = false, records = false }: {
-  path: string; empty: string; emptyIcon?: IconName; emptyDescription?: string; refetchInterval?: number; timeline?: boolean; compact?: boolean; records?: boolean; render: (item: T) => ReactNode;
+  path: string; empty: string; emptyIcon?: IconName | ComponentType<{ size?: number }>; emptyDescription?: string; refetchInterval?: number; timeline?: boolean; compact?: boolean; records?: boolean; render: (item: T) => ReactNode;
 }) {
   const [cursor, setCursor] = useState<string>();
   const suffix = cursor ? `?${new URLSearchParams({ cursor })}` : "";
