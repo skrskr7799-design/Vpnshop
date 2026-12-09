@@ -47,3 +47,19 @@ its SHA-256, replace the file and checksum, update the pinned file reference,
 Dockerfile and .dockerignore, regenerate pnpm-lock.yaml with the pinned pnpm
 version, and run source and deployment acceptance. Do not publish the vendor
 archive as a public release asset or public image layer.
+
+## Approved design documentation
+
+The original, approved MZT Icon Master 1.0 documents are preserved verbatim:
+
+- [Machine-readable mapping (204 decisions)](MZT-Icon-Master-1.0.json)
+- [Full mapping and migration rules](MZT-Icon-Master-1.0.md)
+- [HTML review catalog](MZT-Icon-Master-1.0.html)
+
+These are historical design-approval artifacts for VPNShop snapshot `8099350`.
+Their status fields describe the state at the time of approval, not the
+subsequent SDK installation. Atelier SDK 1.0.0 has now been connected on
+`work/atelier-integration`; icon migration itself has not been performed.
+Before replacing any icon, reconcile its approved context with the current
+source. Use actual SDK geometry, retain protected artwork, and do not interpret
+a reserved decision as a requirement to introduce a new icon.
