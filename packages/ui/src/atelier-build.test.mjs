@@ -1,4 +1,7 @@
 import ts from "typescript";
+import { readFileSync, readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { specializeRegular, assertRegularSource, atelierRegularBuild } from "./atelier-build.mjs";
 const regular = '"regular": { attrs: { stroke: "currentColor" }, content: jsx("path", { d: "M1 2L3 4" }) }';
@@ -20,6 +23,7 @@ describe("Atelier pinned Regular production specialization",()=>{
     const plugin=atelierRegularBuild(ts);
     plugin.buildStart();
     expect(plugin.transform(input,"/repo/other.js")).toBeNull();
+    expect(plugin.transform('export { TestIcon } from "./test.js";',id.replace("test.js","index.js"))).toBeNull();
     expect(()=>plugin.generateBundle()).toThrow(/no pinned/);
     expect(plugin.transform(input,id)?.code).toContain("{ "+regular+" }");
     expect(()=>plugin.generateBundle()).not.toThrow();
@@ -31,4 +35,37 @@ describe("Atelier pinned Regular production specialization",()=>{
     expect(()=>assertRegularSource(ts,'const x=<Glyph optical={16}/>;',path)).toThrow(/optical/);
     expect(()=>assertRegularSource(ts,'import { Icon } from "@atelier/icons/dynamic";',path)).toThrow(/dynamic/);
   });
+});
+
+it("specializes every actual vendored family and leaves the generated barrel untouched",()=>{
+  const entry = fileURLToPath(import.meta.resolve("@atelier/icons/react"));
+  const dir = join(dirname(entry),"generated","icons");
+  const files = readdirSync(dir).filter(name=>name.endsWith(".js"));
+  expect(files).toContain("index.js");
+  const plugin=atelierRegularBuild(ts);
+  plugin.buildStart();
+  const barrel=join(dir,"index.js");
+  expect(plugin.transform(readFileSync(barrel,"utf8"),barrel)).toBeNull();
+  const families=files.filter(name=>name!=="index.js");
+  expect(families).toHaveLength(400);
+  const getDefinitions=(code,path)=>{
+    const source=ts.createSourceFile(path,code,ts.ScriptTarget.ESNext,true,ts.ScriptKind.JS);
+    const decl=source.statements.flatMap(s=>ts.isVariableStatement(s)?[...s.declarationList.declarations]:[]).find(d=>d.name.getText(source)==="definitions");
+    expect(decl?.initializer&&ts.isObjectLiteralExpression(decl.initializer)).toBe(true);
+    return decl.initializer.properties.map(p=>({key:p.name.text,source:p.getText(source)}));
+  };
+  let reduced=0;
+  for(const name of families){
+    const path=join(dir,name);
+    const before=readFileSync(path,"utf8");
+    const result=plugin.transform(before,path);
+    expect(result?.code,name).toBeTruthy();
+    const original=getDefinitions(before,path).find(p=>p.key==="regular");
+    expect(original,name).toBeTruthy();
+    expect(getDefinitions(result.code,path),name).toEqual([original]);
+    expect(result.code.length,name).toBeLessThan(before.length);
+    reduced+=before.length-result.code.length;
+  }
+  expect(reduced).toBeGreaterThan(0);
+  expect(()=>plugin.generateBundle()).not.toThrow();
 });

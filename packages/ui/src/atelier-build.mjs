@@ -3,7 +3,8 @@
  * API and original Regular definition intact; strip unused variant data only.
  * Fail closed on a changed generator shape rather than rewriting unknown code.
  */
-const familyPath = /\/node_modules\/@atelier\/icons\/dist\/generated\/icons\/[a-z0-9-]+\.js$/;
+// The generated barrel is not an icon family. Leave its exports intact.
+const familyPath = /\/node_modules\/@atelier\/icons\/dist\/generated\/icons\/(?!index\.js$)[a-z0-9-]+\.js$/;
 const sourcePath = /\/(?:apps\/(?:web|admin)|packages\/ui)\/src\/.*\.tsx?$/;
 const variants = new Set(["regular", "thin", "solid", "accent", "optical-16"]);
 

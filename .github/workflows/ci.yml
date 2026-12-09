@@ -108,6 +108,9 @@ jobs:
         id: build
         run: pnpm build
 
+      - name: Check frontend entry budgets before expensive browser and DB tests
+        run: node scripts/atelier-bundle-evidence.mjs "$RUNNER_TEMP/mzt-visual/atelier-bundles.json"
+
       - name: Unit tests
         env:
           MZT_ATELIER_STATUS_LAB: ${{ runner.temp }}/mzt-visual/atelier-status-lab.html
