@@ -160,6 +160,8 @@ const server = createServer(async (req, res) => {
     signedIn = true;
     return json({});
   }
+  // Public capability is queried before sign-in, unlike key records.
+  if (path === "/api/auth/staff-passkeys/capability") return json({ enabled: true });
   if (!signedIn) return json({ error: { code: "UNAUTHENTICATED" } }, 401);
   if (path === "/api/auth/logout") { signedIn = false; return res.writeHead(204).end(); }
   const admin = role === "OWNER" || (roleMatrix && role === "ADMIN");
@@ -220,7 +222,6 @@ const server = createServer(async (req, res) => {
   if (path === "/api/staff") return json(pages([staff]));
   if (path === "/api/staff/staff-001") return json(staff);
   if (path === "/api/staff/staff-001/sessions" || path === "/api/auth/sessions") return json(pages([session, expiredSession]));
-  if (path === "/api/auth/staff-passkeys/capability") return json({ enabled: true });
   if (path === "/api/auth/staff-passkeys") { staffKeyReads++; return json({ items: [{ id: "fixture-staff-key", label: "Ключ сотрудника", createdAt: now, lastUsedAt: null }] }); }
   if (path === "/api/audit") return json(pages([historical]));
   if (path === "/api/audit/audit-fixture-001") return json(historical);
