@@ -5,16 +5,15 @@ COPY --chmod=0555 ops/build/apt-install.sh /usr/local/bin/mzt-apt-install
 RUN mzt-apt-install openssl ca-certificates
 WORKDIR /app
 
-FROM node-runtime AS dependencies
+FROM node-runtime AS pnpm-toolchain
 RUN --mount=type=secret,id=proxy_ca     if [ -r /run/secrets/proxy_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/proxy_ca; fi;     npm install --global --no-audit --no-fund pnpm@12.21.0
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY apps/api/package.json apps/api/
-COPY apps/web/package.json apps/web/
-COPY apps/admin/package.json apps/admin/
 COPY packages/shared/package.json packages/shared/
-COPY packages/ui/package.json packages/ui/
-RUN --mount=type=secret,id=proxy_ca     if [ -r /run/secrets/proxy_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/proxy_ca; fi;     PRISMA_SKIP_POSTINSTALL_GENERATE=true CI=true pnpm install --frozen-lockfile
 COPY tsconfig*.json ./
+
+FROM pnpm-toolchain AS dependencies
+COPY apps/api/package.json apps/api/
+RUN --mount=type=secret,id=proxy_ca     if [ -r /run/secrets/proxy_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/proxy_ca; fi;     PRISMA_SKIP_POSTINSTALL_GENERATE=true CI=true pnpm install --frozen-lockfile
 FROM dependencies AS shared-source
 COPY packages/shared/tsconfig.json packages/shared/
 COPY packages/shared/src packages/shared/src
@@ -54,7 +53,17 @@ COPY --chmod=0555 ops/db/with-postgres.py /usr/local/bin/mzt-with-postgres
 USER 1000:1000
 ENTRYPOINT ["mzt-migrate"]
 
-FROM shared-source AS frontend-source
+FROM pnpm-toolchain AS frontend-dependencies
+COPY apps/web/package.json apps/web/
+COPY apps/admin/package.json apps/admin/
+COPY packages/ui/package.json packages/ui/
+COPY vendor/atelier/atelier-icons-1.0.0.tgz vendor/atelier/SHA256SUMS vendor/atelier/
+RUN cd vendor/atelier && sha256sum -c SHA256SUMS
+RUN --mount=type=secret,id=proxy_ca     if [ -r /run/secrets/proxy_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/proxy_ca; fi;     PRISMA_SKIP_POSTINSTALL_GENERATE=true CI=true pnpm install --frozen-lockfile
+
+FROM frontend-dependencies AS frontend-source
+COPY packages/shared/tsconfig.json packages/shared/
+COPY packages/shared/src packages/shared/src
 COPY packages/ui/tsconfig.json packages/ui/
 COPY packages/ui/src packages/ui/src
 

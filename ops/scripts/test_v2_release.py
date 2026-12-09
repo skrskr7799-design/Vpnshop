@@ -88,6 +88,8 @@ class ReleaseTests(ReleaseFixtures):
                 "apps/api/prisma/schema.prisma": {"application", "migrator"},
                 "apps/api/prisma/migrations/20261121000000_baseline/migration.sql": {"application", "migrator"},
                 "packages/ui/src/style.css": {"web", "admin"},
+                "vendor/atelier/atelier-icons-1.0.0.tgz": {"web", "admin"},
+                "vendor/atelier/SHA256SUMS": {"web", "admin"},
                 "packages/shared/src/index.ts": {"application", "admin", "web"},
                 "pnpm-lock.yaml": {"application", "admin", "web", "migrator"},
                 "ops/db/grants.sql": {"migrator"},

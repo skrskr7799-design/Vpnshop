@@ -16,7 +16,6 @@ defaults:
 
 jobs:
   checks:
-    if: ${{ github.event_name != 'push' || github.ref != 'refs/heads/work/atelier-integration' || github.event.head_commit.message != 'prepare verified Atelier lockfile' }}
     name: Install, generate, lint, build and test
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -56,6 +55,9 @@ jobs:
             sha256sum pnpm-lock.yaml
             echo 'Prisma engine source: https://binaries.prisma.sh'
           } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify vendored Atelier SDK
+        run: cd vendor/atelier && sha256sum -c SHA256SUMS
 
       - name: Locked dependency install
         env:

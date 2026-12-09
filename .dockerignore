@@ -3,6 +3,10 @@
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
 !tsconfig*.json
+!vendor/
+!vendor/atelier/
+!vendor/atelier/atelier-icons-1.0.0.tgz
+!vendor/atelier/SHA256SUMS
 !apps/
 !apps/*/
 !apps/*/package.json
