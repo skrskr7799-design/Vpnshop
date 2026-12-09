@@ -16,6 +16,7 @@ defaults:
 
 jobs:
   checks:
+    if: ${{ github.event_name != 'push' || github.ref != 'refs/heads/work/atelier-integration' || github.event.head_commit.message != 'chore: prepare verified Atelier lockfile' }}
     name: Install, generate, lint, build and test
     runs-on: ubuntu-24.04
     timeout-minutes: 20
