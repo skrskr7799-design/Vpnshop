@@ -1,6 +1,6 @@
 import { ReadListToolbar, readDenied } from "./ReadListToolbar";
 import { MobileCommandDeck } from "@vpn/ui/mobile-command-deck";
-import { DashboardIcon, UsersIcon, ReceiptIcon, WalletIcon, SubscriptionIcon, TagIcon, HeadsetIcon, UsersGroupIcon, ServerIcon, QueueIcon, LogListIcon, UserCogIcon, SessionIcon, SearchIcon, LogOutIcon, ClockIcon, MonitorIcon, ShieldIcon, MessageCircleIcon, HistoryIcon } from "@vpn/ui/atelier";
+import { DashboardIcon, UsersIcon, ReceiptIcon, WalletIcon, SubscriptionIcon, TagIcon, HeadsetIcon, UsersGroupIcon, ServerIcon, QueueIcon, LogListIcon, UserCogIcon, SessionIcon, SearchIcon, LogOutIcon, ClockIcon, MonitorIcon, ShieldIcon, MessageCircleIcon, HistoryIcon, ArrowRightIcon, ArrowLeftIcon, TerminalSquareIcon } from "@vpn/ui/atelier";
 import type { ComponentType } from "react";
 import "@vpn/ui/mobile-command-deck/style.css";
 import { ProcessingProgress, processingFraction } from "@vpn/ui/progress";
@@ -26,7 +26,7 @@ import { StaffPasskeys, useStaffPasskeyData } from "./StaffPasskeys";
 import { EmptyState as SemanticEmptyState } from "@vpn/ui/empty";
 import "@vpn/ui/empty/style.css";
 import { useProductBrand } from "./config";
-import { CommandDock, SecuritySymbol, securityCount, SupportChoice, type CommandDockItem, Badge, BrandMark, Button, Disclosure, CodeDisplay, Dialog, EmptyState, Icon, InfoTip, Input, LabyrinthBackground, useMobileKeyboard, PageHeader, SignatureScene, Tabs, Timeline, buttonClass } from "@vpn/ui";
+import { CommandDock, SecuritySymbol, securityCount, SupportChoice, type CommandDockItem, Badge, BrandMark, Button, Disclosure, CodeDisplay, Dialog, EmptyState, InfoTip, Input, LabyrinthBackground, useMobileKeyboard, PageHeader, SignatureScene, Tabs, Timeline, buttonClass } from "@vpn/ui";
 import { supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -379,12 +379,12 @@ function OrderDetails() {
     <section className="mz-card panel"><h2>От оплаты до подключения</h2>
       <div className="admin-trace"><Timeline>
         <li><h3>Попытки оплаты</h3><Facts statusSource="/orders" data={row} keys={["attempts"]} />
-          {finance && <Link className={buttonClass("secondary")} to={"/orders/" + row.id + "/finance"}>Финансовые операции заказа <Icon name="arrow" size={16}/></Link>}</li>
+          {finance && <Link className={buttonClass("secondary")} to={"/orders/" + row.id + "/finance"}>Финансовые операции заказа <ArrowRightIcon size={16}/></Link>}</li>
         <li><h3>Распределение денег и период</h3><Facts data={row} keys={["allocation", "period"]} /></li>
         <li><h3>Задача выдачи</h3><Facts statusSource="/orders" data={row} keys={["job"]} /></li>
         <li><h3>Наблюдения панели</h3><Facts data={row} keys={["observations"]} /></li>
       </Timeline></div>
-      <Link className={buttonClass("secondary")} to={"/support?orderId=" + row.id}>Обращения по заказу <Icon name="arrow" size={16}/></Link></section>
+      <Link className={buttonClass("secondary")} to={"/support?orderId=" + row.id}>Обращения по заказу <ArrowRightIcon size={16}/></Link></section>
     <OrderActions row={row} />
   </>}</Detail>;
 }
@@ -408,7 +408,7 @@ function OrderFinance({ id }: { id: string }) {
     emptyTitle={attempts ? "Попыток оплаты пока нет" : "Финансовых операций пока нет"}
     filters={[["kind", "Тип записи", [{ value: "transactions", label: "Все денежные операции" },
       { value: "refunds", label: "Возвраты" }, { value: "disputes", label: "Споры по оплате" }, { value: "attempts", label: "Попытки оплаты" }]]]}>
-    <Link className="mz-navigation-link" to={`/orders/${id}`}><Icon name="back" size={16}/>К заказу</Link>
+    <Link className="mz-navigation-link" to={`/orders/${id}`}><ArrowLeftIcon size={16}/>К заказу</Link>
     <p className="admin-meta">Попытки оплаты не являются подтверждёнными денежными операциями.</p>
   </List>;
 }
@@ -604,7 +604,7 @@ function Inventory() {
           summary={<>Проверено {checked === null ? "—" : adminNumber(checked)}{measured && total !== null ? " из " + adminNumber(total) : ""}</>}
           status={<StatusView presentation={lookupStatus(panelInventory, current.status, "admin")} mode="compact" />} />
         <Facts data={current} keys={["matched", "unbound", "conflicts", "purchasePauseUntil"]} />
-        <Link className={buttonClass("secondary")} to={`/operations/inventory/${current.id}`}>Посмотреть расхождения <Icon name="arrow" size={16}/></Link>
+        <Link className={buttonClass("secondary")} to={`/operations/inventory/${current.id}`}>Посмотреть расхождения <ArrowRightIcon size={16}/></Link>
       </div>}
       {!state.data.configured ? <p className="admin-meta">Сверка не настроена. Подключите чтение профилей в конфигурации VPS. История остаётся доступна.</p> :
         !canStart && <p className="admin-meta">Новый запуск недоступен до успешной проверки Remnawave. История остаётся доступна.</p>}
@@ -651,12 +651,12 @@ export default function AdminWorkspace() {
       <Route path="users/:id/notices" element={<Permit permission="users:write"><ForId render={id =>
         <List title="Сервисные сообщения клиента" path={`/users/${id}/notices`}
           columns={["title", "body", "createdAt", "readAt"]}>
-          <Link className="mz-navigation-link" to={`/users/${id}`}><Icon name="back" size={16}/>К карточке клиента</Link>
+          <Link className="mz-navigation-link" to={`/users/${id}`}><ArrowLeftIcon size={16}/>К карточке клиента</Link>
         </List>} /></Permit>} />
       <Route path="users/:id/sessions" element={<Permit permission="users:write"><ForId render={id =>
         <List title="Сессии клиента" path={`/users/${id}/sessions`}
           columns={[]} listTitle="Сеансы клиента" emptyTitle="Сеансов пока нет" renderRows={rows => <SessionCards rows={rows} />}>
-          <Link className="mz-navigation-link" to={`/users/${id}`}><Icon name="back" size={16}/>К карточке клиента</Link>
+          <Link className="mz-navigation-link" to={`/users/${id}`}><ArrowLeftIcon size={16}/>К карточке клиента</Link>
         </List>} /></Permit>} />
       <Route path="orders" element={<List title="Заказы" path="/orders" columns={orderColumns} filters={orderFilters}
         destination={row => "/orders/" + row.id} />} />
@@ -665,7 +665,7 @@ export default function AdminWorkspace() {
       <Route path="payments" element={<Permit permission="finance:read"><List title="Финансовые операции" path="/payments/transactions"
         columns={movementColumns}
         filters={[["currency", "Валюта", ["RUB", "USD", "XTR"]], ["unallocated", "Не распределено", ["true"]]]}>
-        <FinanceNavigation /><p className="admin-meta">Денежные операции по каждой валюте отдельно. Поступления, возвраты и споры не смешиваются с попытками оплаты.</p><Link className={buttonClass("secondary")} to="/payments/attempts?stuck=true">Платежи, требующие проверки <Icon name="arrow" size={16} /></Link></List></Permit>} />
+        <FinanceNavigation /><p className="admin-meta">Денежные операции по каждой валюте отдельно. Поступления, возвраты и споры не смешиваются с попытками оплаты.</p><Link className={buttonClass("secondary")} to="/payments/attempts?stuck=true">Платежи, требующие проверки <ArrowRightIcon size={16}/></Link></List></Permit>} />
       <Route path="payments/attempts" element={<Permit permission="finance:read">
         <List title="Попытки оплаты" path="/payments/attempts"
           columns={["id", "orderId", "status", "amount", "currency", "reasonCode", "channel", "updatedAt", "nextCheckAt"]}
@@ -706,7 +706,7 @@ export default function AdminWorkspace() {
       <Route path="staff" element={<Permit permission="staff:read"><StaffList /></Permit>} />
       <Route path="staff/:id" element={<Permit permission="staff:read"><Detail title="Сотрудник" path="/staff" hideTitle>{row => <>
         <StaffProfile row={row} /><StaffActions key={row.id} row={row} />
-        <Disclosure variant="group" icon="terminal" label="Техническая информация" description="Идентификаторы и служебные данные">
+        <Disclosure variant="group" icon={TerminalSquareIcon} label="Техническая информация" description="Идентификаторы и служебные данные">
           <Facts statusSource="/staff" data={row} keys={Object.keys(row).filter(key => !staffProfileFields.includes(key) && key !== "role" && key !== "status")} />
         </Disclosure>
       </>}</Detail></Permit>} />
@@ -736,7 +736,7 @@ export default function AdminWorkspace() {
                 context="Локальные оплаченные периоды сохранятся. При необходимости срок профиля будет увеличен." />}
             </section>;
           })}>
-          <Link className="mz-navigation-link" to="/operations/inventory"><Icon name="back" size={16}/>Все запуски</Link>
+          <Link className="mz-navigation-link" to="/operations/inventory"><ArrowLeftIcon size={16}/>Все запуски</Link>
         </List>} /></Permit>} />
       <Route path="operations/panel-access" element={<Permit permission="access:write">
         <List title="История операций подключения" path="/operations/panel-access" listTitle="Операции подключения" emptyTitle="Операций подключения пока нет"

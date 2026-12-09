@@ -1,4 +1,4 @@
-import { TicketIcon, FileTextIcon, HistoryIcon, ArrowRightIcon, ArrowLeftIcon, RefreshIcon, CheckIcon } from "@vpn/ui/atelier";
+import { TicketIcon, FileTextIcon, HistoryIcon, ArrowRightIcon, ArrowLeftIcon, RefreshIcon, CheckIcon, ArchiveIcon } from "@vpn/ui/atelier";
 import "./ticket-dialog.css";
 import { shortReference } from "@vpn/ui/records";
 import { formatInstant, instantDayKey } from "@vpn/shared/format/temporal";
@@ -199,7 +199,7 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
         </ActionRail>}
       </> },
       ]} />
-      <ConfirmDialog open={confirmClose} appearance="quiet" impact="ordinary" headerIcon="archive" headerContext={"№ " + shortReference(ticket.id)}
+      <ConfirmDialog open={confirmClose} appearance="quiet" impact="ordinary" headerIcon={ArchiveIcon} headerContext={"№ " + shortReference(ticket.id)}
         title="Закрыть обращение?" confirmLabel="Закрыть" busy={pending}
         onClose={() => setConfirmClose(false)} onConfirm={() => void transition("close")}>
         <p>Обращение будет закрыто. Переписка останется в истории.</p>

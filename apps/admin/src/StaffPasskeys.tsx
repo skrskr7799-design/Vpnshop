@@ -1,3 +1,4 @@
+import { PlusIcon, EditIcon } from "@vpn/ui/atelier";
 import { adminTime } from "./format-presentation";
 import { RecordCard, RecordList, RecordFacts } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
@@ -75,7 +76,7 @@ export function StaffPasskeys({ embedded = false }: { embedded?: boolean } = {})
         <span className="mz-data-list-count">{securityCount(keys.data.items.length, ["ключ", "ключа", "ключей"])}</span>
         <ActionRail label="Управление ключами доступа" appearance={supported ? "unified" : "individual"}>
           <ListRefreshButton state={keys} label="Обновить ключи доступа" disabled={!!operation || busy}/>
-          {supported && <IconButton icon="plus" label="Добавить ключ" title="Добавить ключ" aria-haspopup="dialog" disabled={!!operation || busy} onClick={() => open({ kind: "add" })}/>}
+          {supported && <IconButton icon={PlusIcon} label="Добавить ключ" title="Добавить ключ" aria-haspopup="dialog" disabled={!!operation || busy} onClick={() => open({ kind: "add" })}/>}
         </ActionRail>
       </div>
       {keys.data.items.length ? <RecordList>{keys.data.items.map(key => <li key={key.id} className="admin-passkey-record">
@@ -88,7 +89,7 @@ export function StaffPasskeys({ embedded = false }: { embedded?: boolean } = {})
             ]}/>
             <div className="admin-list-toolbar admin-passkey-actions">
               <ActionRail label={"Действия ключа · " + key.label} appearance="unified">
-                <IconButton icon="edit" label="Переименовать" title="Переименовать" aria-haspopup="dialog" disabled={!!operation || busy} onClick={() => open({ kind: "rename", key })}/>
+                <IconButton icon={EditIcon} label="Переименовать" title="Переименовать" aria-haspopup="dialog" disabled={!!operation || busy} onClick={() => open({ kind: "rename", key })}/>
                 <IconButton icon="unlink" label="Отозвать" title="Отозвать" aria-haspopup="dialog" disabled={!!operation || busy} onClick={() => open({ kind: "remove", key })}/>
               </ActionRail>
             </div>

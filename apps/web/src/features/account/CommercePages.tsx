@@ -131,7 +131,7 @@ export function DashboardPage() {
       </Card>
       <Card className="mzt-overview-panel mzt-overview-support">
         <div className="mzt-overview-support-body"><span className="mzt-overview-tile">
-          <svg viewBox="0 0 32 32" width={27} height={27} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="M6 17v-3a10 10 0 0 1 20 0v3M6 16h3v8H6a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2ZM26 16h-3v8h3a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2ZM24 24v1a3 3 0 0 1-3 3h-5"/></svg>
+          <HeadsetIcon size={27}/>
         </span><div><h2>Поддержка</h2><p className="mz-muted">Поможем с заказом или подключением.</p></div></div>
         <Link className="mzt-inline-link mzt-overview-support-link" to="/account/support">Написать в поддержку <ArrowRightIcon size={16}/></Link>
       </Card>

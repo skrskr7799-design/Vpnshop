@@ -1,4 +1,4 @@
-import { SubscriptionIcon, ReceiptIcon, BanknoteIcon, CardIcon, QueueIcon, SmartphoneIcon, MonitorIcon, SessionIcon, TicketIcon, TagIcon, ClipboardIcon, UserCogIcon, UserIcon, CalendarIcon, ClockIcon, ServerIcon, ActivityIcon, SearchIcon, ListIcon } from "@vpn/ui/atelier";
+import { SubscriptionIcon, ReceiptIcon, BanknoteIcon, CardIcon, QueueIcon, SmartphoneIcon, MonitorIcon, SessionIcon, TicketIcon, TagIcon, ClipboardIcon, UserCogIcon, UserIcon, CalendarIcon, ClockIcon, ServerIcon, ActivityIcon, SearchIcon, ListIcon, UsersIcon, AlertTriangleIcon } from "@vpn/ui/atelier";
 import type { ComponentType } from "react";
 import { Identity, RecordReference, RecordFacts, RecordCard, RecordList, shortReference } from "@vpn/ui/records";
 import { FilterIcon, CopyIcon, RefreshIcon, ArrowLeftIcon, ArrowRightIcon } from "@vpn/ui/atelier";
@@ -425,7 +425,7 @@ export function List({ title, path, columns, filters = [], destination, children
     {actionCount > 0 && <div className="admin-list-toolbar">
       <div className="admin-list-toolbar-label">{data && !denied && <><span className="mz-data-list-count">{adminNumber(data.items.length)} на странице</span>{search && <span className="admin-meta">Результаты поиска</span>}</>}</div>
       <ActionRail label="Управление списком" appearance={actionCount > 1 ? "unified" : "individual"}>
-        {canSearch && <IconButton icon="search" label="Поиск записи" title="Поиск записи" type="button" aria-expanded={panel === "search"} aria-controls={panelId + "-search"} disabled={creationActive} data-selected={Boolean(search) || undefined} onClick={() => togglePanel("search")} />}
+        {canSearch && <IconButton icon={SearchIcon} label="Поиск записи" title="Поиск записи" type="button" aria-expanded={panel === "search"} aria-controls={panelId + "-search"} disabled={creationActive} data-selected={Boolean(search) || undefined} onClick={() => togglePanel("search")} />}
         {filters.length > 0 && <IconButton icon={FilterIcon} label={activeFilters ? "Фильтры · применены" : "Фильтры"} title={activeFilters ? "Фильтры · применены" : "Фильтры"} type="button" aria-expanded={panel === "filters"} aria-controls={panelId + "-filters"} disabled={creationActive} data-selected={activeFilters || undefined} onClick={() => togglePanel("filters")} />}
         {canRefresh && <ListRefreshButton state={query} label="Обновить список" />}
         {canExpand && <IconButton icon={ListIcon} label={allColumns ? "Краткий вид" : "Все поля"} title={allColumns ? "Краткий вид" : "Все поля"} type="button" aria-pressed={allColumns} onClick={() => setAllColumns(value => !value)} />}
@@ -560,7 +560,7 @@ function DashboardMetric({ title, icon, source, field, detailField, severity, ze
     <Link to={href} className="admin-density-task-link">
       {typeof icon === "string" ? <Icon name={icon} size={19} /> : (()=>{const Glyph=icon;return <Glyph size={19}/>;})()}<span className="admin-density-task-name">{title}</span>
       <strong className="admin-density-task-value">{shownValue}</strong>
-      {horizontal && <Icon name="arrow" size={15} />}
+      {horizontal && <ArrowRightIcon size={15}/>}
     </Link>
     {detail && <div className="admin-density-task-detail">{detail}</div>}
   </div>;
@@ -593,7 +593,7 @@ function DashboardServices({ dashboard }: { dashboard: DashboardData }) {
   ];
   return <Card className="admin-density-services">
     <div className="admin-panel-title"><h2><ServerIcon size={19} />Сервисы</h2>
-      <Link className="admin-inline-link" to="/operations" aria-label="Все сервисы"><Icon name="arrow" size={17} /></Link></div>
+      <Link className="admin-inline-link" to="/operations" aria-label="Все сервисы"><ArrowRightIcon size={17}/></Link></div>
     {status.isError && <RequestState state={status} />}
     {!sources.length && !status.isError && <RequestState state={status} />}
     {sources.map(source => <DashboardSource key={source.key} title={sourceTitle[source.key] ?? source.key} icon={source.key === "panel" ? ServerIcon : source.key === "worker" ? QueueIcon : ActivityIcon}
@@ -606,8 +606,8 @@ function RecentUsers() {
   const users = useAdmin<Page>("/users?limit=3");
   const location = useLocation();
   return <Card className="admin-density-recent">
-    <div className="admin-panel-title"><h2><Icon name="users" size={19} />Последние клиенты</h2>
-      <Link className="admin-inline-link" to="/users">Все клиенты <Icon name="arrow" size={15} /></Link></div>
+    <div className="admin-panel-title"><h2><UsersIcon size={19} />Последние клиенты</h2>
+      <Link className="admin-inline-link" to="/users">Все клиенты <ArrowRightIcon size={15}/></Link></div>
     <RequestState state={users} layout="compact-records" label="Загружаем клиентов…" />
     {users.data && !users.isError && (users.data.items.length ? <ul className="admin-density-customers">
       {users.data.items.map(row => <li key={row.id} className="admin-density-customer">
@@ -654,13 +654,13 @@ export function Dashboard() {
     <RequestState state={query} layout="metrics" label="Загружаем показатели…" metricLabels={["Новые клиенты", "Активные подписки", "Зачтённые заказы", ...(finance ? ["Движения по валюте"] : [])]} />
     {data && !query.isError && <>
       <section className="admin-attention" aria-labelledby="admin-attention-title">
-        <div className="admin-panel-title"><h2 id="admin-attention-title"><Icon name="warning" size={19} />Требуют внимания</h2>
+        <div className="admin-panel-title"><h2 id="admin-attention-title"><AlertTriangleIcon size={19} />Требуют внимания</h2>
           <time className="admin-meta" dateTime={data.asOf}>Обновлено {adminTime(data.asOf)}</time></div>
         <div className="admin-attention__cards">
           {(jobs || finance) && <Card className="admin-density-operations">
             <h3>Операционные задачи</h3>
             {jobs && <div className="admin-density-job-pair">
-              <DashboardMetric href="/jobs?overdue=true" title="Задержки выдачи" icon="clock" source={data.jobs} field="overdue" severity="warning" zeroLabel="Нет просроченных задач" />
+              <DashboardMetric href="/jobs?overdue=true" title="Задержки выдачи" icon={ClockIcon} source={data.jobs} field="overdue" severity="warning" zeroLabel="Нет просроченных задач" />
               <DashboardMetric href="/jobs?status=NEEDS_REVIEW" title="Ошибки и сверка выдачи" icon={SearchIcon} source={data.jobs} field="errors" severity="danger" zeroLabel="Нет ошибок выдачи" />
             </div>}
             {finance && <DashboardMetric href="/payments/attempts?stuck=true" horizontal title="Платежи, требующие проверки" icon={CardIcon} source={data.payments} field="stuck" severity="warning" zeroLabel="Нет платежей, требующих проверки" />}
@@ -675,7 +675,7 @@ export function Dashboard() {
       </section>
       <h2>Показатели магазина</h2>
       <div className="admin-balance-kpis">
-        <DashboardMetric title="Новые клиенты" icon="users" source={data.users} field="new" detailField="total" />
+        <DashboardMetric title="Новые клиенты" icon={UsersIcon} source={data.users} field="new" detailField="total" />
         <DashboardMetric title="Активные подписки" icon={SubscriptionIcon} source={data.subscriptions} field="active" detailField="panelReady" />
         <DashboardMetric title="Зачтённые заказы" icon={ReceiptIcon} source={data.orders} field="paid" />
         {finance ? <MetricCard label="Движения по валюте" icon={BanknoteIcon} value={movements?.state === "FRESH" && movements.data?.length

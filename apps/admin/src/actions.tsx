@@ -1,3 +1,4 @@
+import { EditIcon, RefreshIcon, MonitorIcon, CalendarMinusIcon, KeyIcon, ArrowRightIcon } from "@vpn/ui/atelier";
 import { DeviceRecord, RecordList, RecordFacts, deviceRecordIcon, shortReference } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
 import { adminTime, adminNumber } from "./format-presentation";
@@ -8,7 +9,7 @@ import { permissionPresentation } from "./status-presentation";
 import { MZT_RESERVED_NAMES } from "@vpn/shared";
 import { useMemo, useState } from "react";
 import type { OwnerDevices, PanelAccessManagement } from "@vpn/shared";
-import { ActionPortal, ActionRail, Button, CodeDisplay, Disclosure, FormField, Icon, Input, PrecisionInput, Tabs, type CommandDockItem, type IconName } from "@vpn/ui";
+import { ActionPortal, ActionRail, Button, CodeDisplay, Disclosure, FormField, Input, PrecisionInput, Tabs, type CommandDockItem, type IconName } from "@vpn/ui";
 import { createDraftPlanCode } from "./plan-code";
 import { describeWarningSeconds } from "./operations-presentation";
 import { Link } from "react-router";
@@ -56,8 +57,8 @@ export function PlanCreate(options: CreateActionOptions = {}) {
           <input type="hidden" name="code" value={automaticCode} />
           <p className="admin-plan-code-value">Автоматический код <CodeDisplay>{automaticCode}</CodeDisplay></p>
           <ActionRail label="Действия с кодом тарифа" appearance="unified">
-            <Button variant="quiet" disabled={pending} onClick={() => { setManualCode(automaticCode); setManual(true); }}><Icon name="edit" size={16}/>Указать код вручную</Button>
-            <Button variant="quiet" disabled={pending} onClick={() => setAutomaticCode(createDraftPlanCode(crypto.randomUUID()))}><Icon name="refresh" size={16}/>Сгенерировать новый код</Button>
+            <Button variant="quiet" disabled={pending} onClick={() => { setManualCode(automaticCode); setManual(true); }}><EditIcon size={16}/>Указать код вручную</Button>
+            <Button variant="quiet" disabled={pending} onClick={() => setAutomaticCode(createDraftPlanCode(crypto.randomUUID()))}><RefreshIcon size={16}/>Сгенерировать новый код</Button>
           </ActionRail>
         </>}
       </div>
@@ -217,17 +218,17 @@ function SubscriptionAdditionalActions({ row, revision, canChange }: { row: Row;
   }])), []);
   const items: CommandDockItem[] = [];
   if (canAdjust && canChange) {
-    items.push({ id: "devices", label: "Изменить лимит устройств", group: "Параметры подписки", icon: <Icon name="monitor"/>,
+    items.push({ id: "devices", label: "Изменить лимит устройств", group: "Параметры подписки", icon: <MonitorIcon size={20}/>,
       content: <Action embedded title="Изменить лимит устройств" operation="subscription.change" permission="subscription:adjust"
         target={row.id} version={revision} context={subscriptionChangeContext(row)} payload={{ kind: "DEVICES" }}
         fields={[{ name: "deviceLimit", label: "Новый лимит", type: "number", precision: { unit: "шт.", icon: "monitor" } }]} onActivityChange={activity.devices} /> });
-    items.push({ id: "shorten", label: "Сократить подписку", group: "Параметры подписки", impact: "critical", icon: <Icon name="minus"/>,
+    items.push({ id: "shorten", label: "Сократить подписку", group: "Параметры подписки", impact: "critical", icon: <CalendarMinusIcon size={20}/>,
       content: <Action embedded title="Сократить подписку" operation="subscription.change" permission="subscription:adjust"
         target={row.id} version={revision} context={subscriptionChangeContext(row)} payload={{ kind: "SHORTEN" }}
         fields={[{ name: "expiresAt", label: "Новая дата окончания", type: "datetime-local" }]} onActivityChange={activity.shorten} /> });
   }
   if (canAccess && typeof row.subscriptionLinkPolicy === "string") {
-    items.push({ id: "link", label: "Изменить доступ к ссылке подписки", group: "Управление доступом", icon: <Icon name="key"/>,
+    items.push({ id: "link", label: "Изменить доступ к ссылке подписки", group: "Управление доступом", icon: <KeyIcon size={20}/>,
       content: <Action embedded title="Изменить доступ к ссылке подписки" operation="user.subscription_link_policy" permission="access:write"
         target={row.id} version={String(row.version)} fields={[{ name: "policy", label: "Политика", options: [
           { value: "INHERIT", label: "Наследовать настройку магазина" }, { value: "ALLOW", label: "Разрешить получение" },
@@ -326,8 +327,8 @@ export function StaffActions({ row }: { row: Row }) {
   }])), []);
   const locked = (...ids: string[]) => ids.some(id => activeIds.includes(id));
   return <>
-    <div className="actions" aria-label="Связанные разделы сотрудника"><Link className="mz-navigation-link" to={`/staff/${row.id}/sessions`}>Сессии сотрудника <Icon name="arrow" size={16}/></Link>
-      <Link className="mz-navigation-link" to={`/audit?entityId=${row.id}`}>История действий <Icon name="arrow" size={16}/></Link></div>
+    <div className="actions" aria-label="Связанные разделы сотрудника"><Link className="mz-navigation-link" to={`/staff/${row.id}/sessions`}>Сессии сотрудника <ArrowRightIcon size={16}/></Link>
+      <Link className="mz-navigation-link" to={`/audit?entityId=${row.id}`}>История действий <ArrowRightIcon size={16}/></Link></div>
     {(row.resets as Row[] | undefined)?.filter(reset => !reset.approvedBy && reset.actorId !== current && row.id !== current).map(reset =>
       <Action key={reset.id} {...identity} title={"Одобрить сброс TOTP · " + shortReference(reset.id)} operation="staff.totp.approve"
         payload={{ requestId: reset.id }} />)}

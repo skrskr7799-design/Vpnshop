@@ -137,7 +137,7 @@ export function SecurityPage() {
       </section>
       <NoticePreferences embedded/>
     </Card>
-    <ConfirmDialog open={target !== null} appearance="cipher" impact="critical" headerIcon="out" headerContext="Безопасность аккаунта"
+    <ConfirmDialog open={target !== null} appearance="cipher" impact="critical" headerIcon={LogOutIcon} headerContext="Безопасность аккаунта"
       title="Отозвать доступ" confirmLabel="Отозвать" busy={busy}
       onClose={() => { setTarget(null); setError(null); }} onConfirm={() => void revoke(target === "others" ? undefined : target?.id)}>
       <p>{target === "others" ? "Остальные устройства выйдут из аккаунта." : target ? deviceTitle(target) : ""}</p>

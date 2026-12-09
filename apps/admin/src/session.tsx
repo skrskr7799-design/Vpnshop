@@ -121,7 +121,7 @@ export function Login({ invitation = false }: { invitation?: boolean }) {
       </div>}
     </form>}
     {passkeysEnabled && !invitation && !stage && !recoveryCodes.length &&
-      <PasskeyLoginButton disabled={pending || !passkeysSupported()} loading={passkeyPending} onClick={() => void passkey()}/>
+      <PasskeyLoginButton disabled={pending || !passkeysSupported()} loading={passkeyPending} onClick={() => void passkey()}/>}
     {passkeysEnabled && !invitation && !stage && !passkeysSupported() && <p>Браузер не поддерживает вход с ключом доступа.</p>}
     {!stage && !recoveryCodes.length && <Link to={invitation ? "/login" : "/invitation"}>{invitation ? "Ко входу" : "У меня есть приглашение"}</Link>}
   </section></SignatureScene></div></>;
