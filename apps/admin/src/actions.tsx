@@ -1,4 +1,4 @@
-import { EditIcon, RefreshIcon, MonitorIcon, CalendarMinusIcon, KeyIcon, ArrowRightIcon } from "@vpn/ui/atelier";
+import { EditIcon, RefreshIcon, MonitorIcon, CalendarMinusIcon, KeyIcon, ArrowRightIcon, UserPlusIcon, UsersIcon, AlertTriangleIcon, UserIcon, KeyRoundIcon, ShieldIcon } from "@vpn/ui/atelier";
 import { DeviceRecord, RecordList, RecordFacts, deviceRecordIcon, shortReference } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
 import { adminTime, adminNumber } from "./format-presentation";
@@ -7,9 +7,9 @@ import { lookupStatus } from "@vpn/ui/status/core";
 import { panelAccessStatus } from "@vpn/ui/status/registry/access";
 import { permissionPresentation } from "./status-presentation";
 import { MZT_RESERVED_NAMES } from "@vpn/shared";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ComponentType } from "react";
 import type { OwnerDevices, PanelAccessManagement } from "@vpn/shared";
-import { ActionPortal, ActionRail, Button, CodeDisplay, Disclosure, FormField, Input, PrecisionInput, Tabs, type CommandDockItem, type IconName } from "@vpn/ui";
+import { ActionPortal, ActionRail, Button, CodeDisplay, Disclosure, FormField, Input, PrecisionInput, Tabs, type CommandDockItem } from "@vpn/ui";
 import { createDraftPlanCode } from "./plan-code";
 import { describeWarningSeconds } from "./operations-presentation";
 import { Link } from "react-router";
@@ -332,7 +332,7 @@ export function StaffActions({ row }: { row: Row }) {
     {(row.resets as Row[] | undefined)?.filter(reset => !reset.approvedBy && reset.actorId !== current && row.id !== current).map(reset =>
       <Action key={reset.id} {...identity} title={"Одобрить сброс TOTP · " + shortReference(reset.id)} operation="staff.totp.approve"
         payload={{ requestId: reset.id }} />)}
-    {allowed && mutable && <Disclosure variant="group" label="Учётная запись" description="Профиль и роль" icon="users" lockedOpen={locked("profile","role")}>
+    {allowed && mutable && <Disclosure variant="group" label="Учётная запись" description="Профиль и роль" icon={UserIcon} lockedOpen={locked("profile","role")}>
       <Action {...identity} title="Изменить профиль сотрудника и завершить сессии" operation="staff.profile" onActivityChange={activity.profile}
         fields={[
           { name: "username", label: "Имя пользователя", value: context },
@@ -343,14 +343,14 @@ export function StaffActions({ row }: { row: Row }) {
         fields={[{ name: "role", label: "Роль", options: ["SUPPORT", "ADMIN", "OWNER"], value: String(row.role) }]} />}
     </Disclosure>}
     {allowed && other && <>
-      <Disclosure variant="group" label="Авторизация" description="Пароль и двухфакторная защита" icon="key" lockedOpen={locked("password","totp","request")}>
+      <Disclosure variant="group" label="Авторизация" description="Пароль и двухфакторная защита" icon={KeyRoundIcon} lockedOpen={locked("password","totp","request")}>
         <Action {...identity} title="Назначить временный пароль и завершить сессии" operation="staff.password.reset" onActivityChange={activity.password}
           fields={[{ name: "temporaryPassword", label: "Временный пароль (действует 24 часа)", type: "password" }]} />
         <Action {...identity} title="Сбросить TOTP и завершить сессии" operation="staff.totp.reset" onActivityChange={activity.totp} />
         <Action {...identity} title="Запросить сброс TOTP с вторым подтверждением" operation="staff.totp.request" onActivityChange={activity.request}
           fields={[{ name: "recoveryCaseId", label: "ID подтверждённого дела восстановления" }]} />
       </Disclosure>
-      <Disclosure variant="group" label="Контроль доступа" description="Состояние аккаунта и сеансы" icon="shield" lockedOpen={locked("sessions","status","deactivate")}>
+      <Disclosure variant="group" label="Контроль доступа" description="Состояние аккаунта и сеансы" icon={ShieldIcon} lockedOpen={locked("sessions","status","deactivate")}>
         <Action {...identity} title="Завершить все сессии сотрудника" operation="staff.sessions.revoke" onActivityChange={activity.sessions} />
         <Action {...identity} title={row.status === "BLOCKED" ? "Разблокировать сотрудника" : "Заблокировать сотрудника и завершить сессии"}
           operation="staff.status" payload={{ status: row.status === "BLOCKED" ? "ACTIVE" : "BLOCKED" }} onActivityChange={activity.status} />
@@ -366,11 +366,11 @@ export function Settings({ integrations }: { integrations?: Record<string, unkno
 function SettingsDetail({ integrations }: { integrations?: Record<string, unknown> }) {
   const query = useAdmin<Row>("/operations/settings");
   const [category, setCategory] = useState("access");
-  const categories: { value: string; label: string; icon: IconName }[] = [
-    { value: "access", label: "Регистрация", icon: "userPlus" },
-    { value: "identity", label: "Имена MZT", icon: "users" },
-    { value: "subscription", label: "Доступ", icon: "key" },
-    { value: "operations", label: "Пороги предупреждений", icon: "warning" },
+  const categories: { value: string; label: string; icon: ComponentType<{ size?: number }> }[] = [
+    { value: "access", label: "Регистрация", icon: UserPlusIcon },
+    { value: "identity", label: "Имена MZT", icon: UsersIcon },
+    { value: "subscription", label: "Доступ", icon: KeyIcon },
+    { value: "operations", label: "Пороги предупреждений", icon: AlertTriangleIcon },
   ];
   return <section className="mz-card panel admin-settings"><h2>Настройки магазина</h2><RequestState state={query} />
     {query.data && !query.isError && <Tabs capsule label="Категории настроек" items={categories} value={category} onChange={setCategory}>

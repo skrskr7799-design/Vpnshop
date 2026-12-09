@@ -23,3 +23,12 @@ Compared 22 blobs between pre-migration 771b9ba087e6ca9055ce8c88f153a42aca706813
 
 ## Audit mechanism
 scripts/audit-atelier.mjs scans frontend/shared UI TS/TSX plus local asset paths. It records exact source locations for raw SVG, legacy JSX, literal icon props, expressions, object properties, candidate legacy keys, and named SDK imports/use locations. Master row components are cross-referenced but import presence alone is NOT contextual coverage. It rejects full dynamic registry imports, parser errors and unexpected Master count. CI uploads private JSON separately before build. Candidate strings may be false positives; no global replacement or deletion.
+
+## RF-04B residual pass 02 — administrative glyphs
+
+At inspection, [48267521249](https://github.com/skrskr7799-design/Vpnshop/actions/runs/48267521249) and [48267954583](https://github.com/skrskr7799-design/Vpnshop/actions/runs/48267954583) had passed source guards, build, entry budgets and unit stages, DB/browser acceptance pending. First AST inventory generated successfully: [private artifact 16265858422](https://github.com/skrskr7799-design/Vpnshop/actions/runs/48267954583/artifacts/16265858422). File content has not yet been independently downloaded/reviewed.
+
+- Eight remaining explicit admin operation glyphs mapped contextually (link policy Key, email actions Mail, account creation/registration UserPlus, inventory adoption Users). The legacy policy table and function are byte-identical; all 54 declared operation keys now have named glyphs or explicit support.action branch, original unlink special case retained. Unknown operation retains TerminalSquare fallback. Eight SSR regression scenarios cover disclosure and confirmation.
+- Settings capsule reviewed exact old/new FNV fingerprint {"length":601,"hash":"b3c98c08c1dca7a9"} -> {"length":639,"hash":"14d866af46e411b3"}. Only four glyph references and their type changed: UserPlus, Users, Key, AlertTriangle. Existing labels, order, selected state, panel conditions, permission, markup and callbacks remain. Other capsule guard expectations unchanged.
+- Staff group disclosure User/KeyRound/Shield; list creation UserPlus or Plus default; session details FileText. These are contextual choices outside historical map, not blanket aliases. Final browser/visual acceptance pending.
+- Remaining precision inputs, record facts, confirmation bridge, signals, compact empty and original/support composition reachability audit still open. No CSS, server, SDK, main, merge or release changes.

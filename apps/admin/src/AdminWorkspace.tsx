@@ -1,6 +1,6 @@
 import { ReadListToolbar, readDenied } from "./ReadListToolbar";
 import { MobileCommandDeck } from "@vpn/ui/mobile-command-deck";
-import { DashboardIcon, UsersIcon, ReceiptIcon, WalletIcon, SubscriptionIcon, TagIcon, HeadsetIcon, UsersGroupIcon, ServerIcon, QueueIcon, LogListIcon, UserCogIcon, SessionIcon, SearchIcon, LogOutIcon, ClockIcon, MonitorIcon, ShieldIcon, MessageCircleIcon, HistoryIcon, ArrowRightIcon, ArrowLeftIcon, TerminalSquareIcon } from "@vpn/ui/atelier";
+import { DashboardIcon, UsersIcon, ReceiptIcon, WalletIcon, SubscriptionIcon, TagIcon, HeadsetIcon, UsersGroupIcon, ServerIcon, QueueIcon, LogListIcon, UserCogIcon, SessionIcon, SearchIcon, LogOutIcon, ClockIcon, MonitorIcon, ShieldIcon, MessageCircleIcon, HistoryIcon, ArrowRightIcon, ArrowLeftIcon, TerminalSquareIcon, UserPlusIcon } from "@vpn/ui/atelier";
 import type { ComponentType } from "react";
 import "@vpn/ui/mobile-command-deck/style.css";
 import { ProcessingProgress, processingFraction } from "@vpn/ui/progress";
@@ -276,7 +276,7 @@ function Users() {
       ["registeredTo", "Конец периода регистрации (UTC)"], ...(canSeeFinance ?
         [["paidInWindow", "Оплатили в периоде", ["true"]] as [string, string, string[]]] : [])]}
     destination={row => "/users/" + row.id + search}
-    creation={canCreate ? { label: "Ручная регистрация", icon: "userPlus", render: onActivityChange => <section className="admin-manual-registration"><h2>Ручная регистрация</h2><p className="admin-meta">Создаёт заявку, а не активный аккаунт. Клиент самостоятельно завершает регистрацию.</p><UserCreate embedded onActivityChange={onActivityChange} /></section> } : undefined}>
+    creation={canCreate ? { label: "Ручная регистрация", icon: UserPlusIcon, render: onActivityChange => <section className="admin-manual-registration"><h2>Ручная регистрация</h2><p className="admin-meta">Создаёт заявку, а не активный аккаунт. Клиент самостоятельно завершает регистрацию.</p><UserCreate embedded onActivityChange={onActivityChange} /></section> } : undefined}>
     {canActivate && <CustomerListNavigation />}
   </List></div><Outlet /></>;
 }
@@ -451,7 +451,7 @@ function StaffList() {
   return <List title="Сотрудники" path="/staff"
     columns={["username", "role", "status", "activeSessions", "displayName", "enrollmentState", "createdAt", "lastLoginAt"]}
     filters={[["q", "Имя пользователя"], ["role", "Роль", ["OWNER", "ADMIN", "SUPPORT"]], ["status", "Статус", ["ACTIVE", "BLOCKED", "DEACTIVATED"]]]}
-    destination={row => "/staff/" + row.id} creation={allowed ? {label:"Добавление сотрудника", icon:"userPlus", render:onActivityChange => <StaffOnboarding onActivityChange={onActivityChange}/>} : undefined} />;
+    destination={row => "/staff/" + row.id} creation={allowed ? {label:"Добавление сотрудника", icon:UserPlusIcon, render:onActivityChange => <StaffOnboarding onActivityChange={onActivityChange}/>} : undefined} />;
 }
 function OwnSessions() {
   const [securityOpen, setSecurityOpen] = useState<string | null>("sessions");

@@ -1,6 +1,6 @@
 import type { IconName } from "@vpn/ui";
 import type { ComponentType } from "react";
-import { PlusIcon, EditIcon, CheckIcon, StopIcon, ArchiveIcon, RefreshIcon, PauseIcon, PlayIcon, SendIcon, XIcon, EyeIcon, TerminalSquareIcon, RefundIcon, CardIcon, CalendarClockIcon, CalendarPlusIcon, CalendarMinusIcon, MonitorIcon, LogOutIcon, PasswordIcon, UserCogIcon, SearchIcon, ShieldLockIcon, ShieldCheckIcon, ShieldOffIcon, UnlockIcon, LockIcon, KeyIcon, TicketIcon } from "@vpn/ui/atelier";
+import { PlusIcon, EditIcon, CheckIcon, StopIcon, ArchiveIcon, RefreshIcon, PauseIcon, PlayIcon, SendIcon, XIcon, EyeIcon, TerminalSquareIcon, RefundIcon, CardIcon, CalendarClockIcon, CalendarPlusIcon, CalendarMinusIcon, MonitorIcon, LogOutIcon, PasswordIcon, UserCogIcon, SearchIcon, ShieldLockIcon, ShieldCheckIcon, ShieldOffIcon, UnlockIcon, LockIcon, KeyIcon, TicketIcon, MailIcon, UserPlusIcon, UsersIcon } from "@vpn/ui/atelier";
 import type { ActionImpact } from "@vpn/ui/actions";
 
 // Presentation only: authorization and confirmation remain governed by adminCommandPolicy.
@@ -95,7 +95,7 @@ export function commandPresentation(operation: string, payload: Readonly<Record<
 
 // RF-04 A02: contextual glyphs only. The existing presentation contract still
 // owns severity and fallback keys; do not infer domain glyphs from those keys.
-// F/K/V/U-specific choices are deliberately deferred to their own passes.
+// RF-04B: all declared operation contexts are now covered; explicit unlink remains original.
 const systemGlyphs: Readonly<Partial<Record<string, ComponentType<{ size?: number }>>>> = {
   "plan.create": PlusIcon,
   "segment.create": PlusIcon,
@@ -142,6 +142,14 @@ const systemGlyphs: Readonly<Partial<Record<string, ComponentType<{ size?: numbe
   "staff.totp.approve": ShieldCheckIcon,
   "staff.totp.reset": RefreshIcon,
   "staff.self.totp.disable": ShieldOffIcon,
+  "user.subscription_link_policy": KeyIcon,
+  "settings.subscription_link_policy": KeyIcon,
+  "staff.invite": MailIcon,
+  "user.password.send_reset": MailIcon,
+  "staff.create": UserPlusIcon,
+  "user.create": UserPlusIcon,
+  "settings.registration": UserPlusIcon,
+  "inventory.adopt_candidate": UsersIcon,
 };
 export function commandGlyph(operation: string, payload: Readonly<Record<string, unknown>> = {}): IconName | ComponentType<{ size?: number }> {
   const legacy = commandPresentation(operation, payload).icon;

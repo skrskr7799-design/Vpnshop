@@ -69,6 +69,7 @@ assert.deepEqual(remainingAdminFacts,["admin-support-primary","admin-support-fac
 // Owner-protected capsule: approved E2 (906786d) source, independently compared with F1.
 // RF-04 A01 T01–T07: only icon component type/render slots and seven contextual glyph references updated.
 // RF-04 checkpoint: S05 overflow and S12 selected check glyphs only.
+// RF-04B settings category slice: four glyph slots and component type only.
 const capsuleUI=await read("packages/ui/src/index.tsx");
 function protectedSlice(source,start,end) {
   const a=source.indexOf(start),b=source.indexOf(end,a+start.length);
@@ -80,9 +81,9 @@ const capsuleSections=[
   protectedSlice(workspace,"const customerTabs:","function UserDetails()"),
   protectedSlice(workspace,"  const tabs = customerTabs.filter",'  return <article className="admin-customer">'),
   workspace.split("\n").find(line=>line.includes('<Tabs capsule label="Разделы карточки пользователя"')),
-  protectedSlice(actions,"  const categories: { value: string; label: string; icon: IconName }[] = [",'      {category === "identity"'),
+  protectedSlice(actions,"  const categories: { value: string; label: string; icon: ComponentType<{ size?: number }> }[] = [",'      {category === "identity"'),
 ];
-const capsuleExpected=[{"length":5789,"hash":"810b9c56bd1f0e41"},{"length":614,"hash":"8e39aca9a6fe655d"},{"length":416,"hash":"1a54a7577bd7f844"},{"length":99,"hash":"ee45abb3c6417725"},{"length":601,"hash":"b3c98c08c1dca7a9"}];
+const capsuleExpected=[{"length":5789,"hash":"810b9c56bd1f0e41"},{"length":614,"hash":"8e39aca9a6fe655d"},{"length":416,"hash":"1a54a7577bd7f844"},{"length":99,"hash":"ee45abb3c6417725"},{"length":639,"hash":"14d866af46e411b3"}];
 for(const [i,source] of capsuleSections.entries()){
   assert.ok(source,"Protected capsule source missing");
   let hash=14695981039346656037n;

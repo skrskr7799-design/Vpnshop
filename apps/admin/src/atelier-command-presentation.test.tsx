@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { commandGlyph, commandPresentation } from "./command-presentation";
 import { Disclosure, SecureConfirmationDialog, QuietSignal } from "@vpn/ui";
 import { ErrorSignal } from "@vpn/ui/error-signal";
-import { PlusIcon, EditIcon, CheckIcon, StopIcon, ArchiveIcon, RefreshIcon, PauseIcon, PlayIcon, SendIcon, XIcon, EyeIcon, TerminalSquareIcon, InfoIcon, AlertTriangleIcon, RefundIcon, CardIcon, CalendarClockIcon, CalendarPlusIcon, CalendarMinusIcon, MonitorIcon, LogOutIcon, PasswordIcon, UserCogIcon, SearchIcon, ShieldLockIcon, ShieldCheckIcon, ShieldOffIcon, UnlockIcon, LockIcon, KeyIcon, TicketIcon } from "@vpn/ui/atelier";
+import { PlusIcon, EditIcon, CheckIcon, StopIcon, ArchiveIcon, RefreshIcon, PauseIcon, PlayIcon, SendIcon, XIcon, EyeIcon, TerminalSquareIcon, InfoIcon, AlertTriangleIcon, RefundIcon, CardIcon, CalendarClockIcon, CalendarPlusIcon, CalendarMinusIcon, MonitorIcon, LogOutIcon, PasswordIcon, UserCogIcon, SearchIcon, ShieldLockIcon, ShieldCheckIcon, ShieldOffIcon, UnlockIcon, LockIcon, KeyIcon, TicketIcon, MailIcon, UserPlusIcon, UsersIcon } from "@vpn/ui/atelier";
 
 describe("Atelier contextual administrative actions",()=>{
   const cases = [
@@ -121,4 +121,24 @@ it("separates a ticket action from replying and keeps the legacy command policy"
   expect(commandGlyph("support.action",{priority:"URGENT"})).toBe(TicketIcon);
   expect(commandGlyph("support.reply",{})).toBe(SendIcon);
   expect(commandPresentation("support.action",{priority:"URGENT"}).icon).toBe("support");
+});
+
+describe("RF-04B residual administrative command coverage",()=>{
+  it.each([
+    ["user.subscription_link_policy",KeyIcon,"key"],
+    ["settings.subscription_link_policy",KeyIcon,"key"],
+    ["staff.invite",MailIcon,"mail"],
+    ["user.password.send_reset",MailIcon,"mail"],
+    ["staff.create",UserPlusIcon,"userPlus"],
+    ["user.create",UserPlusIcon,"userPlus"],
+    ["settings.registration",UserPlusIcon,"users"],
+    ["inventory.adopt_candidate",UsersIcon,"users"],
+  ] as const)("renders %s without modifying the previous policy",(operation,Glyph,legacy)=>{
+    expect(commandPresentation(operation)).toEqual({icon:legacy,danger:false});
+    expect(commandGlyph(operation)).toBe(Glyph);
+    const html=renderToStaticMarkup(<Disclosure label="Операция" variant="action" {...commandPresentation(operation)} icon={commandGlyph(operation)}>Форма</Disclosure>);
+    expect(html).toContain(renderToStaticMarkup(<Glyph size={18}/>));
+    const confirmation=renderToStaticMarkup(<SecureConfirmationDialog open title="Проверка" onClose={()=>{}} headerIcon={commandGlyph(operation)}>Данные</SecureConfirmationDialog>);
+    expect(confirmation).toContain(renderToStaticMarkup(<Glyph size={22}/>));
+  });
 });

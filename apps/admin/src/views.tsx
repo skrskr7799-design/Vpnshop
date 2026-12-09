@@ -1,4 +1,4 @@
-import { SubscriptionIcon, ReceiptIcon, BanknoteIcon, CardIcon, QueueIcon, SmartphoneIcon, MonitorIcon, SessionIcon, TicketIcon, TagIcon, ClipboardIcon, UserCogIcon, UserIcon, CalendarIcon, ClockIcon, ServerIcon, ActivityIcon, SearchIcon, ListIcon, UsersIcon, AlertTriangleIcon } from "@vpn/ui/atelier";
+import { SubscriptionIcon, ReceiptIcon, BanknoteIcon, CardIcon, QueueIcon, SmartphoneIcon, MonitorIcon, SessionIcon, TicketIcon, TagIcon, ClipboardIcon, UserCogIcon, UserIcon, CalendarIcon, ClockIcon, ServerIcon, ActivityIcon, SearchIcon, ListIcon, UsersIcon, AlertTriangleIcon, PlusIcon, FileTextIcon } from "@vpn/ui/atelier";
 import type { ComponentType } from "react";
 import { Identity, RecordReference, RecordFacts, RecordCard, RecordList, shortReference } from "@vpn/ui/records";
 import { FilterIcon, CopyIcon, RefreshIcon, ArrowLeftIcon, ArrowRightIcon } from "@vpn/ui/atelier";
@@ -340,7 +340,7 @@ type Filter = [key: string, title: string, values?: readonly FilterOption[]];
 export function List({ title, path, columns, filters = [], destination, children, actions, nested = false, hideHeading = false, polling, footer, listTitle, emptyTitle, priority, renderRows, creation }: {
   title: string; path: string; columns: string[]; filters?: Filter[]; destination?: (row: Row) => string;
   children?: ReactNode; actions?: (rows: Row[]) => ReactNode; nested?: boolean; hideHeading?: boolean; polling?: number; footer?: ReactNode; listTitle?: string; emptyTitle?: string; priority?: string[]; renderRows?: (rows: Row[]) => ReactNode;
-  creation?: { label: string; icon?: IconName; render: (onActivityChange: (active: boolean) => void) => ReactNode };
+  creation?: { label: string; icon?: IconName | ComponentType<{ size?: number }>; render: (onActivityChange: (active: boolean) => void) => ReactNode };
 }) {
   const [params, setParams] = useSearchParams();
   const queryString = new URLSearchParams();
@@ -429,7 +429,7 @@ export function List({ title, path, columns, filters = [], destination, children
         {filters.length > 0 && <IconButton icon={FilterIcon} label={activeFilters ? "Фильтры · применены" : "Фильтры"} title={activeFilters ? "Фильтры · применены" : "Фильтры"} type="button" aria-expanded={panel === "filters"} aria-controls={panelId + "-filters"} disabled={creationActive} data-selected={activeFilters || undefined} onClick={() => togglePanel("filters")} />}
         {canRefresh && <ListRefreshButton state={query} label="Обновить список" />}
         {canExpand && <IconButton icon={ListIcon} label={allColumns ? "Краткий вид" : "Все поля"} title={allColumns ? "Краткий вид" : "Все поля"} type="button" aria-pressed={allColumns} onClick={() => setAllColumns(value => !value)} />}
-        {creation && <IconButton icon={creation.icon ?? "plus"} label={creation.label} title={creation.label} type="button" aria-expanded={panel === "create"} aria-controls={panelId + "-create"} disabled={creationActive} onClick={() => togglePanel("create")} />}
+        {creation && <IconButton icon={creation.icon ?? PlusIcon} label={creation.label} title={creation.label} type="button" aria-expanded={panel === "create"} aria-controls={panelId + "-create"} disabled={creationActive} onClick={() => togglePanel("create")} />}
       </ActionRail>
     </div>}
     {creation && <div id={panelId + "-create"} className="admin-list-panel admin-list-creation" hidden={panel !== "create"}>{creation.render(setCreationActive)}</div>}
@@ -488,7 +488,7 @@ export function SessionCards({ rows, action }: { rows: Row[]; action?: (row: Row
         ...(state === "ACTIVE" && typeof network?.prefix === "string" && network.prefix ? [{key:"network",label:network.source === "login" ? "Сеть при входе" : "Сеть при выдаче или обновлении сеанса",value:network.prefix,wide:true}] : []),
         ...(row.loginMethod != null ? [{key:"method",label:"Способ входа",value:valueText(row.loginMethod),wide:true}] : []),
       ]}/>
-      <Disclosure label="Сведения о сеансе" icon="receipt"><Facts data={row} keys={["id", "createdAt", "revokedAt", "idleExpiresAt"].filter(key => Object.hasOwn(row, key))} /></Disclosure>
+      <Disclosure label="Сведения о сеансе" icon={FileTextIcon}><Facts data={row} keys={["id", "createdAt", "revokedAt", "idleExpiresAt"].filter(key => Object.hasOwn(row, key))} /></Disclosure>
       {state === "ACTIVE" && !row.revokedAt && action?.(row)}
     </li>;
   })}</ul>;
