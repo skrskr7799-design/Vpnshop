@@ -11,7 +11,8 @@ import { api } from "./api";
 import { commandFailure, parseCommandReceipt, type CommandReceipt } from "./command-recovery";
 import { useCan, useSession } from "./session";
 import { FactComparison, Facts, optionCaption, valueText } from "./views";
-import { commandPresentation } from "./command-presentation";
+import { commandPresentation, commandGlyph } from "./command-presentation";
+import { MoreHorizontalIcon } from "@vpn/ui/atelier";
 import { financialPreviewAmount } from "./impact-presentation";
 import { usePublicationRecovery } from "./publication-recovery";
 import { recoveryOperation, type SavedCommand } from "./publication-recovery-store";
@@ -211,7 +212,7 @@ export function Action({ title, operation, permission, target, version, fields =
       {!waiting && (result.result.status != null || result.result.state != null) &&
         <p className="admin-meta">Состояние: {resultStatus ? <StatusView presentation={resultStatus} /> : valueText(result.result.status ?? result.result.state)}</p>}
       {result.invitationToken && <p>Одноразовый код для защищённой передачи <CodeDisplay>{result.invitationToken}</CodeDisplay></p>}
-      <Disclosure label="Подробности операции" icon="more">
+      <Disclosure label="Подробности операции" icon={MoreHorizontalIcon}>
         <Facts data={{ commandId: result.commandId }} />
         <Facts statusSource={resultSource} data={result.result} keys={Object.keys(result.result).filter(key => key !== "outcomes")} />
       </Disclosure>
@@ -243,7 +244,7 @@ export function Action({ title, operation, permission, target, version, fields =
       {!inlineReply && <LivingActionButton disabled={readUnavailable} type="submit" variant={presentation.danger && !policy.stepUp ? "danger" : "secondary"} working={pending} label={policy.stepUp ? "Проверить изменения" : title}/>}
     </form>}
     <SecureConfirmationDialog open={previewOpen} onClose={closePreview} title={title} busy={pending} className="command-confirm"
-      headerIcon={reviewedPresentation.icon} impact={confirmationImpact}>
+      headerIcon={commandGlyph(operation, preview?.command ?? payload)} impact={confirmationImpact}>
       {preview && <>
         <section className="mz-secure-review" aria-label="Проверка изменений">
           <div className="mz-secure-target"><p>Объект <CodeDisplay>{review?.context ?? preview.targetId}</CodeDisplay> · версия {preview.expectedVersion}</p></div>
@@ -278,5 +279,5 @@ export function Action({ title, operation, permission, target, version, fields =
     </SecureConfirmationDialog>
   </>;
   return inlineReply ? <section className="command admin-support-composer" aria-label="Ответ клиенту">{content}</section> : embedded ? <section className="command mz-command-embedded" aria-label={title}>{content}</section> :
-    <Disclosure className="command" variant="action" label={title} {...presentation} priority={priority} triggerLabel={triggerLabel} iconOnly={iconOnly} open={entry ? true : undefined} lockedOpen={retainWhileActive && active} onToggle={event => { if (!event.currentTarget.open) { setResult(undefined); if (store && typeof target==="string" && store.getSnapshot().get(target)?.operation===tracked) store.dismiss(target); } }}>{content}</Disclosure>;
+    <Disclosure className="command" variant="action" label={title} {...presentation} icon={commandGlyph(operation, payload)} priority={priority} triggerLabel={triggerLabel} iconOnly={iconOnly} open={entry ? true : undefined} lockedOpen={retainWhileActive && active} onToggle={event => { if (!event.currentTarget.open) { setResult(undefined); if (store && typeof target==="string" && store.getSnapshot().get(target)?.operation===tracked) store.dismiss(target); } }}>{content}</Disclosure>;
 }

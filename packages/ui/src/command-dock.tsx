@@ -1,6 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from "react";
-import { Icon } from "./icons";
-import { ChevronDownIcon, MoreHorizontalIcon, XIcon } from "./atelier";
+import { ChevronDownIcon, MoreHorizontalIcon, XIcon, CheckIcon } from "./atelier";
 import type { ActionImpact } from "./actions/core";
 
 export type CommandDockItem = { id: string; label: string; value?: string; icon: ReactNode; content: ReactNode; group?: string; description?: string; impact?: ActionImpact };
@@ -115,7 +114,7 @@ export function SupportChoice({ name, options, value, label, disabled }: { name:
   return <fieldset className="mz-command-choices" disabled={disabled}><legend>{label}</legend>
     {options.map(option => <label className="mz-command-choice" key={option.value}>
       <input className="mz-command-choice-input" type="radio" name={name} value={option.value} defaultChecked={option.value === value} required/>
-      {option.icon}<span>{option.label}</span><Icon name="check" size={16}/>
+      {option.icon}<span>{option.label}</span><CheckIcon size={16}/>
     </label>)}
   </fieldset>;
 }

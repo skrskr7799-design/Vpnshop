@@ -50,8 +50,11 @@ export function IconButton({ icon: Glyph, label, variant = "quiet", ...props }: 
   return <Button variant={variant} {...props} className={"mz-icon-button " + (props.className ?? "")} aria-label={label}>{typeof Glyph==="string"?<Icon name={Glyph} />:<Glyph size={20} />}</Button>;
 }
 /** Native disclosure preserves keyboard, toggle and expanded state semantics. */
+function ActionGlyph({ icon: Glyph, size }: { icon: IconName | ComponentType<{ size?: number }>; size: number }) {
+  return typeof Glyph === "string" ? <Icon name={Glyph} size={size} /> : <Glyph size={size} />;
+}
 export function Disclosure({ label, icon, variant = "info", danger = false, description, lockedOpen = false, priority, impact, iconOnly = false, triggerLabel, className = "", children, onToggle, ...props }:
-  DetailsHTMLAttributes<HTMLDetailsElement> & { label: string; icon?: IconName; variant?: "info" | "action" | "menu" | "compact" | "group"; danger?: boolean; description?: string; lockedOpen?: boolean; priority?: "primary" | "secondary"; impact?: ActionImpact; iconOnly?: boolean; triggerLabel?: string }) {
+  DetailsHTMLAttributes<HTMLDetailsElement> & { label: string; icon?: IconName | ComponentType<{ size?: number }>; variant?: "info" | "action" | "menu" | "compact" | "group"; danger?: boolean; description?: string; lockedOpen?: boolean; priority?: "primary" | "secondary"; impact?: ActionImpact; iconOnly?: boolean; triggerLabel?: string }) {
   const compactIcon = variant === "action" && iconOnly && Boolean(icon);
   const actionAppearance = variant === "action" ? actionVariant(priority ?? "secondary", danger ? "critical" : impact) : undefined;
   return <details {...props} className={`mz-disclosure mz-disclosure--${variant} ${className}`} data-danger={danger || actionAppearance === "danger" || undefined}
@@ -62,7 +65,7 @@ export function Disclosure({ label, icon, variant = "info", danger = false, desc
     }}>
     <summary className="mz-disclosure-trigger" aria-label={variant === "menu" || compactIcon ? label : undefined} title={compactIcon ? label : undefined}
       aria-disabled={lockedOpen || undefined} onClick={event => { if (lockedOpen) event.preventDefault(); }}>
-      {(icon || variant === "menu") && <span className="mz-disclosure-icon">{variant === "menu" && (icon === undefined || icon === "more") ? <MoreHorizontalIcon size={18} /> : <Icon name={icon ?? "more"} size={variant === "group" ? 22 : 18} />}</span>}
+      {(icon || variant === "menu") && <span className="mz-disclosure-icon">{variant === "menu" && (icon === undefined || icon === "more") ? <MoreHorizontalIcon size={18} /> : <ActionGlyph icon={icon ?? "more"} size={variant === "group" ? 22 : 18} />}</span>}
       {variant === "group" ? <span className="mz-disclosure-group-copy"><span className="mz-disclosure-label">{label}</span>
         {description && <span className="mz-disclosure-description">{description}</span>}</span>
         : variant !== "menu" && !compactIcon && <span className="mz-disclosure-label">{triggerLabel ?? label}</span>}
@@ -361,7 +364,7 @@ export function MobileNavigation({ label, expanded, onMore, children }: {
     {onMore && <button className="mz-mobile-nav-more" type="button" aria-expanded={expanded} onClick={onMore}><Icon name="more" size={19} />Ещё</button>}
   </nav>;
 }
-type DialogProps = { open: boolean; title: string; onClose: () => void; children: ReactNode; busy?: boolean; className?: string; dismissOnBackdrop?: boolean; focusTitle?: boolean; geometry?: GeometryFamily; headerIcon?: IconName; headerContext?: ReactNode };
+type DialogProps = { open: boolean; title: string; onClose: () => void; children: ReactNode; busy?: boolean; className?: string; dismissOnBackdrop?: boolean; focusTitle?: boolean; geometry?: GeometryFamily; headerIcon?: IconName | ComponentType<{ size?: number }>; headerContext?: ReactNode };
 export function Dialog({ open, title, onClose, children, busy, className = "", dismissOnBackdrop = false, focusTitle = false, geometry = "rounded", headerIcon, headerContext }: DialogProps) {
   const id = useId();
   const ref = useRef<HTMLDialogElement>(null);
@@ -393,7 +396,7 @@ export function Dialog({ open, title, onClose, children, busy, className = "", d
       outsideStart.current = false;
     }}>
     {open && <div className="mz-dialog-body"><header className="mz-dialog-header">{headerIcon || headerContext ? <div className="mz-confirmation-heading">
-      {headerIcon && <span className="mz-confirmation-icon"><Icon name={headerIcon} size={22}/></span>}
+      {headerIcon && <span className="mz-confirmation-icon"><ActionGlyph icon={headerIcon} size={22}/></span>}
       <div className="mz-confirmation-heading-copy"><h2 id={id} tabIndex={focusTitle ? -1 : undefined}>{title}</h2>
         {headerContext && <div className="mz-confirmation-context">{headerContext}</div>}</div>
       </div> : <h2 id={id} tabIndex={focusTitle ? -1 : undefined}>{title}</h2>}
@@ -581,13 +584,13 @@ export function NotificationCount({ count, className = "" }: { count: number | "
 export type QuietSignalTone = StatusTone | "info";
 export function QuietSignal({ tone = "info", appearance = "bare", children, title, className, icon, announce }: {
   tone?: QuietSignalTone; appearance?: "bare" | "edge"; children: ReactNode; title?: ReactNode; className?: string;
-  icon?: IconName; announce?: "alert" | "status";
+  icon?: IconName | ComponentType<{ size?: number }>; announce?: "alert" | "status";
 }) {
-  const symbol: IconName = icon ?? (tone === "success" ? "check" : tone === "danger" || tone === "attention" ? "warning" :
-    tone === "waiting" ? "clock" : tone === "working" ? "refresh" : "support");
+  const symbol = icon ?? (tone === "success" ? "check" : tone === "danger" || tone === "attention" ? AlertTriangleIcon :
+    tone === "waiting" ? "clock" : tone === "working" ? "refresh" : tone === "info" ? InfoIcon : "support");
   return <div className={["mz-quiet-signal", className].filter(Boolean).join(" ")} data-tone={tone} data-appearance={appearance}
     role={announce ?? (tone === "danger" ? "alert" : "status")}>
-    <Icon name={symbol} size={16} />
+    <ActionGlyph icon={symbol} size={16} />
     <div className="mz-quiet-signal-copy">{title && <strong>{title}</strong>}<div>{children}</div></div>
   </div>;
 }
@@ -604,7 +607,7 @@ export function EmptyState({ title, children, icon = "layers" }: { title: string
   return <Card className="mz-empty mz-state"><span className="mz-state-icon"><Icon name={icon} size={22} /></span><div className="mz-state-copy"><h2>{title}</h2>{children}</div></Card>;
 }
 export function ErrorState({ message, retry }: { message: string; retry?: () => unknown }) {
-  return <div className="mz-error-state mz-state"><span className="mz-state-icon"><Icon name="warning" size={22} /></span><div className="mz-state-copy"><p role="alert">{message}</p>
+  return <div className="mz-error-state mz-state"><span className="mz-state-icon"><AlertTriangleIcon size={22} /></span><div className="mz-state-copy"><p role="alert">{message}</p>
     {retry && <Button variant="secondary" onClick={() => void retry()}><RefreshIcon size={16} />Обновить</Button>}</div></div>;
 }
 /** Count describes only the loaded page, never a fabricated global total. */

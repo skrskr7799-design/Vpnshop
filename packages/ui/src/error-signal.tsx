@@ -1,18 +1,19 @@
-import type { ReactNode } from "react";
+import type { ReactNode, ComponentType } from "react";
+import { AlertTriangleIcon } from "./atelier";
 import { QuietSignal, type QuietSignalTone, type IconName } from "./index";
 
 /** Structural presentation boundary: UI does not depend on the domain catalog. */
 export type ErrorSignalPresentation = Readonly<{
   title: string; description: string; kind: string; tone: Exclude<QuietSignalTone, "info" | "success">;
 }>;
-function issueIcon(presentation: ErrorSignalPresentation): IconName {
+function issueIcon(presentation: ErrorSignalPresentation): IconName | ComponentType<{ size?: number }> {
   if (presentation.tone === "waiting") return "clock";
-  if (presentation.kind === "restriction") return presentation.tone === "attention" ? "warning" : "lock";
+  if (presentation.kind === "restriction") return presentation.tone === "attention" ? AlertTriangleIcon : "lock";
   if (presentation.kind === "cancelled") return "close";
   if (presentation.kind === "authentication" && presentation.tone === "working") return "shield";
   if (presentation.kind === "conflict") return "refresh";
   if (presentation.kind === "availability") return "unlink";
-  return "warning";
+  return AlertTriangleIcon;
 }
 
 export function ErrorSignal({ presentation, appearance = "bare", children }: {
