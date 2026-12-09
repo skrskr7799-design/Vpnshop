@@ -24,7 +24,7 @@ describe("RF-04B shared contextual glyphs",()=>{
     expect(html).toContain("<dd>—</dd>");
   });
   it("retains original unlink in inline confirmation and accepts explicit named glyph",()=>{
-    const common={open:true,title:"Подтверждение",onClose:()=>{},onConfirm:()=>{}};
+    const common={open:true,title:"Подтверждение",confirmLabel:"Подтвердить",onClose:()=>{},onConfirm:()=>{}};
     expect(renderToStaticMarkup(<ConfirmationBridge {...common} icon="unlink">Последствия</ConfirmationBridge>)).toContain(renderToStaticMarkup(<Icon name="unlink" size={20}/>));
     expect(renderToStaticMarkup(<ConfirmationBridge {...common} icon={LockIcon}>Последствия</ConfirmationBridge>)).toContain(renderToStaticMarkup(<LockIcon size={20}/>));
   });
