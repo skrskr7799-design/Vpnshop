@@ -170,6 +170,17 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
             Boolean(capsule.querySelector("button:disabled")) === ${screen.id === "login-registration-closed"};
         })()`), `Web PP-08 auth capsule fits and exposes correct mode at ${width}px (${screen.id})`);
       }
+      if ((site === "web" && screen.id === "passkey-login") || (site === "admin" && screen.id === "login")) {
+        assert.ok(await evaluate(`(() => {
+          const buttons=[...document.querySelectorAll("button.mz-passkey-login")].filter(b=>b.checkVisibility());
+          if(buttons.length!==1)return false;
+          const b=buttons[0],r=b.getBoundingClientRect(),p=b.parentElement.getBoundingClientRect(),svg=b.querySelector("svg");
+          return b.type==="button" && b.getAttribute("aria-label")==="Войти с ключом доступа" && b.title===b.getAttribute("aria-label") &&
+            b.textContent.trim()==="" && !!svg && svg.getAttribute("width")==="26" && svg.getAttribute("aria-hidden")==="true" &&
+            r.width>=56 && r.width<=64 && r.height>=48 && Math.abs((r.left+r.right)-(p.left+p.right))<=4 &&
+            b.scrollWidth<=b.clientWidth+1 && r.left>=p.left-1 && r.right<=p.right+1;
+        })()`), `${site} shared icon-only passkey sign-in at ${width}px`);
+      }
       if (site === "web" && screen.path === "/account/connect") {
         assert.ok(await evaluate(`(() => {
           const button=document.querySelector(".mzt-connect-other"),details=document.querySelector(".mzt-connect-details"),summary=details?.querySelector("summary");

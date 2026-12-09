@@ -1180,7 +1180,7 @@ try {
   await until('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Ключи]").getAttribute("aria-label").includes("1 ключ")');
   signedIn = false;
   await send("Page.navigate", { url: webauthnOrigin + "/login" });
-  await click("Войти с ключом доступа");
+  await until(`(() => { const b=document.querySelector('button.mz-passkey-login[aria-label="Войти с ключом доступа"]');if(!b?.checkVisibility()||b.disabled||b.closest("[inert]"))return false;b.click();return true;})()`);
   await until("location.pathname === '/account'");
   assert.equal(loginMethod, "passkey");
   await send("WebAuthn.removeVirtualAuthenticator", { authenticatorId });
@@ -1206,6 +1206,10 @@ try {
         if (screen.id === "notices" || screen.id === "notices-unread") noticeRead = screen.id === "notices";
       },
       afterLoad: async screen => {
+        if (screen.id === "passkey-login") {
+          await until('Boolean(document.querySelector("button.mz-passkey-login")?.checkVisibility())');
+          return;
+        }
         if (screen.id === "checkout-multi") {
           await until(`(() => {const card=[...document.querySelectorAll(".mzt-offer")].find(n=>n.querySelector("h2")?.textContent===${JSON.stringify("MZT · 3 месяца")});const button=card?.querySelector("button");if(!button?.checkVisibility()||button.disabled)return false;button.click();return true;})()`);
           await until('Boolean(document.querySelector("dialog[open] .mz-record-facts"))');
@@ -1260,7 +1264,7 @@ try {
       },
       screens: [
         { id: "login", path: "/login", ready: "Войти в кабинет", guest: true, measure: true },
-        { id: "passkey-login", path: "/login", ready: "Войти с ключом доступа", guest: true, passkeys: true },
+        { id: "passkey-login", path: "/login", ready: "Вход", guest: true, passkeys: true, afterLoad: true },
         { id: "passkey-security", path: "/account/security", ready: "Ключи доступа", passkeys: true, afterLoad: true },
         { id: "security-methods", path: "/account/security", ready: "Способы входа", afterLoad: true },
         { id: "maintenance", path: "/maintenance", ready: "Техническое обслуживание", guest: true, product: "maintenance" },

@@ -1595,6 +1595,10 @@ try {
         panelDeviceReadStatus=200;
       },
       afterLoad: async screen => {
+        if(screen.id==="login"){
+          await until('Boolean(document.querySelector("button.mz-passkey-login")?.checkVisibility())');
+          return;
+        }
         const visibleControl=selector=>until("Boolean(document.querySelector("+JSON.stringify(selector)+")?.checkVisibility())");
         if(screen.settingsTab){
           const label=JSON.stringify(screen.settingsTab);
@@ -1695,7 +1699,7 @@ try {
       },
       screens: [
         { id: "notifications", path: "/", ready: "Админ-панель MZT", afterLoad: true },
-        { id: "login", path: "/login", ready: "Вход", guest: true, measure: true },
+        { id: "login", path: "/login", ready: "Вход", guest: true, measure: true, afterLoad: true },
         { id: "invitation", path: "/invitation", ready: "Код приглашения", guest: true },
         { id: "dashboard", path: "/", ready: "Движения по валюте", measure: true },
         { id: "users", listActions: ["Поиск записи","Фильтры","Обновить список","Все поля","Ручная регистрация"], path: "/users", ready: customer.email },

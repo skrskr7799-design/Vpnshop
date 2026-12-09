@@ -7,6 +7,7 @@ import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect,
 import { Icon, type IconName } from "./icons";
 import { XIcon, ChevronDownIcon, MoreHorizontalIcon, CheckIcon, AlertTriangleIcon, EyeIcon, EyeOffIcon, InfoIcon, RefreshIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, CopyIcon, FingerprintIcon, ShieldLockIcon, TicketIcon, CircleCheckIcon, LoadingIcon, SearchIcon, CircleXIcon, InboxIcon } from "./atelier";
 import { LabyrinthBackground } from "./maze";
+import "./passkey-login.css";
 export { Icon, type IconName } from "./icons";
 export { FormFeedback } from "./form-feedback";
 export { ActionPortal, CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, type CommandDockItem } from "./command-dock";
@@ -26,6 +27,13 @@ export function Button({ variant = "primary", block, loading, disabled, type = "
     disabled={disabled || loading} aria-busy={loading || undefined}>
     {loading && <span className="mz-spinner" aria-hidden="true" />}{children}
   </button>;
+}
+/** Shared icon-only alternate sign-in action. The caller owns capability and authentication. */
+export function PasskeyLoginButton({ disabled, loading, onClick }: { disabled?: boolean; loading?: boolean; onClick: () => void }) {
+  return <Button type="button" variant="secondary" className="mz-passkey-login" aria-label="Войти с ключом доступа" title="Войти с ключом доступа"
+    disabled={disabled} loading={loading} onClick={onClick}>
+    {!loading && <FingerprintIcon size={26}/>}
+  </Button>;
 }
 /** Keeps the existing Button submit/disabled/loading behavior. Reserves both label sizes in CSS. */
 export function LivingActionButton({ label, workingLabel = "Выполняем…", working = false, className = "", ...props }:
