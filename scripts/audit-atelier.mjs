@@ -1,5 +1,6 @@
 // RF-04B: AST inventory, not a proof of runtime reachability or contextual correctness.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { readFile, readdir, mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
@@ -102,10 +103,33 @@ const compatibilitySummary=Object.fromEntries(Object.entries(compatibility).map(
   imports:locations.filter(site=>site.kind==="import").length,
   reexports:locations.filter(site=>site.kind==="reexport").length
 }]));
-const report={summary,compatibilitySummary,compatibility,limitations:["AST inventory only: dynamic expressions need caller tracing; import presence does not establish implementation of a map row.","Protected illustrations and unused compatibility definitions may legitimately appear. No automatic replacements.","Compatibility reference counts are lexical (including imported aliases); namespace access, computed references and transitive runtime reachability need independent review. Zero references does not authorize deletion."],files,assets,rows,sites,dynamic};
+// Verify the intake baseline, not whatever happens to be present in HEAD.
+const protectedManifest=JSON.parse(await readFile(join(root,"docs/design/atelier/RF-04B_PROTECTED_ORIGINALS.json"),"utf8"));
+function fingerprint(text){
+  let hash=14695981039346656037n;
+  for(let i=0;i<text.length;i++)hash=BigInt.asUintN(64,(hash^BigInt(text.charCodeAt(i)))*1099511628211n);
+  return {length:text.length,fnv1a64:hash.toString(16).padStart(16,"0")};
+}
+const protectedEvidence=[];
+for(const entry of protectedManifest.files){
+  const bytes=await readFile(join(root,entry.path));
+  const actual=createHash("sha1").update("blob "+bytes.length+"\0").update(bytes).digest("hex");
+  protectedEvidence.push({path:entry.path,kind:"git-blob",expected:entry.gitBlobSha1,actual,match:actual===entry.gitBlobSha1});
+}
+for(const entry of protectedManifest.sections){
+  const source=await readFile(join(root,entry.path),"utf8");
+  const start=source.indexOf(entry.start),end=source.indexOf(entry.end,start+entry.start.length);
+  const actual=start>=0&&end>=0&&source.indexOf(entry.start,start+entry.start.length)===-1?fingerprint(source.slice(start,end)):null;
+  protectedEvidence.push({path:entry.path,label:entry.label,kind:"source-slice",expected:{length:entry.length,fnv1a64:entry.fnv1a64},actual,match:actual?.length===entry.length&&actual?.fnv1a64===entry.fnv1a64});
+}
+const report={summary,compatibilitySummary,compatibility,protectedEvidence,limitations:["AST inventory only: dynamic expressions need caller tracing; import presence does not establish implementation of a map row.","Protected illustrations and unused compatibility definitions may legitimately appear. No automatic replacements.","Compatibility reference counts are lexical (including imported aliases); namespace access, computed references and transitive runtime reachability need independent review. Zero references does not authorize deletion."],files,assets,rows,sites,dynamic};
 const output=resolve(process.argv[2]??"atelier-final-inventory.json");await mkdir(dirname(output),{recursive:true});await writeFile(output,JSON.stringify(report,null,2)+"\n");
 console.log("RF-04B inventory",JSON.stringify(summary));
 console.log("RF-04B compatibility references",JSON.stringify(compatibilitySummary));
 assert.equal(new Set(rows.map(r=>r.id)).size,204,"Master decision count/uniqueness changed");
 assert.equal(rows.length,204,"Master row count changed");
 assert.deepEqual(dynamic,[],"Full Atelier dynamic registry must not be imported");
+console.log("RF-04B protected originals",JSON.stringify({verified:protectedEvidence.filter(x=>x.match).length,total:protectedEvidence.length}));
+assert.equal(protectedManifest.files.length,25,"Protected file inventory count changed");
+assert.equal(protectedManifest.sections.length,6,"Protected source slice count changed");
+assert.deepEqual(protectedEvidence.filter(x=>!x.match),[],"Protected original geometry changed; explicit review required");

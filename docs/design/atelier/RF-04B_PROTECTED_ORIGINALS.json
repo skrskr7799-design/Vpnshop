@@ -1,0 +1,156 @@
+{
+  "baseline": "771b9ba087e6ca9055ce8c88f153a42aca706813",
+  "policy": "Exact original assets and source slices; deliberate future changes require separate review. Compatibility registry retained, not a reachability claim.",
+  "files": [
+    {
+      "path": "apps/web/public/manifest.webmanifest",
+      "gitBlobSha1": "31c68796f0407cf27568f7c557768c2f5c037030"
+    },
+    {
+      "path": "apps/web/public/mzt-icon-192.png",
+      "gitBlobSha1": "c780f59f083700e6b63ac06fe09d8df0847d253c"
+    },
+    {
+      "path": "apps/web/public/mzt-icon-512.png",
+      "gitBlobSha1": "41e9b3af1b6fff923ea5d8852d28dde99b4e2a74"
+    },
+    {
+      "path": "apps/web/src/components/OAuthButtons/ProviderIcon.tsx",
+      "gitBlobSha1": "7a56d60f23661e6a4f4f6c79809afe932a2b0e67"
+    },
+    {
+      "path": "apps/web/src/components/OAuthButtons/google.svg",
+      "gitBlobSha1": "3109fdfe293275330d101bd15d4c74224097ddb9"
+    },
+    {
+      "path": "apps/web/src/components/OAuthButtons/telegram.svg",
+      "gitBlobSha1": "f43ca4ccf16cb097645c0f119c93ebe89df82c27"
+    },
+    {
+      "path": "docs/design/MZT_Status_Lab.html",
+      "gitBlobSha1": "33ba8382c9d45dd137f8c9aae1f70ff5c80aba5c"
+    },
+    {
+      "path": "packages/ui/src/assets/fonts/Manrope-OFL.txt",
+      "gitBlobSha1": "462280f3e4037df1839fba6cdee11d0980d3f0a9"
+    },
+    {
+      "path": "packages/ui/src/assets/fonts/manrope-cyrillic.woff2",
+      "gitBlobSha1": "3a062296a1269ded5bf605334d18f3e43088c888"
+    },
+    {
+      "path": "packages/ui/src/assets/fonts/manrope-latin.woff2",
+      "gitBlobSha1": "71eb731d558046199aa7f985adbf812890a093a1"
+    },
+    {
+      "path": "packages/ui/src/assets/maze-v5-glints.svg",
+      "gitBlobSha1": "4c02656f6c9a1fd05dc2625a40b89879c587b3e6"
+    },
+    {
+      "path": "packages/ui/src/assets/maze-v5.ts",
+      "gitBlobSha1": "db267d0a0c93cd021c0d8b4bda3aed6e9ae6cea4"
+    },
+    {
+      "path": "packages/ui/src/assets/mzt-assembly.svg",
+      "gitBlobSha1": "589f5879ce0a41f8d5f2f386e490823d8ad32383"
+    },
+    {
+      "path": "packages/ui/src/assets/mzt-favicon-32.png",
+      "gitBlobSha1": "468f86ffe61c370a13d4a946998fc0051234a917"
+    },
+    {
+      "path": "packages/ui/src/assets/mzt-logo.svg",
+      "gitBlobSha1": "7b67850e57e877a8a5f387aaa6f99cc4e61a9a30"
+    },
+    {
+      "path": "packages/ui/src/assets/mzt-master.svg",
+      "gitBlobSha1": "82ac8df5eeb1e02ee84c17eb0abcd4bd61fd4331"
+    },
+    {
+      "path": "packages/ui/src/assets/mzt-wordmark-dark.svg",
+      "gitBlobSha1": "5f13300b9279c33c209ae81bf1600173dadda15a"
+    },
+    {
+      "path": "packages/ui/src/brand.tsx",
+      "gitBlobSha1": "5fb2b296a8dd2969525db5306b1a14dc0e2b00c6"
+    },
+    {
+      "path": "packages/ui/src/icons.tsx",
+      "gitBlobSha1": "b8328d826b6310f9cf69d9df26beaebcf593c67d"
+    },
+    {
+      "path": "packages/ui/src/loading.tsx",
+      "gitBlobSha1": "15d208a68de8bbe5daf137b176b6b14b33d87146"
+    },
+    {
+      "path": "packages/ui/src/maze.tsx",
+      "gitBlobSha1": "d436f1fb4cb4fcffec063265ab3af3711200b02f"
+    },
+    {
+      "path": "packages/ui/src/platform-selector.tsx",
+      "gitBlobSha1": "fc6ce046e21a2ac9e08a330563d9a2f2028f2b7a"
+    },
+    {
+      "path": "packages/ui/src/progress.tsx",
+      "gitBlobSha1": "8a54539a751cc3f86168ed1d0fed3a40fed61205"
+    },
+    {
+      "path": "vendor/atelier/SHA256SUMS",
+      "gitBlobSha1": "4bc45676d3256cbe6484e047b90cd1f7269bb72a"
+    },
+    {
+      "path": "vendor/atelier/atelier-icons-1.0.0.tgz",
+      "gitBlobSha1": "03cf6a60de76b5cf721e8acd4218916613bd3b50"
+    }
+  ],
+  "sections": [
+    {
+      "path": "apps/web/src/features/account/ConnectionPage.tsx",
+      "label": "QR generator",
+      "start": "export function makeQr(",
+      "end": "export function ConnectionCard(",
+      "length": 359,
+      "fnv1a64": "27d57ccc464dc194"
+    },
+    {
+      "path": "apps/web/src/features/account/ConnectionPage.tsx",
+      "label": "Real subscription QR SVG",
+      "start": "<svg className=\"mzt-qr\"",
+      "end": "</svg>",
+      "length": 243,
+      "fnv1a64": "a5669905b60f63ae"
+    },
+    {
+      "path": "apps/web/src/features/account/ConnectionPage.tsx",
+      "label": "Add other device composition",
+      "start": "<svg className=\"mzt-connect-other-symbol\"",
+      "end": "</svg>",
+      "length": 459,
+      "fnv1a64": "876ea0fb429bffef"
+    },
+    {
+      "path": "packages/ui/src/empty-state.tsx",
+      "label": "Full-size empty illustrations",
+      "start": "export function EmptyIllustration(",
+      "end": "/** Opt-in semantics",
+      "length": 2522,
+      "fnv1a64": "99c47123f3b80313"
+    },
+    {
+      "path": "packages/ui/src/status/symbols.tsx",
+      "label": "Original semantic path table",
+      "start": "export const statusSymbolPaths = {",
+      "end": "} as const satisfies Record<SymbolName, string>;",
+      "length": 3013,
+      "fnv1a64": "68e873c7367e85d9"
+    },
+    {
+      "path": "apps/web/src/components/AuthPage/AuthModeCapsule.tsx",
+      "label": "Original login capsule glyph",
+      "start": "{ mode: \"login\", label: \"Вход\", icon: \"login\" },",
+      "end": "\n",
+      "length": 48,
+      "fnv1a64": "3091bc0833c5aaa8"
+    }
+  ]
+}
