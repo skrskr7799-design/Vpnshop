@@ -1,4 +1,4 @@
-import { SubscriptionIcon, ReceiptIcon, BanknoteIcon, CardIcon, QueueIcon } from "@vpn/ui/atelier";
+import { SubscriptionIcon, ReceiptIcon, BanknoteIcon, CardIcon, QueueIcon, SmartphoneIcon, MonitorIcon, SessionIcon } from "@vpn/ui/atelier";
 import type { ComponentType } from "react";
 import { Identity, RecordReference, RecordFacts, RecordCard, RecordList, shortReference } from "@vpn/ui/records";
 import { FilterIcon, CopyIcon, RefreshIcon, ArrowLeftIcon, ArrowRightIcon } from "@vpn/ui/atelier";
@@ -473,11 +473,11 @@ export function SessionCards({ rows, action }: { rows: Row[]; action?: (row: Row
     const client = row.client as { deviceType?: unknown; browser?: unknown; os?: unknown } | null | undefined;
     const network = row.network as { prefix?: unknown; source?: unknown } | null | undefined;
     const device = client?.deviceType === "mobile" ? "Телефон" : client?.deviceType === "tablet" ? "Планшет" : client?.deviceType === "desktop" ? "Компьютер" : "Устройство не определено";
-    const icon = client?.deviceType === "mobile" || client?.deviceType === "tablet" ? "phone" : client?.deviceType === "desktop" ? "monitor" : "key";
+    const SessionGlyph = client?.deviceType === "mobile" || client?.deviceType === "tablet" ? SmartphoneIcon : client?.deviceType === "desktop" ? MonitorIcon : SessionIcon;
     const state = row.state === "ACTIVE" ? "ACTIVE" : row.state === "EXPIRED" ? "EXPIRED" : row.state === "REVOKED" ? "REVOKED" : "UNKNOWN";
     const software = [client?.browser, client?.os].filter(value => typeof value === "string" && value).join(" · ");
     return <li key={row.id} className="admin-session-card">
-      <div className="admin-session-heading"><span className="admin-session-icon"><Icon name={icon} size={22} /></span>
+      <div className="admin-session-heading"><span className="admin-session-icon"><SessionGlyph size={22}/></span>
         <div className="admin-session-identity"><strong>{device}</strong><span className="admin-meta">{software || "Браузер и ОС не определены"}</span></div>
         <StatusView presentation={lookupStatus(sessionState, state, "admin")} />
       </div>

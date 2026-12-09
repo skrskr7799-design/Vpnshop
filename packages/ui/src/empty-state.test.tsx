@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { EmptyState as LegacyEmptyState } from "./index";
 import { EmptyState, type EmptyKind } from "./empty-state";
+import { MonitorIcon } from "./atelier";
 
 const kinds: EmptyKind[] = ["quiet", "search", "restricted", "observation"];
 describe("MZT Empty System", () => {
@@ -55,4 +56,13 @@ describe("MZT Empty System", () => {
     expect(html).toContain('href="/users"');
     expect(html).not.toContain("<button");
   });
+});
+
+it("uses the explicit compact device glyph without replacing the original regular illustration",()=>{
+  const compact=renderToStaticMarkup(<EmptyState kind="quiet" density="compact" title="Нет устройств" icon={MonitorIcon}/>);
+  expect(compact).toContain(renderToStaticMarkup(<MonitorIcon size={22}/>));
+  expect(compact).not.toContain("mz-empty-art");
+  const regular=renderToStaticMarkup(<EmptyState kind="quiet" title="Нет устройств" icon={MonitorIcon}/>);
+  expect(regular).toContain("mz-empty-art");
+  expect(regular).not.toContain(renderToStaticMarkup(<MonitorIcon size={22}/>));
 });

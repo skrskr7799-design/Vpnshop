@@ -1,6 +1,6 @@
 import { Icon, type IconName } from "./icons";
 import { Card } from "./index";
-import type { ReactNode } from "react";
+import type { ReactNode, ComponentType } from "react";
 
 export type EmptyKind = "quiet" | "search" | "restricted" | "observation";
 export type EmptyDensity = "regular" | "compact";
@@ -48,12 +48,14 @@ export function EmptyIllustration({ kind }: { kind: EmptyKind }) {
 
 /** Opt-in semantics: the caller supplies a known state, never inferred from a missing response. */
 export function EmptyState({ title, children, icon, kind, density = "regular" }: {
-  title: string; children?: ReactNode; icon?: IconName; kind?: EmptyKind; density?: EmptyDensity;
+  title: string; children?: ReactNode; icon?: IconName | ComponentType<{ size?: number }>; kind?: EmptyKind; density?: EmptyDensity;
 }) {
-  if (!kind) return <Card className="mz-empty mz-state"><span className="mz-state-icon"><Icon name={icon ?? "layers"} size={22} /></span><div className="mz-state-copy"><h2>{title}</h2>{children}</div></Card>;
+  const Glyph = icon ?? (kind ? emptyIcons[kind] : "layers");
+  const compactGlyph = typeof Glyph === "string" ? <Icon name={Glyph} size={22}/> : <Glyph size={22}/>;
+  if (!kind) return <Card className="mz-empty mz-state"><span className="mz-state-icon">{compactGlyph}</span><div className="mz-state-copy"><h2>{title}</h2>{children}</div></Card>;
   return <Card className="mz-empty mz-state" geometrySize={density === "compact" ? "dense" : "card"} data-empty-kind={kind} data-empty-density={density}>
     {density === "regular" ? <EmptyIllustration kind={kind} /> :
-      <span className="mz-state-icon" aria-hidden="true"><Icon name={icon ?? emptyIcons[kind]} size={22} /></span>}
+      <span className="mz-state-icon" aria-hidden="true">{compactGlyph}</span>}
     <div className="mz-state-copy"><h2>{title}</h2>{children}</div>
   </Card>;
 }

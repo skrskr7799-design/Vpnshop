@@ -1,7 +1,7 @@
 import { useState, type ReactNode, type ComponentType } from "react";
 import { Disclosure, IconButton, CodeDisplay } from "./index";
 import { Icon, type IconName } from "./icons";
-import { CopyIcon } from "./atelier";
+import { CopyIcon, SmartphoneIcon, LaptopIcon, MonitorIcon } from "./atelier";
 import { geometryAttributes } from "./geometry/core";
 import { Status } from "./status/Status";
 import { deviceObservationStatus } from "./status/registry/access";
@@ -65,20 +65,20 @@ export function RecordReference({ value, label = "Идентификатор", c
 }
 
 /** Shared platform glyph selection; no inference of connectivity or actual model. */
-export function deviceRecordIcon(platform: string | null | undefined): IconName {
+export function deviceRecordIcon(platform: string | null | undefined): IconName | ComponentType<{ size?: number }> {
   if (/tv/i.test(platform ?? "")) return "tv";
-  if (/ios|android/i.test(platform ?? "")) return "phone";
-  if (/mac|windows/i.test(platform ?? "")) return "laptop";
-  return "monitor";
+  if (/ios|android/i.test(platform ?? "")) return SmartphoneIcon;
+  if (/mac|windows/i.test(platform ?? "")) return LaptopIcon;
+  return MonitorIcon;
 }
 
 /** Device record is not an access controller. Only the caller may supply an action or registration state. */
-export function DeviceRecord({ name, icon, platform, registered, updated, status, action }: {
-  name: string; icon: IconName; platform?: string | null; registered: ReactNode;
+export function DeviceRecord({ name, icon: Glyph, platform, registered, updated, status, action }: {
+  name: string; icon: IconName | ComponentType<{ size?: number }>; platform?: string | null; registered: ReactNode;
   updated?: ReactNode; status?: StatusCode<typeof deviceObservationStatus>; action?: ReactNode;
 }) {
   return <div className="mz-device-record" data-has-action={action != null || undefined} {...geometryAttributes("cipher-duo", "card")}>
-    <span className="mz-device-record-icon"><Icon name={icon} size={24}/></span>
+    <span className="mz-device-record-icon">{typeof Glyph === "string" ? <Icon name={Glyph} size={24}/> : <Glyph size={24}/>}</span>
     <div className="mz-device-record-content">
       <strong>{name}</strong>
       {platform && <span className="mz-record-secondary">{platform}</span>}

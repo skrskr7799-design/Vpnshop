@@ -1,6 +1,6 @@
 import type { IconName } from "@vpn/ui";
 import type { ComponentType } from "react";
-import { PlusIcon, EditIcon, CheckIcon, StopIcon, ArchiveIcon, RefreshIcon, PauseIcon, PlayIcon, SendIcon, XIcon, EyeIcon, TerminalSquareIcon, RefundIcon, CardIcon, CalendarClockIcon, CalendarPlusIcon, CalendarMinusIcon, MonitorIcon, LogOutIcon, PasswordIcon, UserCogIcon, SearchIcon, ShieldLockIcon, ShieldCheckIcon, ShieldOffIcon, UnlockIcon, LockIcon } from "@vpn/ui/atelier";
+import { PlusIcon, EditIcon, CheckIcon, StopIcon, ArchiveIcon, RefreshIcon, PauseIcon, PlayIcon, SendIcon, XIcon, EyeIcon, TerminalSquareIcon, RefundIcon, CardIcon, CalendarClockIcon, CalendarPlusIcon, CalendarMinusIcon, MonitorIcon, LogOutIcon, PasswordIcon, UserCogIcon, SearchIcon, ShieldLockIcon, ShieldCheckIcon, ShieldOffIcon, UnlockIcon, LockIcon, KeyIcon } from "@vpn/ui/atelier";
 import type { ActionImpact } from "@vpn/ui/actions";
 
 // Presentation only: authorization and confirmation remain governed by adminCommandPolicy.
@@ -150,6 +150,7 @@ export function commandGlyph(operation: string, payload: Readonly<Record<string,
   if (operation === "audience.apply" && payload.kind === "COMPENSATE") return CalendarPlusIcon;
   if (operation === "audience.apply" && payload.kind === "REVOKE_SESSIONS") return LogOutIcon;
   if (operation === "user.account_status" || operation === "staff.status") return payload.status === "ACTIVE" ? UnlockIcon : LockIcon;
+  if (operation === "user.panel_access.request" && payload.kind === "ROTATE") return KeyIcon;
   if (Object.prototype.hasOwnProperty.call(systemGlyphs, operation)) return systemGlyphs[operation]!;
   return legacy === "terminal" ? TerminalSquareIcon : legacy;
 }

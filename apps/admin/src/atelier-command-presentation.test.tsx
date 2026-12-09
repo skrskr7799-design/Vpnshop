@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { commandGlyph, commandPresentation } from "./command-presentation";
 import { Disclosure, SecureConfirmationDialog, QuietSignal } from "@vpn/ui";
 import { ErrorSignal } from "@vpn/ui/error-signal";
-import { PlusIcon, EditIcon, CheckIcon, StopIcon, ArchiveIcon, RefreshIcon, PauseIcon, PlayIcon, SendIcon, XIcon, EyeIcon, TerminalSquareIcon, InfoIcon, AlertTriangleIcon, RefundIcon, CardIcon, CalendarClockIcon, CalendarPlusIcon, CalendarMinusIcon, MonitorIcon, LogOutIcon, PasswordIcon, UserCogIcon, SearchIcon, ShieldLockIcon, ShieldCheckIcon, ShieldOffIcon, UnlockIcon, LockIcon } from "@vpn/ui/atelier";
+import { PlusIcon, EditIcon, CheckIcon, StopIcon, ArchiveIcon, RefreshIcon, PauseIcon, PlayIcon, SendIcon, XIcon, EyeIcon, TerminalSquareIcon, InfoIcon, AlertTriangleIcon, RefundIcon, CardIcon, CalendarClockIcon, CalendarPlusIcon, CalendarMinusIcon, MonitorIcon, LogOutIcon, PasswordIcon, UserCogIcon, SearchIcon, ShieldLockIcon, ShieldCheckIcon, ShieldOffIcon, UnlockIcon, LockIcon, KeyIcon } from "@vpn/ui/atelier";
 
 describe("Atelier contextual administrative actions",()=>{
   const cases = [
@@ -52,7 +52,6 @@ describe("Atelier contextual administrative actions",()=>{
   });
   it.each([
     ["user.panel_access.request",{kind:"UNLINK_ONE"},"unlink"],
-    ["user.panel_access.request",{kind:"ROTATE"},"key"],
     ["support.action",{},"support"],
   ] as const)("leaves domain-specific %s for the approved later mapping",(operation,payload,legacy)=>{
     expect(commandGlyph(operation,payload)).toBe(legacy);
@@ -107,4 +106,13 @@ describe("Atelier security command glyphs",()=>{
     expect(renderToStaticMarkup(<Disclosure label="Операция" variant="action" {...before} icon={commandGlyph(operation,payload)}>Данные</Disclosure>)).toContain(renderToStaticMarkup(<Glyph size={18}/>));
     expect(commandPresentation(operation,payload)).toEqual(before);
   });
+});
+
+it("uses a key for access rotation, retains original unlink and danger policy",()=>{
+  expect(commandGlyph("user.panel_access.request",{kind:"ROTATE"})).toBe(KeyIcon);
+  expect(commandPresentation("user.panel_access.request",{kind:"ROTATE"})).toEqual({icon:"key",danger:true});
+  for(const kind of ["UNLINK_ONE","UNLINK_ALL"]){
+    expect(commandGlyph("user.panel_access.request",{kind})).toBe("unlink");
+    expect(commandPresentation("user.panel_access.request",{kind})).toEqual({icon:"unlink",danger:true});
+  }
 });

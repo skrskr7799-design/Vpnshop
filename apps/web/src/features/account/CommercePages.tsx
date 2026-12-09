@@ -1,4 +1,4 @@
-import { ReceiptIcon, CardIcon, ClockIcon, HeadsetIcon, HistoryIcon, CalendarIcon, ArrowRightIcon, ArrowLeftIcon, MonitorIcon } from "@vpn/ui/atelier";
+import { ReceiptIcon, CardIcon, ClockIcon, HeadsetIcon, HistoryIcon, CalendarIcon, ArrowRightIcon, ArrowLeftIcon, MonitorIcon, LinkIcon } from "@vpn/ui/atelier";
 import { RecordCard, RecordList, RecordReference, RecordFacts, shortReference } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
 import { formatDuration } from "@vpn/shared/format/duration";
@@ -349,7 +349,7 @@ export function SubscriptionPage() {
     {sub && delivery && !overview.isError && <Panel>
       <h2>Состояние подписки</h2>
       <div className="mzt-subscription-connection"><span className="mz-muted">Подключение</span><StatusView presentation={subscriptionConnectionStatus(sub.rightStatus, delivery, sub.linkAllowed)} /></div>
-      <Disclosure className="mzt-disclosure" icon="connect" label="Подробности подключения">
+      <Disclosure className="mzt-disclosure" icon={LinkIcon} label="Подробности подключения">
         <RecordFacts density="compact" items={[
           {key:"observed",label:"Последняя проверка",value:date(sub.delivery.observedAt)},
           {key:"boundary",label:"Следующее изменение",value:date(sub.nextBoundaryAt)},

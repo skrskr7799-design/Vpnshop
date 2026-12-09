@@ -2,6 +2,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Identity, DeviceRecord, RecordReference, RecordCard, RecordList, RecordFacts, identityInitial, shortReference, deviceRecordIcon, type RecordDensity } from "./records";
 import { IconButton } from "./index";
+import { Icon } from "./icons";
+import { SmartphoneIcon, LaptopIcon, MonitorIcon } from "./atelier";
 import { Status } from "./status/Status";
 import { moneyStatus } from "./status/registry/finance";
 
@@ -155,7 +157,7 @@ describe("MZT shared administrative identity and device glyph", () => {
     expect(html).toContain('aria-hidden="true">R');
   });
   it("uses identical platform glyph mapping in both applications, including unknown", () => {
-    expect(["Android","iOS","Android TV","macOS","Windows",null,"Other"].map(deviceRecordIcon)).toEqual(["phone","phone","tv","laptop","laptop","monitor","monitor"]);
+    expect(["Android","iOS","Android TV","macOS","Windows",null,"Other"].map(deviceRecordIcon)).toEqual([SmartphoneIcon,SmartphoneIcon,"tv",LaptopIcon,LaptopIcon,MonitorIcon,MonitorIcon]);
   });
 });
 
@@ -166,4 +168,15 @@ it("keeps the exact reference when distinct identifiers share a visual prefix", 
   expect(html).toContain(">"+first+"</code>");
   expect(html).toContain(">"+second+"</code>");
   expect(html.match(/title="Копировать полный идентификатор"/g)).toHaveLength(2);
+});
+
+it.each([["Android",SmartphoneIcon],["iOS",SmartphoneIcon],["Windows",LaptopIcon],["macOS",LaptopIcon],["Linux",MonitorIcon],[null,MonitorIcon]] as const)("renders actual device glyph for %s without invented connectivity",(platform,Glyph)=>{
+  const html=renderToStaticMarkup(<DeviceRecord name="Устройство" icon={deviceRecordIcon(platform)} platform={platform} registered="—"/>);
+  expect(html).toContain(renderToStaticMarkup(<Glyph size={24}/>));
+  expect(html).not.toContain("data-has-action");
+  expect(html).not.toContain("mz-semantic-status");
+});
+it("preserves the original TV glyph including Android TV priority",()=>{
+  expect(deviceRecordIcon("Android TV")).toBe("tv");
+  expect(renderToStaticMarkup(<DeviceRecord name="TV" icon={deviceRecordIcon("Android TV")} registered="—"/>)).toContain(renderToStaticMarkup(<Icon name="tv" size={24}/>));
 });

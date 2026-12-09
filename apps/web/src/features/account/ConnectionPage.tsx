@@ -1,4 +1,5 @@
-import { CalendarRepeatIcon } from "@vpn/ui/atelier";
+import { CalendarRepeatIcon, KeyIcon, LinkIcon, QrCodeIcon, MonitorIcon, ArrowRightIcon, ChevronDownIcon } from "@vpn/ui/atelier";
+import { ConnectionSymbol } from "./connection-symbol";
 import { ErrorSignal } from "@vpn/ui/error-signal";
 import { DeviceRecord, deviceRecordIcon } from "@vpn/ui/records";
 import { EmptyState } from "@vpn/ui/empty";
@@ -13,7 +14,7 @@ import type { AccessTarget } from "./access-recovery-store";
 import { Status, StatusView } from "@vpn/ui/status";
 import { panelAccessStatus } from "@vpn/ui/status/registry/access";
 import { connectionPresentation } from "./status-presentation";
-import { Button, Card, CopyField, ConfirmDialog, ConfirmationBridge, LivingActionStatus, Icon, IconButton, InfoTip, PageHeader, PlatformSelector, type PlatformChoice, type IconName, buttonClass } from "@vpn/ui";
+import { Button, Card, CopyField, ConfirmDialog, ConfirmationBridge, LivingActionStatus, IconButton, InfoTip, PageHeader, PlatformSelector, type PlatformChoice, type IconName, buttonClass } from "@vpn/ui";
 import qrcode from "qrcode-generator";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
@@ -32,17 +33,6 @@ export function makeQr(value: string) {
     for (let col = 0; col < cells; col++) if (qr.isDark(row, col)) path += `M${col + 4},${row + 4}h1v1h-1z`;
   }
   return { path, size: cells + 8 };
-}
-
-/** Dashboard-only glyphs stay in the lazy account module, not the shared icon dictionary. */
-function ConnectionSymbol({ state }: { state: "ready" | "locked" | "waiting" | "review" | "expired" }) {
-  return <svg className="mzt-overview-symbol" data-state={state} viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-    <circle cx="24" cy="24" r="20" stroke="var(--mz-control-border)" strokeWidth="1.2" strokeDasharray={state === "ready" ? undefined : "3 4"}/>
-    {state === "ready" ? <path d="M19 29l10-10M19 32h-3a7 7 0 0 1 0-14h5M29 16h3a7 7 0 0 1 0 14h-5"/> :
-      state === "waiting" || state === "expired" ? <><circle cx="24" cy="24" r="11"/><path d="M24 17v8l5 3"/></> :
-      state === "review" ? <><path d="M24 13 36 34H12Z"/><path d="M24 21v5m0 4h.01"/></> :
-      <><rect x="14" y="21" width="20" height="15" rx="4"/><path d="M18 21v-5a6 6 0 0 1 12 0v5M24 27v4"/></>}
-  </svg>;
 }
 
 export function ConnectionCard({ compact = false, canChooseTariff = false }: { compact?: boolean; canChooseTariff?: boolean }) {
@@ -91,15 +81,15 @@ export function ConnectionCard({ compact = false, canChooseTariff = false }: { c
   }
   const status = <StatusView presentation={connection} />;
   const revealAction = ready && !visible && <Button ref={revealButton} variant={compact ? "primary" : "secondary"} loading={pending} onClick={() => void reveal()}>
-    <Icon name="qr" size={17}/>Показать ссылку и QR
+    <QrCodeIcon size={17}/>Показать ссылку и QR
   </Button>;
   return <>
     {!compact && <LoadState pending={query.isPending} error={query.error} retry={query.refetch} layout="detail" label="Загружаем сведения о подключении…" />}
     {query.data && !query.isError && <Card className={compact ? "mzt-connection mzt-overview-connection" : "mzt-connection"}>
-      <div className="mzt-connection-heading"><h2><Icon name="key" size={20} />Данные для подключения</h2>
+      <div className="mzt-connection-heading"><h2><KeyIcon size={20} />Данные для подключения</h2>
         {!compact && status}</div>
       <div className="mzt-connection__row">
-        <span className="mzt-connection__icon">{compact ? <ConnectionSymbol state={ready ? "ready" : !sub || sub.rightStatus === "HELD" || !allowed ? "locked" : sub.rightStatus === "EXPIRED" ? "expired" : delivery === "REVIEW" ? "review" : "waiting"}/> : <Icon name="connect" size={20}/>}</span>
+        <span className="mzt-connection__icon">{compact ? <ConnectionSymbol state={ready ? "ready" : !sub || sub.rightStatus === "HELD" || !allowed ? "locked" : sub.rightStatus === "EXPIRED" ? "expired" : delivery === "REVIEW" ? "review" : "waiting"}/> : <LinkIcon size={20}/>}</span>
         <div>
           <p className="mzt-connection__name">{compact && !ready ? !sub ? "Доступ не активирован" : connection.label : "Ссылка подписки"}</p>
           {ready ? <p className="mz-muted">Для импорта в VPN-клиент</p>
@@ -112,7 +102,7 @@ export function ConnectionCard({ compact = false, canChooseTariff = false }: { c
         </div>
         {!compact && revealAction}
       </div>
-      {compact && <>{revealAction}<div className="mzt-overview-footer">{status}{!sub && canChooseTariff && <Link className="mzt-inline-link" to="/account/plans">Выбрать тариф <Icon name="arrow" size={15}/></Link>}</div></>}
+      {compact && <>{revealAction}<div className="mzt-overview-footer">{status}{!sub && canChooseTariff && <Link className="mzt-inline-link" to="/account/plans">Выбрать тариф <ArrowRightIcon size={15}/></Link>}</div></>}
       {message && <ErrorSignal presentation={message} />}
       {visible && <div className="mzt-private">
         <p className="mz-muted">Ссылка даёт доступ к вашей подписке. Она скроется через минуту.</p>
@@ -229,7 +219,7 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
   </>;
   if(!enabled && !target && !observed)return null;
   return <Card className="mzt-panel">
-    <h2 className="mzt-section-title"><Icon name="monitor" size={20} />Зарегистрированные устройства</h2>
+    <h2 className="mzt-section-title"><MonitorIcon size={20} />Зарегистрированные устройства</h2>
     <p className="mz-muted">Здесь отображаются зарегистрированные устройства, а не текущие VPN-подключения.</p>
     {enabled && access.data?.enabled && <div className="mzt-actions">
       <Button variant="secondary" disabled={blocked || !access.data.linkAllowed || access.data.remaining === 0}
@@ -246,7 +236,7 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
       <LivingActionStatus state={{phase:"unknown"}} appearance="edge"/>
       <Button variant="secondary" onClick={()=>{setInlinePreferred(false);setDialogOpen(true)}}>Вернуться к операции</Button>
     </div>}
-    {target && !inline && <ConfirmDialog open={dialogOpen} busy={pending} appearance="cipher" impact="critical" headerIcon={target.kind==="ROTATE"?"key":"unlink"}
+    {target && !inline && <ConfirmDialog open={dialogOpen} busy={pending} appearance="cipher" impact="critical" headerIcon={target.kind==="ROTATE"?KeyIcon:"unlink"}
       headerContext="Управление VPN-доступом" title={target.label} confirmLabel={uncertain?"Повторить тот же запрос":target.kind==="ROTATE"?"Перевыпустить":"Отвязать"}
       confirmDisabled={confirmDisabled} onClose={close} onConfirm={()=>void submit()}>
       {confirmationCopy}
@@ -261,7 +251,7 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
         {Boolean(devices.data.limit && devices.data.limit <= 12) && <div className="mzt-device-limit" aria-hidden="true">
           {Array.from({ length: devices.data.limit ?? 0 }, (_, index) => <span key={index} data-occupied={index < devices.data.total || undefined} />)}
         </div>}
-        {!devices.isPending && !devices.isError && devices.data.items.length === 0 && <EmptyState kind="quiet" density="compact" icon="monitor" title={devices.data.total === 0 ? "Зарегистрированных устройств пока нет." : "В полученном списке нет записей."} />}
+        {!devices.isPending && !devices.isError && devices.data.items.length === 0 && <EmptyState kind="quiet" density="compact" icon={MonitorIcon} title={devices.data.total === 0 ? "Зарегистрированных устройств пока нет." : "В полученном списке нет записей."} />}
         {access.data?.enabled && devices.data.total > 0 && <Button variant="danger" disabled={blocked}
           onClick={() => choose("UNLINK_ALL", "Отвязать все устройства")}>Отвязать все устройства</Button>}
         <ul className="mzt-device-list">{devices.data.items.map((item, index) => <li key={item.selector ?? item.registeredAt + index}>
@@ -320,7 +310,7 @@ export function ConnectionPage() {
             <rect x="12" y="10" width="17" height="28" rx="4"/><path d="M17 14h7M18 33h5M35 19v10M30 24h10"/>
           </svg>
           <span>Подключить другое устройство</span>
-          <Icon name="arrow" size={16}/>
+          <ArrowRightIcon size={16}/>
         </Button>
         {otherDevice && qrOpen && <p className="mz-muted">Откройте ссылку и QR ниже и отсканируйте код с нужного устройства.</p>}
       </div>
@@ -328,9 +318,9 @@ export function ConnectionPage() {
     <details className="mz-disclosure mz-disclosure--info mzt-disclosure mzt-connect-details" open={qrOpen}
       onToggle={event => { const open = event.currentTarget.open; setQrOpen(open); if (!open) setOtherDevice(false); }}>
       <summary className="mz-disclosure-trigger">
-        <span className="mz-disclosure-icon"><Icon name="qr" size={24}/></span>
+        <span className="mz-disclosure-icon"><QrCodeIcon size={24}/></span>
         <span className="mz-disclosure-label"><span>Ссылка и QR-код</span><small>Данные для подключения</small></span>
-        <span className="mz-disclosure-chevron"><Icon name="chevronDown" size={16}/></span>
+        <span className="mz-disclosure-chevron"><ChevronDownIcon size={16}/></span>
       </summary>
       <div className="mz-disclosure-reveal" id="connect-credentials"><div className="mz-disclosure-content"><ConnectionCard/></div></div>
     </details>
