@@ -7,7 +7,7 @@ permissions:
   contents: write
 jobs:
   lock:
-    if: github.repository == 'skrskr7799-design/Vpnshop' && github.ref == 'refs/heads/work/atelier-integration' && github.event.head_commit.message == 'chore: prepare verified Atelier lockfile'
+    if: github.repository == 'skrskr7799-design/Vpnshop' && github.ref == 'refs/heads/work/atelier-integration' && github.event.head_commit.message == 'prepare verified Atelier lockfile'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
