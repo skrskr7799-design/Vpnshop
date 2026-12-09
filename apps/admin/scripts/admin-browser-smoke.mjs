@@ -483,9 +483,18 @@ try {
   })()`);
   const fill = (name, value) => evaluate(`[...document.querySelectorAll('[name=' + ${JSON.stringify(name)} + ']')].find(node => node.checkVisibility() && (!document.querySelector('dialog[open]') || node.closest('dialog[open]') === [...document.querySelectorAll('dialog[open]')].at(-1))).value = ${JSON.stringify(value)}`);
   const menu = async value => {
-    await until('(()=>{const b=document.querySelector(".mz-deck-more");if(!b?.checkVisibility())return false;if(b.getAttribute("aria-expanded")!=="true")b.click();return true;})()');
-    await until('document.querySelector(".mz-command-deck").dataset.open==="true"');
-    await until("(()=>{const b=[...document.querySelectorAll('.mz-deck-clip a,.mz-deck-profile button')].find(e=>e.textContent.trim()==="+JSON.stringify(value)+");if(!b)return false;b.click();return true;})()");
+    await until('(()=>{const b=document.querySelector(".mz-deck-more");return Boolean(b?.checkVisibility()&&!document.querySelector("dialog[open]")&&!document.querySelector(".mz-deck-clip").getAnimations().some(a=>a.playState==="running"||a.pending));})()');
+    const before=await evaluate('location.pathname+location.search+location.hash');
+    if(await evaluate('document.querySelector(".mz-deck-more").getAttribute("aria-expanded")!=="true"')){
+      await evaluate('document.querySelector(".mz-deck-more").click()');
+    }
+    await until('document.querySelector(".mz-command-deck")?.dataset.open==="true"&&Boolean(document.querySelector("main").closest("[inert]"))');
+    const destination=await evaluate("(()=>{const b=[...document.querySelectorAll('.mz-deck-clip a,.mz-deck-profile button')].find(e=>e.textContent.trim()==="+JSON.stringify(value)+");return b?{href:b.getAttribute('href'),label:b.textContent.trim()}:null;})()");
+    assert.ok(destination,"Missing authorized deck destination "+value+" from "+before);
+    await until("(()=>{const b=[...document.querySelectorAll('.mz-deck-clip a,.mz-deck-profile button')].find(e=>e.textContent.trim()==="+JSON.stringify(value)+"&&!e.closest('[inert]')&&e.checkVisibility());if(!b)return false;b.click();return true;})()");
+    if(destination.href){
+      await until('location.pathname==='+JSON.stringify(destination.href)+'&&document.querySelector(".mz-command-deck")?.dataset.open==="false"&&!document.querySelector("main").closest("[inert]")');
+    }
   };
   const fit = () => until("Boolean(document.documentElement && document.documentElement.scrollWidth <= innerWidth)");
   async function login(username) {
@@ -1183,6 +1192,7 @@ try {
   await confirmIdentity(false);
   await verifyCommandResult("user.password.set-saved");
   await click("К списку");
+  await until('location.pathname === "/users" && Boolean(document.getElementById("row-id-customer")) && document.querySelector(".mz-command-deck")?.dataset.open === "false" && !document.querySelector("main").closest("[inert]")');
   await menu("Сессии");
   await until(text("Safari · iOS"));
   assert.ok(await evaluate(text("192.0.2.0/24")));

@@ -27,7 +27,7 @@ import { useProductBrand } from "./config";
 import { CommandDock, SecuritySymbol, securityCount, SupportChoice, type CommandDockItem, Badge, BrandMark, Button, Disclosure, CodeDisplay, Dialog, EmptyState, Icon, InfoTip, Input, LabyrinthBackground, useMobileKeyboard, PageHeader, SignatureScene, Tabs, Timeline, buttonClass, type IconName } from "@vpn/ui";
 import { supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { Audiences } from "./Audiences";
 import { Action } from "./commands";
@@ -163,22 +163,25 @@ function Shell() {
   const navigate = useNavigate();
   const [hidden, hide] = useState(false);
   const [error, setError] = useState("");
-  const [menu, setMenu] = useState(false);
   useMobileKeyboard();
   const location = useLocation();
+  // A new history entry starts closed in the same render, not in a delayed
+  // effect that could cancel a user's next opening after navigation.
+  const [deckState, setDeckState] = useState({ key: location.key, open: false });
+  if (deckState.key !== location.key) setDeckState({ key: location.key, open: false });
+  const menu = deckState.key === location.key && deckState.open;
+  function setMenu(open: boolean) { setDeckState({ key: location.key, open }); }
   const main = useRef<HTMLElement>(null);
   const visibleGroups = groups.map(group => ({ ...group, links: group.links.filter(([, , perm]) => !perm || session.permissions.includes(perm)) }));
   const visibleLinks = visibleGroups.flatMap(group => group.links);
   const deckGroups = visibleGroups.map(group => ({ title: group.title, links: group.links.map(([path, label, , icon]) => ({ path, label, icon, quickLabel: path === "/users" ? "Клиенты" : undefined })) }));
   const active = visibleLinks.find(([path]) => path !== "/" && location.pathname.startsWith(path))?.[1] ?? "Обзор";
-  useEffect(() => {
+  useLayoutEffect(() => {
     main.current?.focus({ preventScroll: true });
-    document.title = active + " — " + brand;
-  }, [active, location.pathname, brand]);
-  useEffect(() => {
-    // Also dismiss on back/forward and same-path query/hash navigation.
-    setMenu(false);
   }, [location.key]);
+  useEffect(() => {
+    document.title = active + " — " + brand;
+  }, [active, brand]);
   function navigateDeck(path: string) {
     setMenu(false);
     navigate(path);
