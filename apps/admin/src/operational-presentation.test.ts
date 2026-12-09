@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { currentOffers, offerMajorInput, offerMinorInput, publicationGroups, sessionGroups } from "./operational-presentation";
+import { currentOffers, offerMajorInput, offerMinorInput, publicationGroups, sessionGroups, offerDurations, offerDuration, offerCurrencies } from "./operational-presentation";
 
 describe("operational presentation", () => {
   it("converts major units exactly with currency-specific precision", () => {
@@ -15,6 +15,11 @@ describe("operational presentation", () => {
     expect(offerMajorInput(200000, "RUB")).toBe("2000");
     expect(offerMajorInput(101, "USD")).toBe("1,01");
     expect(offerMajorInput("12", "XTR")).toBe("12");
+  });
+  it("preserves the supported term range and shared currency choices", () => {
+    expect(offerDurations).toHaveLength(36);
+    for (const months of [1, 2, 12, 36]) expect(offerDuration(months)).toBe(months);
+    expect(offerCurrencies).toEqual(["RUB", "USD", "XTR"]);
   });
   it("distinguishes current offers and pending publications", () => {
     expect(currentOffers([{ id: "current", withdrawnAt: null }, { id: "old", withdrawnAt: "date" }, { id: "unknown" }]).map(row => row.id)).toEqual(["current"]);

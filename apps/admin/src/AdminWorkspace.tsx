@@ -39,7 +39,7 @@ import { api, ApiError, adminError } from "./api";
 import { ErrorSignal, type ErrorSignalPresentation } from "@vpn/ui/error-signal";
 import { Session, useCan, useSession, type Principal } from "./session";
 import { Dashboard, Detail, Facts, jobColumns, jobFilters, List, orderColumns, orderFilters, PlanDetail,
-  RequestState, SupportDetail, SupportTicketRecord, SessionCards, Freshness, type Row, ticketColumns, ticketFilters, useAdmin, valueText } from "./views";
+  RequestState, SupportDetail, SupportTicketRecord, SessionCards, Freshness, type Row, type Page, ticketColumns, ticketFilters, useAdmin, valueText } from "./views";
 
 const groups: { title: string; links: [path: string, title: string, permission: string, icon: ComponentType<{ size?: number } >][] }[] = [
   { title: "Управление магазином", links: [["/", "Обзор", "dashboard:read", DashboardIcon], ["/users", "Пользователи", "users:read", UsersIcon],

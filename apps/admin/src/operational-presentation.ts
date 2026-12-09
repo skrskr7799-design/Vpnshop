@@ -1,12 +1,14 @@
 /** UI projections only; server money and state contracts remain unchanged. */
-export const offerCurrencies = ["RUB", "USD", "XTR"] as const;
-export type OfferCurrency = typeof offerCurrencies[number];
-export const offerDurations = [1, 3, 6] as const;
+import { CURRENCIES, type Currency } from "@vpn/shared";
+export const offerCurrencies = CURRENCIES;
+export type OfferCurrency = Currency;
+// Preserve the existing 1–36 month contract; never silently replace an existing period.
+export const offerDurations = Array.from({ length: 36 }, (_, index) => index + 1);
 export function offerCurrency(value: unknown): OfferCurrency {
-  return value === "USD" || value === "XTR" ? value : "RUB";
+  return offerCurrencies.find(currency => currency === value) ?? "RUB";
 }
 export function offerDuration(value: unknown): number {
-  return value === 3 || value === 6 ? value : 1;
+  return typeof value === "number" && offerDurations.includes(value) ? value : 1;
 }
 export function offerMajorInput(value: unknown, currency: OfferCurrency): string {
   const raw = typeof value === "number" || typeof value === "string" ? String(value) : "";
