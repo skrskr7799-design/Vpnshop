@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Disclosure, IconButton, CodeDisplay } from "./index";
 import { Icon, type IconName } from "./icons";
+import { CopyIcon } from "./atelier";
 import { geometryAttributes } from "./geometry/core";
 import { Status } from "./status/Status";
 import { deviceObservationStatus } from "./status/registry/access";
@@ -45,7 +46,7 @@ function ReferenceValue({ value, label, compact, copy, showLabel }: {
     {showLabel && <span className="mz-record-reference-label">{label}</span>}
     <div className="mz-record-reference-line">
       <span title={value}><CodeDisplay>{compact ? shortReference(value) : value}</CodeDisplay></span>
-      {copy && <IconButton icon="copy" label={"Копировать " + label.toLocaleLowerCase("ru-RU")} title="Копировать полный идентификатор" onClick={() => {
+      {copy && <IconButton icon={CopyIcon} label={"Копировать " + label.toLocaleLowerCase("ru-RU")} title="Копировать полный идентификатор" onClick={() => {
         void (async () => {
           try { await navigator.clipboard.writeText(value); setFeedback("Скопировано"); }
           catch { setFeedback("Не удалось скопировать. Скопируйте полный идентификатор вручную."); }

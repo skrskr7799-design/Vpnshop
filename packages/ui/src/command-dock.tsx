@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { Icon } from "./icons";
+import { ChevronDownIcon, MoreHorizontalIcon, XIcon } from "./atelier";
 import type { ActionImpact } from "./actions/core";
 
 export type CommandDockItem = { id: string; label: string; value?: string; icon: ReactNode; content: ReactNode; group?: string; description?: string; impact?: ActionImpact };
@@ -37,7 +38,7 @@ export function CommandDock({ items, label, openId, onOpenChange, lockedOpen, cl
           {item.value && <span className="mz-command-dock-value">{item.value}</span>}
           {item.description && <span className="mz-command-portal-description" id={prefix + "-description-" + item.id}>{item.description}</span>}
         </span>
-        <span className="mz-command-portal-chevron"><Icon name="chevronDown" size={16}/></span>
+        <span className="mz-command-portal-chevron"><ChevronDownIcon size={16}/></span>
       </> : <>{item.icon}<span className="mz-command-dock-label">{item.label}</span>
         {item.value && <span className="mz-command-dock-value">{item.value}</span>}</>}
     </button>;
@@ -54,7 +55,7 @@ export function CommandDock({ items, label, openId, onOpenChange, lockedOpen, cl
     {items.map(item => <div key={item.id} className="mz-command-dock-panel" id={prefix + "-panel-" + item.id}
       role="region" aria-labelledby={prefix + "-" + item.id} hidden={active !== item.id}
       onKeyDown={event => { if (event.key === "Escape" && !event.defaultPrevented && !(event.target instanceof Element && event.target.closest("dialog"))) { event.stopPropagation(); close(item.id); } }}>
-      <div className="mz-command-dock-heading"><h3>{item.label}</h3><button type="button" className="mz-command-dock-close" aria-label="Свернуть" disabled={!!lockedOpen} onClick={() => close(item.id)}><Icon name="close" size={18}/></button></div>
+      <div className="mz-command-dock-heading"><h3>{item.label}</h3><button type="button" className="mz-command-dock-close" aria-label="Свернуть" disabled={!!lockedOpen} onClick={() => close(item.id)}><XIcon size={18}/></button></div>
       {item.content}
     </div>)}
   </section>;
@@ -84,7 +85,7 @@ export function ActionPortal({ label, items, lockedOpen }: {
     {items.length > 1 && <button ref={trigger} type="button" className="mz-button mz-button--secondary mz-action-portal-trigger"
       aria-expanded={open} aria-controls={id} disabled={!!lockedOpen}
       onClick={() => open ? close() : setExpanded(true)}>
-      <Icon name="more" size={18}/><span>{label}</span><Icon name="chevronDown" size={16}/>
+      <MoreHorizontalIcon size={18}/><span>{label}</span><ChevronDownIcon size={16}/>
     </button>}
     <div id={id} className="mz-action-portal-body" hidden={!open}>
       <CommandDock label={label} appearance="portal" items={items} lockedOpen={lockedOpen}/>

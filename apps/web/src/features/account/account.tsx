@@ -7,8 +7,8 @@ import { formatMinorAmount } from "@vpn/shared/money-display";
 import { formatInstant } from "@vpn/shared/format/temporal";
 import type { OwnerSubscription } from "@vpn/shared";
 import { skipToken, useQuery } from "@tanstack/react-query";
-import { BrandMark, Button, Icon, LabyrinthBackground, NotificationCount, PageHeaderAside, useMobileKeyboard } from "@vpn/ui";
-import { DashboardIcon, TagIcon, SubscriptionIcon, VpnIcon, ReceiptIcon, HeadsetIcon, UserIcon, BellIcon, LogOutIcon } from "@vpn/ui/atelier";
+import { BrandMark, Button, LabyrinthBackground, NotificationCount, PageHeaderAside, useMobileKeyboard } from "@vpn/ui";
+import { DashboardIcon, TagIcon, SubscriptionIcon, VpnIcon, ReceiptIcon, HeadsetIcon, UserIcon, BellIcon, LogOutIcon, RefreshIcon } from "@vpn/ui/atelier";
 import { MobileCommandDeck, type DeckGroup } from "@vpn/ui/mobile-command-deck";
 import "@vpn/ui/mobile-command-deck/style.css";
 import { Identity } from "@vpn/ui/records";
@@ -147,6 +147,6 @@ export function AccountShell() {
 
 export function LoadState({ pending, error, retry, layout, label }: { pending: boolean; error: unknown; retry: () => unknown; layout?: SkeletonLayout; label?: string }) {
   if (pending) return layout ? <StructuralSkeleton layout={layout} label={label} /> : <QuietLoad label={label} />;
-  if (error) return <ErrorSignal presentation={accountError(error, "read")} appearance="block"><Button variant="secondary" onClick={() => void retry()}><Icon name="refresh" size={16} />Обновить</Button></ErrorSignal>;
+  if (error) return <ErrorSignal presentation={accountError(error, "read")} appearance="block"><Button variant="secondary" onClick={() => void retry()}><RefreshIcon size={16} />Обновить</Button></ErrorSignal>;
   return null;
 }

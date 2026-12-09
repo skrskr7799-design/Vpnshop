@@ -1,4 +1,5 @@
 import { Identity, RecordReference, RecordFacts, RecordCard, RecordList, shortReference } from "@vpn/ui/records";
+import { FilterIcon, CopyIcon, RefreshIcon, ArrowLeftIcon, ArrowRightIcon } from "@vpn/ui/atelier";
 import "@vpn/ui/records/style.css";
 import "./list-toolbar.css";
 import { ListRefreshButton, ReadListToolbar, readDenied } from "./ReadListToolbar";
@@ -46,7 +47,7 @@ export function useAdmin<T>(path: string, polling?: number) {
 
 export function RequestState({ state, layout, label, metricLabels, retryInToolbar = false }: { state: { isPending: boolean; isFetching?: boolean; error: unknown; refetch: () => unknown }; layout?: SkeletonLayout; label?: string; metricLabels?: readonly string[]; retryInToolbar?: boolean }) {
   if (state.isPending) return layout ? <StructuralSkeleton layout={layout} label={label} metricLabels={metricLabels} /> : <QuietLoad label={label} />;
-  return state.error ? <ErrorSignal presentation={adminError(state.error, "read")} appearance="block">{!retryInToolbar && <Button variant="secondary" disabled={state.isFetching} onClick={() => void state.refetch()}><Icon name="refresh" size={16} />Обновить</Button>}</ErrorSignal> : null;
+  return state.error ? <ErrorSignal presentation={adminError(state.error, "read")} appearance="block">{!retryInToolbar && <Button variant="secondary" disabled={state.isFetching} onClick={() => void state.refetch()}><RefreshIcon size={16} />Обновить</Button>}</ErrorSignal> : null;
 }
 const labels: Record<string, string> = {
   publicReply: "Ответ клиенту", incidentId: "Идентификатор инцидента", days: "Количество дней", affectedPeriodId: "Затронутый период",
@@ -319,7 +320,7 @@ function AuditEvents({ rows }: { rows: Row[] }) {
       {(index === 0 || adminDayKey(row.createdAt) !== adminDayKey(rows[index - 1]?.createdAt)) && <li className="admin-audit-day"><span>{day(row.createdAt)}</span></li>}
       <EventLogEntry symbol={event.symbol}
       title={<Link id={"row-" + row.id} state={{ returnTo: location.pathname + location.search, focusRow: row.id }}
-        to={"/audit/" + row.id}>{name}<Icon name="arrow" size={16} /></Link>}
+        to={"/audit/" + row.id}>{name}<ArrowRightIcon size={16} /></Link>}
       actor={actor} dateTime={typeof row.createdAt === "string" ? row.createdAt : undefined}
       timeLabel={adminTime(row.createdAt, "clock-seconds")}>
       {entity && <span className="mz-event-entity">{entity}{typeof row.entityId === "string" && <> · <span title={row.entityId}>{shortReference(row.entityId)}</span></>}</span>}
@@ -423,7 +424,7 @@ export function List({ title, path, columns, filters = [], destination, children
       <div className="admin-list-toolbar-label">{data && !denied && <><span className="mz-data-list-count">{adminNumber(data.items.length)} на странице</span>{search && <span className="admin-meta">Результаты поиска</span>}</>}</div>
       <ActionRail label="Управление списком" appearance={actionCount > 1 ? "unified" : "individual"}>
         {canSearch && <IconButton icon="search" label="Поиск записи" title="Поиск записи" type="button" aria-expanded={panel === "search"} aria-controls={panelId + "-search"} disabled={creationActive} data-selected={Boolean(search) || undefined} onClick={() => togglePanel("search")} />}
-        {filters.length > 0 && <IconButton icon="filter" label={activeFilters ? "Фильтры · применены" : "Фильтры"} title={activeFilters ? "Фильтры · применены" : "Фильтры"} type="button" aria-expanded={panel === "filters"} aria-controls={panelId + "-filters"} disabled={creationActive} data-selected={activeFilters || undefined} onClick={() => togglePanel("filters")} />}
+        {filters.length > 0 && <IconButton icon={FilterIcon} label={activeFilters ? "Фильтры · применены" : "Фильтры"} title={activeFilters ? "Фильтры · применены" : "Фильтры"} type="button" aria-expanded={panel === "filters"} aria-controls={panelId + "-filters"} disabled={creationActive} data-selected={activeFilters || undefined} onClick={() => togglePanel("filters")} />}
         {canRefresh && <ListRefreshButton state={query} label="Обновить список" />}
         {canExpand && <IconButton icon="layers" label={allColumns ? "Краткий вид" : "Все поля"} title={allColumns ? "Краткий вид" : "Все поля"} type="button" aria-pressed={allColumns} onClick={() => setAllColumns(value => !value)} />}
         {creation && <IconButton icon={creation.icon ?? "plus"} label={creation.label} title={creation.label} type="button" aria-expanded={panel === "create"} aria-controls={panelId + "-create"} disabled={creationActive} onClick={() => togglePanel("create")} />}
@@ -710,7 +711,7 @@ export function Detail({ title, path, children, hideTitle = false }: {
   const fallback = path === "/support/cases" ? "/support" : path;
   const back = state?.returnTo && (state.returnTo === fallback || state.returnTo.startsWith(fallback + "?")) ? state.returnTo : fallback;
   const query = useAdmin<Row>(path + "/" + encodeURIComponent(id ?? ""));
-  return <><Breadcrumbs><Link to={back} state={{ focusRow: state?.focusRow }}><Icon name="back" size={16} />К списку</Link></Breadcrumbs>
+  return <><Breadcrumbs><Link to={back} state={{ focusRow: state?.focusRow }}><ArrowLeftIcon size={16} />К списку</Link></Breadcrumbs>
     {!hideTitle && <PageHeader title={title} />}<RequestState state={query} layout="detail" label="Загружаем сведения…" />{query.data && !query.isError && children(query.data, query.refetch)}</>;
 }
 export function PlanDetail({ actions }: { actions?: (plan: Row, rows: Row[], publications: Row[], section: "publication" | "management", readUnavailable: boolean) => ReactNode }) {
@@ -721,7 +722,7 @@ export function PlanDetail({ actions }: { actions?: (plan: Row, rows: Row[], pub
   const back = state?.returnTo && (state.returnTo === "/plans" || state.returnTo.startsWith("/plans?")) ? state.returnTo : "/plans";
   const path = "/plans/" + encodeURIComponent(id ?? "") + "/versions";
   const query = useAdmin<Page & { plan: Row; publications?: Row[] }>(path + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));
-  return <><Breadcrumbs><Link to={back} state={{ focusRow: state?.focusRow }}><Icon name="back" size={16} />К тарифам</Link></Breadcrumbs>
+  return <><Breadcrumbs><Link to={back} state={{ focusRow: state?.focusRow }}><ArrowLeftIcon size={16} />К тарифам</Link></Breadcrumbs>
     <PageHeader title="История предложений" description="Действующие предложения и неизменяемые версии условий." /><RequestState state={query} layout="detail" label="Загружаем историю предложений…" retryInToolbar={Boolean(query.data) && !readDenied(query)} />{query.data && !readDenied(query) && <>
     {query.isError && <p className="mz-load-stale-list" role="status">Показаны последние доступные данные. Новые операции недоступны до обновления.</p>}
     <section className="mz-card panel" {...geometryAttributes("cipher-duo", "panel")}><Facts statusSource="/plans" data={query.data.plan} keys={["name", "code", "revision", "deviceLimit", "isActive"]} /></section>
@@ -762,12 +763,12 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
     else next.delete(key);
     setPagination(next, { state });
   }
-  return <><Breadcrumbs><Link to={back} state={{ focusRow: state?.focusRow }}><Icon name="back" size={16} />К обращениям</Link></Breadcrumbs>
+  return <><Breadcrumbs><Link to={back} state={{ focusRow: state?.focusRow }}><ArrowLeftIcon size={16} />К обращениям</Link></Breadcrumbs>
     <PageHeader title={String((readDenied(query) ? undefined : query.data?.case.subject) ?? "Обращение")} /><RequestState state={query} label="Загружаем обращение…" />{query.data && !query.isError && <>
     {ticket && <section className="mz-card panel admin-support-summary" {...geometryAttributes("cipher-duo", "panel")}>
       <div className="admin-support-summary-top">
         <div className="admin-support-reference"><span className="admin-meta" title={ticket.id}>№ {shortReference(ticket.id)}</span>
-          <IconButton icon="copy" label="Копировать номер обращения" onClick={() => {
+          <IconButton icon={CopyIcon} label="Копировать номер обращения" onClick={() => {
             void navigator.clipboard.writeText(ticket.id).then(() => setCopied(ticket.id)).catch(() => setCopied(""));
           }} />{copied === ticket.id && <span className="admin-meta" role="status">Скопировано</span>}</div>
         {typeof ticket.status === "string" && <StatusView presentation={lookupStatus(ticketStates, ticket.status, "admin")} />}
@@ -775,7 +776,7 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
       <div className="admin-support-client">
         <span className="admin-support-avatar" aria-hidden="true">{customer ? Array.from(customer.trim())[0]?.toLocaleUpperCase("ru-RU") : <Icon name="users" size={22}/>}</span>
         <div className="admin-support-client-identity"><strong>{customer ?? "Не указан"}</strong><span className="admin-meta">Клиент</span></div>
-        {canReadUsers && typeof ticket.userId === "string" && <Link className="mz-navigation-link admin-support-profile" to={"/users/" + ticket.userId} aria-label="Профиль клиента">Профиль <Icon name="arrow" size={16}/></Link>}
+        {canReadUsers && typeof ticket.userId === "string" && <Link className="mz-navigation-link admin-support-profile" to={"/users/" + ticket.userId} aria-label="Профиль клиента">Профиль <ArrowRightIcon size={16}/></Link>}
       </div>
       <dl className="admin-support-primary">
         <div className="admin-support-chip"><dt className="mz-visually-hidden">Категория</dt><dd><Icon name="support" size={18}/><span>{valueText(ticket.category)}</span></dd></div>
@@ -787,7 +788,7 @@ export function SupportDetail({ command }: { command?: (ticket: Row, refresh: ()
           <div><dt><Icon name="clock" size={16}/>Обновлено</dt><dd>{adminTime(ticket.updatedAt)}</dd></div>
           <div><dt><svg aria-hidden="true" focusable="false" width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinejoin="round" strokeLinecap="round"><path d="M4 5h16v16H4zM8 3v4m8-4v4M4 10h16"/></svg>Создано</dt><dd>{adminTime(ticket.createdAt)}</dd></div>
         </dl>
-        {typeof ticket.orderId === "string" && <Link className="mz-navigation-link admin-support-order" to={"/orders/" + ticket.orderId}><span>Связанный заказ</span><span>{ticket.orderId} <Icon name="arrow" size={16}/></span></Link>}
+        {typeof ticket.orderId === "string" && <Link className="mz-navigation-link admin-support-order" to={"/orders/" + ticket.orderId}><span>Связанный заказ</span><span>{ticket.orderId} <ArrowRightIcon size={16}/></span></Link>}
         <div className="admin-support-identifiers"><Facts data={ticket} keys={["id", "userId"]} fieldLabels={{id:"ID обращения",userId:"ID пользователя"}}/></div>
         {Array.isArray(query.data.case.customerIdentities) && query.data.case.customerIdentities.length > 0 &&
           <div className="admin-support-identities"><p className="admin-meta">Способы входа клиента</p><ul aria-label="Способы входа клиента">{query.data.case.customerIdentities.map((item,index) => <li key={index}>{String(item)}</li>)}</ul></div>}

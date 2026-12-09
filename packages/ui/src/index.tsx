@@ -5,6 +5,7 @@ export type { ActionVariant, ActionCluster, ExecutionState, ExecutionPhase } fro
 import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentPropsWithRef, type ComponentType, type HTMLAttributes,
   type DetailsHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { Icon, type IconName } from "./icons";
+import { XIcon, ChevronDownIcon, MoreHorizontalIcon, CheckIcon, AlertTriangleIcon, EyeIcon, EyeOffIcon, InfoIcon, RefreshIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, CopyIcon } from "./atelier";
 import { LabyrinthBackground } from "./maze";
 export { Icon, type IconName } from "./icons";
 export { FormFeedback } from "./form-feedback";
@@ -61,11 +62,11 @@ export function Disclosure({ label, icon, variant = "info", danger = false, desc
     }}>
     <summary className="mz-disclosure-trigger" aria-label={variant === "menu" || compactIcon ? label : undefined} title={compactIcon ? label : undefined}
       aria-disabled={lockedOpen || undefined} onClick={event => { if (lockedOpen) event.preventDefault(); }}>
-      {(icon || variant === "menu") && <span className="mz-disclosure-icon"><Icon name={icon ?? "more"} size={variant === "group" ? 22 : 18} /></span>}
+      {(icon || variant === "menu") && <span className="mz-disclosure-icon">{variant === "menu" && (icon === undefined || icon === "more") ? <MoreHorizontalIcon size={18} /> : <Icon name={icon ?? "more"} size={variant === "group" ? 22 : 18} />}</span>}
       {variant === "group" ? <span className="mz-disclosure-group-copy"><span className="mz-disclosure-label">{label}</span>
         {description && <span className="mz-disclosure-description">{description}</span>}</span>
         : variant !== "menu" && !compactIcon && <span className="mz-disclosure-label">{triggerLabel ?? label}</span>}
-      {variant !== "menu" && !compactIcon && <span className="mz-disclosure-chevron"><Icon name="chevronDown" size={16} /></span>}
+      {variant !== "menu" && !compactIcon && <span className="mz-disclosure-chevron"><ChevronDownIcon size={16} /></span>}
     </summary>
     <div className="mz-disclosure-reveal"><div className="mz-disclosure-content">{children}</div></div>
   </details>;
@@ -107,8 +108,8 @@ export function LivingInput({ feedbackState, "aria-invalid": invalid, ...props }
     <Input {...props} aria-invalid={invalid} />
     <span className="mz-living-input-indicator" aria-hidden="true">
       {state === "checking" ? <span className="mz-spinner" /> :
-        state === "confirmed" ? <Icon name="check" size={18} /> :
-        state === "invalid" || state === "unavailable" ? <Icon name="warning" size={18} /> : null}
+        state === "confirmed" ? <CheckIcon size={18} /> :
+        state === "invalid" || state === "unavailable" ? <AlertTriangleIcon size={18} /> : null}
     </span>
   </span>;
 }
@@ -126,7 +127,7 @@ export function PasswordInput({ className = "", ...props }: Omit<InputHTMLAttrib
   const [visible, setVisible] = useState(false);
   return <span className="mz-password"><Input {...props} className={className} type={visible ? "text" : "password"} />
     <button className="mz-password-toggle" type="button" aria-label={visible ? "Скрыть пароль" : "Показать пароль"}
-      onClick={() => setVisible(value => !value)}><Icon name={visible ? "eyeOff" : "eye"} size={18} /></button>
+      onClick={() => setVisible(value => !value)}>{visible ? <EyeOffIcon size={18} /> : <EyeIcon size={18} />}</button>
   </span>;
 }
 type CheckProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "role">;
@@ -396,7 +397,7 @@ export function Dialog({ open, title, onClose, children, busy, className = "", d
       <div className="mz-confirmation-heading-copy"><h2 id={id} tabIndex={focusTitle ? -1 : undefined}>{title}</h2>
         {headerContext && <div className="mz-confirmation-context">{headerContext}</div>}</div>
       </div> : <h2 id={id} tabIndex={focusTitle ? -1 : undefined}>{title}</h2>}
-      <IconButton icon="close" label="Закрыть" disabled={busy} onClick={onClose} /></header>{children}</div>}
+      <IconButton icon={XIcon} label="Закрыть" disabled={busy} onClick={onClose} /></header>{children}</div>}
   </dialog>;
 }
 export function DialogActions({ children }: { children: ReactNode }) {
@@ -569,7 +570,7 @@ export function Tooltip({ text, children }: { text: string; children: (id: strin
 }
 
 export function InfoTip({ label, text }: { label: string; text: string }) {
-  return <Tooltip text={text}>{id => <IconButton icon="help" label={label} aria-describedby={id} />}</Tooltip>;
+  return <Tooltip text={text}>{id => <IconButton icon={InfoIcon} label={label} aria-describedby={id} />}</Tooltip>;
 }
 /** Only the displayed count is keyed: unchanged polling results never restart the entrance. */
 export function NotificationCount({ count, className = "" }: { count: number | "!" | undefined; className?: string }) {
@@ -604,7 +605,7 @@ export function EmptyState({ title, children, icon = "layers" }: { title: string
 }
 export function ErrorState({ message, retry }: { message: string; retry?: () => unknown }) {
   return <div className="mz-error-state mz-state"><span className="mz-state-icon"><Icon name="warning" size={22} /></span><div className="mz-state-copy"><p role="alert">{message}</p>
-    {retry && <Button variant="secondary" onClick={() => void retry()}><Icon name="refresh" size={16} />Обновить</Button>}</div></div>;
+    {retry && <Button variant="secondary" onClick={() => void retry()}><RefreshIcon size={16} />Обновить</Button>}</div></div>;
 }
 /** Count describes only the loaded page, never a fabricated global total. */
 export function DataListHeader({ title, count, children, formatCount }: { title: string; count: number; children?: ReactNode; formatCount?: (value: number) => string }) {
@@ -625,8 +626,8 @@ export function DataTable({ label, columns, children }: { label: string; columns
 export function Pagination({ onFirst, onNext }: { onFirst?: () => void; onNext?: () => void }) {
   if (!onFirst && !onNext) return null;
   return <nav aria-label="Страницы результатов" className="mz-actions mz-pagination">
-    {onFirst && <Button variant="secondary" onClick={onFirst}><Icon name="back" size={16} />К началу</Button>}
-    {onNext && <Button variant="secondary" onClick={onNext}>Следующая страница<Icon name="arrow" size={16} /></Button>}
+    {onFirst && <Button variant="secondary" onClick={onFirst}><ArrowLeftIcon size={16} />К началу</Button>}
+    {onNext && <Button variant="secondary" onClick={onNext}>Следующая страница<ArrowRightIcon size={16} /></Button>}
   </nav>;
 }
 export function Breadcrumbs({ children }: { children: ReactNode }) {
@@ -732,7 +733,7 @@ export function MessageComposer({ name, value, onChange, label, hint, sendLabel,
     <div className="mz-composer-tools">
       <InfoTip label="Кому будет видно сообщение" text={hint} />
       <Button className="mz-composer-send" type="submit" loading={pending} disabled={!value.trim()}>
-        {!pending && <Icon name="arrowUp" size={21} />}<span className="mz-visually-hidden">{sendLabel}</span>
+        {!pending && <ArrowUpIcon size={21} />}<span className="mz-visually-hidden">{sendLabel}</span>
       </Button>
     </div>
   </div>;
@@ -766,7 +767,7 @@ export function CopyField({ label, value }: { label: string; value: string }) {
   }
   return <div className="mz-copy"><FormField label={label}>{props => <Input {...props} readOnly value={value} />}</FormField>
     <Button variant="secondary" onClick={() => void copy()}>
-      <Icon name="copy" size={16} />Копировать
+      <CopyIcon size={16} />Копировать
     </Button>{feedback && <Toast>{feedback}</Toast>}</div>;
 }
 
