@@ -3,7 +3,7 @@ name: Toolchain CI
 on:
   pull_request:
   push:
-    branches: [main, fnd-01-toolchain-ci, fnd-02-migrations, 'work/**']
+    branches: [main, fnd-01-toolchain-ci, fnd-02-migrations, 'work/**', '!work/atelier-integration']
   workflow_dispatch:
   workflow_call:
 
@@ -136,7 +136,7 @@ jobs:
           # Work-branch pushes retain all assertions, fixtures and metrics; only omit PNG capture.
           # Main, pull requests, manual runs and release workflow calls retain full evidence.
           # Opt in for a work-branch visual acceptance commit with [visual-qa].
-          MZT_CAPTURE_SCREENSHOTS: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/work/') && !contains(github.event.head_commit.message, '[visual-qa]') && 'false' || 'true' }}
+          MZT_CAPTURE_SCREENSHOTS: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/work/') && !contains(github.event.head_commit.message, '[visual-qa]') && !contains(github.event.head_commit.message, '[full-ci]') && 'false' || 'true' }}
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           CHROMIUM_BIN="$(command -v google-chrome || command -v chromium)"

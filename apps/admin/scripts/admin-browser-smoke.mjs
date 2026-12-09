@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { launchChromium } from "../../../scripts/smoke-chromium.mjs";
 import { serveAsset, visualQa } from "../../../scripts/visual-qa.mjs";
 import { verifyMobileCommandDeck } from "../../../scripts/smoke-mobile-sidebar.mjs";
+import { captureAtelierNavigation } from "../../../scripts/atelier-fast-browser.mjs";
 import { verifyComposerMotion } from "../../../scripts/smoke-composer-motion.mjs";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -411,6 +412,7 @@ const server = createServer(async (req, res) => {
 });
 let chromium;
 try {
+  browserSmoke: {
   await readFile(join(dist, "index.html"));
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -541,6 +543,23 @@ try {
   await until('!document.querySelector("[data-load-layout=metrics]")');
   await fit();
   await verifyMobileCommandDeck({ send, evaluate, until, rail: ".sidebar", main: "#main" });
+  if (process.argv.includes("--atelier-fast")) {
+    await captureAtelierNavigation({site:"admin",send,evaluate,until,rail:".sidebar"});
+    await evaluate('document.querySelector(".admin-search-trigger").click()');
+    await until('Boolean(document.querySelector("dialog[open] #admin-search-query"))');
+    await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+    await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+    await until('!document.querySelector("dialog[open]")');
+    await evaluate('document.querySelector(".admin-notification-trigger button").click()');
+    await until('Boolean(document.querySelector("dialog.admin-notification-panel[open]"))');
+    await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+    await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+    await until('!document.querySelector("dialog[open]")');
+    await evaluate('document.querySelector(".mz-deck-bar a[href=\\\"/users\\\"]").click()');
+    await until('location.pathname==="/users"&&document.querySelector(".mz-deck-bar a[aria-current=page]")?.getAttribute("href")==="/users"');
+    console.log("Atelier Fast admin: real shell, search, notices and shared navigation checks");
+    break browserSmoke;
+  }
   await until(text("Движения по валюте"));
   await until('document.querySelector(".mz-observation[data-observation=STALE] .mz-semantic-status__label")?.textContent === "Устарело"');
   await until('document.querySelector(".mz-observation[data-observation=UNAVAILABLE] .mz-semantic-status__label")?.textContent === "Недоступно"');
@@ -1985,6 +2004,7 @@ try {
     const output=join(process.env.MZT_VISUAL_DIR,"admin");
     await writeFile(join(output,"role-actions.json"),JSON.stringify({permissions:fullRolePermissions,checks:roleEvidence},null,2)+"\n");
     console.log("MZT RF-02D2: "+roleEvidence.length+" role evidence entries; ADMIN/SUPPORT allowed and denied List routes, keyboard and independent surfaces passed");
+  }
   }
 } finally {
   chromium?.ws.close();

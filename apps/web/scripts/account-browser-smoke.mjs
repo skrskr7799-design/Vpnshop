@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { launchChromium } from "../../../scripts/smoke-chromium.mjs";
 import { serveAsset, visualQa } from "../../../scripts/visual-qa.mjs";
 import { verifyMobileCommandDeck } from "../../../scripts/smoke-mobile-sidebar.mjs";
+import { captureAtelierNavigation } from "../../../scripts/atelier-fast-browser.mjs";
 import { verifyComposerMotion } from "../../../scripts/smoke-composer-motion.mjs";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -285,6 +286,7 @@ const server = createServer(async (req, res) => {
 
 let chromium;
 try {
+  browserSmoke: {
   await readFile(join(dist, "index.html"));
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -380,6 +382,17 @@ try {
   await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
   await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
   await until('document.querySelector(".mz-command-deck").dataset.open==="false"&&!document.querySelector("#account-main").closest("[inert]")');
+  if (process.argv.includes("--atelier-fast")) {
+    await captureAtelierNavigation({site:"web",send,evaluate,until,rail:".mzt-rail"});
+    const before=accessRequests;
+    await evaluate('document.querySelector(".mzt-quick-connect").click()');
+    await until('location.pathname==="/account/connect"&&document.querySelector(".mzt-quick-connect").getAttribute("aria-current")==="page"');
+    await until(text("Выберите платформу"));
+    assert.equal(accessRequests,before,"Fast Quick Connect does not expose credentials");
+    assert.ok(await evaluate('!document.querySelector(".mzt-private,.mzt-qr")'));
+    console.log("Atelier Fast web: real shell, Quick Connect and shared navigation checks");
+    break browserSmoke;
+  }
   await evaluate(`document.querySelector('button[aria-label="Как рассчитан срок"]').click()`);
   await until('Boolean(document.querySelector("[role=tooltip]:popover-open"))');
   assert.ok(await evaluate('["above", "below"].includes(document.querySelector("[role=tooltip]:popover-open").dataset.placement)'));
@@ -1288,6 +1301,7 @@ try {
         { id: "profile-no-email", path: "/account/security", ready: "Не добавлена", profileVariant: "no-email" },
         { id: "profile-no-name", path: "/account/security?purchaseName=1", ready: "Сохранить имя", profileVariant: "no-name" },
       ] });
+  }
   }
 } finally {
   chromium?.ws.close();
