@@ -1,4 +1,4 @@
-import { SubscriptionIcon, ReceiptIcon, BanknoteIcon, CardIcon, QueueIcon, SmartphoneIcon, MonitorIcon, SessionIcon, TicketIcon, TagIcon, ClipboardIcon, UserCogIcon, UserIcon, CalendarIcon, ClockIcon, ServerIcon, ActivityIcon, SearchIcon } from "@vpn/ui/atelier";
+import { SubscriptionIcon, ReceiptIcon, BanknoteIcon, CardIcon, QueueIcon, SmartphoneIcon, MonitorIcon, SessionIcon, TicketIcon, TagIcon, ClipboardIcon, UserCogIcon, UserIcon, CalendarIcon, ClockIcon, ServerIcon, ActivityIcon, SearchIcon, ListIcon } from "@vpn/ui/atelier";
 import type { ComponentType } from "react";
 import { Identity, RecordReference, RecordFacts, RecordCard, RecordList, shortReference } from "@vpn/ui/records";
 import { FilterIcon, CopyIcon, RefreshIcon, ArrowLeftIcon, ArrowRightIcon } from "@vpn/ui/atelier";
@@ -268,7 +268,7 @@ export function Table({ rows, columns, destination, compactUsers, priority, empt
   return <div className={(compactUsers ? "table-scroll admin-compact-users" : "table-scroll table-scroll--records")
     + " admin-table-responsive" + (recordCards ? " admin-compact-records" : "") + (support ? " admin-ticket-table" : "") + (statusSource === "/users" || statusSource === "/staff" || statusSource === "/plans" ? " admin-identity-records" : "")} data-record-kind={statusSource === "/users" ? "customer" : statusSource === "/staff" ? "staff" : statusSource === "/plans" ? "plan" : undefined} data-all-columns={expanded || undefined}>
     {allColumns === undefined && priority && columns.some((key, index) => index !== 0 && !priority.includes(key)) && <Button className="admin-table-expand" variant="secondary" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-      <Icon name="layers" size={16} />{expanded ? "Краткий вид" : "Все поля"}
+      <ListIcon size={16} />{expanded ? "Краткий вид" : "Все поля"}
     </Button>}
     {support && destination && <div className="admin-ticket-compact-list"><RecordList>
       {rows.map(ticket => <li key={ticket.id}><SupportTicketRecord ticket={ticket} to={destination(ticket)} returnTo={returnTo} id={"compact-row-" + ticket.id}/></li>)}
@@ -428,7 +428,7 @@ export function List({ title, path, columns, filters = [], destination, children
         {canSearch && <IconButton icon="search" label="Поиск записи" title="Поиск записи" type="button" aria-expanded={panel === "search"} aria-controls={panelId + "-search"} disabled={creationActive} data-selected={Boolean(search) || undefined} onClick={() => togglePanel("search")} />}
         {filters.length > 0 && <IconButton icon={FilterIcon} label={activeFilters ? "Фильтры · применены" : "Фильтры"} title={activeFilters ? "Фильтры · применены" : "Фильтры"} type="button" aria-expanded={panel === "filters"} aria-controls={panelId + "-filters"} disabled={creationActive} data-selected={activeFilters || undefined} onClick={() => togglePanel("filters")} />}
         {canRefresh && <ListRefreshButton state={query} label="Обновить список" />}
-        {canExpand && <IconButton icon="layers" label={allColumns ? "Краткий вид" : "Все поля"} title={allColumns ? "Краткий вид" : "Все поля"} type="button" aria-pressed={allColumns} onClick={() => setAllColumns(value => !value)} />}
+        {canExpand && <IconButton icon={ListIcon} label={allColumns ? "Краткий вид" : "Все поля"} title={allColumns ? "Краткий вид" : "Все поля"} type="button" aria-pressed={allColumns} onClick={() => setAllColumns(value => !value)} />}
         {creation && <IconButton icon={creation.icon ?? "plus"} label={creation.label} title={creation.label} type="button" aria-expanded={panel === "create"} aria-controls={panelId + "-create"} disabled={creationActive} onClick={() => togglePanel("create")} />}
       </ActionRail>
     </div>}

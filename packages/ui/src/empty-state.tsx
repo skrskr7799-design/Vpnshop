@@ -1,5 +1,6 @@
 import { Icon, type IconName } from "./icons";
 import { Card } from "./index";
+import { InboxIcon } from "./atelier";
 import type { ReactNode, ComponentType } from "react";
 
 export type EmptyKind = "quiet" | "search" | "restricted" | "observation";
@@ -50,7 +51,7 @@ export function EmptyIllustration({ kind }: { kind: EmptyKind }) {
 export function EmptyState({ title, children, icon, kind, density = "regular" }: {
   title: string; children?: ReactNode; icon?: IconName | ComponentType<{ size?: number }>; kind?: EmptyKind; density?: EmptyDensity;
 }) {
-  const Glyph = icon ?? (kind ? emptyIcons[kind] : "layers");
+  const Glyph = icon ?? (!kind || kind === "quiet" ? InboxIcon : emptyIcons[kind]);
   const compactGlyph = typeof Glyph === "string" ? <Icon name={Glyph} size={22}/> : <Glyph size={22}/>;
   if (!kind) return <Card className="mz-empty mz-state"><span className="mz-state-icon">{compactGlyph}</span><div className="mz-state-copy"><h2>{title}</h2>{children}</div></Card>;
   return <Card className="mz-empty mz-state" geometrySize={density === "compact" ? "dense" : "card"} data-empty-kind={kind} data-empty-density={density}>

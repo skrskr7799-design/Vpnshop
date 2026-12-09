@@ -5,7 +5,7 @@ export type { ActionVariant, ActionCluster, ExecutionState, ExecutionPhase } fro
 import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentPropsWithRef, type ComponentType, type HTMLAttributes,
   type DetailsHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { Icon, type IconName } from "./icons";
-import { XIcon, ChevronDownIcon, MoreHorizontalIcon, CheckIcon, AlertTriangleIcon, EyeIcon, EyeOffIcon, InfoIcon, RefreshIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, CopyIcon, FingerprintIcon, ShieldLockIcon, TicketIcon } from "./atelier";
+import { XIcon, ChevronDownIcon, MoreHorizontalIcon, CheckIcon, AlertTriangleIcon, EyeIcon, EyeOffIcon, InfoIcon, RefreshIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, CopyIcon, FingerprintIcon, ShieldLockIcon, TicketIcon, CircleCheckIcon, LoadingIcon, SearchIcon, CircleXIcon, InboxIcon } from "./atelier";
 import { LabyrinthBackground } from "./maze";
 export { Icon, type IconName } from "./icons";
 export { FormFeedback } from "./form-feedback";
@@ -39,8 +39,12 @@ export function LivingActionButton({ label, workingLabel = "Выполняем�
 /** Noninteractive state presentation. Recovery controls and their eligibility stay with the caller. */
 export function LivingActionStatus({ state, appearance = "edge" }: { state: ExecutionState; appearance?: "bare" | "edge" }) {
   const presentation=executionPresentation(state);
+  // The established phase, not merely its color, selects the reviewed glyph.
+  const glyph = state.phase === "verified" ? CircleCheckIcon : state.phase === "working" ? LoadingIcon :
+    state.phase === "unknown" ? SearchIcon : state.phase === "rejected" ? CircleXIcon :
+    state.phase === "conflict" ? RefreshIcon : undefined;
   return <div className="mz-living-action-status" data-execution-phase={state.phase}>
-    <QuietSignal tone={presentation.tone} appearance={appearance} title={presentation.title} announce="status">{presentation.description}</QuietSignal>
+    <QuietSignal tone={presentation.tone} icon={glyph} appearance={appearance} title={presentation.title} announce="status">{presentation.description}</QuietSignal>
     {presentation.refreshWarning && <QuietSignal tone={presentation.refreshWarning.tone} appearance={appearance} title={presentation.refreshWarning.title} announce="status">
       {presentation.refreshWarning.description}
     </QuietSignal>}
@@ -587,7 +591,7 @@ export function QuietSignal({ tone = "info", appearance = "bare", children, titl
   icon?: IconName | ComponentType<{ size?: number }>; announce?: "alert" | "status";
 }) {
   const symbol = icon ?? (tone === "success" ? "check" : tone === "danger" || tone === "attention" ? AlertTriangleIcon :
-    tone === "waiting" ? "clock" : tone === "working" ? "refresh" : tone === "info" ? InfoIcon : "support");
+    tone === "waiting" ? "clock" : tone === "working" ? "refresh" : InfoIcon);
   return <div className={["mz-quiet-signal", className].filter(Boolean).join(" ")} data-tone={tone} data-appearance={appearance}
     role={announce ?? (tone === "danger" ? "alert" : "status")}>
     <ActionGlyph icon={symbol} size={16} />
@@ -603,7 +607,7 @@ export function LoadingIndicator({ children = "Загрузка…" }: { childre
 export function Skeleton() {
   return <div className="mz-skeleton mz-state" {...geometryAttributes()}><LoadingIndicator /></div>;
 }
-export function EmptyState({ title, children, icon = "layers" }: { title: string; children?: ReactNode; icon?: IconName | ComponentType<{ size?: number }> }) {
+export function EmptyState({ title, children, icon = InboxIcon }: { title: string; children?: ReactNode; icon?: IconName | ComponentType<{ size?: number }> }) {
   return <Card className="mz-empty mz-state"><span className="mz-state-icon"><ActionGlyph icon={icon} size={22}/></span><div className="mz-state-copy"><h2>{title}</h2>{children}</div></Card>;
 }
 export function ErrorState({ message, retry }: { message: string; retry?: () => unknown }) {
