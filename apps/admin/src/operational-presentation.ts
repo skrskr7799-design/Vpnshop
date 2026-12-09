@@ -1,9 +1,10 @@
 /** UI projections only; server money and state contracts remain unchanged. */
-import { CURRENCIES, type Currency } from "@vpn/shared";
+import { CURRENCIES, type Currency, formatMajorAmountInput, parseMajorAmountInput, upsertPriceSchema } from "@vpn/shared";
 export const offerCurrencies = CURRENCIES;
 export type OfferCurrency = Currency;
-// Preserve the existing 1–36 month contract; never silently replace an existing period.
-export const offerDurations = Array.from({ length: 36 }, (_, index) => index + 1);
+// The publication commands use offerTerms (1/3/6), not the legacy upsertPriceSchema duration range.
+// Keep this presentation list aligned with the publication API until a shared publication schema is provided.
+export const offerDurations: readonly number[] = [1, 3, 6];
 export function offerCurrency(value: unknown): OfferCurrency {
   return offerCurrencies.find(currency => currency === value) ?? "RUB";
 }
@@ -11,20 +12,12 @@ export function offerDuration(value: unknown): number {
   return typeof value === "number" && offerDurations.includes(value) ? value : 1;
 }
 export function offerMajorInput(value: unknown, currency: OfferCurrency): string {
-  const raw = typeof value === "number" || typeof value === "string" ? String(value) : "";
-  if (!/^\d{1,9}$/.test(raw)) return "";
-  const minor = Number(raw);
-  if (!Number.isSafeInteger(minor) || minor > 100_000_000) return "";
-  if (currency === "XTR") return String(minor);
-  const fraction = minor % 100;
-  return String(Math.floor(minor / 100)) + (fraction ? "," + String(fraction).padStart(2, "0") : "");
+  return formatMajorAmountInput(value, currency) ?? "";
 }
 export function offerMinorInput(value: string, currency: OfferCurrency): number | null {
-  const match = /^(\d{1,9})(?:[.,](\d{1,2}))?$/.exec(value.trim());
-  if (!match || (currency === "XTR" && match[2])) return null;
-  const amount = Number(match[1]) * (currency === "XTR" ? 1 : 100)
-    + (currency === "XTR" ? 0 : Number((match[2] ?? "").padEnd(2, "0")));
-  return Number.isSafeInteger(amount) && amount >= 1 && amount <= 100_000_000 ? amount : null;
+  const minor = parseMajorAmountInput(value, currency);
+  // The existing publication amount bounds match the shared price schema.
+  return upsertPriceSchema.shape.amount.safeParse(minor).success ? minor : null;
 }
 export function currentOffers<T extends Record<string, unknown>>(rows: readonly T[]): T[] {
   return rows.filter(row => row.withdrawnAt === null);

@@ -519,7 +519,7 @@ function OwnSessions() {
         <ul>{codes.map(code => <li key={code}><CodeDisplay>{code}</CodeDisplay></li>)}</ul>
         <Button onClick={() => setCodes([])}>Коды сохранены</Button></>}
     </section> },
-      { id:"sessions", label:"Сеансы", value:activeCount === undefined ? undefined : adminNumber(activeCount) + (activeCount === 1 ? " активный" : " активных"), icon:<SecuritySymbol kind="sessions"/>, content:sessionList },
+      { id:"sessions", label:"Сеансы", value:activeCount === undefined ? undefined : securityCount(activeCount, ["активный", "активных", "активных"]), icon:<SecuritySymbol kind="sessions"/>, content:sessionList },
     ]}/>
     </section>
   </>;

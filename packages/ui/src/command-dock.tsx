@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { ChevronDownIcon, MoreHorizontalIcon, XIcon, CheckIcon } from "./atelier";
 import type { ActionImpact } from "./actions/core";
+import "./command-dock.css";
 
 export type CommandDockItem = { id: string; label: string; value?: string; icon: ReactNode; content: ReactNode; group?: string; description?: string; impact?: ActionImpact };
 /** Local disclosures, not route tabs. Keep hidden bodies mounted so a retry or draft is not lost on switching. */

@@ -1,7 +1,7 @@
 import { SubscriptionIcon, ReceiptIcon, BanknoteIcon, CardIcon, QueueIcon, SmartphoneIcon, MonitorIcon, SessionIcon, TicketIcon, TagIcon, ClipboardIcon, UserCogIcon, UserIcon, CalendarIcon, ClockIcon, ServerIcon, ActivityIcon, SearchIcon, ListIcon, UsersIcon, AlertTriangleIcon, PlusIcon, FileTextIcon } from "@vpn/ui/atelier";
 import type { ComponentType } from "react";
 import { Identity, RecordReference, RecordFacts, RecordCard, RecordList, shortReference } from "@vpn/ui/records";
-import { FilterIcon, CopyIcon, RefreshIcon, ArrowLeftIcon, ArrowRightIcon, ChevronDownIcon } from "@vpn/ui/atelier";
+import { FilterIcon, CopyIcon, RefreshIcon, ArrowLeftIcon, ArrowRightIcon } from "@vpn/ui/atelier";
 import { currentOffers, sessionGroups } from "./operational-presentation";
 import "@vpn/ui/records/style.css";
 import "./list-toolbar.css";
@@ -479,14 +479,12 @@ export function SessionCards({ rows, action, otherAction }: { rows: Row[]; actio
     const state = row.state === "ACTIVE" ? "ACTIVE" : row.state === "EXPIRED" ? "EXPIRED" : row.state === "REVOKED" ? "REVOKED" : "UNKNOWN";
     const software = [client?.browser, client?.os].filter(value => typeof value === "string" && value).join(" · ");
     return <li key={row.id} className="admin-session-card" data-current={row.current === true && state === "ACTIVE" || undefined}>
-      <details className="admin-session-detail">
-        <summary className="admin-session-heading">
+      <Disclosure variant="row" className="admin-session-detail" label={software || device} summaryContent={<span className="admin-session-heading">
           <span className="admin-session-icon"><SessionGlyph size={22}/></span>
           <span className="admin-session-identity"><strong>{software || device}</strong>
             {row.current === true && state === "ACTIVE" ? <span className="admin-session-current"><StatusView presentation={lookupStatus(sessionContext, "CURRENT", "admin")} mode="compact"/></span> : <span className="admin-meta">{device + " · " + adminTime(row.lastSeenAt, "compact")}</span>}</span>
           <span className="admin-session-status"><StatusView presentation={lookupStatus(sessionState, state, "admin")} mode="compact"/></span>
-          <ChevronDownIcon size={16}/>
-        </summary>
+        </span>}>
         <div className="admin-session-body">
           <RecordFacts density="compact" className="admin-session-facts" items={[
             {key:"seen",label:"Последняя активность",value:adminTime(row.lastSeenAt, "audit"),wide:true},
@@ -497,7 +495,7 @@ export function SessionCards({ rows, action, otherAction }: { rows: Row[]; actio
           <Disclosure label="Технические сведения" icon={FileTextIcon}><Facts data={row} keys={["id", "createdAt", "revokedAt", "idleExpiresAt"].filter(key => Object.hasOwn(row, key))} /></Disclosure>
           {state === "ACTIVE" && !row.revokedAt && action?.(row)}
         </div>
-      </details>
+      </Disclosure>
     </li>;
   };
   const list = (items: Row[], label: string) => <ul className="admin-session-list" aria-label={label}>{items.map(session)}</ul>;
@@ -507,9 +505,9 @@ export function SessionCards({ rows, action, otherAction }: { rows: Row[]; actio
       {groups.active.length ? list(groups.active, "Активные сеансы") : <p className="admin-meta">На этой странице других активных сеансов нет.</p>}
     </section>
     {otherAction}
-    {groups.history.length > 0 && <details className="admin-session-history"><summary><span><strong>История сеансов</strong><small>{adminNumber(groups.history.length)} завершённых на странице</small></span><ChevronDownIcon size={18}/></summary>
+    {groups.history.length > 0 && <Disclosure variant="row" className="admin-session-history" label="История сеансов" summaryContent={<span className="admin-session-history-copy"><strong>История сеансов</strong><small>{adminNumber(groups.history.length)} завершённых на странице</small></span>}>
       {list(groups.history, "Завершённые сеансы")}
-    </details>}
+    </Disclosure>}
     {groups.unknown.length > 0 && <section aria-label="Сеансы с неизвестным состоянием"><h3 className="admin-session-group-title">Неизвестное состояние</h3>{list(groups.unknown, "Сеансы с неизвестным состоянием")}</section>}
   </div>;
 }

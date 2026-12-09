@@ -17,8 +17,8 @@ describe("operational presentation", () => {
     expect(offerMajorInput("12", "XTR")).toBe("12");
   });
   it("preserves the supported term range and shared currency choices", () => {
-    expect(offerDurations).toHaveLength(36);
-    for (const months of [1, 2, 12, 36]) expect(offerDuration(months)).toBe(months);
+    expect(offerDurations).toEqual([1, 3, 6]);
+    for (const months of [1, 3, 6]) expect(offerDuration(months)).toBe(months);
     expect(offerCurrencies).toEqual(["RUB", "USD", "XTR"]);
   });
   it("distinguishes current offers and pending publications", () => {

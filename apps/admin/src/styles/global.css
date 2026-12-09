@@ -531,16 +531,14 @@
 
 /* P05-D: quiet audit ledger and compact device cards from server classifications. */
 .admin-audit-day { list-style: none; padding: 7px 2px 5px; font-size: .75rem; color: var(--mz-secondary); border-block-end: 1px solid var(--mz-line); }
-.admin-session-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fit,minmax(min(100%,22rem),1fr)); }
-.admin-session-card { border: 1px solid var(--mz-line); background: var(--mz-surface); border-radius: var(--mzt-geometry-card); padding: 12px; display: grid; align-content: start; gap: 10px; min-width: 0; }
-.admin-session-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.admin-session-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--mzt-geometry-dense); background: var(--mz-rail); color: var(--mz-violet); flex: none; }
-.admin-session-identity { display: grid; gap: 3px; flex: 1 1 9rem; min-width: 0; overflow-wrap: anywhere; }
-.admin-session-current { margin: 0; color: var(--mz-violet-hover); font-size: .8rem; }
-.admin-session-facts { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,9rem),1fr)); gap: 8px; margin: 0; }
-.admin-session-facts dt { color: var(--mz-secondary); font-size: .73rem; }
-.admin-session-facts dd { margin: 3px 0 0; font-size: .83rem; overflow-wrap: anywhere; }
-.admin-session-card > .mz-button { justify-self: start; }
+.admin-session-list { list-style:none; padding:0; margin:0; display:grid; gap:0; grid-template-columns:minmax(0,1fr); }
+.admin-session-card { min-inline-size:0; }
+.admin-session-icon { display:grid; place-items:center; width:40px; height:40px; border-radius:var(--mzt-geometry-dense); background:var(--mz-rail); color:var(--mz-violet); flex:none; }
+.admin-session-identity { display:grid; gap:var(--mz-space-1); min-inline-size:0; overflow-wrap:anywhere; }
+.admin-session-current { color:var(--mz-violet-hover); font-size:.8rem; }
+.admin-session-facts { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr)); gap:var(--mz-space-2); margin:0; }
+.admin-session-facts dt { color:var(--mz-secondary); font-size:.73rem; }
+.admin-session-facts dd { margin:3px 0 0; font-size:.83rem; overflow-wrap:anywhere; }
 .admin-security-state, .admin-staff-onboarding { display: flex; flex-wrap: wrap; gap: 10px; align-items: start; }
 .admin-staff-onboarding > * { flex: 1 1 15rem; min-width: 0; }
 
@@ -751,27 +749,17 @@
 .admin-session-groups > section { display:grid; gap:var(--mz-space-1); min-inline-size:0; }
 .admin-session-group-title { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:4px 8px; color:var(--mz-secondary); font-size:.78rem; font-weight:600; margin:0; }
 .admin-session-group-title > span { font-size:.72rem; font-weight:400; }
-.admin-session-groups .admin-session-list { grid-template-columns:minmax(0,1fr); gap:0; }
-.admin-session-groups .admin-session-card { border:0; background:transparent; border-radius:0; padding:0; display:block; }
-.admin-session-groups .admin-session-card + .admin-session-card { border-block-start:1px solid var(--mz-line); }
-.admin-session-groups .admin-session-card[data-current] { background:var(--mz-raised); border-radius:var(--mzt-geometry-card); }
-.admin-session-detail, .admin-session-history { min-inline-size:0; }
-.admin-session-detail > summary, .admin-session-history > summary { list-style:none; cursor:pointer; }
-.admin-session-detail > summary::-webkit-details-marker, .admin-session-history > summary::-webkit-details-marker { display:none; }
-.admin-session-detail > summary:focus-visible, .admin-session-history > summary:focus-visible { outline:1px solid var(--mz-focus); outline-offset:-2px; border-radius:var(--mzt-geometry-dense); }
-.admin-session-detail > .admin-session-heading { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:4px 8px; min-block-size:60px; padding:8px; align-items:center; }
+.admin-session-card + .admin-session-card { border-block-start:1px solid var(--mz-line); }
+.admin-session-card[data-current] { background:var(--mz-raised); border-radius:var(--mzt-geometry-card); }
+.admin-session-heading { display:grid; grid-template-columns:auto minmax(0,1fr); gap:var(--mz-space-1) var(--mz-space-2); align-items:center; min-inline-size:0; }
 .admin-session-heading > .admin-session-icon { grid-row:1 / span 2; }
 .admin-session-heading > .admin-session-identity { grid-column:2; grid-row:1; }
 .admin-session-heading > .admin-session-status { grid-column:2; grid-row:2; min-inline-size:0; }
-.admin-session-heading > svg { grid-column:3; grid-row:1 / span 2; color:var(--mz-secondary); }
-.admin-session-detail[open] > summary > svg, .admin-session-history[open] > summary > svg { transform:rotate(180deg); }
-.admin-session-body { display:grid; gap:var(--mz-space-2); padding:8px; border-block-start:1px solid var(--mz-line); }
+.admin-session-body { display:grid; gap:var(--mz-space-2); padding:var(--mz-space-2); border-block-start:1px solid var(--mz-line); }
 .admin-session-body > .mz-button { justify-self:start; max-inline-size:100%; }
-.admin-session-history { border-block-start:1px solid var(--mz-line); padding-block-start:4px; }
-.admin-session-history > summary { display:flex; align-items:center; justify-content:space-between; gap:8px; min-block-size:52px; padding:8px; color:var(--mz-text); }
-.admin-session-history > summary > span { display:grid; gap:3px; min-inline-size:0; }
-.admin-session-history > summary small { color:var(--mz-secondary); font-size:.75rem; }
-.admin-session-history > summary > svg { flex:none; color:var(--mz-secondary); }
+.admin-session-history { border-block-start:1px solid var(--mz-line); padding-block-start:var(--mz-space-1); }
+.admin-session-history-copy { display:grid; gap:var(--mz-space-1); min-inline-size:0; }
+.admin-session-history-copy small { color:var(--mz-secondary); font-size:.75rem; font-weight:400; }
 /* OA-01: published terms lead; technical metadata remains accessible. */
 .admin-plan-overview, .admin-plan-schedule, .admin-plan-history { display:grid; gap:var(--mz-space-3); min-inline-size:0; }
 .admin-plan-heading, .admin-plan-offer-heading, .admin-plan-offer-meta { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:var(--mz-space-2); min-inline-size:0; }
@@ -788,5 +776,3 @@
 .admin-offer-editor-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--mz-space-2); }
 @media (max-width: 340px) { .admin-offer-editor-pair { grid-template-columns:minmax(0,1fr); } }
 
-/* Embedded dock uses the host panel, not a second visual shell. */
-.mz-command-dock[data-embedded] { border:0; background:transparent; padding:0; }

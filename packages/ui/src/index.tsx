@@ -8,6 +8,7 @@ import { Icon, type IconName } from "./icons";
 import { XIcon, ChevronDownIcon, MoreHorizontalIcon, CheckIcon, AlertTriangleIcon, EyeIcon, EyeOffIcon, InfoIcon, RefreshIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, CopyIcon, FingerprintIcon, ShieldLockIcon, TicketIcon, CircleCheckIcon, LoadingIcon, SearchIcon, CircleXIcon, InboxIcon, ClockIcon, BanknoteIcon } from "./atelier";
 import { LabyrinthBackground } from "./maze";
 import "./passkey-login.css";
+import "./disclosure-row.css";
 export { Icon, type IconName } from "./icons";
 export { FormFeedback } from "./form-feedback";
 export { ActionPortal, CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, type CommandDockItem } from "./command-dock";
@@ -65,8 +66,8 @@ export function IconButton({ icon: Glyph, label, variant = "quiet", ...props }: 
 function ActionGlyph({ icon: Glyph, size }: { icon: IconName | ComponentType<{ size?: number }>; size: number }) {
   return typeof Glyph === "string" ? <Icon name={Glyph} size={size} /> : <Glyph size={size} />;
 }
-export function Disclosure({ label, icon, variant = "info", danger = false, description, lockedOpen = false, priority, impact, iconOnly = false, triggerLabel, className = "", children, onToggle, ...props }:
-  DetailsHTMLAttributes<HTMLDetailsElement> & { label: string; icon?: IconName | ComponentType<{ size?: number }>; variant?: "info" | "action" | "menu" | "compact" | "group"; danger?: boolean; description?: string; lockedOpen?: boolean; priority?: "primary" | "secondary"; impact?: ActionImpact; iconOnly?: boolean; triggerLabel?: string }) {
+export function Disclosure({ label, icon, variant = "info", danger = false, description, lockedOpen = false, priority, impact, iconOnly = false, triggerLabel, className = "", children, onToggle, summaryContent, ...props }:
+  DetailsHTMLAttributes<HTMLDetailsElement> & { label: string; icon?: IconName | ComponentType<{ size?: number }>; variant?: "info" | "action" | "menu" | "compact" | "group" | "row"; summaryContent?: ReactNode; danger?: boolean; description?: string; lockedOpen?: boolean; priority?: "primary" | "secondary"; impact?: ActionImpact; iconOnly?: boolean; triggerLabel?: string }) {
   const compactIcon = variant === "action" && iconOnly && Boolean(icon);
   const actionAppearance = variant === "action" ? actionVariant(priority ?? "secondary", danger ? "critical" : impact) : undefined;
   return <details {...props} className={`mz-disclosure mz-disclosure--${variant} ${className}`} data-danger={danger || actionAppearance === "danger" || undefined}
@@ -75,12 +76,14 @@ export function Disclosure({ label, icon, variant = "info", danger = false, desc
       if (lockedOpen && !event.currentTarget.open) { event.currentTarget.open = true; return; }
       onToggle?.(event);
     }}>
-    <summary className="mz-disclosure-trigger" aria-label={variant === "menu" || compactIcon ? label : undefined} title={compactIcon ? label : undefined}
+    <summary className="mz-disclosure-trigger" aria-label={variant === "menu" || compactIcon || (variant === "row" && summaryContent == null) ? label : undefined} title={compactIcon ? label : undefined}
       aria-disabled={lockedOpen || undefined} onClick={event => { if (lockedOpen) event.preventDefault(); }}>
+      {variant === "row" && summaryContent != null ? <span className="mz-disclosure-row-content">{summaryContent}</span> : <>
       {(icon || variant === "menu") && <span className="mz-disclosure-icon">{variant === "menu" && (icon === undefined || icon === "more") ? <MoreHorizontalIcon size={18} /> : <ActionGlyph icon={icon ?? "more"} size={variant === "group" ? 22 : 18} />}</span>}
       {variant === "group" ? <span className="mz-disclosure-group-copy"><span className="mz-disclosure-label">{label}</span>
         {description && <span className="mz-disclosure-description">{description}</span>}</span>
         : variant !== "menu" && !compactIcon && <span className="mz-disclosure-label">{triggerLabel ?? label}</span>}
+      </>}
       {variant !== "menu" && !compactIcon && <span className="mz-disclosure-chevron"><ChevronDownIcon size={16} /></span>}
     </summary>
     <div className="mz-disclosure-reveal"><div className="mz-disclosure-content">{children}</div></div>

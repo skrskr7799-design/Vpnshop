@@ -85,8 +85,10 @@ function OfferEditorFields({ plan, offers, pending, scheduled = false }: { plan:
     setLimit(String(offer?.deviceLimit ?? plan.deviceLimit ?? 5));
   }
   const editing = selected !== "new";
-  const selectedMissing = editing && !offers.some(row => row.id === selected);
+  const selectedOffer = offers.find(row => row.id === selected);
+  const selectedMissing = editing && (!selectedOffer || !offerDurations.includes(Number(selectedOffer.durationMonths)) || !offerCurrencies.some(code => code === selectedOffer.currency));
   return <div className="admin-offer-editor">
+    {selectedMissing && <p className="admin-meta" role="status">Условия выбранного предложения недоступны для редактирования. Выберите другое предложение.</p>}
     {offers.length > 0 || editing ? <FormField label="Предложение">{control =>
       <Select {...control} value={selected} disabled={pending} onChange={event => selectOffer(event.target.value)}>
         {selectedMissing && <option value={selected}>Предложение изменилось · выберите заново</option>}

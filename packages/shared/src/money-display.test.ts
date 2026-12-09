@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatMinorAmount } from "./money-display";
+import { formatMinorAmount, formatMajorAmountInput, parseMajorAmountInput } from "./money-display";
 
 const normalize = (value: string | null) => value?.replace(/\s/g, " ");
 describe("minor-unit money presentation", () => {
@@ -21,5 +21,22 @@ describe("minor-unit money presentation", () => {
     expect(formatMinorAmount("25", "EUR")).toBeNull();
     expect(formatMinorAmount("1.5", "RUB")).toBeNull();
     expect(formatMinorAmount(Number.MAX_SAFE_INTEGER + 1, "RUB")).toBeNull();
+  });
+});
+
+describe("editable major-unit money presentation", () => {
+  it.each([["200", "RUB", 20000], ["0,01", "USD", 1], ["199.90", "RUB", 19990], ["42", "XTR", 42], ["0", "RUB", 0]] as const)
+    ("round-trips %s %s", (input, currency, minor) => {
+      expect(parseMajorAmountInput(input, currency)).toBe(minor);
+      expect(parseMajorAmountInput(formatMajorAmountInput(minor, currency)!, currency)).toBe(minor);
+    });
+  it("rejects unsupported currencies, unsafe integers and inexact input", () => {
+    for (const input of ["", "-1", "1e2", "1.234", "1,2.3", "1 000", "NaN", "9007199254740992"]) expect(parseMajorAmountInput(input, "RUB")).toBeNull();
+    expect(parseMajorAmountInput("1.0", "XTR")).toBeNull();
+    expect(parseMajorAmountInput("1", "EUR")).toBeNull();
+    expect(formatMajorAmountInput(Number.MAX_SAFE_INTEGER + 1, "USD")).toBeNull();
+    expect(formatMajorAmountInput("1.2", "RUB")).toBeNull();
+    expect(formatMajorAmountInput("1", "EUR")).toBeNull();
+    expect(formatMajorAmountInput(101, "USD")).toBe("1,01");
   });
 });
