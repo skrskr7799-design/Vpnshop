@@ -104,6 +104,15 @@ jobs:
           path: ${{ runner.temp }}/mzt-format-audit.json
           if-no-files-found: error
 
+      - name: RF-04B Atelier source inventory
+        run: node scripts/audit-atelier.mjs "$RUNNER_TEMP/mzt-atelier-audit.json"
+      - name: Upload Atelier source inventory
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: mzt-atelier-audit-${{ github.sha }}
+          path: ${{ runner.temp }}/mzt-atelier-audit.json
+          if-no-files-found: error
+
       - name: Build workspace
         id: build
         run: pnpm build
