@@ -109,7 +109,15 @@ jobs:
         run: pnpm build
 
       - name: Check frontend entry budgets before expensive browser and DB tests
+        id: bundle-budget
         run: node scripts/atelier-bundle-evidence.mjs "$RUNNER_TEMP/mzt-visual/atelier-bundles.json"
+      - name: Upload bundle budget evidence immediately
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: atelier-bundles-${{ github.sha }}
+          path: ${{ runner.temp }}/mzt-visual/atelier-bundles.json
+          if-no-files-found: error
 
       - name: Unit tests
         env:

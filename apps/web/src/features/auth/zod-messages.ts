@@ -1,8 +1,8 @@
-import { z } from "zod";
+import { config } from "zod/v4/core";
 
 // Русские тексты ошибок валидации для форм (контракт схем остаётся общим с бэкендом).
 export function configureZodMessages(): void {
-  z.config({
+  config({
     customError: (issue) => {
       switch (issue.code) {
         case "invalid_type":
