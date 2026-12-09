@@ -45,6 +45,8 @@ export function parseMajorAmountInput(value: string, currency: string): number |
   // Accept a decimal comma or point, not grouped, exponential or ambiguous input.
   const match = /^(\d{1,16})(?:[.,](\d{1,2}))?$/.exec(value.trim());
   if (!match || (digits === 0 && match[2])) return null;
-  const minor = digits === 0 ? BigInt(match[1]) : BigInt(match[1]) * 100n + BigInt((match[2] ?? "").padEnd(2, "0"));
+  const whole = match[1];
+  if (whole === undefined) return null;
+  const minor = digits === 0 ? BigInt(whole) : BigInt(whole) * 100n + BigInt((match[2] ?? "").padEnd(2, "0"));
   return minor <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(minor) : null;
 }
