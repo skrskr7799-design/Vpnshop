@@ -357,7 +357,7 @@ export function SubscriptionPage() {
       </Disclosure>
     </Panel>}
     <h2 className="mzt-section-title"><HistoryIcon size={19} />История подписки</h2>
-    <PageList<OwnerPeriod> path="/me/subscription/periods" records empty="История пока пуста" emptyIcon="clock" emptyDescription="Здесь будут отображаться активации и продления подписки." render={period =>
+    <PageList<OwnerPeriod> path="/me/subscription/periods" records empty="История пока пуста" emptyIcon={HistoryIcon} emptyDescription="Здесь будут отображаться активации и продления подписки." render={period =>
       <RecordCard density="balanced" reference={<span title={period.id}>Период / № {shortReference(period.id)}</span>}
         status={sub?.currentPeriod?.id === period.id ? <Status registry={subscriptionPeriodContext} value="CURRENT" mode="compact"/> : undefined}
         title={period.snapshot ? titleOf(period.snapshot) : ({ PURCHASE: "Покупка", COMPENSATION: "Компенсация", PANEL: "Синхронизированная подписка", ADMIN: "Изменение подписки" })[period.kind]}

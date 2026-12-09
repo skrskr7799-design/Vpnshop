@@ -14,7 +14,7 @@ import type { AccessTarget } from "./access-recovery-store";
 import { Status, StatusView } from "@vpn/ui/status";
 import { panelAccessStatus } from "@vpn/ui/status/registry/access";
 import { connectionPresentation } from "./status-presentation";
-import { Button, Card, CopyField, ConfirmDialog, ConfirmationBridge, LivingActionStatus, IconButton, InfoTip, PageHeader, PlatformSelector, type PlatformChoice, type IconName, buttonClass } from "@vpn/ui";
+import { Button, Card, CopyField, ConfirmDialog, ConfirmationBridge, LivingActionStatus, IconButton, InfoTip, PageHeader, PlatformSelector, type PlatformChoice, buttonClass } from "@vpn/ui";
 import qrcode from "qrcode-generator";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
@@ -123,14 +123,14 @@ export function ConnectionCard({ compact = false, canChooseTariff = false }: { c
 }
 
 const platforms = {
-  ios: { label: "iPhone и iPad", icon: "phone", source: "App Store" },
-  android: { label: "Android", icon: "phone", source: "Google Play" },
-  androidTv: { label: "Android TV", icon: "tv", source: "Google Play на телевизоре" },
-  appleTv: { label: "Apple TV", icon: "tv", source: "App Store на Apple TV" },
-  windows: { label: "Windows", icon: "laptop", source: "сайта разработчика" },
-  mac: { label: "macOS", icon: "laptop", source: "App Store или сайта разработчика" },
-  other: { label: "Другое устройство", icon: "monitor", source: null },
-} satisfies Record<string, { label: string; icon: IconName; source: string | null }>;
+  ios: { label: "iPhone и iPad", source: "App Store" },
+  android: { label: "Android", source: "Google Play" },
+  androidTv: { label: "Android TV", source: "Google Play на телевизоре" },
+  appleTv: { label: "Apple TV", source: "App Store на Apple TV" },
+  windows: { label: "Windows", source: "сайта разработчика" },
+  mac: { label: "macOS", source: "App Store или сайта разработчика" },
+  other: { label: "Другое устройство", source: null },
+} satisfies Record<string, { label: string; source: string | null }>;
 type Platform = PlatformChoice | "other";
 
 function detectedPlatform(): Platform {

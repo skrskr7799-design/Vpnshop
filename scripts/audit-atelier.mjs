@@ -11,6 +11,8 @@ const master=JSON.parse(await readFile(join(root,"docs/design/atelier/MZT-Icon-M
 const registry=await readFile(join(root,"packages/ui/src/icons.tsx"),"utf8");
 const legacy=new Set([...registry.matchAll(/^  (\w+): "/gm)].map(x=>x[1]));
 const files=[],sites=[],named=new Map(),assets=[],dynamic=[];
+const compatibilityNames=["SupportStatusSymbol","SupportPrioritySymbol","MobileNavigation","MobileSidebar","emptyIcons"];
+const compatibility=Object.fromEntries(compatibilityNames.map(name=>[name,[]]));
 const iconFields=new Set(["icon","headerIcon","emptyIcon","leadingIcon","iconName"]);
 function location(file,node,path){const pos=file.getLineAndCharacterOfPosition(node.getStart(file));return {path,line:pos.line+1,column:pos.character+1};}
 function record(file,node,path,kind,extra={}){sites.push({...location(file,node,path),kind,...extra,source:node.getText(file).replace(/\s+/g," ").slice(0,240)});}
@@ -25,15 +27,32 @@ async function scan(dir){
     const code=await readFile(absolute,"utf8");
     const file=ts.createSourceFile(path,code,ts.ScriptTarget.Latest,true,entry.name.endsWith(".tsx")?ts.ScriptKind.TSX:ts.ScriptKind.TS);
     assert.equal(file.parseDiagnostics.length,0,"Syntax diagnostics: "+path);
-    const aliases=new Map();
+    const aliases=new Map(),compatAliases=new Map();
     for(const node of file.statements){
       if(!ts.isImportDeclaration(node))continue;
       const mod=textOf(node.moduleSpecifier),bindings=node.importClause?.namedBindings;
+      if(bindings&&ts.isNamedImports(bindings)){
+        for(const b of bindings.elements){
+          const name=(b.propertyName??b.name).text;
+          if(compatibilityNames.includes(name))compatAliases.set(b.name.text,name);
+        }
+      }
       if(mod?.includes("atelier")&&bindings&&ts.isNamedImports(bindings)){
         for(const b of bindings.elements){const name=(b.propertyName??b.name).text;if(!name.endsWith("Icon"))continue;aliases.set(b.name.text,name);if(!named.has(name))named.set(name,[]);named.get(name).push({...location(file,b,path),kind:"import"});}
       }
     }
     function walk(node){
+      if(ts.isIdentifier(node)){
+        const name=compatAliases.get(node.text)??node.text;
+        if(compatibilityNames.includes(name)){
+          const parent=node.parent;
+          const kind=ts.isImportSpecifier(parent)?"import":ts.isExportSpecifier(parent)?"reexport":
+            (ts.isFunctionDeclaration(parent)||ts.isVariableDeclaration(parent))&&parent.name===node?"declaration":
+            (ts.isJsxOpeningElement(parent)||ts.isJsxSelfClosingElement(parent))&&parent.tagName===node?"jsx":
+            ts.isJsxClosingElement(parent)&&parent.tagName===node?"jsx-close":"reference";
+          compatibility[name].push({...location(file,node,path),kind});
+        }
+      }
       if(ts.isImportDeclaration(node)||ts.isExportDeclaration(node)||ts.isCallExpression(node)&&node.expression.kind===ts.SyntaxKind.ImportKeyword){
         const spec=ts.isCallExpression(node)?node.arguments[0]:node.moduleSpecifier;
         const mod=textOf(spec);
@@ -76,9 +95,17 @@ for(const dir of ["apps/admin/src","apps/web/src","packages/ui/src","apps/admin/
 }
 const rows=master.rows.map(row=>({id:row.id,pass:row.pass,label:row.label,decision:row.decision,originalAnchors:row.source_anchors,components:(row.sdk_components??[]).map(name=>({name,locations:named.get(name)??[]}))}));
 const summary={sourceFiles:files.length,assetFiles:assets.length,mapRows:rows.length,namedFamiliesImported:named.size,counts:Object.fromEntries([...new Set(sites.map(s=>s.kind))].sort().map(k=>[k,sites.filter(s=>s.kind===k).length])),dynamicImports:dynamic.length};
-const report={summary,limitations:["AST inventory only: dynamic expressions need caller tracing; import presence does not establish implementation of a map row.","Protected illustrations and unused compatibility definitions may legitimately appear. No automatic replacements."],files,assets,rows,sites,dynamic};
+const compatibilitySummary=Object.fromEntries(Object.entries(compatibility).map(([name,locations])=>[name,{
+  applicationReferences:locations.filter(site=>site.path.startsWith("apps/")&&!["import","reexport","declaration","jsx-close"].includes(site.kind)).length,
+  sharedReferences:locations.filter(site=>site.path.startsWith("packages/ui/")&&!["import","reexport","declaration","jsx-close"].includes(site.kind)).length,
+  declarations:locations.filter(site=>site.kind==="declaration").length,
+  imports:locations.filter(site=>site.kind==="import").length,
+  reexports:locations.filter(site=>site.kind==="reexport").length
+}]));
+const report={summary,compatibilitySummary,compatibility,limitations:["AST inventory only: dynamic expressions need caller tracing; import presence does not establish implementation of a map row.","Protected illustrations and unused compatibility definitions may legitimately appear. No automatic replacements.","Compatibility reference counts are lexical (including imported aliases); namespace access, computed references and transitive runtime reachability need independent review. Zero references does not authorize deletion."],files,assets,rows,sites,dynamic};
 const output=resolve(process.argv[2]??"atelier-final-inventory.json");await mkdir(dirname(output),{recursive:true});await writeFile(output,JSON.stringify(report,null,2)+"\n");
 console.log("RF-04B inventory",JSON.stringify(summary));
+console.log("RF-04B compatibility references",JSON.stringify(compatibilitySummary));
 assert.equal(new Set(rows.map(r=>r.id)).size,204,"Master decision count/uniqueness changed");
 assert.equal(rows.length,204,"Master row count changed");
 assert.deepEqual(dynamic,[],"Full Atelier dynamic registry must not be imported");
