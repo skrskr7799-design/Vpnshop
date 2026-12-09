@@ -761,7 +761,9 @@
 .admin-session-history-copy { display:grid; gap:var(--mz-space-1); min-inline-size:0; }
 .admin-session-history-copy small { color:var(--mz-secondary); font-size:.75rem; font-weight:400; }
 /* OA-01: published terms lead; technical metadata remains accessible. */
-.admin-plan-overview, .admin-plan-schedule, .admin-plan-history { display:grid; gap:var(--mz-space-3); min-inline-size:0; }
+.admin-plan-overview, .admin-plan-schedule, .admin-plan-history { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--mz-space-3); min-inline-size:0; }
+/* Keep wide history tables inside their existing shared DataTable scroll container. */
+.admin-plan-schedule > *, .admin-plan-history > * { min-inline-size:0; max-inline-size:100%; }
 .admin-plan-heading, .admin-plan-offer-heading, .admin-plan-offer-meta { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:var(--mz-space-2); min-inline-size:0; }
 .admin-plan-heading h2, .admin-plan-offer-heading > span:first-child { overflow-wrap:anywhere; }
 .admin-plan-overview > h3 { font-size:.85rem; color:var(--mz-secondary); }
