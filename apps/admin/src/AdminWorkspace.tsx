@@ -324,7 +324,7 @@ function CustomerDetails({ row }: { row: Row }) {
       </div>
       {coverage && <div className="customer-summary__coverage">
         {days !== null && <span><strong>{adminNumber(days)}</strong> дн. · до {adminTime(coverage.endsAt, "audit")}</span>}
-        {coverage.deviceLimit != null && <span><Icon name="monitor" size={18} />Лимит устройств: {adminNumber(coverage.deviceLimit)}</span>}
+        {coverage.deviceLimit != null && <span><MonitorIcon size={18} />Лимит устройств: {adminNumber(coverage.deviceLimit)}</span>}
       </div>}
     </section>
     <Tabs capsule label="Разделы карточки пользователя" items={tabs} value={tab} onChange={setTab}>

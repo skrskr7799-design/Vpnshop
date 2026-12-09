@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { commandGlyph, commandPresentation } from "./command-presentation";
 import { Disclosure, SecureConfirmationDialog, QuietSignal } from "@vpn/ui";
 import { ErrorSignal } from "@vpn/ui/error-signal";
-import { PlusIcon, EditIcon, CheckIcon, StopIcon, ArchiveIcon, RefreshIcon, PauseIcon, PlayIcon, SendIcon, XIcon, EyeIcon, TerminalSquareIcon, InfoIcon, AlertTriangleIcon } from "@vpn/ui/atelier";
+import { PlusIcon, EditIcon, CheckIcon, StopIcon, ArchiveIcon, RefreshIcon, PauseIcon, PlayIcon, SendIcon, XIcon, EyeIcon, TerminalSquareIcon, InfoIcon, AlertTriangleIcon, RefundIcon, CardIcon, CalendarClockIcon, CalendarPlusIcon, CalendarMinusIcon, MonitorIcon } from "@vpn/ui/atelier";
 
 describe("Atelier contextual administrative actions",()=>{
   const cases = [
@@ -51,18 +51,29 @@ describe("Atelier contextual administrative actions",()=>{
     expect(html).toContain("Остановить сверку");
   });
   it.each([
-    ["subscription.change",{kind:"EXTEND"},"plus"],
-    ["subscription.change",{kind:"SHORTEN"},"minus"],
-    ["audience.apply",{kind:"COMPENSATE"},"clock"],
     ["audience.apply",{kind:"REVOKE_SESSIONS"},"out"],
     ["user.panel_access.request",{kind:"UNLINK_ONE"},"unlink"],
     ["user.panel_access.request",{kind:"ROTATE"},"key"],
     ["staff.totp.request",{},"shield"],
-    ["refund.approve",{},"money"],
     ["support.action",{},"support"],
   ] as const)("leaves domain-specific %s for the approved later mapping",(operation,payload,legacy)=>{
     expect(commandGlyph(operation,payload)).toBe(legacy);
     expect(commandPresentation(operation,payload).icon).toBe(legacy);
+  });
+  it.each([
+    ["refund.approve",{},RefundIcon,"money",false],
+    ["refund.request",{},RefundIcon,"money",false],
+    ["payment.case_review",{},CardIcon,"receipt",false],
+    ["plan.schedule",{},CalendarClockIcon,"clock",false],
+    ["subscription.compensate",{},CalendarPlusIcon,"clock",false],
+    ["audience.apply",{kind:"COMPENSATE"},CalendarPlusIcon,"clock",false],
+    ["subscription.change",{kind:"EXTEND"},CalendarPlusIcon,"plus",false],
+    ["subscription.change",{kind:"SHORTEN"},CalendarMinusIcon,"minus",true],
+    ["subscription.change",{kind:"DEVICE_LIMIT"},MonitorIcon,"monitor",false],
+  ] as const)("renders contextual finance glyph %s with unchanged policy",(operation,payload,Glyph,legacy,danger)=>{
+    expect(commandGlyph(operation,payload)).toBe(Glyph);
+    expect(commandPresentation(operation,payload)).toEqual({icon:legacy,danger});
+    expect(renderToStaticMarkup(<SecureConfirmationDialog open title="Проверить изменения" onClose={()=>{}} headerIcon={commandGlyph(operation,payload)}>Данные</SecureConfirmationDialog>)).toContain(renderToStaticMarkup(<Glyph size={22}/>));
   });
   it("keeps info default, explicit glyph priority and warning branches distinct",()=>{
     expect(renderToStaticMarkup(<QuietSignal tone="info">Принято</QuietSignal>)).toContain(renderToStaticMarkup(<InfoIcon size={16}/>));

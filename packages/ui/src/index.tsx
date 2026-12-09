@@ -258,8 +258,8 @@ export function StatusIndicator({ status, tone = statusTone(status), appearance 
 export function Card({ className = "", geometry = "rounded", geometrySize = "card", ...props }: HTMLAttributes<HTMLElement> & { geometry?: GeometryFamily; geometrySize?: GeometrySize }) {
   return <section {...props} {...geometryAttributes(geometry, geometrySize)} className={"mz-card " + className} />;
 }
-export function MetricCard({ label, value, icon, children, compact = false }: { label: string; value: ReactNode; icon?: IconName; children?: ReactNode; compact?: boolean }) {
-  return <Card className={"mz-metric" + (compact ? " mz-metric--compact" : "")}>{icon && <span className="mz-metric-icon"><Icon name={icon} /></span>}
+export function MetricCard({ label, value, icon, children, compact = false }: { label: string; value: ReactNode; icon?: IconName | ComponentType<{ size?: number }>; children?: ReactNode; compact?: boolean }) {
+  return <Card className={"mz-metric" + (compact ? " mz-metric--compact" : "")}>{icon && <span className="mz-metric-icon"><ActionGlyph icon={icon} size={20}/></span>}
     <div className="mz-metric-body"><h2>{label}</h2><div className="mz-metric-value">{value}</div>{children}</div></Card>;
 }
 /** Observation freshness is distinct from whether an integration is configured. */

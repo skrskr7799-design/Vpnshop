@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode, type ComponentType } from "react";
 import { Disclosure, IconButton, CodeDisplay } from "./index";
 import { Icon, type IconName } from "./icons";
 import { CopyIcon } from "./atelier";
@@ -95,7 +95,7 @@ export type RecordDensity = "compact" | "balanced" | "detailed";
 /** The four approved zones. Domain labels, status, amounts, links and details
  * are supplied by the caller. Density changes spacing, not data visibility. */
 export function RecordCard({ reference, status, title, icon, meta, body, value, action, details, density = "balanced" }: {
-  reference: ReactNode; status?: ReactNode; title: ReactNode; icon?: IconName;
+  reference: ReactNode; status?: ReactNode; title: ReactNode; icon?: IconName | ComponentType<{ size?: number }>;
   meta?: ReactNode; body?: ReactNode; value?: ReactNode; action?: ReactNode; details?: ReactNode; density?: RecordDensity;
 }) {
   return <div className="mz-record-card" data-density={density} {...geometryAttributes("rounded", density === "compact" ? "dense" : "card")}>
@@ -104,7 +104,7 @@ export function RecordCard({ reference, status, title, icon, meta, body, value, 
       {status != null && <div className="mz-record-status">{status}</div>}
     </div>
     <div className="mz-record-content" data-has-icon={icon ? true : undefined}>
-      {icon && <span className="mz-record-avatar mz-record-glyph"><Icon name={icon} size={22}/></span>}
+      {icon && <span className="mz-record-avatar mz-record-glyph">{typeof icon === "string" ? <Icon name={icon} size={22}/> : (()=>{const Glyph=icon;return <Glyph size={22}/>;})()}</span>}
       <div className="mz-record-content-copy">
         <h2>{title}</h2>
         {meta != null && <div className="mz-record-secondary">{meta}</div>}

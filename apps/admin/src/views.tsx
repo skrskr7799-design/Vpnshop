@@ -1,3 +1,5 @@
+import { SubscriptionIcon, ReceiptIcon, BanknoteIcon, CardIcon, QueueIcon } from "@vpn/ui/atelier";
+import type { ComponentType } from "react";
 import { Identity, RecordReference, RecordFacts, RecordCard, RecordList, shortReference } from "@vpn/ui/records";
 import { FilterIcon, CopyIcon, RefreshIcon, ArrowLeftIcon, ArrowRightIcon } from "@vpn/ui/atelier";
 import "@vpn/ui/records/style.css";
@@ -542,7 +544,7 @@ export function Freshness({ source }: { source: MetricSource }) {
 }
 
 function DashboardMetric({ title, icon, source, field, detailField, severity, zeroLabel, href, horizontal = false }: {
-  title: string; icon: IconName; source?: MetricSource<Record<string, unknown>>; field: string; detailField?: string;
+  title: string; icon: IconName | ComponentType<{ size?: number }>; source?: MetricSource<Record<string, unknown>>; field: string; detailField?: string;
   severity?: "warning" | "danger"; zeroLabel?: string; href?: string; horizontal?: boolean;
 }) {
   const value = source?.data?.[field];
@@ -556,7 +558,7 @@ function DashboardMetric({ title, icon, source, field, detailField, severity, ze
   if (href) return <div className="admin-density-task" data-horizontal={horizontal || undefined} data-positive={fresh && typeof value === "number" && value > 0 || undefined}
     data-zero={fresh && value === 0 || undefined}>
     <Link to={href} className="admin-density-task-link">
-      <Icon name={icon} size={19} /><span className="admin-density-task-name">{title}</span>
+      {typeof icon === "string" ? <Icon name={icon} size={19} /> : (()=>{const Glyph=icon;return <Glyph size={19}/>;})()}<span className="admin-density-task-name">{title}</span>
       <strong className="admin-density-task-value">{shownValue}</strong>
       {horizontal && <Icon name="arrow" size={15} />}
     </Link>
@@ -569,9 +571,9 @@ function DashboardMetric({ title, icon, source, field, detailField, severity, ze
   </MetricCard>;
 }
 
-function DashboardSource({ title, source, icon, paired = false }: { title: string; source?: MetricSource; icon: IconName; paired?: boolean }) {
+function DashboardSource({ title, source, icon, paired = false }: { title: string; source?: MetricSource; icon: IconName | ComponentType<{ size?: number }>; paired?: boolean }) {
   return <section className="admin-dashboard-source" data-paired={paired || undefined}>
-    <h3><Icon name={icon} size={17} />{title}</h3>
+    <h3>{typeof icon === "string" ? <Icon name={icon} size={17} /> : (()=>{const Glyph=icon;return <Glyph size={17}/>;})()}{title}</h3>
     {source ? <><Freshness source={source} />
       {source.data !== null && source.state !== "UNAVAILABLE" && <div className="admin-density-source-data">
         {source.data && typeof source.data === "object" && !Array.isArray(source.data)
@@ -661,7 +663,7 @@ export function Dashboard() {
               <DashboardMetric href="/jobs?overdue=true" title="Задержки выдачи" icon="clock" source={data.jobs} field="overdue" severity="warning" zeroLabel="Нет просроченных задач" />
               <DashboardMetric href="/jobs?status=NEEDS_REVIEW" title="Ошибки и сверка выдачи" icon="connect" source={data.jobs} field="errors" severity="danger" zeroLabel="Нет ошибок выдачи" />
             </div>}
-            {finance && <DashboardMetric href="/payments/attempts?stuck=true" horizontal title="Платежи, требующие проверки" icon="receipt" source={data.payments} field="stuck" severity="warning" zeroLabel="Нет платежей, требующих проверки" />}
+            {finance && <DashboardMetric href="/payments/attempts?stuck=true" horizontal title="Платежи, требующие проверки" icon={CardIcon} source={data.payments} field="stuck" severity="warning" zeroLabel="Нет платежей, требующих проверки" />}
           </Card>}
           {canReadSupport && <Card className="admin-density-support"><DashboardMetric href="/support" horizontal title="Открытые обращения" icon="support" source={data.support} field="open" zeroLabel="Нет открытых обращений" /></Card>}
         </div>
@@ -674,9 +676,9 @@ export function Dashboard() {
       <h2>Показатели магазина</h2>
       <div className="admin-balance-kpis">
         <DashboardMetric title="Новые клиенты" icon="users" source={data.users} field="new" detailField="total" />
-        <DashboardMetric title="Активные подписки" icon="layers" source={data.subscriptions} field="active" detailField="panelReady" />
-        <DashboardMetric title="Зачтённые заказы" icon="receipt" source={data.orders} field="paid" />
-        {finance ? <MetricCard label="Движения по валюте" icon="money" value={movements?.state === "FRESH" && movements.data?.length
+        <DashboardMetric title="Активные подписки" icon={SubscriptionIcon} source={data.subscriptions} field="active" detailField="panelReady" />
+        <DashboardMetric title="Зачтённые заказы" icon={ReceiptIcon} source={data.orders} field="paid" />
+        {finance ? <MetricCard label="Движения по валюте" icon={BanknoteIcon} value={movements?.state === "FRESH" && movements.data?.length
           ? <div className="admin-currency-values">{movements.data.map(row => <p key={String(row.currency)}>
             {typeof row.captured === "string" ? currencyMovement(row.captured, String(row.currency)) : "—"}</p>)}</div> : "—"}>
           {movements ? <><p className="admin-meta">Поступления за период</p>{movements.state !== "FRESH" && <Freshness source={movements} />}</> : <p className="admin-meta">Нет данных</p>}
@@ -687,8 +689,8 @@ export function Dashboard() {
           <Card>
             <div className="admin-panel-title"><h2><Icon name="pulse" size={19} />Рабочие показатели</h2></div>
             <div className="admin-workstream">
-              <DashboardSource title="Платежи" icon="money" source={data.payments} paired />
-              <DashboardSource title="Выдача подписок" icon="layers" source={data.jobs} paired />
+              <DashboardSource title="Платежи" icon={CardIcon} source={data.payments} paired />
+              <DashboardSource title="Выдача подписок" icon={QueueIcon} source={data.jobs} paired />
             </div>
             {movements?.data?.length && movements.state !== "UNAVAILABLE" ? <FinanceSummary rows={movements.data} /> : null}
           </Card>

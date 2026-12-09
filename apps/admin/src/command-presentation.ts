@@ -1,6 +1,6 @@
 import type { IconName } from "@vpn/ui";
 import type { ComponentType } from "react";
-import { PlusIcon, EditIcon, CheckIcon, StopIcon, ArchiveIcon, RefreshIcon, PauseIcon, PlayIcon, SendIcon, XIcon, EyeIcon, TerminalSquareIcon } from "@vpn/ui/atelier";
+import { PlusIcon, EditIcon, CheckIcon, StopIcon, ArchiveIcon, RefreshIcon, PauseIcon, PlayIcon, SendIcon, XIcon, EyeIcon, TerminalSquareIcon, RefundIcon, CardIcon, CalendarClockIcon, CalendarPlusIcon, CalendarMinusIcon, MonitorIcon } from "@vpn/ui/atelier";
 import type { ActionImpact } from "@vpn/ui/actions";
 
 // Presentation only: authorization and confirmation remain governed by adminCommandPolicy.
@@ -125,11 +125,18 @@ const systemGlyphs: Readonly<Partial<Record<string, ComponentType<{ size?: numbe
   "audience.apply": SendIcon,
   "user.registration.cancel": XIcon,
   "audience.preview": EyeIcon,
+  "refund.approve": RefundIcon,
+  "refund.request": RefundIcon,
+  "payment.case_review": CardIcon,
+  "plan.schedule": CalendarClockIcon,
+  "subscription.compensate": CalendarPlusIcon,
 };
 export function commandGlyph(operation: string, payload: Readonly<Record<string, unknown>> = {}): IconName | ComponentType<{ size?: number }> {
   const legacy = commandPresentation(operation, payload).icon;
-  // Audience actions for revoke/compensate have higher-priority domain mappings.
-  if (operation === "audience.apply" && (payload.kind === "REVOKE_SESSIONS" || payload.kind === "COMPENSATE")) return legacy;
+  // F20–F23 override generic plus/minus/clock without changing command policy.
+  if (operation === "subscription.change") return payload.kind === "EXTEND" ? CalendarPlusIcon : payload.kind === "SHORTEN" ? CalendarMinusIcon : MonitorIcon;
+  if (operation === "audience.apply" && payload.kind === "COMPENSATE") return CalendarPlusIcon;
+  if (operation === "audience.apply" && payload.kind === "REVOKE_SESSIONS") return legacy;
   if (Object.prototype.hasOwnProperty.call(systemGlyphs, operation)) return systemGlyphs[operation]!;
   return legacy === "terminal" ? TerminalSquareIcon : legacy;
 }
