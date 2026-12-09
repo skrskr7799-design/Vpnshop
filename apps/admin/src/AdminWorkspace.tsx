@@ -176,9 +176,11 @@ function Shell() {
   const visibleLinks = visibleGroups.flatMap(group => group.links);
   const deckGroups = visibleGroups.map(group => ({ title: group.title, links: group.links.map(([path, label, , icon]) => ({ path, label, icon, quickLabel: path === "/users" ? "Клиенты" : undefined })) }));
   const active = visibleLinks.find(([path]) => path !== "/" && location.pathname.startsWith(path))?.[1] ?? "Обзор";
+  // Only a page transition owns main focus. Query/hash navigation (including
+  // keyboard-operated tabs) keeps focus with the initiating control.
   useLayoutEffect(() => {
     main.current?.focus({ preventScroll: true });
-  }, [location.key]);
+  }, [location.pathname]);
   useEffect(() => {
     document.title = active + " — " + brand;
   }, [active, brand]);

@@ -928,6 +928,7 @@ try {
   await evaluate('document.querySelector("[role=tab][aria-selected=true]").focus()');
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "End", code: "End", windowsVirtualKeyCode: 35 });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "End", code: "End", windowsVirtualKeyCode: 35 });
+  await until('location.hash === "#journal" && document.querySelector(".admin-customer .mz-tabs [aria-selected=true]")?.textContent === "Журнал"');
   await until(`(() => {
     const selected = document.activeElement;
     const tabs = document.querySelector(".admin-customer .mz-tabs");
@@ -938,6 +939,14 @@ try {
       && tabs.scrollWidth <= tabs.clientWidth + 1
       && Boolean(document.getElementById(selected.getAttribute("aria-controls")));
   })()`);
+  // Hash-only navigation must not let the shell steal keyboard focus.
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Home", code: "Home", windowsVirtualKeyCode: 36 });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Home", code: "Home", windowsVirtualKeyCode: 36 });
+  await until('location.hash === "" && document.activeElement.matches(".admin-customer .mz-tabs [role=tab][aria-selected=true]") && document.activeElement.textContent === "Обзор"');
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "End", code: "End", windowsVirtualKeyCode: 35 });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: "End", code: "End", windowsVirtualKeyCode: 35 });
+  await until('location.hash === "#journal" && document.activeElement.matches(".admin-customer .mz-tabs [role=tab][aria-selected=true]") && document.activeElement.textContent === "Журнал"');
+  console.log("MZT desktop customer tabs: Home/End preserve active tab focus across hash navigation");
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   await click("К списку");
   await until("location.pathname === '/users' && location.search.includes('status=ACTIVE')");
