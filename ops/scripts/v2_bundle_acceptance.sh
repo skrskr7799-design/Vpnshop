@@ -145,6 +145,17 @@ tls_material public old
 install_tls admin old
 install_tls public old
 openssl rand -base64 32 | sudo -n sh -c "umask 077; cat > '$root/secrets/logical_key'; chown 999:999 '$root/secrets/logical_key'; chmod 0400 '$root/secrets/logical_key'"
+# Validate the exact publisher-owned layout before the first native launch.
+previous_release="$root/releases/$previous"
+for directory in "$root" "$root/state" "$root/releases" "$root/secrets" "$root/backups" "$root/config" "$previous_release"; do
+  owner=$(sudo -n stat -c %u "$directory")
+  mode=$(sudo -n stat -c %a "$directory")
+  if [[ $owner != 0 ]] || (( 8#$mode & 022 )); then
+    printf '::error title=Published layout::%s has owner %s and mode %s\n' "$directory" "$owner" "$mode"
+    exit 1
+  fi
+  [[ $(sudo -n stat -c %F "$directory") == directory ]]
+done
 vp up
 [[ $(get_public api/ready) == 200 ]]
 jq -nc --arg password "df5-$(openssl rand -hex 24)" \
