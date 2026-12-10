@@ -460,11 +460,14 @@ class ConfigurationTests(unittest.TestCase):
                  "PUBLIC_TLS_PORT": "18443", "ADMIN_TLS_PORT": "18444", "ADMIN_ACCESS_MODE": "local",
                  "ADMIN_2FA_POLICY": "required", "PUBLIC_INGRESS_MODE": "external-http",
                  "V2_PUBLIC_INGRESS_PORT": "18080"}
-        containers = [["a" * 64, "db", "running", "False"], ["b" * 64, "admin-edge", "running", "False"]]
+        containers = [["a" * 64, "db", "running", "False"], ["b" * 64, "admin-edge", "running", "False"],
+                      ["c" * 64, "public-api", "running", "False"]]
 
         def docker(args, **_):
             if args[1:2] == ["exec"]:
-                raise cli.ReleaseError("Docker read-only command failed")
+                if "pg_isready" in args:
+                    raise cli.ReleaseError("Docker read-only command failed")
+                return SimpleNamespace(returncode=0, stdout=b"")
             if args[1:2] == ["inspect"] and "NanoCpus" in args[-2]:
                 return SimpleNamespace(stdout=b"750000000 0 0 268435456")
             if args[1] in {"version", "compose"}:
@@ -488,6 +491,7 @@ class ConfigurationTests(unittest.TestCase):
         self.assertRegex(display, r"admin-edge listener +reachable")
         self.assertRegex(display, r"admin-edge served TLS +ERROR: missing certificate")
         self.assertRegex(display, r"PostgreSQL server +ERROR")
+        self.assertRegex(display, r"public-api internal readiness +ready")
         self.assertIn("CPU 0.75 cores · RAM 256 MiB", display)
 
     def test_tcp_port_collision_considers_ipv4_ipv6_wildcards_and_port(self):

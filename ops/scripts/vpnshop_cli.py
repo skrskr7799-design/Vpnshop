@@ -357,6 +357,15 @@ def container_health(identity):
     return result or "NOT APPLICABLE: no healthcheck"
 
 
+def probe_container_readiness(identity, name):
+    routes = {"public-api": "3000/api/ready", "admin-api": "3001/ready", "worker": "3002/ready",
+              "billing": "3003/ready", "notifications": "3004/ready"}
+    url = "http://127.0.0.1:" + routes[name]
+    program = "fetch(process.argv[1], {signal: AbortSignal.timeout(3500)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+    result = call(["docker", "exec", identity, "node", "-e", program, url], timeout=12, check=False)
+    demand(result.returncode == 0, "internal readiness endpoint unavailable or not ready")
+
+
 def certificate_expiry(path):
     valid = call(["openssl", "x509", "-in", str(path), "-noout", "-checkend", "0"], check=False, timeout=10)
     demand(valid.returncode == 0, "missing, malformed or expired")
@@ -1708,6 +1717,9 @@ class Deployment:
                     safe_line(f"Container {name}", state)
                     if state == "running":
                         results.check(f"Container {name} health", lambda: container_health(identity))
+                        if doctor and name in {"public-api", "admin-api", "worker", "billing", "notifications"}:
+                            results.check(f"{name} internal readiness", lambda: probe_container_readiness(identity, name),
+                                          render=lambda _: "ready")
             if role != "edge":
                 db = next((row for row in workloads or () if row[1] == "db" and row[2] == "running"), None)
                 if db:
@@ -1738,7 +1750,7 @@ class Deployment:
         interfaces = results.check("Host interfaces", host_interfaces, render=lambda value: (
             len(value) if value is not None else "NOT CHECKED: ip is unavailable")) if doctor else None
         if doctor and model:
-            self.diagnose_listeners(results, role, api, settings, flags, interfaces)
+            self.diagnose_listeners(results, role, api, settings, flags, interfaces, bool(docker))
         elif doctor:
             results.unavailable("Configured listeners", "valid settings required")
             safe_line("External access", "NOT CHECKED: verify from an intended remote client or proxy")
@@ -1787,7 +1799,7 @@ class Deployment:
         safe_line("Requested resource profile", selected.get("RESOURCE_PROFILE", "auto") if role != "edge" else "NOT APPLICABLE")
         return api, settings, flags
 
-    def diagnose_listeners(self, results, role, api, settings, flags, interfaces):
+    def diagnose_listeners(self, results, role, api, settings, flags, interfaces, docker_available):
         assigned = {address.ip for entries in (interfaces or {}).values() for address in entries}
         endpoints = {}
         for prefix in ("PUBLIC", "ADMIN"):
@@ -1800,7 +1812,11 @@ class Deployment:
                                          settings.get(f"V2_{prefix}_INGRESS_PORT", settings[prefix + "_TLS_PORT"]),
                                          settings["PUBLIC_HOST" if prefix == "PUBLIC" else "ADMIN_HOSTNAME"], mode, cert)
             if mode.startswith("external-"):
-                safe_line(scope + " proxy policy", "configured; verify the actual peer and client ACL at the proxy")
+                peers = len(settings.get(prefix + "_TRUSTED_PROXIES", "").split(","))
+                safe_line(scope + " proxy policy", f"{peers} trusted selector(s); client ACL needs a remote test")
+                if docker_available:
+                    results.check(scope + " rejected peers", lambda: observed_ingress_peers(role, scope),
+                                  render=lambda values: ", ".join(values) if values else "none in recent ingress events")
         if role == "core":
             gateway = "public-link" in flags
             endpoints["Core transport"] = (settings["CORE_LISTEN_IP"], settings["CORE_API_PORT"],
@@ -1827,7 +1843,8 @@ class Deployment:
                 safe_line(service + " served TLS", "NOT APPLICABLE")
             safe_line(service + " external access", "NOT CHECKED: verify from the intended remote client or proxy")
         certificates = {"public_cert", "admin_cert", "core_gw_cert", "edge_client_cert", "core_gw_ca", "core_gw_client_ca"}
-        for name, roles, condition, *_ in api.schema_inventory():
+        inventory = results.check("TLS inventory", api.schema_inventory, render=None)
+        for name, roles, condition, *_ in inventory or ():
             if name in certificates and role in roles.split(",") and (condition == "always" or condition in flags):
                 results.check(name + " file", lambda: certificate_expiry(self.secrets / name))
 
