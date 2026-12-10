@@ -5,10 +5,12 @@ set -Eeuo pipefail
 root=/opt/vpnshop
 cli=/usr/local/bin/vpnshop
 harness=$PWD/ops/scripts/v2_bundle_acceptance.py
+fixtures=$PWD/ops/scripts
 previous=v2.3.0
 candidate=v99.0.0
 port=18443
 admin_port=18444
+origin=https://public.mzt.test:$port
 tmp=$(mktemp -d)
 umask 077
 trap 'echo "::error::Standalone deployment acceptance failed at line $LINENO"' ERR
@@ -79,16 +81,22 @@ protected() {
   done
   docker volume ls -q --filter label=com.docker.compose.project=vpnshop-single
   db_fingerprint
-  sql -c "SELECT code FROM \"Plan\" WHERE id='df5-plan'" 
+  controls
   sudo -n sha256sum "$root/secrets/web_jwt" "$root/secrets/web_cookie" "$root/secrets/admin_key"
+}
+controls() {
+  sql <"$fixtures/../backup/control-totals.sql"
+  sql -c "SELECT id FROM \"SessionFamily\" WHERE \"userId\"='df5-user' AND \"revokedAt\" IS NULL ORDER BY id"
 }
 config_state() { sudo -n jq -er .active "$root/state/applied-config"; }
 requests() {
   curl --noproxy '*' --silent --show-error --max-time 10 -o /dev/null -w '%{http_code}' "$@"
 }
 get_public() {
+  local route=$1
+  shift
   requests --cacert "$tmp/public-old.crt" --resolve "public.mzt.test:$port:127.0.0.1" \
-    "https://public.mzt.test:$port/$1"
+    "$origin/$route" "$@"
 }
 
 heading "Published v2.3.0, verified install, and baseline data"
@@ -100,7 +108,18 @@ tar -xzf "$tmp/previous/vpnshop-deploy-$previous.tar.gz" -C "$tmp/predecessor"
 for image in $(jq -r '.images[].reference' "$tmp/predecessor/release-images.json"); do
   docker pull "$image"
 done
-sudo -n --preserve-env=GH_TOKEN bash "$tmp/previous/vpnshop.sh" install "$previous" --role single --attest
+legacy_archive="$tmp/previous/vpnshop-deploy-$previous.tar.gz"
+gh attestation verify "$legacy_archive" -R skrskr7799-design/Vpnshop \
+  --signer-workflow skrskr7799-design/Vpnshop/.github/workflows/release-images.yml \
+  --source-ref refs/heads/main --deny-self-hosted-runners
+legacy_digest=$(sha256sum "$legacy_archive" | cut -d' ' -f1)
+if ! sudo -n bash "$tmp/previous/vpnshop.sh" install "$previous" --role single --sha256 "$legacy_digest" \
+    >"$tmp/legacy-install.log" 2>&1; then
+  sed -n 's/^MZT \/ VPNSHOP · ERROR · /::error title=Published launcher install::/p' "$tmp/legacy-install.log"
+  cat "$tmp/legacy-install.log"
+  exit 1
+fi
+cat "$tmp/legacy-install.log"
 origins
 tls_material admin old
 tls_material public old
@@ -109,9 +128,23 @@ install_tls public old
 openssl rand -base64 32 | sudo -n sh -c "umask 077; cat > '$root/secrets/logical_key'; chown 999:999 '$root/secrets/logical_key'; chmod 0400 '$root/secrets/logical_key'"
 vp up
 [[ $(get_public api/ready) == 200 ]]
-sql <<'SQL'
-INSERT INTO "Plan"(id,code,name,"deviceLimit") VALUES ('df5-plan','df5-plan','Synthetic DF-05',5);
-SQL
+jq -nc --arg password "df5-$(openssl rand -hex 24)" \
+  '{email:"df5@example.invalid",password:$password,name:"DF5_Fixture"}' >"$tmp/registration"
+[[ $(get_public api/auth/register -H "Origin: $origin" -H 'Content-Type: application/json' \
+  --data-binary @"$tmp/registration") == 202 ]]
+sql <"$fixtures/v2_bundle_acceptance.sql"
+jq 'del(.name)' "$tmp/registration" >"$tmp/credentials"
+[[ $(get_public api/auth/login -H "Origin: $origin" -H 'Content-Type: application/json' \
+  -c "$tmp/customer.cookies" -D "$tmp/login.headers" --data-binary @"$tmp/credentials") == 200 ]]
+grep -Ei '^set-cookie: vpn_at=' "$tmp/login.headers" | grep -Eqi 'Secure'
+grep -Ei '^set-cookie: vpn_at=' "$tmp/login.headers" | grep -Eqi 'HttpOnly'
+grep -Ei '^set-cookie: vpn_at=' "$tmp/login.headers" | grep -Eqi 'SameSite=Lax'
+check_session() { [[ $(get_public api/me/subscription -b "$tmp/customer.cookies") == 200 ]]; }
+check_session
+controls >"$tmp/predecessor-controls"
+jq -e '.users == 1 and .orders == 1 and .payments == 1 and .ledger == 1 and .allocations == 1
+       and .grants == 1 and .jobs == 1' < <(head -n1 "$tmp/predecessor-controls") >/dev/null
+[[ $(wc -l <"$tmp/predecessor-controls") == 2 ]]
 vp backup
 [[ ! -e $root/state/applied-config ]]
 end
@@ -142,6 +175,9 @@ config_state >/dev/null
 vp rollback --yes
 vp version | grep -F "$previous"
 [[ $(get_public api/ready) == 200 ]]
+check_session
+controls >"$tmp/rollback-controls"
+cmp "$tmp/predecessor-controls" "$tmp/rollback-controls"
 sudo -n python3 "$harness" run --archive "$bundle" "$cli" update "$candidate" --yes
 vp up
 protected >"$tmp/before"
@@ -267,6 +303,8 @@ NGINX
 }
 stop_proxy() { docker stop "$proxy" >/dev/null; proxy=; }
 start_proxy http://127.0.0.1:18080 ''
+check_session
+[[ $(get_public api/auth/logout -X POST -H 'Origin: https://wrong.invalid' -b "$tmp/customer.cookies") == 403 ]]
 stop_proxy
 vp up | grep -F 'Deployment is ready.'
 [[ $(get_public api/ready 2>/dev/null || :) == 000 ]]
@@ -288,6 +326,7 @@ set_setting PUBLIC_TLS_PORT 18082
 set_setting PUBLIC_TRUSTED_PROXIES "$peer"
 vp config apply --yes
 start_proxy https://127.0.0.1:18082 'proxy_ssl_server_name on; proxy_ssl_name public.mzt.test; proxy_ssl_verify on; proxy_ssl_trusted_certificate /fixture/public-old.crt;'
+check_session
 stop_proxy
 expect_error 'PUBLIC_INGRESS_MODE' vp rollback --yes
 set_setting PUBLIC_INGRESS_MODE direct
@@ -312,7 +351,8 @@ sudo -n mv "$tmp/approved.crt" "$root/secrets/public_cert"
 vp up
 [[ $(get_public api/ready) == 200 ]]
 [[ $(container db) == "$(awk 'NR==1 { print $1 }' "$tmp/before" | cut -c1-12)" ]]
-[[ $(sql -c "SELECT code FROM \"Plan\" WHERE id='df5-plan'") == df5-plan ]]
+controls >"$tmp/restarted-controls"
+cmp "$tmp/predecessor-controls" "$tmp/restarted-controls"
 end
 
 # Remove only this disposable project to exercise clean install on the same VM.

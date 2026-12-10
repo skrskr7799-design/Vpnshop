@@ -1,16 +1,17 @@
 """Acceptance harness for the source-free launcher, on an exclusive disposable CI Docker host."""
 import argparse
+import errno
 import hashlib
 import json
 import os
 import pty
 from pathlib import Path
 import re
-import signal
 import select
-import time
+import signal
 import subprocess
 import sys
+import time
 
 from release_bundle import NOTE_FIELDS, REGISTRY, checksum, manifest
 from v2_release import fingerprints, git, make_bundle, migration_history
@@ -67,7 +68,7 @@ def configure(case, command):
             try:
                 chunk = os.read(fd, 65536)
             except OSError as failure:
-                if failure.errno != 5:  # Linux PTY end of stream
+                if failure.errno != errno.EIO:  # Linux PTY end of stream
                     raise
                 chunk = b""
             if not chunk:
@@ -95,7 +96,7 @@ def execute(launcher, archive, crash, args):
     # Load the exact artifact payload. The only fixture for normal operations is
     # the byte source for the unpublished candidate; fetch() still validates metadata
     # and the checksum. All runtime operations otherwise use the installed launcher.
-    script = launcher.read_text().partition("3<<'VPNSHOP_PYTHON'\n")[2].removesuffix("\nVPNSHOP_PYTHON\n")
+    script = launcher.read_text().partition("<<'VPNSHOP_PYTHON'\n")[2].partition("\nVPNSHOP_PYTHON\n")[0]
     if not script.startswith('"""'):
         raise RuntimeError("Unexpected standalone launcher format")
     namespace = {"__name__": "acceptance_launcher"}

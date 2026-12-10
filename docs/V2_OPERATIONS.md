@@ -80,7 +80,7 @@ Resources db             CPU 1 cores · RAM 512 MiB
 
 A healthy container does not establish that its published listener or remote proxy works. Local TCP, application readiness, on-disk certificate, and served leaf certificate are checked separately. A served-leaf match proves certificate identity at that listener; the real external proxy still needs its own TLS verification and client-side check. HTTP ingress requires no internal certificate. Port conflicts combine available system listeners and Docker publications; IPv6 wildcard listeners can also occupy IPv4. Host subnet overlap checks use the available interface addresses and Docker IPAM. Missing optional tools leave the affected check unverified.
 
-For a missing private IP, restore the configured WireGuard, NetBird, LAN or equivalent interface first. Use `sudo vpnshop restart public-edge`, `sudo vpnshop restart admin-edge` or the applicable Core listener service after the address is present. The command retains the configured bind IP. Check the endpoint from the real proxy before returning traffic. If a pending operation exists, use the existing recovery procedure.
+For a missing private IP, restore the configured WireGuard, NetBird, LAN or equivalent interface first. Use `sudo vpnshop restart public-edge`, `sudo vpnshop restart admin-edge` or the applicable Core listener service after the address is present. The command retains the configured bind IP. A targeted restart reports the selected listener's local verification before checking whole-deployment readiness. If another service is unavailable, the command still exits unsuccessfully and points to `doctor`. Check the endpoint from the real proxy before returning traffic. If a pending operation exists, use the existing recovery procedure.
 
 For certificate maintenance, stage approved TLS files in the protected secrets directory, then use `sudo vpnshop config check` and `sudo vpnshop config apply`. The lifecycle refreshes affected mounts and checks that the listener serves the expected leaf before completing. Keep earlier approved files separately for recovery. SMTP or provider credential replacement does not confirm that the external provider accepts the new credential; verify that separately.
 
@@ -88,7 +88,7 @@ For certificate maintenance, stage approved TLS files in the protected secrets d
 
 ```bash
 sudo vpnshop update latest --dry-run
-sudo vpnshop update v2.1.0 --attest
+sudo vpnshop update latest --attest
 sudo vpnshop rollback
 sudo vpnshop recover
 ```
@@ -114,3 +114,5 @@ Lifecycle reconciliation stops and removes inactive containers in the selected C
 Edge has no local database. Use the existing PITR or off-site procedure for other backup formats.
 
 State and history record operation phases, release versions, changed images and backup IDs without secrets. A separate recovery window and verified backups are required for an existing production cutover. Release acceptance and commercial launch gates remain separate. See [release acceptance](release-acceptance.md).
+
+See the [Deployment Flexibility acceptance plan](V2_DEPLOYMENT_ACCEPTANCE.md) for the automated coverage and the checks that require an isolated external environment.

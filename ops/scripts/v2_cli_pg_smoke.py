@@ -56,7 +56,7 @@ def main(arguments):
         def config_material(self):
             return {}
 
-        def https_health(self, service):
+        def https_health(self, service, **kwargs):
             # TLS/ACL is independently covered in the same smoke. Passwords never reach the host.
             return True
 
