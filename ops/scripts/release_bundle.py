@@ -21,7 +21,8 @@ HEX = r"[0-9a-f]{64}"
 MAX_BUNDLE = 20 * 1024 * 1024
 REQUIRED = {"release.env", "release-images.json", "migration-history.json", "NOTES.md", "vpnshop.sh",
             "scripts/preflight.py", "templates/secrets.list", "compose/core.yml", "compose/edge.yml",
-            "compose/admin.yml", "compose/mode.single.yml", "compose/mode.core.yml", "compose/mode.edge.yml",
+            "compose/admin.yml", "compose/ingress.public.http.yml", "compose/ingress.admin.http.yml",
+            "compose/ingress.monitor.public.yml", "compose/ingress.monitor.admin.yml", "compose/mode.single.yml", "compose/mode.core.yml", "compose/mode.edge.yml",
             "compose.yml", "compose.backup.yml", "backup/prepare-restored.sql", "db/grants.sql",
             "templates/env.single.example", "templates/env.core.example", "templates/env.edge.example",
             "compose/link.private.yml", "compose/link.public.yml", "compose/link.edge.private.yml",

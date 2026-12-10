@@ -26,6 +26,27 @@ class OperationsTests(unittest.TestCase):
         failure = cli.docker_failure(subprocess.CompletedProcess([], 1, b"", b"unauthorized"), "pull", ("web",))
         self.assertEqual((failure.stage, failure.code, failure.service), ("pull", "REGISTRY_AUTH", "web"))
 
+    def test_external_http_readiness_needs_no_tls_or_external_proxy(self):
+        runtime = object.__new__(cli.Runtime)
+        runtime.services = {"public-edge": {"ports": [{"host_ip": "127.0.0.1", "published": "18080"}]}}
+        runtime.settings = {"PUBLIC_HOST": "shop.example.test", "PUBLIC_INGRESS_MODE": "external-http",
+                            "V2_PUBLIC_INGRESS_AUTHORITY": "shop.example.test:9443"}
+        runtime.config = {"secrets": {}}
+        with patch.object(cli, "call", return_value=SimpleNamespace(returncode=0, stdout=b"403")) as curl, \
+             patch.object(runtime, "compose") as compose:
+            self.assertFalse(runtime.https_health("public-edge"))
+            command, = curl.call_args.args
+            self.assertNotIn("--cacert", command)
+            self.assertIn("Host: shop.example.test:9443", command)
+            self.assertEqual(command[-1], "http://shop.example.test:18080/")
+            self.assertEqual([item.args[-1] for item in compose.call_args_list],
+                             ["http://127.0.0.1:8082/", "http://127.0.0.1:8082/api/ready"])
+        with patch.object(cli, "call", return_value=SimpleNamespace(returncode=0, stdout=b"200")), \
+             patch.object(runtime, "compose") as compose:
+            with self.assertRaisesRegex(cli.ReleaseError, "HTTP readiness probe failed"):
+                runtime.https_health("public-edge")
+            compose.assert_not_called()
+
     def terminal(self, dialogs, child):
         pid, fd = pty.fork()
         if not pid:

@@ -21,7 +21,8 @@ services:
     secrets: !override [notifications_url, mail_key]
   exporter:
     extends: {file: "${V2_LEGACY_COMPOSE:-compose.yml}", service: exporter}
-    secrets: !override [monitor_url, {source: monitor_admin_cert, target: admin_cert}]
+    secrets: !override [monitor_url]
+    environment: {MONITOR_ADMIN_TLS: "false", MONITOR_PUBLIC_TLS: "false"}
   prometheus:
     extends: {file: "${V2_LEGACY_COMPOSE:-compose.yml}", service: prometheus}
   alertmanager:

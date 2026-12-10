@@ -26,7 +26,15 @@ services:
   admin-edge:
     user: "101:101"
     extends: {file: "${V2_LEGACY_COMPOSE:-compose.yml}", service: admin-edge}
-    environment: {EDGE_ADMIN_MODE: "${ADMIN_ACCESS_MODE:-private}"}
+    environment:
+      EDGE_ADMIN_MODE: "${ADMIN_ACCESS_MODE:-private}"
+      EDGE_INGRESS_MODE: "${ADMIN_INGRESS_MODE:-direct}"
+      EDGE_INGRESS_AUTHORITY: "${V2_ADMIN_INGRESS_AUTHORITY:-}"
+      EDGE_TRUSTED_PROXIES: "${ADMIN_TRUSTED_PROXIES:-}"
+    ports: !override
+      - target: ${V2_ADMIN_INGRESS_TARGET:-8443}
+        published: "${V2_ADMIN_INGRESS_PORT:-${ADMIN_TLS_PORT:-443}}"
+        host_ip: "${ADMIN_BIND_IP:-127.0.0.1}"
 
 networks:
   admin-ingress:
@@ -45,4 +53,3 @@ secrets:
   admin_key: {file: "${SECRETS_DIR}/admin_key"}
   admin_cert: {file: "${SECRETS_DIR}/admin_cert"}
   admin_tls_key: {file: "${SECRETS_DIR}/admin_tls_key"}
-  monitor_admin_cert: {file: "${SECRETS_DIR}/monitor_admin_cert"}

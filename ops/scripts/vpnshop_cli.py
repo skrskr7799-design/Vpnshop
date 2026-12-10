@@ -397,15 +397,28 @@ class Runtime:
         published = receiving["published"]
         public = service == "public-edge"
         host = self.settings["PUBLIC_HOST" if public else "ADMIN_HOSTNAME"]
-        mount = "public_cert" if public else "admin_cert"
-        cert = self.config["secrets"][mount]["file"]
-        for route in (("/api/config",) if product else ("/", "/api/ready")):
+        scope = "PUBLIC" if public else "ADMIN"
+        mode = self.settings.get(scope + "_INGRESS_MODE", "direct")
+        external = mode != "direct"
+        scheme = "http" if mode == "external-http" else "https"
+        if external and product:
+            return False
+        tls = [] if scheme == "http" else ["--cacert", self.config["secrets"][scope.lower() + "_cert"]["file"]]
+        headers = ["-H", "Host: " + self.settings[f"V2_{scope}_INGRESS_AUTHORITY"]] if external else []
+        routes = ("/",) if external else ("/api/config",) if product else ("/", "/api/ready")
+        for route in routes:
             result = call(["curl", "--silent", "--show-error", "--noproxy", "*", "--max-time", "10",
-                           "--output", "/dev/null", "--write-out", "%{http_code}",
-                           "--cacert", cert, "--resolve", f"{host}:{published}:{address}",
-                           f"https://{host}:{published}{route}"], check=False)
-            permitted = {b"200"} if public else {b"200", b"403"}
-            demand(result.returncode == 0 and result.stdout in permitted, f"HTTPS readiness probe failed: {service}{route}")
+                           "--output", "/dev/null", "--write-out", "%{http_code}", *tls,
+                           "--resolve", f"{host}:{published}:{address}", *headers,
+                           f"{scheme}://{host}:{published}{route}"], check=False)
+            # The host probe carries no client proof and must never pass an External listener.
+            permitted = {b"403"} if external else {b"200"} if public else {b"200", b"403"}
+            demand(result.returncode == 0 and result.stdout in permitted,
+                   f"{scheme.upper()} readiness probe failed: {service}{route}")
+        if external:
+            for route in ("/", "/api/ready") if public else ("/",):
+                self.compose("exec", "-T", service, "wget", "-q", "-T", "10", "-O", "/dev/null",
+                             "http://127.0.0.1:8082" + route, timeout=20, stage="ingress-probe", services=(service,))
         return result.stdout == b"200"
 
     def containers(self):
@@ -472,6 +485,9 @@ class Runtime:
     def doctor_certificates(self):
         ok = True
         known = {"public_cert", "admin_cert", "core_gw_cert", "edge_client_cert", "core_gw_ca", "core_gw_client_ca"}
+        for prefix in ("PUBLIC", "ADMIN"):
+            if self.settings.get(prefix + "_INGRESS_MODE") == "external-http":
+                safe_line(prefix.lower() + " ingress TLS", "NOT APPLICABLE: TLS terminates at the external proxy")
         for name in sorted(known.intersection(self.config["secrets"])):
             cert = self.config["secrets"][name]["file"]
             valid = call(["openssl", "x509", "-in", cert, "-noout", "-checkend", "0"], check=False)
@@ -1186,8 +1202,14 @@ class Deployment:
             for service in ("public-edge", "admin-edge"):
                 if service not in runtime.services:
                     continue
+                scope = "PUBLIC" if service == "public-edge" else "ADMIN"
+                external = runtime.settings.get(scope + "_INGRESS_MODE", "direct") != "direct"
                 try:
                     routed = runtime.https_health(service)
+                    if external:
+                        safe_line(f"{service} listener and internal routing", "OK: direct client rejected")
+                        safe_line(f"{service} external access", "NOT CHECKED: verify from the external proxy and a client")
+                        continue
                     if service == "public-edge":
                         try:
                             runtime.https_health(service, product=True)
@@ -1196,7 +1218,7 @@ class Deployment:
                             safe_line("Runtime config", "NOT CHECKED: Core endpoint unavailable or older release")
                     safe_line(f"{service} HTTPS", "OK" if routed else "OK: TLS; application blocked for this host by ACL")
                 except ReleaseError:
-                    safe_line(f"{service} HTTPS", "ERROR or NOT CHECKED: endpoint unavailable from this host")
+                    safe_line(f"{service} ingress", "ERROR: listener or internal route unavailable from this host")
                     good = False
         safe_line("Status", "healthy" if good else "WARNING: incomplete or degraded")
         return 0 if good else 1

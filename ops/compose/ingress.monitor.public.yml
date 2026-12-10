@@ -1,0 +1,7 @@
+services:
+  exporter:
+    environment: {MONITOR_PUBLIC_TLS: "true"}
+    secrets: [{source: monitor_public_cert, target: public_cert}]
+
+secrets:
+  monitor_public_cert: {file: "${SECRETS_DIR}/monitor_public_cert"}

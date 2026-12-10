@@ -1,0 +1,7 @@
+services:
+  admin-edge:
+    secrets: !reset []
+
+secrets:
+  admin_cert: !reset null
+  admin_tls_key: !reset null

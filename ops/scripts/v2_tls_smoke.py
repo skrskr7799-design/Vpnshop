@@ -115,14 +115,14 @@ USER 101:101
                 archive.addfile(info, io.BytesIO(data))
         # The application UID creates its own fixtures in a private tmpfs, even with user namespaces.
         process = subprocess.run(["docker", "exec", "-i", container, "/bin/sh", "-euc",
-                                  "umask 077; cd /run/secrets; tar xf -; chmod 0400 ./*; touch .ready"],
+                                  "umask 077; cd /run/secrets; tar xf -; for file in ./*; do [ ! -f \"$file\" ] || chmod 0400 \"$file\"; done; touch .ready"],
                                  input=stream.getvalue(), capture_output=True, check=False)
         if process.returncode:
             raise RuntimeError("Cannot prepare isolated TLS fixture permissions: " + process.stderr.decode().strip())
         return container
 
-    def port(container):
-        return int(docker("port", container, "8443/tcp").split(":")[-1])
+    def port(container, target=8443):
+        return int(docker("port", container, f"{target}/tcp").split(":")[-1])
 
     def peer(container, network):
         return json.loads(docker("inspect", "--format", "{{json .NetworkSettings.Networks}}", container))[network]["IPAddress"]
@@ -154,7 +154,9 @@ USER 101:101
         docker("run", "-d", "--name", api, "--network", upstream, "--network-alias", "public-api",
                *hardened, "--user", "1000:1000", "--entrypoint", "node", NODE, "-e", STUB, "3000")
         # A separate deployment has a private WireGuard/NetBird-like listener address.
-        docker("network", "connect", link, api)
+        docker("network", "connect", "--alias", "web", "--alias", "admin", "--alias", "admin-api", link, api)
+        for stub_port in ("8080", "3001"):
+            docker("exec", "-d", api, "node", "-e", STUB, stub_port)
         ca = tls_fixtures(folder)
         context = ssl.create_default_context(cafile=str(ca / "cert"))
         with_client = ssl.create_default_context(cafile=str(ca / "cert"))
@@ -223,11 +225,107 @@ USER 101:101
             "-e", "EDGE_APP=admin-api:3001", "-e", "EDGE_ADMIN_MODE=public",
         ], admin_material)
         assert docker("wait", empty) == "64"
+        def external(name, mode, trusted, *, admin=False):
+            host = "admin.example.test" if admin else "shop.example.test"
+            port = 8080 if mode == "external-http" else 8443
+            material = {} if mode == "external-http" else {"edge_cert": "public_cert", "edge_key": "public_key"}
+            options = ["-p", f"127.0.0.1::{port}", "-e", f"EDGE_HOST={host}", "-e", f"EDGE_INGRESS_MODE={mode}",
+                       "-e", f"EDGE_TRUSTED_PROXIES={trusted}", "-e", f"EDGE_INGRESS_AUTHORITY={host}"]
+            if admin:
+                options += ["-e", "EDGE_STATIC=admin:8080", "-e", "EDGE_APP=admin-api:3001",
+                            "-e", "EDGE_ADMIN_MODE=public", "-e", "EDGE_ADMIN_CIDRS=198.51.100.14/32"]
+            else:
+                options += ["-e", "EDGE_SCOPE=public", "-e", "EDGE_STATIC=web:8080", "-e", f"EDGE_APP={peer(api, link)}:3000"]
+            return start(name, link, name, options, material)
+
+        def proxy_request(container, target, headers, *, host="shop.example.test", secure=False, ca_file=None,
+                          path="/api/ready"):
+            client = """
+              const [destination, host, port, path, json, ca] = process.argv.slice(1);
+              const tls = port === '8443';
+              const request = require(tls ? 'node:https' : 'node:http').get({
+                hostname: destination, port, path, headers: {Host: host, ...JSON.parse(json)},
+                ...(tls && {servername: host, ca}),
+              }, reply => {
+                let data = '';
+                reply.setEncoding('utf8');
+                reply.on('data', chunk => { data += chunk; });
+                reply.on('end', () => console.log(JSON.stringify([reply.statusCode, data, reply.headers])));
+              });
+              request.on('error', err => console.log(JSON.stringify([err.code, '', {}])));
+              request.setTimeout(5000, () => request.destroy());
+            """
+            source = (ca_file or ca / "cert").read_text()
+            for _ in range(20):
+                response = json.loads(docker("exec", container, "node", "-e", client, target, host,
+                                             8443 if secure else 8080, path, json.dumps(headers), source))
+                if response[0] != "ECONNREFUSED":
+                    return response
+                time.sleep(.25)
+            raise RuntimeError("External ingress did not start")
+
+        headers = {"X-Forwarded-For": "198.51.100.14", "X-Forwarded-Proto": "https",
+                   "X-Forwarded-Host": "untrusted.example.test", "Forwarded": "for=untrusted.example.test",
+                   "X-Real-IP": "203.0.113.39", "X-MZT-Edge-Client-IP": "203.0.113.39"}
+        storefront = external("external-http", "external-http", peer(api, link))
+        address = peer(storefront, link)
+        code, body, received_headers = proxy_request(api, address, headers)
+        details = json.loads(body)
+        assert code == 200 and details["client"] == "198.51.100.14" and details["proto"] == "https"
+        assert details["host"] == details["forwardedHost"] == "shop.example.test" and "forwarded" not in details
+        assert received_headers["strict-transport-security"] and received_headers["content-security-policy"]
+        for forwarded in ("", "bad", "198.51.100.14, 203.0.113.39", "198.51.100.14:80"):
+            assert proxy_request(api, address, headers | {"X-Forwarded-For": forwarded})[0] == 403
+        assert proxy_request(api, address, headers | {"X-Forwarded-Proto": "http"})[0] == 403
+        assert proxy_request(api, address, headers, path="/api/staff")[0] == 404
+        assert proxy_request(api, address, headers, path="/api/auth/staff-passkeys/capability")[0] == 404
+        assert proxy_request(api, address, headers, path="/webhooks/platega/test-fixture")[0] == 200
+        # Requests from the host are not the allowed container peer even when they send the same headers.
+        with socket.create_connection(("127.0.0.1", port(storefront, 8080)), 5) as conn:
+            conn.sendall(("GET /api/ready HTTP/1.1\r\nHost: shop.example.test\r\n" +
+                          "".join(f"{name}: {value}\r\n" for name, value in headers.items()) + "\r\n").encode())
+            response = http.client.HTTPResponse(conn)
+            response.begin()
+            assert response.status == 403
+        assert proxy_request(api, address, headers, host="other.example.test")[0] == 421
+        docker("exec", storefront, "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8082/api/ready")
+        assert proxy_request(api, address, headers)[0] == 200
+
+        external_admin = external("external-admin", "external-http", peer(api, link), admin=True)
+        admin_addr = peer(external_admin, link)
+        assert proxy_request(api, admin_addr, headers, host="admin.example.test")[0] == 200
+        assert proxy_request(api, admin_addr, headers | {"X-Forwarded-For": "198.51.100.15"},
+                             host="admin.example.test")[0] == 403
+
+        # Verify upstream TLS as a real external connector, with the expected SNI and CA.
+        external_tls = external("external-tls", "external-https", peer(api, link))
+        tls_addr = peer(external_tls, link)
+        assert proxy_request(api, tls_addr, headers, secure=True)[0] == 200
+        assert isinstance(proxy_request(api, tls_addr, headers, secure=True, ca_file=wrong_ca)[0], str)
+        assert isinstance(proxy_request(api, tls_addr, headers, secure=True, host="other.example.test")[0], str)
+
+        # Observe the actual source of a published loopback port before configuring trust.
+        host_peer = wait(context, "shop.example.test", port(private), "/api/ready")["client"]
+        local = external("external-local", "external-http", host_peer)
+        conn = http.client.HTTPConnection("127.0.0.1", port(local, 8080), timeout=5)
+        for _ in range(20):
+            try:
+                conn.request("GET", "/api/ready", headers={"Host": "shop.example.test"} | headers)
+                local_response = conn.getresponse()
+                assert local_response.status == 200 and json.loads(local_response.read())["client"] == "198.51.100.14"
+                break
+            except ConnectionRefusedError:
+                conn.close()
+                time.sleep(.25)
+        else:
+            raise RuntimeError("Published loopback listener did not start")
+        conn.close()
+        assert proxy_request(api, peer(local, link), headers)[0] == 403
         docker("stop", api)
         for proxy in (private, public):
             payload = wait(context, "shop.example.test", port(proxy), "/api/ready", 503)
             assert json.loads(payload) == {"error": {"code": "SERVICE_UNAVAILABLE"}}
-        print("TLS smoke passed: private proxy, mTLS gateway, CA and hostname checks, access modes, public route and forwarding isolation")
+        print("TLS smoke passed: private proxy, mTLS gateway, CA and hostname checks, external HTTP/HTTPS, socket peer trust, admin ACLs and route isolation")
     except BaseException:
         for container in running:
             result = subprocess.run(["docker", "logs", "--tail", "6", container], capture_output=True, text=True)

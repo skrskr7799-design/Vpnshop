@@ -15,7 +15,7 @@ fi
 if [[ "${MZT_V2_SMOKE:-0}" == 1 ]]; then
   export COMPOSE_PROJECT_NAME="mzt-ci-single-${RANDOM}-${RANDOM}"
   stack=(--project-directory ops)
-  for module in core admin edge mode.single mail backup.local; do stack+=(-f "ops/compose/$module.yml"); done
+  for module in core admin edge mode.single ingress.monitor.admin ingress.monitor.public mail backup.local; do stack+=(-f "ops/compose/$module.yml"); done
 fi
 dc() {
   if [[ "${GITHUB_ACTIONS:-}" == true && "$1" =~ ^(up|run|stop)$ ]]; then
@@ -270,6 +270,65 @@ request public 18443 -sS -o /dev/null -H "Authorization: Bearer $marker" -H "Coo
   "https://public.mzt.test:18443/api/auth/oauth/google/callback?code=$marker"
 if dc logs --no-color public-api admin-api public-edge admin-edge | grep -F "$marker" >/dev/null; then
   echo 'Sensitive synthetic marker in logs' >&2; exit 1
+fi
+
+if [[ "${MZT_V2_SMOKE:-0}" == 1 ]]; then
+  # Keep the existing public origin and all app processes while changing only its ingress.
+  direct_stack=("${stack[@]}")
+  stack=(--project-directory ops)
+  for module in core admin edge mode.single ingress.monitor.admin mail backup.local ingress.public.http; do
+    stack+=(-f "ops/compose/$module.yml")
+  done
+  db_before=$(dc ps -q db)
+  worker_before=$(dc ps -q worker)
+  public_api_before=$(dc ps -q public-api)
+  start_http_ingress() {
+    PUBLIC_INGRESS_MODE=external-http PUBLIC_TRUSTED_PROXIES="$1" \
+      V2_PUBLIC_INGRESS_AUTHORITY=public.mzt.test:18443 V2_PUBLIC_INGRESS_TARGET=8080 \
+      V2_PUBLIC_INGRESS_PORT=18080 dc up -d --no-deps public-edge exporter
+  }
+  request_http_ingress() {
+    curl --noproxy '*' --max-time 5 -sS -H 'Host: public.mzt.test:18443' "$@"
+  }
+  start_http_ingress 127.0.0.1
+  for attempt in {1..20}; do
+    if [[ "$(request_http_ingress -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/ 2>/dev/null)" == 403 ]]; then
+      break
+    fi
+    if [[ "$attempt" == 20 ]]; then echo 'External HTTP did not reject the unforwarded connection'; exit 1; fi
+    sleep 1
+  done
+  ingress_source=$(dc logs --no-color --no-log-prefix public-edge | jq -Rr 'fromjson? | select(.event=="untrusted-ingress-peer") | .peer' | tail -1)
+  if [[ -n "$ingress_source" ]]; then start_http_ingress "$ingress_source"; fi
+  for attempt in {1..20}; do
+    if dc exec -T public-edge wget -q -O /dev/null http://127.0.0.1:8082/api/ready 2>/dev/null; then break; fi
+    if [[ "$attempt" == 20 ]]; then echo 'Internal HTTP ingress readiness failed'; exit 1; fi
+    sleep 1
+  done
+  dc exec -T public-edge test ! -e /run/secrets/edge_cert
+  dc exec -T exporter test ! -e /run/secrets/public_cert
+  dc exec -T exporter node -e '
+    fetch("http://172.30.75.12:9100/metrics").then(r=>r.text()).then(body=>{
+      if (body.includes(`mzt_tls_certificate_seconds{origin="public"}`)
+        || !body.includes(`mzt_tls_certificate_seconds{origin="admin"}`)) process.exit(1);
+    }).catch(()=>process.exit(1))'
+  forwarded=(-H 'X-Forwarded-For: 198.51.100.14' -H 'X-Forwarded-Proto: https')
+  public_origin=https://public.mzt.test:18443
+  options=http://127.0.0.1:18080/api/auth/passkeys/login/options
+  headers=$(request_http_ingress -fsS "${forwarded[@]}" -X POST -H "Origin: $public_origin" -D - -o "$tmp/options.json" "$options" | tr -d '\r')
+  jq -e '.options.rpId == "public.mzt.test"' "$tmp/options.json" >/dev/null
+  grep -Ei '^set-cookie: __Host-mzt-passkey=' <<<"$headers" | grep -Fqi '; Secure'
+  [[ "$(request_http_ingress "${forwarded[@]}" -sS -X POST -o /dev/null -w '%{http_code}' -H 'Origin: https://wrong.example.invalid' "$options")" == 403 ]]
+  [[ "$(request_http_ingress "${forwarded[@]}" -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/api/auth/staff-passkeys/capability)" == 404 ]]
+  request admin 18444 -fsS https://admin.mzt.test:18444/api/ready >/dev/null
+  [[ "$(dc ps -q db)" == "$db_before" && "$(dc ps -q worker)" == "$worker_before" && "$(dc ps -q public-api)" == "$public_api_before" ]]
+  stack=("${direct_stack[@]}")
+  dc up -d --no-deps public-edge exporter
+  for attempt in {1..20}; do
+    if request public 18443 -fsS https://public.mzt.test:18443/api/ready >/dev/null 2>&1; then break; fi
+    if [[ "$attempt" == 20 ]]; then echo 'Direct ingress was not restored'; exit 1; fi
+    sleep 1
+  done
 fi
 
 # Schema failure is exercised only on this disposable database. Restore the exact fixture afterward.
