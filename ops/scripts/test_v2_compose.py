@@ -400,7 +400,10 @@ class Deployment(unittest.TestCase):
         for peer in ("", "0.0.0.0/0", "::/0", "100.64.0.0/10", "fd00::/48", "example.test", "10.0.0.2;"):
             with self.subTest(peer=peer):
                 self.rejects("edge", external | {"PUBLIC_TRUSTED_PROXIES": peer}, "PUBLIC_TRUSTED_PROXIES")
-        self.rejects("edge", direct | {"PUBLIC_TRUSTED_PROXIES": "127.0.0.1"}, "External ingress only")
+        direct_again = self.render("edge", direct | {"PUBLIC_TRUSTED_PROXIES": "retained-from-external",
+                                                    "PUBLIC_HTTP_PORT": "invalid-while-inactive"})
+        self.assertEqual(direct_again["services"]["public-edge"]["environment"]["EDGE_TRUSTED_PROXIES"], "")
+        self.assertEqual(direct_again["services"]["public-edge"]["ports"][0]["target"], 8443)
         self.rejects("edge", external | {"PUBLIC_BIND_IP": "0.0.0.0", "PUBLIC_TRUSTED_PROXIES": "100.80.10.2"},
                      "specific loopback or private interface")
         self.rejects("edge", external | {"PUBLIC_TRUSTED_PROXIES": "100.80.10.2",

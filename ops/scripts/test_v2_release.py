@@ -288,6 +288,15 @@ class VirtualRuntime:
     def check_owners_read_only(self):
         return "OK"
 
+    def tls_material(self):
+        return {}
+
+    def drift(self, **kwargs):
+        return {}
+
+    def inactive_containers(self):
+        return []
+
     def logical_service(self):
         return "logical-local"
 

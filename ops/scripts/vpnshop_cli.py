@@ -11,6 +11,7 @@ import importlib.util
 import ipaddress
 import secrets as random
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -30,6 +31,11 @@ ACTIVE_PROFILES = {"monitoring"}
 APP_WRITERS = ("public-api", "admin-api", "worker", "billing", "notifications")
 LIVE_CONTAINER_STATES = {"running", "restarting", "paused"}
 RESTORE_REVIEW = "awaiting-reconciliation"
+CONFIG_LIFECYCLE = "config-revisions-v1"
+CONFIG_REVISION = r"[0-9a-f]{32}"
+CONFIG_PHASES = {"config-prepared", "config-applying", "config-verified", "config-reverting"}
+TLS_FILES = {"public_cert", "public_key", "admin_cert", "admin_tls_key", "monitor_public_cert", "monitor_admin_cert",
+             "core_gw_cert", "core_gw_key", "core_gw_client_ca", "edge_client_cert", "edge_client_key", "core_gw_ca"}
 BACKUP_ID = r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}"
 POSTGRES_MAJOR = 17
 
@@ -234,26 +240,33 @@ class ReleaseSource:
 
 
 class Runtime:
-    def __init__(self, deployment, release, *, allow_pull=False, read_only=False):
+    def __init__(self, deployment, release, *, allow_pull=False, read_only=False, revision=None, draft=False, validate_mounts=True):
         self.release, self.role, self.secrets = release, deployment.role, deployment.secrets
         self.project = f"vpnshop-{self.role}"
         self.values, self.history, self.metadata = manifest(release)
         api = module(release / "scripts/preflight.py")
         self.api = api
-        self.settings, files, self.flags = api.design(deployment.role, api.read_settings(deployment.config), deployment.secrets)
+        settings, resources = deployment.config_paths(None if draft else revision or deployment.config_state()["active"])
+        private_regular(settings)
+        self.settings, files, self.flags = api.design(deployment.role, api.read_settings(settings), deployment.secrets)
         path = deployment.monitoring_path(release, create=not read_only)
         self.command, self.env, self.config = api.compose(
             self.settings, deployment.role, files, deployment.secrets, self.values,
-            self.project, False, project_dir=deployment.root, monitoring_dir=path,
+            self.project, False, project_dir=deployment.root, monitoring_dir=path, resources_path=resources,
         )
         api.hardened(self.config, False)
         api.validate_topology(self.config, deployment.role, self.settings, self.flags, files)
-        api.verify_secrets(self.config, deployment.role, self.settings, self.flags, deployment.secrets, None)
+        if validate_mounts:
+            api.verify_secrets(self.config, deployment.role, self.settings, self.flags, deployment.secrets, None)
+        self.services = self.config["services"]
+        active_revision = deployment.config_state()["active"]
+        if active_revision and revision is None and not draft and validate_mounts:
+            demand(self.tls_material() == deployment.revision_tls(active_revision),
+                   "TLS material differs from the applied configuration. Run vpnshop config apply.")
         if allow_pull:
             self.ensure_images()
         if not read_only:
             self.validate_owners()
-        self.services = self.config["services"]
 
     def validate_owners(self):
         owner = self.api.host_ownership(self.values["EDGE_IMAGE"], self.env)
@@ -370,6 +383,114 @@ class Runtime:
         converge = ("--remove-orphans",) if not services else ()
         self.compose("up", "-d", "--pull", "never", "--wait", "--wait-timeout", "150",
                      *converge, *services, timeout=260, stage="start", services=services or self.active())
+
+    def tls_material(self):
+        return {name: digest_file(Path(value["file"])) for name, value in self.config.get("secrets", {}).items()
+                if name in TLS_FILES}
+
+    def service_hashes(self):
+        output = self.compose("--profile", "*", "config", "--hash", "*").stdout.decode()
+        result = dict(line.split() for line in output.splitlines() if line)
+        demand(all(matches(HEX, result.get(name, "")) for name in self.active()),
+               "Compose did not report every active service hash")
+        return {name: result[name] for name in self.active()}
+
+    def drift(self, *, accept_stopped=False):
+        containers = self.containers()
+        expected = self.service_hashes()
+        changed = {}
+        for name, digest in expected.items():
+            item = containers.get(name, {})
+            identity = item.get("ID") or ""
+            label = ""
+            if identity:
+                demand(matches(r"[0-9a-f]{12,64}", identity), "Invalid Docker container ID")
+                label = call(["docker", "inspect", "--type", "container", "--format",
+                              '{{index .Config.Labels "com.docker.compose.config-hash"}}', identity],
+                             env=self.env, check=False).stdout.decode().strip()
+            if (label != digest or not accept_stopped and (item.get("State") != "running" or item.get("Health") not in ("", "healthy"))
+                    or item.get("Image") != self.services[name]["image"]):
+                changed[name] = identity
+        return changed
+
+    def listeners(self, services):
+        return {name: [(ipaddress.ip_address(port["host_ip"]), int(port["published"]))
+                       for port in self.services.get(name, {}).get("ports", [])] for name in services}
+
+    def check_new_listeners(self, services, current):
+        proposed = self.listeners(services)
+        own = current.listeners(services)
+        system = self.local_listeners()
+        if system is None:
+            safe_line("System listeners", "NOT CHECKED: ss unavailable; Docker will verify the bind")
+            system = []
+        external = set()
+        # Inspect only published ports and project/service labels. Docker DNAT can reserve a
+        # mapping even when no listener appears in ss (userland proxy disabled).
+        ids = call(["docker", "ps", "-q"], env=self.env).stdout.decode().split()
+        if ids:
+            demand(all(matches(r"[0-9a-f]{12,64}", cid) for cid in ids), "Invalid Docker container ID")
+            output = call(["docker", "inspect", "--format",
+                           '{{index .Config.Labels "com.docker.compose.project"}}|'
+                           '{{index .Config.Labels "com.docker.compose.service"}}|{{json .NetworkSettings.Ports}}',
+                           *ids], env=self.env).stdout.decode()
+        else:
+            output = ""
+        own_live = {}
+        for row in output.splitlines():
+            project, service, mapping = row.split("|", 2)
+            ports = [(ipaddress.ip_address(p["HostIp"]), int(p["HostPort"]))
+                     for port, bindings in (json.loads(mapping) or {}).items() if port.endswith("/tcp")
+                     for p in bindings or []]
+            if project == self.project and service in services:
+                own_live[service] = ports
+            else:
+                external.update(ports)
+        own_ports = {port for name, ports in own_live.items() for port in ports if port in own[name]}
+        # Remove only system listeners attributed to replaced project mappings. External
+        # Docker mappings above are still checked separately against the new settings.
+        system = set(system) - own_ports
+        for service, ports in proposed.items():
+            for ip, port in ports:
+                if (ip, port) in own_live.get(service, ()):
+                    continue
+                conflict = any(port == used_port and (
+                    used == ip or (used.version == ip.version and (used.is_unspecified or ip.is_unspecified))
+                    or used.version == 6 and used.is_unspecified and ip.version == 4
+                ) for used, used_port in system | external)
+                demand(not conflict, f"New listener conflicts with an occupied port: {service} {ip}:{port}")
+                # Own mappings are released during targeted convergence. A new, unrelated
+                # address must also be locally bindable even if ss is unavailable.
+                if any(port == old_port and (old == ip or old.is_unspecified or ip.is_unspecified)
+                       for old, old_port in own_ports):
+                    continue
+                try:
+                    family = socket.AF_INET if ip.version == 4 else socket.AF_INET6
+                    with socket.socket(family, socket.SOCK_STREAM) as probe:
+                        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                        if family == socket.AF_INET6:
+                            probe.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+                        probe.bind((str(ip), port))
+                except OSError:
+                    raise ReleaseError(f"New listener cannot bind on this host: {service} {ip}:{port}") from None
+
+    def converge_config(self, services, material_before):
+        self.reconcile_inactive()
+        drift = self.drift()
+        current = self.containers()
+        force = {name for name, before in material_before.items() if name in self.active()
+                 and (current.get(name, {}).get("ID") or "") == before}
+        active = set(self.active())
+        affected = (set(services) | drift.keys()) & active
+        # Compose already recreates containers whose settings differ. Force only bindings
+        # with changed file contents; an interrupted operation will see a new container ID.
+        for selected, mode in ((affected - force, ()), (force, ("--force-recreate",))):
+            if selected:
+                names = tuple(sorted(selected))
+                self.compose("up", "-d", "--no-deps", "--pull", "never", "--wait", "--wait-timeout", "150",
+                             *mode, *names, timeout=260, stage="config-apply", services=names)
+        self.verify_live()
+        demand(not self.drift(), "Applied Compose configuration differs from running workloads")
 
     def stop_writers(self):
         names = [name for name in APP_WRITERS if name in self.services]
@@ -537,6 +658,8 @@ class Deployment:
         self.secrets = root / "secrets"
         self.backups = root / "backups"
         self.config = root / "config/.env"
+        self.resources = self.config.parent / "resources.env"
+        self.config_revisions = self.state / "config-revisions"
 
     @property
     def role(self):
@@ -548,7 +671,6 @@ class Deployment:
         for directory in (self.root, self.state, self.releases, self.secrets, self.backups, self.config.parent):
             checked_dir(directory)
         demand(self.secrets.stat().st_mode & 0o777 == 0o700, "Secret directory must have mode 0700")
-        private_regular(self.config)
 
     @contextmanager
     def lock(self):
@@ -562,6 +684,266 @@ class Deployment:
             yield
         finally:
             os.close(fd)
+
+    def config_state(self):
+        path = self.state / "applied-config"
+        if not os.path.lexists(path):
+            return {"active": None, "previous": None}
+        saved = json.loads(private_regular(path))
+        demand(set(saved) == {"active", "previous"} and matches(CONFIG_REVISION, saved["active"])
+               and (saved["previous"] is None or matches(CONFIG_REVISION, saved["previous"])),
+               "Invalid applied configuration record")
+        return saved
+
+    def config_paths(self, revision):
+        if revision is None:
+            return self.config, self.resources
+        demand(matches(CONFIG_REVISION, revision), "Invalid configuration revision")
+        folder = checked_dir(self.config_revisions / revision)
+        demand(stat.S_IMODE(folder.stat().st_mode) == 0o700, "Configuration revision directory must be private")
+        settings, resources = folder / "operator.env", folder / "resources.env"
+        private_regular(settings)
+        private_regular(resources)
+        return settings, resources
+
+    def draft_contents(self):
+        operator = private_regular(self.config)
+        resources = ""
+        if os.path.lexists(self.resources):
+            demand(self.resources.is_file() and not self.resources.is_symlink(), "resources.env must be a regular file")
+            resources = self.resources.read_text().strip()
+        return operator, resources
+
+    def revision_tls(self, revision):
+        settings, _ = self.config_paths(revision)
+        path = settings.parent / "tls.json"
+        return json.loads(private_regular(path))
+
+    def stage_config(self):
+        settings, resources = self.draft_contents()
+        self.config_revisions.mkdir(exist_ok=True, mode=0o700)
+        checked_dir(self.config_revisions)
+        demand(stat.S_IMODE(self.config_revisions.stat().st_mode) == 0o700, "Configuration revisions must be private")
+        revision = uuid4().hex
+        folder = self.config_revisions / revision
+        folder.mkdir(mode=0o700)
+        atomic(folder / "operator.env", (settings + "\n").encode())
+        atomic(folder / "resources.env", (resources + "\n").encode())
+        sync_directory(self.config_revisions)
+        return revision
+
+    def save_config_tls(self, revision, runtime):
+        settings, _ = self.config_paths(revision)
+        atomic(settings.parent / "tls.json", (json.dumps(runtime.tls_material(), sort_keys=True) + "\n").encode())
+
+    def commit_config(self, revision, previous):
+        self.config_paths(revision)
+        atomic(self.state / "applied-config",
+               (json.dumps({"active": revision, "previous": previous}, sort_keys=True) + "\n").encode())
+
+    def prune_config(self):
+        saved = self.config_state()
+        if not self.config_revisions.exists():
+            return
+        protected = set(saved.values())
+        pending = self.read_pending()
+        if pending:
+            protected |= {pending.get(key) for key in ("fromConfig", "toConfig", "configRevision")}
+        for folder in self.config_revisions.iterdir():
+            if folder.name not in protected and matches(CONFIG_REVISION, folder.name):
+                shutil.rmtree(checked_dir(folder))
+        sync_directory(self.config_revisions)
+
+    def draft_matches(self, revision):
+        return tuple(private_regular(path) for path in self.config_paths(revision)) == self.draft_contents()
+
+    def prepare_config(self, release, revision, source_revision):
+        draft = revision is None
+        candidate = Runtime(self, release, read_only=True, revision=revision, draft=draft)
+        previous = Runtime(self, release, read_only=True, revision=source_revision,
+                           draft=source_revision is None, validate_mounts=False)
+        before = previous.service_hashes()
+        after = candidate.service_hashes()
+        affected = {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
+        on_disk = candidate.tls_material()
+        last_tls = self.revision_tls(source_revision) if source_revision else on_disk
+        changed_tls = {name for name in last_tls.keys() | on_disk.keys()
+                       if last_tls.get(name) != on_disk.get(name)}
+        mounts = {name for name, service in candidate.services.items() if any(
+            mount["source"] in changed_tls for mount in service.get("secrets", []))}
+        drift = candidate.drift()
+        inactive = {service for _, service, *_ in candidate.inactive_containers()}
+        affected |= mounts | drift.keys() | inactive
+        if source_revision:
+            old_paths = self.config_paths(source_revision)
+            new_paths = self.config_paths(revision)
+            keys = set()
+            for old, new in zip(old_paths, new_paths):
+                former = candidate.api.read_settings(old)
+                latter = candidate.api.read_settings(new) if new.exists() else {}
+                keys.update(key for key in former.keys() | latter.keys() if former.get(key) != latter.get(key))
+            safe_line("Changed settings", ", ".join(sorted(keys)) or "none")
+        safe_line("Material changes", ", ".join(sorted(changed_tls)) or "none")
+        safe_line("Running drift", ", ".join(sorted(drift.keys() | inactive)) or "none")
+        safe_line("Affected services", ", ".join(sorted(affected)) or "none")
+        if on_disk != last_tls and source_revision:
+            safe_line("TLS rollback", "May require reprovisioning previous approved files; private keys are not copied")
+        return previous, candidate, sorted(affected), mounts
+
+    def config_change(self, release, *, rollback=False, yes=False):
+        saved = self.config_state()
+        source = saved["active"]
+        if rollback:
+            target = saved["previous"]
+            demand(target, "No previous applied configuration")
+        else:
+            target = self.stage_config()
+        try:
+            previous, candidate, affected, mounts = self.prepare_config(release, target, source)
+            if rollback:
+                demand(candidate.tls_material() == self.revision_tls(target),
+                       "Previous configuration requires its approved TLS files; reprovision them before rollback")
+            else:
+                self.save_config_tls(target, candidate)
+            if not source:
+                demand(not candidate.drift(accept_stopped=True) and not candidate.inactive_containers(),
+                       "No recorded baseline and the candidate differs from running containers. "
+                       "Restore the known settings and run vpnshop up to record the baseline.")
+            if source and not affected and all(private_regular(a) == private_regular(b) for a, b in
+                                               zip(self.config_paths(source), self.config_paths(target))) and \
+                    candidate.tls_material() == self.revision_tls(source):
+                notify("Configuration already applied; running services match.")
+                return
+            if self.role != "edge":
+                demand(candidate.inventory()[0] == candidate.history, "Current PostgreSQL migration history differs")
+            candidate.check_new_listeners(affected, previous)
+            if affected:
+                ask("Type yes to apply this configuration.", yes=yes)
+            candidate.ensure_images()
+            candidate.validate_owners()
+            live = candidate.containers()
+            pending = {"operation": "config-rollback" if rollback else "config-apply",
+                       "source": release.name, "target": release.name, "fromConfig": source,
+                       "toConfig": target, "changed": affected,
+                       "materialBefore": {name: live.get(name, {}).get("ID") or "" for name in mounts}}
+            self.set_pending(pending, "config-prepared")
+            self.resume_config(pending)
+        finally:
+            self.prune_config()
+
+    def resume_config(self, pending):
+        release = self.pointer("current")
+        demand(release.name == pending["source"], "Release changed during configuration operation")
+        target = pending["toConfig"]
+        source = pending["fromConfig"]
+        active = self.config_state()["active"]
+        phase = pending["phase"]
+        demand(active == source or active == target and phase == "config-verified",
+               "Applied configuration changed during pending operation")
+        if phase == "config-reverting":
+            self.revert_config(release, pending)
+            return
+        try:
+            candidate = Runtime(self, release, revision=target, allow_pull=True)
+            demand(candidate.tls_material() == self.revision_tls(target),
+                   "Candidate TLS files changed after preflight; restore the reviewed materials")
+            if phase != "config-verified":
+                self.set_pending(pending, "config-applying")
+                candidate.converge_config(pending["changed"], pending["materialBefore"])
+                if self.role != "edge":
+                    demand(candidate.inventory()[0] == candidate.history, "PostgreSQL migration history changed")
+                demand(candidate.tls_material() == self.revision_tls(target), "Candidate TLS files changed during apply")
+                self.set_pending(pending, "config-verified")
+            else:
+                candidate.verify_live()
+                demand(not candidate.drift(), "Verified configuration no longer matches running services")
+        except Exception:
+            if source is not None and active != target:
+                self.set_pending(pending, "config-reverting")
+                self.revert_config(release, pending)
+            raise
+        self.commit_config(target, source)
+        self.log(pending["operation"], release.name, release.name, "ok", changed=pending["changed"])
+        self.finish_pending()
+        notify("Configuration applied and internally verified. External ingress was not checked.")
+
+    def revert_config(self, release, pending):
+        source = pending["fromConfig"]
+        demand(source is not None, "No previously applied configuration is available")
+        try:
+            runtime = Runtime(self, release, revision=source, allow_pull=True)
+            demand(runtime.tls_material() == self.revision_tls(source), "Previous TLS files are no longer present")
+            # Compose's hash handles all reverted service definitions. The previous TLS files
+            # must be explicitly present, so only services with touched bindings need a refresh.
+            if "revertMaterialBefore" not in pending:
+                live = runtime.containers()
+                pending["revertMaterialBefore"] = {name: live.get(name, {}).get("ID") or ""
+                                                   for name in pending["materialBefore"]}
+                self.set_pending(pending, "config-reverting")
+            runtime.converge_config(pending["changed"], pending["revertMaterialBefore"])
+            demand(runtime.tls_material() == self.revision_tls(source), "Previous TLS files changed during rollback")
+            if self.role != "edge":
+                demand(runtime.inventory()[0] == runtime.history, "PostgreSQL migration history changed")
+        except Exception as error:
+            raise ReleaseError("Configuration rollback is still pending. Reprovision applicable approved files, "
+                               "inspect the listeners and use vpnshop recover.") from error
+        self.log(pending["operation"], release.name, release.name, "reverted", changed=pending["changed"])
+        self.finish_pending()
+        notify("Previous configuration restored and internally verified.", "33")
+
+    def show_config(self, release, action):
+        saved = self.config_state()
+        safe_line("Applied configuration", saved["active"] or "not recorded")
+        safe_line("Previous configuration", saved["previous"] or "none")
+        pending = self.read_pending()
+        safe_line("Pending", pending["phase"] if pending else "none")
+        if action == "history":
+            log = self.state / "history.log"
+            if log.is_file():
+                for line in private_regular(log).splitlines():
+                    event = json.loads(line)
+                    if event["operation"].startswith("config-"):
+                        safe_line(event["at"], f"{event['operation']} · {event['result']} · "
+                                  + ", ".join(event["changed"]))
+            return
+        if action == "show":
+            for label, draft in (("Applied", False), ("Draft", True)):
+                if not draft and not saved["active"]:
+                    continue
+                runtime = Runtime(self, release, read_only=True, draft=draft, validate_mounts=False)
+                safe_line(label + " resource profile", runtime.env.get("VPNSHOP_RESOURCE_PROFILE", "unknown"))
+                for scope in ("PUBLIC", "ADMIN"):
+                    mode = runtime.settings.get(scope + "_INGRESS_MODE")
+                    if mode:
+                        safe_line(f"{label} {scope.lower()} ingress", f"{mode} · "
+                                  f"{runtime.settings[scope + '_BIND_IP']}:{runtime.settings['V2_' + scope + '_INGRESS_PORT']}")
+            return
+        previous, candidate, affected, _ = self.prepare_config(release, None, saved["active"])
+        candidate.check_new_listeners(affected, previous)
+        candidate.check_owners_read_only()
+        safe_line("Candidate preflight", "OK")
+
+    def record_existing_config(self, release):
+        if self.config_state()["active"]:
+            return
+        revision = self.stage_config()
+        try:
+            runtime = Runtime(self, release, read_only=True, revision=revision)
+            demand(not runtime.drift(accept_stopped=True) and not runtime.inactive_containers(),
+                   "Editable configuration differs from installed containers. Restore the working settings "
+                   "and run vpnshop up before this operation.")
+            self.save_config_tls(revision, runtime)
+            self.commit_config(revision, None)
+        finally:
+            self.prune_config()
+
+    def release_has_config_lifecycle(self, target):
+        return CONFIG_LIFECYCLE in (target / "vpnshop.sh").read_text()
+
+    def check_release_launcher(self, target):
+        if self.config_state()["active"] and not self.release_has_config_lifecycle(target):
+            demand(self.binary.is_file() and CONFIG_LIFECYCLE in self.binary.read_text(),
+                   "A configuration-aware installed CLI is required to manage this older release")
 
     def pointer(self, name, required=True):
         link = self.root / name
@@ -683,8 +1065,13 @@ class Deployment:
         if not path.exists():
             return None
         value = json.loads(private_regular(path))
-        demand(value["operation"] in {"update", "rollback", "restore"} and isinstance(value["phase"], str),
-               "Invalid pending operation; operator inspection required")
+        operation = value["operation"]
+        demand(operation in {"update", "rollback", "restore", "config-apply", "config-rollback"}
+               and isinstance(value["phase"], str), "Invalid pending operation; operator inspection required")
+        if operation.startswith("config-"):
+            demand(value["phase"] in CONFIG_PHASES and value["source"] == value["target"] and
+                   (value["fromConfig"] is None or matches(CONFIG_REVISION, value["fromConfig"])) and
+                   matches(CONFIG_REVISION, value["toConfig"]), "Invalid pending configuration operation")
         for key in ("source", "target"):
             version(value[key])
         return value
@@ -754,7 +1141,13 @@ class Deployment:
 
     def up(self):
         release = self.pointer("current")
-        runtime = Runtime(self, release, allow_pull=True)
+        saved = self.config_state()
+        baseline = None if saved["active"] else self.stage_config()
+        runtime = Runtime(self, release, allow_pull=True, revision=baseline)
+        if baseline and (self.state / "last-successful-release").exists() and runtime.containers():
+            demand(not runtime.drift(accept_stopped=True) and not runtime.inactive_containers(),
+                   "Restore the working settings before recording the baseline. The editable configuration differs "
+                   "from existing containers.")
         if self.role != "edge":
             runtime.start("db")
             actual, _, _ = runtime.inventory()
@@ -763,9 +1156,14 @@ class Deployment:
             if not actual:
                 demand(not (self.state / "last-successful-release").exists(),
                        "Previously initialized installation has no migration history. Inspect the PostgreSQL volume.")
-            runtime.migrate()
+                runtime.migrate()
+        if baseline:
+            self.save_config_tls(baseline, runtime)
         runtime.start()
         runtime.verify_live()
+        if baseline:
+            self.commit_config(baseline, None)
+            self.prune_config()
         self.completed("up", release)
         notify("Deployment is ready.")
 
@@ -821,6 +1219,7 @@ class Deployment:
             with progress("Validate current and candidate configuration"):
                 current = Runtime(self, former, read_only=True)
                 candidate = Runtime(self, staged, read_only=True)
+                self.check_release_launcher(staged)
             changes = [name for name, key in IMAGE_KEYS.items() if current.values[key] != candidate.values[key]]
             additions = migration_delta(current.history, candidate.history)
             schema_changes = bool(additions) and self.role != "edge"
@@ -868,6 +1267,7 @@ class Deployment:
                 candidate.ensure_images(show_progress=True)
             with progress("Verify secret ownership for the candidate"):
                 candidate.validate_owners()
+            self.record_existing_config(former)
             self.retain(staged, tag)
             pending = {"operation": "update", "source": former.name, "target": tag, "backup": None,
                        "startedAt": clock().isoformat(), "migrations": additions if schema_changes else [],
@@ -878,7 +1278,8 @@ class Deployment:
     def rollback(self, args):
         former, target = self.pointer("current"), self.pointer("previous")
         current = Runtime(self, former, read_only=True)
-        candidate = Runtime(self, target, allow_pull=True)
+        candidate = Runtime(self, target, read_only=True)
+        self.check_release_launcher(target)
         changed = [name for name, key in IMAGE_KEYS.items() if current.values[key] != candidate.values[key]]
         if self.role != "edge":
             demand(current.inventory()[0] == candidate.history, "Rollback is incompatible with the applied PostgreSQL migration history")
@@ -893,6 +1294,7 @@ class Deployment:
             ask("Confirm the reviewed rollback order. Type the target version followed by the order.",
                 phrase=f"{target.name} {args.order}")
         ask("Type yes to roll back.", yes=args.yes)
+        self.record_existing_config(former)
         pending = {"operation": "rollback", "source": former.name, "target": target.name, "backup": None,
                    "startedAt": clock().isoformat(), "migrations": [], "databaseImageChange": False,
                    "changed": changed, "switched": False}
@@ -904,6 +1306,7 @@ class Deployment:
         selected = self.pointer("current")
         demand(selected in (former, target), "Current pointer no longer matches pending update")
         with progress("Check target configuration and required images"):
+            self.check_release_launcher(target)
             candidate = Runtime(self, target, allow_pull=True)
         schema_change = bool(pending["migrations"])
         db_change = pending["databaseImageChange"]
@@ -936,7 +1339,10 @@ class Deployment:
             candidate.start()
         with progress("Verify service readiness"):
             candidate.verify_live()
-        self.copy_cli(target)
+        # Keep the configuration-aware launcher when downgrading to a Direct-only
+        # release; use the target's own preflight and artifact checks throughout.
+        if self.release_has_config_lifecycle(target) or not self.config_state()["active"]:
+            self.copy_cli(target)
         self.completed(pending["operation"], target, former, pending["backup"], pending["changed"])
         self.finish_pending()
         self.prune()
@@ -966,6 +1372,7 @@ class Deployment:
         pending = {"operation": "restore", "source": release.name, "target": release.name, "backup": tag,
                    "startedAt": clock().isoformat(), "migrations": [], "switched": False, "oldOid": old,
                    "scratch": "mzt_restore_" + serial, "retained": "mzt_retained_" + serial, "safetyBackup": None}
+        self.record_existing_config(release)
         self.set_pending(pending, "prepared")
         self.resume_restore(pending)
 
@@ -1061,6 +1468,17 @@ class Deployment:
         demand(pending, "No interrupted deployment operation")
         safe_line("Pending operation", f"{pending['operation']} {pending['source']} → {pending['target']}")
         safe_line("Phase", pending["phase"])
+        if pending["operation"].startswith("config-"):
+            if args.cancel:
+                demand(pending["phase"] != "config-verified" and pending["fromConfig"],
+                       "Cannot cancel this phase; resume or use config rollback after completion")
+                ask("Type yes to restore the previous configuration.", yes=args.yes)
+                self.set_pending(pending, "config-reverting")
+            else:
+                ask("Type yes to resume the recorded configuration operation.", yes=args.yes)
+            self.resume_config(pending)
+            self.prune_config()
+            return
         if args.cancel:
             demand(not pending["switched"] and self.pointer("current").name == pending["source"],
                    "Cannot cancel after a release switch. Resume or use documented recovery.")
@@ -1095,6 +1513,13 @@ class Deployment:
         safe_line("Role", self.role)
         safe_line("Git SHA", values["GIT_SHA"])
         safe_line("Previous", previous.name if previous else "none")
+        saved = self.config_state()
+        safe_line("Applied configuration", saved["active"] or "not recorded")
+        if saved["active"]:
+            try:
+                safe_line("Editable draft", "matches applied" if self.draft_matches(saved["active"]) else "unapplied changes")
+            except (ReleaseError, OSError, ValueError):
+                safe_line("Editable draft", "ERROR: unreadable; applied configuration is separate")
         last = self.state / "last-successful-release"
         safe_line("Last successful", private_regular(last) if last.exists() else "none")
         pending = self.read_pending()
@@ -1163,6 +1588,10 @@ class Deployment:
                     safe_line("Payment follow-up", "NOT CHECKED: database unavailable")
         listed = runtime.containers()
         good = not pending
+        if saved["active"]:
+            drift = runtime.drift()
+            safe_line("Running configuration", ", ".join(sorted(drift)) if drift else "matches applied")
+            good &= not drift
         inactive = sorted({service for _, service in runtime.unexpected_live()})
         if inactive:
             safe_line("Inactive services", "ERROR: running " + ", ".join(inactive))
@@ -1285,7 +1714,9 @@ class Deployment:
             notify("Administrative command committed. Existing sessions are revoked where applicable.")
 
     def service_operation(self, operation, service=None):
-        runtime = Runtime(self, self.pointer("current"))
+        release = self.pointer("current")
+        self.record_existing_config(release)
+        runtime = Runtime(self, release)
         if service:
             demand(service in runtime.active(), "Unknown or inactive service")
         if operation == "down":
@@ -1331,6 +1762,11 @@ def parser():
     add("restore").add_argument("backup")
     add("restore-finish").add_argument("restore_id")
     add("compose").add_argument("compose_args", nargs=argparse.REMAINDER)
+    config = add("config").add_subparsers(dest="config_action", required=True)
+    for action in ("show", "check", "diff", "history"):
+        config.add_parser(action)
+    for action in ("apply", "rollback"):
+        config.add_parser(action).add_argument("--yes", action="store_true")
     admin = add("admin").add_subparsers(dest="admin_action", required=True)
     admin.add_parser("list")
     for name in ("bootstrap", "recover"):
@@ -1365,6 +1801,9 @@ def execute(args, deployment, source_factory=ReleaseSource):
     if args.command in {"status", "doctor"}:
         notify("MZT / VPNSHOP", "35")
         return deployment.status(doctor=args.command == "doctor")
+    if args.command == "config" and args.config_action in {"show", "check", "diff", "history"}:
+        deployment.show_config(deployment.pointer("current"), args.config_action)
+        return 0
     with deployment.lock():
         try:
             return mutate(args, deployment, source_factory)
@@ -1372,7 +1811,8 @@ def execute(args, deployment, source_factory=ReleaseSource):
             if args.command != "compose" and not getattr(args, "dry_run", False):
                 pending = deployment.read_pending()
                 source = deployment.pointer("current", required=False)
-                deployment.log(args.command, pending["source"] if pending else source.name if source else None,
+                operation = "config-" + args.config_action if args.command == "config" else args.command
+                deployment.log(operation, pending["source"] if pending else source.name if source else None,
                                pending["target"] if pending else None, "failed",
                                pending.get("backup") if pending else None,
                                pending.get("changed", ()) if pending else (),
@@ -1399,6 +1839,8 @@ def mutate(args, deployment, source_factory):
     current = deployment.pointer("current")
     if args.command == "admin":
         deployment.local_admin(args)
+    elif args.command == "config":
+        deployment.config_change(current, rollback=args.config_action == "rollback", yes=args.yes)
     elif args.command == "up":
         deployment.up()
     elif args.command in {"down", "restart"}:

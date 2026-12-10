@@ -3,11 +3,14 @@
 import errno
 import os
 import pty
+from pathlib import Path
+import socket
 import select
 import subprocess
 import unittest
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import vpnshop_cli as cli
 
@@ -46,6 +49,21 @@ class OperationsTests(unittest.TestCase):
             with self.assertRaisesRegex(cli.ReleaseError, "HTTP readiness probe failed"):
                 runtime.https_health("public-edge")
             compose.assert_not_called()
+
+    def test_new_port_conflicts_even_when_original_service_is_running(self):
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            occupied = listener.getsockname()[1]
+            new = object.__new__(cli.Runtime)
+            new.services = {"public-edge": {"ports": [{"host_ip": "127.0.0.1", "published": str(occupied)}]}}
+            new.env, new.project = {}, "vpnshop-edge"
+            old = object.__new__(cli.Runtime)
+            old.services = {"public-edge": {"ports": [{"host_ip": "127.0.0.1", "published": "18443"}]}}
+            with patch.object(cli, "call", return_value=SimpleNamespace(stdout=b"")), \
+                 patch.object(cli.Runtime, "local_listeners", return_value=[]):
+                with self.assertRaisesRegex(cli.ReleaseError, "cannot bind"):
+                    new.check_new_listeners(["public-edge"], old)
 
     def terminal(self, dialogs, child):
         pid, fd = pty.fork()
@@ -137,6 +155,130 @@ class OperationsTests(unittest.TestCase):
         self.assertNotEqual(process.returncode, 0)
         self.assertIn(b"Hidden password input unavailable", process.stderr)
 
+
+class Interrupted(BaseException):
+    pass
+
+
+class ConfigurationTests(unittest.TestCase):
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        self.deployment = cli.Deployment(root, root / "vpnshop")
+        self.release = self.deployment.releases / "v2.3.0"
+        for directory in (self.deployment.config.parent, self.deployment.backups, self.deployment.state,
+                          self.deployment.secrets, self.release):
+            directory.mkdir(mode=0o700, parents=True)
+        cli.atomic(self.deployment.state / "role", b"edge\n")
+        self.deployment.switch("current", self.release)
+        installed = patch.object(cli, "manifest", return_value=({"VPNSHOP_VERSION": self.release.name}, {}, {}))
+        installed.start()
+        self.addCleanup(installed.stop)
+        self.deployment.log = Mock()
+        cli.atomic(self.deployment.config, b"PUBLIC_INGRESS_MODE=direct\n")
+        cli.atomic(self.deployment.resources, b"RESOURCE_PROFILE=micro\n")
+        self.original = self.deployment.stage_config()
+        self.live = self.original
+        self.calls = []
+        self.problem = {}
+        self.material = {}
+        self.deployment.commit_config(self.original, None)
+        cli.atomic(self.deployment.config, b"PUBLIC_INGRESS_MODE=external-http\n")
+        cli.atomic(self.deployment.resources, b"RESOURCE_PROFILE=small\n")
+        self.candidate = self.deployment.stage_config()
+        self.deployment.save_config_tls(self.original, self.runtime(self.original))
+        self.deployment.save_config_tls(self.candidate, self.runtime(self.candidate))
+        shim = patch.object(cli, "Runtime", side_effect=lambda _deployment, _release, revision=None, **_kwargs:
+                                 self.runtime(revision or self.deployment.config_state()["active"]))
+        shim.start()
+        self.addCleanup(shim.stop)
+
+    def runtime(self, revision):
+        def converge(services, previous_ids):
+            self.calls.append((revision, list(services)))
+            self.live = revision
+            if revision in self.problem:
+                raise self.problem[revision]
+
+        return SimpleNamespace(
+            converge_config=converge, tls_material=lambda: self.material.get(revision, {}),
+            verify_live=Mock(), drift=lambda **_kwargs: {} if revision == self.live else {"public-edge": "d" * 12},
+            containers=lambda: {"public-edge": {"ID": "d" * 12}},
+        )
+
+    def pending(self):
+        return {"operation": "config-apply", "source": self.release.name, "target": self.release.name,
+                "fromConfig": self.original, "toConfig": self.candidate,
+                "changed": ["public-edge"], "materialBefore": {}}
+
+    def recover(self, *args):
+        return cli.execute(cli.parser().parse_args(["recover", "--yes", *args]), self.deployment)
+
+    def test_interruption_after_prepare_and_after_container_changes(self):
+        pending = self.pending()
+        self.deployment.set_pending(pending, "config-prepared")
+        with self.assertRaisesRegex(cli.ReleaseError, "interrupted"):
+            cli.execute(cli.parser().parse_args(["up"]), self.deployment)
+        self.problem[self.candidate] = Interrupted()
+        with self.assertRaises(Interrupted):
+            self.recover()
+        self.assertEqual(self.deployment.read_pending()["phase"], "config-applying")
+        self.assertEqual(self.deployment.config_state()["active"], self.original)
+        cli.atomic(self.deployment.config, b"INVALID_DRAFT_AFTER_INTERRUPTION=1\n")
+        del self.problem[self.candidate]
+        self.recover()
+        self.assertEqual(self.deployment.config_state(), {"active": self.candidate, "previous": self.original})
+        self.assertEqual(self.deployment.config_paths(self.candidate)[1].read_text(), "RESOURCE_PROFILE=small\n")
+        self.assertIn(b"INVALID_DRAFT", self.deployment.config.read_bytes())
+        self.assertIsNone(self.deployment.read_pending())
+
+    def test_recover_after_verified_and_after_applied_pointer(self):
+        self.deployment.set_pending(self.pending(), "config-verified")
+        self.live = self.candidate
+        with patch.object(self.deployment, "finish_pending", side_effect=Interrupted):
+            with self.assertRaises(Interrupted):
+                self.recover()
+        self.assertEqual(self.deployment.config_state()["active"], self.candidate)
+        with self.assertRaisesRegex(cli.ReleaseError, "Cannot cancel"):
+            self.recover("--cancel")
+        self.recover()
+        self.assertEqual(self.calls, [])
+        self.assertIsNone(self.deployment.read_pending())
+
+    def test_failure_reverts_and_recovery_resumes_interrupted_revert(self):
+        self.deployment.set_pending(self.pending(), "config-prepared")
+        self.problem[self.candidate] = cli.ReleaseError("Injected readiness failure")
+        self.problem[self.original] = Interrupted()
+        with self.assertRaises(Interrupted):
+            self.recover()
+        self.assertEqual(self.deployment.read_pending()["phase"], "config-reverting")
+        self.assertEqual(self.deployment.config_state()["active"], self.original)
+        del self.problem[self.original]
+        self.recover()
+        self.assertEqual(self.live, self.original)
+        self.assertIsNone(self.deployment.read_pending())
+        self.assertEqual(self.deployment.log.call_args.args[3], "reverted")
+
+    def test_cancel_keeps_pending_when_original_tls_cannot_be_restored(self):
+        self.deployment.set_pending(self.pending(), "config-applying")
+        self.material[self.original] = {"public_cert": "different"}
+        with self.assertRaisesRegex(cli.ReleaseError, "rollback is still pending"):
+            self.recover("--cancel")
+        self.assertEqual(self.deployment.read_pending()["phase"], "config-reverting")
+        self.assertEqual(self.calls, [])
+        self.material.clear()
+        self.recover()
+        self.assertEqual(self.live, self.original)
+        self.assertIsNone(self.deployment.read_pending())
+
+    def test_older_release_requires_configuration_aware_installed_launcher(self):
+        cli.atomic(self.release / "vpnshop.sh", b"old release")
+        with self.assertRaisesRegex(cli.ReleaseError, "configuration-aware"):
+            self.deployment.check_release_launcher(self.release)
+        cli.atomic(self.deployment.binary, cli.CONFIG_LIFECYCLE.encode())
+        self.deployment.check_release_launcher(self.release)
+        self.assertFalse(self.deployment.release_has_config_lifecycle(self.release))
 
 if __name__ == "__main__":
     unittest.main()

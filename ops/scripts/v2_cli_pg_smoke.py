@@ -2,6 +2,8 @@
 """Exercise the CLI's logical recovery against only the disposable V2 Compose project."""
 import os
 from pathlib import Path
+from urllib.request import build_opener, ProxyHandler, Request
+from urllib.error import HTTPError
 import sys
 from unittest.mock import patch
 
@@ -46,6 +48,9 @@ def main(arguments):
             self.values, self.history, self.metadata = cli.manifest(path)
             self.flags, self.settings = set(), {}
 
+        def tls_material(self):
+            return {}
+
         def https_health(self, service):
             # TLS/ACL is independently covered in the same smoke. Passwords never reach the host.
             return True
@@ -58,6 +63,86 @@ def main(arguments):
 
         class NoMailRuntime(FixtureRuntime):
             stack = FixtureRuntime.stack[:mail_at - 1] + FixtureRuntime.stack[mail_at + 1:]
+
+        class ConfigRuntime(FixtureRuntime):
+            def __init__(self, installed, path, *, revision=None, draft=False, **kwargs):
+                revision = None if draft else revision or installed.config_state()["active"]
+                operator, _ = installed.config_paths(revision)
+                self.api = cli.module(release.ROOT / "ops/scripts/preflight.py")
+                selected_settings = self.api.read_settings(operator)
+                mode = selected_settings["PUBLIC_INGRESS_MODE"]
+                stack = self.stack[:]
+                if mode == "external-http":
+                    index = stack.index("ops/compose/ingress.monitor.public.yml")
+                    stack[index] = "ops/compose/ingress.public.http.yml"
+                self.stack = stack
+                self.external_env = {}
+                if mode == "external-http":
+                    self.external_env = {"PUBLIC_INGRESS_MODE": mode, "PUBLIC_TRUSTED_PROXIES": "127.0.0.1",
+                                         "V2_PUBLIC_INGRESS_AUTHORITY": "public.mzt.test:18443",
+                                         "V2_PUBLIC_INGRESS_TARGET": "8080",
+                                         "V2_PUBLIC_INGRESS_PORT": selected_settings["PUBLIC_HTTP_PORT"]}
+                super().__init__(installed, path, **kwargs)
+                self.env.update(self.external_env)
+                self.settings = selected_settings
+
+            def compose(self, *args, **kwargs):
+                self.env.update(self.external_env)
+                return super().compose(*args, **kwargs)
+
+            def ensure_images(self, **kwargs):
+                images = {self.services[name]["image"] for name in self.active()}
+                cli.call(["docker", "image", "inspect", *sorted(images)])
+
+            def validate_owners(self):
+                # The real Single smoke already validated the files against the daemon and
+                # assigned runtime ownership. This fixture cannot read the keys as the CI UID.
+                pass
+
+        def live_ids(view):
+            return {name: item["ID"] for name, item in view.containers().items() if item["State"] == "running"}
+
+        print("Apply and roll back a selective ingress configuration through the CLI.", flush=True)
+        with patch.object(cli, "Runtime", ConfigRuntime):
+            def configure(action):
+                args = cli.parser().parse_args(["config", action, "--yes"])
+                return cli.execute(args, deployment)
+
+            cli.atomic(deployment.config, b"PUBLIC_INGRESS_MODE=direct\n")
+            deployment.record_existing_config(selected)
+            before = live_ids(cli.Runtime(deployment, selected))
+            volume_before = cli.call(["docker", "inspect", "--format", "{{json .Mounts}}", before["db"]]).stdout
+            old_revision = deployment.config_state()["active"]
+            cli.atomic(deployment.config, b"PUBLIC_INGRESS_MODE=external-http\nPUBLIC_HTTP_PORT=18080\n")
+            configure("apply")
+            view = cli.Runtime(deployment, selected)
+            applied = live_ids(view)
+            expected_changed = {"public-edge", "exporter"}
+            demand({name for name in before if before[name] != applied[name]} == expected_changed,
+                   "Ingress apply recreated unrelated services or missed affected services")
+            demand(view.compose("exec", "-T", "public-edge", "wget", "-q", "-O", "/dev/null",
+                                "http://127.0.0.1:8082/api/ready").returncode == 0, "Internal readiness failed")
+            request = Request("http://127.0.0.1:18080/", headers={"Host": "public.mzt.test:18443"})
+            try:
+                build_opener(ProxyHandler({})).open(request, timeout=5).close()
+            except HTTPError as error:
+                demand(error.code == 403, "Public listener did not reject an unforwarded connection")
+            else:
+                raise AssertionError("Public listener accepted an unforwarded connection")
+            configure("apply")
+            demand(live_ids(view) == applied, "Identical config unexpectedly recreated containers")
+            view.compose("stop", "public-edge")
+            configure("apply")
+            demand(live_ids(view) == applied, "Drift recovery did not restart the same stopped container")
+            cli.atomic(deployment.config, b"PUBLIC_INGRESS_MODE=external-http\nPUBLIC_HTTP_PORT=bad-draft\n")
+            configure("rollback")
+            demand(deployment.config_state()["active"] == old_revision and b"bad-draft" in deployment.config.read_bytes(),
+                   "Rollback lost the revision or edited draft")
+            rolled_back = live_ids(cli.Runtime(deployment, selected))
+            demand({name for name in before if before[name] != rolled_back[name]} == expected_changed,
+                   "Ingress rollback recreated unrelated services")
+            demand(cli.call(["docker", "inspect", "--format", "{{json .Mounts}}", before["db"]]).stdout == volume_before,
+                   "Ingress transition changed PostgreSQL volume identity")
 
         queue = "SELECT id FROM \"NotificationOutbox\" ORDER BY id;"
         queued_messages = runtime.sql(queue)

@@ -278,6 +278,8 @@ USER 101:101
         for forwarded in ("", "bad", "198.51.100.14, 203.0.113.39", "198.51.100.14:80"):
             assert proxy_request(api, address, headers | {"X-Forwarded-For": forwarded})[0] == 403
         assert proxy_request(api, address, headers | {"X-Forwarded-Proto": "http"})[0] == 403
+        code, same_peer, _ = proxy_request(api, address, headers | {"X-Forwarded-For": peer(api, link)})
+        assert code == 200 and json.loads(same_peer)["client"] == peer(api, link)
         assert proxy_request(api, address, headers, path="/api/staff")[0] == 404
         assert proxy_request(api, address, headers, path="/api/auth/staff-passkeys/capability")[0] == 404
         assert proxy_request(api, address, headers, path="/webhooks/platega/test-fixture")[0] == 200

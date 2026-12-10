@@ -23,6 +23,26 @@ For private GitHub, use `--github-token-file /protected/read-token` with a root-
 sudo sh -c 'docker login ghcr.io --username "$1" --password-stdin < /protected/ghcr-read-token' sh OPERATOR
 ```
 
+## Configuration lifecycle
+
+Edit `/opt/vpnshop/config/.env` and, to choose the resource profile, `/opt/vpnshop/config/resources.env`. These files are the draft. The CLI records the last internally verified configuration in protected state. It compares the expected service configuration with live Compose labels, image and container status. `status` reports the draft and running state separately.
+
+```bash
+sudo vpnshop config show
+sudo vpnshop config check
+sudo vpnshop config diff
+sudo vpnshop config apply
+sudo vpnshop config history
+sudo vpnshop config rollback
+```
+
+- **Check and apply.** Prepare required secrets or certificates, then inspect `check` and `diff`. They report changed keys, affected services and drift. They validate the target listener against system sockets and Docker port publications when available. Docker still verifies the final bind. Apply accepts `--yes` for automation. It reconciles affected or drifted services without running migrations, touching unrelated containers, or changing the role, Compose project or volume identity. A verified no-op leaves containers in place. A profile change can recreate PostgreSQL to apply its limits. Allow for downtime when replacing a listener or resizing PostgreSQL.
+- **Compatibility.** First `up` records a successful baseline. For an already running installation without a record, keep the settings that match the existing Compose containers while recording the baseline. Subsequent `up`, `restart`, `update`, `rollback` and `recover` use applied state. `rollback` rolls back the release; `config rollback` switches to the last applied configuration and preserves the editable draft. A release rollback validates the applied configuration with the target release before switching. For an older target that only understands Direct, apply a compatible Direct configuration first and remove keys its preflight does not recognize. The configuration-aware host CLI remains installed across that downgrade. PostgreSQL compatibility and Core/Edge rollout restrictions still apply.
+- **Recovery.** Config operations share the existing lock and pending journal with release operations. If readiness fails, the CLI attempts to restore and verify the last applied configuration. If interrupted, use `vpnshop status` and `vpnshop recover --yes`. Recovery uses the recorded candidate even if the draft has since changed. Before a candidate reaches verified state, `vpnshop recover --cancel --yes` restores the previous configuration where available. Once verified, finish recovery and use `config rollback` for a separate rollback. External proxy or DNS failure is independent of internal readiness. Verify the public endpoints from the intended source before directing traffic.
+- **TLS and credentials.** Snapshots retain settings, resource profiles and fingerprints of mounted TLS files. The CLI does not duplicate private keys or restore revoked material. If previous TLS material is unavailable or no longer approved, recovery stays pending. Reprovision the applicable approved files and resume, or use the incident recovery procedure. Apply detects changes to trusted TLS files and refreshes affected mounts. Provision integration credentials as applicable; ordinary ingress changes do not rotate credentials.
+
+For mode-specific settings and the external proxy cutover procedure, see [Ingress configuration](V2_DEPLOYMENT.md#select-ingress-for-each-browser-facing-listener).
+
 ## Update, rollback and recovery
 
 ```bash

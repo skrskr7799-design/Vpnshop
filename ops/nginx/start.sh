@@ -51,6 +51,16 @@ CONF
                 IFS=$oldifs
                 printf '}\n'
                 cat <<'CONF'
+# Invalid literals map to the IPv4 broadcast sentinel. Validate the original
+# value independently so a legitimate client can equal the socket peer.
+geo $http_x_forwarded_for $mzt_valid_client {
+    default 0;
+    0.0.0.0/1 1;
+    128.0.0.0/1 1;
+    255.255.255.255/32 0;
+    ::/1 1;
+    8000::/1 1;
+}
 map $http_x_forwarded_for $mzt_single_client {
     default 0;
     ~^[0-9.]+$ 1;
@@ -77,7 +87,7 @@ access_log /dev/stdout mzt_ingress_peer if=$mzt_log_rejected_peer;
 if ($mzt_trusted_peer = 0) { return 403; }
 if ($http_x_forwarded_proto != https) { return 403; }
 if ($mzt_single_client = 0) { return 403; }
-if ($remote_addr = $realip_remote_addr) { return 403; }
+if ($mzt_valid_client = 0) { return 403; }
 CONF
             } >> /tmp/mzt-ingress-guard.conf
             EDGE_HOST_HEADER=$EDGE_INGRESS_AUTHORITY

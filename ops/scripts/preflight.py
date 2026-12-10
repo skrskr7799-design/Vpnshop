@@ -169,7 +169,7 @@ def ingress(v, prefix, hostname, files, flags):
     v[f"V2_{prefix}_INGRESS_TARGET"] = "8080" if scheme == "http" else "8443"
     v[f"V2_{prefix}_INGRESS_AUTHORITY"] = ""
     if mode == "direct":
-        require(not v.get(proxy_key), f"{proxy_key} applies to External ingress only")
+        v.pop(proxy_key, None)
     else:
         require(not bind.is_unspecified and (scheme == "https" or private(bind, loopback=True)),
                 f"{prefix}_BIND_IP must identify a specific loopback or private interface for External HTTP, "
