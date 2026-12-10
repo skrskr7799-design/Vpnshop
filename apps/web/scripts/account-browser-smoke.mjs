@@ -308,7 +308,9 @@ try {
     ws.send(JSON.stringify({ id, method, params }));
   });
   const evaluate = async expression => {
-    const response = await send("Runtime.evaluate", { expression, returnByValue: true });
+    let response;
+    try { response = await send("Runtime.evaluate", { expression, returnByValue: true }); }
+    catch (error) { throw new Error("Chromium evaluation failed: " + expression, { cause: error }); }
     if (response.exceptionDetails) throw new Error(response.exceptionDetails.exception?.description);
     return response.result.value;
   };
@@ -488,7 +490,7 @@ try {
   await verifyComposerMotion({ evaluate, until });
   // A dock toggle must not unmount the composer, lose its draft, or navigate the document.
   await evaluate(`(() => {const field=document.querySelector(".mz-composer-input"); window.__workspaceComposer=field; Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(field,"Черновик"); field.dispatchEvent(new Event("input",{bubbles:true})); document.querySelector(".mz-conversation-dock-toggle").click();})()`);
-  await until('document.querySelector(".mz-conversation-workspace[data-dock-open]") && document.querySelector(".mz-conversation-workspace-composer").hidden && document.querySelector(".mz-command-dock-panel:not([hidden])")');
+  await until('Boolean(document.querySelector(".mz-conversation-workspace[data-dock-open]") && document.querySelector(".mz-conversation-workspace-composer").hidden && document.querySelector(".mz-command-dock-panel:not([hidden])"))');
   await evaluate('document.querySelector(".mz-conversation-dock-toggle").click()');
   await until('document.querySelector(".mz-composer-input")===window.__workspaceComposer && document.querySelector(".mz-composer-input").value==="Черновик" && !document.querySelector(".mz-conversation-workspace-composer").hidden');
   assert.ok(await evaluate('document.activeElement.matches(".mz-conversation-dock-toggle")'), "Dock close restores header focus");
@@ -537,9 +539,8 @@ try {
     await until('document.querySelectorAll(".mz-conversation > .mz-message").length===50');
     await until('(() => {const n=document.querySelector(".mz-conversation");return n.scrollHeight>n.clientHeight&&n.scrollHeight-n.scrollTop-n.clientHeight<=2;})()');
     assert.ok(await evaluate('(() => {const n=document.querySelector(".mz-conversation"),field=document.querySelector(".mz-message-composer"),nav=document.querySelector(".mz-command-deck"),h=document.querySelector(".mz-support-header");return document.documentElement.scrollHeight<=innerHeight+1&&document.documentElement.scrollWidth<=innerWidth&&h.getBoundingClientRect().bottom<=n.getBoundingClientRect().top+1&&field.getBoundingClientRect().bottom<=nav.getBoundingClientRect().top+1;})()'), "Long mobile thread scrolls independently, not the page");
-    await evaluate('document.querySelector(".mz-conversation").scrollTop=200');
-    await until('Math.abs(document.querySelector(".mz-conversation").scrollTop-200)<=2');
-    await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+    await evaluate('(() => {const n=document.querySelector(".mz-conversation"); window.__workspaceScrollObserved=false; n.addEventListener("scroll",()=>{window.__workspaceScrollObserved=true;},{once:true}); n.scrollTop=200;})()');
+    await until('window.__workspaceScrollObserved===true && Math.abs(document.querySelector(".mz-conversation").scrollTop-200)<=2');
     await evaluate('document.querySelector(".mz-conversation-dock-toggle").click()');
     await until('Boolean(document.querySelector(".mz-conversation-workspace[data-dock-open]"))');
     await until('[...document.querySelectorAll(".mz-conversation-workspace-dock,.mz-command-dock-panel:not([hidden])")].every(e=>!e.getAnimations().some(a=>a.playState==="running"||a.pending))');
@@ -547,8 +548,8 @@ try {
     await evaluate('document.querySelector(".mz-conversation-dock-toggle").click()');
     await until('!document.querySelector(".mz-conversation-workspace-dock").checkVisibility()');
     assert.ok(await evaluate('Math.abs(document.querySelector(".mz-conversation").scrollTop-200)<=2'), "Closing the dock preserves reading position");
-    await evaluate('(() => {const n=document.querySelector(".mz-conversation");n.scrollTop=n.scrollHeight;})()');
-    await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+    await evaluate('(() => {const n=document.querySelector(".mz-conversation");window.__workspaceScrollObserved=false;n.addEventListener("scroll",()=>{window.__workspaceScrollObserved=true;},{once:true});n.scrollTop=n.scrollHeight;})()');
+    await until('window.__workspaceScrollObserved===true && (()=>{const n=document.querySelector(".mz-conversation");return n.scrollHeight-n.scrollTop-n.clientHeight<=2;})()');
     await evaluate('document.querySelector(".mz-conversation-dock-toggle").click()');
     await until('(() => {const n=document.querySelector(".mz-conversation");return n.scrollHeight-n.scrollTop-n.clientHeight<=2;})()');
     await evaluate('document.querySelector(".mz-conversation-dock-toggle").click()');
