@@ -217,18 +217,34 @@ db_identity() {
   docker inspect "$(container db)" | jq -c '.[0] | {Id, started: .State.StartedAt, mounts: (.Mounts | sort_by(.Destination))}'
 }
 before_db=$(db_identity)
-sudo -n python3 "$harness" run --archive "$bundle" "$cli" update "$candidate" --yes
+phase='Apply candidate using the published installer'
+update_candidate() {
+  if ! sudo -n python3 "$harness" run --archive "$bundle" "$cli" update "$candidate" --yes \
+      >"$tmp/update-launcher.log" 2>&1; then
+    cat "$tmp/update-launcher.log"
+    sed -En 's@^Acceptance (launcher|preflight) error: @::error title=Standalone upgrade::@p' "$tmp/update-launcher.log"
+    return 1
+  fi
+  cat "$tmp/update-launcher.log"
+}
+update_candidate
+phase='Start the updated deployment and verify its recorded configuration'
 vp up
 config_state >/dev/null
 [[ $(get_public api/ready) == 200 ]]
-[[ $(db_identity) == "$before_db" ]]
+if [[ $(db_identity) != "$before_db" ]]; then
+  echo '::error::Compatible upgrade changed the database container, start time or mounts'
+  exit 1
+fi
+phase='Roll back against the compatible predecessor database'
 vp rollback --yes
 vp version | grep -F "$previous"
 [[ $(get_public api/ready) == 200 ]]
 check_session
 controls >"$tmp/rollback-controls"
 cmp "$tmp/predecessor-controls" "$tmp/rollback-controls"
-sudo -n python3 "$harness" run --archive "$bundle" "$cli" update "$candidate" --yes
+phase='Reapply the candidate following successful release rollback'
+update_candidate
 vp up
 protected >"$tmp/before"
 end

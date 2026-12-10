@@ -135,7 +135,16 @@ def execute(launcher, archive, crash, args):
         factory = LocalRelease
         args.extend(["--sha256", hashlib.sha256(archive.read_bytes()).hexdigest()])
     os.umask(0o077)
-    return namespace["execute"](namespace["parser"]().parse_args(args), namespace["Deployment"](), factory)
+    try:
+        return namespace["execute"](namespace["parser"]().parse_args(args), namespace["Deployment"](), factory)
+    except namespace["ReleaseError"] as problem:
+        print(f"Acceptance launcher error: {problem}", file=sys.stderr, flush=True)
+        return 1
+    except Exception as problem:
+        if type(problem).__module__ == "vpnshop_preflight" and type(problem).__name__ == "Invalid":
+            print(f"Acceptance preflight error: {problem}", file=sys.stderr, flush=True)
+            return 1
+        raise
 
 
 if __name__ == "__main__":
