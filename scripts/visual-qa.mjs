@@ -281,7 +281,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
             assert.ok(expanded.chatBottom<=expanded.dockTop+1&&expanded.dockBottom<=expanded.navTop+1&&expanded.composerHidden&&expanded.root<=width&&expanded.rootHeight<=expanded.viewportHeight+1&&expanded.tabs,
               `Expanded CommandDock remains above navigation at ${width}px: ${JSON.stringify(expanded)}`);
             await evaluate('document.querySelector(".mz-command-dock-trigger[aria-label^=Сведения]").click()');
-            await until('Boolean(document.querySelector(".mz-command-dock-panel:not([hidden]) .mzt-product-links[data-kind=legal]"))');
+            await until('(() => {const panel=document.querySelector(".mz-command-dock-panel:not([hidden])");return !!panel&&panel.querySelector("h3")?.textContent==="Сведения"&&panel.textContent.includes("Оплата")&&panel.textContent.includes("Обновлено:")&&!panel.querySelector(".mzt-product-links[data-kind=legal]");})()');
             await evaluate('document.querySelector(".mz-command-dock-trigger[aria-label^=История]").click()');
             await until('document.querySelector(".mz-command-dock-panel:not([hidden]) h3")?.textContent==="История"');
           } finally {

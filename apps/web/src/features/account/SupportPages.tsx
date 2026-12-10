@@ -208,7 +208,6 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
         { id: "details", label: "Сведения", value: categoryCaption(ticket.category), icon: <FileTextIcon size={28}/>, content: <>
           <p>№ {shortReference(ticket.id)}</p><p>{categoryCaption(ticket.category)}</p><p className="mz-muted">Обновлено: {date(ticket.updatedAt)}</p>
           {ticket.orderId && <Link className="mz-navigation-link" to={`/account/orders/${ticket.orderId}`}>Связанный заказ <ArrowRightIcon size={16} /></Link>}
-          {compact && <ProductLinks kind="legal" />}
         </> },
         { id: "history", label: "История", icon: <HistoryIcon size={28}/>, content: <>
         {query.data?.history.items.length === 0 && <p className="mz-muted">Изменений статуса пока нет.</p>}
