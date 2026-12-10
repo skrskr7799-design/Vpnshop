@@ -527,7 +527,50 @@ try {
     await fit();
     assert.ok(await evaluate(`(() => {const rail=document.querySelector('.mz-action-rail[aria-label="Действия с обращением"]'),b=[...rail.querySelectorAll('button')].find(e=>e.textContent.trim()==='Закрыть обращение'),r=b.getBoundingClientRect(),s=getComputedStyle(b);return b.checkVisibility()&&b.classList.contains('mz-button--secondary')&&!b.classList.contains('mz-button--danger')&&r.width>=44&&r.height>=44&&r.left>=-1&&r.right<=innerWidth+1&&s.borderLeftWidth==='1px'&&s.borderLeftColor!=='rgba(0, 0, 0, 0)'&&s.backgroundColor!=='rgba(0, 0, 0, 0)';})()`),"Visible non-destructive close-ticket action at "+width);
   }
+  // Exercise real mounted scroll containers with empty and long synthetic threads.
+  const savedHistory = history, savedSubject = ticket.subject;
+  try {
+    history = Array.from({length:50},(_,i)=>({id:"workspace-message-"+i,author:i%2===0?"CUSTOMER":"STAFF",text:"Сообщение "+i+" · "+("длинный текст ").repeat(5),createdAt:now})).reverse();
+    ticket.subject = "Длинная тема обращения "+("для проверки адаптивности ").repeat(4).slice(0,96);
+    await send("Emulation.setDeviceMetricsOverride", {width:320,height:800,deviceScaleFactor:1,mobile:true});
+    await send("Page.reload");
+    await until('document.querySelectorAll(".mz-conversation > .mz-message").length===50');
+    await until('(() => {const n=document.querySelector(".mz-conversation");return n.scrollHeight>n.clientHeight&&n.scrollHeight-n.scrollTop-n.clientHeight<=2;})()');
+    assert.ok(await evaluate('(() => {const n=document.querySelector(".mz-conversation"),field=document.querySelector(".mz-message-composer"),nav=document.querySelector(".mz-command-deck"),h=document.querySelector(".mz-support-header");return document.documentElement.scrollHeight<=innerHeight+1&&document.documentElement.scrollWidth<=innerWidth&&h.getBoundingClientRect().bottom<=n.getBoundingClientRect().top+1&&field.getBoundingClientRect().bottom<=nav.getBoundingClientRect().top+1;})()'), "Long mobile thread scrolls independently, not the page");
+    await evaluate('document.querySelector(".mz-conversation").scrollTop=200');
+    await until('Math.abs(document.querySelector(".mz-conversation").scrollTop-200)<=2');
+    await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+    await evaluate('document.querySelector(".mz-conversation-dock-toggle").click()');
+    await until('Boolean(document.querySelector(".mz-conversation-workspace[data-dock-open]"))');
+    await until('[...document.querySelectorAll(".mz-conversation-workspace-dock,.mz-command-dock-panel:not([hidden])")].every(e=>!e.getAnimations().some(a=>a.playState==="running"||a.pending))');
+    assert.ok(await evaluate('Math.abs(document.querySelector(".mz-conversation").scrollTop-200)<=2'), "Opening the dock preserves reading position");
+    await evaluate('document.querySelector(".mz-conversation-dock-toggle").click()');
+    await until('!document.querySelector(".mz-conversation-workspace-dock").checkVisibility()');
+    assert.ok(await evaluate('Math.abs(document.querySelector(".mz-conversation").scrollTop-200)<=2'), "Closing the dock preserves reading position");
+    await evaluate('(() => {const n=document.querySelector(".mz-conversation");n.scrollTop=n.scrollHeight;})()');
+    await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+    await evaluate('document.querySelector(".mz-conversation-dock-toggle").click()');
+    await until('(() => {const n=document.querySelector(".mz-conversation");return n.scrollHeight-n.scrollTop-n.clientHeight<=2;})()');
+    await evaluate('document.querySelector(".mz-conversation-dock-toggle").click()');
+    await until('(() => {const n=document.querySelector(".mz-conversation");return n.scrollHeight-n.scrollTop-n.clientHeight<=2;})()');
+    // Short viewport fallback must keep the composer reachable rather than clip the screen.
+    await send("Emulation.setDeviceMetricsOverride",{width:360,height:440,deviceScaleFactor:1,mobile:true});
+    await until('innerHeight===440');
+    await evaluate('document.querySelector(".mz-composer-send").scrollIntoView({block:"end",inline:"nearest",behavior:"instant"})');
+    assert.ok(await evaluate('(() => {const b=document.querySelector(".mz-composer-send").getBoundingClientRect(),nav=document.querySelector(".mz-command-deck").getBoundingClientRect();return b.top>=-1&&b.bottom<=nav.top+1&&document.documentElement.scrollWidth<=innerWidth;})()'), "Short viewport retains reachable composer");
+    history = [];
+    await send("Emulation.setDeviceMetricsOverride",{width:360,height:800,deviceScaleFactor:1,mobile:true});
+    await send("Page.reload");
+    await until(text("Сообщений пока нет."));
+    assert.ok(await evaluate('document.querySelectorAll(".mz-conversation > .mz-message").length===0 && document.querySelector(".mz-composer-input").checkVisibility()'));
+  } finally {
+    history=savedHistory;ticket.subject=savedSubject;
+  }
   await send("Emulation.setDeviceMetricsOverride", {width:360,height:800,deviceScaleFactor:1,mobile:true});
+  await send("Page.reload");
+  await until(text("Можно уточнить?"));
+  await evaluate('document.querySelector(".mz-conversation-dock-toggle").click()');
+  await until('Boolean(document.querySelector(".mz-command-dock-panel:not([hidden])"))');
   await evaluate('[...document.querySelectorAll("button")].find(e=>e.checkVisibility() && e.textContent.trim()==="Закрыть обращение").focus()');
   await click("Закрыть обращение");
   await until('Boolean(document.querySelector("dialog[open].mz-confirmation--quiet .mz-button--primary")) && document.activeElement.matches("dialog[open] h2")');
