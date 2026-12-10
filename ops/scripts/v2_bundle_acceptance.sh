@@ -112,9 +112,10 @@ origins() {
 sql() { docker exec -i "$(container db)" psql -U postgres -d vpnshop -XqAt -v ON_ERROR_STOP=1 "$@"; }
 db_fingerprint() { sql -c "SELECT md5(string_agg(id || checksum, ',' ORDER BY id)) FROM \"_prisma_migrations\""; }
 protected() {
-  for service in db public-api worker billing notifications; do
+  for service in db public-api worker billing; do
     docker inspect --format '{{.Id}} {{.State.StartedAt}}' "$(container "$service")"
   done
+  [[ -z $(container notifications) ]]
   docker volume ls -q --filter label=com.docker.compose.project=vpnshop-single
   db_fingerprint
   controls
