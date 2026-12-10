@@ -46,13 +46,7 @@ def build(previous, output):
         raise RuntimeError("This compatibility scenario requires the predecessor PostgreSQL image")
 
 
-def configure(case, command):
-    answers = (
-        [(b"q discard", b"r"), (b"Resource profile", b"micro"), (b"q discard", b"s")]
-        if case == "initial" else
-        [(b"q discard", b"r"), (b"Resource profile", b"small"),
-         (b"q discard", b"y"), (b"Type yes to apply", b"yes")]
-    )
+def terminal(answers, command):
     pid, fd = pty.fork()
     if pid == 0:
         os.execvp(command[0], command)
@@ -155,10 +149,20 @@ if __name__ == "__main__":
     interactive = actions.add_parser("configure")
     interactive.add_argument("case", choices=("initial", "existing"))
     interactive.add_argument("command", nargs=argparse.REMAINDER)
+    confirm = actions.add_parser("confirm")
+    confirm.add_argument("prompt")
+    confirm.add_argument("value")
+    confirm.add_argument("command", nargs=argparse.REMAINDER)
     opts = parser.parse_args()
     if opts.action == "bundle":
         build(opts.previous, opts.output)
     elif opts.action == "configure":
-        configure(opts.case, opts.command)
+        answers = [(b"q discard", b"r"), (b"Resource profile", b"micro"), (b"q discard", b"s")]
+        if opts.case == "existing":
+            answers = [(b"q discard", b"r"), (b"Resource profile", b"small"),
+                       (b"q discard", b"y"), (b"Type yes to apply", b"yes")]
+        terminal(answers, opts.command)
+    elif opts.action == "confirm":
+        terminal([(opts.prompt.encode(), opts.value.encode())], opts.command)
     else:
         sys.exit(execute(opts.launcher, opts.archive, opts.crash, opts.args))

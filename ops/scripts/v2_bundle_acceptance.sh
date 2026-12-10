@@ -15,6 +15,13 @@ tmp=$(mktemp -d)
 umask 077
 trap 'echo "::error::Standalone deployment acceptance failed at line $LINENO"' ERR
 [[ ! -e $root && ! -e $cli ]]
+# The CI image permits shared tool installation. The packaged CLI requires
+# protected root-owned parents; prepare just these directories on this VM.
+for directory in /opt /usr/local/bin; do
+  [[ -d $directory && ! -L $directory ]]
+  sudo -n chown root:root "$directory"
+  sudo -n chmod go-w "$directory"
+done
 [[ -z $(docker ps -aq --filter label=com.docker.compose.project=vpnshop-single) ]]
 [[ -z $(docker volume ls -q --filter label=com.docker.compose.project=vpnshop-single) ]]
 registry=
@@ -274,7 +281,9 @@ vp config apply --yes
 
 start_proxy() {
   local upstream=$1 tls=$2
-  cat >"$tmp/nginx.conf" <<NGINX
+  mkdir -p "$tmp/proxy"
+  cp "$tmp/public-old.crt" "$tmp/public-old.key" "$tmp/proxy/"
+  cat >"$tmp/proxy/nginx.conf" <<NGINX
 events {}
 http {
   server {
@@ -295,7 +304,7 @@ http {
 NGINX
   local edge_image
   edge_image=$(docker inspect --format '{{.Config.Image}}' "$(container public-edge)")
-  proxy=$(docker run -d --rm --network host --entrypoint nginx -v "$tmp:/fixture:ro" "$edge_image" \
+  proxy=$(docker run -d --rm --network host --entrypoint nginx -v "$tmp/proxy:/fixture:ro" "$edge_image" \
     -g 'daemon off;' -c /fixture/nginx.conf)
   curl --noproxy '*' --retry 5 --retry-connrefused --retry-all-errors --max-time 10 --silent --show-error --fail \
     --resolve "public.mzt.test:$port:127.0.0.1" --cacert "$tmp/public-old.crt" \
@@ -342,8 +351,11 @@ revision=$(config_state)
 applied="$root/state/config-revisions/$revision/operator.env"
 sudo -n mv "$applied" "$tmp/approved.env"
 sudo -n mv "$root/secrets/public_cert" "$tmp/approved.crt"
-vp status || true
-vp doctor || true
+for command in status doctor; do
+  expect_error 'Configuration            ERROR' vp "$command"
+  grep -F 'PostgreSQL server        accepting connections' "$tmp/failure"
+  grep -E 'Container (public-edge|admin-edge) +running' "$tmp/failure"
+done
 vp down
 [[ -z $(docker ps -q --filter label=com.docker.compose.project=vpnshop-single) ]]
 sudo -n mv "$tmp/approved.env" "$applied"
@@ -353,6 +365,24 @@ vp up
 [[ $(container db) == "$(awk 'NR==1 { print $1 }' "$tmp/before" | cut -c1-12)" ]]
 controls >"$tmp/restarted-controls"
 cmp "$tmp/predecessor-controls" "$tmp/restarted-controls"
+end
+
+heading "Restore the real encrypted backup and verify data before reactivation"
+backup=$(sudo -n ls "$root/backups" | sort | head -n1)
+[[ -n $backup ]]
+python3 "$harness" confirm 'Type the backup ID to confirm' "$backup" sudo -n "$cli" restore "$backup"
+[[ $(sudo -n jq -er .phase "$root/state/pending-update") == awaiting-reconciliation ]]
+expect_error 'Restore is awaiting reconciliation' vp down
+# The historical session must be revoked on restore; the financial records must survive.
+sql <"$fixtures/../backup/control-totals.sql" >"$tmp/restored-controls"
+head -n1 "$tmp/predecessor-controls" >"$tmp/expected-restored-controls"
+cmp "$tmp/expected-restored-controls" "$tmp/restored-controls"
+[[ $(sql -c "SELECT count(*) FROM \"SessionFamily\" WHERE \"userId\"='df5-user' AND \"revokedAt\" IS NULL") == 0 ]]
+restore_id=$(sudo -n jq -er .scratch "$root/state/pending-update")
+python3 "$harness" confirm 'Type the restore ID' "$restore_id" sudo -n "$cli" restore-finish "$restore_id"
+sudo -n test ! -e "$root/state/pending-update"
+[[ $(get_public api/ready) == 200 ]]
+[[ $(get_public api/me/subscription -b "$tmp/customer.cookies") == 401 ]]
 end
 
 # Remove only this disposable project to exercise clean install on the same VM.

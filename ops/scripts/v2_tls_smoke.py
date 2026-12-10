@@ -159,6 +159,21 @@ USER 101:101
         docker("network", "connect", "--alias", "web", "--alias", "admin", "--alias", "admin-api", link, api)
         for stub_port in ("8080", "3001"):
             docker("exec", "-d", api, "node", "-e", STUB, stub_port)
+        docker("exec", api, "node", "-e", """
+          const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+          async function ready(port) {
+            for (let attempt = 0; attempt < 20; attempt++) {
+              const response = await fetch('http://127.0.0.1:' + port + '/api/ready',
+                {signal: AbortSignal.timeout(500)}).catch(() => null);
+              if (response?.ok) return;
+              await wait(250);
+            }
+            throw new Error('Upstream fixture failed to bind port ' + port);
+          }
+          Promise.all([3000, 3001, 8080].map(ready)).catch(error => {
+            console.error(error.message); process.exitCode = 1;
+          });
+        """)
         ca = tls_fixtures(folder)
         context = ssl.create_default_context(cafile=str(ca / "cert"))
         with_client = ssl.create_default_context(cafile=str(ca / "cert"))
@@ -307,7 +322,8 @@ USER 101:101
 
         external_admin = external("external-admin", "external-http", peer(api, link), admin=True)
         admin_addr = peer(external_admin, link)
-        assert proxy_request(api, admin_addr, headers, host="admin.example.test")[0] == 200
+        accepted, _, _ = proxy_request(api, admin_addr, headers, host="admin.example.test")
+        assert accepted == 200, f"Expected trusted admin ingress to return 200; got {accepted}"
         assert proxy_request(api, admin_addr, headers | {"X-Forwarded-For": "198.51.100.15"},
                              host="admin.example.test")[0] == 403
 
@@ -350,8 +366,11 @@ USER 101:101
         if os.getenv("GITHUB_ACTIONS") == "true":
             frames = [frame for frame in traceback.extract_tb(error.__traceback__) if frame.filename == __file__]
             trace = ", ".join(f"{frame.name} line {frame.lineno}" for frame in frames[-4:])
+            detail = ""
+            if isinstance(error, AssertionError) and str(error).startswith("Expected trusted admin ingress"):
+                detail = ": " + str(error)
             print(f"::error file=ops/scripts/v2_tls_smoke.py,line={frames[-1].lineno}::"
-                  f"Isolated ingress smoke failed ({type(error).__name__}, {trace})")
+                  f"Isolated ingress smoke failed ({type(error).__name__}, {trace}){detail}")
         for container in running:
             result = subprocess.run(["docker", "logs", "--tail", "6", container], capture_output=True, text=True)
             if result.returncode == 0:
