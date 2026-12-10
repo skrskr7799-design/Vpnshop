@@ -102,6 +102,17 @@ def main(arguments):
         def live_ids(view):
             return {name: item["ID"] for name, item in view.containers().items() if item["State"] == "running"}
 
+        def database_identity(view, container):
+            # Docker does not guarantee order in .Mounts. Compare the actual PostgreSQL
+            # named volume, its source and the database OID independently of TLS binds.
+            data_mount = cli.call(["docker", "inspect", "--format",
+                                   '{{range .Mounts}}{{if eq .Destination "/state/db"}}'
+                                   '{{.Type}}|{{.Name}}|{{.Source}}{{end}}{{end}}', container]).stdout.strip()
+            demand(data_mount.startswith(b"volume|") and data_mount.split(b"|")[1], "Missing PostgreSQL named volume")
+            oid = view.sql("SELECT oid FROM pg_database WHERE datname='vpnshop';", "postgres")
+            demand(oid.isdecimal(), "Missing PostgreSQL database OID")
+            return data_mount, oid
+
         print("Apply and roll back a selective ingress configuration through the CLI.", flush=True)
         with patch.object(cli, "Runtime", ConfigRuntime):
             def configure(action):
@@ -111,7 +122,7 @@ def main(arguments):
             cli.atomic(deployment.config, b"PUBLIC_INGRESS_MODE=direct\n")
             deployment.record_existing_config(selected)
             before = live_ids(cli.Runtime(deployment, selected))
-            volume_before = cli.call(["docker", "inspect", "--format", "{{json .Mounts}}", before["db"]]).stdout
+            database_before = database_identity(runtime, before["db"])
             old_revision = deployment.config_state()["active"]
             cli.atomic(deployment.config, b"PUBLIC_INGRESS_MODE=external-http\nPUBLIC_HTTP_PORT=18080\n")
             configure("apply")
@@ -141,8 +152,8 @@ def main(arguments):
             rolled_back = live_ids(cli.Runtime(deployment, selected))
             demand({name for name in before if before[name] != rolled_back[name]} == expected_changed,
                    "Ingress rollback recreated unrelated services")
-            demand(cli.call(["docker", "inspect", "--format", "{{json .Mounts}}", before["db"]]).stdout == volume_before,
-                   "Ingress transition changed PostgreSQL volume identity")
+            demand(database_identity(runtime, rolled_back["db"]) == database_before,
+                   "Ingress transition changed PostgreSQL volume or database OID")
 
         queue = "SELECT id FROM \"NotificationOutbox\" ORDER BY id;"
         queued_messages = runtime.sql(queue)
