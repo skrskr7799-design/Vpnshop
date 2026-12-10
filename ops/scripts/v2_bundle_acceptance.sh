@@ -348,8 +348,16 @@ start_proxy() {
   mkdir -p "$tmp/proxy"
   cp "$tmp/public-old.crt" "$tmp/public-old.key" "$tmp/proxy/"
   cat >"$tmp/proxy/nginx.conf" <<NGINX
+pid /tmp/acceptance-nginx.pid;
+error_log stderr;
 events {}
 http {
+  access_log off;
+  client_body_temp_path /tmp/acceptance-client;
+  proxy_temp_path /tmp/acceptance-proxy;
+  fastcgi_temp_path /tmp/acceptance-fastcgi;
+  scgi_temp_path /tmp/acceptance-scgi;
+  uwsgi_temp_path /tmp/acceptance-uwsgi;
   server {
     listen 127.0.0.1:$port ssl;
     ssl_certificate /fixture/public-old.crt;
@@ -368,13 +376,17 @@ http {
 NGINX
   local edge_image
   edge_image=$(docker inspect --format '{{.Config.Image}}' "$(container public-edge)")
-  proxy=$(docker run -d --rm --network host --entrypoint nginx -v "$tmp/proxy:/fixture:ro" "$edge_image" \
+  proxy=$(docker run -d --network host --user "$(id -u):$(id -g)" --cap-drop ALL \
+    --security-opt no-new-privileges --entrypoint nginx -v "$tmp/proxy:/fixture:ro" "$edge_image" \
     -g 'daemon off;' -c /fixture/nginx.conf)
-  curl --noproxy '*' --retry 5 --retry-connrefused --retry-all-errors --max-time 10 --silent --show-error --fail \
-    --resolve "public.mzt.test:$port:127.0.0.1" --cacert "$tmp/public-old.crt" \
-    "https://public.mzt.test:$port/api/ready" >/dev/null
+  if ! curl --noproxy '*' --retry 5 --retry-connrefused --max-time 10 --silent --show-error --fail \
+      --resolve "public.mzt.test:$port:127.0.0.1" --cacert "$tmp/public-old.crt" \
+      "https://public.mzt.test:$port/api/ready" >/dev/null; then
+    docker logs --tail 8 "$proxy" 2>&1 | sed 's/^/::error title=Isolated reverse proxy::/'
+    return 1
+  fi
 }
-stop_proxy() { docker stop "$proxy" >/dev/null; proxy=; }
+stop_proxy() { docker stop "$proxy" >/dev/null; docker rm "$proxy" >/dev/null; proxy=; }
 start_proxy http://127.0.0.1:18080 ''
 check_session
 [[ $(get_public api/auth/logout -X POST -H 'Origin: https://wrong.invalid' -b "$tmp/customer.cookies") == 403 ]]
