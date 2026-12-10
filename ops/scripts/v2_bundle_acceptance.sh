@@ -187,20 +187,28 @@ registry=$(docker run -d --rm -p 127.0.0.1:443:5000 \
   -e REGISTRY_HTTP_TLS_CERTIFICATE=/certs/registry.crt -e REGISTRY_HTTP_TLS_KEY=/certs/registry.key \
   docker.io/library/registry@sha256:66d78699d82f4e3d727920a71d4eea2fca96629a9179a92e3e5374c93283fdf5)
 printf '127.0.0.1 ghcr.io\n' | sudo -n tee -a /etc/hosts >/dev/null
-for endpoint in localhost ghcr.io; do
+for endpoint in localhost localhost:443 ghcr.io; do
   sudo -n install -d "/etc/docker/certs.d/$endpoint"
   sudo -n install -m 0644 "$tmp/registry.crt" "/etc/docker/certs.d/$endpoint/ca.crt"
 done
 curl --noproxy '*' --retry 8 --retry-connrefused --retry-all-errors --max-time 5 \
   --silent --show-error --fail --cacert "$tmp/registry.crt" https://ghcr.io/v2/ >/dev/null
-python3 "$harness" bundle "$tmp/predecessor" "$tmp/candidate"
+if ! python3 "$harness" bundle "$tmp/predecessor" "$tmp/candidate" >"$tmp/candidate-build.log" 2>&1; then
+  cat "$tmp/candidate-build.log"
+  tail -10 "$tmp/candidate-build.log" | sed -E 's/[%]/%25/g; s/^/::error title=Local immutable candidate::/'
+  exit 1
+fi
+cat "$tmp/candidate-build.log"
 bundle="$tmp/candidate/vpnshop-deploy-$candidate.tar.gz"
-before_db=$(docker inspect --format '{{.Id}} {{.State.StartedAt}} {{json .Mounts}}' "$(container db)")
+db_identity() {
+  docker inspect "$(container db)" | jq -c '.[0] | {Id, started: .State.StartedAt, mounts: (.Mounts | sort_by(.Destination))}'
+}
+before_db=$(db_identity)
 sudo -n python3 "$harness" run --archive "$bundle" "$cli" update "$candidate" --yes
 vp up
 config_state >/dev/null
 [[ $(get_public api/ready) == 200 ]]
-[[ $(docker inspect --format '{{.Id}} {{.State.StartedAt}} {{json .Mounts}}' "$(container db)") == "$before_db" ]]
+[[ $(db_identity) == "$before_db" ]]
 vp rollback --yes
 vp version | grep -F "$previous"
 [[ $(get_public api/ready) == 200 ]]
