@@ -64,6 +64,11 @@ def main(arguments):
             # This fixture does not read the operator files mounted by the CI host.
             pass
 
+        def verify_listener(self, service):
+            # The recovery scenario checks the published private bind independently.
+            # The standalone package job checks the real listener protocol and files.
+            self.https_health(service, check_internal=False)
+
     with patch.object(cli, "Runtime", FixtureRuntime), patch.object(cli, "ask"):
         runtime = cli.Runtime(deployment, selected)
         demand(runtime.inventory()[0] == runtime.history, "Live migration checksums differ")

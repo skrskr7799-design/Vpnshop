@@ -13,7 +13,7 @@ admin_port=18444
 origin=https://public.mzt.test:$port
 tmp=$(mktemp -d)
 umask 077
-trap 'echo "::error::Standalone deployment acceptance failed at line $LINENO"' ERR
+trap 'echo "::error::Standalone deployment acceptance failed at line $LINENO (caller ${BASH_LINENO[0]:-main})"' ERR
 [[ ! -e $root && ! -e $cli ]]
 # The CI image permits shared tool installation. The packaged CLI requires
 # protected root-owned parents; prepare just these directories on this VM.
@@ -33,7 +33,19 @@ cleanup() {
 trap cleanup EXIT
 heading() { printf '\n::group::%s\n' "$*"; }
 end() { echo '::endgroup::'; }
-vp() { sudo -n "$cli" "$@"; }
+vp() {
+  local status
+  if sudo -n "$cli" "$@" >"$tmp/cli-operation.log" 2>&1; then
+    cat "$tmp/cli-operation.log"
+  else
+    status=$?
+    cat "$tmp/cli-operation.log"
+    if [[ ${EXPECTED_FAILURE:-0} != 1 ]]; then
+      sed -En 's@^MZT / VPNSHOP · (ERROR|PREFLIGHT) · @::error title=Standalone CLI::@p' "$tmp/cli-operation.log"
+    fi
+    return "$status"
+  fi
+}
 container() {
   docker ps -aq --filter label=com.docker.compose.project=vpnshop-single \
     --filter "label=com.docker.compose.service=$1" --filter label=com.docker.compose.oneoff=False
@@ -45,7 +57,7 @@ set_setting() {
 expect_error() {
   local message=$1
   shift
-  if "$@" >"$tmp/failure" 2>&1; then
+  if EXPECTED_FAILURE=1 "$@" >"$tmp/failure" 2>&1; then
     echo "Command unexpectedly succeeded: $*"
     return 1
   fi
@@ -337,7 +349,7 @@ vp config apply --yes
 start_proxy https://127.0.0.1:18082 'proxy_ssl_server_name on; proxy_ssl_name public.mzt.test; proxy_ssl_verify on; proxy_ssl_trusted_certificate /fixture/public-old.crt;'
 check_session
 stop_proxy
-expect_error 'PUBLIC_INGRESS_MODE' vp rollback --yes
+expect_error 'unsupported or derived variables' vp rollback --yes
 set_setting PUBLIC_INGRESS_MODE direct
 set_setting PUBLIC_TLS_PORT "$port"
 vp config apply --yes
@@ -407,9 +419,8 @@ set_setting PUBLIC_TRUSTED_PROXIES 192.0.2.10
 set_setting ADMIN_TRUSTED_PROXIES 192.0.2.11
 vp config check
 vp up
-for published in 18080 18081; do
-  [[ $(requests http://127.0.0.1:"$published"/) == 403 ]]
-done
+[[ $(requests -H "Host: public.mzt.test:$port" http://127.0.0.1:18080/) == 403 ]]
+[[ $(requests -H "Host: admin.mzt.test:$admin_port" http://127.0.0.1:18081/) == 403 ]]
 sudo -n test ! -e "$root/secrets/public_cert"
 sudo -n test ! -e "$root/secrets/admin_cert"
 config_state >/dev/null
