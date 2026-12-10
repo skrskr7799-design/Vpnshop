@@ -308,6 +308,10 @@ cmp "$tmp/before" "$tmp/after"
 end
 
 heading "Rotate a real leaf and roll back with the approved files"
+# The prior rollback retained the manually edited draft port. Use the
+# original bind for this separate certificate-only operation.
+sudo -n grep -Fx PUBLIC_TLS_PORT=18543 "$root/config/.env"
+set_setting PUBLIC_TLS_PORT "$port"
 tls_material public renewed
 install_tls public renewed
 vp config apply --yes
