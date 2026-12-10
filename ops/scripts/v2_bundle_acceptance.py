@@ -20,12 +20,15 @@ TEST_VERSION = "v99.0.0"
 
 
 def build(previous, output):
-    previous_env, previous_history, metadata = manifest(previous)
+    _, previous_history, metadata = manifest(previous)
     sha = git("rev-parse", "HEAD")
     entries = {}
     for name, fingerprint in fingerprints().items():
         old = metadata["images"][name]
-        if old["fingerprint"] == fingerprint:
+        # This scenario requires a rollback-compatible DB image. The workflow
+        # independently exercises the current worktree DB in the Single smoke.
+        # Packaging-only edits also invalidate the conservative release fingerprints.
+        if name == "db" or old["fingerprint"] == fingerprint:
             entries[name] = old | {"decision": "reused"}
             continue
         # Writes are directed to loopback, even if local name resolution is broken.
@@ -42,8 +45,6 @@ def build(previous, output):
     notes = dict.fromkeys(NOTE_FIELDS, "Private CI fixture; never distribute or deploy outside the runner.")
     notes["coordination"] = "compatible"
     make_bundle(output, TEST_VERSION, sha, entries, migration_history(), previous_history, notes)
-    if previous_env["DATABASE_IMAGE"] != entries["db"]["reference"]:
-        raise RuntimeError("This compatibility scenario requires the predecessor PostgreSQL image")
 
 
 def terminal(answers, command):
