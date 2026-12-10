@@ -461,16 +461,15 @@ class Runtime:
                 demand(not conflict, f"New listener conflicts with an occupied port: {service} {ip}:{port}")
                 # Own mappings are released during targeted convergence. A new, unrelated
                 # address must also be locally bindable even if ss is unavailable.
-                if any(port == old_port and (old == ip or old.is_unspecified or ip.is_unspecified)
-                       for old, old_port in own_ports):
-                    continue
+                replaced_mapping = any(port == old_port and (old == ip or old.is_unspecified or ip.is_unspecified)
+                                       for old, old_port in own_ports)
                 try:
                     family = socket.AF_INET if ip.version == 4 else socket.AF_INET6
                     with socket.socket(family, socket.SOCK_STREAM) as probe:
                         probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                         if family == socket.AF_INET6:
                             probe.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
-                        probe.bind((str(ip), port))
+                        probe.bind((str(ip), 0 if replaced_mapping else port))
                 except OSError:
                     raise ReleaseError(f"New listener cannot bind on this host: {service} {ip}:{port}") from None
 
@@ -863,7 +862,8 @@ class Deployment:
                 self.revert_config(release, pending)
             raise
         self.commit_config(target, source)
-        self.log(pending["operation"], release.name, release.name, "ok", changed=pending["changed"])
+        self.log(pending["operation"], release.name, release.name, "ok", changed=pending["changed"],
+                 config_from=source, config_to=target)
         self.finish_pending()
         notify("Configuration applied and internally verified. External ingress was not checked.")
 
@@ -887,7 +887,8 @@ class Deployment:
         except Exception as error:
             raise ReleaseError("Configuration rollback is still pending. Reprovision applicable approved files, "
                                "inspect the listeners and use vpnshop recover.") from error
-        self.log(pending["operation"], release.name, release.name, "reverted", changed=pending["changed"])
+        self.log(pending["operation"], release.name, release.name, "reverted", changed=pending["changed"],
+                 config_from=source, config_to=pending["toConfig"])
         self.finish_pending()
         notify("Previous configuration restored and internally verified.", "33")
 
@@ -903,7 +904,9 @@ class Deployment:
                 for line in private_regular(log).splitlines():
                     event = json.loads(line)
                     if event["operation"].startswith("config-"):
-                        safe_line(event["at"], f"{event['operation']} · {event['result']} · "
+                        recorded = event.get("configTo")
+                        revision = f" · {recorded}" if recorded else ""
+                        safe_line(event["at"], f"{event['operation']} · {event['result']}{revision} · "
                                   + ", ".join(event["changed"]))
             return
         if action == "show":
@@ -913,10 +916,12 @@ class Deployment:
                 runtime = Runtime(self, release, read_only=True, draft=draft, validate_mounts=False)
                 safe_line(label + " resource profile", runtime.env.get("VPNSHOP_RESOURCE_PROFILE", "unknown"))
                 for scope in ("PUBLIC", "ADMIN"):
-                    mode = runtime.settings.get(scope + "_INGRESS_MODE")
-                    if mode:
-                        safe_line(f"{label} {scope.lower()} ingress", f"{mode} · "
-                                  f"{runtime.settings[scope + '_BIND_IP']}:{runtime.settings['V2_' + scope + '_INGRESS_PORT']}")
+                    service = scope.lower() + "-edge"
+                    if service in runtime.services:
+                        port = runtime.services[service]["ports"][0]
+                        safe_line(f"{label} {scope.lower()} ingress",
+                                  f"{runtime.settings.get(scope + '_INGRESS_MODE', 'direct')} · "
+                                  f"{port['host_ip']}:{port['published']}")
             return
         previous, candidate, affected, _ = self.prepare_config(release, None, saved["active"])
         candidate.check_new_listeners(affected, previous)
@@ -1088,11 +1093,14 @@ class Deployment:
             atomic(self.state / "applied-migration-tree", (manifest(release)[0]["MIGRATION_TREE"] + "\n").encode())
         self.log(operation, former.name if former else release.name, release.name, "ok", backup, changed)
 
-    def log(self, operation, source, target, result, backup=None, changed=(), reason=None, stage=None, service=None):
+    def log(self, operation, source, target, result, backup=None, changed=(), reason=None, stage=None, service=None,
+            config_from=None, config_to=None):
         entry = {"at": clock().isoformat(), "operation": operation, "from": source, "to": target,
                  "result": result, "backup": backup, "changed": list(changed), "reason": reason}
         if stage is not None:
             entry.update(stage=stage, service=service)
+        if config_to is not None:
+            entry.update(configFrom=config_from, configTo=config_to)
         fd = os.open(self.state / "history.log", os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "a") as output:
             output.write(json.dumps(entry, sort_keys=True) + "\n")
