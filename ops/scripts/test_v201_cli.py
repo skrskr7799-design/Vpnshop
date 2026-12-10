@@ -204,6 +204,7 @@ class ConfigurationTests(unittest.TestCase):
         return SimpleNamespace(
             converge_config=converge, tls_material=lambda: self.material.get(revision, {}),
             verify_live=Mock(), drift=lambda **_kwargs: {} if revision == self.live else {"public-edge": "d" * 12},
+            inactive_containers=lambda: [],
             containers=lambda: {"public-edge": {"ID": "d" * 12}},
         )
 
@@ -244,6 +245,16 @@ class ConfigurationTests(unittest.TestCase):
             self.recover("--cancel")
         self.recover()
         self.assertEqual(self.calls, [])
+        self.assertIsNone(self.deployment.read_pending())
+
+    def test_verified_recovery_repairs_drift_and_preserves_rollback_point(self):
+        self.deployment.commit_config(self.candidate, self.original)
+        self.live = self.original
+        pending = self.pending() | {"fromConfig": self.candidate}
+        self.deployment.set_pending(pending, "config-verified")
+        self.recover()
+        self.assertEqual(self.calls, [(self.candidate, [])])
+        self.assertEqual(self.deployment.config_state(), {"active": self.candidate, "previous": self.original})
         self.assertIsNone(self.deployment.read_pending())
 
     def test_failure_reverts_and_recovery_resumes_interrupted_revert(self):

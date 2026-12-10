@@ -808,11 +808,15 @@ class Deployment:
                 demand(not candidate.drift(accept_stopped=True) and not candidate.inactive_containers(),
                        "No recorded baseline and the candidate differs from running containers. "
                        "Restore the known settings and run vpnshop up to record the baseline.")
-            if source and not affected and all(private_regular(a) == private_regular(b) for a, b in
+            if source and not rollback and all(private_regular(a) == private_regular(b) for a, b in
                                                zip(self.config_paths(source), self.config_paths(target))) and \
                     candidate.tls_material() == self.revision_tls(source):
-                notify("Configuration already applied; running services match.")
-                return
+                if not affected:
+                    notify("Configuration already applied; running services match.")
+                    return
+                # Drift repair uses the current revision and does not displace the last
+                # distinct configuration that an operator can roll back to.
+                target = source
             if self.role != "edge":
                 demand(candidate.inventory()[0] == candidate.history, "Current PostgreSQL migration history differs")
             candidate.check_new_listeners(affected, previous)
@@ -854,14 +858,19 @@ class Deployment:
                 demand(candidate.tls_material() == self.revision_tls(target), "Candidate TLS files changed during apply")
                 self.set_pending(pending, "config-verified")
             else:
-                candidate.verify_live()
-                demand(not candidate.drift(), "Verified configuration no longer matches running services")
+                # The recorded revision may already have been committed when power was lost.
+                # Repair a stopped or altered service before clearing the existing journal.
+                if candidate.drift() or candidate.inactive_containers():
+                    candidate.converge_config((), {})
+                else:
+                    candidate.verify_live()
         except Exception:
             if source is not None and active != target:
                 self.set_pending(pending, "config-reverting")
                 self.revert_config(release, pending)
             raise
-        self.commit_config(target, source)
+        if target != source:
+            self.commit_config(target, source)
         self.log(pending["operation"], release.name, release.name, "ok", changed=pending["changed"],
                  config_from=source, config_to=target)
         self.finish_pending()
@@ -1162,7 +1171,7 @@ class Deployment:
             if actual and actual != runtime.history:
                 raise ReleaseError("Existing PostgreSQL schema differs from current. Use the update or recovery command.")
             if not actual:
-                demand(not (self.state / "last-successful-release").exists(),
+                demand(not saved["active"] and not (self.state / "last-successful-release").exists(),
                        "Previously initialized installation has no migration history. Inspect the PostgreSQL volume.")
                 runtime.migrate()
         if baseline:
