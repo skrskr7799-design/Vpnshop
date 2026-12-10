@@ -105,7 +105,7 @@ const server = createServer(async (req, res) => {
     return json({ version: 1, product: { brandName: "Компания «Магазин связи» · Длинное название для проверки интерфейса",
       supportEmail: "support-team-with-long-address@example.invalid", legalTermsUrl: "https://example.invalid/terms",
       legalRefundUrl: "https://example.invalid/refunds", legalPrivacyUrl: "https://example.invalid/privacy" },
-    availability: { registration: false, payments: false, support: false, maintenance: productState === "maintenance",
+    availability: { registration: productState === "open", payments: productState === "open", support: productState === "open", maintenance: productState === "maintenance",
       google: false, telegram: false } });
   }
   if (path === "/api/auth/name/availability") {
@@ -511,11 +511,22 @@ try {
   assert.ok(await evaluate('Boolean(document.querySelector(".mzt-thread-form button[type=submit]:disabled"))'));
   await until('document.querySelectorAll(".mz-command-dock-trigger").length === 3');
   assert.equal(await evaluate('document.querySelectorAll(".mz-command-dock-panel:not([hidden])").length'), 0);
+  // The first part runs against the old Core compatibility fixture (/api/config -> 404).
+  await evaluate('document.querySelector(".mz-conversation-dock-toggle").click()');
+  await evaluate('document.querySelector(".mz-command-dock-trigger[aria-label^=Сведения]").click()');
+  await until(text("Связанный заказ"));
+  assert.equal(await evaluate('Boolean(document.querySelector(".mz-conversation-workspace-dock .mzt-product-links[data-kind=legal]"))'), false, "No invented legal links when configuration is absent");
+  // Reload with a configured, operational product. Keep the original order and messages.
+  productState = "open";
+  await send("Page.reload");
+  await until(text("Можно уточнить?"));
+  await until('document.querySelectorAll(".mz-conversation-workspace-dock .mzt-product-links[data-kind=legal] a").length===3');
   await evaluate('document.querySelector(".mz-conversation-dock-toggle").click()');
   await until('!document.querySelector(".mz-conversation-workspace-dock").hidden');
   await evaluate('document.querySelector(".mz-command-dock-trigger[aria-label^=Сведения]").click()');
   await until(text("Связанный заказ"));
-  assert.ok(await evaluate('(() => {const panel=document.querySelector(".mz-command-dock-panel:not([hidden])"); return panel.textContent.includes("Оплата")&&panel.textContent.includes("Обновлено:")&&panel.querySelector(".mzt-product-links[data-kind=legal] a")?.checkVisibility();})()'), "Moved category, update, order and legal links remain reachable");
+  await until('(() => {const panel=document.querySelector(".mz-command-dock-panel:not([hidden])");return !!panel&&panel.textContent.includes("Оплата")&&panel.textContent.includes("Обновлено:")&&[...panel.querySelectorAll(".mzt-product-links[data-kind=legal] a")].length===3&&[...panel.querySelectorAll(".mzt-product-links[data-kind=legal] a")].every(a=>a.checkVisibility());})()');
+  assert.deepEqual(await evaluate('[...document.querySelectorAll(".mz-command-dock-panel:not([hidden]) .mzt-product-links[data-kind=legal] a")].map(a=>a.href)'), ["https://example.invalid/terms","https://example.invalid/privacy","https://example.invalid/refunds"], "All configured legal destinations remain reachable");
   assert.ok(await evaluate('Boolean(document.querySelector(".mz-command-dock[data-appearance=rail] .mz-command-dock-rail")) && !document.querySelector(".mz-command-portal-list")'));
   await evaluate('(() => { const panel = document.querySelector(".mz-command-dock-panel:not([hidden])"); const close = panel.querySelector("button[aria-label=Свернуть]"); close.focus(); close.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true})); })()');
   await until('document.querySelectorAll(".mz-command-dock-panel:not([hidden])").length === 0 && document.activeElement.matches(".mz-command-dock-trigger[aria-label^=Сведения]")');
@@ -529,6 +540,8 @@ try {
     await fit();
     assert.ok(await evaluate(`(() => {const rail=document.querySelector('.mz-action-rail[aria-label="Действия с обращением"]'),b=[...rail.querySelectorAll('button')].find(e=>e.textContent.trim()==='Закрыть обращение'),r=b.getBoundingClientRect(),s=getComputedStyle(b);return b.checkVisibility()&&b.classList.contains('mz-button--secondary')&&!b.classList.contains('mz-button--danger')&&r.width>=44&&r.height>=44&&r.left>=-1&&r.right<=innerWidth+1&&s.borderLeftWidth==='1px'&&s.borderLeftColor!=='rgba(0, 0, 0, 0)'&&s.backgroundColor!=='rgba(0, 0, 0, 0)';})()`),"Visible non-destructive close-ticket action at "+width);
   }
+  // Return to the compatibility fixture for unrelated downstream scenarios.
+  productState = undefined;
   // Exercise real mounted scroll containers with empty and long synthetic threads.
   const savedHistory = history, savedSubject = ticket.subject;
   try {
@@ -1354,7 +1367,7 @@ try {
         { id: "notices", path: "/account/notices", ready: "Сервисное обновление" },
         { id: "notices-unread", path: "/account/notices", ready: "Сервисное обновление" },
         { id: "support", path: "/account/support", ready: "Мои обращения" },
-        { id: "support-thread", path: "/account/support/case-smoke", ready: "Можно уточнить?" },
+        { id: "support-thread", path: "/account/support/case-smoke", ready: "Можно уточнить?", product: "open" },
         { id: "security", path: "/account/security", ready: "Safari · iOS" },
         { id: "profile-verified", path: "/account/security", ready: "Подтверждена", profileVariant: "verified" },
         { id: "profile-no-email", path: "/account/security", ready: "Не добавлена", profileVariant: "no-email" },
