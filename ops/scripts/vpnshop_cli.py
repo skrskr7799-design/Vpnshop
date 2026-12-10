@@ -638,12 +638,18 @@ class Runtime:
         mode = self.settings.get(prefix + "_INGRESS_MODE", "direct") if prefix else "public-link"
         return port["host_ip"], port["published"], self.settings[host], mode, cert
 
+    def verify_listener(self, service):
+        address, port, host, mode, cert = self.ingress_endpoint(service)
+        if mode != "external-http":
+            served_certificate(address, port, host, self.config["secrets"][cert]["file"])
+            return
+        # Check the published listener from outside Compose, independently of its upstreams.
+        self.https_health(service, check_internal=False)
+
     def verify_served_tls(self):
         for service in ("public-edge", "admin-edge", "core-gateway"):
-            if service in self.services:
-                address, port, host, mode, cert = self.ingress_endpoint(service)
-                if mode != "external-http":
-                    served_certificate(address, port, host, self.config["secrets"][cert]["file"])
+            if service in self.services and self.ingress_endpoint(service)[3] != "external-http":
+                self.verify_listener(service)
 
     def internal_ingress(self, service):
         for route in ("/", "/api/ready") if service == "public-edge" else ("/",):
@@ -2045,7 +2051,17 @@ class Deployment:
         else:
             runtime.compose("stop", "--timeout", "120", timeout=260)
             self.up(warn_draft=False)
-        runtime.verify_live()
+        if service in {"public-edge", "admin-edge", "core-gateway"}:
+            runtime.verify_listener(service)
+            safe_line("Listener", f"{service} is reachable at its configured bind; external reachability was not checked.")
+            try:
+                runtime.verify_live()
+            except (ReleaseError, OSError, ValueError, subprocess.TimeoutExpired) as failure:
+                detail = str(failure) if isinstance(failure, ReleaseError) else "readiness check unavailable"
+                raise ReleaseError(f"Listener {service} was verified, but deployment readiness failed: {detail}. "
+                                   "Run vpnshop doctor.") from None
+        else:
+            runtime.verify_live()
         self.log(operation, runtime.release.name, runtime.release.name, "ok")
 
 

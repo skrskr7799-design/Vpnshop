@@ -396,6 +396,7 @@ class ConfigurationTests(unittest.TestCase):
         active.active = lambda: ["public-edge"]
         active.services = {"public-edge": {}}
         active.reconcile_inactive = Mock()
+        active.verify_listener = Mock()
         for command in (["up"], ["restart", "public-edge"], ["restart"]):
             with patch.object(cli, "Runtime", return_value=active) as runtime, \
                  contextlib.redirect_stdout(io.StringIO()) as output:
@@ -404,6 +405,25 @@ class ConfigurationTests(unittest.TestCase):
             self.assertEqual(output.getvalue().count("Run vpnshop config apply"), 1)
             self.assertEqual(self.deployment.config_state()["active"], self.original)
         self.assertEqual(self.deployment.resources.read_text(), "RESOURCE_PROFILE=small\n")
+
+    def test_targeted_restart_reports_verified_listener_even_when_other_services_are_down(self):
+        runtime = self.runtime(self.original)
+        runtime.active = lambda: ["public-edge", "admin-edge"]
+        runtime.services = {"public-edge": {}, "admin-edge": {}}
+        runtime.compose = Mock()
+        runtime.verify_listener = Mock()
+        runtime.verify_live = Mock(side_effect=cli.ReleaseError("Service is not ready: worker"))
+        for service in runtime.active():
+            with patch.object(cli, "Runtime", return_value=runtime), contextlib.redirect_stdout(io.StringIO()) as output:
+                with self.assertRaisesRegex(cli.ReleaseError, f"Listener {service} was verified.*worker"):
+                    cli.execute(cli.parser().parse_args(["restart", service]), self.deployment)
+            self.assertIn(f"{service} is reachable at its configured bind", output.getvalue())
+            runtime.verify_listener.assert_called_with(service)
+            call = runtime.compose.call_args
+            self.assertIn("--no-deps", call.args)
+            self.assertEqual(call.args[-1], service)
+        self.assertEqual(runtime.verify_live.call_count, 2)
+        self.assertFalse(any(entry.args[3] == "ok" for entry in self.deployment.log.call_args_list))
 
     def test_recovery_cannot_report_reverted_with_changed_provider_credential(self):
         self.material[self.original] = {"smtp_url": "original"}

@@ -1,0 +1,163 @@
+"""Acceptance harness for the source-free launcher, on an exclusive disposable CI Docker host."""
+import argparse
+import hashlib
+import json
+import os
+import pty
+from pathlib import Path
+import re
+import signal
+import select
+import time
+import subprocess
+import sys
+
+from release_bundle import NOTE_FIELDS, REGISTRY, checksum, manifest
+from v2_release import fingerprints, git, make_bundle, migration_history
+
+TEST_VERSION = "v99.0.0"
+
+
+def build(previous, output):
+    previous_env, previous_history, metadata = manifest(previous)
+    sha = git("rev-parse", "HEAD")
+    entries = {}
+    for name, fingerprint in fingerprints().items():
+        old = metadata["images"][name]
+        if old["fingerprint"] == fingerprint:
+            entries[name] = old | {"decision": "reused"}
+            continue
+        # Writes are directed to loopback, even if local name resolution is broken.
+        path = f"skrskr7799-design/vpnshop/{name}"
+        target = f"localhost:443/{path}:acceptance"
+        subprocess.run(["docker", "tag", f"mzt-ci-{name}:{sha}", target], check=True)
+        push = subprocess.check_output(["docker", "push", target], text=True)
+        digest, = re.findall(r"\bdigest: (sha256:[a-f0-9]{64})\b", push)
+        reference = f"{REGISTRY}/{name}@{digest}"
+        subprocess.run(["docker", "pull", reference], check=True)
+        entries[name] = dict(source=sha, fingerprint=fingerprint, decision="built", reference=reference)
+    if not any(item["decision"] == "built" for item in entries.values()):
+        raise RuntimeError("Acceptance requires exercising at least one newly built image")
+    notes = dict.fromkeys(NOTE_FIELDS, "Private CI fixture; never distribute or deploy outside the runner.")
+    notes["coordination"] = "compatible"
+    make_bundle(output, TEST_VERSION, sha, entries, migration_history(), previous_history, notes)
+    if previous_env["DATABASE_IMAGE"] != entries["db"]["reference"]:
+        raise RuntimeError("This compatibility scenario requires the predecessor PostgreSQL image")
+
+
+def configure(case, command):
+    answers = (
+        [(b"q discard", b"r"), (b"Resource profile", b"micro"), (b"q discard", b"s")]
+        if case == "initial" else
+        [(b"q discard", b"r"), (b"Resource profile", b"small"),
+         (b"q discard", b"y"), (b"Type yes to apply", b"yes")]
+    )
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execvp(command[0], command)
+    slots = iter(answers)
+    next_answer = next(slots, None)
+    transcript = b""
+    deadline = time.monotonic() + 180
+    try:
+        while time.monotonic() < deadline:
+            readable, _, _ = select.select([fd], [], [], max(0, deadline - time.monotonic()))
+            if not readable:
+                break
+            try:
+                chunk = os.read(fd, 65536)
+            except OSError as failure:
+                if failure.errno != 5:  # Linux PTY end of stream
+                    raise
+                chunk = b""
+            if not chunk:
+                _, result = os.waitpid(pid, 0)
+                pid = None
+                if next_answer or result:
+                    raise RuntimeError("Interactive configuration did not complete")
+                return
+            sys.stdout.buffer.write(chunk)
+            sys.stdout.buffer.flush()
+            transcript += chunk
+            if next_answer and next_answer[0] in transcript:
+                os.write(fd, next_answer[1] + b"\n")
+                next_answer = next(slots, None)
+                transcript = b""
+        raise TimeoutError("Interactive configuration never completed")
+    finally:
+        os.close(fd)
+        if pid is not None:
+            os.kill(pid, signal.SIGKILL)
+            os.waitpid(pid, 0)
+
+
+def execute(launcher, archive, crash, args):
+    # Load the exact artifact payload. The only fixture for normal operations is
+    # the byte source for the unpublished candidate; fetch() still validates metadata
+    # and the checksum. All runtime operations otherwise use the installed launcher.
+    script = launcher.read_text().partition("3<<'VPNSHOP_PYTHON'\n")[2].removesuffix("\nVPNSHOP_PYTHON\n")
+    if not script.startswith('"""'):
+        raise RuntimeError("Unexpected standalone launcher format")
+    namespace = {"__name__": "acceptance_launcher"}
+    exec(compile(script, str(launcher), "exec"), namespace)
+    if crash:
+        def interrupt(frame, event, unused):
+            if (event == "return" and frame.f_code.co_name == "set_pending"
+                    and frame.f_locals.get("phase") == crash):
+                os.kill(os.getpid(), signal.SIGKILL)
+            return interrupt
+
+        sys.settrace(interrupt)
+    factory = namespace["ReleaseSource"]
+    if archive:
+        checksum_path = archive.with_name(archive.name + ".sha256")
+        checksum(archive, checksum_path)
+        release = f"https://github.com/{namespace['REPOSITORY']}/releases"
+        api = f"https://api.github.com/repos/{namespace['REPOSITORY']}/releases"
+        asset_names = (archive.name, checksum_path.name)
+
+        class LocalRelease(factory):
+            def get(self, url, limit, *, asset=False):
+                urls = {f"{release}/download/{TEST_VERSION}/{name}": name for name in asset_names}
+                if asset and url in urls:
+                    content = (archive.parent / urls[url]).read_bytes()
+                elif url == f"{api}/tags/{TEST_VERSION}":
+                    content = json.dumps({
+                        "tag_name": TEST_VERSION, "draft": False, "prerelease": False,
+                        "html_url": f"{release}/tag/{TEST_VERSION}",
+                        "assets": [dict(name=name, state="uploaded", id=index, url=f"{api}/assets/{index}",
+                                        browser_download_url=f"{release}/download/{TEST_VERSION}/{name}")
+                                   for index, name in enumerate(asset_names, 1)],
+                    }).encode()
+                else:
+                    raise ValueError("Unexpected network request from the fixture")
+                if len(content) > limit:
+                    raise ValueError("Acceptance asset exceeds client bounds")
+                return content
+
+        factory = LocalRelease
+        args.extend(["--sha256", hashlib.sha256(archive.read_bytes()).hexdigest()])
+    return namespace["execute"](namespace["parser"]().parse_args(args), namespace["Deployment"](), factory)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    actions = parser.add_subparsers(dest="action", required=True)
+    bundle = actions.add_parser("bundle")
+    bundle.add_argument("previous", type=Path)
+    bundle.add_argument("output", type=Path)
+    launch = actions.add_parser("run")
+    launch.add_argument("--archive", type=Path)
+    launch.add_argument("--crash", choices=("config-prepared", "config-applying", "config-verified", "config-reverting"))
+    launch.add_argument("launcher", type=Path)
+    launch.add_argument("args", nargs=argparse.REMAINDER)
+    interactive = actions.add_parser("configure")
+    interactive.add_argument("case", choices=("initial", "existing"))
+    interactive.add_argument("command", nargs=argparse.REMAINDER)
+    opts = parser.parse_args()
+    if opts.action == "bundle":
+        build(opts.previous, opts.output)
+    elif opts.action == "configure":
+        configure(opts.case, opts.command)
+    else:
+        sys.exit(execute(opts.launcher, opts.archive, opts.crash, opts.args))

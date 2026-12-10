@@ -1,0 +1,352 @@
+#!/usr/bin/env bash
+# Run only on an exclusive, disposable GitHub-hosted Ubuntu runner.
+set -Eeuo pipefail
+[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
+root=/opt/vpnshop
+cli=/usr/local/bin/vpnshop
+harness=$PWD/ops/scripts/v2_bundle_acceptance.py
+previous=v2.3.0
+candidate=v99.0.0
+port=18443
+admin_port=18444
+tmp=$(mktemp -d)
+umask 077
+trap 'echo "::error::Standalone deployment acceptance failed at line $LINENO"' ERR
+[[ ! -e $root && ! -e $cli ]]
+[[ -z $(docker ps -aq --filter label=com.docker.compose.project=vpnshop-single) ]]
+[[ -z $(docker volume ls -q --filter label=com.docker.compose.project=vpnshop-single) ]]
+registry=
+proxy=
+cleanup() {
+  if [[ -n $proxy ]]; then docker rm -f "$proxy" >/dev/null || true; fi
+  if [[ -n $registry ]]; then docker rm -f "$registry" >/dev/null || true; fi
+}
+trap cleanup EXIT
+heading() { printf '\n::group::%s\n' "$*"; }
+end() { echo '::endgroup::'; }
+vp() { sudo -n "$cli" "$@"; }
+container() {
+  docker ps -aq --filter label=com.docker.compose.project=vpnshop-single \
+    --filter "label=com.docker.compose.service=$1" --filter label=com.docker.compose.oneoff=False
+}
+set_setting() {
+  sudo -n sed -i "/^$1=/d" "$root/config/.env"
+  printf '%s=%s\n' "$1" "$2" | sudo -n tee -a "$root/config/.env" >/dev/null
+}
+expect_error() {
+  local message=$1
+  shift
+  if "$@" >"$tmp/failure" 2>&1; then
+    echo "Command unexpectedly succeeded: $*"
+    return 1
+  fi
+  grep -F -- "$message" "$tmp/failure" || { cat "$tmp/failure"; return 1; }
+}
+fingerprint() {
+  sudo -n openssl x509 -in "$1" -noout -fingerprint -sha256
+}
+tls_material() {
+  local scope=$1 generation=$2 key="$1"_key
+  [[ $scope != admin ]] || key=admin_tls_key
+  openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=$scope.mzt.test" \
+    -addext "subjectAltName=DNS:$scope.mzt.test" -keyout "$tmp/$scope-$generation.key" \
+    -out "$tmp/$scope-$generation.crt" 2>/dev/null
+}
+install_tls() {
+  local scope=$1 generation=$2 key="$1"_key
+  [[ $scope != admin ]] || key=admin_tls_key
+  sudo -n install -m 0400 -o 101 -g 101 "$tmp/$scope-$generation.crt" "$root/secrets/${scope}_cert"
+  sudo -n install -m 0400 -o 101 -g 101 "$tmp/$scope-$generation.key" "$root/secrets/$key"
+  sudo -n install -m 0400 -o 1000 -g 1000 "$tmp/$scope-$generation.crt" "$root/secrets/monitor_${scope}_cert"
+}
+origins() {
+  set_setting MZT_DEPLOY_ENV staging
+  set_setting PUBLIC_HOST public.mzt.test
+  set_setting PUBLIC_ORIGIN "https://public.mzt.test:$port"
+  set_setting PUBLIC_TLS_PORT "$port"
+  set_setting ADMIN_HOSTNAME admin.mzt.test
+  set_setting ADMIN_ORIGIN "https://admin.mzt.test:$admin_port"
+  set_setting ADMIN_BIND_IP 127.0.0.1
+  set_setting ADMIN_CLIENT_CIDRS '127.0.0.1/32,172.30.74.1/32'
+  set_setting ADMIN_ACCESS_MODE local
+  set_setting ADMIN_TLS_PORT "$admin_port"
+}
+sql() { docker exec -i "$(container db)" psql -U postgres -d vpnshop -XqAt -v ON_ERROR_STOP=1 "$@"; }
+db_fingerprint() { sql -c "SELECT md5(string_agg(id || checksum, ',' ORDER BY id)) FROM \"_prisma_migrations\""; }
+protected() {
+  for service in db public-api worker billing notifications; do
+    docker inspect --format '{{.Id}} {{.State.StartedAt}}' "$(container "$service")"
+  done
+  docker volume ls -q --filter label=com.docker.compose.project=vpnshop-single
+  db_fingerprint
+  sql -c "SELECT code FROM \"Plan\" WHERE id='df5-plan'" 
+  sudo -n sha256sum "$root/secrets/web_jwt" "$root/secrets/web_cookie" "$root/secrets/admin_key"
+}
+config_state() { sudo -n jq -er .active "$root/state/applied-config"; }
+requests() {
+  curl --noproxy '*' --silent --show-error --max-time 10 -o /dev/null -w '%{http_code}' "$@"
+}
+get_public() {
+  requests --cacert "$tmp/public-old.crt" --resolve "public.mzt.test:$port:127.0.0.1" \
+    "https://public.mzt.test:$port/$1"
+}
+
+heading "Published v2.3.0, verified install, and baseline data"
+gh release download "$previous" -R skrskr7799-design/Vpnshop --dir "$tmp/previous" \
+  --pattern 'vpnshop.sh*' --pattern "vpnshop-deploy-$previous.tar.gz*"
+(cd "$tmp/previous" && sha256sum -c ./*.sha256)
+mkdir "$tmp/predecessor"
+tar -xzf "$tmp/previous/vpnshop-deploy-$previous.tar.gz" -C "$tmp/predecessor"
+for image in $(jq -r '.images[].reference' "$tmp/predecessor/release-images.json"); do
+  docker pull "$image"
+done
+sudo -n --preserve-env=GH_TOKEN bash "$tmp/previous/vpnshop.sh" install "$previous" --role single --attest
+origins
+tls_material admin old
+tls_material public old
+install_tls admin old
+install_tls public old
+openssl rand -base64 32 | sudo -n sh -c "umask 077; cat > '$root/secrets/logical_key'; chown 999:999 '$root/secrets/logical_key'; chmod 0400 '$root/secrets/logical_key'"
+vp up
+[[ $(get_public api/ready) == 200 ]]
+sql <<'SQL'
+INSERT INTO "Plan"(id,code,name,"deviceLimit") VALUES ('df5-plan','df5-plan','Synthetic DF-05',5);
+SQL
+vp backup
+[[ ! -e $root/state/applied-config ]]
+end
+
+heading "Build private immutable candidate bundle and upgrade with the predecessor CLI"
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=ghcr.io \
+  -addext 'subjectAltName=DNS:ghcr.io,DNS:localhost' \
+  -keyout "$tmp/registry.key" -out "$tmp/registry.crt" 2>/dev/null
+registry=$(docker run -d --rm -p 127.0.0.1:443:5000 \
+  -v "$tmp/registry.crt:/certs/registry.crt:ro" -v "$tmp/registry.key:/certs/registry.key:ro" \
+  -e REGISTRY_HTTP_TLS_CERTIFICATE=/certs/registry.crt -e REGISTRY_HTTP_TLS_KEY=/certs/registry.key \
+  docker.io/library/registry@sha256:66d78699d82f4e3d727920a71d4eea2fca96629a9179a92e3e5374c93283fdf5)
+printf '127.0.0.1 ghcr.io\n' | sudo -n tee -a /etc/hosts >/dev/null
+for endpoint in localhost ghcr.io; do
+  sudo -n install -d "/etc/docker/certs.d/$endpoint"
+  sudo -n install -m 0644 "$tmp/registry.crt" "/etc/docker/certs.d/$endpoint/ca.crt"
+done
+curl --noproxy '*' --retry 8 --retry-connrefused --retry-all-errors --max-time 5 \
+  --silent --show-error --fail --cacert "$tmp/registry.crt" https://ghcr.io/v2/ >/dev/null
+python3 "$harness" bundle "$tmp/predecessor" "$tmp/candidate"
+bundle="$tmp/candidate/vpnshop-deploy-$candidate.tar.gz"
+before_db=$(docker inspect --format '{{.Id}} {{.State.StartedAt}} {{json .Mounts}}' "$(container db)")
+sudo -n python3 "$harness" run --archive "$bundle" "$cli" update "$candidate" --yes
+vp up
+config_state >/dev/null
+[[ $(get_public api/ready) == 200 ]]
+[[ $(docker inspect --format '{{.Id}} {{.State.StartedAt}} {{json .Mounts}}' "$(container db)") == "$before_db" ]]
+vp rollback --yes
+vp version | grep -F "$previous"
+[[ $(get_public api/ready) == 200 ]]
+sudo -n python3 "$harness" run --archive "$bundle" "$cli" update "$candidate" --yes
+vp up
+protected >"$tmp/before"
+end
+
+heading "Unapplied drafts, live port conflicts, and config recovery checkpoints"
+set_setting PUBLIC_TLS_PORT 18543
+vp up | grep -F 'Run vpnshop config apply'
+[[ $(get_public api/ready) == 200 ]]
+python3 -m http.server 18543 --bind 127.0.0.1 >"$tmp/reserved" 2>&1 &
+reserved=$!
+curl --retry 5 --retry-connrefused -fsS --max-time 2 http://127.0.0.1:18543/ -o /dev/null
+expect_error 'conflicts with an occupied port' vp config apply --yes
+kill "$reserved"
+wait "$reserved" || true
+for phase in config-prepared config-applying config-verified; do
+  current=$(config_state)
+  if sudo -n python3 "$harness" run --crash "$phase" "$cli" config apply --yes; then
+    echo "Configured interruption did not occur at $phase"
+    exit 1
+  fi
+  [[ $(sudo -n jq -er .phase "$root/state/pending-update") == "$phase" ]]
+  [[ $(config_state) == "$current" ]]
+  expect_error 'An operation is interrupted' vp down
+  vp recover --yes
+  [[ $(config_state) != "$current" ]]
+  sudo -n test ! -e "$root/state/pending-update"
+  vp config rollback --yes
+  [[ $(config_state) == "$current" ]]
+done
+current=$(config_state)
+if sudo -n python3 "$harness" run --crash config-prepared "$cli" config apply --yes; then
+  exit 1
+fi
+if sudo -n python3 "$harness" run --crash config-reverting "$cli" recover --cancel --yes; then
+  exit 1
+fi
+[[ $(sudo -n jq -er .phase "$root/state/pending-update") == config-reverting ]]
+sudo -n mv "$root/secrets/public_cert" "$tmp/missing-recovery.crt"
+expect_error 'rollback is still pending' vp recover --yes
+[[ $(config_state) == "$current" ]]
+sudo -n mv "$tmp/missing-recovery.crt" "$root/secrets/public_cert"
+vp recover --yes
+[[ $(config_state) == "$current" ]]
+sudo -n test ! -e "$root/state/pending-update"
+protected >"$tmp/after"
+cmp "$tmp/before" "$tmp/after"
+end
+
+heading "Restore each listener independently while the other is stopped"
+for service in public-edge admin-edge; do
+  if [[ $service == public-edge ]]; then other=admin-edge; else other=public-edge; fi
+  docker stop "$(container "$other")" "$(container "$service")" >/dev/null
+  expect_error "Listener $service was verified, but deployment readiness failed" vp restart "$service"
+  grep -F "$service is reachable at its configured bind" "$tmp/failure"
+  [[ $(docker inspect --format '{{.State.Status}}' "$(container "$other")") == exited ]]
+  vp restart "$other"
+done
+protected >"$tmp/after"
+cmp "$tmp/before" "$tmp/after"
+end
+
+heading "Rotate a real leaf and roll back with the approved files"
+tls_material public renewed
+install_tls public renewed
+vp config apply --yes
+served() { openssl s_client -connect "127.0.0.1:$port" -servername public.mzt.test </dev/null 2>/dev/null |
+  openssl x509 -noout -fingerprint -sha256; }
+[[ $(served) == "$(fingerprint "$tmp/public-renewed.crt")" ]]
+expect_error 'approved' vp config rollback --yes
+install_tls public old
+vp config rollback --yes
+[[ $(served) == "$(fingerprint "$tmp/public-old.crt")" ]]
+end
+
+heading "Mixed Direct and External: localhost HTTP, private HTTP, and upstream HTTPS"
+set_setting PUBLIC_INGRESS_MODE external-http
+set_setting PUBLIC_HTTP_PORT 18080
+# Discover the Docker peer in an explicit reject-only first configuration.
+set_setting PUBLIC_TRUSTED_PROXIES 192.0.2.10
+vp config apply --yes
+sudo -n mv "$root/secrets/public_cert" "$tmp/public-unused.crt"
+sudo -n mv "$root/secrets/public_key" "$tmp/public-unused.key"
+sudo -n mv "$root/secrets/monitor_public_cert" "$tmp/public-unused-monitor.crt"
+vp up
+[[ $(requests -H "Host: public.mzt.test:$port" http://127.0.0.1:18080/) == 403 ]]
+peer=$(docker logs "$(container public-edge)" 2>&1 | jq -Rr 'fromjson? | select(.event=="untrusted-ingress-peer") | .peer' | tail -1)
+[[ -n $peer ]]
+set_setting PUBLIC_TRUSTED_PROXIES "$peer"
+# A host probe can now arrive from the trusted peer, but it carries no proxy
+# proof. Restrict accepted external metadata to what the reverse proxy sets.
+vp config apply --yes
+[[ $(requests -H "Host: public.mzt.test:$port" http://127.0.0.1:18080/) == 403 ]]
+
+start_proxy() {
+  local upstream=$1 tls=$2
+  cat >"$tmp/nginx.conf" <<NGINX
+events {}
+http {
+  server {
+    listen 127.0.0.1:$port ssl;
+    ssl_certificate /fixture/public-old.crt;
+    ssl_certificate_key /fixture/public-old.key;
+    location / {
+      proxy_pass $upstream;
+      proxy_set_header Host public.mzt.test:$port;
+      proxy_set_header X-Forwarded-Proto https;
+      proxy_set_header X-Forwarded-Host public.mzt.test:$port;
+      proxy_set_header X-Forwarded-For 198.51.100.15;
+      proxy_set_header X-Real-IP "";
+      $tls
+    }
+  }
+}
+NGINX
+  local edge_image
+  edge_image=$(docker inspect --format '{{.Config.Image}}' "$(container public-edge)")
+  proxy=$(docker run -d --rm --network host --entrypoint nginx -v "$tmp:/fixture:ro" "$edge_image" \
+    -g 'daemon off;' -c /fixture/nginx.conf)
+  curl --noproxy '*' --retry 5 --retry-connrefused --retry-all-errors --max-time 10 --silent --show-error --fail \
+    --resolve "public.mzt.test:$port:127.0.0.1" --cacert "$tmp/public-old.crt" \
+    "https://public.mzt.test:$port/api/ready" >/dev/null
+}
+stop_proxy() { docker stop "$proxy" >/dev/null; proxy=; }
+start_proxy http://127.0.0.1:18080 ''
+stop_proxy
+vp up | grep -F 'Deployment is ready.'
+[[ $(get_public api/ready 2>/dev/null || :) == 000 ]]
+sudo -n ip address add 10.23.87.5/32 dev lo
+set_setting PUBLIC_BIND_IP 10.23.87.5
+set_setting PUBLIC_TRUSTED_PROXIES "$peer,10.23.87.5"
+vp config apply --yes
+start_proxy http://10.23.87.5:18080 ''
+stop_proxy
+sudo -n ip address del 10.23.87.5/32 dev lo
+expect_error 'is absent' vp restart public-edge
+sudo -n ip address add 10.23.87.5/32 dev lo
+vp restart public-edge
+vp config rollback --yes
+install_tls public old
+set_setting PUBLIC_INGRESS_MODE external-https
+set_setting PUBLIC_BIND_IP 127.0.0.1
+set_setting PUBLIC_TLS_PORT 18082
+set_setting PUBLIC_TRUSTED_PROXIES "$peer"
+vp config apply --yes
+start_proxy https://127.0.0.1:18082 'proxy_ssl_server_name on; proxy_ssl_name public.mzt.test; proxy_ssl_verify on; proxy_ssl_trusted_certificate /fixture/public-old.crt;'
+stop_proxy
+expect_error 'PUBLIC_INGRESS_MODE' vp rollback --yes
+set_setting PUBLIC_INGRESS_MODE direct
+set_setting PUBLIC_TLS_PORT "$port"
+vp config apply --yes
+[[ $(get_public api/ready) == 200 ]]
+protected >"$tmp/after"
+cmp "$tmp/before" "$tmp/after"
+end
+
+heading "Safely stop despite unusable settings, then start the same project"
+revision=$(config_state)
+applied="$root/state/config-revisions/$revision/operator.env"
+sudo -n mv "$applied" "$tmp/approved.env"
+sudo -n mv "$root/secrets/public_cert" "$tmp/approved.crt"
+vp status || true
+vp doctor || true
+vp down
+[[ -z $(docker ps -q --filter label=com.docker.compose.project=vpnshop-single) ]]
+sudo -n mv "$tmp/approved.env" "$applied"
+sudo -n mv "$tmp/approved.crt" "$root/secrets/public_cert"
+vp up
+[[ $(get_public api/ready) == 200 ]]
+[[ $(container db) == "$(awk 'NR==1 { print $1 }' "$tmp/before" | cut -c1-12)" ]]
+[[ $(sql -c "SELECT code FROM \"Plan\" WHERE id='df5-plan'") == df5-plan ]]
+end
+
+# Remove only this disposable project to exercise clean install on the same VM.
+vp down
+docker ps -aq --filter label=com.docker.compose.project=vpnshop-single | xargs -r docker rm >/dev/null
+docker network ls -q --filter label=com.docker.compose.project=vpnshop-single | xargs -r docker network rm >/dev/null
+docker volume ls -q --filter label=com.docker.compose.project=vpnshop-single | xargs -r docker volume rm >/dev/null
+sudo -n mv "$root" "$tmp/previous-install"
+sudo -n rm "$cli"
+
+heading "Clean candidate install and initial configure with a real terminal"
+python3 "$harness" configure initial sudo -n python3 "$harness" run --archive "$bundle" \
+  "$tmp/candidate/vpnshop.sh" install "$candidate" --role single --configure
+sudo -n grep -Fx RESOURCE_PROFILE=micro "$root/config/resources.env"
+origins
+set_setting MZT_ENABLE_LOCAL_BACKUP 0
+set_setting PUBLIC_INGRESS_MODE external-http
+set_setting ADMIN_INGRESS_MODE external-http
+set_setting PUBLIC_HTTP_PORT 18080
+set_setting ADMIN_HTTP_PORT 18081
+set_setting PUBLIC_TRUSTED_PROXIES 192.0.2.10
+set_setting ADMIN_TRUSTED_PROXIES 192.0.2.11
+vp config check
+vp up
+for published in 18080 18081; do
+  [[ $(requests http://127.0.0.1:"$published"/) == 403 ]]
+done
+sudo -n test ! -e "$root/secrets/public_cert"
+sudo -n test ! -e "$root/secrets/admin_cert"
+config_state >/dev/null
+python3 "$harness" configure existing sudo -n "$cli" configure
+[[ $(sudo -n grep -h '^RESOURCE_PROFILE=' "$root/state/config-revisions/$(config_state)/resources.env") == RESOURCE_PROFILE=small ]]
+vp up
+vp config rollback --yes
+vp down
+end
+echo "Standalone install, upgrade, lifecycle, recovery and Direct/External listeners verified."
