@@ -1,0 +1,30 @@
+/* Opt-in workspace; existing conversations and dock instances retain their sizing. */
+.mz-conversation-workspace > [hidden] { display:none; }
+.mz-conversation-workspace:not([data-compact]) > :is(.mz-conversation-workspace-composer,.mz-conversation-workspace-dock) { display:contents; }
+.mz-conversation-workspace[data-compact] { display:flex; flex-direction:column; gap:var(--mz-space-2); min-inline-size:0; }
+.mz-conversation-workspace[data-compact] > .mz-support-header[data-compact] {
+  display:grid; grid-template-columns:44px minmax(0,1fr) 44px; align-items:center; gap:var(--mz-space-2); flex:none;
+}
+.mz-support-header-compact-copy { min-inline-size:0; display:grid; gap:var(--mz-space-1); }
+.mz-support-header-compact-meta { display:flex; flex-wrap:wrap; align-items:center; gap:var(--mz-space-1) var(--mz-space-2); font-size:.75rem; color:var(--mz-secondary); min-inline-size:0; }
+.mz-support-header[data-compact] .mz-support-heading-title { font-size:1rem; overflow-wrap:anywhere; }
+.mz-support-header[data-compact] .mz-conversation-back { text-decoration:none; color:var(--mz-violet-hover); }
+.mz-conversation-dock-toggle { border:1px solid var(--mz-line); border-radius:var(--mzt-geometry-control); background:var(--mz-rail); color:var(--mz-violet-hover); }
+.mz-conversation-dock-toggle[aria-expanded=true] { background:var(--mz-selected); }
+.mz-conversation-workspace[data-compact] > .mz-conversation-workspace-messages { display:flex; flex-direction:column; min-inline-size:0; gap:var(--mz-space-2); }
+.mz-conversation-workspace[data-compact] > :is(.mz-conversation-workspace-composer,.mz-conversation-workspace-dock) { min-inline-size:0; }
+.mz-conversation-workspace[data-compact] .mz-conversation-workspace-dock .mz-command-dock-trigger { min-block-size:56px; }
+.mz-conversation-workspace[data-compact] .mz-conversation-workspace-dock .mz-command-dock-trigger > svg { width:22px; height:22px; }
+.mz-conversation-workspace[data-compact] .mz-conversation-workspace-dock .mz-command-dock-value { display:none; }
+.mz-conversation-workspace[data-compact] .mz-conversation-workspace-dock { animation:mz-workspace-dock-in var(--mz-motion-content) var(--mz-motion-ease); }
+@keyframes mz-workspace-dock-in { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+@media (prefers-reduced-motion:reduce) { .mz-conversation-workspace[data-compact] .mz-conversation-workspace-dock { animation:none; } }
+:root[data-mzt-reduce-motion] .mz-conversation-workspace[data-compact] .mz-conversation-workspace-dock { animation:none; }
+/* Normal mobile height: the host owns the height budget. No fixed-position composer or overlay. */
+@media (max-width:819px) and (min-height:500px) {
+  html:not([data-mzt-keyboard]) .mz-conversation-workspace[data-compact] { flex:1 0 auto; min-block-size:260px; }
+  html:not([data-mzt-keyboard]) .mz-conversation-workspace[data-compact] > .mz-conversation-workspace-messages { flex:1 1 0; min-block-size:72px; }
+  html:not([data-mzt-keyboard]) .mz-conversation-workspace[data-compact] .mz-conversation[data-scroll] { flex:1 1 0; min-block-size:0; max-block-size:none; overscroll-behavior-y:contain; }
+  html:not([data-mzt-keyboard]) .mz-conversation-workspace[data-compact] > .mz-conversation-workspace-composer { flex:none; }
+  html:not([data-mzt-keyboard]) .mz-conversation-workspace[data-compact] > .mz-conversation-workspace-dock { flex:0 1 auto; max-block-size:55%; overflow-y:auto; overscroll-behavior-y:contain; }
+}

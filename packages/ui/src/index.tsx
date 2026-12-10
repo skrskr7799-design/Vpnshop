@@ -11,6 +11,7 @@ import "./passkey-login.css";
 import "./disclosure-row.css";
 export { Icon, type IconName } from "./icons";
 export { FormFeedback } from "./form-feedback";
+export { ConversationWorkspace, useCompactConversationWorkspace } from "./conversation-workspace";
 export { ActionPortal, CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, type CommandDockItem } from "./command-dock";
 export { SecuritySymbol, securityCount, type SecuritySymbolState } from "./security-symbol";
 export { PlatformSelector, PlatformIcon, type PlatformChoice } from "./platform-selector";
@@ -653,10 +654,17 @@ export function Breadcrumbs({ children }: { children: ReactNode }) {
 }
 export const PageHeaderAside = createContext<ReactNode>(null);
 /** Ticket identity is the page heading; category, current state, update and full subject stay visible. */
-export function SupportHeader({ reference, category, subject, updated, status, referenceAction }: {
+export function SupportHeader({ reference, category, subject, updated, status, referenceAction, compact = false, leading, trailing }: {
   reference: string; category: string; subject: string; updated: ReactNode; status: ReactNode; referenceAction?: ReactNode;
+  compact?: boolean; leading?: ReactNode; trailing?: ReactNode;
 }) {
   const aside = useContext(PageHeaderAside);
+  if (compact) return <header className="mz-support-header" data-compact>
+    {leading}<div className="mz-support-header-compact-copy">
+      <h1 className="mz-support-heading-title" tabIndex={-1}>{subject}</h1>
+      <div className="mz-support-header-compact-meta"><span title={reference}>№ {reference.slice(0,8)}</span>{referenceAction}<div className="mz-support-header-status">{status}</div></div>
+    </div>{trailing}
+  </header>;
   return <header className="mz-support-header">
     <div className="mz-support-header-top">
       <div className="mz-support-header-identity">
@@ -690,7 +698,7 @@ export function Timeline({ children, appearance = "trace" }: { children: ReactNo
 }
 /** Bounded native scroll area; follow incoming messages only while near the end. */
 export function Conversation({ children, appearance, scroll }: { children: ReactNode; appearance?: "private";
-  scroll?: { pageKey: string; latestPage: boolean; lastMessageId?: string } }) {
+  scroll?: { pageKey: string; latestPage: boolean; lastMessageId?: string; followResize?: boolean } }) {
   const list = useRef<HTMLOListElement>(null);
   const previousPage = useRef<string | undefined>(undefined);
   const following = useRef(true);
@@ -709,6 +717,19 @@ export function Conversation({ children, appearance, scroll }: { children: React
       node.scrollTop = node.scrollHeight;
     }
   }, [pageKey, latestPage, lastMessageId]);
+  const followResize = scroll?.followResize;
+  useLayoutEffect(() => {
+    const node = list.current;
+    if (!node || !followResize || !latestPage || typeof ResizeObserver === "undefined") return;
+    let height = node.clientHeight;
+    const resize = new ResizeObserver(() => {
+      if (height === node.clientHeight) return;
+      height = node.clientHeight;
+      if (following.current) node.scrollTop = node.scrollHeight;
+    });
+    resize.observe(node);
+    return () => resize.disconnect();
+  }, [followResize, latestPage, pageKey]);
   return <ol ref={list} className="mz-conversation" data-appearance={appearance} aria-label="Переписка"
     data-scroll={scroll ? true : undefined} tabIndex={scroll ? 0 : undefined}
     onScroll={scroll ? event => {
