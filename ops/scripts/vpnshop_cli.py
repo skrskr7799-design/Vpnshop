@@ -36,6 +36,8 @@ CONFIG_REVISION = r"[0-9a-f]{32}"
 CONFIG_PHASES = {"config-prepared", "config-applying", "config-verified", "config-reverting"}
 TLS_FILES = {"public_cert", "public_key", "admin_cert", "admin_tls_key", "monitor_public_cert", "monitor_admin_cert",
              "core_gw_cert", "core_gw_key", "core_gw_client_ca", "edge_client_cert", "edge_client_key", "core_gw_ca"}
+RELOADABLE_FILES = TLS_FILES | {"smtp_url", "google_client_secret", "telegram_client_secret",
+                                "remnawave_staging_token", "remnawave_staging_api_key"}
 BACKUP_ID = r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}"
 POSTGRES_MAJOR = 17
 
@@ -261,8 +263,7 @@ class Runtime:
         self.services = self.config["services"]
         active_revision = deployment.config_state()["active"]
         if active_revision and revision is None and not draft and validate_mounts:
-            demand(self.tls_material() == deployment.revision_tls(active_revision),
-                   "TLS material differs from the applied configuration. Run vpnshop config apply.")
+            deployment.verify_config_material(active_revision, self, require_complete=False)
         if allow_pull:
             self.ensure_images()
         if not read_only:
@@ -384,9 +385,8 @@ class Runtime:
         self.compose("up", "-d", "--pull", "never", "--wait", "--wait-timeout", "150",
                      *converge, *services, timeout=260, stage="start", services=services or self.active())
 
-    def tls_material(self):
-        return {name: digest_file(Path(value["file"])) for name, value in self.config.get("secrets", {}).items()
-                if name in TLS_FILES}
+    def config_material(self):
+        return {name: digest_file(Path(value["file"])) for name, value in self.config.get("secrets", {}).items()}
 
     def service_hashes(self):
         output = self.compose("--profile", "*", "config", "--hash", "*").stdout.decode()
@@ -713,13 +713,41 @@ class Deployment:
             resources = self.resources.read_text().strip()
         return operator, resources
 
-    def revision_tls(self, revision):
-        settings, _ = self.config_paths(revision)
-        path = settings.parent / "tls.json"
-        return json.loads(private_regular(path))
+    def save_draft(self, contents):
+        current = self.draft_contents()
+        for path, former, candidate in zip((self.config, self.resources), current, contents):
+            if candidate != former:
+                atomic(path, (candidate.rstrip() + "\n").encode())
 
-    def stage_config(self):
-        settings, resources = self.draft_contents()
+    def notify_unapplied_draft(self, revision):
+        if revision is None:
+            return
+        try:
+            if self.draft_matches(revision):
+                return
+            reason = "There are unapplied edits."
+        except (OSError, ValueError, ReleaseError):
+            reason = "The editable draft could not be read."
+        notify(reason + " Using the last applied configuration. Run vpnshop config apply when ready.", "33")
+
+    def revision_material(self, revision):
+        settings, _ = self.config_paths(revision)
+        path = settings.parent / "material.json"
+        complete = os.path.lexists(path)
+        return json.loads(private_regular(path if complete else settings.parent / "tls.json")), complete
+
+    def verify_config_material(self, revision, runtime, *, require_complete=True):
+        recorded, complete = self.revision_material(revision)
+        present = runtime.config_material()
+        if not complete:
+            demand(not (require_complete and present.keys() - TLS_FILES),
+                   "This older revision has no credential fingerprints. Review and apply its settings as a new draft.")
+            present = {name: digest for name, digest in present.items() if name in TLS_FILES}
+        demand(recorded == present, "Mounted secret files differ from the approved configuration. "
+               "Use config apply for supported TLS/provider replacements, or supply the approved files for recovery.")
+
+    def stage_config(self, contents=None):
+        settings, resources = contents if contents is not None else self.draft_contents()
         self.config_revisions.mkdir(exist_ok=True, mode=0o700)
         checked_dir(self.config_revisions)
         demand(stat.S_IMODE(self.config_revisions.stat().st_mode) == 0o700, "Configuration revisions must be private")
@@ -731,9 +759,9 @@ class Deployment:
         sync_directory(self.config_revisions)
         return revision
 
-    def save_config_tls(self, revision, runtime):
+    def save_config_material(self, revision, runtime):
         settings, _ = self.config_paths(revision)
-        atomic(settings.parent / "tls.json", (json.dumps(runtime.tls_material(), sort_keys=True) + "\n").encode())
+        atomic(settings.parent / "material.json", (json.dumps(runtime.config_material(), sort_keys=True) + "\n").encode())
 
     def commit_config(self, revision, previous):
         self.config_paths(revision)
@@ -764,12 +792,19 @@ class Deployment:
         before = previous.service_hashes()
         after = candidate.service_hashes()
         affected = {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
-        on_disk = candidate.tls_material()
-        last_tls = self.revision_tls(source_revision) if source_revision else on_disk
-        changed_tls = {name for name in last_tls.keys() | on_disk.keys()
-                       if last_tls.get(name) != on_disk.get(name)}
+        on_disk = candidate.config_material()
+        recorded, complete = self.revision_material(source_revision) if source_revision else (on_disk, True)
+        if not complete:
+            safe_line("Credential baseline", "Legacy snapshot records TLS only. Apply a new revision to record all mounted files.")
+        tracked = on_disk.keys() if complete else TLS_FILES
+        material_changes = {name for name in recorded.keys() | (on_disk.keys() & tracked)
+                            if recorded.get(name) != on_disk.get(name)}
+        replaced_files = material_changes & recorded.keys() & on_disk.keys()
+        protected_files = replaced_files - RELOADABLE_FILES
+        demand(not protected_files, "Use the dedicated backup or credential rotation procedure for: "
+               + ", ".join(sorted(protected_files)))
         mounts = {name for name, service in candidate.services.items() if any(
-            mount["source"] in changed_tls for mount in service.get("secrets", []))}
+            mount["source"] in replaced_files for mount in service.get("secrets", []))}
         drift = candidate.drift()
         inactive = {service for _, service, *_ in candidate.inactive_containers()}
         affected |= mounts | drift.keys() | inactive
@@ -782,36 +817,41 @@ class Deployment:
                 latter = candidate.api.read_settings(new) if new.exists() else {}
                 keys.update(key for key in former.keys() | latter.keys() if former.get(key) != latter.get(key))
             safe_line("Changed settings", ", ".join(sorted(keys)) or "none")
-        safe_line("Material changes", ", ".join(sorted(changed_tls)) or "none")
+        safe_line("Material changes", ", ".join(sorted(material_changes)) or "none")
         safe_line("Running drift", ", ".join(sorted(drift.keys() | inactive)) or "none")
         safe_line("Affected services", ", ".join(sorted(affected)) or "none")
-        if on_disk != last_tls and source_revision:
-            safe_line("TLS rollback", "May require reprovisioning previous approved files; private keys are not copied")
+        if material_changes and source_revision:
+            safe_line("File rollback", "Requires previous approved files. Private keys and credentials stay outside revisions.")
+        if affected:
+            safe_line("Availability", "Affected services may briefly be unavailable while they restart.")
+            if "db" in affected:
+                safe_line("PostgreSQL", "Plan a maintenance window: database work may pause.")
         return previous, candidate, sorted(affected), mounts
 
-    def config_change(self, release, *, rollback=False, yes=False):
+    def config_change(self, release, *, rollback=False, yes=False, contents=None):
         saved = self.config_state()
         source = saved["active"]
         if rollback:
             target = saved["previous"]
             demand(target, "No previous applied configuration")
         else:
-            target = self.stage_config()
+            target = self.stage_config(contents)
         try:
             previous, candidate, affected, mounts = self.prepare_config(release, target, source)
             if rollback:
-                demand(candidate.tls_material() == self.revision_tls(target),
-                       "Previous configuration requires its approved TLS files; reprovision them before rollback")
+                self.verify_config_material(target, candidate)
             else:
-                self.save_config_tls(target, candidate)
+                self.save_config_material(target, candidate)
             if not source:
                 demand(not candidate.drift(accept_stopped=True) and not candidate.inactive_containers(),
                        "No recorded baseline and the candidate differs from running containers. "
                        "Restore the known settings and run vpnshop up to record the baseline.")
             if source and not rollback and all(private_regular(a) == private_regular(b) for a, b in
                                                zip(self.config_paths(source), self.config_paths(target))) and \
-                    candidate.tls_material() == self.revision_tls(source):
+                    self.revision_material(source) == (candidate.config_material(), True):
                 if not affected:
+                    if contents is not None:
+                        self.save_draft(contents)
                     notify("Configuration already applied; running services match.")
                     return
                 # Drift repair uses the current revision and does not displace the last
@@ -820,8 +860,10 @@ class Deployment:
             if self.role != "edge":
                 demand(candidate.inventory()[0] == candidate.history, "Current PostgreSQL migration history differs")
             candidate.check_new_listeners(affected, previous)
-            if affected:
+            if affected or contents is not None:
                 ask("Type yes to apply this configuration.", yes=yes)
+            if contents is not None:
+                self.save_draft(contents)
             candidate.ensure_images()
             candidate.validate_owners()
             live = candidate.containers()
@@ -848,14 +890,13 @@ class Deployment:
             return
         try:
             candidate = Runtime(self, release, revision=target, allow_pull=True)
-            demand(candidate.tls_material() == self.revision_tls(target),
-                   "Candidate TLS files changed after preflight; restore the reviewed materials")
+            self.verify_config_material(target, candidate)
             if phase != "config-verified":
                 self.set_pending(pending, "config-applying")
                 candidate.converge_config(pending["changed"], pending["materialBefore"])
                 if self.role != "edge":
                     demand(candidate.inventory()[0] == candidate.history, "PostgreSQL migration history changed")
-                demand(candidate.tls_material() == self.revision_tls(target), "Candidate TLS files changed during apply")
+                self.verify_config_material(target, candidate)
                 self.set_pending(pending, "config-verified")
             else:
                 # The recorded revision may already have been committed when power was lost.
@@ -881,8 +922,8 @@ class Deployment:
         demand(source is not None, "No previously applied configuration is available")
         try:
             runtime = Runtime(self, release, revision=source, allow_pull=True)
-            demand(runtime.tls_material() == self.revision_tls(source), "Previous TLS files are no longer present")
-            # Compose's hash handles all reverted service definitions. The previous TLS files
+            self.verify_config_material(source, runtime)
+            # Compose's hash handles all reverted service definitions. The previous secret files
             # must be explicitly present, so only services with touched bindings need a refresh.
             if "revertMaterialBefore" not in pending:
                 live = runtime.containers()
@@ -890,7 +931,7 @@ class Deployment:
                                                    for name in pending["materialBefore"]}
                 self.set_pending(pending, "config-reverting")
             runtime.converge_config(pending["changed"], pending["revertMaterialBefore"])
-            demand(runtime.tls_material() == self.revision_tls(source), "Previous TLS files changed during rollback")
+            self.verify_config_material(source, runtime)
             if self.role != "edge":
                 demand(runtime.inventory()[0] == runtime.history, "PostgreSQL migration history changed")
         except Exception as error:
@@ -946,7 +987,7 @@ class Deployment:
             demand(not runtime.drift(accept_stopped=True) and not runtime.inactive_containers(),
                    "Editable configuration differs from installed containers. Restore the working settings "
                    "and run vpnshop up before this operation.")
-            self.save_config_tls(revision, runtime)
+            self.save_config_material(revision, runtime)
             self.commit_config(revision, None)
         finally:
             self.prune_config()
@@ -1013,12 +1054,8 @@ class Deployment:
                 os.replace(new.root, self.root)
                 sync_directory(self.root.parent)
                 self.copy_cli(self.releases / tag)
-                notify(f"Installed {tag} for {role}. Complete config/.env and provision applicable operator secret files before vpnshop up.")
-                for line in (self.releases / tag / "templates/secrets.list").read_text().splitlines():
-                    if line and not line.startswith("#"):
-                        name, roles, condition, origin, *_ = line.split("|")
-                        if role in roles.split(",") and origin == "operator" and condition != "reserved":
-                            safe_line(name, condition)
+                notify(f"Installed {tag} for {role}. Run vpnshop configure or edit config/.env.")
+                safe_line("Next", "Provision files required by the selected mode, run vpnshop config check, then vpnshop up.")
 
     def check_existing_project(self, role):
         label = f"label=com.docker.compose.project=vpnshop-{role}"
@@ -1156,9 +1193,11 @@ class Deployment:
     def min_space(self, need=1024 * 1024 * 1024):
         demand(shutil.disk_usage(self.root).free >= need, "Insufficient free space for the operation")
 
-    def up(self):
+    def up(self, *, warn_draft=True):
         release = self.pointer("current")
         saved = self.config_state()
+        if warn_draft:
+            self.notify_unapplied_draft(saved["active"])
         baseline = None if saved["active"] else self.stage_config()
         runtime = Runtime(self, release, allow_pull=True, revision=baseline)
         if baseline and (self.state / "last-successful-release").exists() and runtime.containers():
@@ -1175,7 +1214,7 @@ class Deployment:
                        "Previously initialized installation has no migration history. Inspect the PostgreSQL volume.")
                 runtime.migrate()
         if baseline:
-            self.save_config_tls(baseline, runtime)
+            self.save_config_material(baseline, runtime)
         runtime.start()
         runtime.verify_live()
         if baseline:
@@ -1733,6 +1772,8 @@ class Deployment:
     def service_operation(self, operation, service=None):
         release = self.pointer("current")
         self.record_existing_config(release)
+        if operation == "restart":
+            self.notify_unapplied_draft(self.config_state()["active"])
         runtime = Runtime(self, release)
         if service:
             demand(service in runtime.active(), "Unknown or inactive service")
@@ -1746,9 +1787,264 @@ class Deployment:
                 runtime.start(service)
             else:
                 runtime.compose("stop", "--timeout", "120", timeout=260)
-                self.up()
+                self.up(warn_draft=False)
             runtime.verify_live()
         self.log(operation, runtime.release.name, runtime.release.name, "ok")
+
+
+class CancelConfiguration(Exception):
+    pass
+
+
+def rewrite_settings(text, edits):
+    """Change only the selected keys in the operator's existing file."""
+    def assignment(key, value):
+        if value.startswith(("'", '"')):
+            value = f"'{value}'"
+        return f"{key}={value}"
+
+    output = []
+    remaining = dict(edits)
+    for line in text.splitlines():
+        key, separator, _ = line.strip().partition("=")
+        if separator and key in remaining:
+            output.append(assignment(key, remaining.pop(key)))
+        else:
+            output.append(line)
+    output.extend(assignment(key, value) for key, value in remaining.items())
+    return "\n".join(output)
+
+
+def observed_ingress_peers(role, scope):
+    service = scope.lower() + "-edge"
+    containers = call(["docker", "ps", "-q", "--filter", f"label=com.docker.compose.project=vpnshop-{role}",
+                       "--filter", f"label=com.docker.compose.service={service}"], check=False, timeout=10)
+    if containers.returncode:
+        return []
+    peers = set()
+    for container in containers.stdout.decode().split():
+        demand(matches(r"[0-9a-f]{12,64}", container), "Invalid Docker container identity")
+        output = call(["docker", "logs", "--since", "5m", "--tail", "100", container], check=False, timeout=10)
+        if output.returncode:
+            continue
+        for line in output.stdout.splitlines():
+            try:
+                event = json.loads(line)
+                if isinstance(event, dict) and event.get("event") == "untrusted-ingress-peer" and isinstance(event.get("peer"), str):
+                    peer = ipaddress.ip_address(event["peer"])
+                    if not (peer.is_unspecified or peer.is_multicast or peer.is_link_local):
+                        peers.add(str(peer))
+            except (ValueError, UnicodeError):
+                continue
+    return sorted(peers)
+
+
+class ConfigurationEditor:
+    def __init__(self, deployment, release):
+        self.deployment = deployment
+        self.release = release
+        self.role = deployment.role
+        self.api = module(release / "scripts/preflight.py")
+        self.initial_contents = deployment.draft_contents()
+        self.initial_settings = self.api.read_settings(deployment.config)
+        self.settings = self.initial_settings.copy()
+        draft_resources = deployment.resources
+        self.initial_resources = self.api.read_settings(draft_resources) if draft_resources.exists() else {}
+        self.resources = self.initial_resources.copy()
+
+    def input(self, prompt):
+        answer = tty_read(prompt).strip()
+        if answer in ("q", "/cancel"):
+            raise CancelConfiguration()
+        demand(all(ch.isprintable() for ch in answer) and "$" not in answer,
+               "Use a printable value without shell interpolation.")
+        return answer
+
+    def value(self, key, label, default="", choices=(), *, optional=False, data=None):
+        if data is None:
+            data = self.settings
+        current = data.get(key) or default
+        # Only known non-secret fields reach the prompt. Replace terminal controls in older drafts.
+        shown = "".join(ch if ch.isprintable() else "?" for ch in current) or "unset"
+        options = f" ({'/'.join(choices)})" if choices else ""
+        clear = ", /clear to omit" if optional else ""
+        while True:
+            answer = self.input(f"{label}{options} [{shown}]{clear}: ")
+            value = "" if optional and answer == "/clear" else answer or current
+            if (value or optional) and (not choices or value in choices):
+                data[key] = value
+                return value
+            safe_line("Input", "Choose a listed value." if choices else "A value is required.")
+
+    def ingress(self, scope):
+        admin = scope == "ADMIN"
+        host_key = "ADMIN_HOSTNAME" if admin else "PUBLIC_HOST"
+        former_host = self.settings.get(host_key)
+        former_mode = self.settings.get(scope + "_INGRESS_MODE") or "direct"
+        mode = self.value(scope + "_INGRESS_MODE", "Ingress", "direct", ("direct", "external-http", "external-https"))
+        hostname = self.value(host_key, "Public hostname")
+        origin_key = scope + "_ORIGIN"
+        if self.role != "edge" or mode != "direct":
+            if hostname != former_host:
+                self.settings.pop(origin_key, None)
+            self.value(origin_key, "Browser HTTPS origin", "https://" + hostname)
+        policy = ""
+        if admin:
+            default = "local" if not self.settings.get("ADMIN_BIND_IP") else "private"
+            if default == "local":
+                self.settings[scope + "_ACCESS_MODE"] = "local"
+            policy = self.value(scope + "_ACCESS_MODE", "Admin client policy", default, ("local", "private", "public"))
+        ip_key = scope + "_BIND_IP"
+        fallback = "127.0.0.1" if not admin or mode != "direct" or policy == "local" else ""
+        if self.settings.get(ip_key) in ("0.0.0.0", "::") and former_mode == "direct" and mode != "direct":
+            self.settings.pop(ip_key)
+        bind = self.value(ip_key, "Listener IP (loopback for Local)", fallback)
+        if mode == "external-http":
+            listener = self.value(scope + "_HTTP_PORT", "Internal HTTP port", "18081" if admin else "18080")
+        else:
+            listener = self.value(scope + "_TLS_PORT", "Listener TLS port", "443")
+            safe_line("TLS", "Provision the applicable certificate files. Keep prior approved files for rollback.")
+        if mode != "direct":
+            safe_line("Reverse proxy", "Overwrite forwarding headers and preserve the browser HTTPS origin.")
+            try:
+                local = ipaddress.ip_address(bind).is_loopback
+            except ValueError:
+                local = False
+            if local:
+                self.local_proxy(scope, hostname, mode, listener)
+            self.value(scope + "_TRUSTED_PROXIES", "Verified proxy IP addresses or bounded CIDRs")
+        if admin:
+            default = "127.0.0.1/32" if policy == "local" else ""
+            safe_line("Admin ACL", "Enter the allowed client CIDRs independently of the trusted proxy.")
+            self.value("ADMIN_CLIENT_CIDRS", "Allowed admin client CIDRs", default)
+
+    def local_proxy(self, scope, hostname, mode, listener):
+        safe_line("Local probe", "Send a request without forwarding headers after the listener is running. Expect 403.")
+        try:
+            hostname = self.api.host(hostname, "Public hostname")
+            authority = self.api.origin(self.settings[scope + "_ORIGIN"], scope + "_ORIGIN").netloc
+            port = self.api.port(listener, "Listener port")
+            address = self.settings[scope + "_BIND_IP"]
+            address = f"[{address}]" if ":" in address else address
+            if mode == "external-http":
+                safe_line("Example", f"curl --noproxy '*' -i -H 'Host: {authority}' http://{address}:{port}/")
+            else:
+                safe_line("Example", f"curl --noproxy '*' -i --cacert /path/to/upstream-ca.pem "
+                          f"--resolve '{hostname}:{port}:{address}' -H 'Host: {authority}' https://{hostname}:{port}/")
+        except self.api.Invalid:
+            pass
+        try:
+            peers = observed_ingress_peers(self.role, scope)
+        except (OSError, subprocess.TimeoutExpired, ReleaseError):
+            peers = []
+        safe_line("Observed socket peers", ", ".join(peers) if peers else "none in recent ingress events")
+        safe_line("Trust boundary", "Confirm which address belongs to the proxy after Docker NAT. "
+                  "When sources share an address, isolate the listener before trusting that address.")
+
+    def link(self):
+        former = self.settings.get("LINK_MODE") or "private"
+        mode = self.value("LINK_MODE", "Core–Edge transport", "private", ("private", "public"))
+        if mode == "public":
+            self.value("CORE_API_HOST", "Core gateway TLS hostname")
+            safe_line("Link TLS", "Provision the mTLS materials for this role. Keep prior approved files for rollback.")
+        else:
+            self.settings.pop("CORE_API_HOST", None)
+        if self.role == "edge":
+            self.value("CORE_API_ADDR", "Core upstream address (host:port)")
+            return
+        self.value("PUBLIC_ORIGIN", "Storefront browser HTTPS origin")
+        self.value("CORE_LISTEN_IP", "Core transport listener IP")
+        if former != mode:
+            self.settings.pop("CORE_API_PORT", None)
+        self.value("CORE_API_PORT", "Core transport port", "3000" if mode == "private" else "8443")
+        self.value("EDGE_PEER_IP", "Edge peer IP")
+        if mode == "public":
+            self.settings.pop("CORE_PROXY_PEER_IP", None)
+            self.value("CORE_API_ALLOWED_IP", "Observed Edge source allowed by the mTLS gateway")
+        else:
+            self.settings.pop("CORE_API_ALLOWED_IP", None)
+            self.value("CORE_PROXY_PEER_IP", "Override for the observed private Edge source", optional=True)
+
+    def profile(self):
+        self.value("RESOURCE_PROFILE", "Resource profile", "auto", ("auto", *self.api.RESOURCE_PROFILES), data=self.resources)
+
+    def mail(self):
+        if self.value("MZT_ENABLE_SMTP_EGRESS", "SMTP egress (1=on, 0=off)", "0", ("0", "1")) == "1":
+            self.value("MAIL_FROM", "Sender identity")
+            safe_line("File", "Provision smtp_url in the secrets directory. The installer never asks for SMTP credentials.")
+        else:
+            self.settings.pop("MAIL_FROM", None)
+
+    def backup(self):
+        self.value("MZT_ENABLE_LOCAL_BACKUP", "Local logical backup (1=on, 0=off)", "1", ("0", "1"))
+        offsite = self.value("MZT_ENABLE_OFFSITE", "Off-site backup (1=on, 0=off)", "0", ("0", "1"))
+        if offsite == "0":
+            for key in self.api.OFFSITE | {"BACKUP_MONITOR"}:
+                self.settings.pop(key, None)
+            return
+        for key, label in (("LOGICAL_S3_ENDPOINT", "S3 HTTPS endpoint"), ("LOGICAL_S3_BUCKET", "Bucket"),
+                           ("LOGICAL_S3_REGION", "Region"), ("LOGICAL_KEY_VERSION", "Approved encryption key version")):
+            self.value(key, label)
+        self.value("BACKUP_MONITOR", "Monitor off-site backup", "false", ("false", "true"))
+
+    def contents(self):
+        updated = []
+        for original, candidate, text in zip((self.initial_settings, self.initial_resources),
+                                             (self.settings, self.resources), self.initial_contents):
+            edits = {key: candidate.get(key, "") for key in sorted(original.keys() | candidate.keys())
+                     if original.get(key, "") != candidate.get(key, "")}
+            updated.append(rewrite_settings(text, edits))
+        return tuple(updated)
+
+    def prereqs(self):
+        try:
+            _, _, flags = self.api.design(self.role, self.settings, self.deployment.secrets)
+        except self.api.Invalid as error:
+            safe_line("Draft still needs work", str(error))
+            return
+        required = [name for name, roles, condition, source, *_ in self.api.schema_inventory()
+                    if self.role in roles.split(",") and source == "operator"
+                    and (condition == "always" or condition in flags)]
+        missing = [name for name in required if not os.path.lexists(self.deployment.secrets / name)]
+        safe_line("Missing operator files", ", ".join(missing) or "none detected")
+        safe_line("Next", "Run vpnshop config check for full validation and vpnshop up to start the installation.")
+
+    def run(self, *, draft_only=False):
+        menu = {}
+        if self.role != "core":
+            menu["p"] = ("storefront", lambda: self.ingress("PUBLIC"))
+        if self.role != "edge":
+            menu["a"] = ("administration", lambda: self.ingress("ADMIN"))
+        if self.role != "single":
+            menu["l"] = ("Core–Edge link", self.link)
+        if self.role != "edge":
+            menu.update(r=("resources", self.profile), m=("mail", self.mail), b=("backups", self.backup))
+        can_apply = not draft_only and self.deployment.config_state()["active"] is not None
+        safe_line("Deployment role", self.role)
+        options = " · ".join(f"{key} {label}" for key, (label, _) in menu.items())
+        prompt = options + " · s save draft" + (" · y review & apply" if can_apply else "") + " · q discard: "
+        try:
+            while True:
+                selection = self.input(prompt).lower()
+                if selection in menu:
+                    menu[selection][1]()
+                elif selection == "s" or selection == "y" and can_apply:
+                    demand(self.deployment.draft_contents() == self.initial_contents,
+                           "The draft changed outside this session. Reopen configure to preserve those edits.")
+                    if selection == "s":
+                        self.deployment.save_draft(self.contents())
+                        notify("Draft saved. Running services were not changed.")
+                        if not can_apply:
+                            self.prereqs()
+                        else:
+                            safe_line("Next", "Run vpnshop config diff and vpnshop config apply.")
+                    else:
+                        self.deployment.config_change(self.release, contents=self.contents())
+                    return
+                else:
+                    safe_line("Input", "Choose a listed section or action.")
+        except CancelConfiguration:
+            notify("Configuration editing discarded. The draft and running services were unchanged.", "33")
 
 
 def parser():
@@ -1763,6 +2059,7 @@ def parser():
         command.add_argument("--attest", action="store_true", help="require GitHub Actions provenance verification")
         if name == "install":
             command.add_argument("--role", required=True, choices=["single", "core", "edge"])
+            command.add_argument("--configure", action="store_true", help="open the optional initial draft editor")
         else:
             command.add_argument("--yes", action="store_true")
             command.add_argument("--dry-run", action="store_true")
@@ -1776,6 +2073,7 @@ def parser():
     for name in ("up", "down", "status", "doctor", "backup", "version", "help"):
         add(name)
     add("restart").add_argument("service", nargs="?")
+    add("configure").add_argument("--draft-only", action="store_true", help="edit and save without offering to apply")
     add("restore").add_argument("backup")
     add("restore-finish").add_argument("restore_id")
     add("compose").add_argument("compose_args", nargs=argparse.REMAINDER)
@@ -1810,9 +2108,19 @@ def execute(args, deployment, source_factory=ReleaseSource):
         print(f"vpnshop CLI 2 (PASS 02) · {current.name if current else 'not installed'}")
         return 0
     if args.command == "install":
+        if args.configure:
+            try:
+                with open("/dev/tty", encoding="utf-8"):
+                    pass
+            except OSError:
+                raise ReleaseError("Install --configure requires a terminal. Omit --configure for automation.") from None
         if args.selection != "latest":
             version(args.selection)
         deployment.install(args.selection, args.role, source_factory(args.github_token_file), pinned=args.sha256, attest=args.attest)
+        if args.configure:
+            with deployment.lock():
+                demand(not deployment.read_pending(), "Another deployment operation is pending")
+                ConfigurationEditor(deployment, deployment.pointer("current")).run(draft_only=True)
         return 0
     deployment.verify_layout()
     if args.command in {"status", "doctor"}:
@@ -1856,6 +2164,8 @@ def mutate(args, deployment, source_factory):
     current = deployment.pointer("current")
     if args.command == "admin":
         deployment.local_admin(args)
+    elif args.command == "configure":
+        ConfigurationEditor(deployment, current).run(draft_only=args.draft_only)
     elif args.command == "config":
         deployment.config_change(current, rollback=args.config_action == "rollback", yes=args.yes)
     elif args.command == "up":

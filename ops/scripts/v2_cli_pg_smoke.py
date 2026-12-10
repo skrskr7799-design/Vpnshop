@@ -48,7 +48,7 @@ def main(arguments):
             self.values, self.history, self.metadata = cli.manifest(path)
             self.flags, self.settings = set(), {}
 
-        def tls_material(self):
+        def config_material(self):
             return {}
 
         def https_health(self, service):

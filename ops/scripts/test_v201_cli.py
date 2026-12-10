@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Regression checks for the VPS command failures."""
 import errno
+import contextlib
+import io
 import os
 import pty
 from pathlib import Path
@@ -12,6 +14,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import preflight
 import vpnshop_cli as cli
 
 
@@ -139,6 +142,55 @@ class OperationsTests(unittest.TestCase):
         self.assertNotIn(password, transcript)
         self.assertIn(b"Administrative command committed", transcript)
 
+    def test_initial_configure_pty_keeps_only_applicable_prompts_and_saves_draft(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            deployment = cli.Deployment(root, root / "vpnshop")
+            release = root / "v2.3.0"
+            for directory in (deployment.config.parent, deployment.state, deployment.secrets):
+                directory.mkdir(mode=0o700)
+            cli.atomic(deployment.config, b"LINK_MODE=private\nCORE_API_ADDR=100.64.1.2:3000\n")
+            cli.atomic(deployment.state / "role", b"edge\n")
+
+            def child():
+                with patch.object(cli, "module", return_value=preflight), \
+                     patch.object(cli, "observed_ingress_peers", return_value=["172.30.72.1"]):
+                    cli.ConfigurationEditor(deployment, release).run(draft_only=True)
+
+            output = self.terminal([
+                (b"q discard", b"p\n"),
+                (b"Ingress", b"external-http\n"),
+                (b"Public hostname", b"shop.example.test\n"),
+                (b"Browser HTTPS origin", b"\n"),
+                (b"Listener IP", b"\n"),
+                (b"Internal HTTP port", b"\n"),
+                (b"Verified proxy IP", b"172.30.72.1\n"),
+                (b"q discard", b"s\n"),
+            ], child)
+            self.assertIn(b"Observed socket peers", output)
+            self.assertIn(b"curl --noproxy", output)
+            self.assertIn(b"Draft saved", output)
+            self.assertNotIn(b"Listener TLS port", output)
+            self.assertNotIn(b"public_cert", output)
+            self.assertNotIn(b"administration", output)
+            self.assertIn("PUBLIC_TRUSTED_PROXIES=172.30.72.1", deployment.config.read_text())
+            self.assertIn("CORE_API_ADDR=100.64.1.2:3000", deployment.config.read_text())
+            self.assertIsNone(deployment.config_state()["active"])
+
+    def test_local_proxy_source_diagnostic_uses_only_scoped_events(self):
+        container = b"f" * 12
+        outputs = [
+            SimpleNamespace(returncode=0, stdout=container),
+            SimpleNamespace(returncode=0, stdout=b'not JSON\n{"event":"something","peer":"198.51.100.1"}\n'
+                            b'{"event":"untrusted-ingress-peer","peer":"0.0.0.0"}\n'
+                            b'{"event":"untrusted-ingress-peer","peer":"172.30.74.1","ignored":"fixture-secret"}\n'
+                            b'{"event":"untrusted-ingress-peer","peer":"172.30.74.1"}\n'),
+        ]
+        with patch.object(cli, "call", side_effect=outputs) as command:
+            self.assertEqual(cli.observed_ingress_peers("single", "ADMIN"), ["172.30.74.1"])
+        self.assertIn("label=com.docker.compose.project=vpnshop-single", command.call_args_list[0].args[0])
+        self.assertIn("label=com.docker.compose.service=admin-edge", command.call_args_list[0].args[0])
+
     def test_interrupted_terminal_and_missing_terminal_fail_closed(self):
         def eof():
             try:
@@ -187,8 +239,8 @@ class ConfigurationTests(unittest.TestCase):
         cli.atomic(self.deployment.config, b"PUBLIC_INGRESS_MODE=external-http\n")
         cli.atomic(self.deployment.resources, b"RESOURCE_PROFILE=small\n")
         self.candidate = self.deployment.stage_config()
-        self.deployment.save_config_tls(self.original, self.runtime(self.original))
-        self.deployment.save_config_tls(self.candidate, self.runtime(self.candidate))
+        self.deployment.save_config_material(self.original, self.runtime(self.original))
+        self.deployment.save_config_material(self.candidate, self.runtime(self.candidate))
         shim = patch.object(cli, "Runtime", side_effect=lambda _deployment, _release, revision=None, **_kwargs:
                                  self.runtime(revision or self.deployment.config_state()["active"]))
         shim.start()
@@ -202,7 +254,7 @@ class ConfigurationTests(unittest.TestCase):
                 raise self.problem[revision]
 
         return SimpleNamespace(
-            converge_config=converge, tls_material=lambda: self.material.get(revision, {}),
+            converge_config=converge, config_material=lambda: self.material.get(revision, {}),
             verify_live=Mock(), drift=lambda **_kwargs: {} if revision == self.live else {"public-edge": "d" * 12},
             inactive_containers=lambda: [],
             containers=lambda: {"public-edge": {"ID": "d" * 12}},
@@ -282,6 +334,57 @@ class ConfigurationTests(unittest.TestCase):
         self.recover()
         self.assertEqual(self.live, self.original)
         self.assertIsNone(self.deployment.read_pending())
+
+    def test_configure_discard_keeps_both_draft_files_and_avoids_apply(self):
+        before = self.deployment.draft_contents()
+        cli.atomic(self.deployment.state / "role", b"single\n")
+        with patch.object(cli, "module", return_value=preflight), \
+             patch.object(cli, "tty_read", side_effect=["r", "large", "q"]), \
+             patch.object(self.deployment, "config_change") as apply:
+            cli.execute(cli.parser().parse_args(["configure"]), self.deployment)
+        apply.assert_not_called()
+        self.assertEqual(self.deployment.draft_contents(), before)
+        self.assertIsNone(self.deployment.read_pending())
+
+    def test_configure_passes_only_selected_edits_to_shared_apply(self):
+        cli.atomic(self.deployment.state / "role", b"single\n")
+        cli.atomic(self.deployment.config, b"# preserve this comment\nBRAND_NAME=MZT\n")
+        with patch.object(cli, "module", return_value=preflight), \
+             patch.object(cli, "tty_read", side_effect=["r", "", "y"]) as tty, \
+             patch.object(self.deployment, "config_change") as apply:
+            cli.execute(cli.parser().parse_args(["configure"]), self.deployment)
+        apply.assert_called_once_with(self.release, contents=("# preserve this comment\nBRAND_NAME=MZT",
+                                                             "RESOURCE_PROFILE=small"))
+        self.assertIn("[small]", tty.call_args_list[1].args[0])
+        self.assertIsNone(self.deployment.read_pending())
+
+    def test_up_and_restart_preserve_applied_config_and_explain_unapplied_draft(self):
+        self.deployment.completed = Mock()
+        active = self.runtime(self.original)
+        active.release = self.release
+        active.start = Mock()
+        active.compose = Mock()
+        active.active = lambda: ["public-edge"]
+        active.reconcile_inactive = Mock()
+        for command in (["up"], ["restart", "public-edge"], ["restart"]):
+            with patch.object(cli, "Runtime", return_value=active) as runtime, \
+                 contextlib.redirect_stdout(io.StringIO()) as output:
+                cli.execute(cli.parser().parse_args(command), self.deployment)
+            self.assertTrue(runtime.called)
+            self.assertEqual(output.getvalue().count("Run vpnshop config apply"), 1)
+            self.assertEqual(self.deployment.config_state()["active"], self.original)
+        self.assertEqual(self.deployment.resources.read_text(), "RESOURCE_PROFILE=small\n")
+
+    def test_recovery_cannot_report_reverted_with_changed_provider_credential(self):
+        self.material[self.original] = {"smtp_url": "original"}
+        self.deployment.save_config_material(self.original, self.runtime(self.original))
+        self.material[self.original] = {"smtp_url": "replacement"}
+        self.deployment.set_pending(self.pending(), "config-applying")
+        with self.assertRaisesRegex(cli.ReleaseError, "rollback is still pending"):
+            self.recover("--cancel")
+        self.assertEqual(self.deployment.read_pending()["phase"], "config-reverting")
+        self.assertEqual(self.calls, [])
+        self.assertFalse(any(entry.args[3] == "reverted" for entry in self.deployment.log.call_args_list))
 
     def test_older_release_requires_configuration_aware_installed_launcher(self):
         cli.atomic(self.release / "vpnshop.sh", b"old release")

@@ -5,13 +5,14 @@ The verified standalone Bash launcher needs Python 3.11+, Docker Engine with Com
 ## Install and operate
 
 ```bash
-sudo ./vpnshop.sh install v2.0.0 --role single
-sudo vpnshop doctor
+sudo ./vpnshop.sh install latest --role single --configure
+# Provision files listed for the chosen configuration.
+sudo vpnshop config check
 sudo vpnshop up
 sudo vpnshop status
 ```
 
-Use `--role core` or `--role edge` for split deployment and follow their transport and TLS requirements. `install` prepares the installation without starting workload services. Fill in `/opt/vpnshop/config/.env` using the installed role template and provision the applicable operator secrets. Single and Core templates enable local logical backup by default and require an independently stored `logical_key`. Edge generates no Core credentials. For rootless ownership mapping the installer may need to pull a vetted edge image and run a short isolated UID probe. See [network and secret setup](V2_DEPLOYMENT.md).
+Use `--role core` or `--role edge` for split deployment and follow their transport and TLS requirements. `install` prepares the installation without starting workload services. `--configure` opens an optional terminal editor after installation. To automate installation, omit that flag, populate `/opt/vpnshop/config/.env` from the role template and provision the applicable operator secret files. Use the same `config check` and `up` commands for both paths. If editing is cancelled, the prepared installation remains available. Single and Core templates enable local logical backup by default and require an independently stored `logical_key`. Edge generates no Core credentials. For rootless ownership mapping the installer may need to pull a vetted edge image and run a short isolated UID probe. See [network and secret setup](V2_DEPLOYMENT.md).
 
 State, backup archives, config and secrets remain outside the releases. `current` and `previous` are validated relative links. Each role keeps its stable Compose project, volume names and project directory. File-backed monitoring config paths are keyed by content so a release-directory change does not recreate monitoring services. Existing volume names must be mapped in a rehearsed legacy migration. Install refuses known existing VPNShop Compose resources. During PASS 06 inventory the actual old project and volumes, keep its credentials and certificates, rehearse a verified restore and reconcile queues and financial history on the isolated target before switching. See [legacy cutover requirements](V2_DEPLOYMENT.md#backup-and-legacy-cutover).
 
@@ -22,6 +23,26 @@ For private GitHub, use `--github-token-file /protected/read-token` with a root-
 ```bash
 sudo sh -c 'docker login ghcr.io --username "$1" --password-stdin < /protected/ghcr-read-token' sh OPERATOR
 ```
+
+## Interactive configuration
+
+Run `sudo vpnshop configure` on an existing installation. Select only the section to change. The menu reflects the installed role. Storefront and administration edit their respective ingress. A split role adds the Core–Edge link. Single and Core offer resources, mail and backup controls. Use the existing provider instructions for OAuth and Remnawave and keep their credentials in the secrets directory.
+
+```text
+Deployment role          single
+p storefront · a administration · r resources · m mail · b backups · s save draft · y review & apply · q discard: r
+Resource profile (auto/micro/small/standard/large) [small]: micro
+p storefront · a administration · r resources · m mail · b backups · s save draft · y review & apply · q discard: y
+Changed settings         RESOURCE_PROFILE
+Affected services        db
+Availability             Affected services may briefly be unavailable while they restart.
+PostgreSQL               Plan a maintenance window: database work may pause.
+Type yes to apply this configuration.
+```
+
+Press Enter to keep the displayed value. Use `q` or `/cancel` to discard the editing session without writing either draft file. At the apply confirmation, anything other than `yes` cancels before writing the draft or changing services. Use `s` or `configure --draft-only` when an automation system or another operator will apply the settings later. The first installation saves a draft and lists missing operator files for a preflight-valid policy. It starts only with `up`. Existing manual workflows and `config apply --yes` remain available.
+
+In External mode on loopback the editor shows a probe command and recent `untrusted-ingress-peer` addresses from the applicable project and listener. Run the probe without forwarding headers and confirm the recorded socket source against the intended proxy and host boundary. On a first switch there may be no events until that listener runs. Enter the verified address explicitly. When Docker NAT collapses independent sources into one address, restrict reachability before trusting that address. See the [Local ingress procedure](V2_DEPLOYMENT.md#select-ingress-for-each-browser-facing-listener).
 
 ## Configuration lifecycle
 
@@ -37,9 +58,10 @@ sudo vpnshop config rollback
 ```
 
 - **Check and apply.** Prepare required secrets or certificates, then inspect `check` and `diff`. They report changed keys, affected services and drift. They validate the target listener against system sockets and Docker port publications when available. Docker still verifies the final bind. Apply accepts `--yes` for automation. It reconciles affected or drifted services without running migrations, touching unrelated containers, or changing the role, Compose project or volume identity. A verified no-op leaves containers in place. A profile change can recreate PostgreSQL to apply its limits. Allow for downtime when replacing a listener or resizing PostgreSQL.
-- **Compatibility.** First `up` records a successful baseline. For an already running installation without a record, keep the settings that match the existing Compose containers while recording the baseline. Subsequent `up`, `restart`, `update`, `rollback` and `recover` use applied state. `rollback` rolls back the release; `config rollback` switches to the last applied configuration and preserves the editable draft. A release rollback validates the applied configuration with the target release before switching. For an older target that only understands Direct, apply a compatible Direct configuration first and remove keys its preflight does not recognize. The configuration-aware host CLI remains installed across that downgrade. PostgreSQL compatibility and Core/Edge rollout restrictions still apply.
+- **Compatibility.** First `up` records a successful baseline. For an already running installation without a record, keep the settings that match the existing Compose containers while recording the baseline. Subsequent `up`, `restart`, `update`, `rollback` and `recover` use applied state. `up` and `restart` report unapplied draft changes and point to `config apply`. `rollback` rolls back the release; `config rollback` switches to the last applied configuration and preserves the editable draft. A release rollback validates the applied configuration with the target release before switching. For an older target that only understands Direct, apply a compatible Direct configuration first and remove keys its preflight does not recognize. The configuration-aware host CLI remains installed across that downgrade. PostgreSQL compatibility and Core/Edge rollout restrictions still apply.
 - **Recovery.** Config operations share the existing lock and pending journal with release operations. If readiness fails, the CLI attempts to restore and verify the last applied configuration. If interrupted, use `vpnshop status` and `vpnshop recover --yes`. Recovery uses the recorded candidate even if the draft has since changed. Before a candidate reaches verified state, `vpnshop recover --cancel --yes` restores the previous configuration where available. Once verified, finish recovery and use `config rollback` for a separate rollback. External proxy or DNS failure is independent of internal readiness. Verify the public endpoints from the intended source before directing traffic.
-- **TLS and credentials.** Snapshots retain settings, resource profiles and fingerprints of mounted TLS files. The CLI does not duplicate private keys or restore revoked material. If previous TLS material is unavailable or no longer approved, recovery stays pending. Reprovision the applicable approved files and resume, or use the incident recovery procedure. Apply detects changes to trusted TLS files and refreshes affected mounts. Provision integration credentials as applicable; ordinary ingress changes do not rotate credentials.
+- **TLS and credentials.** Snapshots retain settings, resource profiles and fingerprints of mounted secret files. The CLI stores no copies of keys or credentials. For an approved TLS or SMTP/OAuth/staging-panel credential replacement, stage the files in the existing secrets directory and use `config check` and `config apply`. Apply refreshes the services that consume changed files. Provider availability is a separate check. Treat changes to PostgreSQL credentials, application signing or encryption keys and backup credentials as separate rotation or recovery operations; ordinary config apply rejects an in-place change to those already tracked files. Enabling a service may mount a newly provisioned file.
+- **Returning to earlier files.** For a failed apply or a rollback, provide the approved files matching the earlier revision, then use `recover` or `config rollback` as appropriate. When necessary files are missing, replaced or revoked, the CLI leaves recovery open. Use the incident procedure and never restore revoked credentials. An older snapshot that only recorded TLS lacks proof of its other files; review its settings as a new draft to establish a complete baseline before using automatic rollback.
 
 For mode-specific settings and the external proxy cutover procedure, see [Ingress configuration](V2_DEPLOYMENT.md#select-ingress-for-each-browser-facing-listener).
 

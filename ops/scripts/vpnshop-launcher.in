@@ -5,4 +5,5 @@ if ! command -v python3 >/dev/null; then
   printf 'VPNShop requires Python 3 for release verification and mandatory preflight.\n' >&2
   exit 69
 fi
-exec python3 -c "$(cat <<'VPNSHOP_PYTHON'
+# Keep the embedded program off argv and leave stdin available to CLI commands.
+exec python3 /dev/fd/3 "$@" 3<<'VPNSHOP_PYTHON'

@@ -166,6 +166,18 @@ class ReleaseTests(ReleaseFixtures):
             self.assertTrue(all(item["decision"] == "built" for item in reused.values()))
             check_archive(root / "output/vpnshop-deploy-v2.0.1.tar.gz")
 
+    def test_launcher_keeps_stdin_and_arguments_separate_from_large_payload(self):
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / "launch"
+            template = (release.HERE / "vpnshop-launcher.in").read_bytes()
+            payload = (b"#" + b"x" * 140000 + b"\nimport sys\n"
+                       b'assert sys.argv[1:] == ["command", "--password-stdin"]\n'
+                       b'assert sys.stdin.read() == "synthetic input\\n"\n'
+                       b'print("argv and stdin preserved")\n')
+            script.write_bytes(template + payload + b"VPNSHOP_PYTHON\n")
+            result = subprocess.check_output(["bash", script, "command", "--password-stdin"], input=b"synthetic input\n")
+            self.assertEqual(result, b"argv and stdin preserved\n")
+
     def test_archive_reproducibility_and_no_source(self):
         dest = self.root / "repeat"
         again = release.make_bundle(dest, "v2.0.0", self.sha, self.entries, self.history, None, self.notes)
@@ -288,7 +300,7 @@ class VirtualRuntime:
     def check_owners_read_only(self):
         return "OK"
 
-    def tls_material(self):
+    def config_material(self):
         return {}
 
     def drift(self, **kwargs):

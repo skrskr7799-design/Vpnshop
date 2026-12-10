@@ -138,3 +138,9 @@ The V2 key `pgdata` still mounts at `/state/db`; volume identity also depends on
 ### DF-05 field acceptance still required
 
 Validate the real two-host private path with an authorized and an unauthorized peer, including both administrative and customer access. Record the actual Docker socket peer across rootful and applicable rootless/NAT or IPv6 configurations. Check isolation when a NAT path collapses two sources, reboot with the private interface unavailable, restore the interface and verify access, and test TLS and physical WebAuthn under unchanged browser origins. Compose rendering and disposable CI do not count as evidence for those field scenarios.
+
+### Follow-up acceptance
+
+DF-04 must exercise stopping the selected Compose project when applied settings, certificates or another Runtime prerequisite are invalid. Preserve its volumes and check that an unrelated project keeps running.
+
+DF-05 must exercise a verified standalone installation kit with the installed VPNShop CLI, real Runtime, Docker Compose and file-backed secrets, including first installation, config apply, ingress switching, rollback and interrupted recovery. The disposable Compose fixture isolates lifecycle transitions; the full installed-kit scenario remains a separate acceptance test.
