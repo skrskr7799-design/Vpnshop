@@ -94,4 +94,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PYTHONDONTWRITEBYTECODE: '1'
-        run: bash ops/scripts/v2_bundle_acceptance.sh
+        run: |
+          set -o pipefail
+          bash ops/scripts/v2_bundle_acceptance.sh 2>&1 | tee "$RUNNER_TEMP/standalone-acceptance.log"
+      - name: Upload isolated acceptance transcript
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: standalone-acceptance-${{ github.sha }}
+          path: ${{ runner.temp }}/standalone-acceptance.log
+          if-no-files-found: ignore

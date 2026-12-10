@@ -30,12 +30,25 @@ sudo -n setfacl -k /opt
 [[ -z $(docker volume ls -q --filter label=com.docker.compose.project=vpnshop-single) ]]
 registry=
 proxy=
+phase=preparation
 cleanup() {
+  local status=$1 line=$2
+  if [[ $status != 0 ]]; then
+    printf '::error title=Standalone acceptance phase::%s failed at line %s\n' "$phase" "$line"
+    for state_file in "$root/state/role" "$root/state/last-successful-release" "$root/state/pending-update"; do
+      if sudo -n test -f "$state_file"; then
+        case "$state_file" in
+          */pending-update) sudo -n jq -c '{operation, phase, source, target}' "$state_file" ;;
+          *) sudo -n head -n1 "$state_file" ;;
+        esac
+      fi
+    done
+  fi
   if [[ -n $proxy ]]; then docker rm -f "$proxy" >/dev/null || true; fi
   if [[ -n $registry ]]; then docker rm -f "$registry" >/dev/null || true; fi
 }
-trap cleanup EXIT
-heading() { printf '\n::group::%s\n' "$*"; }
+trap 'cleanup "$?" "$LINENO"' EXIT
+heading() { phase=$*; printf '\n::group::%s\n' "$*"; }
 end() { echo '::endgroup::'; }
 vp() {
   local status
