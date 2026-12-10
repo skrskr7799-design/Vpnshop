@@ -10,6 +10,7 @@ import ssl
 import subprocess
 import tarfile
 import time
+import traceback
 import uuid
 from tempfile import TemporaryDirectory
 
@@ -326,7 +327,12 @@ USER 101:101
             payload = wait(context, "shop.example.test", port(proxy), "/api/ready", 503)
             assert json.loads(payload) == {"error": {"code": "SERVICE_UNAVAILABLE"}}
         print("TLS smoke passed: private proxy, mTLS gateway, CA and hostname checks, external HTTP/HTTPS, socket peer trust, admin ACLs and route isolation")
-    except BaseException:
+    except BaseException as error:
+        if os.getenv("GITHUB_ACTIONS") == "true":
+            frames = traceback.extract_tb(error.__traceback__)
+            trace = ", ".join(f"{frame.name} line {frame.lineno}" for frame in frames[-4:])
+            print(f"::error file=ops/scripts/v2_tls_smoke.py,line={frames[-1].lineno}::"
+                  f"Isolated ingress smoke failed ({type(error).__name__}, {trace})")
         for container in running:
             result = subprocess.run(["docker", "logs", "--tail", "6", container], capture_output=True, text=True)
             if result.returncode == 0:
