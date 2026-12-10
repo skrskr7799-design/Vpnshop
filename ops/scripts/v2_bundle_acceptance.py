@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 
-from release_bundle import NOTE_FIELDS, REGISTRY, checksum, manifest
+from release_bundle import NOTE_FIELDS, REGISTRY, checksum, manifest, version
 from v2_release import fingerprints, git, make_bundle, migration_history
 
 TEST_VERSION = "v99.0.0"
@@ -105,6 +105,7 @@ def execute(launcher, archive, crash, args):
         sys.settrace(interrupt)
     factory = namespace["ReleaseSource"]
     if archive:
+        tag = version(archive.name.removeprefix("vpnshop-deploy-").removesuffix(".tar.gz"))
         checksum_path = archive.with_name(archive.name + ".sha256")
         checksum(archive, checksum_path)
         release = f"https://github.com/{namespace['REPOSITORY']}/releases"
@@ -113,15 +114,15 @@ def execute(launcher, archive, crash, args):
 
         class LocalRelease(factory):
             def get(self, url, limit, *, asset=False):
-                urls = {f"{release}/download/{TEST_VERSION}/{name}": name for name in asset_names}
+                urls = {f"{release}/download/{tag}/{name}": name for name in asset_names}
                 if asset and url in urls:
                     content = (archive.parent / urls[url]).read_bytes()
-                elif url == f"{api}/tags/{TEST_VERSION}":
+                elif url == f"{api}/tags/{tag}":
                     content = json.dumps({
-                        "tag_name": TEST_VERSION, "draft": False, "prerelease": False,
-                        "html_url": f"{release}/tag/{TEST_VERSION}",
+                        "tag_name": tag, "draft": False, "prerelease": False,
+                        "html_url": f"{release}/tag/{tag}",
                         "assets": [dict(name=name, state="uploaded", id=index, url=f"{api}/assets/{index}",
-                                        browser_download_url=f"{release}/download/{TEST_VERSION}/{name}")
+                                        browser_download_url=f"{release}/download/{tag}/{name}")
                                    for index, name in enumerate(asset_names, 1)],
                     }).encode()
                 else:
@@ -132,6 +133,7 @@ def execute(launcher, archive, crash, args):
 
         factory = LocalRelease
         args.extend(["--sha256", hashlib.sha256(archive.read_bytes()).hexdigest()])
+    os.umask(0o077)
     return namespace["execute"](namespace["parser"]().parse_args(args), namespace["Deployment"](), factory)
 
 

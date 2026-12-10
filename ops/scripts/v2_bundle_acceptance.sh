@@ -131,14 +131,9 @@ legacy_archive="$tmp/previous/vpnshop-deploy-$previous.tar.gz"
 gh attestation verify "$legacy_archive" -R skrskr7799-design/Vpnshop \
   --signer-workflow skrskr7799-design/Vpnshop/.github/workflows/release-images.yml \
   --source-ref refs/heads/main --deny-self-hosted-runners
-legacy_digest=$(sha256sum "$legacy_archive" | cut -d' ' -f1)
-if ! sudo -n bash "$tmp/previous/vpnshop.sh" install "$previous" --role single --sha256 "$legacy_digest" \
-    >"$tmp/legacy-install.log" 2>&1; then
-  sed -n 's/^MZT \/ VPNSHOP · ERROR · /::error title=Published launcher install::/p' "$tmp/legacy-install.log"
-  cat "$tmp/legacy-install.log"
-  exit 1
-fi
-cat "$tmp/legacy-install.log"
+# Use the already downloaded and verified bytes. The embedded installer still
+# checks the exact SHA before extracting the published artifact.
+sudo -n python3 "$harness" run --archive "$legacy_archive" "$tmp/previous/vpnshop.sh" install "$previous" --role single
 origins
 tls_material admin old
 tls_material public old
