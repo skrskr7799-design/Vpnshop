@@ -281,13 +281,23 @@ USER 101:101
         assert proxy_request(api, address, headers, path="/api/staff")[0] == 404
         assert proxy_request(api, address, headers, path="/api/auth/staff-passkeys/capability")[0] == 404
         assert proxy_request(api, address, headers, path="/webhooks/platega/test-fixture")[0] == 200
-        # Requests from the host are not the allowed container peer even when they send the same headers.
-        with socket.create_connection(("127.0.0.1", port(storefront, 8080)), 5) as conn:
-            conn.sendall(("GET /api/ready HTTP/1.1\r\nHost: shop.example.test\r\n" +
-                          "".join(f"{name}: {value}\r\n" for name, value in headers.items()) + "\r\n").encode())
-            response = http.client.HTTPResponse(conn)
-            response.begin()
-            assert response.status == 403
+        def from_host(target, supplied, expected):
+            # Docker may publish the host socket before Nginx opens the container socket.
+            for _ in range(20):
+                conn = http.client.HTTPConnection("127.0.0.1", port(target, 8080), timeout=5)
+                try:
+                    conn.request("GET", "/api/ready", headers={"Host": "shop.example.test"} | supplied)
+                    reply = conn.getresponse()
+                    assert reply.status == expected, f"Unexpected HTTP status from published ingress: {reply.status}"
+                    return reply.read()
+                except (ConnectionRefusedError, ConnectionResetError, http.client.RemoteDisconnected):
+                    time.sleep(.25)
+                finally:
+                    conn.close()
+            raise RuntimeError("Published loopback listener did not start")
+
+        # The host cannot impersonate the allowed container peer with the same headers.
+        from_host(storefront, headers, 403)
         assert proxy_request(api, address, headers, host="other.example.test")[0] == 421
         docker("exec", storefront, "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8082/api/ready")
         assert proxy_request(api, address, headers)[0] == 200
@@ -308,19 +318,7 @@ USER 101:101
         # Observe the actual source of a published loopback port before configuring trust.
         host_peer = wait(context, "shop.example.test", port(private), "/api/ready")["client"]
         local = external("external-local", "external-http", host_peer)
-        conn = http.client.HTTPConnection("127.0.0.1", port(local, 8080), timeout=5)
-        for _ in range(20):
-            try:
-                conn.request("GET", "/api/ready", headers={"Host": "shop.example.test"} | headers)
-                local_response = conn.getresponse()
-                assert local_response.status == 200 and json.loads(local_response.read())["client"] == "198.51.100.14"
-                break
-            except ConnectionRefusedError:
-                conn.close()
-                time.sleep(.25)
-        else:
-            raise RuntimeError("Published loopback listener did not start")
-        conn.close()
+        assert json.loads(from_host(local, headers, 200))["client"] == "198.51.100.14"
         assert proxy_request(api, peer(local, link), headers)[0] == 403
         docker("stop", api)
         for proxy in (private, public):
@@ -329,7 +327,7 @@ USER 101:101
         print("TLS smoke passed: private proxy, mTLS gateway, CA and hostname checks, external HTTP/HTTPS, socket peer trust, admin ACLs and route isolation")
     except BaseException as error:
         if os.getenv("GITHUB_ACTIONS") == "true":
-            frames = traceback.extract_tb(error.__traceback__)
+            frames = [frame for frame in traceback.extract_tb(error.__traceback__) if frame.filename == __file__]
             trace = ", ".join(f"{frame.name} line {frame.lineno}" for frame in frames[-4:])
             print(f"::error file=ops/scripts/v2_tls_smoke.py,line={frames[-1].lineno}::"
                   f"Isolated ingress smoke failed ({type(error).__name__}, {trace})")
