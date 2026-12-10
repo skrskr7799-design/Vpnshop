@@ -481,10 +481,17 @@ try {
   await until(text("Помощь с заказом для теста"));
   assert.equal(verifiedReads, 1);
   await until('document.querySelector(".mz-deck-bar a[aria-current=page]")?.getAttribute("href")==="/account/support"&&document.querySelector(".mz-deck-groups a[aria-current=page]")?.getAttribute("href")==="/account/support"');
-  assert.ok(await evaluate('(() => { const h = document.querySelector(".mz-support-header"); return h?.querySelector("h1").textContent === "Обращение #case-smo" && h.querySelector(".mz-support-header-category").textContent === "Оплата" && h.querySelector(".mz-support-header-subject").textContent === "Помощь с заказом для теста" && h.querySelector(".mz-support-header-updated").textContent.startsWith("Обновлено: ") && h.querySelector(".mz-semantic-status__label")?.textContent === "Ожидание" && Boolean(h.querySelector(".mz-semantic-status svg")); })()'), "Support header preserves reference, category, complete subject, update and status");
+  assert.ok(await evaluate('(() => { const h = document.querySelector(".mz-support-header[data-compact]"); return h?.querySelector("h1").textContent === "Помощь с заказом для теста" && h.querySelector(".mz-support-header-compact-meta").textContent.includes("№ case-smo") && h.querySelector(".mz-semantic-status__label")?.textContent === "Ожидание" && Boolean(h.querySelector(".mz-semantic-status svg")) && h.querySelector(".mz-conversation-back").getAttribute("href")==="/account/support" && document.querySelector(".mzt-top .mz-brand-home").checkVisibility(); })()'), "Compact support header preserves subject, reference, status, shell and back route");
+  assert.ok(await evaluate('(() => {const w=document.querySelector(".mz-conversation-workspace"),d=w.querySelector(".mz-conversation-workspace-dock");return d.hidden&&w.querySelector(".mz-conversation-dock-toggle").getAttribute("aria-expanded")==="false"&&!w.querySelector(".mz-conversation-workspace-composer").hidden;})()'), "CommandDock is collapsed initially");
   assert.equal(await evaluate("Boolean(window.__supportUnsafe || document.querySelector('.mz-conversation img'))"), false);
   assert.ok(await evaluate('Boolean(document.querySelector(".mz-conversation > [data-direction=outgoing] .mz-message-text"))'));
   await verifyComposerMotion({ evaluate, until });
+  // A dock toggle must not unmount the composer, lose its draft, or navigate the document.
+  await evaluate(`(() => {const field=document.querySelector(".mz-composer-input"); window.__workspaceComposer=field; Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(field,"Черновик"); field.dispatchEvent(new Event("input",{bubbles:true})); document.querySelector(".mz-conversation-dock-toggle").click();})()`);
+  await until('document.querySelector(".mz-conversation-workspace[data-dock-open]") && document.querySelector(".mz-conversation-workspace-composer").hidden && document.querySelector(".mz-command-dock-panel:not([hidden])")');
+  await evaluate('document.querySelector(".mz-conversation-dock-toggle").click()');
+  await until('document.querySelector(".mz-composer-input")===window.__workspaceComposer && document.querySelector(".mz-composer-input").value==="Черновик" && !document.querySelector(".mz-conversation-workspace-composer").hidden');
+  assert.ok(await evaluate('document.activeElement.matches(".mz-conversation-dock-toggle")'), "Dock close restores header focus");
   await evaluate(`
     const input = document.querySelector("textarea");
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(input, "Можно уточнить?");
@@ -502,8 +509,11 @@ try {
   assert.ok(await evaluate('Boolean(document.querySelector(".mzt-thread-form button[type=submit]:disabled"))'));
   await until('document.querySelectorAll(".mz-command-dock-trigger").length === 3');
   assert.equal(await evaluate('document.querySelectorAll(".mz-command-dock-panel:not([hidden])").length'), 0);
+  await evaluate('document.querySelector(".mz-conversation-dock-toggle").click()');
+  await until('!document.querySelector(".mz-conversation-workspace-dock").hidden');
   await evaluate('document.querySelector(".mz-command-dock-trigger[aria-label^=Сведения]").click()');
   await until(text("Связанный заказ"));
+  assert.ok(await evaluate('(() => {const panel=document.querySelector(".mz-command-dock-panel:not([hidden])"); return panel.textContent.includes("Оплата")&&panel.textContent.includes("Обновлено:")&&panel.querySelector(".mzt-product-links[data-kind=legal] a")?.checkVisibility();})()'), "Moved category, update, order and legal links remain reachable");
   assert.ok(await evaluate('Boolean(document.querySelector(".mz-command-dock[data-appearance=rail] .mz-command-dock-rail")) && !document.querySelector(".mz-command-portal-list")'));
   await evaluate('(() => { const panel = document.querySelector(".mz-command-dock-panel:not([hidden])"); const close = panel.querySelector("button[aria-label=Свернуть]"); close.focus(); close.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true})); })()');
   await until('document.querySelectorAll(".mz-command-dock-panel:not([hidden])").length === 0 && document.activeElement.matches(".mz-command-dock-trigger[aria-label^=Сведения]")');
@@ -529,7 +539,8 @@ try {
   await until(text("Обращение закрыто."));
   assert.equal(await evaluate('Boolean(document.querySelector(".mzt-thread-form"))'), false);
   await fit();
-  await click("Все обращения");
+  await until('Boolean(document.querySelector(".mz-conversation-back[href=\\\"/account/support\\\"]"))');
+  await evaluate('document.querySelector(".mz-conversation-back").click()');
   await until('Boolean(document.querySelector(".mzt-support-row"))');
   assert.equal(await evaluate('document.querySelectorAll(".mzt-support-row .mzt-support-unread").length'), 0);
   await fit();

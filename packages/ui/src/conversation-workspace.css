@@ -22,7 +22,7 @@
 :root[data-mzt-reduce-motion] .mz-conversation-workspace[data-compact] .mz-conversation-workspace-dock { animation:none; }
 /* Normal mobile height: the host owns the height budget. No fixed-position composer or overlay. */
 @media (max-width:819px) and (min-height:500px) {
-  html:not([data-mzt-keyboard]) .mz-conversation-workspace[data-compact] { flex:1 0 auto; min-block-size:260px; }
+  html:not([data-mzt-keyboard]) .mz-conversation-workspace[data-compact] { flex:1 1 0; min-block-size:260px; }
   html:not([data-mzt-keyboard]) .mz-conversation-workspace[data-compact] > .mz-conversation-workspace-messages { flex:1 1 0; min-block-size:72px; }
   html:not([data-mzt-keyboard]) .mz-conversation-workspace[data-compact] .mz-conversation[data-scroll] { flex:1 1 0; min-block-size:0; max-block-size:none; overscroll-behavior-y:contain; }
   html:not([data-mzt-keyboard]) .mz-conversation-workspace[data-compact] > .mz-conversation-workspace-composer { flex:none; }

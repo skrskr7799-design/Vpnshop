@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import "./conversation-workspace.css";
 
 /** The same breakpoint as the shared mobile account shell / command deck. */
@@ -22,7 +22,24 @@ export function ConversationWorkspace({ compact, dockOpen, dockRegion, onCloseDo
   header: ReactNode; conversation: ReactNode; composer: ReactNode; feedback?: ReactNode; dock: ReactNode;
   children?: ReactNode; className?: string; conversationClassName?: string;
 }) {
-  return <section className={"mz-conversation-workspace " + className} data-compact={compact || undefined}
+  const root = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!compact || !viewport) return;
+    let frame = 0;
+    const resize = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const field = document.activeElement;
+        if (!(field instanceof HTMLTextAreaElement) || !root.current?.contains(field) || Math.abs(viewport.scale - 1) >= .02 || window.innerHeight - viewport.height <= 130) return;
+        const bounds = field.getBoundingClientRect();
+        if (bounds.bottom > viewport.offsetTop + viewport.height - 8 || bounds.top < viewport.offsetTop) field.scrollIntoView({ block: "nearest", inline: "nearest" });
+      });
+    };
+    viewport.addEventListener("resize", resize);
+    return () => { cancelAnimationFrame(frame); viewport.removeEventListener("resize", resize); };
+  }, [compact]);
+  return <section ref={root} className={"mz-conversation-workspace " + className} data-compact={compact || undefined}
     data-dock-open={compact && dockOpen || undefined}
     onKeyDown={event => {
       if (!compact || !dockOpen || event.defaultPrevented || event.key !== "Escape" || (event.target instanceof Element && event.target.closest("dialog"))) return;
