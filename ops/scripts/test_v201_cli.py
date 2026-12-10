@@ -346,6 +346,18 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(self.deployment.draft_contents(), before)
         self.assertIsNone(self.deployment.read_pending())
 
+    def test_initial_local_admin_suggests_a_port_distinct_from_storefront(self):
+        cli.atomic(self.deployment.state / "role", b"single\n")
+        cli.atomic(self.deployment.config, b"ADMIN_ACCESS_MODE=private\nADMIN_TLS_PORT=443\nPUBLIC_TLS_PORT=443\n")
+        with patch.object(cli, "module", return_value=preflight), \
+             patch.object(cli, "tty_read", side_effect=["", "admin.example.test", "", "", "", "", ""]) as tty:
+            editor = cli.ConfigurationEditor(self.deployment, self.release)
+            editor.ingress("ADMIN")
+        self.assertEqual(editor.settings["ADMIN_ACCESS_MODE"], "local")
+        self.assertEqual(editor.settings["ADMIN_BIND_IP"], "127.0.0.1")
+        self.assertEqual(editor.settings["ADMIN_TLS_PORT"], "18444")
+        self.assertIn("[18444]", tty.call_args_list[5].args[0])
+
     def test_configure_passes_only_selected_edits_to_shared_apply(self):
         cli.atomic(self.deployment.state / "role", b"single\n")
         cli.atomic(self.deployment.config, b"# preserve this comment\nBRAND_NAME=MZT\n")

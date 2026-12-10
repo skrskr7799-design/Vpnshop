@@ -1054,7 +1054,7 @@ class Deployment:
                 os.replace(new.root, self.root)
                 sync_directory(self.root.parent)
                 self.copy_cli(self.releases / tag)
-                notify(f"Installed {tag} for {role}. Run vpnshop configure or edit config/.env.")
+                notify(f"Installed {tag} for {role}. Edit config/.env or use vpnshop configure on supported releases.")
                 safe_line("Next", "Provision files required by the selected mode, run vpnshop config check, then vpnshop up.")
 
     def check_existing_project(self, role):
@@ -1881,7 +1881,8 @@ class ConfigurationEditor:
         host_key = "ADMIN_HOSTNAME" if admin else "PUBLIC_HOST"
         former_host = self.settings.get(host_key)
         former_mode = self.settings.get(scope + "_INGRESS_MODE") or "direct"
-        mode = self.value(scope + "_INGRESS_MODE", "Ingress", "direct", ("direct", "external-http", "external-https"))
+        modes = ("direct", "external-http", "external-https")
+        mode = self.value(scope + "_INGRESS_MODE", "Ingress", "direct", modes) if hasattr(self.api, "ingress") else "direct"
         hostname = self.value(host_key, "Public hostname")
         origin_key = scope + "_ORIGIN"
         if self.role != "edge" or mode != "direct":
@@ -1889,11 +1890,11 @@ class ConfigurationEditor:
                 self.settings.pop(origin_key, None)
             self.value(origin_key, "Browser HTTPS origin", "https://" + hostname)
         policy = ""
+        initial_admin = admin and not any((former_host, self.settings.get("ADMIN_BIND_IP"), self.settings.get("ADMIN_CLIENT_CIDRS")))
         if admin:
-            default = "local" if not self.settings.get("ADMIN_BIND_IP") else "private"
-            if default == "local":
-                self.settings[scope + "_ACCESS_MODE"] = "local"
-            policy = self.value(scope + "_ACCESS_MODE", "Admin client policy", default, ("local", "private", "public"))
+            if initial_admin and self.settings.get("ADMIN_ACCESS_MODE", "private") == "private":
+                self.settings["ADMIN_ACCESS_MODE"] = "local"
+            policy = self.value(scope + "_ACCESS_MODE", "Admin client policy", "private", ("local", "private", "public"))
         ip_key = scope + "_BIND_IP"
         fallback = "127.0.0.1" if not admin or mode != "direct" or policy == "local" else ""
         if self.settings.get(ip_key) in ("0.0.0.0", "::") and former_mode == "direct" and mode != "direct":
@@ -1902,7 +1903,15 @@ class ConfigurationEditor:
         if mode == "external-http":
             listener = self.value(scope + "_HTTP_PORT", "Internal HTTP port", "18081" if admin else "18080")
         else:
-            listener = self.value(scope + "_TLS_PORT", "Listener TLS port", "443")
+            port_key = scope + "_TLS_PORT"
+            suggested = self.settings.get(port_key) or "443"
+            if (self.role == "single" and initial_admin and policy == "local"
+                    and bind == (self.settings.get("PUBLIC_BIND_IP") or "127.0.0.1")
+                    and self.settings.get("PUBLIC_INGRESS_MODE") != "external-http"
+                    and suggested == (self.settings.get("PUBLIC_TLS_PORT") or "443")):
+                suggested = "18444" if suggested != "18444" else "18445"
+                self.settings[port_key] = suggested
+            listener = self.value(port_key, "Listener TLS port", suggested)
             safe_line("TLS", "Provision the applicable certificate files. Keep prior approved files for rollback.")
         if mode != "direct":
             safe_line("Reverse proxy", "Overwrite forwarding headers and preserve the browser HTTPS origin.")
