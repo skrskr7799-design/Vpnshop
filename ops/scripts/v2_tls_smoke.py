@@ -15,6 +15,7 @@ import uuid
 from tempfile import TemporaryDirectory
 
 from test_v2_compose import tls_fixtures
+from vpnshop_cli import ReleaseError, served_certificate
 
 OPS = Path(__file__).resolve().parents[1]
 BASE = next(line.split()[1] for line in (OPS.parent / "Dockerfile").read_text().splitlines()
@@ -322,6 +323,24 @@ USER 101:101
         local = external("external-local", "external-http", host_peer)
         assert json.loads(from_host(local, headers, 200))["client"] == "198.51.100.14"
         assert proxy_request(api, peer(local, link), headers)[0] == 403
+        # The probe must reject a different on-disk leaf, even if the listener is
+        # reachable and has the same TLS name. Check the actual renewed listener.
+        renewed = folder / "renewed"
+        renewed.mkdir()
+        new_ca = tls_fixtures(renewed)
+        served_certificate("127.0.0.1", port(private), "shop.example.test", folder / "public_cert")
+        try:
+            served_certificate("127.0.0.1", port(private), "shop.example.test", renewed / "public_cert")
+        except ReleaseError as error:
+            assert "differs" in str(error)
+        else:
+            raise AssertionError("Existing TLS listener accepted a certificate present only on disk")
+        refreshed = start("renewed", link, "renewed", [
+            "-p", "127.0.0.1::8443", "-e", "EDGE_SCOPE=public", "-e", "EDGE_HOST=shop.example.test",
+            "-e", "EDGE_STATIC=web:8080", "-e", f"EDGE_APP={peer(api, link)}:3000",
+        ], {"edge_cert": "renewed/public_cert", "edge_key": "renewed/public_key"})
+        wait(ssl.create_default_context(cafile=str(new_ca / "cert")), "shop.example.test", port(refreshed), "/api/ready")
+        served_certificate("127.0.0.1", port(refreshed), "shop.example.test", renewed / "public_cert")
         docker("stop", api)
         for proxy in (private, public):
             payload = wait(context, "shop.example.test", port(proxy), "/api/ready", 503)

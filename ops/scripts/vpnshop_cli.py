@@ -241,10 +241,133 @@ class ReleaseSource:
         return tag, bundle
 
 
+def project_containers(project, env=None):
+    output = call(["docker", "ps", "--all", "--no-trunc", "--filter", f"label=com.docker.compose.project={project}",
+                   "--format", '{{.ID}} {{.Label "com.docker.compose.service"}} {{.State}} '
+                               '{{.Label "com.docker.compose.oneoff"}}'], env=env, timeout=20).stdout.decode()
+    rows = [line.split() for line in output.splitlines()]
+    demand(all(len(row) == 4 and matches(HEX, row[0]) and matches(r"[A-Za-z0-9_.-]+", row[1])
+               for row in rows), "Docker returned an invalid Compose container identity")
+    return rows
+
+
+def tcp_address(address):
+    local = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(address, address)
+    return f"[{local}]" if ":" in local else local
+
+
+def served_certificate(address, port, hostname, expected):
+    # A gateway can send its server certificate and then reject the connection for
+    # lack of a client certificate. Fingerprint only the leaf; never bypass mTLS.
+    result = call(["openssl", "s_client", "-connect", f"{tcp_address(address)}:{port}", "-servername", hostname,
+                   "-showcerts"], input=b"", timeout=12, check=False)
+    leaf = re.search(rb"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", result.stdout, flags=re.S)
+    demand(leaf is not None, "No TLS leaf certificate received from the published listener")
+    observed = call(["openssl", "x509", "-outform", "DER"], input=leaf[0], timeout=10).stdout
+    configured = call(["openssl", "x509", "-in", str(expected), "-outform", "DER"], timeout=10).stdout
+    demand(observed == configured, "Served TLS leaf differs from the configured certificate")
+
+
+def listeners_overlap(first, second):
+    ip, port = first
+    other, other_port = second
+    return port == other_port and (ip == other or ip.version == other.version and
+                                   (ip.is_unspecified or other.is_unspecified)
+                                   or ip.version != other.version and (ip == ipaddress.IPv6Address("::")
+                                                                      or other == ipaddress.IPv6Address("::")))
+
+
+def host_interfaces():
+    if not shutil.which("ip"):
+        return None
+    output = call(["ip", "-j", "address", "show"], check=False, timeout=10)
+    if output.returncode:
+        return None
+    return {item["ifname"]: [ipaddress.ip_interface(f"{addr['local']}/{addr['prefixlen']}")
+                             for addr in item.get("addr_info", ()) if addr["family"] in {"inet", "inet6"}]
+            for item in json.loads(output.stdout)}
+
+
+def docker_network_overlaps(project, expected, interfaces):
+    ids = call(["docker", "network", "ls", "--no-trunc", "-q"], timeout=20).stdout.decode().split()
+    demand(all(matches(HEX, value) for value in ids), "Docker returned an invalid network identity")
+    inspected = call(["docker", "network", "inspect", "--format",
+                      '{{.Id}}|{{.Name}}|{{.Driver}}|{{index .Labels "com.docker.compose.project"}}|'
+                      '{{json .Options}}|{{json .IPAM.Config}}',
+                      *ids], timeout=20).stdout.decode() if ids else ""
+    own, foreign, mapped = set(), set(), set()
+    for line in inspected.splitlines():
+        identity, name, driver, owner, options, ipam = line.split("|", 5)
+        subnets = [(name, ipaddress.ip_network(config["Subnet"])) for config in json.loads(ipam) or ()
+                   if config.get("Subnet")]
+        (own if owner == project else foreign).update(subnets)
+        if driver == "bridge":
+            bridge = (json.loads(options) or {}).get("com.docker.network.bridge.name",
+                                                    "docker0" if name == "bridge" else "br-" + identity[:12])
+            mapped.add(bridge)
+    own.update((net.get("name", name), ipaddress.ip_network(value["subnet"]))
+               for name, net in expected.items() for value in net.get("ipam", {}).get("config", ()) if value.get("subnet"))
+    foreign.update((name, address.network) for name, addresses in (interfaces or {}).items() if name not in mapped
+                   for address in addresses if not address.ip.is_loopback and not address.ip.is_link_local)
+    return sorted({f"{own_name} {subnet} overlaps {other_name} {other}"
+                   for own_name, subnet in own for other_name, other in foreign
+                   if subnet.version == other.version and subnet.overlaps(other)})
+
+
+class DiagnosticChecks:
+    def __init__(self):
+        self.good = True
+
+    def check(self, label, action, *, render=str):
+        try:
+            result = action()
+            if render is not None:
+                safe_line(label, render(result))
+            return result
+        except ReleaseError as problem:
+            self.unavailable(label, str(problem), error=True)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.TimeoutExpired):
+            self.unavailable(label, "unavailable or invalid output", error=True)
+        except Exception as problem:
+            if type(problem).__module__ != "vpnshop_preflight" or type(problem).__name__ != "Invalid":
+                raise
+            self.unavailable(label, str(problem), error=True)
+        return None
+
+    def unavailable(self, label, reason, *, error=False):
+        safe_line(label, ("ERROR: " if error else "NOT CHECKED: ") + reason)
+        self.good &= not error
+
+
+def check_tcp_listener(ip, port):
+    try:
+        with socket.create_connection((tcp_address(ip).strip("[]"), int(port)), timeout=4):
+            pass
+    except TimeoutError:
+        raise ReleaseError("connection timed out from this host") from None
+    except OSError:
+        raise ReleaseError("unreachable from this host") from None
+
+
+def container_health(identity):
+    result = call(["docker", "inspect", "--type", "container", "--format",
+                   "{{if .State.Health}}{{.State.Health.Status}}{{end}}", identity], timeout=15).stdout.decode().strip()
+    demand(result in {"", "starting", "healthy", "unhealthy"}, "Docker reported unknown health state")
+    demand(result != "unhealthy", "healthcheck is failing")
+    return result or "NOT APPLICABLE: no healthcheck"
+
+
+def certificate_expiry(path):
+    valid = call(["openssl", "x509", "-in", str(path), "-noout", "-checkend", "0"], check=False, timeout=10)
+    demand(valid.returncode == 0, "missing, malformed or expired")
+    fresh = call(["openssl", "x509", "-in", str(path), "-noout", "-checkend", str(14 * 86400)], check=False, timeout=10)
+    return "valid" if fresh.returncode == 0 else "WARNING: expires within 14 days"
+
+
 class Runtime:
     def __init__(self, deployment, release, *, allow_pull=False, read_only=False, revision=None, draft=False, validate_mounts=True):
         self.release, self.role, self.secrets = release, deployment.role, deployment.secrets
-        self.project = f"vpnshop-{self.role}"
+        self.project = deployment.project
         self.values, self.history, self.metadata = manifest(release)
         api = module(release / "scripts/preflight.py")
         self.api = api
@@ -346,10 +469,7 @@ class Runtime:
                 if not definition.get("profiles") or ACTIVE_PROFILES.intersection(definition["profiles"])]
 
     def project_containers(self):
-        output = call(["docker", "ps", "--all", "--filter", f"label=com.docker.compose.project={self.project}",
-                       "--format", '{{.ID}} {{.Label "com.docker.compose.service"}} {{.State}} '
-                                   '{{.Label "com.docker.compose.oneoff"}}'], env=self.env).stdout.decode()
-        return [line.split() for line in output.splitlines()]
+        return project_containers(self.project, self.env)
 
     def inactive_containers(self):
         expected = set(self.active())
@@ -417,59 +537,50 @@ class Runtime:
         return {name: [(ipaddress.ip_address(port["host_ip"]), int(port["published"]))
                        for port in self.services.get(name, {}).get("ports", [])] for name in services}
 
-    def check_new_listeners(self, services, current):
-        proposed = self.listeners(services)
-        own = current.listeners(services)
+    def listener_collisions(self, proposed, former):
         system = self.local_listeners()
-        if system is None:
-            safe_line("System listeners", "NOT CHECKED: ss unavailable; Docker will verify the bind")
-            system = []
-        external = set()
-        # Inspect only published ports and project/service labels. Docker DNAT can reserve a
-        # mapping even when no listener appears in ss (userland proxy disabled).
-        ids = call(["docker", "ps", "-q"], env=self.env).stdout.decode().split()
-        if ids:
-            demand(all(matches(r"[0-9a-f]{12,64}", cid) for cid in ids), "Invalid Docker container ID")
-            output = call(["docker", "inspect", "--format",
-                           '{{index .Config.Labels "com.docker.compose.project"}}|'
-                           '{{index .Config.Labels "com.docker.compose.service"}}|{{json .NetworkSettings.Ports}}',
-                           *ids], env=self.env).stdout.decode()
-        else:
-            output = ""
-        own_live = {}
-        for row in output.splitlines():
+        foreign = set()
+        ids = call(["docker", "ps", "-q"], env=self.env, timeout=20).stdout.decode().split()
+        demand(all(matches(r"[0-9a-f]{12,64}", cid) for cid in ids), "Invalid Docker container ID")
+        published = call(["docker", "inspect", "--format",
+                          '{{index .Config.Labels "com.docker.compose.project"}}|'
+                          '{{index .Config.Labels "com.docker.compose.service"}}|{{json .NetworkSettings.Ports}}',
+                          *ids], env=self.env, timeout=20).stdout.decode() if ids else ""
+        owned = {}
+        for row in published.splitlines():
             project, service, mapping = row.split("|", 2)
-            ports = [(ipaddress.ip_address(p["HostIp"]), int(p["HostPort"]))
+            ports = [(ipaddress.ip_address(p["HostIp"] or "0.0.0.0"), int(p["HostPort"]))
                      for port, bindings in (json.loads(mapping) or {}).items() if port.endswith("/tcp")
                      for p in bindings or []]
-            if project == self.project and service in services:
-                own_live[service] = ports
+            if project == self.project and service in proposed:
+                owned.setdefault(service, []).extend(ports)
             else:
-                external.update(ports)
-        own_ports = {port for name, ports in own_live.items() for port in ports if port in own[name]}
-        # Remove only system listeners attributed to replaced project mappings. External
-        # Docker mappings above are still checked separately against the new settings.
-        system = set(system) - own_ports
+                foreign.update(ports)
+        replaceable = {port for name, ports in owned.items() for port in ports if port in former.get(name, ())}
+        reserved = foreign | (set(system or ()) - replaceable)
+        conflicts = [(service, ip, port) for service, ports in proposed.items() for ip, port in ports
+                     if any(listeners_overlap((ip, port), occupied) for occupied in reserved)]
+        return conflicts, replaceable, system is not None
+
+    def check_new_listeners(self, services, current):
+        proposed = self.listeners(services)
+        if not any(proposed.values()):
+            return
+        conflicts, replaceable, checked_system = self.listener_collisions(proposed, current.listeners(services))
+        if not checked_system:
+            safe_line("System listeners", "NOT CHECKED: ss unavailable; Docker will verify the bind")
+        for service, ip, port in conflicts:
+            raise ReleaseError(f"New listener conflicts with an occupied port: {service} {ip}:{port}")
         for service, ports in proposed.items():
             for ip, port in ports:
-                if (ip, port) in own_live.get(service, ()):
-                    continue
-                conflict = any(port == used_port and (
-                    used == ip or (used.version == ip.version and (used.is_unspecified or ip.is_unspecified))
-                    or used.version == 6 and used.is_unspecified and ip.version == 4
-                ) for used, used_port in system | external)
-                demand(not conflict, f"New listener conflicts with an occupied port: {service} {ip}:{port}")
-                # Own mappings are released during targeted convergence. A new, unrelated
-                # address must also be locally bindable even if ss is unavailable.
-                replaced_mapping = any(port == old_port and (old == ip or old.is_unspecified or ip.is_unspecified)
-                                       for old, old_port in own_ports)
+                released = any(listeners_overlap((ip, port), old) for old in replaceable)
                 try:
                     family = socket.AF_INET if ip.version == 4 else socket.AF_INET6
                     with socket.socket(family, socket.SOCK_STREAM) as probe:
                         probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                         if family == socket.AF_INET6:
                             probe.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
-                        probe.bind((str(ip), 0 if replaced_mapping else port))
+                        probe.bind((str(ip), 0 if released else port))
                 except OSError:
                     raise ReleaseError(f"New listener cannot bind on this host: {service} {ip}:{port}") from None
 
@@ -506,14 +617,34 @@ class Runtime:
         for service in ("public-edge", "admin-edge"):
             if service in self.services:
                 self.https_health(service)
+        self.verify_served_tls()
 
-    def https_health(self, service, *, product=False):
+    def ingress_endpoint(self, service):
+        prefix, host, cert = {
+            "public-edge": ("PUBLIC", "PUBLIC_HOST", "public_cert"),
+            "admin-edge": ("ADMIN", "ADMIN_HOSTNAME", "admin_cert"),
+            "core-gateway": (None, "CORE_API_HOST", "core_gw_cert"),
+        }[service]
+        port = self.services[service]["ports"][0]
+        mode = self.settings.get(prefix + "_INGRESS_MODE", "direct") if prefix else "public-link"
+        return port["host_ip"], port["published"], self.settings[host], mode, cert
+
+    def verify_served_tls(self):
+        for service in ("public-edge", "admin-edge", "core-gateway"):
+            if service in self.services:
+                address, port, host, mode, cert = self.ingress_endpoint(service)
+                if mode != "external-http":
+                    served_certificate(address, port, host, self.config["secrets"][cert]["file"])
+
+    def internal_ingress(self, service):
+        for route in ("/", "/api/ready") if service == "public-edge" else ("/",):
+            self.compose("exec", "-T", service, "wget", "-q", "-T", "10", "-O", "/dev/null",
+                         "http://127.0.0.1:8082" + route, timeout=20, stage="ingress-probe", services=(service,))
+
+    def https_health(self, service, *, product=False, check_internal=True):
         definition = self.services[service]
         receiving = definition["ports"][0]
-        address = receiving["host_ip"]
-        if address in ("0.0.0.0", "::"):
-            address = "127.0.0.1" if address == "0.0.0.0" else "::1"
-        address = f"[{address}]" if ":" in address else address
+        address = tcp_address(receiving["host_ip"])
         published = receiving["published"]
         public = service == "public-edge"
         host = self.settings["PUBLIC_HOST" if public else "ADMIN_HOSTNAME"]
@@ -535,10 +666,8 @@ class Runtime:
             permitted = {b"403"} if external else {b"200"} if public else {b"200", b"403"}
             demand(result.returncode == 0 and result.stdout in permitted,
                    f"{scheme.upper()} readiness probe failed: {service}{route}")
-        if external:
-            for route in ("/", "/api/ready") if public else ("/",):
-                self.compose("exec", "-T", service, "wget", "-q", "-T", "10", "-O", "/dev/null",
-                             "http://127.0.0.1:8082" + route, timeout=20, stage="ingress-probe", services=(service,))
+        if external and check_internal:
+            self.internal_ingress(service)
         return result.stdout == b"200"
 
     def containers(self):
@@ -550,37 +679,17 @@ class Runtime:
             entries = [json.loads(line) for line in raw.splitlines() if line]
         return {entry["Service"]: entry for entry in entries if "-run-" not in entry["Name"]}
 
-    def doctor_network(self, containers):
-        ok = True
+    def check_attachments(self, containers):
         for service in self.active():
             item = containers.get(service, {})
-            wanted = {self.config["networks"][network]["name"] for network in self.services[service].get("networks", {})}
-            if not item.get("ID") or item.get("State") != "running":
+            if item.get("State") != "running":
                 continue
-            demand(matches(r"[0-9a-f]{12,64}", item["ID"]), "Invalid container ID in Compose state")
-            inspected = call(["docker", "inspect", "--type", "container", "--format",
-                              "{{json .NetworkSettings.Networks}}", item["ID"]], check=False)
-            actual = set(json.loads(inspected.stdout)) if inspected.returncode == 0 else set()
-            if actual != wanted:
-                safe_line(f"{service} networks", "ERROR: active attachments differ from Compose")
-                ok = False
-        safe_line("Docker networks", "OK" if ok and containers else "NOT CHECKED" if ok else "ERROR")
-        listeners = self.local_listeners()
-        if listeners is None:
-            safe_line("Listener conflicts", "NOT CHECKED: ss is unavailable")
-            return ok
-        collisions = set()
-        for service, definition in self.services.items():
-            if containers.get(service, {}).get("State") == "running":
-                continue
-            for mapping in definition.get("ports", []):
-                wanted_ip = ipaddress.ip_address(mapping["host_ip"])
-                expected_port = int(mapping["published"])
-                if any(port == expected_port and addr.version == wanted_ip.version and (
-                        addr.is_unspecified or wanted_ip.is_unspecified or addr == wanted_ip) for addr, port in listeners):
-                    collisions.add(service)
-        safe_line("Listener conflicts", "ERROR: " + ", ".join(sorted(collisions)) if collisions else "OK")
-        return ok and not collisions
+            identity = item.get("ID", "")
+            demand(matches(HEX, identity), "Invalid Docker container identity")
+            expected = {self.config["networks"][network]["name"] for network in self.services[service].get("networks", {})}
+            result = call(["docker", "inspect", "--type", "container", "--format",
+                           "{{json .NetworkSettings.Networks}}", identity], timeout=15)
+            demand(set(json.loads(result.stdout)) == expected, f"{service} network attachments differ from Compose")
 
     @staticmethod
     def local_listeners():
@@ -601,22 +710,6 @@ class Runtime:
                 else:
                     listeners.append((ipaddress.ip_address(host.strip("[]").split("%", 1)[0]), int(port)))
         return listeners
-
-    def doctor_certificates(self):
-        ok = True
-        known = {"public_cert", "admin_cert", "core_gw_cert", "edge_client_cert", "core_gw_ca", "core_gw_client_ca"}
-        for prefix in ("PUBLIC", "ADMIN"):
-            if self.settings.get(prefix + "_INGRESS_MODE") == "external-http":
-                safe_line(prefix.lower() + " ingress TLS", "NOT APPLICABLE: TLS terminates at the external proxy")
-        for name in sorted(known.intersection(self.config["secrets"])):
-            cert = self.config["secrets"][name]["file"]
-            valid = call(["openssl", "x509", "-in", cert, "-noout", "-checkend", "0"], check=False)
-            fresh = call(["openssl", "x509", "-in", cert, "-noout", "-checkend", str(14 * 86400)], check=False)
-            state = "ERROR: expired or inaccessible" if valid.returncode else (
-                "WARNING: expires within 14 days" if fresh.returncode else "OK")
-            safe_line(name, state)
-            ok &= not bool(valid.returncode)
-        return ok
 
     def logical_service(self):
         demand("logical-local" in self.services, "Enable MZT_ENABLE_LOCAL_BACKUP and provision its required secrets")
@@ -659,6 +752,10 @@ class Deployment:
         self.config = root / "config/.env"
         self.resources = self.config.parent / "resources.env"
         self.config_revisions = self.state / "config-revisions"
+
+    @property
+    def project(self):
+        return f"vpnshop-{self.role}"
 
     @property
     def role(self):
@@ -784,6 +881,25 @@ class Deployment:
     def draft_matches(self, revision):
         return tuple(private_regular(path) for path in self.config_paths(revision)) == self.draft_contents()
 
+    def describe_config_diff(self, api, former, candidate):
+        known = {"PUBLIC_INGRESS_MODE", "ADMIN_INGRESS_MODE", "PUBLIC_BIND_IP", "ADMIN_BIND_IP",
+                 "PUBLIC_TLS_PORT", "ADMIN_TLS_PORT", "PUBLIC_HTTP_PORT", "ADMIN_HTTP_PORT",
+                 "LINK_MODE", "ADMIN_ACCESS_MODE", "RESOURCE_PROFILE", "MZT_ENABLE_LOCAL_BACKUP",
+                 "MZT_ENABLE_OFFSITE", "MZT_ENABLE_SMTP_EGRESS"}
+        changes = {}
+        for old, new in zip(self.config_paths(former), self.config_paths(candidate)):
+            previous = api.read_settings(old)
+            updated = api.read_settings(new) if new.exists() else {}
+            changes.update({key: (previous.get(key), updated.get(key)) for key in previous.keys() | updated.keys()
+                            if previous.get(key) != updated.get(key)})
+        safe_line("Changed settings", ", ".join(sorted(changes)) or "none")
+        for key, (previous, updated) in sorted(changes.items()):
+            if key in known and all(value is None or re.fullmatch(r"[A-Za-z0-9:._-]{0,64}", value)
+                                    for value in (previous, updated)):
+                safe_line(key, f"{previous or '(default)'} → {updated or '(default)'}")
+            else:
+                safe_line(key, "changed")
+
     def prepare_config(self, release, revision, source_revision):
         draft = revision is None
         candidate = Runtime(self, release, read_only=True, revision=revision, draft=draft)
@@ -809,14 +925,7 @@ class Deployment:
         inactive = {service for _, service, *_ in candidate.inactive_containers()}
         affected |= mounts | drift.keys() | inactive
         if source_revision:
-            old_paths = self.config_paths(source_revision)
-            new_paths = self.config_paths(revision)
-            keys = set()
-            for old, new in zip(old_paths, new_paths):
-                former = candidate.api.read_settings(old)
-                latter = candidate.api.read_settings(new) if new.exists() else {}
-                keys.update(key for key in former.keys() | latter.keys() if former.get(key) != latter.get(key))
-            safe_line("Changed settings", ", ".join(sorted(keys)) or "none")
+            self.describe_config_diff(candidate.api, source_revision, revision)
         safe_line("Material changes", ", ".join(sorted(material_changes)) or "none")
         safe_line("Running drift", ", ".join(sorted(drift.keys() | inactive)) or "none")
         safe_line("Affected services", ", ".join(sorted(affected)) or "none")
@@ -1562,151 +1671,265 @@ class Deployment:
                 self.resume_update(pending)
 
     def status(self, *, doctor=False):
-        release = self.pointer("current")
-        previous = self.pointer("previous", required=False)
-        values, history, _ = manifest(release)
-        safe_line("Release", release.name)
-        safe_line("Role", self.role)
-        safe_line("Git SHA", values["GIT_SHA"])
-        safe_line("Previous", previous.name if previous else "none")
-        saved = self.config_state()
-        safe_line("Applied configuration", saved["active"] or "not recorded")
-        if saved["active"]:
-            try:
-                safe_line("Editable draft", "matches applied" if self.draft_matches(saved["active"]) else "unapplied changes")
-            except (ReleaseError, OSError, ValueError):
-                safe_line("Editable draft", "ERROR: unreadable; applied configuration is separate")
-        last = self.state / "last-successful-release"
-        safe_line("Last successful", private_regular(last) if last.exists() else "none")
-        pending = self.read_pending()
-        safe_line("Pending", (pending["operation"] + " · " + pending["phase"]) if pending else "none")
-        if pending and pending["operation"] == "restore" and pending["phase"] == RESTORE_REVIEW:
-            self.restore_status(pending)
-        safe_line("Disk free (MiB)", shutil.disk_usage(self.root).free // (1024 * 1024))
-        backups = sorted(path.name for path in self.backups.iterdir() if matches(BACKUP_ID, path.name))
-        safe_line("Last backup", backups[-1] if backups else "none")
-        history_log = self.state / "history.log"
-        if history_log.exists():
-            with history_log.open("rb") as stream:
-                stream.seek(max(0, history_log.stat().st_size - 4096))
-                lines = stream.read().splitlines()
-            if lines:
-                event = json.loads(lines[-1])
-                safe_line("Last operation", f"{event['operation']} · {event['result']} · {event['at']}")
-                if event.get("stage"):
-                    safe_line("Failure details", " · ".join(str(event[key]) for key in ("stage", "service", "reason") if event.get(key)))
+        results = DiagnosticChecks()
+        role = results.check("Role", lambda: self.role)
+        release = results.check("Release", lambda: self.pointer("current"),
+                                render=lambda path: path.name)
+        results.check("Previous release", lambda: self.pointer("previous", required=False),
+                      render=lambda path: path.name if path else "none")
+        saved = results.check("Applied configuration", self.config_state,
+                              render=lambda value: value["active"] or "not recorded")
+        if saved and saved["active"]:
+            results.check("Editable draft", lambda: self.draft_matches(saved["active"]),
+                          render=lambda same: "matches applied" if same else "unapplied changes")
+        pending = results.check("Pending", self.read_pending,
+                                render=lambda item: f"{item['operation']} · {item['phase']}" if item else "none")
+        if pending:
+            results.good = False
+            if pending["operation"] == "restore" and pending["phase"] == RESTORE_REVIEW:
+                results.check("Restore reconciliation", lambda: self.restore_status(pending), render=None)
+        results.check("Disk free (MiB)", lambda: shutil.disk_usage(self.root).free // (1024 * 1024))
+        backups = results.check("Last backup", lambda: sorted(p.name for p in self.backups.iterdir() if matches(BACKUP_ID, p.name)),
+                                render=lambda values: values[-1] if values else "none")
+        results.check("Last operation", self.describe_last_operation)
         if doctor:
-            for tool in ("docker", "curl", "tar", "sha256sum", "openssl", "flock", "python3"):
-                safe_line(tool, "OK" if shutil.which(tool) else "ERROR")
-            call(["docker", "version", "--format", "{{.Server.Version}}"])
-            call(["docker", "compose", "version"])
-            safe_line("Docker/Compose", "OK")
-        try:
-            runtime = Runtime(self, release, read_only=True)
-        except (ReleaseError, OSError, ValueError) as problem:
-            safe_line("Status", "ERROR: deployment configuration or dependencies unavailable")
-            raise problem
-        safe_line("Config/TLS/secret modes", "OK")
-        if runtime.env.get("VPNSHOP_RESOURCE_PROFILE"):
-            safe_line("Resource profile", runtime.env["VPNSHOP_RESOURCE_PROFILE"])
-        safe_line("UID availability", "NOT CHECKED" if not doctor else runtime.check_owners_read_only())
-        safe_line("Link", runtime.settings.get("LINK_MODE", "internal"))
-        access = runtime.settings.get("ADMIN_ACCESS_MODE", "NOT CONFIGURED")
-        safe_line("Admin access", access)
-        if self.role != "edge":
-            policy = runtime.settings.get("ADMIN_2FA_POLICY", "required")
-            safe_line("Admin 2FA policy", policy)
-            if access == "public" and policy == "disabled":
-                safe_line("Admin 2FA", "WARNING: public administration with 2FA disabled")
-            public_env = runtime.services["public-api"]["environment"]
-            safe_line("Email transport", "configured" if public_env.get("MAIL_TRANSPORT_ENABLED") == "true" else "NOT CONFIGURED")
-            for provider in ("Google", "Telegram"):
-                active = public_env.get(provider.upper() + "_AUTH_ENABLED") == "true"
-                safe_line(provider + " sign-in", "configured" if active else "NOT CONFIGURED")
+            for utility in ("docker", "curl", "openssl", "ip", "ss"):
+                safe_line("Tool " + utility, "available" if shutil.which(utility) else "NOT AVAILABLE")
+
+        docker = results.check("Docker daemon", lambda: call(
+            ["docker", "version", "--format", "{{.Server.Version}}"], timeout=12).stdout.decode().strip())
+        compose = results.check("Docker Compose", lambda: call(
+            ["docker", "compose", "version", "--short"], timeout=12).stdout.decode().strip()) if doctor and docker else None
+        workloads = None
+        if docker and role:
+            workloads = results.check("Project containers", lambda: project_containers(f"vpnshop-{role}"), render=len)
+            for identity, name, state, oneoff in workloads or ():
+                if oneoff.lower() != "true":
+                    safe_line(f"Container {name}", state)
+                    if state == "running":
+                        results.check(f"Container {name} health", lambda: container_health(identity))
+            if role != "edge":
+                db = next((row for row in workloads or () if row[1] == "db" and row[2] == "running"), None)
+                if db:
+                    results.check("PostgreSQL server", lambda: call(
+                        ["docker", "exec", db[0], "pg_isready", "-q", "-d", "vpnshop"], timeout=12),
+                        render=lambda _: "accepting connections")
+                else:
+                    results.unavailable("PostgreSQL server", "database container is not running", error=workloads is not None)
+        elif role != "edge":
+            results.unavailable("PostgreSQL server", "Docker or project identity unavailable")
+        if role == "edge":
+            safe_line("PostgreSQL server", "NOT APPLICABLE")
+
+        if release:
+            results.check("Git SHA", lambda: manifest(release)[0]["GIT_SHA"])
+        model = None
+        if release and role and saved is not None:
+            model = results.check("Configuration", lambda: self.diagnostic_settings(release, role, saved["active"]),
+                                  render=lambda _: "settings and topology policy accepted")
+        elif not release or not role:
+            results.unavailable("Configuration", "validated release and role required")
+        if model:
+            api, settings, flags = model
+            safe_line("Link", settings.get("LINK_MODE", "internal"))
+            if role != "edge":
+                safe_line("Admin access", settings["ADMIN_ACCESS_MODE"])
+                safe_line("Admin 2FA policy", settings["ADMIN_2FA_POLICY"])
+        interfaces = results.check("Host interfaces", host_interfaces, render=lambda value: (
+            len(value) if value is not None else "NOT CHECKED: ip is unavailable")) if doctor else None
+        if doctor and model:
+            self.diagnose_listeners(results, role, api, settings, flags, interfaces)
+        elif doctor:
+            results.unavailable("Configured listeners", "valid settings required")
+            safe_line("External access", "NOT CHECKED: verify from an intended remote client or proxy")
+
+        runtime = None
+        if model and docker and (not doctor or compose):
+            runtime = results.check("Compose rendering", lambda: Runtime(self, release, read_only=True, validate_mounts=False),
+                                    render=lambda _: "OK")
+        else:
+            results.unavailable("Compose rendering", "settings and Docker Compose required")
+        if runtime:
+            self.diagnose_runtime(results, runtime, saved["active"], backups, doctor=doctor)
+        else:
+            results.unavailable("Secret mounts", "rendered configuration unavailable")
+            results.unavailable("Running configuration", "rendered configuration unavailable")
             if doctor:
-                safe_line("External identity", "NOT CHECKED: disabling a sole sign-in method can lock out users")
-                for flag in ("REGISTRATION_ENABLED", "SUPPORT_ENABLED", "MAINTENANCE_MODE"):
-                    safe_line(flag, public_env.get(flag, "NOT CONFIGURED"))
-                safe_line("Payments", "disabled")
-                safe_line("Platega", "contract blocked; sandbox not tested")
-                panel = runtime.settings.get("REMNAWAVE_ENABLED") == "true"
-                safe_line("Remnawave", "configured for staging; live compatibility not tested" if panel else "disabled")
-                safe_line("Runtime config", "Core /api/config (schema v1)")
-                try:
-                    outstanding = runtime.sql('''SELECT EXISTS (
-                        SELECT 1 FROM "Payment" p LEFT JOIN "MerchantAccount" a ON a.id = p."accountId"
-                        WHERE p.provider = 'PLATEGA' AND (a.environment <> 'MOCK' OR
-                          (a.id IS NULL AND p."externalId" IS NOT NULL))
-                        AND p.status IN ('PENDING','CREATED','SUBMITTING','AWAITING_CUSTOMER','PROCESSING','UNKNOWN'))''')
-                    if outstanding == "t":
-                        safe_line("Payment follow-up", "WARNING: unresolved payments without a verified adapter")
-                except ReleaseError:
-                    safe_line("Payment follow-up", "NOT CHECKED: database unavailable")
-        listed = runtime.containers()
-        good = not pending
-        if saved["active"]:
-            drift = runtime.drift()
-            safe_line("Running configuration", ", ".join(sorted(drift)) if drift else "matches applied")
-            good &= not drift
-        inactive = sorted({service for _, service in runtime.unexpected_live()})
-        if inactive:
-            safe_line("Inactive services", "ERROR: running " + ", ".join(inactive))
-            good = False
-        for service in runtime.active():
-            item = listed.get(service, {})
-            healthy = item.get("State") == "running" and item.get("Health") in ("", "healthy")
-            expected = runtime.services[service]["image"]
-            actual = item.get("Image", "NOT CHECKED")
-            good &= healthy and actual == expected
-            safe_line(service, f"{item.get('State', 'missing')} {item.get('Health', '')}".strip())
-            safe_line("  expected", expected)
-            safe_line("  actual", actual + ("  DIFFERS" if actual != expected else ""))
-        extras = sorted(listed.keys() - runtime.services.keys())
-        if extras:
-            safe_line("Unconfigured services", ", ".join(extras))
-            good = False
-        if self.role != "edge":
-            try:
-                actual = runtime.inventory()[0]
-                safe_line("PostgreSQL migrations", tree_id(actual) if actual == history else "ERROR: history differs")
-                good &= actual == history
-            except ReleaseError:
-                safe_line("PostgreSQL migrations", "NOT CHECKED")
-                good = False
+                results.unavailable("Published port conflicts", "rendered listener mappings unavailable")
+        if doctor and docker and role:
+            results.check("Docker subnet overlaps", lambda: self.check_network_overlaps(role, runtime, interfaces))
+            self.diagnose_resources(results, workloads or (), runtime)
+        safe_line("Status", "no failed checks" if results.good else "WARNING: incomplete or degraded")
+        return 0 if results.good else 1
+
+    def describe_last_operation(self):
+        path = self.state / "history.log"
+        if not os.path.lexists(path):
+            return "none"
+        with path.open("rb") as stream:
+            stream.seek(max(0, path.stat().st_size - 4096))
+            lines = stream.read().splitlines()
+        if not lines:
+            return "none"
+        event = json.loads(lines[-1])
+        return " · ".join(str(event[key]) for key in ("operation", "result", "at", "stage", "service", "reason")
+                          if event.get(key) and re.fullmatch(r"[A-Za-z0-9_.:+ -]{1,100}", str(event[key])))
+
+    def diagnostic_settings(self, release, role, revision):
+        api = module(release / "scripts/preflight.py")
+        path, resources = self.config_paths(revision)
+        private_regular(path)
+        settings, _, flags = api.design(role, api.read_settings(path), self.secrets)
+        selected = api.read_settings(resources) if resources.exists() and not resources.is_symlink() else {}
+        demand(not resources.is_symlink() and not (selected.keys() - {"RESOURCE_PROFILE"})
+               and selected.get("RESOURCE_PROFILE", "auto") in {"auto", *api.RESOURCE_PROFILES},
+               "Invalid resources.env")
+        safe_line("Requested resource profile", selected.get("RESOURCE_PROFILE", "auto") if role != "edge" else "NOT APPLICABLE")
+        return api, settings, flags
+
+    def diagnose_listeners(self, results, role, api, settings, flags, interfaces):
+        assigned = {address.ip for entries in (interfaces or {}).values() for address in entries}
+        endpoints = {}
+        for prefix in ("PUBLIC", "ADMIN"):
+            if (prefix == "PUBLIC" and role == "core") or (prefix == "ADMIN" and role == "edge"):
+                continue
+            scope = prefix.lower()
+            mode = settings.get(prefix + "_INGRESS_MODE", "direct")
+            cert = scope + "_cert" if mode != "external-http" else None
+            endpoints[scope + "-edge"] = (settings[prefix + "_BIND_IP"],
+                                         settings.get(f"V2_{prefix}_INGRESS_PORT", settings[prefix + "_TLS_PORT"]),
+                                         settings["PUBLIC_HOST" if prefix == "PUBLIC" else "ADMIN_HOSTNAME"], mode, cert)
+            if mode.startswith("external-"):
+                safe_line(scope + " proxy policy", "configured; verify the actual peer and client ACL at the proxy")
+        if role == "core":
+            gateway = "public-link" in flags
+            endpoints["Core transport"] = (settings["CORE_LISTEN_IP"], settings["CORE_API_PORT"],
+                                           settings.get("CORE_API_HOST"), settings["LINK_MODE"],
+                                           "core_gw_cert" if gateway else None)
+        for service, (address, port, host, mode, cert) in endpoints.items():
+            safe_line(service + " bind", f"{address}:{port} · {mode}")
+            ip = ipaddress.ip_address(address)
+            if interfaces is None:
+                results.unavailable(service + " interface", "host interface enumeration unavailable")
+            elif ip.is_unspecified:
+                safe_line(service + " interface", "NOT APPLICABLE: wildcard bind")
+            elif ip not in assigned:
+                results.unavailable(service + " interface",
+                                    "configured address is absent; restore it before restarting the listener", error=True)
+            else:
+                safe_line(service + " interface", "configured address is present")
+            results.check(service + " listener", lambda: check_tcp_listener(address, port),
+                          render=lambda _: "reachable from this host")
+            if cert:
+                results.check(service + " served TLS", lambda: served_certificate(address, port, host, self.secrets / cert),
+                              render=lambda _: "served leaf matches configured certificate")
+            else:
+                safe_line(service + " served TLS", "NOT APPLICABLE")
+            safe_line(service + " external access", "NOT CHECKED: verify from the intended remote client or proxy")
+        certificates = {"public_cert", "admin_cert", "core_gw_cert", "edge_client_cert", "core_gw_ca", "core_gw_client_ca"}
+        for name, roles, condition, *_ in api.schema_inventory():
+            if name in certificates and role in roles.split(",") and (condition == "always" or condition in flags):
+                results.check(name + " file", lambda: certificate_expiry(self.secrets / name))
+
+    def diagnose_runtime(self, results, runtime, revision, backups, *, doctor):
+        def mounts():
+            runtime.api.verify_secrets(runtime.config, runtime.role, runtime.settings, runtime.flags, runtime.secrets, None)
+            if revision:
+                self.verify_config_material(revision, runtime, require_complete=False)
+            return runtime.check_owners_read_only() if doctor else "valid; runtime ownership not checked"
+
+        results.check("Secret mounts", mounts)
+        safe_line("Selected resource profile", runtime.env.get("VPNSHOP_RESOURCE_PROFILE", "NOT CHECKED"))
+        listed = results.check("Compose containers", runtime.containers, render=None)
+        if listed is not None:
+            drift = results.check("Running configuration", runtime.drift,
+                                  render=lambda changes: ", ".join(sorted(changes)) if changes else "matches applied")
+            results.good &= not drift
+            inactive = results.check("Unexpected running services", runtime.unexpected_live,
+                                     render=lambda items: ", ".join(sorted({item[1] for item in items})) or "none")
+            results.good &= not inactive
+            if doctor:
+                results.check("Docker attachments", lambda: runtime.check_attachments(listed), render=lambda _: "OK")
+        if runtime.role != "edge":
+            migrations = results.check("PostgreSQL migrations", runtime.inventory,
+                                       render=lambda actual: tree_id(actual[0]) if actual[0] == runtime.history else "ERROR: history differs")
+            if migrations:
+                results.good &= migrations[0] == runtime.history
             if backups:
-                try:
-                    self.backup_record(backups[-1], runtime)
-                    safe_line("Backup compatibility", "OK")
-                except ReleaseError:
-                    safe_line("Backup compatibility", "WARNING: last backup is incompatible or damaged")
-        if doctor:
-            network_ok = runtime.doctor_network(listed)
-            good = runtime.doctor_certificates() and network_ok and good
-            if self.role == "core" and runtime.settings.get("LINK_MODE") == "public":
-                safe_line("Remote mTLS peer", "NOT CHECKED: run doctor on the configured Edge")
-            for service in ("public-edge", "admin-edge"):
-                if service not in runtime.services:
-                    continue
-                scope = "PUBLIC" if service == "public-edge" else "ADMIN"
-                external = runtime.settings.get(scope + "_INGRESS_MODE", "direct") != "direct"
-                try:
-                    routed = runtime.https_health(service)
-                    if external:
-                        safe_line(f"{service} listener and internal routing", "OK: direct client rejected")
-                        safe_line(f"{service} external access", "NOT CHECKED: verify from the external proxy and a client")
-                        continue
-                    if service == "public-edge":
-                        try:
-                            runtime.https_health(service, product=True)
-                            safe_line("Runtime config", "HTTP endpoint reachable; Core controls availability")
-                        except ReleaseError:
-                            safe_line("Runtime config", "NOT CHECKED: Core endpoint unavailable or older release")
-                    safe_line(f"{service} HTTPS", "OK" if routed else "OK: TLS; application blocked for this host by ACL")
-                except ReleaseError:
-                    safe_line(f"{service} ingress", "ERROR: listener or internal route unavailable from this host")
-                    good = False
-        safe_line("Status", "healthy" if good else "WARNING: incomplete or degraded")
-        return 0 if good else 1
+                results.check("Backup compatibility", lambda: self.backup_record(backups[-1], runtime), render=lambda _: "OK")
+            public_env = runtime.services["public-api"].get("environment", {})
+            safe_line("SMTP", "configured" if public_env.get("MAIL_TRANSPORT_ENABLED") == "true" else "disabled")
+            for provider in ("Google", "Telegram"):
+                safe_line(provider + " sign-in", "configured" if public_env.get(provider.upper() + "_AUTH_ENABLED") == "true" else "disabled")
+        if not doctor:
+            return
+        ports = runtime.listeners(runtime.active())
+        if any(ports.values()):
+            conflicts = results.check("Published port conflicts", lambda: runtime.listener_collisions(ports, ports),
+                                      render=lambda value: "ERROR: " + ", ".join(f"{name} {ip}:{port}" for name, ip, port in value[0])
+                                      if value[0] else ("none found" if value[2] else "Docker checked; system listeners NOT CHECKED"))
+            results.good &= not (conflicts and conflicts[0])
+        for service in ("public-edge", "admin-edge"):
+            if service not in runtime.services:
+                continue
+            mode = runtime.ingress_endpoint(service)[3]
+            if mode == "direct":
+                results.check(service + " app route", lambda: runtime.https_health(service),
+                              render=lambda value: "ready" if value else "NOT CHECKED: probe blocked by ACL")
+            else:
+                results.check(service + " direct-client guard", lambda: runtime.https_health(service, check_internal=False),
+                              render=lambda _: "unforwarded request rejected")
+                results.check(service + " internal route", lambda: runtime.internal_ingress(service), render=lambda _: "ready")
+        if runtime.role != "edge":
+            for flag in ("REGISTRATION_ENABLED", "SUPPORT_ENABLED", "MAINTENANCE_MODE"):
+                safe_line(flag, public_env.get(flag, "NOT CONFIGURED"))
+            safe_line("Payments", "disabled")
+            safe_line("Platega", "contract blocked; sandbox not tested")
+            safe_line("Remnawave", "configured for staging; live compatibility not tested" if "panel" in runtime.flags else "disabled")
+            results.check("PostgreSQL effective profile", lambda: runtime.sql(
+                "SELECT current_setting('shared_buffers') || ' shared_buffers, ' || current_setting('work_mem') || ' work_mem';"))
+            def payment_followup():
+                outstanding = runtime.sql('''SELECT EXISTS (
+                    SELECT 1 FROM "Payment" p LEFT JOIN "MerchantAccount" a ON a.id = p."accountId"
+                    WHERE p.provider = 'PLATEGA' AND (a.environment <> 'MOCK' OR
+                      (a.id IS NULL AND p."externalId" IS NOT NULL))
+                    AND p.status IN ('PENDING','CREATED','SUBMITTING','AWAITING_CUSTOMER','PROCESSING','UNKNOWN'))''')
+                return "WARNING: unresolved payments without a verified adapter" if outstanding == "t" else "none found"
+            results.check("Payment follow-up", payment_followup)
+
+    def diagnose_resources(self, results, workloads, runtime):
+        for identity, name, _, oneoff in workloads:
+            if oneoff.lower() == "true":
+                continue
+            def resources():
+                info = call(["docker", "inspect", "--type", "container", "--format",
+                             "{{.HostConfig.NanoCpus}} {{.HostConfig.CpuQuota}} {{.HostConfig.CpuPeriod}} {{.HostConfig.Memory}}",
+                             identity], timeout=15).stdout.decode().split()
+                nano, quota, period, memory = map(int, info)
+                cpus = nano / 1e9 or (quota / (period or 100000) if quota > 0 else 0)
+                limits = f"CPU {cpus:g} cores" if cpus else "CPU no container limit"
+                limits += f" · RAM {memory / (1024 * 1024):g} MiB" if memory else " · RAM no container limit"
+                expected = runtime.services.get(name) if runtime else None
+                if expected and (cpus != float(expected.get("cpus", 0)) or memory != int(expected.get("mem_limit", 0))):
+                    limits += " · DIFFERS from rendered limits"
+                    results.good = False
+                return limits
+            results.check(f"Resources {name}", resources)
+            if runtime is None:
+                def mappings():
+                    result = call(["docker", "inspect", "--type", "container", "--format",
+                                   "{{json .NetworkSettings.Ports}}", identity], timeout=15)
+                    bindings = json.loads(result.stdout) or {}
+                    endpoints = [f"{ipaddress.ip_address(b['HostIp'] or '0.0.0.0')}:{int(b['HostPort'])}"
+                                 for entries in bindings.values() for b in entries or ()]
+                    return ", ".join(sorted(endpoints)) if endpoints else "none"
+                results.check(f"Published {name}", mappings)
+
+    def check_network_overlaps(self, role, runtime, interfaces):
+        overlaps = docker_network_overlaps(f"vpnshop-{role}", runtime.config.get("networks", {}) if runtime else {}, interfaces)
+        if overlaps:
+            raise ReleaseError("; ".join(overlaps))
+        return "none found" if interfaces is not None else "none among Docker networks; host networks NOT CHECKED"
 
     def local_admin(self, args):
         demand(self.role != "edge", "Administrative identity commands are available on Single and Core only")
@@ -1769,30 +1992,51 @@ class Deployment:
             safe_line("Staff account", result["username"])
             notify("Administrative command committed. Existing sessions are revoked where applicable.")
 
+    def stop_project(self):
+        project = self.project
+        rows = project_containers(project)
+        live = [(container, service) for container, service, state, _ in rows if state in LIVE_CONTAINER_STATES]
+        # Preserve the database until all requests, writers and one-shot jobs have stopped.
+        for group in ([row for row in live if row[1] != "db"], [row for row in live if row[1] == "db"]):
+            if group:
+                call(["docker", "stop", "--time", "120", *(container for container, _ in group)],
+                     timeout=260, stage="stop", services=tuple(service for _, service in group))
+        demand(not any(row[2] in LIVE_CONTAINER_STATES for row in project_containers(project)),
+               "Some Compose workloads are still active. Inspect the project and retry down.")
+        self.log("down", None, None, "ok", changed=sorted({service for _, service in live}))
+        notify("Compose project is stopped. Containers, networks and volumes were retained.")
+
     def service_operation(self, operation, service=None):
         release = self.pointer("current")
         self.record_existing_config(release)
-        if operation == "restart":
-            self.notify_unapplied_draft(self.config_state()["active"])
+        self.notify_unapplied_draft(self.config_state()["active"])
         runtime = Runtime(self, release)
         if service:
             demand(service in runtime.active(), "Unknown or inactive service")
-        if operation == "down":
-            runtime.reconcile_inactive()
-            runtime.compose("down", "--timeout", "120", timeout=260)
-        else:
-            if service:
-                runtime.reconcile_inactive()
+            if runtime.services[service].get("ports"):
+                interfaces = host_interfaces()
+                if interfaces is not None:
+                    assigned = {address.ip for entries in interfaces.values() for address in entries}
+                    missing = [ip for ip, _ in runtime.listeners((service,))[service]
+                               if not ip.is_unspecified and ip not in assigned]
+                    demand(not missing, f"Listener address {missing[0]} is absent. Restore the interface and retry restart {service}."
+                           if missing else "")
+            if runtime.containers().get(service, {}).get("State") == "running":
                 runtime.compose("restart", "--timeout", "120", service, timeout=260)
-                runtime.start(service)
-            else:
-                runtime.compose("stop", "--timeout", "120", timeout=260)
-                self.up(warn_draft=False)
-            runtime.verify_live()
+            runtime.compose("up", "-d", "--no-deps", "--pull", "never", "--wait", "--wait-timeout", "150",
+                            service, timeout=260, stage="start", services=(service,))
+        else:
+            runtime.compose("stop", "--timeout", "120", timeout=260)
+            self.up(warn_draft=False)
+        runtime.verify_live()
         self.log(operation, runtime.release.name, runtime.release.name, "ok")
 
 
 class CancelConfiguration(Exception):
+    pass
+
+
+class LeaveConfigurationSection(Exception):
     pass
 
 
@@ -1856,6 +2100,8 @@ class ConfigurationEditor:
         answer = tty_read(prompt).strip()
         if answer in ("q", "/cancel"):
             raise CancelConfiguration()
+        if answer == "/back":
+            raise LeaveConfigurationSection()
         demand(all(ch.isprintable() for ch in answer) and "$" not in answer,
                "Use a printable value without shell interpolation.")
         return answer
@@ -2028,15 +2274,27 @@ class ConfigurationEditor:
             menu["l"] = ("Core–Edge link", self.link)
         if self.role != "edge":
             menu.update(r=("resources", self.profile), m=("mail", self.mail), b=("backups", self.backup))
-        can_apply = not draft_only and self.deployment.config_state()["active"] is not None
+        active = self.deployment.config_state()["active"]
+        can_apply = not draft_only and active is not None
         safe_line("Deployment role", self.role)
+        if active and not self.deployment.draft_matches(active):
+            safe_line("Editable draft", "It already contains unapplied edits. Review & Apply compares the entire draft with the applied revision.")
+        safe_line("Navigation", "Use /back to discard edits in the open section and return to the menu. Use q to discard the session.")
         options = " · ".join(f"{key} {label}" for key, (label, _) in menu.items())
         prompt = options + " · s save draft" + (" · y review & apply" if can_apply else "") + " · q discard: "
         try:
             while True:
-                selection = self.input(prompt).lower()
+                try:
+                    selection = self.input(prompt).lower()
+                except LeaveConfigurationSection:
+                    continue
                 if selection in menu:
-                    menu[selection][1]()
+                    former = self.settings.copy(), self.resources.copy()
+                    try:
+                        menu[selection][1]()
+                    except LeaveConfigurationSection:
+                        self.settings, self.resources = former
+                        safe_line("Section", "Edits in this section discarded. Other sections are unchanged.")
                 elif selection == "s" or selection == "y" and can_apply:
                     demand(self.deployment.draft_contents() == self.initial_contents,
                            "The draft changed outside this session. Reopen configure to preserve those edits.")
@@ -2131,10 +2389,15 @@ def execute(args, deployment, source_factory=ReleaseSource):
                 demand(not deployment.read_pending(), "Another deployment operation is pending")
                 ConfigurationEditor(deployment, deployment.pointer("current")).run(draft_only=True)
         return 0
-    deployment.verify_layout()
     if args.command in {"status", "doctor"}:
         notify("MZT / VPNSHOP", "35")
         return deployment.status(doctor=args.command == "doctor")
+    if args.command == "down":
+        checked_dir(deployment.root)
+        checked_dir(deployment.state)
+        with deployment.lock():
+            return mutate(args, deployment, source_factory)
+    deployment.verify_layout()
     if args.command == "config" and args.config_action in {"show", "check", "diff", "history"}:
         deployment.show_config(deployment.pointer("current"), args.config_action)
         return 0
@@ -2170,6 +2433,9 @@ def mutate(args, deployment, source_factory):
             return 0
         raise ReleaseError("Restore is awaiting reconciliation. Run vpnshop status and vpnshop restore-finish.")
     demand(not pending, "An operation is interrupted. Run vpnshop status and vpnshop recover.")
+    if args.command == "down":
+        deployment.stop_project()
+        return 0
     current = deployment.pointer("current")
     if args.command == "admin":
         deployment.local_admin(args)
@@ -2179,7 +2445,7 @@ def mutate(args, deployment, source_factory):
         deployment.config_change(current, rollback=args.config_action == "rollback", yes=args.yes)
     elif args.command == "up":
         deployment.up()
-    elif args.command in {"down", "restart"}:
+    elif args.command == "restart":
         deployment.service_operation(args.command, getattr(args, "service", None))
     elif args.command == "update":
         deployment.update(args, source_factory(args.github_token_file))
@@ -2209,7 +2475,9 @@ def main(argv=None):
         return 0
     if args.command != "version":
         demand(os.geteuid() == 0, "Run administrative VPNShop commands with sudo/root")
-        for name in ("docker", "curl", "tar", "sha256sum", "openssl", "flock"):
+        required = () if args.command in {"status", "doctor"} else ("docker",) if args.command == "down" else (
+            "docker", "curl", "tar", "sha256sum", "openssl", "flock")
+        for name in required:
             demand(shutil.which(name), f"Required tool is unavailable: {name}")
     return execute(args, Deployment())
 

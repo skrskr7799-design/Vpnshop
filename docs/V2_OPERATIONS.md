@@ -16,7 +16,7 @@ Use `--role core` or `--role edge` for split deployment and follow their transpo
 
 State, backup archives, config and secrets remain outside the releases. `current` and `previous` are validated relative links. Each role keeps its stable Compose project, volume names and project directory. File-backed monitoring config paths are keyed by content so a release-directory change does not recreate monitoring services. Existing volume names must be mapped in a rehearsed legacy migration. Install refuses known existing VPNShop Compose resources. During PASS 06 inventory the actual old project and volumes, keep its credentials and certificates, rehearse a verified restore and reconcile queues and financial history on the isolated target before switching. See [legacy cutover requirements](V2_DEPLOYMENT.md#backup-and-legacy-cutover).
 
-`up` checks effective permissions and prerequisites, obtains required image digests, runs a migrator for new PostgreSQL only and waits for readiness and HTTPS. `down` preserves named volumes, `restart [service]` waits for readiness. `status` and `doctor` are read-only. They report unavailable checks separately. A private admin ACL may permit only TLS probing from Core itself. Provider calls are not part of diagnostics. `compose ps|images|top|port` and `compose config --services` provides a bounded operator view without volume deletion or service mutations. `admin bootstrap`, `admin recover` and `admin list` use the installed admin runtime. See [OWNER operations](V2_ADMINISTRATION.md).
+`up` checks effective permissions and prerequisites, obtains required image digests, runs a migrator for new PostgreSQL only and waits for readiness and HTTPS. `down` stops the installed Compose project by its verified role and container IDs, with PostgreSQL stopped last. Containers, networks and volumes are retained. A valid rendered Compose configuration and certificates are unnecessary for stopping. The deployment lock and pending recovery journal still apply. `restart [service]` waits for readiness and starts a stopped listener without starting other dependencies. `status` and `doctor` are read-only; a failed check leaves independent checks available. A private admin ACL may permit only TLS probing from Core itself. Provider calls are not part of diagnostics. `compose ps|images|top|port` and `compose config --services` provides a bounded operator view without volume deletion or service mutations. `admin bootstrap`, `admin recover` and `admin list` use the installed admin runtime. See [OWNER operations](V2_ADMINISTRATION.md).
 
 For private GitHub, use `--github-token-file /protected/read-token` with a root-owned file accessible only by root and repository contents read access. Use `--attest` with a recent authenticated GitHub CLI or `--sha256` with a trusted preverified archive digest. Without either flag the CLI reports GitHub HTTPS and checksum verification only. Private GHCR uses separate read-only registry credentials and Docker's credential store. Pass the token via stdin and run commands with the same Docker config.
 
@@ -40,7 +40,7 @@ PostgreSQL               Plan a maintenance window: database work may pause.
 Type yes to apply this configuration.
 ```
 
-Press Enter to keep the displayed value. Use `q` or `/cancel` to discard the editing session without writing either draft file. At the apply confirmation, anything other than `yes` cancels before writing the draft or changing services. Use `s` or `configure --draft-only` when an automation system or another operator will apply the settings later. The first installation saves a draft and lists missing operator files for a preflight-valid policy. It starts only with `up`. Existing manual workflows and `config apply --yes` remain available.
+Press Enter to keep the displayed value. Use `/back` to return to the menu and discard edits in the current section while preserving other section edits. Review & Apply compares the entire draft with the applied revision, including edits made before entering the editor. Common non-secret values such as ports and resource profiles show old and new values. Sensitive or unfamiliar values show the fact of change only. Use `q` or `/cancel` to discard the editing session without writing either draft file. At the apply confirmation, anything other than `yes` cancels before writing the draft or changing services. Use `s` or `configure --draft-only` when an automation system or another operator will apply the settings later. The first installation saves a draft and lists missing operator files for a preflight-valid policy. It starts only with `up`. Existing manual workflows and `config apply --yes` remain available.
 
 In External mode on loopback the editor shows a probe command and recent `untrusted-ingress-peer` addresses from the applicable project and listener. Run the probe without forwarding headers and confirm the recorded socket source against the intended proxy and host boundary. On a first switch there may be no events until that listener runs. Enter the verified address explicitly. When Docker NAT collapses independent sources into one address, restrict reachability before trusting that address. See the [Local ingress procedure](V2_DEPLOYMENT.md#select-ingress-for-each-browser-facing-listener).
 
@@ -64,6 +64,25 @@ sudo vpnshop config rollback
 - **Returning to earlier files.** For a failed apply or a rollback, provide the approved files matching the earlier revision, then use `recover` or `config rollback` as appropriate. When necessary files are missing, replaced or revoked, the CLI leaves recovery open. Use the incident procedure and never restore revoked credentials. An older snapshot that only recorded TLS lacks proof of its other files; review its settings as a new draft to establish a complete baseline before using automatic rollback.
 
 For mode-specific settings and the external proxy cutover procedure, see [Ingress configuration](V2_DEPLOYMENT.md#select-ingress-for-each-browser-facing-listener).
+
+## Diagnose and recover a listener
+
+`sudo vpnshop status` shows the applied configuration, draft, project containers and pending operation. `sudo vpnshop doctor` adds host interface and port checks, Docker network/IPAM overlaps, effective CPU and memory limits, PostgreSQL settings, and local listener probes. Read each result independently:
+
+```text
+Configuration            settings and topology policy accepted
+public-edge bind         100.80.10.1:18080 · external-http
+public-edge interface    ERROR: configured address is absent; restore it before restarting the listener
+public-edge served TLS   NOT APPLICABLE
+public-edge external access NOT CHECKED: verify from the intended remote client or proxy
+Resources db             CPU 1 cores · RAM 512 MiB
+```
+
+A healthy container does not establish that its published listener or remote proxy works. Local TCP, application readiness, on-disk certificate, and served leaf certificate are checked separately. A served-leaf match proves certificate identity at that listener; the real external proxy still needs its own TLS verification and client-side check. HTTP ingress requires no internal certificate. Port conflicts combine available system listeners and Docker publications; IPv6 wildcard listeners can also occupy IPv4. Host subnet overlap checks use the available interface addresses and Docker IPAM. Missing optional tools leave the affected check unverified.
+
+For a missing private IP, restore the configured WireGuard, NetBird, LAN or equivalent interface first. Use `sudo vpnshop restart public-edge`, `sudo vpnshop restart admin-edge` or the applicable Core listener service after the address is present. The command retains the configured bind IP. Check the endpoint from the real proxy before returning traffic. If a pending operation exists, use the existing recovery procedure.
+
+For certificate maintenance, stage approved TLS files in the protected secrets directory, then use `sudo vpnshop config check` and `sudo vpnshop config apply`. The lifecycle refreshes affected mounts and checks that the listener serves the expected leaf before completing. Keep earlier approved files separately for recovery. SMTP or provider credential replacement does not confirm that the external provider accepts the new credential; verify that separately.
 
 ## Update, rollback and recovery
 

@@ -3,6 +3,7 @@
 import errno
 import contextlib
 import io
+import ipaddress
 import os
 import pty
 from pathlib import Path
@@ -67,6 +68,22 @@ class OperationsTests(unittest.TestCase):
                  patch.object(cli.Runtime, "local_listeners", return_value=[]):
                 with self.assertRaisesRegex(cli.ReleaseError, "cannot bind"):
                     new.check_new_listeners(["public-edge"], old)
+
+    def test_config_convergence_recreates_only_the_changed_tls_consumer(self):
+        runtime = object.__new__(cli.Runtime)
+        runtime.services = {"db": {}, "public-edge": {}, "admin-edge": {}}
+        runtime.containers = lambda: {"public-edge": {"ID": "b" * 64}}
+        runtime.reconcile_inactive = Mock()
+        runtime.drift = Mock(return_value={})
+        runtime.verify_live = Mock()
+        runtime.compose = Mock()
+        runtime.converge_config(["public-edge"], {"public-edge": "b" * 64})
+        args = runtime.compose.call_args.args
+        self.assertIn("--force-recreate", args)
+        self.assertIn("--no-deps", args)
+        self.assertEqual(args[-1], "public-edge")
+        self.assertNotIn("db", args)
+        runtime.verify_live.assert_called_once()
 
     def terminal(self, dialogs, child):
         pid, fd = pty.fork()
@@ -377,6 +394,7 @@ class ConfigurationTests(unittest.TestCase):
         active.start = Mock()
         active.compose = Mock()
         active.active = lambda: ["public-edge"]
+        active.services = {"public-edge": {}}
         active.reconcile_inactive = Mock()
         for command in (["up"], ["restart", "public-edge"], ["restart"]):
             with patch.object(cli, "Runtime", return_value=active) as runtime, \
@@ -397,6 +415,127 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(self.deployment.read_pending()["phase"], "config-reverting")
         self.assertEqual(self.calls, [])
         self.assertFalse(any(entry.args[3] == "reverted" for entry in self.deployment.log.call_args_list))
+
+    def test_down_uses_exact_project_and_does_not_construct_runtime(self):
+        self.deployment.config.unlink()
+        self.deployment.config_paths(self.original)[0].unlink()
+        self.deployment.secrets.rmdir()
+        rows = [[("a" * 64), "db", "running", "False"], [("b" * 64), "public-edge", "running", "False"]]
+        active_runtime = Mock(side_effect=AssertionError("Runtime should never be built"))
+        with patch.object(cli, "Runtime", active_runtime), \
+             patch.object(cli, "project_containers", side_effect=[rows, []]) as inventory, \
+             patch.object(cli, "call") as docker:
+            cli.execute(cli.parser().parse_args(["down"]), self.deployment)
+        self.assertEqual([entry.args[0] for entry in inventory.call_args_list], ["vpnshop-edge", "vpnshop-edge"])
+        self.assertEqual([entry.args[0] for entry in docker.call_args_list],
+                         [["docker", "stop", "--time", "120", "b" * 64], ["docker", "stop", "--time", "120", "a" * 64]])
+
+    def test_down_respects_restore_quarantine_without_touching_docker(self):
+        self.deployment.set_pending({"operation": "restore", "source": self.release.name, "target": self.release.name},
+                                    cli.RESTORE_REVIEW)
+        with patch.object(cli, "project_containers") as inventory, \
+             self.assertRaisesRegex(cli.ReleaseError, "awaiting reconciliation"):
+            cli.execute(cli.parser().parse_args(["down"]), self.deployment)
+        inventory.assert_not_called()
+
+    def test_diagnostics_continue_without_docker_or_config(self):
+        self.deployment.config_paths(self.original)[0].unlink()
+        with patch.object(cli, "call", side_effect=FileNotFoundError), \
+             patch.object(cli, "host_interfaces", return_value={}), \
+             patch.object(cli, "module", return_value=preflight), \
+             contextlib.redirect_stdout(io.StringIO()) as output:
+            result = cli.execute(cli.parser().parse_args(["doctor"]), self.deployment)
+        display = output.getvalue()
+        self.assertEqual(result, 1)
+        self.assertIn("Docker daemon", display)
+        self.assertIn("Configuration            ERROR", display)
+        self.assertIn("Host interfaces", display)
+        self.assertIn("External access          NOT CHECKED", display)
+        self.assertIn("PostgreSQL server        NOT APPLICABLE", display)
+
+    def test_diagnostics_keep_listener_resource_and_database_checks_after_cert_and_runtime_failures(self):
+        cli.atomic(self.deployment.state / "role", b"single\n")
+        model = {"PUBLIC_HOST": "shop.example.test", "ADMIN_HOSTNAME": "admin.example.test",
+                 "PUBLIC_BIND_IP": "100.80.10.1", "ADMIN_BIND_IP": "127.0.0.1",
+                 "PUBLIC_TLS_PORT": "18443", "ADMIN_TLS_PORT": "18444", "ADMIN_ACCESS_MODE": "local",
+                 "ADMIN_2FA_POLICY": "required", "PUBLIC_INGRESS_MODE": "external-http",
+                 "V2_PUBLIC_INGRESS_PORT": "18080"}
+        containers = [["a" * 64, "db", "running", "False"], ["b" * 64, "admin-edge", "running", "False"]]
+
+        def docker(args, **_):
+            if args[1:2] == ["exec"]:
+                raise cli.ReleaseError("Docker read-only command failed")
+            if args[1:2] == ["inspect"] and "NanoCpus" in args[-2]:
+                return SimpleNamespace(stdout=b"750000000 0 0 268435456")
+            if args[1] in {"version", "compose"}:
+                return SimpleNamespace(stdout=b"24.0.0")
+            return SimpleNamespace(stdout=b"")
+
+        with patch.object(self.deployment, "diagnostic_settings", return_value=(preflight, model, {"admin-tls"})), \
+             patch.object(cli, "Runtime", side_effect=cli.ReleaseError("render failed")), \
+             patch.object(cli, "project_containers", return_value=containers), \
+             patch.object(cli, "call", side_effect=docker), \
+             patch.object(cli, "host_interfaces", return_value={"lo": [ipaddress.ip_interface("127.0.0.1/8")]}), \
+             patch.object(cli, "check_tcp_listener", side_effect=[ConnectionRefusedError, None]), \
+             patch.object(cli, "served_certificate", side_effect=cli.ReleaseError("missing certificate")), \
+             patch.object(cli, "certificate_expiry", side_effect=cli.ReleaseError("missing")), \
+             patch.object(cli, "docker_network_overlaps", return_value=[]), \
+             contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(self.deployment.status(doctor=True), 1)
+        display = output.getvalue()
+        self.assertRegex(display, r"public-edge interface +ERROR: configured address is absent")
+        self.assertRegex(display, r"public-edge served TLS +NOT APPLICABLE")
+        self.assertRegex(display, r"admin-edge listener +reachable")
+        self.assertRegex(display, r"admin-edge served TLS +ERROR: missing certificate")
+        self.assertRegex(display, r"PostgreSQL server +ERROR")
+        self.assertIn("CPU 0.75 cores · RAM 256 MiB", display)
+
+    def test_tcp_port_collision_considers_ipv4_ipv6_wildcards_and_port(self):
+        def bind(ip, port=443):
+            return ipaddress.ip_address(ip), port
+        self.assertTrue(cli.listeners_overlap(bind("::"), bind("127.0.0.1")))
+        self.assertTrue(cli.listeners_overlap(bind("::1"), bind("::")))
+        self.assertFalse(cli.listeners_overlap(bind("::1"), bind("0.0.0.0")))
+        self.assertFalse(cli.listeners_overlap(bind("0.0.0.0", 80), bind("127.0.0.1")))
+        self.assertTrue(cli.listeners_overlap(bind("0.0.0.0"), bind("100.64.10.2")))
+
+    def test_network_overlap_checks_foreign_docker_and_host_interfaces(self):
+        identity = "a" * 64
+        configured = {"public": {"name": "vpnshop-single_public",
+                                  "ipam": {"config": [{"subnet": "172.30.72.0/28"}, {"subnet": "fd12:34::/64"}]}}}
+        interfaces = {"eth0": [ipaddress.ip_interface("fd12:34::90/64")],
+                      "br-" + identity[:12]: [ipaddress.ip_interface("172.30.72.1/24")]}
+        outputs = [
+            SimpleNamespace(stdout=identity.encode()),
+            SimpleNamespace(stdout=f'{identity}|unrelated|bridge|elsewhere|{{}}|[{{"Subnet":"172.30.72.0/24"}}]'.encode()),
+        ]
+        with patch.object(cli, "call", side_effect=outputs):
+            result = cli.docker_network_overlaps("vpnshop-single", configured, interfaces)
+        self.assertEqual(result, [
+            "vpnshop-single_public 172.30.72.0/28 overlaps unrelated 172.30.72.0/24",
+            "vpnshop-single_public fd12:34::/64 overlaps eth0 fd12:34::/64",
+        ])
+
+    def test_editor_back_discards_only_current_section_and_warns_about_existing_edits(self):
+        cli.atomic(self.deployment.state / "role", b"single\n")
+        cli.atomic(self.deployment.config, b"PUBLIC_INGRESS_MODE=direct\nBRAND_NAME=Existing edit\n")
+        with patch.object(cli, "module", return_value=preflight), \
+             patch.object(cli, "tty_read", side_effect=["r", "large", "p", "external-http", "/back", "y"]), \
+             patch.object(self.deployment, "config_change") as apply, \
+             contextlib.redirect_stdout(io.StringIO()) as output:
+            cli.execute(cli.parser().parse_args(["configure"]), self.deployment)
+        apply.assert_called_once_with(self.release, contents=("PUBLIC_INGRESS_MODE=direct\nBRAND_NAME=Existing edit",
+                                                             "RESOURCE_PROFILE=large"))
+        self.assertIn("already contains unapplied edits", output.getvalue())
+
+    def test_config_diff_shows_only_allowlisted_values(self):
+        cli.atomic(self.deployment.config, b"PUBLIC_HTTP_PORT=18080\nLOGICAL_S3_ENDPOINT=https://private.example\n")
+        revision = self.deployment.stage_config()
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.deployment.describe_config_diff(preflight, self.original, revision)
+        self.assertIn("(default) → 18080", output.getvalue())
+        self.assertRegex(output.getvalue(), r"LOGICAL_S3_ENDPOINT +changed")
+        self.assertNotIn("private.example", output.getvalue())
 
     def test_older_release_requires_configuration_aware_installed_launcher(self):
         cli.atomic(self.release / "vpnshop.sh", b"old release")

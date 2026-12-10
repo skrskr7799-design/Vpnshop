@@ -16,7 +16,12 @@ def main(arguments):
     project = os.environ["COMPOSE_PROJECT_NAME"]
     demand(project.startswith("mzt-ci-single-"), "Use only a disposable V2 Single project")
     scratch = Path(arguments[0])
-    deployment = cli.Deployment(scratch / "installation", scratch / "not-installed")
+    class SmokeDeployment(cli.Deployment):
+        @property
+        def project(self):
+            return project
+
+    deployment = SmokeDeployment(scratch / "installation", scratch / "not-installed")
     for path in (deployment.root, deployment.state, deployment.releases, deployment.backups,
                  deployment.secrets, deployment.config.parent):
         path.mkdir(mode=0o700)
@@ -55,6 +60,10 @@ def main(arguments):
             # TLS/ACL is independently covered in the same smoke. Passwords never reach the host.
             return True
 
+        def verify_served_tls(self):
+            # This fixture does not read the operator files mounted by the CI host.
+            pass
+
     with patch.object(cli, "Runtime", FixtureRuntime), patch.object(cli, "ask"):
         runtime = cli.Runtime(deployment, selected)
         demand(runtime.inventory()[0] == runtime.history, "Live migration checksums differ")
@@ -82,6 +91,8 @@ def main(arguments):
                                          "V2_PUBLIC_INGRESS_AUTHORITY": "public.mzt.test:18443",
                                          "V2_PUBLIC_INGRESS_TARGET": "8080",
                                          "V2_PUBLIC_INGRESS_PORT": selected_settings["PUBLIC_HTTP_PORT"]}
+                if selected_settings.get("PUBLIC_BIND_IP"):
+                    self.external_env["PUBLIC_BIND_IP"] = selected_settings["PUBLIC_BIND_IP"]
                 super().__init__(installed, path, **kwargs)
                 self.env.update(self.external_env)
                 self.settings = selected_settings
@@ -154,6 +165,50 @@ def main(arguments):
                    "Ingress rollback recreated unrelated services")
             demand(database_identity(runtime, rolled_back["db"]) == database_before,
                    "Ingress transition changed PostgreSQL volume or database OID")
+
+        # Use a temporary local address on the disposable CI host to reproduce a
+        # missing private interface and its late return. Never widen the listener.
+        address = "10.246.237.63"
+        interfaces = cli.host_interfaces()
+        demand(interfaces is not None and not any(str(item.ip) == address
+               for entries in interfaces.values() for item in entries), "Private-bind fixture address is not free")
+        addr = ["sudo", "-n", "ip", "address"]
+        with patch.object(cli, "Runtime", ConfigRuntime):
+            args = cli.parser().parse_args(["config", "apply", "--yes"])
+            restart = cli.parser().parse_args(["restart", "public-edge"])
+            rollback = cli.parser().parse_args(["config", "rollback", "--yes"])
+            cli.atomic(deployment.config, f"PUBLIC_INGRESS_MODE=external-http\nPUBLIC_BIND_IP={address}\n"
+                       "PUBLIC_HTTP_PORT=18080\n".encode())
+            try:
+                cli.execute(args, deployment)
+            except cli.ReleaseError as error:
+                demand("cannot bind" in str(error), str(error))
+            else:
+                raise AssertionError("A missing interface passed configuration preflight")
+            cli.call(addr + ["add", f"{address}/32", "dev", "lo"])
+            try:
+                cli.execute(args, deployment)
+                view = cli.Runtime(deployment, selected)
+                view.compose("stop", "public-edge")
+                cli.call(addr + ["del", f"{address}/32", "dev", "lo"])
+                try:
+                    cli.execute(restart, deployment)
+                except cli.ReleaseError as error:
+                    demand("address" in str(error) and "absent" in str(error), str(error))
+                else:
+                    raise AssertionError("A missing private interface started the listener")
+                demand(view.containers()["public-edge"]["State"] != "running", "Listener started without its private address")
+                cli.call(addr + ["add", f"{address}/32", "dev", "lo"])
+                cli.execute(restart, deployment)
+                mapping = view.compose("port", "public-edge", "8080").stdout.decode().strip()
+                demand(mapping == address + ":18080", "Listener recovery changed the bind address")
+                demand(live_ids(view)["db"] == rolled_back["db"], "Listener recovery restarted PostgreSQL")
+            finally:
+                try:
+                    if deployment.config_state()["active"] != old_revision:
+                        cli.execute(rollback, deployment)
+                finally:
+                    cli.call(addr + ["del", f"{address}/32", "dev", "lo"], check=False)
 
         queue = "SELECT id FROM \"NotificationOutbox\" ORDER BY id;"
         queued_messages = runtime.sql(queue)
@@ -243,7 +298,31 @@ def main(arguments):
         deployment.finish_restore(restore_id)
         demand(deployment.read_pending() is None, "Successful finish left a pending operation")
         runtime.verify_live()
+        smoke_stop(deployment, runtime)
     print("PASS: SMTP reconciliation, PostgreSQL 17 backup, interrupted swap, durable review and explicit restore completion.")
+
+
+def smoke_stop(deployment, runtime):
+    images = runtime.config["services"]["public-api"]["image"]
+    unrelated = cli.call(["docker", "run", "-d", "--label", f"com.docker.compose.project={deployment.project}-unrelated",
+                          "--entrypoint", "node", images, "-e", "setInterval(() => {}, 1000)"],
+                         timeout=30).stdout.decode().strip()
+    operator, _ = deployment.config_paths(deployment.config_state()["active"])
+    original = operator.read_bytes()
+    running = {row[0] for row in cli.project_containers(deployment.project) if row[2] == "running"}
+    try:
+        cli.atomic(operator, b"broken applied settings\n")
+        with patch.object(cli, "Runtime", side_effect=AssertionError("down attempted to build Runtime")):
+            cli.execute(cli.parser().parse_args(["down"]), deployment)
+        demand(cli.call(["docker", "inspect", "--format", "{{.State.Running}}", unrelated]).stdout.strip() == b"true",
+               "Scoped down stopped a container owned by another Compose project")
+        stopped = {row[0] for row in cli.project_containers(deployment.project) if row[2] == "exited"}
+        demand(running <= stopped, "Scoped down removed or failed to stop an installed workload")
+    finally:
+        cli.atomic(operator, original)
+        cli.call(["docker", "rm", "-f", unrelated], check=False)
+        runtime.start()
+        runtime.verify_live()
 
 
 if __name__ == "__main__":
