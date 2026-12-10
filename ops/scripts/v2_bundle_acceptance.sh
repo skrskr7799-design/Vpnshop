@@ -22,6 +22,10 @@ for directory in /opt /usr/local/bin; do
   sudo -n chown root:root "$directory"
   sudo -n chmod go-w "$directory"
 done
+# v2.3.0 relied on the umask. Use a conventional protected parent for that
+# historical launcher, then explicitly exercise a permissive default ACL with
+# the current launcher during the fresh install.
+sudo -n setfacl -k /opt
 [[ -z $(docker ps -aq --filter label=com.docker.compose.project=vpnshop-single) ]]
 [[ -z $(docker volume ls -q --filter label=com.docker.compose.project=vpnshop-single) ]]
 registry=
@@ -412,8 +416,11 @@ sudo -n mv "$root" "$tmp/previous-install"
 sudo -n rm "$cli"
 
 heading "Clean candidate install and initial configure with a real terminal"
+sudo -n setfacl -m d:u::rwx,d:g::rwx,d:o::rwx /opt
 python3 "$harness" configure initial sudo -n python3 "$harness" run --archive "$bundle" \
   "$tmp/candidate/vpnshop.sh" install "$candidate" --role single --configure
+[[ $(sudo -n stat -c %a "$root/releases/$candidate") == 700 ]]
+sudo -n setfacl -k /opt
 sudo -n grep -Fx RESOURCE_PROFILE=micro "$root/config/resources.env"
 origins
 set_setting MZT_ENABLE_LOCAL_BACKUP 0

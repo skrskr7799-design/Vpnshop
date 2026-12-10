@@ -1161,7 +1161,7 @@ class Deployment:
                 directory = Path(tmp)
                 tag, archive = source.fetch(selection, directory, pinned=pinned, attest=attest)
                 staged = directory / "release"
-                staged.mkdir()
+                staged.mkdir(mode=0o700)
                 values, _, _ = unpack(archive, staged)
                 demand(values["VPNSHOP_VERSION"] == tag, "Archive and release version differ")
                 self.check_existing_project(role)
@@ -1280,7 +1280,7 @@ class Deployment:
     def stage(self, selection, source, directory, args):
         tag, archive = source.fetch(selection, directory, pinned=args.sha256, attest=args.attest)
         staged = directory / "release"
-        staged.mkdir()
+        staged.mkdir(mode=0o700)
         unpack(archive, staged)
         demand(manifest(staged)[0]["VPNSHOP_VERSION"] == tag, "Archive and release version differ")
         return staged, tag

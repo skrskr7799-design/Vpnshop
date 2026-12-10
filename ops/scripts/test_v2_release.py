@@ -390,6 +390,16 @@ class CLITests(ReleaseFixtures):
                 self.assertEqual(config, self.deploy.config.read_bytes())
         self.assertFalse(any("up" in call.args[0] or "run" in call.args[0] for call in self.call.call_args_list))
 
+    def test_release_directories_are_private_with_a_permissive_umask(self):
+        prior = os.umask(0)
+        try:
+            installed = self.install("edge")
+            self.assertEqual(installed.stat().st_mode & 0o777, 0o700)
+            self.update(self.candidate(), "--yes")
+            self.assertEqual(self.deploy.pointer("current").stat().st_mode & 0o777, 0o700)
+        finally:
+            os.umask(prior)
+
     def test_dry_run_does_not_switch_or_pull(self):
         current = self.install("edge")
         self.update(self.candidate(), "--dry-run", "--yes")
