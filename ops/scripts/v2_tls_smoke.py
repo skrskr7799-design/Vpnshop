@@ -276,7 +276,7 @@ USER 101:101
             for _ in range(20):
                 response = json.loads(docker("exec", container, "node", "-e", client, target, host,
                                              8443 if secure else 8080, path, json.dumps(headers), source))
-                if response[0] != "ECONNREFUSED":
+                if response[0] not in ("ECONNREFUSED", "ECONNRESET"):
                     return response
                 time.sleep(.25)
             raise RuntimeError("External ingress did not start")
@@ -287,8 +287,9 @@ USER 101:101
         storefront = external("external-http", "external-http", peer(api, link))
         address = peer(storefront, link)
         code, body, received_headers = proxy_request(api, address, headers)
+        assert code == 200, f"Expected trusted storefront ingress to return 200; got {code}"
         details = json.loads(body)
-        assert code == 200 and details["client"] == "198.51.100.14" and details["proto"] == "https"
+        assert details["client"] == "198.51.100.14" and details["proto"] == "https"
         assert details["host"] == details["forwardedHost"] == "shop.example.test" and "forwarded" not in details
         assert received_headers["strict-transport-security"] and received_headers["content-security-policy"]
         for forwarded in ("", "bad", "198.51.100.14, 203.0.113.39", "198.51.100.14:80"):
@@ -367,7 +368,7 @@ USER 101:101
             frames = [frame for frame in traceback.extract_tb(error.__traceback__) if frame.filename == __file__]
             trace = ", ".join(f"{frame.name} line {frame.lineno}" for frame in frames[-4:])
             detail = ""
-            if isinstance(error, AssertionError) and str(error).startswith("Expected trusted admin ingress"):
+            if isinstance(error, AssertionError) and str(error).startswith("Expected trusted "):
                 detail = ": " + str(error)
             print(f"::error file=ops/scripts/v2_tls_smoke.py,line={frames[-1].lineno}::"
                   f"Isolated ingress smoke failed ({type(error).__name__}, {trace}){detail}")
