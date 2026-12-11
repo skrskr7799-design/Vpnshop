@@ -47,6 +47,7 @@ def measure(services, duration):
                 cpu[name].append((final[name]["cpu"] - window[name]["cpu"]) / ((now - window_time) * 10_000))
             window_time, window = now, final
         time.sleep(.1)
+    reports = []
     for name in services:
         change = {key: final[name][key] - initial[name][key] for key in final[name]}
         report = {"service": name, "seconds": round(window_time - started, 1), "mean_cpu_percent": round(
@@ -56,7 +57,9 @@ def measure(services, duration):
             "peak_memory_mib": round(max(memory[name]) / 2**20, 2), "min_pids": min(pids[name]), "peak_pids": max(pids[name]),
             "cgroup_throttled_ms": round(change["throttled"] / 1000, 2), "throttled_periods": change["throttles"],
             "block_read_bytes": change["rbytes"], "block_write_bytes": change["wbytes"]}
-        print("::notice title=Runtime observation::" + json.dumps(report, separators=(",", ":")), flush=True)
+        reports.append(report)
+    # Keep the entire sample below the Actions per-step annotation limit.
+    print("::notice title=Runtime observation::" + json.dumps(reports, separators=(",", ":")), flush=True)
 
 
 if __name__ == "__main__":
