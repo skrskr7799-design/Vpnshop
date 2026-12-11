@@ -6,13 +6,14 @@ import { emailAvailable, env } from "../../config/env";
 import { generateToken, sha256 } from "../../lib/crypto";
 import { AppError } from "../../lib/errors";
 import { prisma } from "../../lib/prisma";
+import { observeOAuthCallback } from "../../lib/telemetry";
 import { authenticate } from "../auth/authenticate";
 import { ACCESS_COOKIE, REFRESH_COOKIE } from "../auth/auth.constants";
 import { verifyAccessToken } from "../auth/jwt";
 import { setAuthCookies } from "../auth/cookies";
 import { verifyAgainstDummy, verifyPassword } from "../auth/password";
 import { createSession, lockIdentityOwner, requireLiveFamily, revokeOtherDevices } from "../auth/session.service";
-import { clearFlowCookie, FLOW_TTL_MS, readFlowCookie, setFlowCookie } from "./flow-cookie";
+import { checkFlowCookieCapacity, clearFlowCookie, FLOW_TTL_MS, readFlowCookie, setFlowCookie } from "./flow-cookie";
 import { buildAuthorizationUrl, exchangeCode, verifyIdToken } from "./oidc";
 import { consumeProof, linkProfile, loginWithProfile, requireConsumedFlow } from "./oauth.service";
 import type { OAuthProvider, ProviderMap } from "./oauth.types";
@@ -36,7 +37,10 @@ const toWeb = (reply: FastifyReply, path: string, query: Record<string, string> 
   for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
   return reply.redirect(url.toString());
 };
-const newBrowser = (req: FastifyRequest, provider: OAuthProvider) => readFlowCookie(req, provider.id) ?? generateToken();
+const newBrowser = (req: FastifyRequest) => {
+  checkFlowCookieCapacity(req);
+  return generateToken();
+};
 // A login redirect may create a new identity only in a browser without a live session.
 export async function requireGuest(req: FastifyRequest) {
   const access = req.cookies[ACCESS_COOKIE];
@@ -105,11 +109,11 @@ export const oauthRoutes: FastifyPluginAsync<{ providers: ProviderMap }> = async
   app.get("/:provider/start", limit(30, "1 minute"), async (req, reply) => {
     const provider = resolveProvider(providerParam(req));
     await requireGuest(req);
-    const browser = newBrowser(req, provider);
+    const browser = newBrowser(req);
     const flow = await begin(prisma, provider, browser, {
       mode: "login", returnTo: sanitizeReturnTo((req.query as { returnTo?: unknown }).returnTo),
     });
-    setFlowCookie(reply, provider.id, browser);
+    setFlowCookie(reply, provider.id, flow.state, browser);
     return reply.redirect(authorize(provider, flow).authorizeUrl);
   });
 
@@ -151,13 +155,13 @@ export const oauthRoutes: FastifyPluginAsync<{ providers: ProviderMap }> = async
     }
     const provider = resolveProvider(input.method.toLowerCase());
     if (!before?.verifiedAt) throw new AppError(403, "REAUTH_FAILED");
-    const browser = newBrowser(req, provider);
+    const browser = newBrowser(req);
     const flow = await prisma.$transaction(async db => {
       await lockIdentityOwner(db, claims.userId);
       await requireLiveFamily(claims, db);
       return begin(db, provider, browser, { mode: "reauth", familyId: claims.sid, target: input.target, purpose });
     });
-    setFlowCookie(reply, provider.id, browser);
+    setFlowCookie(reply, provider.id, flow.state, browser);
     return reply.code(202).send(authorize(provider, flow));
   });
 
@@ -168,8 +172,7 @@ export const oauthRoutes: FastifyPluginAsync<{ providers: ProviderMap }> = async
     const key = sha256(checkoutKeySchema.parse(req.headers["idempotency-key"]));
     const returnTo = sanitizeReturnTo(input.returnTo);
     const fingerprint = sha256(JSON.stringify([input.confirmationId, returnTo]));
-    const browser = newBrowser(req, provider);
-    const flow = await prisma.$transaction(async db => {
+    const { flow, browser } = await prisma.$transaction(async db => {
       await lockIdentityOwner(db, claims.userId);
       await requireLiveFamily(claims, db);
       const existing = await db.oAuthFlow.findUnique({ where: { familyId_provider_requestKeyHash: {
@@ -177,18 +180,22 @@ export const oauthRoutes: FastifyPluginAsync<{ providers: ProviderMap }> = async
       } } });
       if (existing && existing.fingerprint !== fingerprint) throw new AppError(409, "IDEMPOTENCY_CONFLICT");
       if (existing) {
-        if (existing.browserHash !== sha256(browser) || existing.consumedAt || existing.expiresAt <= new Date()) {
+        const browser = readFlowCookie(req, provider.id, existing.state);
+        if (!browser || existing.browserHash !== sha256(browser) || existing.consumedAt || existing.expiresAt <= new Date()) {
           throw new AppError(409, "OAUTH_STATE");
         }
-        return existing;
+        return { flow: existing, browser };
       }
+      const browser = newBrowser(req);
       if (!(await consumeProof(db, claims, input.confirmationId, provider.authProvider, "LINK")).count) {
         throw new AppError(403, "REAUTH_REQUIRED");
       }
-      return begin(db, provider, browser, { mode: "link", familyId: claims.sid, returnTo, proofId: input.confirmationId,
-        requestKeyHash: key, fingerprint });
+      const flow = await begin(db, provider, browser, {
+        mode: "link", familyId: claims.sid, returnTo, proofId: input.confirmationId, requestKeyHash: key, fingerprint,
+      });
+      return { flow, browser };
     });
-    setFlowCookie(reply, provider.id, browser);
+    setFlowCookie(reply, provider.id, flow.state, browser);
     return authorize(provider, flow);
   });
 
@@ -216,19 +223,27 @@ export const oauthRoutes: FastifyPluginAsync<{ providers: ProviderMap }> = async
 
   app.get("/:provider/callback", limit(30, "1 minute"), async (req, reply) => {
     const provider = resolveProvider(providerParam(req));
-    const browser = readFlowCookie(req, provider.id);
-    clearFlowCookie(reply, provider.id);
     let failurePath = "/login";
+    let mode: "login" | "link" | "reauth" | undefined;
+    let checkpoint: "exchange" | "validate_token" | "local_completion" | undefined;
+    const complete = (path: string, query: Record<string, string>) => {
+      if (mode) observeOAuthCallback(req, provider.id, mode, "local_completion", "success");
+      return toWeb(reply, path, query);
+    };
     try {
       const { code, state, error } = callbackQuery.parse(req.query);
-      if (!browser || !state || (!code && !error)) throw new AppError(400, "OAUTH_STATE");
+      if (!state || (!code && !error)) throw new AppError(400, "OAUTH_STATE");
+      const browser = readFlowCookie(req, provider.id, state);
+      if (!browser) throw new AppError(400, "OAUTH_STATE");
       const now = new Date();
       const flow = await prisma.oAuthFlow.findFirst({ where: {
         state, provider: provider.id, browserHash: sha256(browser), expiresAt: { gt: now }, consumedAt: null,
       } });
       if (!flow || !(await prisma.oAuthFlow.updateMany({
-        where: { state, consumedAt: null, expiresAt: { gt: now } }, data: { consumedAt: now, verifier: "", nonce: null, browserHash: "" },
+        where: { state, provider: provider.id, browserHash: flow.browserHash, consumedAt: null, expiresAt: { gt: now } },
+        data: { consumedAt: now, verifier: "", nonce: null, browserHash: "" },
       })).count) throw new AppError(400, "OAUTH_STATE");
+      clearFlowCookie(reply, provider.id, state);
       if (flow.familyId) {
         failurePath = "/account/security";
         await authenticate(req);
@@ -236,12 +251,17 @@ export const oauthRoutes: FastifyPluginAsync<{ providers: ProviderMap }> = async
       }
       if (flow.mode === "login") await requireGuest(req);
       if (error || !code) throw new AppError(400, "OAUTH_DENIED");
+      if (flow.mode !== "login" && flow.mode !== "link" && flow.mode !== "reauth") throw new AppError(400, "OAUTH_STATE");
+      mode = flow.mode;
+      checkpoint = "exchange";
       const idToken = await exchangeCode(provider, { redirectUri: redirectUriFor(provider), code, codeVerifier: flow.verifier });
+      checkpoint = "validate_token";
       const claims = await verifyIdToken(provider, idToken, { nonce: flow.nonce ?? undefined });
       const profile = provider.toProfile(claims);
+      checkpoint = "local_completion";
       if (flow.mode === "link") {
         await linkProfile(req.auth!, provider.authProvider, profile, flow.state);
-        return toWeb(reply, flow.returnTo ?? "/account/security", { linked: provider.id });
+        return complete(flow.returnTo ?? "/account/security", { linked: provider.id });
       }
       if (flow.mode === "reauth" && flow.target && flow.purpose) {
         const authTime = typeof claims.auth_time === "number" ? claims.auth_time * 1000 : 0;
@@ -263,7 +283,7 @@ export const oauthRoutes: FastifyPluginAsync<{ providers: ProviderMap }> = async
           if (!identity?.verifiedAt || identity.providerId !== profile.providerId) throw new AppError(403, "REAUTH_FAILED");
           await db.identityProof.create({ data: { familyId: session.sid, target, purpose, expiresAt: proofExpiry() } });
         });
-        return toWeb(reply, "/account/security", { reauth: "ok" });
+        return complete("/account/security", { reauth: "ok" });
       }
       if (flow.mode !== "login") throw new AppError(400, "OAUTH_STATE");
 
@@ -277,8 +297,9 @@ export const oauthRoutes: FastifyPluginAsync<{ providers: ProviderMap }> = async
         return createSession(user, { ip: req.ip, userAgent: req.headers["user-agent"], loginMethod: provider.authProvider }, db);
       });
       setAuthCookies(reply, tokens);
-      return toWeb(reply, flow.returnTo ?? "/account", { "signed-in-with": provider.id });
+      return complete(flow.returnTo ?? "/account", { "signed-in-with": provider.id });
     } catch (err) {
+      if (mode && checkpoint) observeOAuthCallback(req, provider.id, mode, checkpoint, "failure");
       if (err instanceof AppError) return toWeb(reply, failurePath, { error: err.code });
       if (err instanceof z.ZodError) return toWeb(reply, failurePath, { error: "OAUTH_STATE" });
       req.log.warn({ provider: provider.id }, "OAuth callback failed");

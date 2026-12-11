@@ -46,7 +46,7 @@ jobs:
           MZT_V2_EDGE_IMAGE: mzt-ci-edge:${{ github.sha }}
         run: PYTHONDONTWRITEBYTECODE=1 python3 ops/scripts/v2_tls_smoke.py
       - name: Start the disposable Single deployment and verify local backup
-        run: MZT_V2_SMOKE=1 MZT_V2_CLI_SMOKE=1 MZT_V2_MICRO=1 ops/scripts/smoke.sh
+        run: MZT_V2_SMOKE=1 MZT_V2_CLI_SMOKE=1 MZT_V2_MICRO=1 MZT_RUNTIME_AUDIT=1 ops/scripts/smoke.sh
   artifacts:
     name: Test release selection, CLI recovery and deploy artifacts
     runs-on: ubuntu-24.04
@@ -81,15 +81,37 @@ jobs:
     permissions:
       contents: read
       attestations: read
-    name: Standalone bundle and configuration acceptance
+    name: Standalone bundle and configuration acceptance (Compose ${{ matrix.compose }})
     runs-on: ubuntu-24.04
     timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - compose: '2.40.0'
+            sha256: bd5835ccbbf06a42dcb5294c65e34a4634b34447afb9ed6fc7adf18a000e0f99
+          - compose: '5.8.1'
+            sha256: cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
           # The predecessor reader verifies source and image ancestry.
           fetch-depth: 0
+      - name: Select and verify the exact Compose version
+        env:
+          COMPOSE_VERSION: ${{ matrix.compose }}
+          COMPOSE_CHECKSUM: ${{ matrix.sha256 }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location \
+            "https://github.com/docker/compose/releases/download/v$COMPOSE_VERSION/docker-compose-linux-x86_64" \
+            -o "$RUNNER_TEMP/docker-compose"
+          printf '%s  %s\n' "$COMPOSE_CHECKSUM" "$RUNNER_TEMP/docker-compose" | sha256sum -c -
+          sudo install -D -m 0755 "$RUNNER_TEMP/docker-compose" /usr/local/lib/docker/cli-plugins/docker-compose
+          [[ "$(docker compose version --short)" == "$COMPOSE_VERSION" ]]
+          [[ "$(sudo docker compose version --short)" == "$COMPOSE_VERSION" ]]
+          docker version --format 'Docker Engine {{.Server.Version}}'
       - name: Build release worktree images
         run: PYTHONDONTWRITEBYTECODE=1 python3 ops/scripts/v2_release.py build-candidate
       - name: Exercise the package on a disposable Docker host
@@ -103,6 +125,48 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: standalone-acceptance-${{ github.sha }}
+          name: standalone-acceptance-${{ github.sha }}-compose-${{ matrix.compose }}
           path: ${{ runner.temp }}/standalone-acceptance.log
+          if-no-files-found: ignore
+
+  reliability-patch:
+    if: github.head_ref == 'work/rel-v2.4.1' || github.ref_name == 'work/rel-v2.4.1'
+    name: v2.4.0 → v2.4.1 → v2.4.0 (Compose 5.8.1)
+    permissions:
+      contents: read
+      attestations: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify and select Docker Compose 5.8.1
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location \
+            https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-linux-x86_64 \
+            -o "$RUNNER_TEMP/docker-compose"
+          printf '%s  %s\n' cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359 "$RUNNER_TEMP/docker-compose" | sha256sum -c -
+          sudo install -D -m 0755 "$RUNNER_TEMP/docker-compose" /usr/local/lib/docker/cli-plugins/docker-compose
+          [[ "$(docker compose version --short)" == 5.8.1 ]]
+          [[ "$(sudo docker compose version --short)" == 5.8.1 ]]
+          docker version --format 'Docker Engine {{.Server.Version}}'
+      - name: Build release worktree images
+        run: python3 ops/scripts/v2_release.py build-candidate
+      - name: Verify upgrade and rollback of the disposable installation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          bash ops/scripts/v2_bundle_acceptance.sh --v2.4.1 2>&1 | tee "$RUNNER_TEMP/reliability-patch.log"
+      - name: Upload rehearsal transcript
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: reliability-patch-${{ github.sha }}-compose-5.8.1
+          path: ${{ runner.temp }}/reliability-patch.log
           if-no-files-found: ignore

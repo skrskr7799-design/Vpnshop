@@ -189,7 +189,8 @@ docker run --rm --network "${COMPOSE_PROJECT_NAME}_admin-ingress" --read-only --
       .on("error", e => { console.error("Isolated ACL TLS request failed", e.code); process.exit(1); });'
 jq -nc --arg password "smoke-$(openssl rand -hex 18)" '{email:"synthetic@example.invalid",password:$password,name:"Smoke_Registration"}' > "$tmp/customer.credentials"
 request public 18443 -fsS -X POST -H 'Origin: https://public.mzt.test:18443' -H 'Content-Type: application/json' \
-  --data-binary @"$tmp/customer.credentials" https://public.mzt.test:18443/api/auth/register | jq -e '.ok and (.registrationReference | type == "string")'
+  --data-binary @"$tmp/customer.credentials" https://public.mzt.test:18443/api/auth/register > "$tmp/registered.json"
+jq -e '.ok and (.registrationReference | type == "string")' "$tmp/registered.json" >/dev/null
 dc exec -T db psql -U postgres -d vpnshop -At <<'SQL' | grep -qx t
 SELECT EXISTS (
   SELECT FROM "PendingRegistration" r JOIN "MztName" n ON n."pendingId" = r.id
@@ -337,6 +338,38 @@ wait_readiness public-api 3000 /api/ready 503
 if dc run --rm --no-deps migrator >/dev/null 2>&1; then echo "Migration gate accepted a failed migration"; exit 1; fi
 dc exec -T db psql -U postgres -d vpnshop -v ON_ERROR_STOP=1 -c   "DELETE FROM \"_prisma_migrations\" WHERE id = 'ops-smoke-failed'" >/dev/null
 wait_readiness public-api 3000 /api/ready 200
+if [[ "${MZT_RUNTIME_AUDIT:-0}" == 1 ]]; then
+  samples=()
+  for service in public-api admin-api worker billing db exporter prometheus alertmanager alert-sink; do
+    samples+=("$service=$(dc ps -q "$service")")
+  done
+  sudo -n python3 -B ops/scripts/runtime_observe.py 75 "${samples[@]}"
+  dc exec -T exporter node -e '
+    const read = async path => {
+      const response = await fetch("http://prometheus:9090/api/v1/" + path, {signal: AbortSignal.timeout(5000)});
+      if (!response.ok) throw Error("Prometheus fixture API failed");
+      return (await response.json()).data;
+    };
+    const allowed = new Set(["public-api", "admin-api", "postgres-operations"]);
+    Promise.all([read("targets?state=active"), read("status/tsdb"), read("rules")]).then(([targets, tsdb, rules]) => {
+      const summary = targets.activeTargets.filter(target => allowed.has(target.scrapePool)).map(target => ({
+        job: target.scrapePool, status: target.health, scrape_seconds: target.lastScrapeDuration,
+      }));
+      if (summary.length !== 3 || summary.some(target => target.status !== "up")) process.exit(1);
+      const evaluation = rules.groups.map(group => ({ rule_count: group.rules.length, evaluation_seconds: group.evaluationTime }));
+      console.log("::notice title=Monitoring targets and series::" + JSON.stringify({
+        targets: summary, series: tsdb.headStats.numSeries, rule_groups: evaluation,
+      }));
+    }).catch(() => process.exit(1));
+  '
+  # The monitoring role is used for the real exporter SQL on this test dataset.
+  dc exec -T db psql -U postgres -d vpnshop -XqAt -v ON_ERROR_STOP=1 \
+    -c 'SET ROLE mzt_monitor; EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT * FROM mzt_operational_metrics' |
+    jq -c '.[0] | {execution_ms: ."Execution Time", shared_hits: .Plan."Shared Hit Blocks", shared_reads: .Plan."Shared Read Blocks"}' |
+    sed 's/^/::notice title=Exporter SQL fixture::/'
+  bash ops/scripts/runtime-health-experiment.sh "$prefix-application:$revision"
+fi
+
 if [[ "${MZT_V2_MICRO:-0}" == 1 ]]; then
   {
     echo '### Micro profile memory after deployment, synthetic activity and backup'
@@ -357,6 +390,32 @@ dc stop -t 25 worker public-api
 for service in worker public-api; do
   [[ "$(docker inspect --format '{{.State.ExitCode}}' "$(dc ps -aq "$service")")" == 0 ]]
 done
+if [[ "${MZT_RELEASE_FAILURES:-0}" == 1 || "${MZT_V2_CLI_SMOKE:-0}" == 1 ]]; then
+  # Synthetic credentials go only through stdin, never Docker argv or service logs.
+  correlation=$(cat /proc/sys/kernel/random/uuid)
+  local_admin=(docker compose --env-file "$tmp/settings" --profile monitoring "${stack[@]}")
+  if [[ "${MZT_V2_SMOKE:-0}" == 1 ]]; then
+    local_admin+=(run -T --rm --no-deps admin-local)
+  else
+    # The legacy admin-api has a static monitoring address. Run the fixture
+    # command in that container so it does not contend for the same address.
+    local_admin+=(exec -T admin-api node dist/admin-local.js)
+  fi
+  local_identity() {
+    local operation=$1
+    if ! "${local_admin[@]}" "$operation" 2>"$tmp/local-admin.stderr"; then
+      local code
+      code=$(grep -m1 -E '^(LOCAL_ADMIN_[A-Z0-9_]+|STAFF_[A-Z_]+|INVALID_LOCAL_INPUT|OWNER_[A-Z_]+)$' "$tmp/local-admin.stderr" || true)
+      printf '::error::Isolated admin %s failed (%s)\n' "$operation" "${code:-container execution failed}" >&2
+      return 1
+    fi
+  }
+  bootstrap_owner() {
+    jq -n --arg id "$correlation" '{username:"isolated-owner",password:("synthetic-"+$id),correlationId:$id}' |
+      local_identity bootstrap |
+      jq -e '.username == "isolated-owner" and .role == "OWNER"'
+  }
+fi
 if [[ "${MZT_RELEASE_FAILURES:-0}" == 1 ]]; then
   dc up -d --wait --no-deps public-api worker
   # Retrieve the test email from its durable encrypted outbox without echoing plaintext.
@@ -378,6 +437,33 @@ if [[ "${MZT_RELEASE_FAILURES:-0}" == 1 ]]; then
     --data-binary @"$tmp/verify.json" "$origin/api/auth/verify-email")" == 204 ]]
   [[ "$(request public 18443 -sS -w '%{http_code}' -o /dev/null -H "Origin: $origin" -H 'Content-Type: application/json' \
     --data-binary @"$tmp/verify.json" "$origin/api/auth/verify-email")" == 400 ]]
+  login_status=$(request public 18443 -sS -w '%{http_code}' -o /dev/null -H "Origin: $origin" \
+    -H 'Content-Type: application/json' --data-binary @"$tmp/customer.credentials" "$origin/api/auth/login")
+  if [[ "$login_status" != 401 ]]; then
+    printf '::error::Verified registration must await administrative activation (HTTP %s)\n' "$login_status"
+    exit 1
+  fi
+  bootstrap_owner
+  admin_origin=https://admin.mzt.test:18444
+  admin_request() {
+    request admin 18444 -fsS -H "Origin: $admin_origin" -H 'Content-Type: application/json' "$@"
+  }
+  jq -n --arg id "$correlation" '{username:"isolated-owner",password:("synthetic-"+$id)}' >"$tmp/staff-login"
+  admin_request --data-binary @"$tmp/staff-login" "$admin_origin/api/auth/login" >"$tmp/staff-stage"
+  jq -e 'select(.step == "enroll_2fa") | {stageToken}' "$tmp/staff-stage" >"$tmp/staff-start"
+  admin_request --data-binary @"$tmp/staff-start" "$admin_origin/api/auth/2fa/enroll/start" >"$tmp/staff-totp"
+  python3 ops/scripts/totp_fixture_payload.py "$tmp/staff-start" "$tmp/staff-totp" >"$tmp/staff-confirm"
+  admin_request -c "$tmp/staff.cookies" --data-binary @"$tmp/staff-confirm" \
+    "$admin_origin/api/auth/2fa/enroll/confirm" >/dev/null
+  admin_request -b "$tmp/staff.cookies" "$admin_origin/api/users/registrations" |
+    jq -e '.items[] | select(.email == "synthetic@example.invalid") | {id, version}' >"$tmp/staff-registration"
+  target=$(jq -er '.id' "$tmp/staff-registration")
+  jq -n --slurpfile pending "$tmp/staff-registration" --slurpfile claimant "$tmp/registered.json" \
+    '{expectedVersion:$pending[0].version,command:{registrationReference:$claimant[0].registrationReference}}' >"$tmp/staff-activation"
+  admin_request -b "$tmp/staff.cookies" -H "Idempotency-Key: $(cat /proc/sys/kernel/random/uuid)" \
+    --data-binary @"$tmp/staff-activation" "$admin_origin/api/commands/user.registration.activate/$target" |
+    jq -e '.status == "SUCCEEDED" and .result.active' >/dev/null
+  rm -f "$tmp"/staff-{login,stage,start,totp,confirm,registration,activation} "$tmp/staff.cookies" "$tmp/registered.json"
   request public 18443 -fsS -c "$tmp/customer.cookies" -D "$tmp/login.headers" -o /dev/null -H "Origin: $origin" -H 'Content-Type: application/json' \
     --data-binary @"$tmp/customer.credentials" "$origin/api/auth/login"
   tr -d '\r' < "$tmp/login.headers" | grep -Eqi '^set-cookie: vpn_at=.*; Secure;.*HttpOnly;.*SameSite=Lax|^set-cookie: vpn_at=.*; HttpOnly;.*Secure;.*SameSite=Lax'
@@ -439,22 +525,7 @@ SQL
   fi
 fi
 if [[ "${MZT_V2_CLI_SMOKE:-0}" == 1 ]]; then
-  # Synthetic credentials go only through stdin, never Docker argv or service logs.
-  correlation=$(cat /proc/sys/kernel/random/uuid)
-  local_admin=(docker compose --env-file "$tmp/settings" --profile monitoring "${stack[@]}"
-    run -T --rm --no-deps admin-local)
-  local_identity() {
-    local operation=$1
-    if ! "${local_admin[@]}" "$operation" 2>"$tmp/local-admin.stderr"; then
-      local code
-      code=$(grep -m1 -E '^(LOCAL_ADMIN_[A-Z0-9_]+|STAFF_[A-Z_]+|INVALID_LOCAL_INPUT|OWNER_[A-Z_]+)$' "$tmp/local-admin.stderr" || true)
-      printf '::error::Isolated admin %s failed (%s)\n' "$operation" "${code:-container execution failed}" >&2
-      return 1
-    fi
-  }
-  jq -n --arg id "$correlation" '{username:"isolated-owner",password:("synthetic-"+$id),correlationId:$id}' |
-    local_identity bootstrap |
-    jq -e '.username == "isolated-owner" and .role == "OWNER"'
+  if [[ "${MZT_RELEASE_FAILURES:-0}" != 1 ]]; then bootstrap_owner; fi
   local_identity list |
     jq -e 'any(.[]; .username == "isolated-owner" and .role == "OWNER")'
   dc stop -t 25 admin-api

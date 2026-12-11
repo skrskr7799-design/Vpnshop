@@ -8,6 +8,14 @@ harness=$PWD/ops/scripts/v2_bundle_acceptance.py
 fixtures=$PWD/ops/scripts
 previous=v2.3.0
 candidate=v99.0.0
+notes_args=()
+patch=false
+if [[ ${1:-} == --v2.4.1 ]]; then
+  previous=v2.4.0
+  candidate=v2.4.1
+  patch=true
+  notes_args=(--notes "$PWD/docs/releases/V2.4.1_RELEASE_NOTES.json")
+fi
 port=18443
 admin_port=18444
 origin=https://public.mzt.test:$port
@@ -136,7 +144,165 @@ get_public() {
     "$origin/$route" "$@"
 }
 
-heading "Published v2.3.0, verified install, and baseline data"
+start_proxy() {
+  local upstream=$1 tls=$2 peer=198.51.100.15 admin_server=
+  mkdir -p "$tmp/proxy"
+  if $patch; then
+    peer=127.0.0.1
+    cp "$tmp/admin-old.crt" "$tmp/admin-old.key" "$tmp/proxy/"
+    admin_server=$(cat <<NGINX
+  server {
+    listen 127.0.0.1:$admin_port ssl;
+    ssl_certificate /fixture/admin-old.crt;
+    ssl_certificate_key /fixture/admin-old.key;
+    location / {
+      proxy_pass http://127.0.0.1:18081;
+      proxy_set_header Host admin.mzt.test:$admin_port;
+      proxy_set_header X-Forwarded-Proto https;
+      proxy_set_header X-Forwarded-For 127.0.0.1;
+      proxy_set_header X-Real-IP "";
+      proxy_set_header Forwarded "";
+    }
+  }
+NGINX
+)
+  fi
+  cp "$tmp/public-old.crt" "$tmp/public-old.key" "$tmp/proxy/"
+  cat >"$tmp/proxy/nginx.conf" <<NGINX
+pid /tmp/acceptance-nginx.pid;
+error_log stderr;
+events {}
+http {
+  access_log off;
+  client_body_temp_path /tmp/acceptance-client;
+  proxy_temp_path /tmp/acceptance-proxy;
+  fastcgi_temp_path /tmp/acceptance-fastcgi;
+  scgi_temp_path /tmp/acceptance-scgi;
+  uwsgi_temp_path /tmp/acceptance-uwsgi;
+  server {
+    listen 127.0.0.1:$port ssl;
+    ssl_certificate /fixture/public-old.crt;
+    ssl_certificate_key /fixture/public-old.key;
+    location / {
+      proxy_pass $upstream;
+      proxy_set_header Host public.mzt.test:$port;
+      proxy_set_header X-Forwarded-Proto https;
+      proxy_set_header X-Forwarded-Host public.mzt.test:$port;
+      proxy_set_header X-Forwarded-For $peer;
+      proxy_set_header X-Real-IP "";
+      $tls
+    }
+  }
+  $admin_server
+}
+NGINX
+  local edge_image
+  edge_image=$(docker inspect --format '{{.Config.Image}}' "$(container public-edge)")
+  proxy=$(docker run -d --network host --user "$(id -u):$(id -g)" --cap-drop ALL \
+    --security-opt no-new-privileges --entrypoint nginx -v "$tmp/proxy:/fixture:ro" "$edge_image" \
+    -g 'daemon off;' -c /fixture/nginx.conf)
+  if ! curl --noproxy '*' --retry 5 --retry-connrefused --max-time 10 --silent --show-error --fail \
+      --resolve "public.mzt.test:$port:127.0.0.1" --cacert "$tmp/public-old.crt" \
+      "https://public.mzt.test:$port/api/ready" >/dev/null; then
+    docker logs --tail 8 "$proxy" 2>&1 | sed 's/^/::error title=Isolated reverse proxy::/'
+    return 1
+  fi
+}
+stop_proxy() { docker stop "$proxy" >/dev/null; docker rm "$proxy" >/dev/null; proxy=; }
+
+admin_http() {
+  curl --noproxy '*' --silent --show-error --max-time 10 --fail-with-body \
+    --cacert "$tmp/admin-old.crt" --resolve "admin.mzt.test:$admin_port:127.0.0.1" \
+    -H "Origin: https://admin.mzt.test:$admin_port" -H 'Content-Type: application/json' \
+    "$@"
+}
+
+configure_patch() {
+  set_setting PASSKEY_CUSTOMER_ENABLED true
+  set_setting PASSKEY_STAFF_ENABLED true
+  set_setting TELEGRAM_CLIENT_ID 123456789
+  set_setting TELEGRAM_AUTH_ENABLED true
+  set_setting TELEGRAM_OIDC_VERIFIED true
+  set_setting MZT_ENABLE_OAUTH_EGRESS 1
+  for scope in PUBLIC ADMIN; do set_setting "${scope}_INGRESS_MODE" external-http; done
+  set_setting PUBLIC_HTTP_PORT 18080
+  set_setting ADMIN_HTTP_PORT 18081
+  set_setting PUBLIC_TRUSTED_PROXIES 192.0.2.10
+  set_setting ADMIN_TRUSTED_PROXIES 192.0.2.10
+  printf '%s\n' RESOURCE_PROFILE=small | sudo -n tee "$root/config/resources.env" >/dev/null
+  sudo -n chmod 0600 "$root/config/resources.env"
+  openssl rand -hex 32 >"$tmp/telegram-fixture"
+  sudo -n install -m 0400 -o 1000 -g 1000 "$tmp/telegram-fixture" "$root/secrets/telegram_client_secret"
+}
+
+bring_up_patch_proxy() {
+  local scope zone upstream browser_port peer
+  for scope in PUBLIC ADMIN; do
+    if [[ $scope == PUBLIC ]]; then
+      zone=public; upstream=18080; browser_port=$port
+    else
+      zone=admin; upstream=18081; browser_port=$admin_port
+    fi
+    [[ $(requests -H "Host: $zone.mzt.test:$browser_port" "http://127.0.0.1:$upstream/") == 403 ]]
+    peer=$(docker logs "$(container "$zone-edge")" 2>&1 |
+      jq -Rrs 'split("\n") | map(fromjson? | select(.event=="untrusted-ingress-peer") | .peer) | last // empty')
+    [[ -n $peer ]]
+    set_setting "${scope}_TRUSTED_PROXIES" "$peer"
+  done
+  vp config apply --yes
+  start_proxy http://127.0.0.1:18080 ''
+}
+
+seed_patch_owner() {
+  local target="https://admin.mzt.test:$admin_port/api/auth"
+  openssl rand -hex 24 >"$tmp/owner-password"
+  vp admin bootstrap --username release-owner --password-stdin <"$tmp/owner-password"
+  jq -n --rawfile password "$tmp/owner-password" '{username:"release-owner",password:($password|rtrimstr("\n"))}' >"$tmp/owner-login"
+  admin_http --data-binary @"$tmp/owner-login" "$target/login" >"$tmp/owner-stage"
+  jq -e '.step == "enroll_2fa"' "$tmp/owner-stage" >/dev/null
+  jq '{stageToken}' "$tmp/owner-stage" >"$tmp/owner-start"
+  admin_http --data-binary @"$tmp/owner-start" "$target/2fa/enroll/start" >"$tmp/owner-totp"
+  python3 "$fixtures/totp_fixture_payload.py" "$tmp/owner-start" "$tmp/owner-totp" >"$tmp/owner-confirm"
+  admin_http -c "$tmp/owner.cookies" --data-binary @"$tmp/owner-confirm" "$target/2fa/enroll/confirm" >/dev/null
+  sql <"$fixtures/v241_release_acceptance.sql"
+}
+
+check_patch_access() {
+  local target="https://admin.mzt.test:$admin_port/api"
+  admin_http -b "$tmp/owner.cookies" "$target/me" |
+    jq -e '.user.role == "OWNER" and .security.enrolled and .security.policy == "required"' >/dev/null
+  admin_http -b "$tmp/owner.cookies" "$target/auth/staff-passkeys" |
+    jq -e '.items | length == 1 and .[0].label == "Patch persistence fixture"' >/dev/null
+  curl --noproxy '*' -fsS --cacert "$tmp/public-old.crt" --resolve "public.mzt.test:$port:127.0.0.1" \
+    -b "$tmp/customer.cookies" "$origin/api/auth/passkeys" |
+    jq -e '.items | length == 1 and .[0].label == "Patch persistence fixture"' >/dev/null
+  curl --noproxy '*' -fsS --cacert "$tmp/public-old.crt" --resolve "public.mzt.test:$port:127.0.0.1" \
+    "$origin/api/auth/oauth/providers" | jq -e '.providers.telegram' >/dev/null
+  [[ $(get_public api/ready) == 200 ]]
+  check_session
+}
+
+patch_snapshot() {
+  db_identity
+  db_fingerprint
+  controls
+  sudo -n sha256sum "$root/state/applied-config"
+  docker volume ls -q --filter label=com.docker.compose.project=vpnshop-single | sort
+  docker exec "$(container db)" pg_dump -U postgres --schema-only vpnshop |
+    sed '/^\\restrict /d; /^\\unrestrict /d' | sha256sum
+  sudo -n find "$root/secrets" "$root/state/config-revisions/$(config_state)" -type f -print0 |
+    sort -z | sudo -n xargs -0 sha256sum
+  sql <<'SQL'
+SELECT 'staff', md5(to_jsonb(t)::text) FROM "StaffCredential" t WHERE username='release-owner';
+SELECT 'totp', md5(to_jsonb(t)::text) FROM "AdminTotp" t;
+SELECT 'admin-session', id, "factorVerified", policy FROM "AdminSession" WHERE "revokedAt" IS NULL;
+SELECT 'customer-session', id, "userId" FROM "Session" WHERE "revokedAt" IS NULL ORDER BY id;
+SELECT 'keys', md5(to_jsonb(t)::text) FROM "PasskeyCredential" t ORDER BY id;
+SELECT 'identity', md5(to_jsonb(t)::text) FROM "AuthIdentity" t ORDER BY id;
+SQL
+}
+
+heading "Published $previous, verified install, and baseline data"
 # Exercise the same predecessor path as production publication, with the actual
 # attested historical archive, before pulling any images or installing it.
 mkdir "$tmp/previous"
@@ -156,6 +322,25 @@ tar -xzf "$tmp/previous/vpnshop-deploy-$previous.tar.gz" -C "$tmp/predecessor"
 for image in $(jq -r '.images[].reference' "$tmp/predecessor/release-images.json"); do
   docker pull "$image"
 done
+if $patch; then
+  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$fixtures" python3 - "$tmp/predecessor" <<'PY_PLAN'
+from pathlib import Path
+import sys
+from release_bundle import manifest
+from v2_release import fingerprints, migration_history, verify_registry
+env, history, metadata = manifest(Path(sys.argv[1]))
+assert env["GIT_SHA"] == "5f02cfb4cedee243a92fa2d5528599ce1c0aeea6" and history == migration_history()
+current = fingerprints()
+reuse = sorted(name for name, previous in metadata["images"].items() if previous["fingerprint"] == current[name])
+assert "db" in reuse
+for name in reuse:
+    assert verify_registry(name, metadata["images"][name]), f"Unable to reuse published image {name}"
+print("::notice title=Patch plan::Reuse " + ", ".join(reuse) + "; build " + ", ".join(sorted(current.keys() - set(reuse))) + "; migration history unchanged")
+PY_PLAN
+  gh attestation verify "$tmp/previous/vpnshop.sh" -R skrskr7799-design/Vpnshop \
+    --signer-workflow skrskr7799-design/Vpnshop/.github/workflows/release-images.yml \
+    --source-ref refs/heads/main --deny-self-hosted-runners
+fi
 legacy_archive="$tmp/previous/vpnshop-deploy-$previous.tar.gz"
 gh attestation verify "$legacy_archive" -R skrskr7799-design/Vpnshop \
   --signer-workflow skrskr7799-design/Vpnshop/.github/workflows/release-images.yml \
@@ -166,8 +351,10 @@ sudo -n python3 "$harness" run --archive "$legacy_archive" "$tmp/previous/vpnsho
 origins
 tls_material admin old
 tls_material public old
-install_tls admin old
-install_tls public old
+if $patch; then configure_patch; else
+  install_tls admin old
+  install_tls public old
+fi
 openssl rand -base64 32 | sudo -n sh -c "umask 077; cat > '$root/secrets/logical_key'; chown 999:999 '$root/secrets/logical_key'; chmod 0400 '$root/secrets/logical_key'"
 # Validate the exact publisher-owned layout before the first native launch.
 previous_release="$root/releases/$previous"
@@ -181,6 +368,7 @@ for directory in "$root" "$root/state" "$root/releases" "$root/secrets" "$root/b
   [[ $(sudo -n stat -c %F "$directory") == directory ]]
 done
 vp up
+if $patch; then bring_up_patch_proxy; fi
 [[ $(get_public api/ready) == 200 ]]
 jq -nc --arg password "df5-$(openssl rand -hex 24)" \
   '{email:"df5@example.invalid",password:$password,name:"DF5_Fixture"}' >"$tmp/registration"
@@ -200,7 +388,13 @@ jq -e '.users == 1 and .orders == 1 and .payments == 1 and .ledger == 1 and .all
        and .grants == 1 and .jobs == 1' < <(head -n1 "$tmp/predecessor-controls") >/dev/null
 [[ $(wc -l <"$tmp/predecessor-controls") == 2 ]]
 vp backup
-[[ ! -e $root/state/applied-config ]]
+if $patch; then
+  seed_patch_owner
+  check_patch_access
+  sudo -n sha256sum "$cli" | cut -d ' ' -f1 >"$tmp/published-cli"
+else
+  [[ ! -e $root/state/applied-config ]]
+fi
 end
 
 heading "Build private immutable candidate bundle and upgrade with the predecessor CLI"
@@ -218,7 +412,7 @@ for endpoint in localhost localhost:443 ghcr.io; do
 done
 curl --noproxy '*' --retry 8 --retry-connrefused --retry-all-errors --max-time 5 \
   --silent --show-error --fail --cacert "$tmp/registry.crt" https://ghcr.io/v2/ >/dev/null
-if ! python3 "$harness" bundle "$tmp/predecessor" "$tmp/candidate" >"$tmp/candidate-build.log" 2>&1; then
+if ! python3 "$harness" bundle "$tmp/predecessor" "$tmp/candidate" --version "$candidate" "${notes_args[@]}" >"$tmp/candidate-build.log" 2>&1; then
   cat "$tmp/candidate-build.log"
   tail -10 "$tmp/candidate-build.log" | sed -E 's/[%]/%25/g; s/^/::error title=Local immutable candidate::/'
   exit 1
@@ -228,6 +422,15 @@ bundle="$tmp/candidate/vpnshop-deploy-$candidate.tar.gz"
 db_identity() {
   docker inspect "$(container db)" | jq -c '.[0] | {Id, started: .State.StartedAt, mounts: (.Mounts | sort_by(.Destination))}'
 }
+if $patch; then
+  (cd "$tmp/candidate" && sha256sum -c ./*.sha256)
+  bash -n "$tmp/candidate/vpnshop.sh"
+  python3 "$fixtures/v2_release.py" scan-bundle "$bundle"
+  patch_snapshot >"$tmp/patch-original"
+  sudo -n python3 "$harness" run --archive "$bundle" "$cli" update "$candidate" --dry-run
+  patch_snapshot >"$tmp/patch-planned"
+  cmp "$tmp/patch-original" "$tmp/patch-planned"
+fi
 before_db=$(db_identity)
 phase='Apply candidate using the published installer'
 update_candidate() {
@@ -248,11 +451,32 @@ if [[ $(db_identity) != "$before_db" ]]; then
   echo '::error::Compatible upgrade changed the database container, start time or mounts'
   exit 1
 fi
+if $patch; then
+  vp version | grep -F "$candidate"
+  [[ $(sudo -n sha256sum "$cli" | cut -d ' ' -f1) == "$(sha256sum "$tmp/candidate/vpnshop.sh" | cut -d ' ' -f1)" ]]
+  check_patch_access
+  vp config check
+  vp config apply --yes | grep -F 'Configuration already applied'
+  patch_snapshot >"$tmp/patch-updated"
+  cmp "$tmp/patch-original" "$tmp/patch-updated"
+fi
 phase='Roll back against the compatible predecessor database'
 vp rollback --yes
 vp version | grep -F "$previous"
 [[ $(get_public api/ready) == 200 ]]
 check_session
+if $patch; then
+  [[ $(sudo -n sha256sum "$cli" | cut -d ' ' -f1) == "$(cat "$tmp/published-cli")" ]]
+  check_patch_access
+  vp config check
+  vp config apply --yes | grep -F 'Configuration already applied'
+  patch_snapshot >"$tmp/patch-rolled-back"
+  cmp "$tmp/patch-original" "$tmp/patch-rolled-back"
+  vp down
+  end
+  echo "::notice title=v2.4.1 patch round trip::Verified v2.4.0 update and rollback with External HTTP, Telegram, both Passkey realms, OWNER and unchanged state"
+  exit
+fi
 controls >"$tmp/rollback-controls"
 cmp "$tmp/predecessor-controls" "$tmp/rollback-controls"
 phase='Reapply the candidate following successful release rollback'
@@ -354,50 +578,6 @@ set_setting PUBLIC_TRUSTED_PROXIES "$peer"
 vp config apply --yes
 [[ $(requests -H "Host: public.mzt.test:$port" http://127.0.0.1:18080/) == 403 ]]
 
-start_proxy() {
-  local upstream=$1 tls=$2
-  mkdir -p "$tmp/proxy"
-  cp "$tmp/public-old.crt" "$tmp/public-old.key" "$tmp/proxy/"
-  cat >"$tmp/proxy/nginx.conf" <<NGINX
-pid /tmp/acceptance-nginx.pid;
-error_log stderr;
-events {}
-http {
-  access_log off;
-  client_body_temp_path /tmp/acceptance-client;
-  proxy_temp_path /tmp/acceptance-proxy;
-  fastcgi_temp_path /tmp/acceptance-fastcgi;
-  scgi_temp_path /tmp/acceptance-scgi;
-  uwsgi_temp_path /tmp/acceptance-uwsgi;
-  server {
-    listen 127.0.0.1:$port ssl;
-    ssl_certificate /fixture/public-old.crt;
-    ssl_certificate_key /fixture/public-old.key;
-    location / {
-      proxy_pass $upstream;
-      proxy_set_header Host public.mzt.test:$port;
-      proxy_set_header X-Forwarded-Proto https;
-      proxy_set_header X-Forwarded-Host public.mzt.test:$port;
-      proxy_set_header X-Forwarded-For 198.51.100.15;
-      proxy_set_header X-Real-IP "";
-      $tls
-    }
-  }
-}
-NGINX
-  local edge_image
-  edge_image=$(docker inspect --format '{{.Config.Image}}' "$(container public-edge)")
-  proxy=$(docker run -d --network host --user "$(id -u):$(id -g)" --cap-drop ALL \
-    --security-opt no-new-privileges --entrypoint nginx -v "$tmp/proxy:/fixture:ro" "$edge_image" \
-    -g 'daemon off;' -c /fixture/nginx.conf)
-  if ! curl --noproxy '*' --retry 5 --retry-connrefused --max-time 10 --silent --show-error --fail \
-      --resolve "public.mzt.test:$port:127.0.0.1" --cacert "$tmp/public-old.crt" \
-      "https://public.mzt.test:$port/api/ready" >/dev/null; then
-    docker logs --tail 8 "$proxy" 2>&1 | sed 's/^/::error title=Isolated reverse proxy::/'
-    return 1
-  fi
-}
-stop_proxy() { docker stop "$proxy" >/dev/null; docker rm "$proxy" >/dev/null; proxy=; }
 start_proxy http://127.0.0.1:18080 ''
 check_session
 [[ $(get_public api/auth/logout -X POST -H 'Origin: https://wrong.invalid' -b "$tmp/customer.cookies") == 403 ]]
@@ -495,8 +675,79 @@ set_setting PUBLIC_HTTP_PORT 18080
 set_setting ADMIN_HTTP_PORT 18081
 set_setting PUBLIC_TRUSTED_PROXIES 192.0.2.10
 set_setting ADMIN_TRUSTED_PROXIES 192.0.2.11
-vp config check
-vp up
+vp config check | tee "$tmp/initial-check"
+grep -F 'Initial service creation' "$tmp/initial-check"
+if grep -E 'maintenance window|briefly be unavailable' "$tmp/initial-check"; then
+  echo '::error::Fresh configuration incorrectly warned about live downtime'
+  exit 1
+fi
+
+# Remove only the fixture's edge digest. The real installed CLI must fetch it
+# again from the isolated immutable registry when starting the clean stack.
+edge_ref=$(tar -xOf "$bundle" release.env | sed -n 's/^EDGE_IMAGE=//p')
+[[ $edge_ref == ghcr.io/skrskr7799-design/vpnshop/edge@sha256:* ]]
+docker image rm "$edge_ref"
+if docker image inspect "$edge_ref" >/dev/null 2>&1; then
+  echo '::error::Edge image digest was still available before the cold start'
+  exit 1
+fi
+vp up | tee "$tmp/cold-up"
+grep -F 'Pull image 1/1 ·' "$tmp/cold-up"
+grep -F 'Check required secret files · OK' "$tmp/cold-up"
+grep -F 'Verify secret ownership · OK' "$tmp/cold-up"
+grep -F 'Start PostgreSQL and wait for readiness · OK' "$tmp/cold-up"
+grep -F 'Initialize database and verify migrations · OK' "$tmp/cold-up"
+grep -F 'Start and reconcile services · OK' "$tmp/cold-up"
+grep -F 'Check service readiness and ingress · OK' "$tmp/cold-up"
+grep -F 'Record successfully applied configuration · OK' "$tmp/cold-up"
+
+snapshot() {
+  docker ps --no-trunc --filter label=com.docker.compose.project=vpnshop-single \
+    --filter label=com.docker.compose.oneoff=False --format '{{.ID}}' |
+    sort | xargs -r docker inspect |
+    jq -c '[.[] | {Id, started: .State.StartedAt, mounts: (.Mounts | sort_by(.Destination))}]'
+  config_state
+  db_fingerprint
+}
+snapshot >"$tmp/clean-snapshot"
+vp up | tee "$tmp/repeat-up"
+grep -F 'Pull images · SKIPPED' "$tmp/repeat-up"
+grep -F 'Apply migrations · SKIPPED' "$tmp/repeat-up"
+grep -F 'Record applied configuration · SKIPPED' "$tmp/repeat-up"
+snapshot >"$tmp/after-repeat"
+cmp "$tmp/clean-snapshot" "$tmp/after-repeat"
+
+# Exercise read-only diagnostics against actual attachments, then deliberately
+# create drift in this disposable project and verify that doctor reports it.
+EXPECTED_FAILURE=1 vp doctor >"$tmp/doctor" || true
+grep -E '^Docker attachments +OK: checked ([0-9]+)/\1 active services' "$tmp/doctor"
+docker network create mzt-crf-attachment >/dev/null
+docker network connect mzt-crf-attachment "$(container web)"
+expect_error 'web network attachments differ from Compose' vp doctor
+docker network disconnect mzt-crf-attachment "$(container web)"
+docker network rm mzt-crf-attachment >/dev/null
+snapshot >"$tmp/after-doctor"
+cmp "$tmp/clean-snapshot" "$tmp/after-doctor"
+
+sudo -n mv "$root/secrets/web_jwt" "$tmp/hold-secret"
+expect_error 'Check required secret files · FAILED' vp up
+cp "$tmp/failure" "$tmp/failed-up"
+if grep -F 'Deployment is ready.' "$tmp/failed-up"; then
+  echo '::error::Failed startup reported readiness'
+  exit 1
+fi
+sudo -n mv "$tmp/hold-secret" "$root/secrets/web_jwt"
+sudo -n python3 - "$root/secrets" "$tmp"/{cold-up,repeat-up,failed-up,doctor} <<'PY_CHECK'
+from pathlib import Path
+import sys
+secrets = Path(sys.argv[1])
+for log in map(Path, sys.argv[2:]):
+    for name in ("web_jwt", "web_cookie", "admin_key", "public_url"):
+        if (secrets / name).read_bytes().strip() in log.read_bytes():
+            raise SystemExit("A test secret appeared in CLI output")
+PY_CHECK
+echo 'CRF: clean startup, cold pull, idempotent startup, network drift, failure feedback and redaction verified.'
+
 [[ $(requests -H "Host: public.mzt.test:$port" http://127.0.0.1:18080/) == 403 ]]
 [[ $(requests -H "Host: admin.mzt.test:$admin_port" http://127.0.0.1:18081/) == 403 ]]
 sudo -n test ! -e "$root/secrets/public_cert"
@@ -560,7 +811,8 @@ grep -q '^worker ' "$tmp/profile-services"
 profile_rows >"$tmp/profile-rows"
 [[ $(wc -l <"$tmp/profile-rows") == 3 ]]
 micro_db=$(container db)
-python3 "$harness" configure existing sudo -n "$cli" configure
+python3 "$harness" configure existing sudo -n "$cli" configure | tee "$tmp/live-profile-change"
+grep -F 'Plan a maintenance window: database work may pause.' "$tmp/live-profile-change"
 assert_profile small 1024 128 4
 assert_profile_invariants
 small_db=$(container db)
@@ -572,6 +824,56 @@ vp config rollback --yes
 assert_profile micro 512 64 2
 assert_profile_invariants
 [[ -n $(container db) && $(container db) != "$small_db" ]]
+end
+
+heading "OAuth provider credential onboarding, rollback and interrupted rotation"
+provider_file() {
+  sudo -n install -m 0400 -o 1000 -g 1000 "$2" "$root/secrets/.$1.next"
+  sudo -n mv "$root/secrets/.$1.next" "$root/secrets/$1"
+}
+providers() {
+  docker exec "$(container public-api)" node -e '
+    fetch("http://127.0.0.1:3000/api/auth/oauth/providers").then(async r => {
+      if (!r.ok) process.exit(1);
+      console.log(JSON.stringify((await r.json()).providers));
+    }).catch(() => process.exit(1));'
+}
+for provider in google telegram; do
+  openssl rand -hex 32 >"$tmp/$provider-original"
+  provider_file "${provider}_client_secret" "$tmp/$provider-original"
+done
+set_setting GOOGLE_CLIENT_ID 'fixture.apps.googleusercontent.com'
+set_setting TELEGRAM_CLIENT_ID '123456789'
+set_setting TELEGRAM_OIDC_VERIFIED true
+set_setting GOOGLE_AUTH_ENABLED true
+set_setting TELEGRAM_AUTH_ENABLED true
+set_setting MZT_ENABLE_OAUTH_EGRESS 1
+vp config check
+vp up
+providers | jq -e '.google == false and .telegram == false' >/dev/null
+vp config apply --yes
+providers | jq -e '.google and .telegram' >/dev/null
+vp config apply --yes | grep -F 'Configuration already applied'
+vp config rollback --yes
+providers | jq -e '.google == false and .telegram == false' >/dev/null
+vp config apply --yes
+openssl rand -hex 32 >"$tmp/google-rotated"
+provider_file google_client_secret "$tmp/google-rotated"
+if sudo -n python3 "$harness" run --crash config-prepared "$cli" config apply --yes; then
+  echo '::error::Credential rotation did not stop at config-prepared'
+  exit 1
+fi
+[[ $(sudo -n jq -r .phase "$root/state/pending-update") == config-prepared ]]
+vp recover --yes
+expect_error 'Mounted secret files differ from the approved configuration' vp config rollback --yes
+provider_file google_client_secret "$tmp/google-original"
+vp config rollback --yes
+providers | jq -e '.google and .telegram' >/dev/null
+set_setting GOOGLE_AUTH_ENABLED false
+set_setting TELEGRAM_AUTH_ENABLED false
+set_setting MZT_ENABLE_OAUTH_EGRESS 0
+vp config apply --yes
+providers | jq -e '.google == false and .telegram == false' >/dev/null
 vp down
 end
 echo "Standalone install, upgrade, lifecycle, recovery and Direct/External listeners verified."
