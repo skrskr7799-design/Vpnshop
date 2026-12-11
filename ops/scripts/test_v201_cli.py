@@ -40,7 +40,8 @@ class OperationsTests(unittest.TestCase):
                             "V2_PUBLIC_INGRESS_AUTHORITY": "shop.example.test:9443"}
         runtime.config = {"secrets": {}}
         with patch.object(cli, "call", return_value=SimpleNamespace(returncode=0, stdout=b"403")) as curl, \
-             patch.object(runtime, "compose") as compose:
+             patch.object(runtime, "compose", return_value=SimpleNamespace(
+                 returncode=0, stderr=b"  HTTP/1.1 200 OK\r\n")) as compose:
             self.assertFalse(runtime.https_health("public-edge"))
             command, = curl.call_args.args
             self.assertNotIn("--cacert", command)
@@ -53,6 +54,116 @@ class OperationsTests(unittest.TestCase):
             with self.assertRaisesRegex(cli.ReleaseError, "HTTP readiness probe failed"):
                 runtime.https_health("public-edge")
             compose.assert_not_called()
+
+    def recovery_runtime(self):
+        runtime = object.__new__(cli.Runtime)
+        runtime.services = {
+            "db": {"image": "db"},
+            "public-api": {"image": "app"},
+            "public-edge": {"image": "edge", "ports": [{"host_ip": "127.0.0.1", "published": "18080"}]},
+        }
+        runtime.settings = {"PUBLIC_HOST": "shop.example.test", "PUBLIC_INGRESS_MODE": "external-http",
+                            "V2_PUBLIC_INGRESS_AUTHORITY": "shop.example.test"}
+        runtime.config = {"secrets": {}}
+        runtime.containers = Mock(return_value={
+            name: {"State": "running", "Health": "healthy", "Image": definition["image"], "ID": "a" * 64}
+            for name, definition in runtime.services.items()
+        })
+        runtime.unexpected_live = Mock(return_value=[])
+        runtime.verify_served_tls = Mock()
+        return runtime
+
+    def test_database_recovery_waits_for_fresh_app_and_ingress(self):
+        runtime = self.recovery_runtime()
+        # Both the direct API and the route through Nginx must actually recover,
+        # even though Docker's cached health status is already healthy.
+        app_statuses = iter((b"503", b"200", b"200"))
+        ingress_statuses = iter((b"200", b"503", b"200", b"200"))
+        now = [0.0]
+
+        def probe(args, **_):
+            return SimpleNamespace(returncode=0, stdout=next(app_statuses) if args[0] == "docker" else b"403")
+
+        def ingress(*args, **_):
+            status = next(ingress_statuses)
+            return SimpleNamespace(returncode=int(status != b"200"), stderr=b"  HTTP/1.1 " + status + b" fixture\r\n")
+
+        with patch.object(cli, "call", side_effect=probe), \
+             patch.object(runtime, "compose", side_effect=ingress) as compose, \
+             patch.object(cli, "monotonic", side_effect=lambda: now[0]), \
+             patch.object(cli, "sleep", side_effect=lambda seconds: now.__setitem__(0, now[0] + seconds)) as wait:
+            runtime.verify_live(wait_for_database=True)
+        self.assertEqual(wait.call_count, 2)
+        self.assertEqual(compose.call_count, 4)
+        runtime.verify_served_tls.assert_called_once()
+
+    def test_database_recovery_has_bounded_window(self):
+        runtime = self.recovery_runtime()
+        now = [0.0]
+
+        def probe(args, **_):
+            return SimpleNamespace(returncode=0, stdout=b"200" if args[0] == "docker" else b"403")
+
+        def ingress(*args, **_):
+            status = b"503" if args[-1].endswith("/api/ready") else b"200"
+            return SimpleNamespace(returncode=int(status != b"200"),
+                                   stderr=b"  HTTP/1.1 " + status + b" fixture\r\nX-Private: hidden-value\r\n")
+
+        with patch.object(cli, "call", side_effect=probe), \
+             patch.object(runtime, "compose", side_effect=ingress), \
+             patch.object(cli, "DATABASE_RECOVERY_SECONDS", 4), \
+             patch.object(cli, "monotonic", side_effect=lambda: now[0]), \
+             patch.object(cli, "sleep", side_effect=lambda seconds: now.__setitem__(0, now[0] + seconds)) as wait:
+            with self.assertRaises(cli.OperationError) as error:
+                runtime.verify_live(wait_for_database=True)
+        self.assertEqual(error.exception.code, "READINESS_TIMEOUT")
+        self.assertIn("/api/ready: HTTP 503", str(error.exception))
+        self.assertNotIn("hidden-value", str(error.exception))
+        self.assertEqual(wait.call_count, 2)
+        runtime.verify_served_tls.assert_not_called()
+
+    def test_database_recovery_never_retries_external_guard_or_bad_internal_status(self):
+        runtime = self.recovery_runtime()
+        with patch.object(cli, "call", return_value=SimpleNamespace(returncode=0, stdout=b"200")), \
+             patch.object(runtime, "compose") as compose, patch.object(cli, "sleep") as wait:
+            with self.assertRaisesRegex(cli.ReleaseError, "HTTP readiness probe failed"):
+                runtime.verify_live(wait_for_database=True)
+            compose.assert_not_called()
+            wait.assert_not_called()
+
+        for stderr, code in (
+            (b"  HTTP/1.1 403 Forbidden\r\nwget: server returned error: HTTP/1.1 403 Forbidden\r\n", 1),
+            (b"  HTTP/1.1 302 Found\r\n  HTTP/1.1 200 OK\r\n", 0),
+            (b"unrecognized output with a private marker", 1),
+        ):
+            with self.subTest(stderr=stderr), \
+                 patch.object(runtime, "compose", return_value=SimpleNamespace(returncode=code, stderr=stderr)):
+                with self.assertRaises(cli.OperationError) as error:
+                    runtime.internal_ingress("public-edge")
+                self.assertEqual(error.exception.code, "READINESS_FAILED")
+                self.assertNotIn("private marker", str(error.exception))
+
+    def test_database_recovery_never_retries_tls_failure(self):
+        runtime = self.recovery_runtime()
+        runtime.verify_served_tls.side_effect = cli.ReleaseError("Served TLS leaf differs from the configured certificate")
+        with patch.object(cli, "call", side_effect=lambda args, **_: SimpleNamespace(
+                returncode=0, stdout=b"200" if args[0] == "docker" else b"403")), \
+             patch.object(runtime, "compose", return_value=SimpleNamespace(
+                 returncode=0, stderr=b"  HTTP/1.1 200 OK\r\n")), patch.object(cli, "sleep") as wait:
+            with self.assertRaisesRegex(cli.ReleaseError, "Served TLS leaf differs"):
+                runtime.verify_live(wait_for_database=True)
+        wait.assert_not_called()
+
+    def test_database_recovery_only_requested_for_database_convergence(self):
+        runtime = self.recovery_runtime()
+        runtime.reconcile_inactive = Mock()
+        runtime.drift = Mock(return_value={})
+        runtime.verify_live = Mock()
+        runtime.compose = Mock()
+        runtime.converge_config(["db"], {})
+        runtime.verify_live.assert_called_once_with(wait_for_database=True)
+        self.assertEqual(runtime.compose.call_args.args[-1], "db")
+        self.assertIn("--no-deps", runtime.compose.call_args.args)
 
     def test_new_port_conflicts_even_when_original_service_is_running(self):
         with socket.socket() as listener:
@@ -340,6 +451,19 @@ class ConfigurationTests(unittest.TestCase):
         self.assertIsNone(self.deployment.read_pending())
         self.assertEqual(self.deployment.log.call_args.args[3], "reverted")
 
+    def test_readiness_timeout_rolls_back_and_preserves_applied_revision(self):
+        self.deployment.set_pending(self.pending(), "config-prepared")
+        self.problem[self.candidate] = cli.OperationError(
+            "ingress-probe", "public-edge", "READINESS_TIMEOUT", "/api/ready: HTTP 503; database recovery window expired")
+        with self.assertRaises(cli.OperationError) as error:
+            self.recover()
+        self.assertEqual(error.exception.code, "READINESS_TIMEOUT")
+        self.assertEqual(self.live, self.original)
+        self.assertEqual(self.deployment.config_state(), {"active": self.original, "previous": None})
+        self.assertIsNone(self.deployment.read_pending())
+        self.assertIn("reverted", [entry.args[3] for entry in self.deployment.log.call_args_list])
+        self.assertEqual(self.deployment.log.call_args.args[3], "failed")
+
     def test_cancel_keeps_pending_when_original_tls_cannot_be_restored(self):
         self.deployment.set_pending(self.pending(), "config-applying")
         self.material[self.original] = {"public_cert": "different"}
@@ -487,7 +611,7 @@ class ConfigurationTests(unittest.TestCase):
             if args[1:2] == ["exec"]:
                 if "pg_isready" in args:
                     raise cli.ReleaseError("Docker read-only command failed")
-                return SimpleNamespace(returncode=0, stdout=b"")
+                return SimpleNamespace(returncode=0, stdout=b"200" if "node" in args else b"")
             if args[1:2] == ["inspect"] and "NanoCpus" in args[-2]:
                 return SimpleNamespace(stdout=b"750000000 0 0 268435456")
             if args[1] in {"version", "compose"}:

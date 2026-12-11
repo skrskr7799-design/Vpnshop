@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 from threading import Event, Thread
+from time import monotonic, sleep
 from urllib import error, parse, request
 
 sys.dont_write_bytecode = True
@@ -40,6 +41,9 @@ RELOADABLE_FILES = TLS_FILES | {"smtp_url", "google_client_secret", "telegram_cl
                                 "remnawave_staging_token", "remnawave_staging_api_key"}
 BACKUP_ID = r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}"
 POSTGRES_MAJOR = 17
+DATABASE_RECOVERY_SECONDS = 60
+READINESS_RETRY_SECONDS = 2
+TEMPORARY_READINESS_HTTP = {b"502", b"503", b"504"}
 
 
 def clock():
@@ -59,6 +63,13 @@ class OperationError(ReleaseError):
     def __init__(self, stage, service, code, detail):
         super().__init__(f"{stage}{' [' + service + ']' if service else ''}: {detail}")
         self.stage, self.service, self.code = stage, service, code
+
+
+class ReadinessPending(OperationError):
+    """An identified temporary readiness failure, never an authorization failure."""
+    def __init__(self, stage, service, detail):
+        super().__init__(stage, service, "READINESS_PENDING", detail)
+        self.detail = detail
 
 
 def docker_failure(process, stage, services=()):
@@ -360,10 +371,26 @@ def container_health(identity):
 def probe_container_readiness(identity, name):
     routes = {"public-api": "3000/api/ready", "admin-api": "3001/ready", "worker": "3002/ready",
               "billing": "3003/ready", "notifications": "3004/ready"}
+    demand(matches(r"[0-9a-f]{12,64}", identity), "Invalid readiness container identity")
     url = "http://127.0.0.1:" + routes[name]
-    program = "fetch(process.argv[1], {signal: AbortSignal.timeout(3500)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+    # Report only the response status, never its body, headers or error contents.
+    program = (
+        "fetch(process.argv[1], {signal: AbortSignal.timeout(3500), redirect:'manual'})"
+        ".then(r=>process.stdout.write(String(r.status),()=>process.exit(0)))"
+        ".catch(()=>process.stdout.write('unreachable',()=>process.exit(0)))"
+    )
     result = call(["docker", "exec", identity, "node", "-e", program, url], timeout=12, check=False)
-    demand(result.returncode == 0, "internal readiness endpoint unavailable or not ready")
+    if result.returncode != 0:
+        raise docker_failure(result, "app-readiness", (name,))
+    status = result.stdout.strip()
+    if status == b"200":
+        return
+    if status == b"unreachable":
+        raise ReadinessPending("app-readiness", name, "internal readiness endpoint unreachable")
+    if status in TEMPORARY_READINESS_HTTP:
+        raise ReadinessPending("app-readiness", name, "internal readiness HTTP " + status.decode())
+    detail = "HTTP " + status.decode() if re.fullmatch(rb"[1-5][0-9]{2}", status) else "invalid status"
+    raise OperationError("app-readiness", name, "READINESS_FAILED", "internal readiness " + detail)
 
 
 def certificate_expiry(path):
@@ -608,7 +635,10 @@ class Runtime:
                 names = tuple(sorted(selected))
                 self.compose("up", "-d", "--no-deps", "--pull", "never", "--wait", "--wait-timeout", "150",
                              *mode, *names, timeout=260, stage="config-apply", services=names)
-        self.verify_live()
+        if "db" in affected:
+            self.verify_live(wait_for_database=True)
+        else:
+            self.verify_live()
         demand(not self.drift(), "Applied Compose configuration differs from running workloads")
 
     def stop_writers(self):
@@ -616,13 +646,45 @@ class Runtime:
         if names:
             call(self.command + ["--profile", "*", "stop", "--timeout", "120", *names], env=self.env, timeout=180)
 
-    def verify_live(self):
+    def verify_live(self, *, wait_for_database=False):
+        if not wait_for_database:
+            return self.verify_live_once()
+        # Compose waits for the recreated database, not for the already running
+        # applications to reconnect. A cached healthy label is not fresh evidence.
+        deadline = monotonic() + DATABASE_RECOVERY_SECONDS
+        announced = False
+        while True:
+            try:
+                return self.verify_live_once(fresh_apps=True)
+            except ReadinessPending as failure:
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    raise OperationError(failure.stage, failure.service, "READINESS_TIMEOUT",
+                                         f"{failure.detail}; database recovery window expired") from None
+                if not announced:
+                    safe_line("Readiness", f"Waiting for application recovery: {failure}")
+                    announced = True
+                sleep(min(READINESS_RETRY_SECONDS, remaining))
+                if monotonic() >= deadline:
+                    raise OperationError(failure.stage, failure.service, "READINESS_TIMEOUT",
+                                         f"{failure.detail}; database recovery window expired") from None
+
+    def verify_live_once(self, *, fresh_apps=False):
         demand(not self.unexpected_live(), "Inactive Compose services are still running")
         actual = self.containers()
-        for service in self.active():
+        active = self.active()
+        for service in active:
             item = actual.get(service, {})
-            demand(item.get("State") == "running" and item.get("Health") in ("", "healthy")
-                   and item.get("Image") == self.services[service]["image"], f"Service is not ready on its expected image: {service}")
+            demand(item.get("State") == "running" and item.get("Image") == self.services[service]["image"],
+                   f"Service is not ready on its expected image: {service}")
+            health = item.get("Health")
+            if fresh_apps and health in ("starting", "unhealthy"):
+                raise ReadinessPending("container-readiness", service, "Docker health is " + health)
+            demand(health in ("", "healthy"), f"Service is not ready on its expected image: {service}")
+        if fresh_apps:
+            for service in APP_WRITERS:
+                if service in active:
+                    probe_container_readiness(actual[service].get("ID", ""), service)
         for service in ("public-edge", "admin-edge"):
             if service in self.services:
                 self.https_health(service)
@@ -653,8 +715,19 @@ class Runtime:
 
     def internal_ingress(self, service):
         for route in ("/", "/api/ready") if service == "public-edge" else ("/",):
-            self.compose("exec", "-T", service, "wget", "-q", "-T", "10", "-O", "/dev/null",
-                         "http://127.0.0.1:8082" + route, timeout=20, stage="ingress-probe", services=(service,))
+            result = self.compose("exec", "-T", service, "wget", "-S", "-T", "10", "-O", "/dev/null",
+                                  "http://127.0.0.1:8082" + route, timeout=20, check=False)
+            # BusyBox wget uses exit 1 for both HTTP 403 and 503. Parse only the
+            # numeric response status, never print the captured headers or body.
+            statuses = set(re.findall(rb"(?m)^[ \t]*(?:wget: server returned error: )?HTTP/1\.[01] ([1-5][0-9]{2})(?:[ \t\r]|$)",
+                                      result.stderr))
+            if result.returncode == 0 and statuses == {b"200"}:
+                continue
+            status = next(iter(statuses)) if len(statuses) == 1 else None
+            detail = f"{route}: HTTP {status.decode()}" if status else f"{route}: no unambiguous HTTP status (exit {result.returncode})"
+            if status in TEMPORARY_READINESS_HTTP:
+                raise ReadinessPending("ingress-probe", service, detail)
+            raise OperationError("ingress-probe", service, "READINESS_FAILED", detail)
 
     def https_health(self, service, *, product=False, check_internal=True):
         definition = self.services[service]
@@ -679,8 +752,11 @@ class Runtime:
                            f"{scheme}://{host}:{published}{route}"], check=False)
             # The host probe carries no client proof and must never pass an External listener.
             permitted = {b"403"} if external else {b"200"} if public else {b"200", b"403"}
+            if not external and result.returncode == 0 and result.stdout in TEMPORARY_READINESS_HTTP:
+                raise ReadinessPending("ingress-probe", service, f"{route}: HTTP {result.stdout.decode()}")
+            status = result.stdout.decode() if re.fullmatch(rb"[1-5][0-9]{2}", result.stdout) else "unavailable"
             demand(result.returncode == 0 and result.stdout in permitted,
-                   f"{scheme.upper()} readiness probe failed: {service}{route}")
+                   f"{scheme.upper()} readiness probe failed: {service}{route} (HTTP {status}, curl exit {result.returncode})")
         if external and check_internal:
             self.internal_ingress(service)
         return result.stdout == b"200"
