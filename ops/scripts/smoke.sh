@@ -343,11 +343,30 @@ if [[ "${MZT_RUNTIME_AUDIT:-0}" == 1 ]]; then
     samples+=("$service=$(dc ps -q "$service")")
   done
   sudo -n python3 -B ops/scripts/runtime_observe.py 75 "${samples[@]}"
+  dc exec -T exporter node -e '
+    const read = async path => {
+      const response = await fetch("http://prometheus:9090/api/v1/" + path, {signal: AbortSignal.timeout(5000)});
+      if (!response.ok) throw Error("Prometheus fixture API failed");
+      return (await response.json()).data;
+    };
+    const allowed = new Set(["public-api", "admin-api", "postgres-operations"]);
+    Promise.all([read("targets?state=active"), read("status/tsdb"), read("rules")]).then(([targets, tsdb, rules]) => {
+      const summary = targets.activeTargets.filter(target => allowed.has(target.scrapePool)).map(target => ({
+        job: target.scrapePool, status: target.health, scrape_seconds: target.lastScrapeDuration,
+      }));
+      if (summary.length !== 3 || summary.some(target => target.status !== "up")) process.exit(1);
+      const evaluation = rules.groups.map(group => ({ rule_count: group.rules.length, evaluation_seconds: group.evaluationTime }));
+      console.log("::notice title=Monitoring targets and series::" + JSON.stringify({
+        targets: summary, series: tsdb.headStats.numSeries, rule_groups: evaluation,
+      }));
+    }).catch(() => process.exit(1));
+  '
   # The monitoring role is used for the real exporter SQL on this test dataset.
   dc exec -T db psql -U postgres -d vpnshop -XqAt -v ON_ERROR_STOP=1 \
     -c 'SET ROLE mzt_monitor; EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT * FROM mzt_operational_metrics' |
     jq -c '.[0] | {execution_ms: ."Execution Time", shared_hits: .Plan."Shared Hit Blocks", shared_reads: .Plan."Shared Read Blocks"}' |
     sed 's/^/::notice title=Exporter SQL fixture::/'
+  bash ops/scripts/runtime-health-experiment.sh "$prefix-application:$revision"
 fi
 
 if [[ "${MZT_V2_MICRO:-0}" == 1 ]]; then

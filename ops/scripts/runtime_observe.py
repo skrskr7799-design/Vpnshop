@@ -34,11 +34,11 @@ def measure(services, duration):
     started = time.monotonic()
     initial = {name: counters(folder) for name, folder in services.items()}
     final = initial
-    rss, pids, cpu = ({name: [] for name in services} for _ in range(3))
+    memory, pids, cpu = ({name: [] for name in services} for _ in range(3))
     window_time, window = started, initial
     while time.monotonic() - started < duration:
         for name, folder in services.items():
-            rss[name].append(int((folder / "memory.current").read_text()))
+            memory[name].append(int((folder / "memory.current").read_text()))
             pids[name].append(int((folder / "pids.current").read_text()))
         now = time.monotonic()
         if now - window_time >= 1:
@@ -52,8 +52,8 @@ def measure(services, duration):
         report = {"service": name, "seconds": round(window_time - started, 1), "mean_cpu_percent": round(
             change["cpu"] / ((window_time - started) * 10_000), 2), "p95_cpu_percent_1s": round(percentile(cpu[name], 95), 2),
             "p99_cpu_percent_1s": round(percentile(cpu[name], 99), 2), "peak_cpu_percent_1s": round(max(cpu[name]), 2),
-            "median_memory_mib": round(statistics.median(rss[name]) / 2**20, 2),
-            "peak_memory_mib": round(max(rss[name]) / 2**20, 2), "min_pids": min(pids[name]), "peak_pids": max(pids[name]),
+            "median_memory_mib": round(statistics.median(memory[name]) / 2**20, 2),
+            "peak_memory_mib": round(max(memory[name]) / 2**20, 2), "min_pids": min(pids[name]), "peak_pids": max(pids[name]),
             "cgroup_throttled_ms": round(change["throttled"] / 1000, 2), "throttled_periods": change["throttles"],
             "block_read_bytes": change["rbytes"], "block_write_bytes": change["wbytes"]}
         print("::notice title=Runtime observation::" + json.dumps(report, separators=(",", ":")), flush=True)

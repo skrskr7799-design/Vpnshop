@@ -355,7 +355,7 @@ async function prepareLink() {
   idp.challenge = url.searchParams.get("code_challenge")!;
   (idp as unknown as { nonce: string | null }).nonce = url.searchParams.get("nonce");
   return {
-    sid, user, query: `code=abc&state=${url.searchParams.get("state")}`,
+    sid, user, proof, query: `code=abc&state=${url.searchParams.get("state")}`,
     cookies: { vpn_at: access, ...Object.fromEntries(begin.cookies.map(c => [c.name, c.value])) },
   };
 }
@@ -437,4 +437,17 @@ it("requires fresh signed Telegram auth_time for Passkey reauth and keeps a gues
   } finally {
     env.PASSKEY_CUSTOMER_ENABLED = enabled;
   }
+});
+
+it("rejects a used or expired confirmation at link start under a different idempotency key", async () => {
+  const flow = await prepareLink();
+  const expired = await prisma.identityProof.create({ data: {
+    familyId: flow.sid, target: "GOOGLE", purpose: "LINK", expiresAt: new Date(Date.now() - 1000),
+  } });
+  for (const confirmationId of [flow.proof.id, expired.id]) {
+    const res = await app.inject({ method: "POST", url: "/api/auth/oauth/google/link", cookies: flow.cookies,
+      payload: { confirmationId }, headers: { "idempotency-key": randomUUID() } });
+    expect(res.statusCode).toBe(403);
+  }
+  expect(await prisma.oAuthFlow.count({ where: { familyId: flow.sid } })).toBe(1);
 });

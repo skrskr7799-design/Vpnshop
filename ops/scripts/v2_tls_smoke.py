@@ -3,9 +3,9 @@
 import http.client
 import io
 import json
-import re
 import os
 from pathlib import Path
+import re
 import socket
 import ssl
 import subprocess
@@ -370,9 +370,9 @@ USER 101:101
         assert status == 503
         request_id = response_headers["X-MZT-Edge-Request-ID"]
         assert re.fullmatch(r"[a-f0-9]{32}", request_id)
-        lines = docker("logs", private).splitlines()
-        assert all(marker not in row for row in lines)
-        rows = [json.loads(row) for row in lines if row.startswith("{")]
+        logs = subprocess.run(["docker", "logs", private], capture_output=True, check=True, text=True)
+        assert marker not in logs.stdout and marker not in logs.stderr
+        rows = [json.loads(row) for row in logs.stdout.splitlines() if row.startswith("{")]
         record, = [row for row in rows if row.get("requestId") == request_id]
         assert record["status"] == 503 and record["upstreamStatus"] in ("502", "504")
         assert record["upstreamResult"] in ("bad_gateway_before_connect", "bad_gateway_before_headers", "timeout_before_headers")
