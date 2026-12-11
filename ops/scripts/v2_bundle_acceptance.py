@@ -19,8 +19,8 @@ from v2_release import fingerprints, git, make_bundle, migration_history
 TEST_VERSION = "v99.0.0"
 
 
-def build(previous, output):
-    _, previous_history, metadata = manifest(previous)
+def build(previous, output, tag=TEST_VERSION, notes_path=None):
+    previous_env, previous_history, metadata = manifest(previous)
     sha = git("rev-parse", "HEAD")
     entries = {}
     for name, fingerprint in fingerprints().items():
@@ -28,7 +28,9 @@ def build(previous, output):
         # This scenario requires a rollback-compatible DB image. The workflow
         # independently exercises the current worktree DB in the Single smoke.
         # Packaging-only edits also invalidate the conservative release fingerprints.
-        if name == "db" or old["fingerprint"] == fingerprint:
+        if notes_path and name == "db" and old["fingerprint"] != fingerprint:
+            raise RuntimeError("Release rollback needs the production planner to reuse the published database digest")
+        if (name == "db" and not notes_path) or old["fingerprint"] == fingerprint:
             entries[name] = old | {"decision": "reused"}
             continue
         # Writes are directed to loopback, even if local name resolution is broken.
@@ -44,7 +46,12 @@ def build(previous, output):
         raise RuntimeError("Acceptance requires exercising at least one newly built image")
     notes = dict.fromkeys(NOTE_FIELDS, "Private CI fixture; never distribute or deploy outside the runner.")
     notes["coordination"] = "compatible"
-    make_bundle(output, TEST_VERSION, sha, entries, migration_history(), previous_history, notes)
+    history = migration_history()
+    if notes_path:
+        notes = json.loads(notes_path.read_text())
+        if history != previous_history or entries["db"]["reference"] != previous_env["DATABASE_IMAGE"]:
+            raise RuntimeError("Patch changed the published migration history or database digest")
+    make_bundle(output, tag, sha, entries, history, previous_history, notes)
 
 
 def terminal(answers, command):
@@ -153,6 +160,8 @@ if __name__ == "__main__":
     bundle = actions.add_parser("bundle")
     bundle.add_argument("previous", type=Path)
     bundle.add_argument("output", type=Path)
+    bundle.add_argument("--version", type=version, default=TEST_VERSION)
+    bundle.add_argument("--notes", type=Path)
     launch = actions.add_parser("run")
     launch.add_argument("--archive", type=Path)
     launch.add_argument("--crash", choices=("config-prepared", "config-applying", "config-verified", "config-reverting"))
@@ -167,7 +176,7 @@ if __name__ == "__main__":
     confirm.add_argument("command", nargs=argparse.REMAINDER)
     opts = parser.parse_args()
     if opts.action == "bundle":
-        build(opts.previous, opts.output)
+        build(opts.previous, opts.output, opts.version, opts.notes)
     elif opts.action == "configure":
         answers = [(b"q discard", b"r"), (b"Resource profile", b"micro"), (b"q discard", b"s")]
         if opts.case == "existing":
