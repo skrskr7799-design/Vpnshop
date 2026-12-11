@@ -88,6 +88,8 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+          # The predecessor reader verifies source and image ancestry.
+          fetch-depth: 0
       - name: Build release worktree images
         run: PYTHONDONTWRITEBYTECODE=1 python3 ops/scripts/v2_release.py build-candidate
       - name: Exercise the package on a disposable Docker host
