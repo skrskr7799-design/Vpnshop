@@ -541,30 +541,7 @@ assert_profile_invariants() {
 }
 assert_profile micro 512 64 2
 profile_database >"$tmp/profile-db"
-grep -Eq '^volume\|[^|]+\|.+
-profile_unaffected >"$tmp/profile-services"
-grep -q '^public-api ' "$tmp/profile-services"
-grep -q '^admin-api ' "$tmp/profile-services"
-grep -q '^worker ' "$tmp/profile-services"
-profile_rows >"$tmp/profile-rows"
-[[ $(wc -l <"$tmp/profile-rows") == 3 ]]
-micro_db=$(container db)
-python3 "$harness" configure existing sudo -n "$cli" configure
-assert_profile small 1024 128 4
-assert_profile_invariants
-small_db=$(container db)
-[[ -n $small_db && $small_db != "$micro_db" ]]
-vp up
-assert_profile_invariants
-[[ $(container db) == "$small_db" ]]
-vp config rollback --yes
-assert_profile micro 512 64 2
-assert_profile_invariants
-[[ -n $(container db) && $(container db) != "$small_db" ]]
-vp down
-end
-echo "Standalone install, upgrade, lifecycle, recovery and Direct/External listeners verified."
- "$tmp/profile-db"
+grep -Eq '^volume\|[^|]+\|.+$' "$tmp/profile-db"
 profile_unaffected >"$tmp/profile-services"
 grep -q '^public-api ' "$tmp/profile-services"
 grep -q '^admin-api ' "$tmp/profile-services"
