@@ -14,8 +14,6 @@ import time
 HERE = Path(__file__).resolve().parent
 BASE = os.environ["APPLICATION"]
 IMAGES = {"fetch": BASE, "http": BASE, "curl": "mzt-research:curl", "go": "mzt-research:go", "idle": BASE}
-SERVICES = {"public-api": (3000, "/api/ready"), "admin-api": (3001, "/ready"),
-            "worker": (3002, "/ready"), "billing": (3003, "/ready")}
 INTERVAL = 5
 SAMPLE_SECONDS = 0.1
 
@@ -129,7 +127,7 @@ def functional(output, cpus):
                 assert actual == accepted, {**results[-1], "stderr": result.stderr.decode(errors="replace").strip()[:200]}
                 if label in {"hang", "partial", "refused"}:
                     for _ in range(8):
-                        processes = docker("top", identity, "-o", "comm").splitlines()[1:]
+                        processes = docker("top", identity, "-o", "pid,comm").splitlines()[1:]
                         if len(processes) == 2:
                             break
                         time.sleep(0.1)
@@ -197,6 +195,10 @@ def actual(output, cpus):
         observations["cli"] = {"exit": command_result.returncode, "elapsed_seconds": round(time.monotonic() - restart, 3),
                                "stdout": command_result.stdout, "stderr": command_result.stderr}
         assert command_result.returncode == 0, observations["cli"]
+        for label in ("initial", "database_offline", "database_reconnect"):
+            measured = {name: value["observed_seconds"] for name, value in observations[label].items()}
+            print(f"::notice title=Docker healthcheck {label}::{json.dumps(measured)}")
+        print(f"::notice title=Published CLI recovery::{observations['cli']['elapsed_seconds']} seconds")
     finally:
         (output / "docker-health.json").write_text(json.dumps(observations, indent=2) + "\n")
         if containers:

@@ -1,13 +1,15 @@
 """Derive aggregate 100 ms CPU series and launch distributions from benchmark records."""
 import csv
 import json
+import os
 from pathlib import Path
 import statistics
 import sys
 
 HEADER = ("Probe | Timing | Launches | CPU ms/launch mean / p95 / p99 | Wall ms mean / p95 / p99 | "
           "RSS MiB p95 / max | CPU mean / p95 / p99 / max (% of one core) | "
-          "cgroup MiB p95 / max (one container) | Processes / threads peak (all four) | Throttling events")
+          "cgroup MiB p95 / max (one container) | Processes / threads sampled peak (all four) | "
+          "Kernel thread peak (one container) | Throttling events")
 
 
 def percentile(data, q):
@@ -46,10 +48,11 @@ def report(directory):
                 throttle.append(throttled - previous[2])
             previous = clock, usage, throttled
             memory.extend((record["memory_bytes"], record["memory_peak_bytes"]) for record in group)
-            counts.append(tuple(sum(record[key] for record in group) for key in ("processes", "threads")))
+            counts.append((*[sum(record[key] for record in group) for key in ("processes", "threads")],
+                           max(record["container_threads_peak"] for record in group)))
     print("# Docker probe results\n")
     print(HEADER)
-    print("|".join(["---"] * 10))
+    print("|".join(["---"] * 11))
     for (variant, mode), (launch, cpu, memory, counts, throttle) in sorted(samples.items()):
         ratios = [usage / interval / 10 for usage, interval in cpu]
         launch_cpu = [record["user_ms"] + record["system_ms"] for record in launch]
@@ -64,12 +67,13 @@ def report(directory):
                            percentile(ratios, 0.95), percentile(ratios, 0.99), max(ratios))),
             format_values((percentile([current / 2**20 for current, _ in memory], 0.95),
                            max(peak for _, peak in memory) / 2**20)),
-            f"{max(processes for processes, _ in counts)} / {max(threads for _, threads in counts)}",
+            f"{max(record[0] for record in counts)} / {max(record[1] for record in counts)}",
+            str(max(record[2] for record in counts)) if max(record[2] for record in counts) >= 0 else "—",
             str(sum(throttle)),
         ]
         line = " | ".join(fields)
         print(line)
-        if __import__("os").environ.get("GITHUB_ACTIONS") == "true":
+        if os.environ.get("GITHUB_ACTIONS") == "true":
             print("::notice title=Healthcheck research::" + line, file=sys.stderr)
     if not samples:
         raise SystemExit("No complete benchmark phases")

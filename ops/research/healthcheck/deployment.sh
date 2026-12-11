@@ -45,6 +45,13 @@ for scope in public admin; do
   sudo -n install -m 0400 -o 101 -g 101 "$tmp/crt" "$root/secrets/${scope}_cert"
   sudo -n install -m 0400 -o 1000 -g 1000 "$tmp/crt" "$root/secrets/monitor_${scope}_cert"
 done
-sudo -n vpnshop up
+openssl rand -base64 32 >"$tmp/logical-key"
+sudo -n install -m 0400 -o 999 -g 999 "$tmp/logical-key" "$root/secrets/logical_key"
+if ! sudo -n vpnshop up >"$tmp/cli-up" 2>&1; then
+  cat "$tmp/cli-up"
+  sed -nE 's@^MZT / VPNSHOP · (ERROR|PREFLIGHT) · @::error title=Research startup::@p' "$tmp/cli-up"
+  exit 1
+fi
+cat "$tmp/cli-up"
 sudo -n --preserve-env=APPLICATION python3 ops/research/healthcheck/run.py actual "$RUNNER_TEMP/healthcheck-results"
 sudo -n vpnshop down
