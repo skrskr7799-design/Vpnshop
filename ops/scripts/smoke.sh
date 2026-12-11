@@ -393,12 +393,13 @@ done
 if [[ "${MZT_RELEASE_FAILURES:-0}" == 1 || "${MZT_V2_CLI_SMOKE:-0}" == 1 ]]; then
   # Synthetic credentials go only through stdin, never Docker argv or service logs.
   correlation=$(cat /proc/sys/kernel/random/uuid)
+  local_admin=(docker compose --env-file "$tmp/settings" --profile monitoring "${stack[@]}")
   if [[ "${MZT_V2_SMOKE:-0}" == 1 ]]; then
-    local_admin=(dc run -T --rm --no-deps admin-local)
+    local_admin+=(run -T --rm --no-deps admin-local)
   else
     # The legacy admin-api has a static monitoring address. Run the fixture
     # command in that container so it does not contend for the same address.
-    local_admin=(dc exec -T admin-api node dist/admin-local.js)
+    local_admin+=(exec -T admin-api node dist/admin-local.js)
   fi
   local_identity() {
     local operation=$1
