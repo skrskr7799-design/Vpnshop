@@ -1,0 +1,11 @@
+{
+  "changes": "Private integration fixture for mzt-probe and its associated Compose release.",
+  "settings": "Existing Docker health timings and readiness endpoints.",
+  "secrets": "Unchanged.",
+  "compatibility": "The candidate and its application image travel with the corresponding Compose configuration.",
+  "coordination": "compatible",
+  "update": "Exercise the installed source-free CLI on an exclusive disposable runner.",
+  "downtime": "Configured changed services are reconciled by the CLI.",
+  "rollback": "Exercise the installed CLI against the exact preceding archive and unchanged DB image.",
+  "known_issues": "Do not distribute this candidate. Its changed images exist in a private loopback registry."
+}

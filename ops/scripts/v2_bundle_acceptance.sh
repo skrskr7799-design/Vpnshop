@@ -10,11 +10,19 @@ previous=v2.3.0
 candidate=v99.0.0
 notes_args=()
 patch=false
+runtime_probe=false
+published_sha=5f02cfb4cedee243a92fa2d5528599ce1c0aeea6
 if [[ ${1:-} == --v2.4.1 ]]; then
   previous=v2.4.0
   candidate=v2.4.1
   patch=true
   notes_args=(--notes "$PWD/docs/releases/V2.4.1_RELEASE_NOTES.json")
+elif [[ ${1:-} == --runtime-probe ]]; then
+  previous=v2.4.1
+  patch=true
+  runtime_probe=true
+  published_sha=b20a184bf932003954b3fecfa6f76340f978a7a4
+  notes_args=(--notes "$PWD/ops/scripts/runtime_probe_fixture_notes.json")
 fi
 port=18443
 admin_port=18444
@@ -323,13 +331,13 @@ for image in $(jq -r '.images[].reference' "$tmp/predecessor/release-images.json
   docker pull "$image"
 done
 if $patch; then
-  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$fixtures" python3 - "$tmp/predecessor" <<'PY_PLAN'
+  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$fixtures" python3 - "$tmp/predecessor" "$published_sha" <<'PY_PLAN'
 from pathlib import Path
 import sys
 from release_bundle import manifest
 from v2_release import fingerprints, migration_history, verify_registry
 env, history, metadata = manifest(Path(sys.argv[1]))
-assert env["GIT_SHA"] == "5f02cfb4cedee243a92fa2d5528599ce1c0aeea6" and history == migration_history()
+assert env["GIT_SHA"] == sys.argv[2] and history == migration_history()
 current = fingerprints()
 reuse = sorted(name for name, previous in metadata["images"].items() if previous["fingerprint"] == current[name])
 assert "db" in reuse
@@ -451,6 +459,22 @@ if [[ $(db_identity) != "$before_db" ]]; then
   echo '::error::Compatible upgrade changed the database container, start time or mounts'
   exit 1
 fi
+check_application_healthchecks() {
+  local mode=$1 service
+  for service in public-api admin-api worker billing; do
+    docker inspect "$(container "$service")" | jq -e --arg mode "$mode" --arg service "$service" '
+      .[0] | .State.Health.Status == "healthy" and
+      (.Config.Healthcheck | .Interval == 5000000000 and .Timeout == 4000000000 and .Retries == 15 and
+       (if $mode == "probe" then .Test == ["CMD","/usr/local/bin/mzt-probe",$service]
+        else .Test[0:3] == ["CMD","node","-e"] end))
+    ' >/dev/null
+  done
+}
+if $runtime_probe; then
+  check_application_healthchecks probe
+  vp status
+  vp doctor
+fi
 if $patch; then
   vp version | grep -F "$candidate"
   [[ $(sudo -n sha256sum "$cli" | cut -d ' ' -f1) == "$(sha256sum "$tmp/candidate/vpnshop.sh" | cut -d ' ' -f1)" ]]
@@ -465,6 +489,7 @@ vp rollback --yes
 vp version | grep -F "$previous"
 [[ $(get_public api/ready) == 200 ]]
 check_session
+if $runtime_probe; then check_application_healthchecks legacy; fi
 if $patch; then
   [[ $(sudo -n sha256sum "$cli" | cut -d ' ' -f1) == "$(cat "$tmp/published-cli")" ]]
   check_patch_access
@@ -474,7 +499,7 @@ if $patch; then
   cmp "$tmp/patch-original" "$tmp/patch-rolled-back"
   vp down
   end
-  echo "::notice title=v2.4.1 patch round trip::Verified v2.4.0 update and rollback with External HTTP, Telegram, both Passkey realms, OWNER and unchanged state"
+  echo "::notice title=Patch round trip::Verified $previous → $candidate → $previous with External HTTP and unchanged state"
   exit
 fi
 controls >"$tmp/rollback-controls"

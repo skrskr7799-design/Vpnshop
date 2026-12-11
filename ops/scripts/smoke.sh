@@ -136,6 +136,37 @@ wait_readiness public-api 3000 /api/ready 503
 dc run --rm --no-deps migrator
 dc run --rm --no-deps migrator
 dc up -d --wait --wait-timeout 100 public-api admin-api web admin public-edge admin-edge worker billing notifications exporter prometheus alertmanager alert-sink
+if [[ "${MZT_PROBE_OUTAGE:-0}" == 1 ]]; then
+  watched=()
+  for service in public-api admin-api worker billing notifications; do
+    id=$(dc ps -q "$service")
+    docker inspect "$id" | jq -e --arg service "$service" '
+      .[0].Config.Healthcheck | .Test == ["CMD","/usr/local/bin/mzt-probe",$service]
+      and .Interval == 5000000000 and .Timeout == 4000000000 and .Retries == 15
+    ' >/dev/null
+    watched+=("$id")
+  done
+  wait_health() {
+    local state=$1 start=$SECONDS limit=$2 actual
+    while (( SECONDS - start < limit )); do
+      actual=$(docker inspect --format '{{.State.Health.Status}}' "${watched[@]}")
+      if [[ $(grep -xc "$state" <<<"$actual") == "${#watched[@]}" ]]; then
+        printf '::notice title=Database outage smoke::%s after %s seconds
+' "$state" "$((SECONDS - start))"
+        return 0
+      fi
+      sleep 1
+    done
+    printf '::error title=Database outage smoke::Expected %s, got %s
+' "$state" "$(tr '\n' ' ' <<<"$actual")"
+    return 1
+  }
+  dc stop -t 20 db
+  wait_readiness public-api 3000 /api/health 200
+  wait_health unhealthy 145
+  dc up -d --wait db
+  wait_health healthy 60
+fi
 request() {
   local zone=$1 port=$2
   shift 2
@@ -505,7 +536,20 @@ SQL
   if [[ -n "${MZT_PRIOR_APPLICATION_IMAGE:-}" ]]; then
     before=$(dc exec -T db psql -U postgres -d vpnshop -At < ops/backup/control-totals.sql | sha256sum)
     dc stop -t 60 worker billing notifications public-api admin-api
-    APPLICATION_IMAGE="$MZT_PRIOR_APPLICATION_IMAGE" dc up -d --wait --no-deps public-api admin-api
+    # Exercise the old image with its corresponding pre-probe healthcheck.
+    cat >"$tmp/previous-health.yml" <<'YAML'
+services:
+  public-api:
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/api/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+  admin-api:
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3001/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+YAML
+    (
+      stack+=(-f "$tmp/previous-health.yml")
+      APPLICATION_IMAGE="$MZT_PRIOR_APPLICATION_IMAGE" dc up -d --wait --no-deps public-api admin-api
+    )
     old=$(docker image inspect --format '{{.Id}}' "$MZT_PRIOR_APPLICATION_IMAGE")
     for process in public-api admin-api; do
       [[ "$(docker inspect --format '{{.Image}}' "$(dc ps -q "$process")")" == "$old" ]]

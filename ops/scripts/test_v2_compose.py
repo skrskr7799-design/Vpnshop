@@ -165,6 +165,25 @@ class Deployment(unittest.TestCase):
                     self.assertNotIn("smtp_url", conf["secrets"])
                     self.assertEqual(services["notifications"]["profiles"], ["mail"])
 
+    def test_probe_contract_across_deployments_and_profiles(self):
+        expected = {"public-api", "admin-api", "worker", "billing", "notifications"}
+        for (role, link), entries in CONFIG.items():
+            profiles = ("auto", "micro", "small", "standard", "large") if role == "single" else ("auto",)
+            for profile in profiles:
+                with self.subTest(role=role, link=link, profile=profile):
+                    settings(self.root / "resources.env", {"RESOURCE_PROFILE": profile})
+                    services = self.render(role, entries)["services"]
+                    if role == "edge":
+                        self.assertFalse(expected & services.keys())
+                        continue
+                    for service in expected:
+                        self.assertEqual(services[service]["healthcheck"], {
+                            "test": ["CMD", "/usr/local/bin/mzt-probe", service],
+                            "interval": "5s", "timeout": "4s", "retries": 15,
+                        })
+                    self.assertEqual(services["db"]["healthcheck"]["test"],
+                                     ["CMD-SHELL", "pg_isready -U postgres -h 127.0.0.1 -d vpnshop"])
+
     def test_micro_profile_renders_limits_before_start(self):
         selection, profile = preflight.resources((1, 1945), "auto")
         self.assertEqual(profile, "micro")

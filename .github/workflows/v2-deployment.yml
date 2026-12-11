@@ -2,7 +2,7 @@ name: VPNShop V2 deployment
 
 on:
   push:
-    branches: [work/vpnshop-v2, work/v2.0.1-acceptance, work/v2.0.2-mzt]
+    branches: [work/vpnshop-v2, work/v2.0.1-acceptance, work/v2.0.2-mzt, work/runtime-efficiency]
   pull_request:
     paths:
       - 'ops/**'
@@ -46,7 +46,7 @@ jobs:
           MZT_V2_EDGE_IMAGE: mzt-ci-edge:${{ github.sha }}
         run: PYTHONDONTWRITEBYTECODE=1 python3 ops/scripts/v2_tls_smoke.py
       - name: Start the disposable Single deployment and verify local backup
-        run: MZT_V2_SMOKE=1 MZT_V2_CLI_SMOKE=1 MZT_V2_MICRO=1 MZT_RUNTIME_AUDIT=1 ops/scripts/smoke.sh
+        run: MZT_V2_SMOKE=1 MZT_V2_CLI_SMOKE=1 MZT_V2_MICRO=1 MZT_RUNTIME_AUDIT=1 MZT_PROBE_OUTAGE=1 ops/scripts/smoke.sh
   artifacts:
     name: Test release selection, CLI recovery and deploy artifacts
     runs-on: ubuntu-24.04
@@ -130,8 +130,8 @@ jobs:
           if-no-files-found: ignore
 
   reliability-patch:
-    if: github.head_ref == 'work/rel-v2.4.1' || github.ref_name == 'work/rel-v2.4.1'
-    name: v2.4.0 → v2.4.1 → v2.4.0 (Compose 5.8.1)
+    if: contains(fromJSON('["work/rel-v2.4.1","work/runtime-efficiency"]'), github.head_ref || github.ref_name)
+    name: Published patch update and rollback (Compose 5.8.1)
     permissions:
       contents: read
       attestations: read
@@ -162,7 +162,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
-          bash ops/scripts/v2_bundle_acceptance.sh --v2.4.1 2>&1 | tee "$RUNNER_TEMP/reliability-patch.log"
+          scenario=--v2.4.1
+          if [[ "${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}" == work/runtime-efficiency ]]; then scenario=--runtime-probe; fi
+          bash ops/scripts/v2_bundle_acceptance.sh "$scenario" 2>&1 | tee "$RUNNER_TEMP/reliability-patch.log"
       - name: Upload rehearsal transcript
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

@@ -33,11 +33,18 @@ RUN --mount=type=secret,id=proxy_ca     if [ -r /run/secrets/proxy_ca ]; then ex
     rm -rf "$generated" && mkdir -p "$(dirname "$generated")" && cp -a "$engine" "$generated" && \
     rm -rf /runtime/src /runtime/prisma /runtime/*.ts /runtime/dist/*.map
 
+FROM golang:1.26.10-bookworm@sha256:5de7c99eb78ca5e515a4c340235d0955ec5964a5071c492c15503d7c267da473 AS probe-build
+ENV CGO_ENABLED=0 GO111MODULE=off GOENV=off GOTOOLCHAIN=local GOPROXY=off
+WORKDIR /src
+COPY apps/api/src/ops/mzt-probe/main.go .
+RUN go build -trimpath -buildvcs=false -ldflags='-s -w -buildid=' -o /mzt-probe .
+
 FROM node-runtime AS application
 ARG REVISION=unknown
 LABEL org.opencontainers.image.revision=${REVISION} org.opencontainers.image.source=https://github.com/skrskr7799-design/Vpnshop
 ENV NODE_ENV=production
 COPY --from=application-build --chown=1000:1000 /runtime /app
+COPY --from=probe-build --chmod=0555 /mzt-probe /usr/local/bin/mzt-probe
 USER 1000:1000
 RUN node -e 'const {PrismaClient}=require("@prisma/client"); new PrismaClient().$disconnect()' && test -f dist/server.js
 CMD ["node","dist/server.js"]
