@@ -262,17 +262,7 @@ seed_patch_owner() {
   jq -e '.step == "enroll_2fa"' "$tmp/owner-stage" >/dev/null
   jq '{stageToken}' "$tmp/owner-stage" >"$tmp/owner-start"
   admin_http --data-binary @"$tmp/owner-start" "$target/2fa/enroll/start" >"$tmp/owner-totp"
-  python3 - "$tmp/owner-start" "$tmp/owner-totp" >"$tmp/owner-confirm" <<'PY_TOTP'
-import base64, hmac, json, sys, time
-from pathlib import Path
-payload = json.loads(Path(sys.argv[1]).read_text())
-key = json.loads(Path(sys.argv[2]).read_text())["secret"]
-counter = int(time.time()) // 30
-digest = hmac.digest(base64.b32decode(key + "=" * (-len(key) % 8)), counter.to_bytes(8, "big"), "sha1")
-offset = digest[-1] & 15
-payload["code"] = f"{(int.from_bytes(digest[offset:offset+4], 'big') & 0x7fffffff) % 1000000:06d}"
-print(json.dumps(payload))
-PY_TOTP
+  python3 "$fixtures/totp_fixture_payload.py" "$tmp/owner-start" "$tmp/owner-totp" >"$tmp/owner-confirm"
   admin_http -c "$tmp/owner.cookies" --data-binary @"$tmp/owner-confirm" "$target/2fa/enroll/confirm" >/dev/null
   sql <"$fixtures/v241_release_acceptance.sql"
 }
