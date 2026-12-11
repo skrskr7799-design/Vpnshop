@@ -491,10 +491,79 @@ vp up
 sudo -n test ! -e "$root/secrets/public_cert"
 sudo -n test ! -e "$root/secrets/admin_cert"
 config_state >/dev/null
+end
+
+heading "Micro to Small to Micro: preserve data, database identity and unaffected workloads"
+# Populate the new database before changing resources. Reuse the commercial fixture
+# without registration: the optional AuthIdentity INSERT selects no rows.
+sql <"$fixtures/v2_bundle_acceptance.sql"
+controls >"$tmp/profile-controls"
+jq -e '.users == 1 and .orders == 1 and .payments == 1 and .ledger == 1 and .allocations == 1
+       and .grants == 1 and .jobs == 1' < <(head -n1 "$tmp/profile-controls") >/dev/null
+profile_database() {
+  docker inspect --format '{{range .Mounts}}{{if eq .Destination "/state/db"}}{{.Type}}|{{.Name}}|{{.Source}}{{end}}{{end}}' "$(container db)"
+  sql -c "SELECT system_identifier FROM pg_control_system()"
+  sql -c "SELECT oid FROM pg_database WHERE datname='vpnshop'"
+  db_fingerprint
+}
+profile_unaffected() {
+  docker ps --no-trunc --filter label=com.docker.compose.project=vpnshop-single \
+    --filter label=com.docker.compose.oneoff=False --format '{{.Label "com.docker.compose.service"}} {{.ID}}' |
+    sort | while read -r service identity; do
+      [[ $service != db ]] || continue
+      printf '%s ' "$service"
+      docker inspect --format '{{.Id}} {{.State.StartedAt}}' "$identity"
+    done
+}
+profile_rows() {
+  sql <<'SQL'
+SELECT id || '|' || md5(to_jsonb(t)::text) FROM "PaymentTransaction" t WHERE id='df5-capture';
+SELECT id || '|' || md5(to_jsonb(t)::text) FROM "OrderAllocation" t WHERE id='df5-allocation';
+SELECT id || '|' || md5(to_jsonb(t)::text) FROM "PeriodGrant" t WHERE id='df5-period';
+SQL
+}
+assert_profile() {
+  local name=$1 memory=$2 buffers=$3 work_mem=$4
+  [[ $(sudo -n grep -h '^RESOURCE_PROFILE=' "$root/state/config-revisions/$(config_state)/resources.env") == "RESOURCE_PROFILE=$name" ]]
+  [[ $(docker inspect --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}}' "$(container db)") == "1000000000 $((memory * 1024 * 1024))" ]]
+  [[ $(sql -c "SELECT pg_size_bytes(current_setting('shared_buffers')) || '|' || pg_size_bytes(current_setting('work_mem'))") == "$((buffers * 1024 * 1024))|$((work_mem * 1024 * 1024))" ]]
+  echo "$name: verified 1 CPU, $memory MiB RAM, $buffers MiB shared_buffers, $work_mem MiB work_mem"
+}
+assert_profile_invariants() {
+  profile_database >"$tmp/profile-db-current"
+  cmp "$tmp/profile-db" "$tmp/profile-db-current"
+  profile_unaffected >"$tmp/profile-services-current"
+  cmp "$tmp/profile-services" "$tmp/profile-services-current"
+  controls >"$tmp/profile-controls-current"
+  cmp "$tmp/profile-controls" "$tmp/profile-controls-current"
+  profile_rows >"$tmp/profile-rows-current"
+  cmp "$tmp/profile-rows" "$tmp/profile-rows-current"
+}
+assert_profile micro 512 64 2
+profile_database >"$tmp/profile-db"
+grep -Eq '^volume\|[^|]+\|.+
+end
+echo "Standalone install, upgrade, lifecycle, recovery and Direct/External listeners verified."
+ "$tmp/profile-db"
+profile_unaffected >"$tmp/profile-services"
+grep -q '^public-api ' "$tmp/profile-services"
+grep -q '^admin-api ' "$tmp/profile-services"
+grep -q '^worker ' "$tmp/profile-services"
+profile_rows >"$tmp/profile-rows"
+[[ $(wc -l <"$tmp/profile-rows") == 3 ]]
+micro_db=$(container db)
 python3 "$harness" configure existing sudo -n "$cli" configure
-[[ $(sudo -n grep -h '^RESOURCE_PROFILE=' "$root/state/config-revisions/$(config_state)/resources.env") == RESOURCE_PROFILE=small ]]
+assert_profile small 1024 128 4
+assert_profile_invariants
+small_db=$(container db)
+[[ -n $small_db && $small_db != "$micro_db" ]]
 vp up
+assert_profile_invariants
+[[ $(container db) == "$small_db" ]]
 vp config rollback --yes
+assert_profile micro 512 64 2
+assert_profile_invariants
+[[ -n $(container db) && $(container db) != "$small_db" ]]
 vp down
 end
 echo "Standalone install, upgrade, lifecycle, recovery and Direct/External listeners verified."

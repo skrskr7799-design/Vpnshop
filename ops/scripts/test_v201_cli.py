@@ -122,6 +122,78 @@ class OperationsTests(unittest.TestCase):
         self.assertEqual(wait.call_count, 2)
         runtime.verify_served_tls.assert_not_called()
 
+    def test_database_recovery_caps_each_subprocess_by_remaining_budget(self):
+        runtime = self.recovery_runtime()
+        now = [0.0]
+        timeouts = []
+
+        def run(args, **kwargs):
+            timeouts.append(kwargs["timeout"])
+            now[0] += 3
+            return subprocess.CompletedProcess(args, 0, b"", b"")
+
+        def verify(**_):
+            cli.call(["docker", "ps"], timeout=20)
+            cli.call(["openssl", "x509"], timeout=10)
+
+        with patch.object(cli, "DATABASE_RECOVERY_SECONDS", 5), \
+             patch.object(cli, "monotonic", side_effect=lambda: now[0]), \
+             patch.object(cli.subprocess, "run", side_effect=run), \
+             patch.object(runtime, "verify_live_once", side_effect=verify):
+            with self.assertRaises(cli.OperationError) as error:
+                runtime.verify_live(wait_for_database=True)
+        self.assertEqual(error.exception.code, "READINESS_TIMEOUT")
+        self.assertEqual(timeouts, [5, 2])
+        self.assertIsNone(cli.READINESS_DEADLINE.get())
+
+    def test_database_recovery_subprocess_timeout_releases_budget_for_rollback(self):
+        runtime = self.recovery_runtime()
+
+        def run(args, **kwargs):
+            raise subprocess.TimeoutExpired(args, kwargs["timeout"], stderr=b"private fixture")
+
+        with patch.object(cli, "DATABASE_RECOVERY_SECONDS", 5), \
+             patch.object(cli, "monotonic", return_value=0), \
+             patch.object(cli.subprocess, "run", side_effect=run) as command, \
+             patch.object(runtime, "verify_live_once", side_effect=lambda **_: cli.call(
+                 ["docker", "exec"], timeout=20, stage="ingress-probe", services=("public-edge",))):
+            with self.assertRaises(cli.OperationError) as error:
+                runtime.verify_live(wait_for_database=True)
+            self.assertEqual(error.exception.code, "READINESS_TIMEOUT")
+            self.assertEqual(error.exception.service, "public-edge")
+            self.assertNotIn("private fixture", str(error.exception))
+            self.assertIsNone(cli.READINESS_DEADLINE.get())
+            with self.assertRaises(subprocess.TimeoutExpired):
+                cli.call(["docker", "ps"], timeout=20)
+        self.assertEqual([entry.kwargs["timeout"] for entry in command.call_args_list], [5, 20])
+
+    def test_database_recovery_rejects_late_success_even_without_subprocess(self):
+        runtime = self.recovery_runtime()
+        now = [0.0]
+
+        def verify(**_):
+            now[0] = 60
+
+        with patch.object(cli, "monotonic", side_effect=lambda: now[0]), \
+             patch.object(runtime, "verify_live_once", side_effect=verify), patch.object(cli, "sleep") as wait:
+            with self.assertRaises(cli.OperationError) as error:
+                runtime.verify_live(wait_for_database=True)
+        self.assertEqual(error.exception.code, "READINESS_TIMEOUT")
+        wait.assert_not_called()
+        self.assertIsNone(cli.READINESS_DEADLINE.get())
+
+    def test_database_recovery_never_starts_subprocess_after_budget_expires(self):
+        token = cli.READINESS_DEADLINE.set(10)
+        try:
+            with patch.object(cli, "monotonic", return_value=10), \
+                 patch.object(cli.subprocess, "run") as command:
+                with self.assertRaises(cli.OperationError) as error:
+                    cli.call(["docker", "ps"], timeout=20)
+            self.assertEqual(error.exception.code, "READINESS_TIMEOUT")
+            command.assert_not_called()
+        finally:
+            cli.READINESS_DEADLINE.reset(token)
+
     def test_database_recovery_never_retries_external_guard_or_bad_internal_status(self):
         runtime = self.recovery_runtime()
         with patch.object(cli, "call", return_value=SimpleNamespace(returncode=0, stdout=b"200")), \

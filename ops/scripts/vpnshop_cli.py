@@ -2,6 +2,7 @@
 import argparse
 import base64
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 import getpass
 import warnings
@@ -44,6 +45,8 @@ POSTGRES_MAJOR = 17
 DATABASE_RECOVERY_SECONDS = 60
 READINESS_RETRY_SECONDS = 2
 TEMPORARY_READINESS_HTTP = {b"502", b"503", b"504"}
+# Scoped to live verification; rollback and other operations have their own budgets.
+READINESS_DEADLINE = ContextVar("readiness_deadline", default=None)
 
 
 def clock():
@@ -119,9 +122,35 @@ def tty_password():
         raise ReleaseError("Hidden password input unavailable or interrupted. Use --password-stdin or --password-file.") from None
 
 
+def readiness_timeout(stage="readiness", services=()):
+    return OperationError(stage, services[0] if len(services) == 1 else None, "READINESS_TIMEOUT",
+                          "Database recovery window expired")
+
+
+def remaining_readiness(stage="readiness", services=()):
+    deadline = READINESS_DEADLINE.get()
+    if deadline is None:
+        return None
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise readiness_timeout(stage, services)
+    return remaining
+
+
 def call(args, *, input=None, stdin=None, stdout=subprocess.PIPE, env=None, timeout=180, check=True, stage=None, services=()):
-    process = subprocess.run(args, input=input, stdin=stdin, stdout=stdout, stderr=subprocess.PIPE, env=env,
-                             timeout=timeout, check=False)
+    # All verification subprocesses share one deadline, including inventory,
+    # fresh API probes, ingress and TLS leaf checks.
+    budget = remaining_readiness(stage or "readiness", services)
+    limited = budget is not None and budget <= timeout
+    try:
+        process = subprocess.run(args, input=input, stdin=stdin, stdout=stdout, stderr=subprocess.PIPE, env=env,
+                                 timeout=min(timeout, budget) if budget is not None else timeout, check=False)
+    except subprocess.TimeoutExpired:
+        if limited:
+            raise readiness_timeout(stage or "readiness", services) from None
+        remaining_readiness(stage or "readiness", services)
+        raise
+    remaining_readiness(stage or "readiness", services)
     if check and process.returncode:
         if stage:
             raise docker_failure(process, stage, services)
@@ -652,22 +681,28 @@ class Runtime:
         # Compose waits for the recreated database, not for the already running
         # applications to reconnect. A cached healthy label is not fresh evidence.
         deadline = monotonic() + DATABASE_RECOVERY_SECONDS
+        token = READINESS_DEADLINE.set(deadline)
         announced = False
-        while True:
-            try:
-                return self.verify_live_once(fresh_apps=True)
-            except ReadinessPending as failure:
-                remaining = deadline - monotonic()
-                if remaining <= 0:
-                    raise OperationError(failure.stage, failure.service, "READINESS_TIMEOUT",
-                                         f"{failure.detail}; database recovery window expired") from None
-                if not announced:
-                    safe_line("Readiness", f"Waiting for application recovery: {failure}")
-                    announced = True
-                sleep(min(READINESS_RETRY_SECONDS, remaining))
-                if monotonic() >= deadline:
-                    raise OperationError(failure.stage, failure.service, "READINESS_TIMEOUT",
-                                         f"{failure.detail}; database recovery window expired") from None
+        try:
+            while True:
+                remaining_readiness()
+                try:
+                    self.verify_live_once(fresh_apps=True)
+                    # Never accept a successful final probe after the deadline.
+                    remaining_readiness()
+                    return
+                except ReadinessPending as failure:
+                    remaining = deadline - monotonic()
+                    if remaining > 0:
+                        if not announced:
+                            safe_line("Readiness", f"Waiting for application recovery: {failure}")
+                            announced = True
+                        sleep(min(READINESS_RETRY_SECONDS, remaining))
+                    if monotonic() >= deadline:
+                        raise OperationError(failure.stage, failure.service, "READINESS_TIMEOUT",
+                                             f"{failure.detail}; database recovery window expired") from None
+        finally:
+            READINESS_DEADLINE.reset(token)
 
     def verify_live_once(self, *, fresh_apps=False):
         demand(not self.unexpected_live(), "Inactive Compose services are still running")
