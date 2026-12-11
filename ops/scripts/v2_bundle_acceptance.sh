@@ -137,8 +137,19 @@ get_public() {
 }
 
 heading "Published v2.3.0, verified install, and baseline data"
+# Exercise the same predecessor path as production publication, with the actual
+# attested historical archive, before pulling any images or installing it.
+mkdir "$tmp/previous"
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$fixtures" python3 - "$previous" "$tmp/previous" <<'PYTHON'
+from pathlib import Path
+import sys
+from v2_release import previous_release, git
+history, images, source = previous_release(sys.argv[1], Path(sys.argv[2]), git("rev-parse", "HEAD"))
+assert history and len(images) == 7 and source
+print("Production predecessor reader: verified published archive, manifest and ancestry.")
+PYTHON
 gh release download "$previous" -R skrskr7799-design/Vpnshop --dir "$tmp/previous" \
-  --pattern 'vpnshop.sh*' --pattern "vpnshop-deploy-$previous.tar.gz*"
+  --pattern 'vpnshop.sh*'
 (cd "$tmp/previous" && sha256sum -c ./*.sha256)
 mkdir "$tmp/predecessor"
 tar -xzf "$tmp/previous/vpnshop-deploy-$previous.tar.gz" -C "$tmp/predecessor"

@@ -204,6 +204,69 @@ class ReleaseTests(ReleaseFixtures):
             release.notes_text("v2.1.0", self.sha, self.history, self.history, self.entries,
                                notes | {"coordination": "coordinated"})
 
+    def test_predecessor_inventory_is_version_bound_and_candidate_stays_strict(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def fixture(tag, missing):
+                source = release.make_bundle(root / ("source-" + tag), tag, self.sha,
+                                             self.entries, self.history, None, self.notes)
+                target = root / ("legacy-" + tag + ".tar.gz")
+                with tarfile.open(source) as original, tarfile.open(target, "w:gz") as out:
+                    for member in original:
+                        if member.name not in missing:
+                            out.addfile(member, original.extractfile(member))
+                return target
+
+            legacy = fixture("v2.3.0", bundle.INGRESS_REQUIRED)
+            future = fixture("v2.4.0", bundle.INGRESS_REQUIRED)
+            broken = fixture("v2.2.0", bundle.INGRESS_REQUIRED | {"compose/core.yml"})
+            complete = fixture("v2.4.1", set())
+            cases = (
+                (legacy, "v2.3.0", True),
+                (legacy, None, False),
+                (future, "v2.4.0", False),
+                (future, "v2.3.0", False),
+                (legacy, "v2.2.0", False),
+                (broken, "v2.2.0", False),
+                (complete, None, True),
+                (complete, "v2.4.1", True),
+            )
+            for index, (archive, predecessor, accepted) in enumerate(cases):
+                with self.subTest(archive=archive.name, predecessor=predecessor):
+                    dest = root / ("unpack-" + str(index))
+                    if accepted:
+                        values, history, metadata = bundle.unpack(archive, dest, predecessor=predecessor)
+                        self.assertEqual(history, self.history)
+                        self.assertEqual(set(metadata["images"]), set(bundle.IMAGE_KEYS))
+                        if predecessor:
+                            self.assertEqual(values["VPNSHOP_VERSION"], predecessor)
+                    else:
+                        with self.assertRaises(bundle.ReleaseError):
+                            bundle.unpack(archive, dest, predecessor=predecessor)
+
+            # Exercise the actual production predecessor reader, not just unpack.
+            download = root / "download"
+            download.mkdir()
+            asset = "vpnshop-deploy-v2.3.0.tar.gz"
+            def gh(args, **kwargs):
+                if args[:3] == ["gh", "release", "download"]:
+                    shutil.copyfile(legacy, download / asset)
+                    (download / (asset + ".sha256")).write_text(
+                        bundle.digest_file(legacy) + "  " + asset + "\n")
+                else:
+                    self.assertEqual(args[:3], ["gh", "attestation", "verify"])
+                    self.assertIn("--deny-self-hosted-runners", args)
+                    self.assertIn("refs/heads/main", args)
+                    self.assertIn(bundle.REPOSITORY + "/.github/workflows/release-images.yml", args)
+            with patch.object(release, "run", side_effect=gh) as commands, \
+                 patch.object(release, "is_ancestor", return_value=True) as ancestor:
+                history, images, sha = release.previous_release("v2.3.0", download, "b" * 40)
+            self.assertEqual(history, self.history)
+            self.assertEqual(images, self.entries)
+            self.assertEqual(sha, self.sha)
+            self.assertEqual(commands.call_count, 2)
+            ancestor.assert_any_call(self.sha, "b" * 40)
+
     def test_reject_archive_invalid_paths_links_and_duplicates(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
