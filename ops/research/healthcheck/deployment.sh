@@ -2,6 +2,7 @@
 # A fresh disposable VM only. The published launcher controls this test project.
 set -Eeuo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
+trap 'echo "::error title=Research deployment::Failure at deployment.sh line $LINENO"' ERR
 root=/opt/vpnshop
 [[ ! -e $root && ! -e /usr/local/bin/vpnshop ]]
 [[ -z $(docker ps -aq --filter label=com.docker.compose.project=vpnshop-single) ]]
@@ -15,11 +16,17 @@ for directory in /opt /usr/local/bin; do
   sudo -n chmod go-w "$directory"
 done
 sudo -n setfacl -k /opt
-sudo -n --preserve-env=GH_TOKEN bash "$assets/vpnshop.sh" install v2.4.1 --role single --attest
+if ! sudo -n --preserve-env=GH_TOKEN bash "$assets/vpnshop.sh" install v2.4.1 --role single --attest >"$tmp/install" 2>&1; then
+  cat "$tmp/install"
+  sed -nE 's/^MZT \/ VPNSHOP · (ERROR|PREFLIGHT) · /::error title=Research installer::/p' "$tmp/install"
+  exit 1
+fi
+cat "$tmp/install"
 setting() {
   sudo -n sed -i "/^$1=/d" "$root/config/.env"
   printf '%s=%s\n' "$1" "$2" | sudo -n tee -a "$root/config/.env" >/dev/null
 }
+setting MZT_DEPLOY_ENV staging
 setting PUBLIC_HOST public.mzt.test
 setting PUBLIC_ORIGIN https://public.mzt.test:18443
 setting PUBLIC_TLS_PORT 18443

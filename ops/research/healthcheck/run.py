@@ -2,11 +2,12 @@
 import argparse
 import concurrent.futures
 import csv
-from datetime import datetime
 import json
 import os
 from pathlib import Path
 import random
+import shlex
+import sys
 import subprocess
 import time
 
@@ -19,8 +20,12 @@ INTERVAL = 5
 SAMPLE_SECONDS = 0.1
 
 
-def docker(*args, **options):
-    return subprocess.run(["docker", *map(str, args)], check=True, text=True, capture_output=True, **options).stdout.strip()
+def docker(*args):
+    try:
+        return subprocess.run(["docker", *map(str, args)], check=True, text=True, capture_output=True).stdout.strip()
+    except subprocess.CalledProcessError as error:
+        detail = error.stderr.strip().replace("\n", " ")[:400]
+        raise RuntimeError(f"Docker {args[0]} exit {error.returncode}: {detail}") from error
 
 
 def inspect(identity):
@@ -39,11 +44,11 @@ def command(variant, url):
     return []
 
 
-def launch(variant, cpus, *, arguments=(), namespace="none", extra=()):
+def launch(variant, cpus, *, arguments=(), namespace="none", entrypoint="/research/fixture", extra=()):
     return docker("run", "-d", "--network", namespace, "--pull", "never", "--init", "--cpus", "0.5",
                   "--cpuset-cpus", cpus, "--memory", "256m", "--pids-limit", "128", "--cap-drop", "ALL",
                   "--security-opt", "no-new-privileges", "--read-only", "-e", "GOMAXPROCS=1",
-                  "-v", f"{HERE}:/research:ro", "--entrypoint", "/research/fixture", *extra,
+                  "-v", f"{HERE}:/research:ro", "--entrypoint", entrypoint, *extra,
                   IMAGES[variant], *arguments)
 
 
@@ -57,7 +62,8 @@ def row(group):
     counters = {k: int(v) for k, v in (line.split() for line in (group / "cpu.stat").read_text().splitlines())}
     return [counters[key] for key in ("usage_usec", "nr_throttled", "throttled_usec")] + [
         int((group / name).read_text()) for name in ("memory.current", "memory.peak", "pids.current")
-    ] + [len((group / "cgroup.procs").read_text().splitlines())]
+    ] + [len((group / "cgroup.procs").read_text().splitlines()),
+         int((group / "pids.peak").read_text()) if (group / "pids.peak").is_file() else -1]
 
 
 def benchmark_phase(output, variant, mode, repeat, samples, cpus):
@@ -74,12 +80,14 @@ def benchmark_phase(output, variant, mode, repeat, samples, cpus):
         epoch = int(time.time() * 1000) + 2000
         start = time.monotonic() + (epoch / 1000 - time.time())
         schedule = directory / "schedule.json"
-        schedule.write_text(json.dumps({"EpochMS": epoch, "Samples": samples}))
-        os.chmod(schedule, 0o644)
+        staged_schedule = directory / "schedule.tmp"
+        staged_schedule.write_text(json.dumps({"EpochMS": epoch, "Samples": samples}))
+        staged_schedule.chmod(0o644)
+        staged_schedule.replace(schedule)
         with (directory / "cgroup.csv").open("w", newline="") as stream:
             writer = csv.writer(stream)
             writer.writerow(("epoch_ms", "elapsed_ns", "container", "usage_us", "nr_throttled",
-                             "throttled_us", "memory_bytes", "memory_peak_bytes", "threads", "processes"))
+                             "throttled_us", "memory_bytes", "memory_peak_bytes", "threads", "processes", "container_threads_peak"))
             for step in range(samples * INTERVAL * 10 + 1):
                 time.sleep(max(0, start + step * SAMPLE_SECONDS - time.monotonic()))
                 elapsed = round((time.monotonic() - start) * 10**9)
@@ -117,10 +125,16 @@ def functional(output, cpus):
                 accepted = 1 if label == "partial" and variant == "curl" else expected
                 results.append(dict(variant=variant, case=label, exit=result.returncode, expected=expected,
                                     equivalent=actual == expected, wall_ms=round((time.monotonic() - start) * 1000, 2)))
-                assert actual == accepted, results[-1]
+                (output / "functional.json").write_text(json.dumps(results, indent=2) + "\n")
+                assert actual == accepted, {**results[-1], "stderr": result.stderr.decode(errors="replace").strip()[:200]}
                 if label in {"hang", "partial", "refused"}:
-                    processes = docker("top", identity, "-o", "comm").splitlines()[1:]
-                    assert len(processes) == 2, (variant, label, processes)
+                    for _ in range(8):
+                        processes = docker("top", identity, "-o", "comm").splitlines()[1:]
+                        if len(processes) == 2:
+                            break
+                        time.sleep(0.1)
+                    else:
+                        raise RuntimeError(f"{variant} {label} left processes: {processes}")
         finally:
             docker("rm", "-f", identity)
     (output / "functional.json").write_text(json.dumps(results, indent=2) + "\n")
@@ -154,21 +168,18 @@ def actual(output, cpus):
         return identity
 
     db = service("db")
-    assigned = dict(zip(("fetch", "http", "curl", "go"), SERVICES))
     containers = {}
     observations = {}
     try:
-        for variant, service_name in assigned.items():
-            # Four variants per real endpoint in each test would add sixteen
-            # probes to the database. In the outage test all four share Public.
-            public = service("public-api")
+        public = service("public-api")
+        for variant in ("fetch", "http", "curl", "go"):
+            # All four probes share the same actual Public API endpoint.
             check = command(variant, "http://127.0.0.1:3000/api/ready")
-            import shlex
             health = shlex.join(check)
             # The fixture normally serves :3000. Idle command keeps only the
             # Docker watchdog and probe in the shadow network namespace.
             containers[variant] = launch(variant, cpus, namespace=f"container:{public}",
-                                         extra=("--entrypoint", "/bin/sleep", "--health-cmd", health,
+                                         entrypoint="/bin/sleep", extra=("--health-cmd", health,
                                                 "--health-interval", "5s", "--health-timeout", "4s",
                                                 "--health-retries", 15),
                                          arguments=("1800",))
@@ -224,4 +235,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (AssertionError, OSError, RuntimeError) as error:
+        print(f"::error title=Healthcheck evidence::{str(error).replace(chr(10), ' ')[:480]}", file=sys.stderr)
+        raise

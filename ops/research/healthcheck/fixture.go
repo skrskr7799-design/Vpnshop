@@ -67,7 +67,7 @@ func execute(command []string, epoch time.Time, scheduled time.Time) error {
 	usage := cmd.ProcessState.SysUsage().(*syscall.Rusage)
 	return json.NewEncoder(os.Stdout).Encode(map[string]any{
 		"phase_start_ns": epoch.UnixNano(), "scheduled_ns": scheduled.UnixNano(),
-		"started_ns": start.UnixNano(), "wall_ms": float64(time.Since(start))/float64(time.Millisecond),
+		"started_ns": start.UnixNano(), "wall_ms": float64(time.Since(start)) / float64(time.Millisecond),
 		"user_ms": millis(usage.Utime), "system_ms": millis(usage.Stime), "rss_kib": usage.Maxrss,
 		"exit": cmd.ProcessState.ExitCode(), "deadline": ctx.Err() == context.DeadlineExceeded,
 	})
