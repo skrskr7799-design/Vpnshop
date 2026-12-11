@@ -1,0 +1,64 @@
+name: Runtime probe research 01
+
+on:
+  push:
+    branches: [work/runtime-probe-research-01]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  attestations: read
+
+concurrency:
+  group: runtime-probe-research-01-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  benchmark:
+    if: github.ref == 'refs/heads/work/runtime-probe-research-01'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 48
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PROBE_OUTPUT: ${{ runner.temp }}/healthcheck-results
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verify published release and build isolated variants
+        run: bash ops/research/healthcheck/prepare.sh
+      - name: Evaluate HTTP status, timeouts and termination
+        run: sudo -n --preserve-env=APPLICATION python3 ops/research/healthcheck/run.py functional "$PROBE_OUTPUT"
+      - name: Measure four same-quota containers and continuous idle baseline
+        run: sudo -n --preserve-env=APPLICATION python3 ops/research/healthcheck/run.py measure "$PROBE_OUTPUT"
+      - name: Summarize raw phase data
+        if: ${{ !cancelled() }}
+        run: python3 ops/research/healthcheck/summarize.py "$PROBE_OUTPUT" | tee "$PROBE_OUTPUT/summary.md" >>"$GITHUB_STEP_SUMMARY"
+      - name: Upload measurement records
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: runtime-probe-raw-${{ github.sha }}
+          path: ${{ runner.temp }}/healthcheck-results
+          if-no-files-found: error
+  lifecycle:
+    if: github.ref == 'refs/heads/work/runtime-probe-research-01'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verify published release and build isolated variants
+        run: bash ops/research/healthcheck/prepare.sh
+      - name: Drive Docker health transitions against the published application and PostgreSQL
+        run: bash ops/research/healthcheck/deployment.sh
+      - name: Upload lifecycle evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: runtime-probe-lifecycle-${{ github.sha }}
+          path: ${{ runner.temp }}/healthcheck-results
+          if-no-files-found: error
