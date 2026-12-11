@@ -6,6 +6,8 @@ import type { AddressInfo } from "node:net";
 import { exportJWK, generateKeyPair, SignJWT, type JWK } from "jose";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppError } from "../../lib/errors";
+import { env } from "../../config/env";
+import { sha256 } from "../../lib/crypto";
 import { randomUUID } from "node:crypto";
 import { prisma } from "../../lib/prisma";
 import { resetDatabase } from "../../test/db";
@@ -173,7 +175,7 @@ describe("старт входа", () => {
     expect(url.searchParams.get("state")).toBeTruthy();
     expect(url.searchParams.get("nonce")).toBeTruthy();
 
-    const flowCookie = res.cookies.find((c) => c.name === flowCookieName("google"));
+    const flowCookie = res.cookies.find((c) => c.name === flowCookieName("google", url.searchParams.get("state")!));
     expect(flowCookie).toMatchObject({ httpOnly: true, path: "/api/auth/oauth", sameSite: "Lax" });
     // секреты (verifier) не должны попасть в URL
     expect(location(res)).not.toContain("code_verifier");
@@ -204,7 +206,7 @@ describe("Google: вход", () => {
     expect(setCookies.some((c) => c.startsWith("vpn_at=AT") && c.includes("HttpOnly"))).toBe(true);
     expect(setCookies.some((c) => c.startsWith("vpn_rt=RT") && c.includes("Path=/api/auth"))).toBe(true);
     // кука потока стирается
-    expect(setCookies.some((c) => c.startsWith(`${flowCookieName("google")}=;`))).toBe(true);
+    expect(setCookies.some((c) => c.startsWith(`${flowCookieName("google", flow.state)}=;`))).toBe(true);
 
     // на token endpoint ушёл секрет в теле и нет Basic-заголовка
     const tokenRequest = idp.tokenRequests[0]!;
@@ -255,7 +257,7 @@ describe("Google: вход", () => {
 
   it("поддельная кука потока не принимается", async () => {
     const flow = await start(app, "google");
-    const forged = { [flowCookieName("google")]: flow.cookies[flowCookieName("google")]!.replace(/.$/, "x") };
+    const forged = { [flowCookieName("google", flow.state)]: flow.cookies[flowCookieName("google", flow.state)]!.replace(/.$/, "x") };
     const res = await callback(app, "google", `code=abc&state=${flow.state}`, forged);
     expect(location(res)).toBe("http://localhost:5173/login?error=OAUTH_STATE");
   });
@@ -315,6 +317,22 @@ describe("Telegram: вход", () => {
     expect(tokenRequest.body.get("client_secret")).toBeNull();
   });
 
+  it("keeps overlapping starts isolated from malformed, cancelled and replayed callbacks", async () => {
+    idp.idToken = () => signToken({ sub: "fixture", id: 1234 }, "https://oauth.telegram.org", "123456789");
+    const [first, second] = await Promise.all([start(tgApp, "telegram"), start(tgApp, "telegram")]);
+    const jar = { ...first.cookies, ...second.cookies };
+    expect(Object.keys(jar)).toHaveLength(2);
+    expect((await callback(tgApp, "telegram", "code=fixture&state=unknown", jar)).cookies).toEqual([]);
+    const cancelled = await callback(tgApp, "telegram", `error=access_denied&state=${first.state}`, jar);
+    expect(location(cancelled)).toContain("OAUTH_DENIED");
+    expect(cancelled.cookies.map(c => c.name)).toEqual([flowCookieName("telegram", first.state)]);
+    expect((await callback(tgApp, "telegram", `code=replay&state=${first.state}`, jar)).cookies).toEqual([]);
+    idp.challenge = second.authorizeUrl.searchParams.get("code_challenge")!;
+    expect(location(await callback(tgApp, "telegram", `code=fixture&state=${second.state}`, jar))).toContain("signed-in-with=telegram");
+    expect(idp.tokenRequests).toHaveLength(1);
+    expect(await prisma.authIdentity.count({ where: { provider: "TELEGRAM" } })).toBe(1);
+  });
+
   it("без клэйма id (профиль не передан) вход отклоняется", async () => {
     idp.idToken = () => signToken({ sub: "1234123412341234123" }, "https://oauth.telegram.org", "123456789");
     const flow = await start(tgApp, "telegram");
@@ -361,4 +379,32 @@ it("refuses a stale callback after family revoke and rejects legacy GET link", a
   expect(location(response)).toBe("http://localhost:5173/account/security?error=UNAUTHENTICATED");
   expect(idp.tokenRequests).toHaveLength(0);
   expect((await app.inject({ url: "/api/auth/oauth/google/link" })).statusCode).toBe(404);
+});
+
+it("does not substitute a valid refresh token for expired access on a link callback", async () => {
+  const flow = await prepareLink();
+  const refresh = randomUUID();
+  await prisma.session.create({ data: { userId: flow.user.id, familyId: flow.sid, liveFamilyId: flow.sid,
+    tokenHash: sha256(refresh), expiresAt: new Date(Date.now() + 60_000) } });
+  const expired = await new SignJWT({ sid: flow.sid, role: "USER" })
+    .setProtectedHeader({ alg: "HS256" }).setSubject(flow.user.id)
+    .setIssuer("vpn-shop").setAudience("vpn-shop:user").setIssuedAt().setExpirationTime(Math.floor(Date.now() / 1000) - 60)
+    .sign(new TextEncoder().encode(env.JWT_SECRET!));
+  const res = await callback(app, "google", flow.query, { ...flow.cookies, vpn_at: expired, vpn_rt: refresh });
+  expect(location(res)).toContain("/account/security?error=UNAUTHENTICATED");
+  expect(idp.tokenRequests).toHaveLength(0);
+  expect(await prisma.authIdentity.count()).toBe(0);
+});
+
+it("rejects account switches without disturbing the new session", async () => {
+  const flow = await prepareLink();
+  const other = await createUser();
+  const sid = randomUUID();
+  await prisma.sessionFamily.create({ data: { id: sid, userId: other.id, expiresAt: new Date(Date.now() + 60_000) } });
+  const token = await signAccessToken({ userId: other.id, role: "USER", sid });
+  const res = await callback(app, "google", flow.query, { ...flow.cookies, vpn_at: token });
+  expect(location(res)).toContain("/account/security?error=OAUTH_STATE");
+  expect(idp.tokenRequests).toHaveLength(0);
+  expect(await prisma.authIdentity.count()).toBe(0);
+  expect((await prisma.sessionFamily.findUniqueOrThrow({ where: { id: sid } })).revokedAt).toBeNull();
 });

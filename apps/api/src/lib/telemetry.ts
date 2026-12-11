@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import Fastify, { type FastifyInstance } from "fastify";
+import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 
 const buckets = [0.05, 0.1, 0.25, 0.5, 1, 2, 5];
 type Histogram = { counts: number[]; observations: number; total: number };
@@ -20,6 +20,12 @@ export const telemetryRequestId = () => randomUUID();
 const category = (route: string) => route.startsWith("/webhooks/") ? "webhook"
   : route.includes("/auth/") || route.endsWith("/me") ? "identity"
   : route.includes("/health") || route.includes("/ready") ? "probe" : "api";
+
+type OAuthCheckpoint = "exchange" | "validate_token" | "local_completion";
+export function observeOAuthCallback(req: FastifyRequest, provider: "google" | "telegram",
+  mode: "login" | "link" | "reauth", checkpoint: OAuthCheckpoint, result: "success" | "failure") {
+  req.log.info({ requestId: req.id, provider, mode, checkpoint, result }, "oauth_callback_observation");
+}
 
 export function addHttpTelemetry(app: FastifyInstance) {
   const requests = new Map<string, number>();

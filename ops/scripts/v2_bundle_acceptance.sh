@@ -644,6 +644,56 @@ vp config rollback --yes
 assert_profile micro 512 64 2
 assert_profile_invariants
 [[ -n $(container db) && $(container db) != "$small_db" ]]
+end
+
+heading "OAuth provider credential onboarding, rollback and interrupted rotation"
+provider_file() {
+  sudo -n install -m 0400 -o 1000 -g 1000 "$2" "$root/secrets/.$1.next"
+  sudo -n mv "$root/secrets/.$1.next" "$root/secrets/$1"
+}
+providers() {
+  docker exec "$(container public-api)" node -e '
+    fetch("http://127.0.0.1:3000/api/auth/oauth/providers").then(async r => {
+      if (!r.ok) process.exit(1);
+      console.log(JSON.stringify((await r.json()).providers));
+    }).catch(() => process.exit(1));'
+}
+for provider in google telegram; do
+  openssl rand -hex 32 >"$tmp/$provider-original"
+  provider_file "${provider}_client_secret" "$tmp/$provider-original"
+done
+set_setting GOOGLE_CLIENT_ID 'fixture.apps.googleusercontent.com'
+set_setting TELEGRAM_CLIENT_ID '123456789'
+set_setting TELEGRAM_OIDC_VERIFIED true
+set_setting GOOGLE_AUTH_ENABLED true
+set_setting TELEGRAM_AUTH_ENABLED true
+set_setting MZT_ENABLE_OAUTH_EGRESS 1
+vp config check
+vp up
+providers | jq -e '.google == false and .telegram == false' >/dev/null
+vp config apply --yes
+providers | jq -e '.google and .telegram' >/dev/null
+vp config apply --yes | grep -F 'Configuration already applied'
+vp config rollback --yes
+providers | jq -e '.google == false and .telegram == false' >/dev/null
+vp config apply --yes
+openssl rand -hex 32 >"$tmp/google-rotated"
+provider_file google_client_secret "$tmp/google-rotated"
+if sudo -n python3 "$harness" run --crash config-prepared "$cli" config apply --yes; then
+  echo '::error::Credential rotation did not stop at config-prepared'
+  exit 1
+fi
+[[ $(sudo -n jq -r .phase "$root/state/pending-update") == config-prepared ]]
+vp recover --yes
+expect_error 'Mounted secret files differ from the approved configuration' vp config rollback --yes
+provider_file google_client_secret "$tmp/google-original"
+vp config rollback --yes
+providers | jq -e '.google and .telegram' >/dev/null
+set_setting GOOGLE_AUTH_ENABLED false
+set_setting TELEGRAM_AUTH_ENABLED false
+set_setting MZT_ENABLE_OAUTH_EGRESS 0
+vp config apply --yes
+providers | jq -e '.google == false and .telegram == false' >/dev/null
 vp down
 end
 echo "Standalone install, upgrade, lifecycle, recovery and Direct/External listeners verified."

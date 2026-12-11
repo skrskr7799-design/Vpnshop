@@ -199,7 +199,13 @@ def ingress(v, prefix, hostname, files, flags):
         flags.add(scope + "-tls")
 
 
-def design(role, raw, secrets):
+def design_recorded(role, raw, secrets):
+    # Unmounted OAuth files may have been staged for a different revision.
+    # Required mounts and the approved fingerprints are checked separately.
+    return design(role, raw, secrets, check_unmounted_oauth=False)
+
+
+def design(role, raw, secrets, *, check_unmounted_oauth=True):
     allowed = {"MZT_DEPLOY_ENV"} | (PUBLIC if role != "core" else set()) | (APPS if role != "edge" else set())
     if role != "single":
         allowed |= LINK | (CORE if role == "core" else {"CORE_API_ADDR"})
@@ -336,7 +342,7 @@ def design(role, raw, secrets):
         files += ["oauth"] + ["oauth." + p for p in providers]
         flags.update(providers)
     for p in ("google", "telegram"):
-        require(p in configured or not os.path.lexists(secrets / (p + "_client_secret")),
+        require(not check_unmounted_oauth or p in configured or not os.path.lexists(secrets / (p + "_client_secret")),
                 f"{p} client ID and secret must be configured together")
     for provider in ("google", "telegram"):
         v[f"V2_{provider.upper()}_CONFIGURED"] = str(provider in providers).lower()

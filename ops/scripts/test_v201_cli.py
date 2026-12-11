@@ -74,6 +74,35 @@ class ContainerAttachmentTests(unittest.TestCase):
                 self.assertNotIn("secret-dsn", output.getvalue())
 
 
+class OAuthConfigurationTests(unittest.TestCase):
+    def test_recorded_topology_ignores_only_unmounted_oauth_material(self):
+        baseline = {"PUBLIC_HOST": "shop.example.test", "PUBLIC_ORIGIN": "https://shop.example.test",
+                    "ADMIN_HOSTNAME": "admin.example.test", "ADMIN_ORIGIN": "https://admin.example.test",
+                    "ADMIN_BIND_IP": "127.0.0.1", "ADMIN_ACCESS_MODE": "local", "ADMIN_CLIENT_CIDRS": "127.0.0.1/32",
+                    "ADMIN_TLS_PORT": "8443"}
+        with TemporaryDirectory() as folder:
+            secrets = Path(folder)
+            for provider in ("google", "telegram"):
+                with self.subTest(provider=provider):
+                    material = secrets / f"{provider}_client_secret"
+                    material.write_text("synthetic-provider-material")
+                    with self.assertRaisesRegex(preflight.Invalid, f"{provider} client ID and secret"):
+                        preflight.design("single", baseline, secrets)
+                    _, modules, flags = preflight.design_recorded("single", baseline, secrets)
+                    self.assertNotIn(f"oauth.{provider}", modules)
+                    self.assertNotIn(provider, flags)
+                    candidate = baseline | {provider.upper() + "_CLIENT_ID": "123456",
+                                            provider.upper() + "_AUTH_ENABLED": "true",
+                                            "TELEGRAM_OIDC_VERIFIED": "true", "MZT_ENABLE_OAUTH_EGRESS": "1"}
+                    _, modules, flags = preflight.design("single", candidate, secrets)
+                    self.assertIn(f"oauth.{provider}", modules)
+                    self.assertIn(provider, flags)
+                    candidate.pop(provider.upper() + "_CLIENT_ID")
+                    with self.assertRaises(preflight.Invalid):
+                        preflight.design_recorded("single", candidate, secrets)
+                    material.unlink()
+
+
 class StartupFeedbackTests(unittest.TestCase):
     def test_heartbeat_stops_on_failure_and_reports_only_safe_phase(self):
         seen = Event()

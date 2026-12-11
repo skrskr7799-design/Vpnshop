@@ -438,7 +438,7 @@ def certificate_expiry(path):
 
 class Runtime:
     def __init__(self, deployment, release, *, allow_pull=False, read_only=False, revision=None, draft=False,
-                 validate_mounts=True, startup_feedback=False):
+                 validate_mounts=True, startup_feedback=False, recorded_config=False):
         def step(label):
             return progress(label, operation="Up") if startup_feedback else nullcontext()
 
@@ -448,9 +448,12 @@ class Runtime:
             self.values, self.history, self.metadata = manifest(release)
             api = module(release / "scripts/preflight.py")
             self.api = api
-            settings, resources = deployment.config_paths(None if draft else revision or deployment.config_state()["active"])
+            selected = None if draft else revision or deployment.config_state()["active"]
+            settings, resources = deployment.config_paths(selected)
             private_regular(settings)
-            self.settings, files, self.flags = api.design(deployment.role, api.read_settings(settings), deployment.secrets)
+            recorded = recorded_config or (selected and revision is None)
+            design = getattr(api, "design_recorded", api.design) if recorded else api.design
+            self.settings, files, self.flags = design(deployment.role, api.read_settings(settings), deployment.secrets)
             path = deployment.monitoring_path(release, create=not read_only)
             self.command, self.env, self.config = api.compose(
                 self.settings, deployment.role, files, deployment.secrets, self.values,
@@ -1060,11 +1063,11 @@ class Deployment:
             else:
                 safe_line(key, "changed")
 
-    def prepare_config(self, release, revision, source_revision):
+    def prepare_config(self, release, revision, source_revision, *, rollback=False):
         draft = revision is None
-        candidate = Runtime(self, release, read_only=True, revision=revision, draft=draft)
+        candidate = Runtime(self, release, read_only=True, revision=revision, draft=draft, recorded_config=rollback)
         previous = Runtime(self, release, read_only=True, revision=source_revision,
-                           draft=source_revision is None, validate_mounts=False)
+                           draft=source_revision is None, validate_mounts=False, recorded_config=bool(source_revision))
         before = previous.service_hashes()
         after = candidate.service_hashes()
         affected = {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
@@ -1115,7 +1118,7 @@ class Deployment:
         else:
             target = self.stage_config(contents)
         try:
-            previous, candidate, affected, mounts = self.prepare_config(release, target, source)
+            previous, candidate, affected, mounts = self.prepare_config(release, target, source, rollback=rollback)
             if rollback:
                 self.verify_config_material(target, candidate)
             else:
@@ -1167,7 +1170,8 @@ class Deployment:
             self.revert_config(release, pending)
             return
         try:
-            candidate = Runtime(self, release, revision=target, allow_pull=True)
+            candidate = Runtime(self, release, revision=target, allow_pull=True,
+                                recorded_config=pending["operation"] == "config-rollback")
             self.verify_config_material(target, candidate)
             if phase != "config-verified":
                 self.set_pending(pending, "config-applying")
@@ -1199,7 +1203,7 @@ class Deployment:
         source = pending["fromConfig"]
         demand(source is not None, "No previously applied configuration is available")
         try:
-            runtime = Runtime(self, release, revision=source, allow_pull=True)
+            runtime = Runtime(self, release, revision=source, allow_pull=True, recorded_config=True)
             self.verify_config_material(source, runtime)
             # Compose's hash handles all reverted service definitions. The previous secret files
             # must be explicitly present, so only services with touched bindings need a refresh.
@@ -1969,7 +1973,8 @@ class Deployment:
         api = module(release / "scripts/preflight.py")
         path, resources = self.config_paths(revision)
         private_regular(path)
-        settings, _, flags = api.design(role, api.read_settings(path), self.secrets)
+        design = getattr(api, "design_recorded", api.design) if revision else api.design
+        settings, _, flags = design(role, api.read_settings(path), self.secrets)
         selected = api.read_settings(resources) if resources.exists() and not resources.is_symlink() else {}
         demand(not resources.is_symlink() and not (selected.keys() - {"RESOURCE_PROFILE"})
                and selected.get("RESOURCE_PROFILE", "auto") in {"auto", *api.RESOURCE_PROFILES},
