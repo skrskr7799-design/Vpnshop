@@ -488,19 +488,23 @@ class Runtime:
     def ensure_images(self, *, show_progress=False, operation="Update"):
         definitions = self.config["services"]
         references = sorted({item["image"] for item in definitions.values()})
-        missing = []
-        check = progress("Check required images", operation=operation) if operation == "Up" else nullcontext()
-        with check:
-            for index, reference in enumerate(references, 1):
-                associated = tuple(name for name in sorted(definitions) if definitions[name]["image"] == reference)
-                if call(["docker", "image", "inspect", reference], check=False).returncode:
-                    missing.append((index, reference, associated))
-                elif show_progress and operation != "Up":
-                    safe_line(operation, f"Image {index}/{len(references)} already present · {', '.join(associated)}")
-        if operation == "Up" and not missing:
-            safe_line(operation, "Pull images · SKIPPED (all required images already present)")
-        for pending, (index, reference, associated) in enumerate(missing, 1):
-            position = f"{pending}/{len(missing)}" if operation == "Up" else f"{index}/{len(references)}"
+
+        def cached(reference):
+            return call(["docker", "image", "inspect", reference], check=False).returncode == 0
+
+        startup = operation == "Up"
+        if startup:
+            with progress("Check required images", operation=operation):
+                references = [reference for reference in references if not cached(reference)]
+            if not references:
+                safe_line(operation, "Pull images · SKIPPED (all required images already present)")
+        for index, reference in enumerate(references, 1):
+            associated = tuple(name for name in sorted(definitions) if definitions[name]["image"] == reference)
+            position = f"{index}/{len(references)}"
+            if not startup and cached(reference):
+                if show_progress:
+                    safe_line(operation, f"Image {position} already present · {', '.join(associated)}")
+                continue
             label = f"Pull image {position} · {', '.join(associated)}"
             pulling = progress(label, operation=operation) if show_progress else nullcontext()
             try:
