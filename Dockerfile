@@ -33,7 +33,7 @@ RUN --mount=type=secret,id=proxy_ca     if [ -r /run/secrets/proxy_ca ]; then ex
     rm -rf "$generated" && mkdir -p "$(dirname "$generated")" && cp -a "$engine" "$generated" && \
     rm -rf /runtime/src /runtime/prisma /runtime/*.ts /runtime/dist/*.map
 
-FROM golang:1.26.10-bookworm@sha256:5de7c99eb78ca5e515a4c340235d0955ec5964a5071c492c15503d7c267da473 AS probe-build
+FROM golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff AS probe-build
 ENV CGO_ENABLED=0 GO111MODULE=off GOENV=off GOTOOLCHAIN=local GOPROXY=off
 WORKDIR /src
 COPY apps/api/src/ops/mzt-probe/main.go .
