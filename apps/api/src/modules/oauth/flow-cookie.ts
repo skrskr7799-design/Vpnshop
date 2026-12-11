@@ -12,7 +12,7 @@ export const flowCookieName = (providerId: string, state: string): string =>
 // browser has room for session cookies and the ingress can accept its headers.
 export function checkFlowCookieCapacity(req: FastifyRequest): void {
   if (Object.keys(req.cookies).filter(name => name.startsWith(cookiePrefix)).length >= 16)
-    throw new AppError(429, "TOO_MANY_REQUESTS");
+    throw new AppError(429, "RATE_LIMIT_EXCEEDED");
 }
 const cookieOptions = { httpOnly: true, secure: isProd, sameSite: "lax" as const, path: "/api/auth/oauth" };
 

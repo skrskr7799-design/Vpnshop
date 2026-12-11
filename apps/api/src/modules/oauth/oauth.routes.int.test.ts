@@ -408,3 +408,33 @@ it("rejects account switches without disturbing the new session", async () => {
   expect(await prisma.authIdentity.count()).toBe(0);
   expect((await prisma.sessionFamily.findUniqueOrThrow({ where: { id: sid } })).revokedAt).toBeNull();
 });
+
+it("requires fresh signed Telegram auth_time for Passkey reauth and keeps a guest flow intact", async () => {
+  const enabled = env.PASSKEY_CUSTOMER_ENABLED;
+  env.PASSKEY_CUSTOMER_ENABLED = true;
+  try {
+    const guest = await start(tgApp, "telegram");
+    const user = await createUser();
+    const sid = randomUUID();
+    await prisma.authIdentity.create({ data: {
+      userId: user.id, provider: "TELEGRAM", providerId: "12345", verifiedAt: new Date(),
+    } });
+    await prisma.sessionFamily.create({ data: { id: sid, userId: user.id, expiresAt: new Date(Date.now() + 60_000) } });
+    const access = await signAccessToken({ userId: user.id, role: "USER", sid });
+    const res = await tgApp.inject({ method: "POST", url: "/api/auth/oauth/reauth", cookies: { ...guest.cookies, vpn_at: access },
+      payload: { method: "TELEGRAM", target: "EMAIL", purpose: "PASSKEY_ENROLL" } });
+    expect(res.statusCode).toBe(202);
+    const authorize = new URL(res.json().authorizeUrl);
+    const state = authorize.searchParams.get("state")!;
+    idp.challenge = authorize.searchParams.get("code_challenge")!;
+    idp.idToken = () => signToken({ sub: "fixture", id: 12345 }, "https://oauth.telegram.org", "123456789");
+    const jar = { ...guest.cookies, vpn_at: access, ...Object.fromEntries(res.cookies.map(c => [c.name, c.value])) };
+    const completion = await callback(tgApp, "telegram", `code=fixture&state=${state}`, jar);
+    expect(location(completion)).toContain("TELEGRAM_FRESH_PROOF_UNAVAILABLE");
+    expect(completion.cookies.map(c => c.name)).toEqual([flowCookieName("telegram", state)]);
+    expect(await prisma.identityProof.count()).toBe(0);
+    expect((await prisma.oAuthFlow.findUniqueOrThrow({ where: { state: guest.state } })).consumedAt).toBeNull();
+  } finally {
+    env.PASSKEY_CUSTOMER_ENABLED = enabled;
+  }
+});

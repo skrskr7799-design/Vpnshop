@@ -72,6 +72,27 @@ ADMIN_CLIENT_CIDRS=198.51.100.14/32
 
 **External Nginx example.** Configure a normal TLS vhost for each public domain. This example assumes Nginx is the first trusted public proxy. Use the equivalent sanitization at the first trusted hop if another proxy precedes it.
 
+Add the log format in Nginx's `http` context. Select it explicitly for both HTTP redirect/ACME vhosts and both HTTPS vhosts. Check any inherited `location` overrides, log shippers and WAF/CDN rules independently.
+
+```nginx
+# In http {}.
+map $upstream_http_x_mzt_edge_request_id $mzt_edge_id {
+    default "-";
+    "~^[a-f0-9]{32}$" $upstream_http_x_mzt_edge_request_id;
+}
+log_format mzt_external escape=json
+    '{"timestamp":"$time_iso8601","service":"external-nginx","requestId":"$request_id",'
+    '"edgeRequestId":"$mzt_edge_id","status":$status,"duration":$request_time,'
+    '"upstreamStatus":"$upstream_status","connect":"$upstream_connect_time",'
+    '"headers":"$upstream_header_time","upstreamDuration":"$upstream_response_time"}';
+
+# In each relevant server {}.
+access_log /var/log/nginx/mzt-access.json mzt_external;
+error_log /dev/null emerg;
+```
+
+The raw Nginx error log can include request paths and query strings even when the access format is safe. This reference discards raw per-vhost request errors. Use `nginx -t` and local service startup diagnostics for configuration and certificate issues. Keep ACME challenge serving or redirects in their existing locations and use the safe format there too. Omit request lines, URLs, client addresses, query parameters, referrers and credential headers from external logs and log shipping. Embedded Nginx cannot control what the external proxy records.
+
 ```nginx
 # In the shop.example.test TLS server.
 location / {
@@ -82,6 +103,7 @@ location / {
     proxy_set_header X-Real-IP "";
     proxy_set_header X-Forwarded-Host "";
     proxy_set_header Forwarded "";
+    proxy_set_header X-Request-ID $request_id;
 }
 
 # In the admin.example.test TLS server. Replace the example allowlist.
@@ -95,10 +117,11 @@ location / {
     proxy_set_header X-Real-IP "";
     proxy_set_header X-Forwarded-Host "";
     proxy_set_header Forwarded "";
+    proxy_set_header X-Request-ID $request_id;
 }
 ```
 
-Always overwrite `X-Forwarded-For` with one validated client address. Use the canonical Host authority (include the public HTTPS port if nonstandard). The embedded Nginx checks the socket peer before using the claimed address. The admin ACL then checks the recovered client address independently. Keep the embedded ACL even if the external vhost also has an ACL.
+Always overwrite `X-Forwarded-For` with one validated client address. Use the canonical Host authority (include the public HTTPS port if nonstandard). The embedded Nginx checks the socket peer before using the claimed address. The admin ACL then checks the recovered client address independently. Keep the embedded ACL even if the external vhost also has an ACL. The embedded edge generates its own correlation ID and returns it in `X-MZT-Edge-Request-ID`. The external log records both IDs. A missing edge ID means the external proxy did not receive a trusted edge response. Correlate the edge ID to `requestId` in the edge log and `correlationId` in the adjacent API log. Each hop generates its own ID.
 
 **External HTTPS.** Set `*_INGRESS_MODE=external-https` and select an upstream TLS port, e.g. `PUBLIC_TLS_PORT=18443`. Provide the corresponding local certificate, key and monitoring copy. Keep the forwarding directives above and replace the upstream transport with:
 

@@ -337,6 +337,19 @@ wait_readiness public-api 3000 /api/ready 503
 if dc run --rm --no-deps migrator >/dev/null 2>&1; then echo "Migration gate accepted a failed migration"; exit 1; fi
 dc exec -T db psql -U postgres -d vpnshop -v ON_ERROR_STOP=1 -c   "DELETE FROM \"_prisma_migrations\" WHERE id = 'ops-smoke-failed'" >/dev/null
 wait_readiness public-api 3000 /api/ready 200
+if [[ "${MZT_RUNTIME_AUDIT:-0}" == 1 ]]; then
+  samples=()
+  for service in public-api admin-api worker billing db exporter prometheus alertmanager alert-sink; do
+    samples+=("$service=$(dc ps -q "$service")")
+  done
+  sudo -n python3 -B ops/scripts/runtime_observe.py 75 "${samples[@]}"
+  # The monitoring role is used for the real exporter SQL on this test dataset.
+  dc exec -T db psql -U postgres -d vpnshop -XqAt -v ON_ERROR_STOP=1 \
+    -c 'SET ROLE mzt_monitor; EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT * FROM mzt_operational_metrics' |
+    jq -c '.[0] | {execution_ms: ."Execution Time", shared_hits: .Plan."Shared Hit Blocks", shared_reads: .Plan."Shared Read Blocks"}' |
+    sed 's/^/::notice title=Exporter SQL fixture::/'
+fi
+
 if [[ "${MZT_V2_MICRO:-0}" == 1 ]]; then
   {
     echo '### Micro profile memory after deployment, synthetic activity and backup'

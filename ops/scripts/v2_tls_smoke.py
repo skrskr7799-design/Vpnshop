@@ -3,6 +3,7 @@
 import http.client
 import io
 import json
+import re
 import os
 from pathlib import Path
 import socket
@@ -362,6 +363,19 @@ USER 101:101
         for proxy in (private, public):
             payload = wait(context, "shop.example.test", port(proxy), "/api/ready", 503)
             assert json.loads(payload) == {"error": {"code": "SERVICE_UNAVAILABLE"}}
+        marker = "fixture-private-callback-value"
+        status, _, response_headers = request(context, "shop.example.test", port(private),
+            "/api/auth/oauth/telegram/callback?code=" + marker,
+            {"Cookie": "fixture=" + marker, "Authorization": "Bearer " + marker}, with_headers=True)
+        assert status == 503
+        request_id = response_headers["X-MZT-Edge-Request-ID"]
+        assert re.fullmatch(r"[a-f0-9]{32}", request_id)
+        lines = docker("logs", private).splitlines()
+        assert all(marker not in row for row in lines)
+        rows = [json.loads(row) for row in lines if row.startswith("{")]
+        record, = [row for row in rows if row.get("requestId") == request_id]
+        assert record["status"] == 503 and record["upstreamStatus"] in ("502", "504")
+        assert record["upstreamResult"] in ("bad_gateway_before_connect", "bad_gateway_before_headers", "timeout_before_headers")
         print("TLS smoke passed: private proxy, mTLS gateway, CA and hostname checks, external HTTP/HTTPS, socket peer trust, admin ACLs and route isolation")
     except BaseException as error:
         if os.getenv("GITHUB_ACTIONS") == "true":
