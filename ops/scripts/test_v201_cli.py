@@ -4,6 +4,7 @@ import errno
 import contextlib
 import io
 import ipaddress
+import json
 import os
 import pty
 from pathlib import Path
@@ -12,11 +13,130 @@ import select
 import subprocess
 import unittest
 from tempfile import TemporaryDirectory
+from threading import Event
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, PropertyMock, patch
 
 import preflight
 import vpnshop_cli as cli
+
+
+class ContainerAttachmentTests(unittest.TestCase):
+    def setUp(self):
+        self.runtime = object.__new__(cli.Runtime)
+        self.runtime.env = {}
+        self.runtime.services = {"web": {"networks": {"assets": {}}}}
+        self.runtime.config = {"networks": {"assets": {"name": "vpnshop-single_assets"}}}
+
+    def test_compose_json_formats_and_container_ids(self):
+        for size in (12, 64):
+            row = {"Service": "web", "ID": "a" * size, "State": "running", "Name": "vpnshop-single-web-1"}
+            oneoff = row | {"Name": "vpnshop-single-web-run-oneoff"}
+            for output in (json.dumps([row, oneoff]), "\n" + json.dumps(oneoff) + "\n  \n" + json.dumps(row)):
+                with self.subTest(size=size, output=output), \
+                     patch.object(self.runtime, "compose", return_value=SimpleNamespace(stdout=output.encode())) as compose, \
+                     patch.object(cli, "call", return_value=SimpleNamespace(
+                         stdout=b'{"vpnshop-single_assets":{}}')) as inspect:
+                    listed = self.runtime.containers()
+                    self.assertEqual(listed, {"web": row})
+                    compose.assert_called_once_with("ps", "--all", "--format", "json")
+                    self.assertIn("checked 1/1", self.runtime.check_attachments(listed))
+                    self.assertEqual(inspect.call_args.args[0][0:4], ["docker", "inspect", "--type", "container"])
+                    self.assertEqual(inspect.call_args.args[0][-1], row["ID"])
+
+    def test_invalid_ids_cannot_reach_docker_inspect(self):
+        for identity in ("a" * 11, "1" * 65, "g" * 12, "--format=json", "", None):
+            with self.subTest(identity=identity), patch.object(cli, "call") as inspect:
+                with self.assertRaisesRegex(cli.ReleaseError, "Invalid Docker container identity"):
+                    self.runtime.check_attachments({"web": {"State": "running", "ID": identity}})
+                inspect.assert_not_called()
+        self.assertFalse(cli.matches(cli.HEX, "1" * 12))
+
+    def test_missing_and_stopped_containers_report_check_not_performed(self):
+        for containers in ({}, {"web": {"State": "exited"}}):
+            with patch.object(cli, "call") as inspect:
+                self.assertEqual(self.runtime.check_attachments(containers), "NOT CHECKED: no running services")
+                inspect.assert_not_called()
+
+    def test_inspect_errors_and_network_mismatches_remain_diagnostic_errors(self):
+        containers = {"web": {"State": "running", "ID": "a" * 12}}
+        outputs = [(1, b"", "docker operation failed"), (0, b"{}", "network attachments differ"),
+                   (0, b'{"vpnshop-single_assets":{}, "unexpected":{}}', "network attachments differ"),
+                   (0, b"null", "invalid Docker network attachments")]
+        for code, body, message in outputs:
+            with self.subTest(message=message, body=body), patch.object(
+                    cli.subprocess, "run", return_value=SimpleNamespace(returncode=code, stdout=body, stderr=b"secret-dsn")):
+                results = cli.DiagnosticChecks()
+                with contextlib.redirect_stdout(io.StringIO()) as output:
+                    results.check("Docker attachments", lambda: self.runtime.check_attachments(containers))
+                self.assertFalse(results.good)
+                self.assertIn(message, output.getvalue())
+                self.assertNotIn("secret-dsn", output.getvalue())
+
+
+class StartupFeedbackTests(unittest.TestCase):
+    def test_heartbeat_stops_on_failure_and_reports_only_safe_phase(self):
+        seen = Event()
+        output = []
+        def emit(label, message):
+            output.append((label, message))
+            if "still running" in message:
+                seen.set()
+
+        with patch.object(cli, "safe_line", side_effect=emit):
+            with self.assertRaisesRegex(cli.ReleaseError, "secret failure details"):
+                with cli.progress("Fixed phase", interval=0.01, operation="Up"):
+                    self.assertTrue(seen.wait(1))
+                    raise cli.ReleaseError("secret failure details")
+        self.assertEqual(output[0], ("Up", "Fixed phase"))
+        self.assertEqual(output[-1], ("Up", "Fixed phase · FAILED"))
+        self.assertNotIn("secret", str(output))
+
+    def test_pulls_number_only_missing_unique_images_and_redacts_process_output(self):
+        runtime = object.__new__(cli.Runtime)
+        runtime.config = {"services": {"cached": {"image": "cached"}, "web": {"image": "missing1"},
+                                       "api": {"image": "missing1"}, "db": {"image": "missing2"}}}
+        def docker(args, **kwargs):
+            missing = args[1:3] == ["image", "inspect"] and args[-1] != "cached"
+            fails = args[1] == "pull" and args[-1] == "missing2"
+            return SimpleNamespace(returncode=int(missing or fails), stdout=b"secret-dsn",
+                                   stderr=b"pull access denied: secret-token")
+        with patch.object(cli.subprocess, "run", side_effect=docker) as runner, \
+             contextlib.redirect_stdout(io.StringIO()) as output:
+            with self.assertRaisesRegex(cli.ReleaseError, "Registry access was refused"):
+                runtime.ensure_images(show_progress=True, operation="Up")
+        self.assertEqual([op.args[0][-1] for op in runner.call_args_list if op.args[0][1] == "pull"],
+                         ["missing1", "missing2"])
+        self.assertIn("Pull image 1/2 · api, web · OK", output.getvalue())
+        self.assertIn("Pull image 2/2 · db · FAILED", output.getvalue())
+        self.assertNotIn("secret-", output.getvalue())
+
+    def test_clean_and_repeat_start_use_same_lifecycle_and_report_skips_truthfully(self):
+        for fresh in (True, False):
+            with self.subTest(fresh=fresh):
+                release = Path("v2.4.0")
+                deployment = cli.Deployment(Path("/unused"))
+                runtime = Mock(history={"migration": "digest"})
+                runtime.inventory.return_value = ({} if fresh else runtime.history, 0, 170000)
+                with patch.object(cli.Deployment, "role", new_callable=PropertyMock, return_value="single"), \
+                     patch.object(deployment, "pointer", return_value=release), \
+                     patch.object(deployment, "config_state", return_value={"active": None if fresh else "recorded"}), \
+                     patch.object(deployment, "notify_unapplied_draft"), \
+                     patch.object(deployment, "stage_config", return_value="baseline"), \
+                     patch.object(deployment, "save_config_material"), patch.object(deployment, "prune_config"), \
+                     patch.object(deployment, "commit_config") as commit, patch.object(deployment, "completed"), \
+                     patch.object(cli, "Runtime", return_value=runtime), \
+                     contextlib.redirect_stdout(io.StringIO()) as output:
+                    deployment.up()
+                self.assertEqual(runtime.migrate.call_count, int(fresh))
+                self.assertEqual(commit.call_count, int(fresh))
+                self.assertEqual([item.args for item in runtime.start.call_args_list], [("db",), ()])
+                self.assertIn("Check service readiness and ingress · OK", output.getvalue())
+                if fresh:
+                    self.assertIn("Initialize database and verify migrations · OK", output.getvalue())
+                else:
+                    self.assertIn("Apply migrations · SKIPPED", output.getvalue())
+                    self.assertNotIn("Initialize database", output.getvalue())
 
 
 class OperationsTests(unittest.TestCase):
@@ -582,6 +702,29 @@ class ConfigurationTests(unittest.TestCase):
                                                              "RESOURCE_PROFILE=small"))
         self.assertIn("[small]", tty.call_args_list[1].args[0])
         self.assertIsNone(self.deployment.read_pending())
+
+    def test_config_preview_distinguishes_creation_and_live_downtime_without_changing_plan(self):
+        for containers, expected, maintenance in (
+            ({}, "Initial service creation", False),
+            ({"db": {"State": "exited"}}, "affected services are stopped", False),
+            ({"db": {"State": "running"}}, "Affected running services", True),
+            ({"db": {"State": "running"}, "web": {"State": "running"}}, "Affected running services", True),
+        ):
+            with self.subTest(containers=containers):
+                previous = self.runtime(self.original)
+                candidate = self.runtime(self.candidate)
+                previous.service_hashes = lambda: {"db": "old"}
+                candidate.service_hashes = lambda: {"db": "new", "web": "added"}
+                candidate.drift = lambda: {"web": ""}
+                candidate.containers = lambda: containers
+                candidate.api = preflight
+                candidate.services = {}
+                with patch.object(cli, "Runtime", side_effect=[candidate, previous]), \
+                     contextlib.redirect_stdout(io.StringIO()) as output:
+                    _, _, affected, _ = self.deployment.prepare_config(self.release, self.candidate, self.original)
+                self.assertEqual(affected, ["db", "web"])
+                self.assertIn(expected, output.getvalue())
+                self.assertEqual("Plan a maintenance window" in output.getvalue(), maintenance)
 
     def test_up_and_restart_preserve_applied_config_and_explain_unapplied_draft(self):
         self.deployment.completed = Mock()

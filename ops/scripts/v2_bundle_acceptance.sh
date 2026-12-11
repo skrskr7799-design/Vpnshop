@@ -495,8 +495,79 @@ set_setting PUBLIC_HTTP_PORT 18080
 set_setting ADMIN_HTTP_PORT 18081
 set_setting PUBLIC_TRUSTED_PROXIES 192.0.2.10
 set_setting ADMIN_TRUSTED_PROXIES 192.0.2.11
-vp config check
-vp up
+vp config check | tee "$tmp/initial-check"
+grep -F 'Initial service creation' "$tmp/initial-check"
+if grep -E 'maintenance window|briefly be unavailable' "$tmp/initial-check"; then
+  echo '::error::Fresh configuration incorrectly warned about live downtime'
+  exit 1
+fi
+
+# Remove only the fixture's edge digest. The real installed CLI must fetch it
+# again from the isolated immutable registry when starting the clean stack.
+edge_ref=$(tar -xOf "$bundle" release.env | sed -n 's/^EDGE_IMAGE=//p')
+[[ $edge_ref == ghcr.io/skrskr7799-design/vpnshop/edge@sha256:* ]]
+docker image rm "$edge_ref"
+if docker image inspect "$edge_ref" >/dev/null 2>&1; then
+  echo '::error::Edge image digest was still available before the cold start'
+  exit 1
+fi
+vp up | tee "$tmp/cold-up"
+grep -F 'Pull image 1/1 ·' "$tmp/cold-up"
+grep -F 'Check required secret files · OK' "$tmp/cold-up"
+grep -F 'Verify secret ownership · OK' "$tmp/cold-up"
+grep -F 'Start PostgreSQL and wait for readiness · OK' "$tmp/cold-up"
+grep -F 'Initialize database and verify migrations · OK' "$tmp/cold-up"
+grep -F 'Start and reconcile services · OK' "$tmp/cold-up"
+grep -F 'Check service readiness and ingress · OK' "$tmp/cold-up"
+grep -F 'Record successfully applied configuration · OK' "$tmp/cold-up"
+
+snapshot() {
+  docker ps --no-trunc --filter label=com.docker.compose.project=vpnshop-single \
+    --filter label=com.docker.compose.oneoff=False --format '{{.ID}}' |
+    sort | xargs -r docker inspect |
+    jq -c '[.[] | {Id, started: .State.StartedAt, mounts: (.Mounts | sort_by(.Destination))}]'
+  config_state
+  db_fingerprint
+}
+snapshot >"$tmp/clean-snapshot"
+vp up | tee "$tmp/repeat-up"
+grep -F 'Pull images · SKIPPED' "$tmp/repeat-up"
+grep -F 'Apply migrations · SKIPPED' "$tmp/repeat-up"
+grep -F 'Record applied configuration · SKIPPED' "$tmp/repeat-up"
+snapshot >"$tmp/after-repeat"
+cmp "$tmp/clean-snapshot" "$tmp/after-repeat"
+
+# Exercise read-only diagnostics against actual attachments, then deliberately
+# create drift in this disposable project and verify that doctor reports it.
+EXPECTED_FAILURE=1 vp doctor >"$tmp/doctor" || true
+grep -E '^Docker attachments +OK: checked ([0-9]+)/\1 active services' "$tmp/doctor"
+docker network create mzt-crf-attachment >/dev/null
+docker network connect mzt-crf-attachment "$(container web)"
+expect_error 'web network attachments differ from Compose' vp doctor
+docker network disconnect mzt-crf-attachment "$(container web)"
+docker network rm mzt-crf-attachment >/dev/null
+snapshot >"$tmp/after-doctor"
+cmp "$tmp/clean-snapshot" "$tmp/after-doctor"
+
+sudo -n mv "$root/secrets/web_jwt" "$tmp/hold-secret"
+expect_error 'Check required secret files · FAILED' vp up
+cp "$tmp/failure" "$tmp/failed-up"
+if grep -F 'Deployment is ready.' "$tmp/failed-up"; then
+  echo '::error::Failed startup reported readiness'
+  exit 1
+fi
+sudo -n mv "$tmp/hold-secret" "$root/secrets/web_jwt"
+sudo -n python3 - "$root/secrets" "$tmp"/{cold-up,repeat-up,failed-up,doctor} <<'PY_CHECK'
+from pathlib import Path
+import sys
+secrets = Path(sys.argv[1])
+for log in map(Path, sys.argv[2:]):
+    for name in ("web_jwt", "web_cookie", "admin_key", "public_url"):
+        if (secrets / name).read_bytes().strip() in log.read_bytes():
+            raise SystemExit("A test secret appeared in CLI output")
+PY_CHECK
+echo 'CRF: clean startup, cold pull, idempotent startup, network drift, failure feedback and redaction verified.'
+
 [[ $(requests -H "Host: public.mzt.test:$port" http://127.0.0.1:18080/) == 403 ]]
 [[ $(requests -H "Host: admin.mzt.test:$admin_port" http://127.0.0.1:18081/) == 403 ]]
 sudo -n test ! -e "$root/secrets/public_cert"
@@ -560,7 +631,8 @@ grep -q '^worker ' "$tmp/profile-services"
 profile_rows >"$tmp/profile-rows"
 [[ $(wc -l <"$tmp/profile-rows") == 3 ]]
 micro_db=$(container db)
-python3 "$harness" configure existing sudo -n "$cli" configure
+python3 "$harness" configure existing sudo -n "$cli" configure | tee "$tmp/live-profile-change"
+grep -F 'Plan a maintenance window: database work may pause.' "$tmp/live-profile-change"
 assert_profile small 1024 128 4
 assert_profile_invariants
 small_db=$(container db)

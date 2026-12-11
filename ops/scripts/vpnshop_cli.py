@@ -1,7 +1,7 @@
 """VPNShop host operations. Bundled with the Bash launcher for a source-free install."""
 import argparse
 import base64
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from datetime import datetime, timezone
 import getpass
@@ -31,6 +31,7 @@ if "REPOSITORY" not in globals():
 MARKER = "writers-stopped-isolated-target"
 ACTIVE_PROFILES = {"monitoring"}
 APP_WRITERS = ("public-api", "admin-api", "worker", "billing", "notifications")
+CONTAINER_ID = r"[0-9a-f]{12,64}"
 LIVE_CONTAINER_STATES = {"running", "restarting", "paused"}
 RESTORE_REVIEW = "awaiting-reconciliation"
 CONFIG_LIFECYCLE = "config-revisions-v1"
@@ -160,24 +161,29 @@ def call(args, *, input=None, stdin=None, stdout=subprocess.PIPE, env=None, time
 
 
 @contextmanager
-def progress(label, *, interval=10):
+def progress(label, *, interval=10, operation="Update"):
     """Report elapsed waiting without streaming subprocess or network bodies."""
     stop = Event()
-    safe_line("Update", label)
+    started = monotonic()
+    safe_line(operation, label)
 
     def heartbeat():
-        elapsed = 0
         while not stop.wait(interval):
-            elapsed += interval
-            safe_line("Update", f"{label} · still running ({elapsed}s)")
+            safe_line(operation, f"{label} · still running ({int(monotonic() - started)}s)")
 
     worker = Thread(target=heartbeat, daemon=True)
     worker.start()
+    result = "OK"
     try:
         yield
+    except BaseException:
+        result = "FAILED"
+        raise
     finally:
         stop.set()
         worker.join()
+        if operation == "Up":
+            safe_line(operation, f"{label} · {result}")
 
 
 
@@ -282,6 +288,7 @@ class ReleaseSource:
 
 
 def project_containers(project, env=None):
+    # Docker ps explicitly promises full IDs here, including for stop and restore.
     output = call(["docker", "ps", "--all", "--no-trunc", "--filter", f"label=com.docker.compose.project={project}",
                    "--format", '{{.ID}} {{.Label "com.docker.compose.service"}} {{.State}} '
                                '{{.Label "com.docker.compose.oneoff"}}'], env=env, timeout=20).stdout.decode()
@@ -400,7 +407,7 @@ def container_health(identity):
 def probe_container_readiness(identity, name):
     routes = {"public-api": "3000/api/ready", "admin-api": "3001/ready", "worker": "3002/ready",
               "billing": "3003/ready", "notifications": "3004/ready"}
-    demand(matches(r"[0-9a-f]{12,64}", identity), "Invalid readiness container identity")
+    demand(matches(CONTAINER_ID, identity), "Invalid readiness container identity")
     url = "http://127.0.0.1:" + routes[name]
     # Report only the response status, never its body, headers or error contents.
     program = (
@@ -430,32 +437,42 @@ def certificate_expiry(path):
 
 
 class Runtime:
-    def __init__(self, deployment, release, *, allow_pull=False, read_only=False, revision=None, draft=False, validate_mounts=True):
-        self.release, self.role, self.secrets = release, deployment.role, deployment.secrets
-        self.project = deployment.project
-        self.values, self.history, self.metadata = manifest(release)
-        api = module(release / "scripts/preflight.py")
-        self.api = api
-        settings, resources = deployment.config_paths(None if draft else revision or deployment.config_state()["active"])
-        private_regular(settings)
-        self.settings, files, self.flags = api.design(deployment.role, api.read_settings(settings), deployment.secrets)
-        path = deployment.monitoring_path(release, create=not read_only)
-        self.command, self.env, self.config = api.compose(
-            self.settings, deployment.role, files, deployment.secrets, self.values,
-            self.project, False, project_dir=deployment.root, monitoring_dir=path, resources_path=resources,
-        )
-        api.hardened(self.config, False)
-        api.validate_topology(self.config, deployment.role, self.settings, self.flags, files)
-        if validate_mounts:
-            api.verify_secrets(self.config, deployment.role, self.settings, self.flags, deployment.secrets, None)
-        self.services = self.config["services"]
-        active_revision = deployment.config_state()["active"]
-        if active_revision and revision is None and not draft and validate_mounts:
-            deployment.verify_config_material(active_revision, self, require_complete=False)
+    def __init__(self, deployment, release, *, allow_pull=False, read_only=False, revision=None, draft=False,
+                 validate_mounts=True, startup_feedback=False):
+        def step(label):
+            return progress(label, operation="Up") if startup_feedback else nullcontext()
+
+        with step("Validate configuration and Docker environment"):
+            self.release, self.role, self.secrets = release, deployment.role, deployment.secrets
+            self.project = deployment.project
+            self.values, self.history, self.metadata = manifest(release)
+            api = module(release / "scripts/preflight.py")
+            self.api = api
+            settings, resources = deployment.config_paths(None if draft else revision or deployment.config_state()["active"])
+            private_regular(settings)
+            self.settings, files, self.flags = api.design(deployment.role, api.read_settings(settings), deployment.secrets)
+            path = deployment.monitoring_path(release, create=not read_only)
+            self.command, self.env, self.config = api.compose(
+                self.settings, deployment.role, files, deployment.secrets, self.values,
+                self.project, False, project_dir=deployment.root, monitoring_dir=path, resources_path=resources,
+            )
+            api.hardened(self.config, False)
+            api.validate_topology(self.config, deployment.role, self.settings, self.flags, files)
+        with step("Check required secret files"):
+            if validate_mounts:
+                api.verify_secrets(self.config, deployment.role, self.settings, self.flags, deployment.secrets, None)
+            self.services = self.config["services"]
+            active_revision = deployment.config_state()["active"]
+            if active_revision and revision is None and not draft and validate_mounts:
+                deployment.verify_config_material(active_revision, self, require_complete=False)
         if allow_pull:
-            self.ensure_images()
+            if startup_feedback:
+                self.ensure_images(show_progress=True, operation="Up")
+            else:
+                self.ensure_images()
         if not read_only:
-            self.validate_owners()
+            with step("Verify secret ownership"):
+                self.validate_owners()
 
     def validate_owners(self):
         owner = self.api.host_ownership(self.values["EDGE_IMAGE"], self.env)
@@ -468,24 +485,29 @@ class Runtime:
         self.validate_owners()
         return "OK"
 
-    def ensure_images(self, *, show_progress=False):
+    def ensure_images(self, *, show_progress=False, operation="Update"):
         definitions = self.config["services"]
         references = sorted({item["image"] for item in definitions.values()})
-        for index, reference in enumerate(references, 1):
-            if call(["docker", "image", "inspect", reference], check=False).returncode:
+        missing = []
+        check = progress("Check required images", operation=operation) if operation == "Up" else nullcontext()
+        with check:
+            for index, reference in enumerate(references, 1):
                 associated = tuple(name for name in sorted(definitions) if definitions[name]["image"] == reference)
-                try:
-                    if show_progress:
-                        with progress(f"Pull image {index}/{len(references)} · {', '.join(associated)}"):
-                            call(["docker", "pull", reference], timeout=900, stage="pull", services=associated)
-                    else:
-                        call(["docker", "pull", reference], timeout=900, stage="pull", services=associated)
-
-                except OperationError as failure:
-                    raise OperationError("pull", ", ".join(associated), failure.code, str(failure).partition(": ")[2]) from None
-            elif show_progress:
-                services = ", ".join(name for name in sorted(definitions) if definitions[name]["image"] == reference)
-                safe_line("Update", f"Image {index}/{len(references)} already present · {services}")
+                if call(["docker", "image", "inspect", reference], check=False).returncode:
+                    missing.append((index, reference, associated))
+                elif show_progress and operation != "Up":
+                    safe_line(operation, f"Image {index}/{len(references)} already present · {', '.join(associated)}")
+        if operation == "Up" and not missing:
+            safe_line(operation, "Pull images · SKIPPED (all required images already present)")
+        for pending, (index, reference, associated) in enumerate(missing, 1):
+            position = f"{pending}/{len(missing)}" if operation == "Up" else f"{index}/{len(references)}"
+            label = f"Pull image {position} · {', '.join(associated)}"
+            pulling = progress(label, operation=operation) if show_progress else nullcontext()
+            try:
+                with pulling:
+                    call(["docker", "pull", reference], timeout=900, stage="pull", services=associated)
+            except OperationError as failure:
+                raise OperationError("pull", ", ".join(associated), failure.code, str(failure).partition(": ")[2]) from None
 
     def compose(self, *args, timeout=180, input=None, stdin=None, stdout=subprocess.PIPE, check=True, stage=None, services=()):
         return call(self.command + list(args), env=self.env, timeout=timeout, input=input, stdin=stdin,
@@ -589,7 +611,7 @@ class Runtime:
             identity = item.get("ID") or ""
             label = ""
             if identity:
-                demand(matches(r"[0-9a-f]{12,64}", identity), "Invalid Docker container ID")
+                demand(matches(CONTAINER_ID, identity), "Invalid Docker container ID")
                 label = call(["docker", "inspect", "--type", "container", "--format",
                               '{{index .Config.Labels "com.docker.compose.config-hash"}}', identity],
                              env=self.env, check=False).stdout.decode().strip()
@@ -606,7 +628,7 @@ class Runtime:
         system = self.local_listeners()
         foreign = set()
         ids = call(["docker", "ps", "-q"], env=self.env, timeout=20).stdout.decode().split()
-        demand(all(matches(r"[0-9a-f]{12,64}", cid) for cid in ids), "Invalid Docker container ID")
+        demand(all(matches(CONTAINER_ID, cid) for cid in ids), "Invalid Docker container ID")
         published = call(["docker", "inspect", "--format",
                           '{{index .Config.Labels "com.docker.compose.project"}}|'
                           '{{index .Config.Labels "com.docker.compose.service"}}|{{json .NetworkSettings.Ports}}',
@@ -802,20 +824,28 @@ class Runtime:
         if stripped.startswith("["):
             entries = json.loads(raw)
         else:
-            entries = [json.loads(line) for line in raw.splitlines() if line]
+            entries = [json.loads(line) for line in raw.splitlines() if line.strip()]
         return {entry["Service"]: entry for entry in entries if "-run-" not in entry["Name"]}
 
     def check_attachments(self, containers):
-        for service in self.active():
+        checked = 0
+        active = self.active()
+        for service in active:
             item = containers.get(service, {})
             if item.get("State") != "running":
                 continue
             identity = item.get("ID", "")
-            demand(matches(HEX, identity), "Invalid Docker container identity")
+            demand(matches(CONTAINER_ID, identity), "Invalid Docker container identity")
             expected = {self.config["networks"][network]["name"] for network in self.services[service].get("networks", {})}
             result = call(["docker", "inspect", "--type", "container", "--format",
-                           "{{json .NetworkSettings.Networks}}", identity], timeout=15)
-            demand(set(json.loads(result.stdout)) == expected, f"{service} network attachments differ from Compose")
+                           "{{json .NetworkSettings.Networks}}", identity], env=self.env, timeout=15)
+            actual = json.loads(result.stdout)
+            demand(isinstance(actual, dict), f"{service} returned invalid Docker network attachments")
+            demand(actual.keys() == expected, f"{service} network attachments differ from Compose")
+            checked += 1
+        if not checked:
+            return "NOT CHECKED: no running services"
+        return f"OK: checked {checked}/{len(active)} active services (running only)"
 
     @staticmethod
     def local_listeners():
@@ -1048,7 +1078,8 @@ class Deployment:
         mounts = {name for name, service in candidate.services.items() if any(
             mount["source"] in replaced_files for mount in service.get("secrets", []))}
         drift = candidate.drift()
-        inactive = {service for _, service, *_ in candidate.inactive_containers()}
+        inactive_rows = candidate.inactive_containers()
+        inactive = {service for _, service, *_ in inactive_rows}
         affected |= mounts | drift.keys() | inactive
         if source_revision:
             self.describe_config_diff(candidate.api, source_revision, revision)
@@ -1058,9 +1089,17 @@ class Deployment:
         if material_changes and source_revision:
             safe_line("File rollback", "Requires previous approved files. Private keys and credentials stay outside revisions.")
         if affected:
-            safe_line("Availability", "Affected services may briefly be unavailable while they restart.")
-            if "db" in affected:
-                safe_line("PostgreSQL", "Plan a maintenance window: database work may pause.")
+            current = candidate.containers()
+            running = {name for name in affected if current.get(name, {}).get("State") in LIVE_CONTAINER_STATES}
+            running.update(service for _, service, state, _ in inactive_rows if state in LIVE_CONTAINER_STATES)
+            if running:
+                safe_line("Availability", "Affected running services may briefly be unavailable during reconciliation.")
+                if "db" in running:
+                    safe_line("PostgreSQL", "Plan a maintenance window: database work may pause.")
+            elif not current and not inactive_rows:
+                safe_line("Availability", "Initial service creation. No running services to interrupt.")
+            else:
+                safe_line("Availability", "The affected services are stopped or have yet to be created.")
         return previous, candidate, sorted(affected), mounts
 
     def config_change(self, release, *, rollback=False, yes=False, contents=None):
@@ -1429,33 +1468,51 @@ class Deployment:
         demand(shutil.disk_usage(self.root).free >= need, "Insufficient free space for the operation")
 
     def up(self, *, warn_draft=True):
-        release = self.pointer("current")
-        saved = self.config_state()
-        if warn_draft:
-            self.notify_unapplied_draft(saved["active"])
-        baseline = None if saved["active"] else self.stage_config()
-        runtime = Runtime(self, release, allow_pull=True, revision=baseline)
-        if baseline and (self.state / "last-successful-release").exists() and runtime.containers():
-            demand(not runtime.drift(accept_stopped=True) and not runtime.inactive_containers(),
-                   "Restore the working settings before recording the baseline. The editable configuration differs "
-                   "from existing containers.")
-        if self.role != "edge":
-            runtime.start("db")
-            actual, _, _ = runtime.inventory()
-            if actual and actual != runtime.history:
-                raise ReleaseError("Existing PostgreSQL schema differs from current. Use the update or recovery command.")
-            if not actual:
-                demand(not saved["active"] and not (self.state / "last-successful-release").exists(),
-                       "Previously initialized installation has no migration history. Inspect the PostgreSQL volume.")
-                runtime.migrate()
+        with progress("Prepare startup configuration", operation="Up"):
+            release = self.pointer("current")
+            saved = self.config_state()
+            if warn_draft:
+                self.notify_unapplied_draft(saved["active"])
+            baseline = None if saved["active"] else self.stage_config()
+        runtime = Runtime(self, release, allow_pull=True, revision=baseline, startup_feedback=True)
+        if baseline and (self.state / "last-successful-release").exists():
+            with progress("Verify running configuration before recording baseline", operation="Up"):
+                if runtime.containers():
+                    demand(not runtime.drift(accept_stopped=True) and not runtime.inactive_containers(),
+                           "Restore the working settings before recording the baseline. The editable configuration differs "
+                           "from existing containers.")
+        if self.role == "edge":
+            safe_line("Up", "PostgreSQL and migrations · SKIPPED (Edge has no local database)")
+        else:
+            with progress("Start PostgreSQL and wait for readiness", operation="Up"):
+                runtime.start("db")
+            with progress("Check PostgreSQL migration history", operation="Up"):
+                actual, _, _ = runtime.inventory()
+                if actual and actual != runtime.history:
+                    raise ReleaseError("Existing PostgreSQL schema differs from current. Use the update or recovery command.")
+                if not actual:
+                    demand(not saved["active"] and not (self.state / "last-successful-release").exists(),
+                           "Previously initialized installation has no migration history. Inspect the PostgreSQL volume.")
+            if actual:
+                safe_line("Up", "Apply migrations · SKIPPED (expected history already applied)")
+            else:
+                with progress("Initialize database and verify migrations", operation="Up"):
+                    runtime.migrate()
         if baseline:
-            self.save_config_material(baseline, runtime)
-        runtime.start()
-        runtime.verify_live()
+            with progress("Record configuration file fingerprints", operation="Up"):
+                self.save_config_material(baseline, runtime)
+        with progress("Start and reconcile services", operation="Up"):
+            runtime.start()
+        with progress("Check service readiness and ingress", operation="Up"):
+            runtime.verify_live()
         if baseline:
-            self.commit_config(baseline, None)
-            self.prune_config()
-        self.completed("up", release)
+            with progress("Record successfully applied configuration", operation="Up"):
+                self.commit_config(baseline, None)
+                self.prune_config()
+        else:
+            safe_line("Up", "Record applied configuration · SKIPPED (using the existing revision)")
+        with progress("Record successful startup", operation="Up"):
+            self.completed("up", release)
         notify("Deployment is ready.")
 
     def backup(self, runtime, *, offsite=True):
@@ -1983,7 +2040,7 @@ class Deployment:
                                      render=lambda items: ", ".join(sorted({item[1] for item in items})) or "none")
             results.good &= not inactive
             if doctor:
-                results.check("Docker attachments", lambda: runtime.check_attachments(listed), render=lambda _: "OK")
+                results.check("Docker attachments", lambda: runtime.check_attachments(listed))
         if runtime.role != "edge":
             migrations = results.check("PostgreSQL migrations", runtime.inventory,
                                        render=lambda actual: tree_id(actual[0]) if actual[0] == runtime.history else "ERROR: history differs")
@@ -2211,7 +2268,7 @@ def observed_ingress_peers(role, scope):
         return []
     peers = set()
     for container in containers.stdout.decode().split():
-        demand(matches(r"[0-9a-f]{12,64}", container), "Invalid Docker container identity")
+        demand(matches(CONTAINER_ID, container), "Invalid Docker container identity")
         output = call(["docker", "logs", "--since", "5m", "--tail", "100", container], check=False, timeout=10)
         if output.returncode:
             continue
