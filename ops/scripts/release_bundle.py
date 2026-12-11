@@ -19,17 +19,19 @@ VERSION = r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
 SHA = r"[0-9a-f]{40}"
 HEX = r"[0-9a-f]{64}"
 MAX_BUNDLE = 20 * 1024 * 1024
+# Added in v2.4.0; only the attested predecessor reader may use the older inventory.
+INGRESS_REQUIRED = frozenset({"compose/ingress.public.http.yml", "compose/ingress.admin.http.yml",
+                              "compose/ingress.monitor.public.yml", "compose/ingress.monitor.admin.yml"})
 REQUIRED = {"release.env", "release-images.json", "migration-history.json", "NOTES.md", "vpnshop.sh",
             "scripts/preflight.py", "templates/secrets.list", "compose/core.yml", "compose/edge.yml",
-            "compose/admin.yml", "compose/ingress.public.http.yml", "compose/ingress.admin.http.yml",
-            "compose/ingress.monitor.public.yml", "compose/ingress.monitor.admin.yml", "compose/mode.single.yml", "compose/mode.core.yml", "compose/mode.edge.yml",
+            "compose/admin.yml", "compose/mode.single.yml", "compose/mode.core.yml", "compose/mode.edge.yml",
             "compose.yml", "compose.backup.yml", "backup/prepare-restored.sql", "db/grants.sql",
             "templates/env.single.example", "templates/env.core.example", "templates/env.edge.example",
             "compose/link.private.yml", "compose/link.public.yml", "compose/link.edge.private.yml",
             "compose/link.edge.public.yml", "compose/link.edge.ca.yml", "compose/backup.local.yml",
             "compose/backup.yml", "compose/mail.yml", "compose/oauth.yml", "compose/egress.yml",
             "compose/oauth.google.yml", "compose/oauth.telegram.yml", "compose/egress.panel-key.yml",
-            "monitoring/prometheus.yml", "monitoring/alerts.yml", "monitoring/alertmanager.yml", "monitoring/sink.mjs"}
+            "monitoring/prometheus.yml", "monitoring/alerts.yml", "monitoring/alertmanager.yml", "monitoring/sink.mjs"} | INGRESS_REQUIRED
 NOTE_FIELDS = ("changes", "settings", "secrets", "compatibility", "update", "downtime", "rollback", "known_issues")
 ROLLBACK_PROOF = "templates/rollback-compatibility.list"
 
@@ -122,7 +124,15 @@ def checksum(asset, checksum_path):
            "Release asset checksum mismatch")
 
 
-def unpack(archive, destination):
+def unpack(archive, destination, *, predecessor=None):
+    # The default remains strict for candidate archives and the installer.
+    # Only callers reading an explicitly selected predecessor after checksum and
+    # provenance verification may use the pre-ingress inventory.
+    required = REQUIRED
+    if predecessor is not None:
+        parsed = tuple(map(int, version(predecessor)[1:].split(".")))
+        if (2, 0, 0) <= parsed < (2, 4, 0):
+            required = REQUIRED - INGRESS_REQUIRED
     demand(archive.stat().st_size <= MAX_BUNDLE, "Release archive is too large")
     seen = set()
     total = 0
@@ -140,8 +150,11 @@ def unpack(archive, destination):
             with output.open("xb") as stream:
                 stream.write(tar.extractfile(member).read())
             output.chmod(0o755 if output.name == "vpnshop.sh" else 0o644)
-    demand(REQUIRED <= seen, "Deploy archive is incomplete")
-    return manifest(destination)
+    demand(required <= seen, "Deploy archive is incomplete")
+    result = manifest(destination)
+    if predecessor is not None:
+        demand(result[0]["VPNSHOP_VERSION"] == predecessor, "Prior archive and release version differ")
+    return result
 
 
 def atomic(path, content, mode=0o600):

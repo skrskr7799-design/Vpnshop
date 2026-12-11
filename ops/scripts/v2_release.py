@@ -249,15 +249,20 @@ def fixture_entries(sha, image_inputs):
 def previous_release(tag, directory, current_sha):
     version(tag)
     asset = f"vpnshop-deploy-{tag}.tar.gz"
+    print("Plan: download predecessor archive", flush=True)
     run(["gh", "release", "download", tag, "--repo", REPOSITORY, "--pattern", asset, "--pattern",
          asset + ".sha256", "--dir", str(directory)])
+    print("Plan: verify predecessor checksum", flush=True)
     checksum(directory / asset, directory / (asset + ".sha256"))
+    print("Plan: verify predecessor provenance", flush=True)
     run(["gh", "attestation", "verify", str(directory / asset), "--repo", REPOSITORY,
          "--signer-workflow", f"{REPOSITORY}/.github/workflows/release-images.yml",
          "--source-ref", "refs/heads/main", "--deny-self-hosted-runners"])
     unpacked = directory / "previous"
     unpacked.mkdir()
-    old, history, metadata = unpack(directory / asset, unpacked)
+    print("Plan: validate predecessor archive inventory and manifest", flush=True)
+    old, history, metadata = unpack(directory / asset, unpacked, predecessor=tag)
+    print("Plan: verify predecessor source and image ancestry", flush=True)
     demand(old["VPNSHOP_VERSION"] == tag and is_ancestor(old["GIT_SHA"], current_sha), "Prior release does not belong to the source ancestry")
     for item in metadata["images"].values():
         demand(is_ancestor(item["source"], old["GIT_SHA"]), "Prior image is outside the attested release ancestry")
@@ -310,13 +315,16 @@ def build_images(sha, images):
 
 
 def prepare_plan(prior, output, refresh):
+    print("Plan: validate source", flush=True)
     sha = production()
+    print("Plan: fingerprint build inputs", flush=True)
     current = fingerprints()
     old_history, old_images = {}, {}
     old_sha = None
     if prior != "first-release":
         with tempfile.TemporaryDirectory() as directory:
             old_history, old_images, old_sha = previous_release(prior, Path(directory), sha)
+    print("Plan: verify reusable registry images", flush=True)
     selected = {} if refresh else reuse(old_images, current, verify_registry, lambda source: is_ancestor(source, sha))
     for name, item in selected.items():
         run(["docker", "tag", item["reference"], f"mzt-ci-{name}:{sha}"])
