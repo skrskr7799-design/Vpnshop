@@ -241,46 +241,53 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         })()`), `Compact audit metadata and accessible detail link at ${width}px`);
       }
       if (site === "web" && screen.id === "support-thread") {
-        assert.ok(await evaluate(`(() => {
-          const header = document.querySelector(".mz-support-header");
-          if (!header) return false;
-          const bounds = header.getBoundingClientRect();
-          const parts = [header.querySelector(".mz-support-header-identity"), header.querySelector(".mz-support-header-status"), header.querySelector(".mz-support-header-updated"), header.querySelector(".mz-support-header-subject")];
-          if (parts.some(x => !x)) return false;
-          const rects = parts.map(x => x.getBoundingClientRect());
-          const overlap = (a,b) => Math.min(a.right,b.right)-Math.max(a.left,b.left)>1 && Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1;
-          return rects.every(r => r.left >= bounds.left-1 && r.right <= bounds.right+1) &&
-            !rects.some((a,i) => rects.slice(i+1).some(b => overlap(a,b))) &&
-            header.querySelector(".mz-support-header-category").textContent.trim().length > 0 &&
-            header.querySelector(".mz-support-header-subject").scrollHeight <= header.querySelector(".mz-support-header-subject").clientHeight+1;
-        })()`), `${site} support identity and metadata fit without overlap at ${width}px`);
-        if (width <= 550) {
+        if (width >= 820) {
+          // Preserve the existing desktop semantic header and geometry contract.
           assert.ok(await evaluate(`(() => {
-            const header = document.querySelector(".mz-support-header");
-            const identity = header.querySelector(".mz-support-header-identity").getBoundingClientRect();
-            const status = header.querySelector(".mz-support-header-status").getBoundingClientRect();
-            const updated = header.querySelector(".mz-support-header-updated").getBoundingClientRect();
-            const subject = header.querySelector(".mz-support-header-subject").getBoundingClientRect();
-            return identity.bottom <= Math.min(status.top, updated.top) + 1 &&
-              status.right <= updated.left + 1 &&
-              Math.max(status.bottom, updated.bottom) <= subject.top + 1 &&
-              Math.min(status.bottom, updated.bottom) > Math.max(status.top, updated.top);
-          })()`), `Customer support uses a compact metadata row at ${width}px`);
-          const composerClearance = await evaluate(`(() => {
-            const nav = document.querySelector(".mz-command-deck, .mz-mobile-nav");
-            const composer = document.querySelector(".mzt-thread-form .mz-composer-input");
-            const send = document.querySelector(".mzt-thread-form button[type=submit]");
-            if (!nav?.checkVisibility() || !composer?.checkVisibility() || !send?.checkVisibility()) return null;
-            send.scrollIntoView({block:"end",inline:"nearest",behavior:"instant"});
-            const navTop = nav.getBoundingClientRect().top;
-            return { inputTop: composer.getBoundingClientRect().top, inputBottom: composer.getBoundingClientRect().bottom,
-              sendBottom: send.getBoundingClientRect().bottom, navTop };
+            const h=document.querySelector(".mz-support-header:not([data-compact])");
+            if(!h)return false;
+            const bounds=h.getBoundingClientRect();
+            const parts=["identity","status","updated","subject"].map(key=>h.querySelector(".mz-support-header-"+key));
+            if(parts.some(x=>!x))return false;
+            const rects=parts.map(x=>x.getBoundingClientRect());
+            const overlap=(a,b)=>Math.min(a.right,b.right)-Math.max(a.left,b.left)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1;
+            return rects.every(r=>r.left>=bounds.left-1&&r.right<=bounds.right+1)&&!rects.some((a,i)=>rects.slice(i+1).some(b=>overlap(a,b)))&&
+              h.querySelector(".mz-support-header-category").textContent.trim().length>0&&h.querySelector(".mz-support-header-subject").scrollHeight<=h.querySelector(".mz-support-header-subject").clientHeight+1;
+          })()`), `Customer desktop support header retains all metadata at ${width}px`);
+        } else {
+          await until('Boolean(document.querySelector(".mz-support-header[data-compact]"))');
+          const bounds = await evaluate(`(() => {
+            const h=document.querySelector(".mz-support-header[data-compact]"),shell=document.querySelector(".mzt-top"),w=document.querySelector(".mz-conversation-workspace"),chat=w.querySelector(".mz-conversation"),composer=w.querySelector(".mz-message-composer"),nav=document.querySelector(".mz-command-deck"),dock=w.querySelector(".mz-conversation-workspace-dock"),back=h.querySelector(".mz-conversation-back"),more=h.querySelector(".mz-conversation-dock-toggle");
+            if(!h||!shell||!chat||!composer||!nav||!back||!more)return null;
+            const r=e=>e.getBoundingClientRect(),last=chat.querySelector(".mz-message:last-child");
+            return {shellBottom:r(shell).bottom,headerTop:r(h).top,headerBottom:r(h).bottom,chatTop:r(chat).top,chatBottom:r(chat).bottom,composerTop:r(composer).top,composerBottom:r(composer).bottom,navTop:r(nav).top,
+              root:document.documentElement.scrollWidth,rootHeight:document.documentElement.scrollHeight,viewportHeight:innerHeight,dockHidden:dock.hidden,
+              headerFits:h.scrollWidth<=h.clientWidth+1&&h.querySelector("h1").scrollWidth<=h.querySelector("h1").clientWidth+1,
+              hits:[back,more].every(e=>r(e).width>=44&&r(e).height>=44),back:back.getAttribute("href"),
+              chatScrollable:getComputedStyle(chat).overflowY==="auto",lastVisible:!last||r(last).bottom<=r(chat).bottom+1};
           })()`);
-          assert.ok(composerClearance && composerClearance.inputTop >= -1 &&
-            composerClearance.inputBottom <= composerClearance.navTop + 1 &&
-            composerClearance.sendBottom <= composerClearance.navTop + 1,
-            `Customer support composer and send control clear navigation at ${width}px: ${JSON.stringify(composerClearance)}`);
-          await evaluate("window.scrollTo(0,0)");
+          assert.ok(bounds&&bounds.shellBottom<=bounds.headerTop+1&&bounds.headerBottom<=bounds.chatTop+1&&bounds.chatBottom<=bounds.composerTop+1&&bounds.composerBottom<=bounds.navTop+1&&bounds.root<=width&&bounds.rootHeight<=bounds.viewportHeight+1&&bounds.dockHidden&&bounds.headerFits&&bounds.hits&&bounds.back==="/account/support"&&bounds.chatScrollable&&bounds.lastVisible,
+            `Mobile support workspace and composer clearance without page scrolling at ${width}px: ${JSON.stringify(bounds)}`);
+          await evaluate('document.querySelector(".mz-conversation-dock-toggle").click()');
+          try {
+            await until('Boolean(document.querySelector(".mz-conversation-workspace[data-dock-open] .mz-command-dock-panel:not([hidden])"))');
+            await until('[...document.querySelectorAll(".mz-conversation-workspace-dock,.mz-command-dock-panel:not([hidden])")].every(e=>!e.getAnimations().some(a=>a.playState==="running"||a.pending))');
+            const expanded=await evaluate(`(() => {
+              const w=document.querySelector(".mz-conversation-workspace"),chat=w.querySelector(".mz-conversation"),dock=w.querySelector(".mz-conversation-workspace-dock"),nav=document.querySelector(".mz-command-deck"),r=e=>e.getBoundingClientRect();
+              return {chatBottom:r(chat).bottom,dockTop:r(dock).top,dockBottom:r(dock).bottom,navTop:r(nav).top,composerHidden:w.querySelector(".mz-conversation-workspace-composer").hidden,
+                root:document.documentElement.scrollWidth,rootHeight:document.documentElement.scrollHeight,viewportHeight:innerHeight,
+                tabs:[...dock.querySelectorAll(".mz-command-dock-trigger")].every(e=>e.offsetWidth>=44&&e.offsetHeight>=44&&e.scrollWidth<=e.clientWidth+1)};
+            })()`);
+            assert.ok(expanded.chatBottom<=expanded.dockTop+1&&expanded.dockBottom<=expanded.navTop+1&&expanded.composerHidden&&expanded.root<=width&&expanded.rootHeight<=expanded.viewportHeight+1&&expanded.tabs,
+              `Expanded CommandDock remains above navigation at ${width}px: ${JSON.stringify(expanded)}`);
+            await evaluate('document.querySelector(".mz-command-dock-trigger[aria-label^=Сведения]").click()');
+            await until('(() => {const panel=document.querySelector(".mz-command-dock-panel:not([hidden])");return !!panel&&panel.querySelector("h3")?.textContent==="Сведения"&&panel.textContent.includes("Оплата")&&panel.textContent.includes("Обновлено:")&&!panel.querySelector(".mzt-product-links[data-kind=legal]");})()');
+            await evaluate('document.querySelector(".mz-command-dock-trigger[aria-label^=История]").click()');
+            await until('document.querySelector(".mz-command-dock-panel:not([hidden]) h3")?.textContent==="История"');
+          } finally {
+            await evaluate('document.querySelector(".mz-conversation-dock-toggle").click(); window.scrollTo(0,0)');
+          }
+          await until('!document.querySelector(".mz-conversation-workspace-composer").hidden && document.querySelector(".mz-conversation-workspace-dock").hidden');
         }
       }
       if (site === "web" && screen.id === "support" && width === 320) {
@@ -364,6 +371,25 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         assert.equal(record.state, screen.id==="orders-long"?"Частичный возврат":"Ждёт оплаты", context);
       }
       if ((site === "web" && ["order","orders-long","subscription","security"].includes(screen.id)) || (site === "admin" && ["user-details","staff-details","staff-sessions","security","operations","operations-unavailable"].includes(screen.id))) {
+        // Session rows intentionally hide their facts until expanded. Verify both states,
+        // then restore the collapsed layout before capturing its visual evidence.
+        const sessionScreen = site === "admin" && ["staff-sessions","security"].includes(screen.id);
+        if (sessionScreen) {
+          assert.ok(await evaluate(`(() => {
+            const history=document.querySelector(".admin-session-history");
+            const rows=[...document.querySelectorAll(".admin-session-detail")];
+            const current=document.querySelector(".admin-session-card[data-current] .admin-session-detail > summary");
+            const closed=[history,...rows];
+            return !!history&&rows.length===2&&closed.every(node=>!node.open)
+              &&!!current&&current.checkVisibility()&&current.offsetHeight>=44&&current.offsetWidth>=44
+              &&history.querySelector(":scope > summary").checkVisibility()
+              &&[...document.querySelectorAll(".admin-session-facts")].every(list=>!list.checkVisibility()||list.getBoundingClientRect().height===0);
+          })()`), `Collapsed session rows at ${width}px (${screen.id})`);
+          await evaluate('document.querySelectorAll(".admin-session-history,.admin-session-detail").forEach(node=>node.open=true)');
+          await until(`[...document.querySelectorAll(".admin-session-history,.admin-session-detail")].every(node =>
+            node.open && !node.querySelector(":scope > .mz-disclosure-reveal").getAnimations().some(a=>a.playState==="running"||a.pending))`);
+        }
+        try {
         const facts = await evaluate(`(() => {
           const lists=[...document.querySelectorAll("main dl.mz-record-facts")].filter(e=>e.getBoundingClientRect().width>0&&e.getBoundingClientRect().height>0&&e.checkVisibility());
           const failures=[];
@@ -387,6 +413,29 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         if(site==="web" && screen.id==="orders-long"){
           assert.equal(facts.orderPairs,5,context);
           assert.equal(facts.fullReference,"order-smoke",context);
+        }
+        if (sessionScreen) {
+        const sessions=await evaluate(`(() => [...document.querySelectorAll(".admin-session-card")].map(card=>{
+          const list=card.querySelector("dl.mz-record-facts.admin-session-facts");
+          return {labels:[...(list?.querySelectorAll(":scope > .mz-record-fact > dt")??[])].map(n=>n.textContent),
+            current:card.querySelector(".admin-session-current .mz-semantic-status[data-tone=neutral] .mz-semantic-status__label")?.textContent??null,
+            network:card.textContent.includes("192.0.2.0/24"),raw:card.textContent.includes("Raw fixture UA must not render"),
+            fits:!!list&&list.checkVisibility()&&list.getBoundingClientRect().width>0&&list.getBoundingClientRect().height>0&&list.scrollWidth<=list.clientWidth+1&&card.scrollWidth<=card.clientWidth+1};
+        }))()`);
+        assert.deepEqual(sessions,[
+          {labels:["Последняя активность","Истекает","Сеть при входе"],current:"Текущий сеанс",network:true,raw:false,fits:true},
+          {labels:["Последняя активность","Истекает"],current:null,network:false,raw:false,fits:true}
+        ],`MZT admin session facts at ${width}px (${screen.id}): ${JSON.stringify(sessions)}`);
+        }
+
+        if (sessionScreen) {
+          assert.ok(await evaluate(`(() => {
+            const controls=[...document.querySelectorAll(".admin-session-groups summary,.admin-session-groups button")].filter(node=>node.checkVisibility());
+            return document.documentElement.scrollWidth<=innerWidth&&controls.length>=3&&controls.every(node=>node.offsetHeight>=44&&node.offsetWidth>=44);
+          })()`), `Expanded session bounds and targets at ${width}px (${screen.id})`);
+        }
+        } finally {
+          if (sessionScreen) await evaluate('document.querySelectorAll(".admin-session-history,.admin-session-detail").forEach(node=>node.open=false)');
         }
       }
       if (site === "web" && screen.id === "subscription") {
@@ -459,19 +508,6 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
             fits:!!identity&&identity.scrollWidth<=identity.clientWidth+1};
         })()`);
         assert.deepEqual(identity,{embedded:true,host:"cipher-duo",inner:false,avatar:"T",heading:"team-operator",role:true,state:"Активен",fits:true},`MZT staff Identity at ${width}px: ${JSON.stringify(identity)}`);
-      }
-      if (site === "admin" && ["staff-sessions","security"].includes(screen.id)) {
-        const sessions=await evaluate(`(() => [...document.querySelectorAll(".admin-session-card")].map(card=>{
-          const list=card.querySelector("dl.mz-record-facts.admin-session-facts");
-          return {labels:[...(list?.querySelectorAll(":scope > .mz-record-fact > dt")??[])].map(n=>n.textContent),
-            current:card.querySelector(".admin-session-current .mz-semantic-status[data-tone=neutral] .mz-semantic-status__label")?.textContent??null,
-            network:card.textContent.includes("192.0.2.0/24"),raw:card.textContent.includes("Raw fixture UA must not render"),
-            fits:!!list&&list.scrollWidth<=list.clientWidth+1&&card.scrollWidth<=card.clientWidth+1};
-        }))()`);
-        assert.deepEqual(sessions,[
-          {labels:["Последняя активность","Истекает","Сеть при входе"],current:"Текущий сеанс",network:true,raw:false,fits:true},
-          {labels:["Последняя активность","Истекает"],current:null,network:false,raw:false,fits:true}
-        ],`MZT admin session facts at ${width}px (${screen.id}): ${JSON.stringify(sessions)}`);
       }
       if (site === "admin" && ["operations","operations-unavailable"].includes(screen.id)) {
         const configuration=await evaluate(`(() => {

@@ -286,8 +286,8 @@ const server = createServer(async (req, res) => {
   }
   if (path === "/api/plans/fixture-plan/versions") return json({ plan, ...pages(process.env.MZT_VISUAL_DIR ? [
     { id: "offer-001", version: 1, name: plan.name, amount: 9000, currency: "RUB", deviceLimit: 3, durationMonths: 1, withdrawnAt: now },
-    { id: "offer-002", version: 2, name: plan.name, amount: 11000, currency: "RUB", deviceLimit: 5, durationMonths: 1, publishedAt: now },
-  ] : []), publications: [{ id: "publication-fixture", status: "CANCELED", dueAt: now, name: "Архивная публикация", amountMinor: 12000, currency: "RUB", durationMonths: 1 }] });
+    { id: "offer-002", version: 2, name: plan.name, amount: 11000, currency: "RUB", deviceLimit: 5, durationMonths: 1, publishedAt: now, withdrawnAt: null },
+  ] : []), publications: [{ id: "publication-fixture", status: "CANCELED", dueAt: now, finishedAt: now, name: "Архивная публикация", amountMinor: 12000, currency: "RUB", durationMonths: 1 }] });
   if (path === "/api/support/assignees") return json({ items: [{ id: staff.id, username: staff.username }] });
   if (path === "/api/support/cases") return json(pages([{ ...ticket, customer: "Roman", customerIdentities: ["Email · " + customer.email, "Google подключён"] }]));
   if (path === "/api/support/cases/case-1" && supportPaginationFixture) {
@@ -485,6 +485,12 @@ try {
     field.dispatchEvent(new Event("input", { bubbles: true }));
   })()`);
   const fill = (name, value) => evaluate(`[...document.querySelectorAll('[name=' + ${JSON.stringify(name)} + ']')].find(node => node.checkVisibility() && (!document.querySelector('dialog[open]') || node.closest('dialog[open]') === [...document.querySelectorAll('dialog[open]')].at(-1))).value = ${JSON.stringify(value)}`);
+  const fillOfferPrice = value => evaluate(`(() => {
+    const field = [...document.querySelectorAll('input[name="amountMajor"]')].find(node=>node.checkVisibility());
+    if (!field) throw new Error("Visible price input missing");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(field,${JSON.stringify(value)});
+    field.dispatchEvent(new Event("input",{bubbles:true}));
+  })()`);
   const menu = async value => {
     await until('(()=>{const b=document.querySelector(".mz-deck-more");return Boolean(b?.checkVisibility()&&!document.querySelector("dialog[open]")&&!document.querySelector(".mz-deck-clip").getAnimations().some(a=>a.playState==="running"||a.pending));})()');
     const before=await evaluate('location.pathname+location.search+location.hash');
@@ -1053,17 +1059,20 @@ try {
   await until(`(() => { const rail=document.querySelector('[aria-label="Управление историей предложений"]'); const b=rail?.querySelector("button"); if(!b||b.disabled)return false; b.click();return true; })()`);
   for (let i=0; i<100 && versionReads===beforeVersionRefresh; i++) await delay(50);
   assert.ok(versionReads>beforeVersionRefresh,"Offer history toolbar issues a real read");
+  assert.ok(await evaluate(text("Нет запланированных публикаций.")));
+  assert.equal(await evaluate(text("Архивная публикация")), false, "Completed publication does not appear in pending schedule");
+  await click("История запланированных публикаций");
   await until(text("Архивная публикация"));
-  assert.ok(await evaluate(`(() => { const table = [...document.querySelectorAll('.admin-compact-records')].find(node => node.textContent.includes('Архивная публикация')); return !!table && table.querySelector('td[data-column=status] .mz-semantic-status__label')?.textContent === 'Отменён' && ['name','status','dueAt','amountMinor','currency','durationMonths'].every(key => table.querySelector('td[data-column="'+key+'"]')?.checkVisibility()); })()`), "Scheduled publication history uses shared records without losing actual fields or status");
+  assert.ok(await evaluate(`(() => { const table = [...document.querySelectorAll('.admin-compact-records')].find(node => node.textContent.includes('Архивная публикация')); return !!table && table.querySelector('td[data-column=status] .mz-semantic-status__label')?.textContent === 'Отменён' && ['name','status','dueAt','finishedAt','amountMinor','durationMonths'].every(key => table.querySelector('td[data-column="'+key+'"]')?.checkVisibility()); })()`), "Scheduled publication history uses shared records without losing actual fields or status");
   await fit();
-  assert.ok(await evaluate('(() => {const rail=document.querySelector(".mz-action-rail[data-layout=disclosures]"); return rail?.dataset.appearance==="hybrid" && rail.querySelectorAll("details.command").length===2 && rail.querySelector("[data-priority=primary]").querySelector("summary").textContent.trim()==="Опубликовать";})()'));
+  assert.ok(await evaluate('(() => {const rail=document.querySelector(".mz-action-rail[data-layout=disclosures]"); return rail?.dataset.appearance==="hybrid" && rail.querySelectorAll("details.command").length===2 && rail.querySelector("[data-priority=primary]").querySelector("summary").textContent.trim()==="Изменить условия";})()'));
   const draftTrigger = '.mz-action-rail[data-layout=disclosures] details[data-icon-only=true] > summary';
   assert.ok(await evaluate(`(() => {const e=document.querySelector(${JSON.stringify(draftTrigger)});return e?.getAttribute("aria-label")==="Обновить черновик тарифа" && e.textContent.trim()==="" && e.getBoundingClientRect().width>=44 && e.getBoundingClientRect().height>=44;})()`));
   await evaluate(`document.querySelector(${JSON.stringify(draftTrigger)}).click()`);
   await until('Boolean(document.querySelector(".mz-action-rail details[data-icon-only=true][open] input[name=name]")?.checkVisibility())');
   assert.ok(await evaluate('(() => {const rail=document.querySelector(".mz-action-rail[data-layout=disclosures]"),draft=rail.querySelector("[data-icon-only=true]"); return draft.getBoundingClientRect().width >= rail.getBoundingClientRect().width-2;})()'));
   await evaluate(`document.querySelector(${JSON.stringify(draftTrigger)}).click()`);
-  await click("Опубликовать");
+  await click("Изменить условия");
   const precisionCentered = (name, expectedUnit) => evaluate(`(() => {
     const input=[...document.querySelectorAll('input[name="'+${JSON.stringify(name)}+'"]')].find(e=>e.checkVisibility()), host=input?.closest('.mz-precision-input');
     const unit=host?.querySelector('.mz-precision-unit'), icon=host?.querySelector('.mz-precision-icon');
@@ -1076,12 +1085,13 @@ try {
   for(const width of [320,390,768,1280]){
     await send("Emulation.setDeviceMetricsOverride",{width,height:800,deviceScaleFactor:1,mobile:width<820});
     await fit();
-    assert.ok(await precisionCentered("durationMonths","мес."),"Centered native months at "+width);
+    assert.ok(await precisionCentered("deviceLimit","шт."),"Centered native device limit at "+width);
+     assert.ok(await evaluate(`(() => {const s=document.querySelector(".admin-offer-editor [data-offer-period]");return s?.checkVisibility()&&s.offsetHeight>=44&&s.value==="1"&&s.disabled;})()`),"Existing offer period is prefilled and preserved at "+width);
   }
   await send("Emulation.setDeviceMetricsOverride",{width:360,height:800,deviceScaleFactor:1,mobile:true});
-  await fill("amountMinor", "10000");
+  await fillOfferPrice("100");
   await fill("reason", "Проверка команды на стенде");
-  assert.ok(await evaluate(`(() => { const control = [...document.querySelectorAll('input[name="amountMinor"]')].find(node => node.checkVisibility());
+  assert.ok(await evaluate(`(() => { const control = [...document.querySelectorAll('input[name="amountMajor"]')].find(node => node.checkVisibility());
     const reason = control?.form?.querySelector('textarea[name="reason"]');
     return control?.labels?.length === 1 && reason?.labels?.length === 1 && reason.required
       && Boolean(document.getElementById(reason.getAttribute("aria-describedby")));
@@ -1228,8 +1238,11 @@ try {
   await until('location.pathname === "/users" && Boolean(document.getElementById("row-id-customer")) && document.querySelector(".mz-command-deck")?.dataset.open === "false" && !document.querySelector("main").closest("[inert]")');
   await menu("Сессии");
   await until(text("Safari · iOS"));
-  assert.ok(await evaluate(text("192.0.2.0/24")));
+  assert.equal(await evaluate(text("192.0.2.0/24")), false, "Network details are collapsed initially");
   assert.ok(await evaluate(text("Текущий сеанс")));
+  assert.ok(await evaluate(`(() => {const dock=document.querySelector(".mz-security-dock");return dock?.dataset.embedded==="true"&&getComputedStyle(dock).borderLeftWidth==="0px"&&!!document.querySelector(".admin-session-history:not([open])")&&!!document.querySelector(".admin-session-detail:not([open])");})()`),"Security dock uses one outer frame; history and details start collapsed");
+  await evaluate('document.querySelector(".admin-session-card[data-current] summary").click()');
+  await until(text("192.0.2.0/24"));
   assert.deepEqual(await evaluate(`(() => [...document.querySelectorAll(".admin-session-card")].map(card=>({
     labels:[...card.querySelectorAll("dl.mz-record-facts.admin-session-facts > .mz-record-fact > dt")].map(n=>n.textContent),
     current:card.querySelector(".admin-session-current .mz-semantic-status[data-tone=neutral] .mz-semantic-status__label")?.textContent??null,
@@ -1239,7 +1252,7 @@ try {
     {labels:["Последняя активность","Истекает"],current:null,network:false}
   ],"Shared session facts preserve current marker and active-only network disclosure");
   assert.equal(await evaluate(text("Raw fixture UA must not render")), false);
-  assert.equal(await evaluate('document.querySelectorAll(".admin-session-card > button").length'), 1);
+  assert.equal(await evaluate('document.querySelectorAll(".admin-session-card .admin-session-body > button").length'), 1);
   await fit();
   assert.equal(await evaluate('[...document.querySelectorAll(".mz-security-dock .mz-command-dock-panel:not([hidden]) h2")].filter(h => h.textContent === "Сеансы").length'),0, "No duplicate session heading inside dock");
   await click("Завершить остальные сессии");
@@ -1401,8 +1414,10 @@ try {
         && getComputedStyle(mail).textOverflow==="ellipsis" && getComputedStyle(mail).whiteSpace==="nowrap"
         && ref.getBoundingClientRect().left < status.getBoundingClientRect().left && unread.textContent==="2"
         && unread.getBoundingClientRect().width<=36 && r.height>=44 && r.height<=220
-        && r.left>=-1 && r.right<=innerWidth+1;
-    })()`), "Compact ticket uses shared record, two-line identity and restrained geometry at "+width);
+        && r.left>=-1 && r.right<=innerWidth+1
+        && Math.abs(r.width-link.closest("li").getBoundingClientRect().width)<=1
+        && Math.abs(r.width-link.closest(".mz-record-list").getBoundingClientRect().width)<=1;
+    })()`), "Compact ticket fills record list and uses shared record, two-line identity and restrained geometry at "+width);
   }
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   await evaluate('document.querySelector("button[aria-label=\\\"Все поля\\\"]").click()');
@@ -1688,12 +1703,12 @@ try {
           return;
         }
         if (screen.id === "offer-schedule") {
-          await click("Запланировать публикацию");
+          await click("Запланировать изменение");
           await until("Boolean(document.querySelector('input[type=datetime-local]'))");
           return;
         }
-        await click("Опубликовать");
-        await fill("amountMinor", "10000");
+        await click("Изменить условия");
+        await fillOfferPrice("100");
         await fill("reason", "Локальная визуальная проверка");
         await click("Проверить изменения");
         await until(text("Свежий код TOTP"));
@@ -1931,18 +1946,18 @@ try {
     await until('Boolean(document.getElementById("row-fixture-plan"))');
     await evaluate('document.getElementById("row-fixture-plan").click()');
     await until(text("История предложений"));
-    await click("Опубликовать");
-    await fill("amountMinor","12345");
+    await click("Изменить условия");
+    await fillOfferPrice("123,45");
     const clickRead=label=>until("(() => {const b=document.querySelector('button[aria-label="+JSON.stringify(label)+"]');if(!b||b.disabled||!b.checkVisibility())return false;b.click();return true;})()");
     planVersionReadStatus=503;
     await clickRead("Обновить данные");
     await until('Boolean(document.querySelector(".mz-load-stale-list")&&document.querySelector(".mz-action-rail[data-layout=disclosures] details[open] button[type=submit]:disabled"))');
-    assert.equal(await evaluate('document.querySelector(".mz-action-rail[data-layout=disclosures] details[open] input[name=amountMinor]").value'),"12345");
+    assert.equal(await evaluate('document.querySelector(".mz-action-rail[data-layout=disclosures] details[open] input[name=amountMajor]").value'),"123,45");
     assert.equal(await evaluate('[...document.querySelectorAll("main button")].filter(b=>b.checkVisibility()&&b.textContent.trim()==="Обновить").length'),0,"Existing toolbar owns retry when data is retained");
     planVersionReadStatus=200;
     await clickRead("Обновить данные");
     await until('!document.querySelector(".mz-load-stale-list")&&Boolean(document.querySelector(".mz-action-rail[data-layout=disclosures] details[open] button[type=submit]:not(:disabled)"))');
-    assert.equal(await evaluate('document.querySelector(".mz-action-rail[data-layout=disclosures] details[open] input[name=amountMinor]").value'),"12345");
+    assert.equal(await evaluate('document.querySelector(".mz-action-rail[data-layout=disclosures] details[open] input[name=amountMajor]").value'),"123,45");
     await click("К тарифам");
     await until('location.pathname==="/plans"&&location.search.includes("active=true")&&document.activeElement.id==="row-fixture-plan"');
     customerPortalFixture=true;

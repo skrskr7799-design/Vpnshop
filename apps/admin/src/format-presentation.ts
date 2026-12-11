@@ -9,7 +9,7 @@ const timeFields = new Set([
   "resultEndsAt", "purchasePauseUntil", "dueAt", "nextCheckAt", "nextBoundaryAt",
   "lastSessionAt", "verifiedAt", "readAt", "lastLoginAt", "temporaryUntil",
   "blockedAt", "lastSeenAt", "revokedAt", "asOf", "queuedAt", "registeredAt",
-  "confirmedAt", "snapshottedAt", "paidAt", "fulfilledAt", "effectiveAt", "releasedAt",
+  "confirmedAt", "snapshottedAt", "paidAt", "fulfilledAt", "effectiveAt", "releasedAt", "finishedAt",
 ]);
 export const isRecordTimeField = (key: string) => timeFields.has(key);
 

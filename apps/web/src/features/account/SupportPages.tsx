@@ -1,5 +1,6 @@
-import { TicketIcon, FileTextIcon, HistoryIcon, ArrowRightIcon, ArrowLeftIcon, RefreshIcon, CheckIcon, ArchiveIcon } from "@vpn/ui/atelier";
+import { TicketIcon, FileTextIcon, HistoryIcon, ArrowRightIcon, ArrowLeftIcon, RefreshIcon, CheckIcon, ArchiveIcon, MoreHorizontalIcon, XIcon } from "@vpn/ui/atelier";
 import "./ticket-dialog.css";
+import "./support-workspace.css";
 import { shortReference } from "@vpn/ui/records";
 import { formatInstant, instantDayKey } from "@vpn/shared/format/temporal";
 import { TimelineEntry } from "@vpn/ui/events";
@@ -12,11 +13,11 @@ import { getStatus, lookupStatus } from "@vpn/ui/status/core";
 import { supportStatus } from "@vpn/ui/status/registry/support";
 import { useProductConfig } from "../../config";
 import { ProductLinks } from "../../components/ProductLinks";
-import { SupportHeader, CommandDock, Badge, Breadcrumbs, Button, ConfirmDialog, Dialog, PageHeader, Timeline, Conversation, ConversationDay, ConversationMessage, MessageComposer, ActionRail, FormField, Input, Select, Textarea } from "@vpn/ui";
+import { SupportHeader, CommandDock, Badge, Breadcrumbs, Button, ConfirmDialog, Dialog, PageHeader, Timeline, Conversation, ConversationDay, ConversationMessage, MessageComposer, ActionRail, FormField, Input, Select, Textarea, ConversationWorkspace, useCompactConversationWorkspace } from "@vpn/ui";
 import type { CaseSummary, OwnerOrderSummary, Page, SupportDetail } from "@vpn/shared";
 import { supportCategory } from "@vpn/shared/support";
 import { useQueryClient } from "@tanstack/react-query";
-import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { request } from "../../api/client";
 import { date, LoadState, useOwner } from "./account";
@@ -148,23 +149,42 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
   const ticket = query.data?.case;
   const messages = query.data?.messages.items.slice().reverse() ?? [];
   const [confirmClose, setConfirmClose] = useState(false);
+  const compact = useCompactConversationWorkspace();
+  const [dockOpen, setDockOpen] = useState(false);
+  const [dockId, setDockId] = useState<string | null>(null);
+  const dockRegion = useId();
+  const dockTrigger = useRef<HTMLButtonElement>(null);
+  function closeDock(restoreFocus = true) {
+    setDockOpen(false);
+    setDockId(null);
+    if (restoreFocus) dockTrigger.current?.focus();
+  }
+  function toggleDock() {
+    if (dockOpen) closeDock();
+    else { setDockOpen(true); setDockId(dockId ?? "status"); }
+  }
   async function transition(action: "close" | "reopen") {
     const result = await send(`${ticketPath}/status`, { action });
     if (!result) return;
     setConfirmClose(false);
+    if (compact) closeDock(false);
     await query.refetch();
+    if (compact) dockTrigger.current?.focus();
   }
-  return <><Breadcrumbs><Link to="/account/support"><ArrowLeftIcon size={16} />Все обращения</Link></Breadcrumbs>{(!ticket || query.isError) && <PageHeader title="Обращение" />}
+  return <>{(!compact || !ticket || query.isError) && <Breadcrumbs><Link to="/account/support"><ArrowLeftIcon size={16} />Все обращения</Link></Breadcrumbs>}{(!ticket || query.isError) && <PageHeader title="Обращение" />}
     <LoadState pending={query.isPending} error={query.error} retry={query.refetch} label="Загружаем обращение…" />
-    {ticket && !query.isError && <section className="mz-card mzt-panel mzt-support-thread">
-      <SupportHeader reference={ticket.id} category={categoryCaption(ticket.category)} subject={ticket.subject || categoryCaption(ticket.category)}
-        updated={date(ticket.updatedAt)} status={<Status registry={supportStatus} value={ticket.status} />}/>
-      <div className="mzt-support-chat">
+    {ticket && !query.isError && <ConversationWorkspace compact={compact} dockOpen={dockOpen} dockRegion={dockRegion} onCloseDock={() => closeDock()}
+      className={compact ? "mzt-support-thread mzt-support-workspace" : "mz-card mzt-panel mzt-support-thread"} conversationClassName="mzt-support-chat"
+      header={<SupportHeader compact={compact} reference={ticket.id} category={categoryCaption(ticket.category)} subject={ticket.subject || categoryCaption(ticket.category)}
+        updated={date(ticket.updatedAt)} status={<Status registry={supportStatus} value={ticket.status} mode={compact ? "compact" : "semantic"} />}
+        leading={<Link to="/account/support" className="mz-shell-control mz-conversation-back" aria-label="Все обращения"><ArrowLeftIcon size={20}/></Link>}
+        trailing={<Button ref={dockTrigger} variant="quiet" className="mz-icon-button mz-conversation-dock-toggle" aria-label={dockOpen ? "Свернуть действия обращения" : "Действия обращения"} aria-expanded={dockOpen} aria-controls={dockRegion} onClick={toggleDock}>{dockOpen ? <XIcon size={20}/> : <MoreHorizontalIcon size={20}/>}</Button>}/>}
+      conversation={<>
         {(cursor || query.data?.messages.nextCursor) && <ActionRail label="Навигация по переписке" appearance={cursor && query.data?.messages.nextCursor ? "unified" : "individual"}>
           {cursor && <Button variant={query.data?.messages.nextCursor ? "quiet" : "secondary"} onClick={() => setCursor(undefined)}>Новые сообщения</Button>}
           {query.data?.messages.nextCursor && <Button variant={cursor ? "quiet" : "secondary"} onClick={() => setCursor(query.data!.messages.nextCursor!)}>Ранние сообщения</Button>}
         </ActionRail>}
-        <Conversation appearance="private" scroll={{ pageKey: ticketPath + ":" + (cursor ?? ""), latestPage: !cursor, lastMessageId: messages.at(-1)?.id }}>
+        <Conversation appearance="private" scroll={{ pageKey: ticketPath + ":" + (cursor ?? ""), latestPage: !cursor, lastMessageId: messages.at(-1)?.id, followResize: compact }}>
           {messages.map((message, index) => <Fragment key={message.id}>
             {(index === 0 || instantDayKey(messages[index - 1]?.createdAt) !== instantDayKey(message.createdAt)) &&
               <ConversationDay dateTime={message.createdAt} label={dayLabel(message.createdAt)} />}
@@ -173,12 +193,12 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
           </Fragment>)}
         </Conversation>
         {messages.length === 0 && <p className="mz-muted">Сообщений пока нет.</p>}
-      </div>
-      {ticket.status === "CLOSED" ? <p>Обращение закрыто.</p> : ticket.status === "RESOLVED" ? <p>Поддержка отметила обращение решённым. Его можно открыть снова.</p> : <form className="mzt-form mzt-thread-form" onSubmit={event => void submit(event)}>
+      </>}
+      composer={ticket.status === "CLOSED" ? <p>Обращение закрыто.</p> : ticket.status === "RESOLVED" ? <p>Поддержка отметила обращение решённым. Его можно открыть снова.</p> : <form className="mzt-form mzt-thread-form" onSubmit={event => void submit(event)}>
         <MessageComposer name="message" value={draft} onChange={setDraft} label="Сообщение" hint="Сообщение увидит поддержка MZT. Не отправляйте пароли и ссылки для подключения." sendLabel="Отправить" pending={pending} />
       </form>}
-      {error && !confirmClose && <ErrorSignal presentation={error} />}
-      <CommandDock label="Обращение" items={[
+      feedback={error && !confirmClose && <ErrorSignal presentation={error} />}
+      dock={<CommandDock label="Обращение" openId={dockId} onOpenChange={setDockId} items={[
         { id: "status", label: "Статус", value: supportCaption(ticket.status), icon: <StatusSymbol symbol={getStatus(supportStatus, ticket.status).symbol} size={20}/>, content: <>
           <Status registry={supportStatus} value={ticket.status} mode="detailed" />
           {ticket.status !== "CLOSED" && <ActionRail label="Действия с обращением" appearance="individual">
@@ -186,7 +206,7 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
         <Button variant="secondary" disabled={pending} onClick={() => setConfirmClose(true)}><CheckIcon size={16} />Закрыть обращение</Button>
       </ActionRail>}</> },
         { id: "details", label: "Сведения", value: categoryCaption(ticket.category), icon: <FileTextIcon size={28}/>, content: <>
-          <p>{categoryCaption(ticket.category)}</p><p className="mz-muted">Обновлено: {date(ticket.updatedAt)}</p>
+          <p>№ {shortReference(ticket.id)}</p><p>{categoryCaption(ticket.category)}</p><p className="mz-muted">Обновлено: {date(ticket.updatedAt)}</p>
           {ticket.orderId && <Link className="mz-navigation-link" to={`/account/orders/${ticket.orderId}`}>Связанный заказ <ArrowRightIcon size={16} /></Link>}
         </> },
         { id: "history", label: "История", icon: <HistoryIcon size={28}/>, content: <>
@@ -198,13 +218,13 @@ function SupportThread({ ticketPath }: { ticketPath: string }) {
           {query.data?.history.nextCursor && <Button variant={historyCursor ? "quiet" : "secondary"} onClick={() => setHistoryCursor(query.data!.history.nextCursor!)}>Ранние изменения</Button>}
         </ActionRail>}
       </> },
-      ]} />
+      ]} />}>
       <ConfirmDialog open={confirmClose} appearance="quiet" impact="ordinary" headerIcon={ArchiveIcon} headerContext={"№ " + shortReference(ticket.id)}
         title="Закрыть обращение?" confirmLabel="Закрыть" busy={pending}
         onClose={() => setConfirmClose(false)} onConfirm={() => void transition("close")}>
         <p>Обращение будет закрыто. Переписка останется в истории.</p>
         {error && <ErrorSignal presentation={error} />}
       </ConfirmDialog>
-    </section>}
+    </ConversationWorkspace>}
   </>;
 }
