@@ -150,7 +150,7 @@ def launcher(output):
         code = (HERE / filename).read_bytes()
         demand(b"\nVPNSHOP_PYTHON\n" not in code, "Invalid Python launcher input")
         payload += code + b"\n"
-    atomic(output, payload + b'VPNSHOP_PYTHON\n)" "$@"\n', 0o755)
+    atomic(output, payload + b"VPNSHOP_PYTHON\n", 0o755)
 
 
 def notes_text(tag, sha, history, old_history, entries, supplied):

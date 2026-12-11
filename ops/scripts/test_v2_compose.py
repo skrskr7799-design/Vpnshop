@@ -101,6 +101,7 @@ class Deployment(unittest.TestCase):
         synthetic_material(self.secrets)
         self.release = self.root / "release.env"
         self.extra_edge_file = False
+        self.edge_without_ingress_tls = False
         settings(self.release, {key: f"ghcr.io/example/{key.removesuffix('_IMAGE').lower()}@sha256:" + "a" * 64
                                 for key in preflight.IMAGES})
 
@@ -113,7 +114,7 @@ class Deployment(unittest.TestCase):
             if directory.exists():
                 shutil.rmtree(directory)
             directory.mkdir(0o700)
-            names = {"public_cert", "public_key"}
+            names = set() if self.edge_without_ingress_tls else {"public_cert", "public_key"}
             if entries.get("LINK_MODE") == "public":
                 names |= {"edge_client_cert", "edge_client_key", "core_gw_ca"}
             if self.extra_edge_file:
@@ -342,6 +343,73 @@ class Deployment(unittest.TestCase):
         ):
             with self.subTest(role=role, overrides=overrides):
                 self.rejects(role, CONFIG[role, link] | overrides, error)
+
+    def test_external_http_does_not_require_ingress_tls_in_any_role(self):
+        self.edge_without_ingress_tls = True
+        for name in ("public_cert", "public_key", "admin_cert", "admin_tls_key", "monitor_public_cert", "monitor_admin_cert"):
+            (self.secrets / name).unlink()
+        for (role, link), entries in CONFIG.items():
+            with self.subTest(role=role, link=link):
+                settings = dict(entries)
+                if role != "core":
+                    settings.update(PUBLIC_INGRESS_MODE="external-http", PUBLIC_BIND_IP="100.80.10.1",
+                                    PUBLIC_TRUSTED_PROXIES="100.80.10.2", PUBLIC_HTTP_PORT="18100")
+                if role != "edge":
+                    settings.update(ADMIN_INGRESS_MODE="external-http", ADMIN_BIND_IP="127.0.0.1",
+                                    ADMIN_TRUSTED_PROXIES="172.30.74.1", ADMIN_ACCESS_MODE="public",
+                                    ADMIN_CLIENT_CIDRS="198.51.100.14/32", ADMIN_HTTP_PORT="18101")
+                conf = self.render(role, settings)
+                services = conf["services"]
+                for scope, published in (("public", "18100"), ("admin", "18101")):
+                    edge = services.get(scope + "-edge")
+                    if edge:
+                        self.assertEqual(edge["ports"][0]["target"], 8080)
+                        self.assertEqual(edge["ports"][0]["published"], published)
+                        mounted = {item["source"] for item in edge.get("secrets", [])}
+                        self.assertEqual(mounted, {"edge_client_cert", "edge_client_key", "core_gw_ca"}
+                                         if link == "public" and role == "edge" else set())
+                    self.assertNotIn("monitor_" + scope + "_cert", conf.get("secrets", {}))
+                if role != "edge":
+                    self.assertEqual(services["admin-api"]["environment"]["ADMIN_ALLOWED_CIDRS"], "198.51.100.14/32")
+                    self.assertEqual({s["source"] for s in services["exporter"]["secrets"]}, {"monitor_url"})
+                    self.assertNotIn("ports", services["db"])
+                    self.assertNotIn("ports", services["admin-api"])
+                if role == "core" and link == "public":
+                    self.assertIn("core_gw_client_ca", conf["secrets"])
+
+    def test_mixed_external_https_and_direct_ingress(self):
+        conf = self.render("single", CONFIG["single", "private"] | {
+            "PUBLIC_INGRESS_MODE": "external-https", "PUBLIC_BIND_IP": "100.80.10.1",
+            "PUBLIC_TRUSTED_PROXIES": "100.80.10.2,fd00::10/128", "PUBLIC_TLS_PORT": "18443",
+            "PUBLIC_ORIGIN": "https://shop.example.test:444",
+        })
+        public, admin = (conf["services"][scope + "-edge"] for scope in ("public", "admin"))
+        self.assertEqual(public["ports"][0]["published"], "18443")
+        self.assertEqual(public["ports"][0]["target"], 8443)
+        self.assertEqual(public["environment"]["EDGE_INGRESS_AUTHORITY"], "shop.example.test:444")
+        self.assertEqual(public["environment"]["EDGE_TRUSTED_PROXIES"], "100.80.10.2,fd00::10")
+        self.assertEqual(admin["environment"]["EDGE_INGRESS_MODE"], "direct")
+        self.assertEqual(admin["ports"][0]["published"], "443")
+        self.assertEqual(conf["services"]["public-api"]["environment"]["WEB_ORIGIN"], "https://shop.example.test:444")
+        self.assertIn("monitor_admin_cert", conf["secrets"])
+        self.assertIn("monitor_public_cert", conf["secrets"])
+
+    def test_external_ingress_rejects_unsafe_peer_and_listener_settings(self):
+        direct = CONFIG["edge", "private"]
+        external = direct | {"PUBLIC_INGRESS_MODE": "external-http", "PUBLIC_BIND_IP": "100.80.10.1"}
+        for peer in ("", "0.0.0.0/0", "::/0", "100.64.0.0/10", "fd00::/48", "example.test", "10.0.0.2;"):
+            with self.subTest(peer=peer):
+                self.rejects("edge", external | {"PUBLIC_TRUSTED_PROXIES": peer}, "PUBLIC_TRUSTED_PROXIES")
+        direct_again = self.render("edge", direct | {"PUBLIC_TRUSTED_PROXIES": "retained-from-external",
+                                                    "PUBLIC_HTTP_PORT": "invalid-while-inactive"})
+        self.assertEqual(direct_again["services"]["public-edge"]["environment"]["EDGE_TRUSTED_PROXIES"], "")
+        self.assertEqual(direct_again["services"]["public-edge"]["ports"][0]["target"], 8443)
+        self.rejects("edge", external | {"PUBLIC_BIND_IP": "0.0.0.0", "PUBLIC_TRUSTED_PROXIES": "100.80.10.2"},
+                     "specific loopback or private interface")
+        self.rejects("edge", external | {"PUBLIC_TRUSTED_PROXIES": "100.80.10.2",
+                                        "PUBLIC_ORIGIN": "http://shop.example.test"}, "exact HTTPS origin")
+        self.rejects("edge", external | {"PUBLIC_TRUSTED_PROXIES": "100.80.10.2",
+                                        "PUBLIC_ORIGIN": "https://other.example.test"}, "host and origin differ")
 
     def test_provider_switches_and_mail_availability(self):
         base = CONFIG["single", "private"]

@@ -1,0 +1,7 @@
+services:
+  exporter:
+    environment: {MONITOR_ADMIN_TLS: "true"}
+    secrets: [{source: monitor_admin_cert, target: admin_cert}]
+
+secrets:
+  monitor_admin_cert: {file: "${SECRETS_DIR}/monitor_admin_cert"}

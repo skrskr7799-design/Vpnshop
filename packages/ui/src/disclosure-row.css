@@ -1,0 +1,8 @@
+/* Shared row disclosure: native details, one chevron, no nested card. */
+.mz-disclosure.mz-disclosure--row > .mz-disclosure-trigger {
+  min-block-size:52px; padding:var(--mz-space-2); border:0; background:transparent;
+  border-radius:var(--mzt-geometry-dense); font-weight:400;
+}
+.mz-disclosure.mz-disclosure--row > .mz-disclosure-trigger:hover { background:var(--mz-hover); }
+.mz-disclosure-row-content { flex:1; min-inline-size:0; overflow-wrap:anywhere; }
+.mz-disclosure--row > .mz-disclosure-reveal > .mz-disclosure-content > :not(dialog) { margin-block-start:0; }

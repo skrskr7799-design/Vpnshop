@@ -1,0 +1,2 @@
+/* A dock hosted by a panel must not create a second visual shell. Opt-in only. */
+.mz-command-dock[data-embedded] { border:0; background:transparent; padding:0; }

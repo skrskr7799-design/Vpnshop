@@ -14,6 +14,10 @@ async function readValue(name: string) {
 }
 const safeRecord = (name: string, value: string | number | bigint) => `mzt_${name} ${value}`;
 
+const certificateOrigins = (["public", "admin"] as const).filter(
+  origin => process.env[`MONITOR_${origin.toUpperCase()}_TLS`] !== "false",
+);
+
 async function certificateMetric(origin: "public" | "admin") {
   let seconds = -1;
   try {
@@ -38,7 +42,7 @@ async function collect() {
     safeRecord("backup_age_seconds", await readValue("physical_epoch")),
     safeRecord("logical_backup_age_seconds", await readValue("logical_epoch")),
     safeRecord("restore_verification_age_seconds", await readValue("restore_epoch")),
-    ...await Promise.all([certificateMetric("public"), certificateMetric("admin")]),
+    ...await Promise.all(certificateOrigins.map(certificateMetric)),
   ].join("\n") + "\n";
 }
 if (!process.env.METRICS_HOST) throw new Error("Exporter requires the monitoring network address");

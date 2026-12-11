@@ -1,14 +1,21 @@
 #!/usr/bin/env python3
 """Regression checks for the VPS command failures."""
 import errno
+import contextlib
+import io
+import ipaddress
 import os
 import pty
+from pathlib import Path
+import socket
 import select
 import subprocess
 import unittest
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
+import preflight
 import vpnshop_cli as cli
 
 
@@ -25,6 +32,241 @@ class OperationsTests(unittest.TestCase):
             self.assertNotIn("fixture-sensitive-body", str(failure))
         failure = cli.docker_failure(subprocess.CompletedProcess([], 1, b"", b"unauthorized"), "pull", ("web",))
         self.assertEqual((failure.stage, failure.code, failure.service), ("pull", "REGISTRY_AUTH", "web"))
+
+    def test_external_http_readiness_needs_no_tls_or_external_proxy(self):
+        runtime = object.__new__(cli.Runtime)
+        runtime.services = {"public-edge": {"ports": [{"host_ip": "127.0.0.1", "published": "18080"}]}}
+        runtime.settings = {"PUBLIC_HOST": "shop.example.test", "PUBLIC_INGRESS_MODE": "external-http",
+                            "V2_PUBLIC_INGRESS_AUTHORITY": "shop.example.test:9443"}
+        runtime.config = {"secrets": {}}
+        with patch.object(cli, "call", return_value=SimpleNamespace(returncode=0, stdout=b"403")) as curl, \
+             patch.object(runtime, "compose", return_value=SimpleNamespace(
+                 returncode=0, stderr=b"  HTTP/1.1 200 OK\r\n")) as compose:
+            self.assertFalse(runtime.https_health("public-edge"))
+            command, = curl.call_args.args
+            self.assertNotIn("--cacert", command)
+            self.assertIn("Host: shop.example.test:9443", command)
+            self.assertEqual(command[-1], "http://shop.example.test:18080/")
+            self.assertEqual([item.args[-1] for item in compose.call_args_list],
+                             ["http://127.0.0.1:8082/", "http://127.0.0.1:8082/api/ready"])
+        with patch.object(cli, "call", return_value=SimpleNamespace(returncode=0, stdout=b"200")), \
+             patch.object(runtime, "compose") as compose:
+            with self.assertRaisesRegex(cli.ReleaseError, "HTTP readiness probe failed"):
+                runtime.https_health("public-edge")
+            compose.assert_not_called()
+
+    def recovery_runtime(self):
+        runtime = object.__new__(cli.Runtime)
+        runtime.services = {
+            "db": {"image": "db"},
+            "public-api": {"image": "app"},
+            "public-edge": {"image": "edge", "ports": [{"host_ip": "127.0.0.1", "published": "18080"}]},
+        }
+        runtime.settings = {"PUBLIC_HOST": "shop.example.test", "PUBLIC_INGRESS_MODE": "external-http",
+                            "V2_PUBLIC_INGRESS_AUTHORITY": "shop.example.test"}
+        runtime.config = {"secrets": {}}
+        runtime.containers = Mock(return_value={
+            name: {"State": "running", "Health": "healthy", "Image": definition["image"], "ID": "a" * 64}
+            for name, definition in runtime.services.items()
+        })
+        runtime.unexpected_live = Mock(return_value=[])
+        runtime.verify_served_tls = Mock()
+        return runtime
+
+    def test_database_recovery_waits_for_fresh_app_and_ingress(self):
+        runtime = self.recovery_runtime()
+        # Both the direct API and the route through Nginx must actually recover,
+        # even though Docker's cached health status is already healthy.
+        app_statuses = iter((b"503", b"200", b"200"))
+        ingress_statuses = iter((b"200", b"503", b"200", b"200"))
+        now = [0.0]
+
+        def probe(args, **_):
+            return SimpleNamespace(returncode=0, stdout=next(app_statuses) if args[0] == "docker" else b"403")
+
+        def ingress(*args, **_):
+            status = next(ingress_statuses)
+            return SimpleNamespace(returncode=int(status != b"200"), stderr=b"  HTTP/1.1 " + status + b" fixture\r\n")
+
+        with patch.object(cli, "call", side_effect=probe), \
+             patch.object(runtime, "compose", side_effect=ingress) as compose, \
+             patch.object(cli, "monotonic", side_effect=lambda: now[0]), \
+             patch.object(cli, "sleep", side_effect=lambda seconds: now.__setitem__(0, now[0] + seconds)) as wait:
+            runtime.verify_live(wait_for_database=True)
+        self.assertEqual(wait.call_count, 2)
+        self.assertEqual(compose.call_count, 4)
+        runtime.verify_served_tls.assert_called_once()
+
+    def test_database_recovery_has_bounded_window(self):
+        runtime = self.recovery_runtime()
+        now = [0.0]
+
+        def probe(args, **_):
+            return SimpleNamespace(returncode=0, stdout=b"200" if args[0] == "docker" else b"403")
+
+        def ingress(*args, **_):
+            status = b"503" if args[-1].endswith("/api/ready") else b"200"
+            return SimpleNamespace(returncode=int(status != b"200"),
+                                   stderr=b"  HTTP/1.1 " + status + b" fixture\r\nX-Private: hidden-value\r\n")
+
+        with patch.object(cli, "call", side_effect=probe), \
+             patch.object(runtime, "compose", side_effect=ingress), \
+             patch.object(cli, "DATABASE_RECOVERY_SECONDS", 4), \
+             patch.object(cli, "monotonic", side_effect=lambda: now[0]), \
+             patch.object(cli, "sleep", side_effect=lambda seconds: now.__setitem__(0, now[0] + seconds)) as wait:
+            with self.assertRaises(cli.OperationError) as error:
+                runtime.verify_live(wait_for_database=True)
+        self.assertEqual(error.exception.code, "READINESS_TIMEOUT")
+        self.assertIn("/api/ready: HTTP 503", str(error.exception))
+        self.assertNotIn("hidden-value", str(error.exception))
+        self.assertEqual(wait.call_count, 2)
+        runtime.verify_served_tls.assert_not_called()
+
+    def test_database_recovery_caps_each_subprocess_by_remaining_budget(self):
+        runtime = self.recovery_runtime()
+        now = [0.0]
+        timeouts = []
+
+        def run(args, **kwargs):
+            timeouts.append(kwargs["timeout"])
+            now[0] += 3
+            return subprocess.CompletedProcess(args, 0, b"", b"")
+
+        def verify(**_):
+            cli.call(["docker", "ps"], timeout=20)
+            cli.call(["openssl", "x509"], timeout=10)
+
+        with patch.object(cli, "DATABASE_RECOVERY_SECONDS", 5), \
+             patch.object(cli, "monotonic", side_effect=lambda: now[0]), \
+             patch.object(cli.subprocess, "run", side_effect=run), \
+             patch.object(runtime, "verify_live_once", side_effect=verify):
+            with self.assertRaises(cli.OperationError) as error:
+                runtime.verify_live(wait_for_database=True)
+        self.assertEqual(error.exception.code, "READINESS_TIMEOUT")
+        self.assertEqual(timeouts, [5, 2])
+        self.assertIsNone(cli.READINESS_DEADLINE.get())
+
+    def test_database_recovery_subprocess_timeout_releases_budget_for_rollback(self):
+        runtime = self.recovery_runtime()
+
+        def run(args, **kwargs):
+            raise subprocess.TimeoutExpired(args, kwargs["timeout"], stderr=b"private fixture")
+
+        with patch.object(cli, "DATABASE_RECOVERY_SECONDS", 5), \
+             patch.object(cli, "monotonic", return_value=0), \
+             patch.object(cli.subprocess, "run", side_effect=run) as command, \
+             patch.object(runtime, "verify_live_once", side_effect=lambda **_: cli.call(
+                 ["docker", "exec"], timeout=20, stage="ingress-probe", services=("public-edge",))):
+            with self.assertRaises(cli.OperationError) as error:
+                runtime.verify_live(wait_for_database=True)
+            self.assertEqual(error.exception.code, "READINESS_TIMEOUT")
+            self.assertEqual(error.exception.service, "public-edge")
+            self.assertNotIn("private fixture", str(error.exception))
+            self.assertIsNone(cli.READINESS_DEADLINE.get())
+            with self.assertRaises(subprocess.TimeoutExpired):
+                cli.call(["docker", "ps"], timeout=20)
+        self.assertEqual([entry.kwargs["timeout"] for entry in command.call_args_list], [5, 20])
+
+    def test_database_recovery_rejects_late_success_even_without_subprocess(self):
+        runtime = self.recovery_runtime()
+        now = [0.0]
+
+        def verify(**_):
+            now[0] = 60
+
+        with patch.object(cli, "monotonic", side_effect=lambda: now[0]), \
+             patch.object(runtime, "verify_live_once", side_effect=verify), patch.object(cli, "sleep") as wait:
+            with self.assertRaises(cli.OperationError) as error:
+                runtime.verify_live(wait_for_database=True)
+        self.assertEqual(error.exception.code, "READINESS_TIMEOUT")
+        wait.assert_not_called()
+        self.assertIsNone(cli.READINESS_DEADLINE.get())
+
+    def test_database_recovery_never_starts_subprocess_after_budget_expires(self):
+        token = cli.READINESS_DEADLINE.set(10)
+        try:
+            with patch.object(cli, "monotonic", return_value=10), \
+                 patch.object(cli.subprocess, "run") as command:
+                with self.assertRaises(cli.OperationError) as error:
+                    cli.call(["docker", "ps"], timeout=20)
+            self.assertEqual(error.exception.code, "READINESS_TIMEOUT")
+            command.assert_not_called()
+        finally:
+            cli.READINESS_DEADLINE.reset(token)
+
+    def test_database_recovery_never_retries_external_guard_or_bad_internal_status(self):
+        runtime = self.recovery_runtime()
+        with patch.object(cli, "call", return_value=SimpleNamespace(returncode=0, stdout=b"200")), \
+             patch.object(runtime, "compose") as compose, patch.object(cli, "sleep") as wait:
+            with self.assertRaisesRegex(cli.ReleaseError, "HTTP readiness probe failed"):
+                runtime.verify_live(wait_for_database=True)
+            compose.assert_not_called()
+            wait.assert_not_called()
+
+        for stderr, code in (
+            (b"  HTTP/1.1 403 Forbidden\r\nwget: server returned error: HTTP/1.1 403 Forbidden\r\n", 1),
+            (b"  HTTP/1.1 302 Found\r\n  HTTP/1.1 200 OK\r\n", 0),
+            (b"unrecognized output with a private marker", 1),
+        ):
+            with self.subTest(stderr=stderr), \
+                 patch.object(runtime, "compose", return_value=SimpleNamespace(returncode=code, stderr=stderr)):
+                with self.assertRaises(cli.OperationError) as error:
+                    runtime.internal_ingress("public-edge")
+                self.assertEqual(error.exception.code, "READINESS_FAILED")
+                self.assertNotIn("private marker", str(error.exception))
+
+    def test_database_recovery_never_retries_tls_failure(self):
+        runtime = self.recovery_runtime()
+        runtime.verify_served_tls.side_effect = cli.ReleaseError("Served TLS leaf differs from the configured certificate")
+        with patch.object(cli, "call", side_effect=lambda args, **_: SimpleNamespace(
+                returncode=0, stdout=b"200" if args[0] == "docker" else b"403")), \
+             patch.object(runtime, "compose", return_value=SimpleNamespace(
+                 returncode=0, stderr=b"  HTTP/1.1 200 OK\r\n")), patch.object(cli, "sleep") as wait:
+            with self.assertRaisesRegex(cli.ReleaseError, "Served TLS leaf differs"):
+                runtime.verify_live(wait_for_database=True)
+        wait.assert_not_called()
+
+    def test_database_recovery_only_requested_for_database_convergence(self):
+        runtime = self.recovery_runtime()
+        runtime.reconcile_inactive = Mock()
+        runtime.drift = Mock(return_value={})
+        runtime.verify_live = Mock()
+        runtime.compose = Mock()
+        runtime.converge_config(["db"], {})
+        runtime.verify_live.assert_called_once_with(wait_for_database=True)
+        self.assertEqual(runtime.compose.call_args.args[-1], "db")
+        self.assertIn("--no-deps", runtime.compose.call_args.args)
+
+    def test_new_port_conflicts_even_when_original_service_is_running(self):
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            occupied = listener.getsockname()[1]
+            new = object.__new__(cli.Runtime)
+            new.services = {"public-edge": {"ports": [{"host_ip": "127.0.0.1", "published": str(occupied)}]}}
+            new.env, new.project = {}, "vpnshop-edge"
+            old = object.__new__(cli.Runtime)
+            old.services = {"public-edge": {"ports": [{"host_ip": "127.0.0.1", "published": "18443"}]}}
+            with patch.object(cli, "call", return_value=SimpleNamespace(stdout=b"")), \
+                 patch.object(cli.Runtime, "local_listeners", return_value=[]):
+                with self.assertRaisesRegex(cli.ReleaseError, "cannot bind"):
+                    new.check_new_listeners(["public-edge"], old)
+
+    def test_config_convergence_recreates_only_the_changed_tls_consumer(self):
+        runtime = object.__new__(cli.Runtime)
+        runtime.services = {"db": {}, "public-edge": {}, "admin-edge": {}}
+        runtime.containers = lambda: {"public-edge": {"ID": "b" * 64}}
+        runtime.reconcile_inactive = Mock()
+        runtime.drift = Mock(return_value={})
+        runtime.verify_live = Mock()
+        runtime.compose = Mock()
+        runtime.converge_config(["public-edge"], {"public-edge": "b" * 64})
+        args = runtime.compose.call_args.args
+        self.assertIn("--force-recreate", args)
+        self.assertIn("--no-deps", args)
+        self.assertEqual(args[-1], "public-edge")
+        self.assertNotIn("db", args)
+        runtime.verify_live.assert_called_once()
 
     def terminal(self, dialogs, child):
         pid, fd = pty.fork()
@@ -100,6 +342,55 @@ class OperationsTests(unittest.TestCase):
         self.assertNotIn(password, transcript)
         self.assertIn(b"Administrative command committed", transcript)
 
+    def test_initial_configure_pty_keeps_only_applicable_prompts_and_saves_draft(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            deployment = cli.Deployment(root, root / "vpnshop")
+            release = root / "v2.3.0"
+            for directory in (deployment.config.parent, deployment.state, deployment.secrets):
+                directory.mkdir(mode=0o700)
+            cli.atomic(deployment.config, b"LINK_MODE=private\nCORE_API_ADDR=100.64.1.2:3000\n")
+            cli.atomic(deployment.state / "role", b"edge\n")
+
+            def child():
+                with patch.object(cli, "module", return_value=preflight), \
+                     patch.object(cli, "observed_ingress_peers", return_value=["172.30.72.1"]):
+                    cli.ConfigurationEditor(deployment, release).run(draft_only=True)
+
+            output = self.terminal([
+                (b"q discard", b"p\n"),
+                (b"Ingress", b"external-http\n"),
+                (b"Public hostname", b"shop.example.test\n"),
+                (b"Browser HTTPS origin", b"\n"),
+                (b"Listener IP", b"\n"),
+                (b"Internal HTTP port", b"\n"),
+                (b"Verified proxy IP", b"172.30.72.1\n"),
+                (b"q discard", b"s\n"),
+            ], child)
+            self.assertIn(b"Observed socket peers", output)
+            self.assertIn(b"curl --noproxy", output)
+            self.assertIn(b"Draft saved", output)
+            self.assertNotIn(b"Listener TLS port", output)
+            self.assertNotIn(b"public_cert", output)
+            self.assertNotIn(b"administration", output)
+            self.assertIn("PUBLIC_TRUSTED_PROXIES=172.30.72.1", deployment.config.read_text())
+            self.assertIn("CORE_API_ADDR=100.64.1.2:3000", deployment.config.read_text())
+            self.assertIsNone(deployment.config_state()["active"])
+
+    def test_local_proxy_source_diagnostic_uses_only_scoped_events(self):
+        container = b"f" * 12
+        outputs = [
+            SimpleNamespace(returncode=0, stdout=container),
+            SimpleNamespace(returncode=0, stdout=b'not JSON\n{"event":"something","peer":"198.51.100.1"}\n'
+                            b'{"event":"untrusted-ingress-peer","peer":"0.0.0.0"}\n'
+                            b'{"event":"untrusted-ingress-peer","peer":"172.30.74.1","ignored":"fixture-secret"}\n'
+                            b'{"event":"untrusted-ingress-peer","peer":"172.30.74.1"}\n'),
+        ]
+        with patch.object(cli, "call", side_effect=outputs) as command:
+            self.assertEqual(cli.observed_ingress_peers("single", "ADMIN"), ["172.30.74.1"])
+        self.assertIn("label=com.docker.compose.project=vpnshop-single", command.call_args_list[0].args[0])
+        self.assertIn("label=com.docker.compose.service=admin-edge", command.call_args_list[0].args[0])
+
     def test_interrupted_terminal_and_missing_terminal_fail_closed(self):
         def eof():
             try:
@@ -116,6 +407,363 @@ class OperationsTests(unittest.TestCase):
         self.assertNotEqual(process.returncode, 0)
         self.assertIn(b"Hidden password input unavailable", process.stderr)
 
+
+class Interrupted(BaseException):
+    pass
+
+
+class ConfigurationTests(unittest.TestCase):
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        self.deployment = cli.Deployment(root, root / "vpnshop")
+        self.release = self.deployment.releases / "v2.3.0"
+        for directory in (self.deployment.config.parent, self.deployment.backups, self.deployment.state,
+                          self.deployment.secrets, self.release):
+            directory.mkdir(mode=0o700, parents=True)
+        cli.atomic(self.deployment.state / "role", b"edge\n")
+        self.deployment.switch("current", self.release)
+        installed = patch.object(cli, "manifest", return_value=({"VPNSHOP_VERSION": self.release.name}, {}, {}))
+        installed.start()
+        self.addCleanup(installed.stop)
+        self.deployment.log = Mock()
+        cli.atomic(self.deployment.config, b"PUBLIC_INGRESS_MODE=direct\n")
+        cli.atomic(self.deployment.resources, b"RESOURCE_PROFILE=micro\n")
+        self.original = self.deployment.stage_config()
+        self.live = self.original
+        self.calls = []
+        self.problem = {}
+        self.material = {}
+        self.deployment.commit_config(self.original, None)
+        cli.atomic(self.deployment.config, b"PUBLIC_INGRESS_MODE=external-http\n")
+        cli.atomic(self.deployment.resources, b"RESOURCE_PROFILE=small\n")
+        self.candidate = self.deployment.stage_config()
+        self.deployment.save_config_material(self.original, self.runtime(self.original))
+        self.deployment.save_config_material(self.candidate, self.runtime(self.candidate))
+        shim = patch.object(cli, "Runtime", side_effect=lambda _deployment, _release, revision=None, **_kwargs:
+                                 self.runtime(revision or self.deployment.config_state()["active"]))
+        shim.start()
+        self.addCleanup(shim.stop)
+
+    def runtime(self, revision):
+        def converge(services, previous_ids):
+            self.calls.append((revision, list(services)))
+            self.live = revision
+            if revision in self.problem:
+                raise self.problem[revision]
+
+        return SimpleNamespace(
+            converge_config=converge, config_material=lambda: self.material.get(revision, {}),
+            verify_live=Mock(), drift=lambda **_kwargs: {} if revision == self.live else {"public-edge": "d" * 12},
+            inactive_containers=lambda: [],
+            containers=lambda: {"public-edge": {"ID": "d" * 12}},
+        )
+
+    def pending(self):
+        return {"operation": "config-apply", "source": self.release.name, "target": self.release.name,
+                "fromConfig": self.original, "toConfig": self.candidate,
+                "changed": ["public-edge"], "materialBefore": {}}
+
+    def recover(self, *args):
+        return cli.execute(cli.parser().parse_args(["recover", "--yes", *args]), self.deployment)
+
+    def test_interruption_after_prepare_and_after_container_changes(self):
+        pending = self.pending()
+        self.deployment.set_pending(pending, "config-prepared")
+        with self.assertRaisesRegex(cli.ReleaseError, "interrupted"):
+            cli.execute(cli.parser().parse_args(["up"]), self.deployment)
+        self.problem[self.candidate] = Interrupted()
+        with self.assertRaises(Interrupted):
+            self.recover()
+        self.assertEqual(self.deployment.read_pending()["phase"], "config-applying")
+        self.assertEqual(self.deployment.config_state()["active"], self.original)
+        cli.atomic(self.deployment.config, b"INVALID_DRAFT_AFTER_INTERRUPTION=1\n")
+        del self.problem[self.candidate]
+        self.recover()
+        self.assertEqual(self.deployment.config_state(), {"active": self.candidate, "previous": self.original})
+        self.assertEqual(self.deployment.config_paths(self.candidate)[1].read_text(), "RESOURCE_PROFILE=small\n")
+        self.assertIn(b"INVALID_DRAFT", self.deployment.config.read_bytes())
+        self.assertIsNone(self.deployment.read_pending())
+
+    def test_recover_after_verified_and_after_applied_pointer(self):
+        self.deployment.set_pending(self.pending(), "config-verified")
+        self.live = self.candidate
+        with patch.object(self.deployment, "finish_pending", side_effect=Interrupted):
+            with self.assertRaises(Interrupted):
+                self.recover()
+        self.assertEqual(self.deployment.config_state()["active"], self.candidate)
+        with self.assertRaisesRegex(cli.ReleaseError, "Cannot cancel"):
+            self.recover("--cancel")
+        self.recover()
+        self.assertEqual(self.calls, [])
+        self.assertIsNone(self.deployment.read_pending())
+
+    def test_verified_recovery_repairs_drift_and_preserves_rollback_point(self):
+        self.deployment.commit_config(self.candidate, self.original)
+        self.live = self.original
+        pending = self.pending() | {"fromConfig": self.candidate}
+        self.deployment.set_pending(pending, "config-verified")
+        self.recover()
+        self.assertEqual(self.calls, [(self.candidate, [])])
+        self.assertEqual(self.deployment.config_state(), {"active": self.candidate, "previous": self.original})
+        self.assertIsNone(self.deployment.read_pending())
+
+    def test_failure_reverts_and_recovery_resumes_interrupted_revert(self):
+        self.deployment.set_pending(self.pending(), "config-prepared")
+        self.problem[self.candidate] = cli.ReleaseError("Injected readiness failure")
+        self.problem[self.original] = Interrupted()
+        with self.assertRaises(Interrupted):
+            self.recover()
+        self.assertEqual(self.deployment.read_pending()["phase"], "config-reverting")
+        self.assertEqual(self.deployment.config_state()["active"], self.original)
+        del self.problem[self.original]
+        self.recover()
+        self.assertEqual(self.live, self.original)
+        self.assertIsNone(self.deployment.read_pending())
+        self.assertEqual(self.deployment.log.call_args.args[3], "reverted")
+
+    def test_readiness_timeout_rolls_back_and_preserves_applied_revision(self):
+        self.deployment.set_pending(self.pending(), "config-prepared")
+        self.problem[self.candidate] = cli.OperationError(
+            "ingress-probe", "public-edge", "READINESS_TIMEOUT", "/api/ready: HTTP 503; database recovery window expired")
+        with self.assertRaises(cli.OperationError) as error:
+            self.recover()
+        self.assertEqual(error.exception.code, "READINESS_TIMEOUT")
+        self.assertEqual(self.live, self.original)
+        self.assertEqual(self.deployment.config_state(), {"active": self.original, "previous": None})
+        self.assertIsNone(self.deployment.read_pending())
+        self.assertIn("reverted", [entry.args[3] for entry in self.deployment.log.call_args_list])
+        self.assertEqual(self.deployment.log.call_args.args[3], "failed")
+
+    def test_cancel_keeps_pending_when_original_tls_cannot_be_restored(self):
+        self.deployment.set_pending(self.pending(), "config-applying")
+        self.material[self.original] = {"public_cert": "different"}
+        with self.assertRaisesRegex(cli.ReleaseError, "rollback is still pending"):
+            self.recover("--cancel")
+        self.assertEqual(self.deployment.read_pending()["phase"], "config-reverting")
+        self.assertEqual(self.calls, [])
+        self.material.clear()
+        self.recover()
+        self.assertEqual(self.live, self.original)
+        self.assertIsNone(self.deployment.read_pending())
+
+    def test_configure_discard_keeps_both_draft_files_and_avoids_apply(self):
+        before = self.deployment.draft_contents()
+        cli.atomic(self.deployment.state / "role", b"single\n")
+        with patch.object(cli, "module", return_value=preflight), \
+             patch.object(cli, "tty_read", side_effect=["r", "large", "q"]), \
+             patch.object(self.deployment, "config_change") as apply:
+            cli.execute(cli.parser().parse_args(["configure"]), self.deployment)
+        apply.assert_not_called()
+        self.assertEqual(self.deployment.draft_contents(), before)
+        self.assertIsNone(self.deployment.read_pending())
+
+    def test_initial_local_admin_suggests_a_port_distinct_from_storefront(self):
+        cli.atomic(self.deployment.state / "role", b"single\n")
+        cli.atomic(self.deployment.config, b"ADMIN_ACCESS_MODE=private\nADMIN_TLS_PORT=443\nPUBLIC_TLS_PORT=443\n")
+        with patch.object(cli, "module", return_value=preflight), \
+             patch.object(cli, "tty_read", side_effect=["", "admin.example.test", "", "", "", "", ""]) as tty:
+            editor = cli.ConfigurationEditor(self.deployment, self.release)
+            editor.ingress("ADMIN")
+        self.assertEqual(editor.settings["ADMIN_ACCESS_MODE"], "local")
+        self.assertEqual(editor.settings["ADMIN_BIND_IP"], "127.0.0.1")
+        self.assertEqual(editor.settings["ADMIN_TLS_PORT"], "18444")
+        self.assertIn("[18444]", tty.call_args_list[5].args[0])
+
+    def test_configure_passes_only_selected_edits_to_shared_apply(self):
+        cli.atomic(self.deployment.state / "role", b"single\n")
+        cli.atomic(self.deployment.config, b"# preserve this comment\nBRAND_NAME=MZT\n")
+        with patch.object(cli, "module", return_value=preflight), \
+             patch.object(cli, "tty_read", side_effect=["r", "", "y"]) as tty, \
+             patch.object(self.deployment, "config_change") as apply:
+            cli.execute(cli.parser().parse_args(["configure"]), self.deployment)
+        apply.assert_called_once_with(self.release, contents=("# preserve this comment\nBRAND_NAME=MZT",
+                                                             "RESOURCE_PROFILE=small"))
+        self.assertIn("[small]", tty.call_args_list[1].args[0])
+        self.assertIsNone(self.deployment.read_pending())
+
+    def test_up_and_restart_preserve_applied_config_and_explain_unapplied_draft(self):
+        self.deployment.completed = Mock()
+        active = self.runtime(self.original)
+        active.release = self.release
+        active.start = Mock()
+        active.compose = Mock()
+        active.active = lambda: ["public-edge"]
+        active.services = {"public-edge": {}}
+        active.reconcile_inactive = Mock()
+        active.verify_listener = Mock()
+        for command in (["up"], ["restart", "public-edge"], ["restart"]):
+            with patch.object(cli, "Runtime", return_value=active) as runtime, \
+                 contextlib.redirect_stdout(io.StringIO()) as output:
+                cli.execute(cli.parser().parse_args(command), self.deployment)
+            self.assertTrue(runtime.called)
+            self.assertEqual(output.getvalue().count("Run vpnshop config apply"), 1)
+            self.assertEqual(self.deployment.config_state()["active"], self.original)
+        self.assertEqual(self.deployment.resources.read_text(), "RESOURCE_PROFILE=small\n")
+
+    def test_targeted_restart_reports_verified_listener_even_when_other_services_are_down(self):
+        runtime = self.runtime(self.original)
+        runtime.active = lambda: ["public-edge", "admin-edge"]
+        runtime.services = {"public-edge": {}, "admin-edge": {}}
+        runtime.compose = Mock()
+        runtime.verify_listener = Mock()
+        runtime.verify_live = Mock(side_effect=cli.ReleaseError("Service is not ready: worker"))
+        for service in runtime.active():
+            with patch.object(cli, "Runtime", return_value=runtime), contextlib.redirect_stdout(io.StringIO()) as output:
+                with self.assertRaisesRegex(cli.ReleaseError, f"Listener {service} was verified.*worker"):
+                    cli.execute(cli.parser().parse_args(["restart", service]), self.deployment)
+            self.assertIn(f"{service} is reachable at its configured bind", output.getvalue())
+            runtime.verify_listener.assert_called_with(service)
+            call = runtime.compose.call_args
+            self.assertIn("--no-deps", call.args)
+            self.assertEqual(call.args[-1], service)
+        self.assertEqual(runtime.verify_live.call_count, 2)
+        self.assertFalse(any(entry.args[3] == "ok" for entry in self.deployment.log.call_args_list))
+
+    def test_recovery_cannot_report_reverted_with_changed_provider_credential(self):
+        self.material[self.original] = {"smtp_url": "original"}
+        self.deployment.save_config_material(self.original, self.runtime(self.original))
+        self.material[self.original] = {"smtp_url": "replacement"}
+        self.deployment.set_pending(self.pending(), "config-applying")
+        with self.assertRaisesRegex(cli.ReleaseError, "rollback is still pending"):
+            self.recover("--cancel")
+        self.assertEqual(self.deployment.read_pending()["phase"], "config-reverting")
+        self.assertEqual(self.calls, [])
+        self.assertFalse(any(entry.args[3] == "reverted" for entry in self.deployment.log.call_args_list))
+
+    def test_down_uses_exact_project_and_does_not_construct_runtime(self):
+        self.deployment.config.unlink()
+        self.deployment.config_paths(self.original)[0].unlink()
+        self.deployment.secrets.rmdir()
+        rows = [[("a" * 64), "db", "running", "False"], [("b" * 64), "public-edge", "running", "False"]]
+        active_runtime = Mock(side_effect=AssertionError("Runtime should never be built"))
+        with patch.object(cli, "Runtime", active_runtime), \
+             patch.object(cli, "project_containers", side_effect=[rows, []]) as inventory, \
+             patch.object(cli, "call") as docker:
+            cli.execute(cli.parser().parse_args(["down"]), self.deployment)
+        self.assertEqual([entry.args[0] for entry in inventory.call_args_list], ["vpnshop-edge", "vpnshop-edge"])
+        self.assertEqual([entry.args[0] for entry in docker.call_args_list],
+                         [["docker", "stop", "--time", "120", "b" * 64], ["docker", "stop", "--time", "120", "a" * 64]])
+
+    def test_down_respects_restore_quarantine_without_touching_docker(self):
+        self.deployment.set_pending({"operation": "restore", "source": self.release.name, "target": self.release.name},
+                                    cli.RESTORE_REVIEW)
+        with patch.object(cli, "project_containers") as inventory, \
+             self.assertRaisesRegex(cli.ReleaseError, "awaiting reconciliation"):
+            cli.execute(cli.parser().parse_args(["down"]), self.deployment)
+        inventory.assert_not_called()
+
+    def test_diagnostics_continue_without_docker_or_config(self):
+        self.deployment.config_paths(self.original)[0].unlink()
+        with patch.object(cli, "call", side_effect=FileNotFoundError), \
+             patch.object(cli, "host_interfaces", return_value={}), \
+             patch.object(cli, "module", return_value=preflight), \
+             contextlib.redirect_stdout(io.StringIO()) as output:
+            result = cli.execute(cli.parser().parse_args(["doctor"]), self.deployment)
+        display = output.getvalue()
+        self.assertEqual(result, 1)
+        self.assertIn("Docker daemon", display)
+        self.assertIn("Configuration            ERROR", display)
+        self.assertIn("Host interfaces", display)
+        self.assertIn("External access          NOT CHECKED", display)
+        self.assertIn("PostgreSQL server        NOT APPLICABLE", display)
+
+    def test_diagnostics_keep_listener_resource_and_database_checks_after_cert_and_runtime_failures(self):
+        cli.atomic(self.deployment.state / "role", b"single\n")
+        model = {"PUBLIC_HOST": "shop.example.test", "ADMIN_HOSTNAME": "admin.example.test",
+                 "PUBLIC_BIND_IP": "100.80.10.1", "ADMIN_BIND_IP": "127.0.0.1",
+                 "PUBLIC_TLS_PORT": "18443", "ADMIN_TLS_PORT": "18444", "ADMIN_ACCESS_MODE": "local",
+                 "ADMIN_2FA_POLICY": "required", "PUBLIC_INGRESS_MODE": "external-http",
+                 "V2_PUBLIC_INGRESS_PORT": "18080"}
+        containers = [["a" * 64, "db", "running", "False"], ["b" * 64, "admin-edge", "running", "False"],
+                      ["c" * 64, "public-api", "running", "False"]]
+
+        def docker(args, **_):
+            if args[1:2] == ["exec"]:
+                if "pg_isready" in args:
+                    raise cli.ReleaseError("Docker read-only command failed")
+                return SimpleNamespace(returncode=0, stdout=b"200" if "node" in args else b"")
+            if args[1:2] == ["inspect"] and "NanoCpus" in args[-2]:
+                return SimpleNamespace(stdout=b"750000000 0 0 268435456")
+            if args[1] in {"version", "compose"}:
+                return SimpleNamespace(stdout=b"24.0.0")
+            return SimpleNamespace(stdout=b"")
+
+        with patch.object(self.deployment, "diagnostic_settings", return_value=(preflight, model, {"admin-tls"})), \
+             patch.object(cli, "Runtime", side_effect=cli.ReleaseError("render failed")), \
+             patch.object(cli, "project_containers", return_value=containers), \
+             patch.object(cli, "call", side_effect=docker), \
+             patch.object(cli, "host_interfaces", return_value={"lo": [ipaddress.ip_interface("127.0.0.1/8")]}), \
+             patch.object(cli, "check_tcp_listener", side_effect=[ConnectionRefusedError, None]), \
+             patch.object(cli, "served_certificate", side_effect=cli.ReleaseError("missing certificate")), \
+             patch.object(cli, "certificate_expiry", side_effect=cli.ReleaseError("missing")), \
+             patch.object(cli, "docker_network_overlaps", return_value=[]), \
+             contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(self.deployment.status(doctor=True), 1)
+        display = output.getvalue()
+        self.assertRegex(display, r"public-edge interface +ERROR: configured address is absent")
+        self.assertRegex(display, r"public-edge served TLS +NOT APPLICABLE")
+        self.assertRegex(display, r"admin-edge listener +reachable")
+        self.assertRegex(display, r"admin-edge served TLS +ERROR: missing certificate")
+        self.assertRegex(display, r"PostgreSQL server +ERROR")
+        self.assertRegex(display, r"public-api internal readiness +ready")
+        self.assertIn("CPU 0.75 cores · RAM 256 MiB", display)
+
+    def test_tcp_port_collision_considers_ipv4_ipv6_wildcards_and_port(self):
+        def bind(ip, port=443):
+            return ipaddress.ip_address(ip), port
+        self.assertTrue(cli.listeners_overlap(bind("::"), bind("127.0.0.1")))
+        self.assertTrue(cli.listeners_overlap(bind("::1"), bind("::")))
+        self.assertFalse(cli.listeners_overlap(bind("::1"), bind("0.0.0.0")))
+        self.assertFalse(cli.listeners_overlap(bind("0.0.0.0", 80), bind("127.0.0.1")))
+        self.assertTrue(cli.listeners_overlap(bind("0.0.0.0"), bind("100.64.10.2")))
+
+    def test_network_overlap_checks_foreign_docker_and_host_interfaces(self):
+        identity = "a" * 64
+        configured = {"public": {"name": "vpnshop-single_public",
+                                  "ipam": {"config": [{"subnet": "172.30.72.0/28"}, {"subnet": "fd12:34::/64"}]}}}
+        interfaces = {"eth0": [ipaddress.ip_interface("fd12:34::90/64")],
+                      "br-" + identity[:12]: [ipaddress.ip_interface("172.30.72.1/24")]}
+        outputs = [
+            SimpleNamespace(stdout=identity.encode()),
+            SimpleNamespace(stdout=f'{identity}|unrelated|bridge|elsewhere|{{}}|[{{"Subnet":"172.30.72.0/24"}}]'.encode()),
+        ]
+        with patch.object(cli, "call", side_effect=outputs):
+            result = cli.docker_network_overlaps("vpnshop-single", configured, interfaces)
+        self.assertEqual(result, [
+            "vpnshop-single_public 172.30.72.0/28 overlaps unrelated 172.30.72.0/24",
+            "vpnshop-single_public fd12:34::/64 overlaps eth0 fd12:34::/64",
+        ])
+
+    def test_editor_back_discards_only_current_section_and_warns_about_existing_edits(self):
+        cli.atomic(self.deployment.state / "role", b"single\n")
+        cli.atomic(self.deployment.config, b"PUBLIC_INGRESS_MODE=direct\nBRAND_NAME=Existing edit\n")
+        with patch.object(cli, "module", return_value=preflight), \
+             patch.object(cli, "tty_read", side_effect=["r", "large", "p", "external-http", "/back", "y"]), \
+             patch.object(self.deployment, "config_change") as apply, \
+             contextlib.redirect_stdout(io.StringIO()) as output:
+            cli.execute(cli.parser().parse_args(["configure"]), self.deployment)
+        apply.assert_called_once_with(self.release, contents=("PUBLIC_INGRESS_MODE=direct\nBRAND_NAME=Existing edit",
+                                                             "RESOURCE_PROFILE=large"))
+        self.assertIn("already contains unapplied edits", output.getvalue())
+
+    def test_config_diff_shows_only_allowlisted_values(self):
+        cli.atomic(self.deployment.config, b"PUBLIC_HTTP_PORT=18080\nLOGICAL_S3_ENDPOINT=https://private.example\n")
+        revision = self.deployment.stage_config()
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.deployment.describe_config_diff(preflight, self.original, revision)
+        self.assertIn("(default) → 18080", output.getvalue())
+        self.assertRegex(output.getvalue(), r"LOGICAL_S3_ENDPOINT +changed")
+        self.assertNotIn("private.example", output.getvalue())
+
+    def test_older_release_requires_configuration_aware_installed_launcher(self):
+        cli.atomic(self.release / "vpnshop.sh", b"old release")
+        with self.assertRaisesRegex(cli.ReleaseError, "configuration-aware"):
+            self.deployment.check_release_launcher(self.release)
+        cli.atomic(self.deployment.binary, cli.CONFIG_LIFECYCLE.encode())
+        self.deployment.check_release_launcher(self.release)
+        self.assertFalse(self.deployment.release_has_config_lifecycle(self.release))
 
 if __name__ == "__main__":
     unittest.main()

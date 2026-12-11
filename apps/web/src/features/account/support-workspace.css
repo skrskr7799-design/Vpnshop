@@ -1,0 +1,21 @@
+/* UI-06: only a successfully loaded customer thread opts into this workspace.
+   Account Shell, legal content, navigation and other routes keep their defaults. */
+.mzt-support-thread:not(.mzt-support-workspace) > :is(.mz-conversation-workspace-composer,.mz-conversation-workspace-dock) > * { margin-block-start:.8rem; }
+.mzt-support-workspace .mzt-support-chat { padding-block-start:var(--mz-space-2); }
+.mzt-support-workspace .mzt-thread-form { margin:0; }
+@media (max-width:819px) {
+  .mzt-content:has(> .mzt-support-workspace) > footer:empty { display:none; }
+  .mzt-content:has(> .mzt-support-workspace) { padding-block-start:var(--mz-space-2); }
+}
+@media (max-width:819px) and (min-height:500px) {
+  html:not([data-mzt-keyboard]) .mzt-workspace:has(.mzt-content > .mzt-support-workspace):has(.mzt-content > footer:empty) {
+    display:flex; flex-direction:column; block-size:100dvh; min-inline-size:0;
+  }
+  html:not([data-mzt-keyboard]) .mzt-workspace:has(.mzt-content > .mzt-support-workspace):has(.mzt-content > footer:empty) > .mzt-top { flex:none; }
+  html:not([data-mzt-keyboard]) .mzt-content:has(> .mzt-support-workspace):has(> footer:empty) {
+    display:flex; flex-direction:column; flex:1 1 0; min-block-size:0;
+    padding-block-end:var(--mz-mobile-nav-clearance);
+  }
+  html:not([data-mzt-keyboard]) .mzt-content:has(> .mzt-support-workspace):has(> footer:empty) > :not(.mzt-support-workspace) { flex:none; }
+  html:not([data-mzt-keyboard]) .mzt-content:has(> footer:empty) > .mzt-support-workspace { flex:1 1 0; }
+}

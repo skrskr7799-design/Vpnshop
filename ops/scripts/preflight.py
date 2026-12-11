@@ -22,7 +22,10 @@ PRIVATE = tuple(map(ipaddress.ip_network, (
     "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "::1/128", "fc00::/7",
 )))
 IMAGES = {"APPLICATION_IMAGE", "MIGRATOR_IMAGE", "DATABASE_IMAGE", "WEB_IMAGE", "ADMIN_IMAGE", "EDGE_IMAGE", "BACKUP_IMAGE"}
-PUBLIC = {"PUBLIC_HOST", "PUBLIC_BIND_IP", "PUBLIC_TLS_PORT"}
+INGRESS_FIELDS = {"INGRESS_MODE", "HTTP_PORT", "TRUSTED_PROXIES"}
+PUBLIC_INGRESS = {"PUBLIC_" + key for key in INGRESS_FIELDS}
+ADMIN_INGRESS = {"ADMIN_" + key for key in INGRESS_FIELDS}
+PUBLIC = {"PUBLIC_HOST", "PUBLIC_BIND_IP", "PUBLIC_TLS_PORT", "PUBLIC_ORIGIN"} | PUBLIC_INGRESS
 LINK = {"LINK_MODE", "CORE_API_HOST"}
 CORE = {"CORE_LISTEN_IP", "CORE_API_PORT", "EDGE_PEER_IP", "CORE_API_ALLOWED_IP", "CORE_PROXY_PEER_IP"}
 PANEL = {"REMNAWAVE_STAGING_ORIGIN", "REMNAWAVE_STAGING_LINK_ORIGIN", "REMNAWAVE_STAGING_INSTANCE", "REMNAWAVE_STAGING_SQUADS"}
@@ -35,7 +38,7 @@ PASSKEYS = {"PASSKEY_CUSTOMER_ENABLED", "PASSKEY_STAFF_ENABLED"}
 APPS = {"PUBLIC_ORIGIN", "ADMIN_HOSTNAME", "ADMIN_ORIGIN", "ADMIN_BIND_IP", "ADMIN_CLIENT_CIDRS", "ADMIN_TLS_PORT",
         "ADMIN_ACCESS_MODE", "ADMIN_2FA_POLICY", "ADMIN_COMPENSATION_POLICY", "ADMIN_SESSION_HOURS", "ADMIN_IDLE_MINUTES", "CHECKOUT_TTL_MINUTES", "MAIL_FROM",
         "GOOGLE_AUTH_ENABLED", "TELEGRAM_AUTH_ENABLED", "GOOGLE_CLIENT_ID", "TELEGRAM_CLIENT_ID", "TELEGRAM_OIDC_VERIFIED", "REMNAWAVE_REVISION_MODE", "REMNAWAVE_ACCESS_WRITES_ENABLED", "REMNAWAVE_CONTACT_WRITES_ENABLED", "REMNAWAVE_EXTENSION_IMPORT_ENABLED", "REMNAWAVE_PROFILE_ADOPTION_ENABLED", "REMNAWAVE_SYNC_INTERVAL_SECONDS", "REMNAWAVE_INVENTORY_INTERVAL_SECONDS", "REMNAWAVE_TRUSTED_DISCOVERY_TAG",
-        "BACKUP_MONITOR", "PANEL_MONITOR", "ALERTMANAGER_CONFIG"} | PANEL | OFFSITE | FLAGS | PRODUCT | PASSKEYS
+        "BACKUP_MONITOR", "PANEL_MONITOR", "ALERTMANAGER_CONFIG"} | PANEL | OFFSITE | FLAGS | PRODUCT | PASSKEYS | ADMIN_INGRESS
 DEFAULT = {"MZT_DEPLOY_ENV": "production", "ADMIN_ACCESS_MODE": "private", "ADMIN_2FA_POLICY": "required", "LINK_MODE": "private",
            "PUBLIC_TLS_PORT": "443", "ADMIN_TLS_PORT": "443", "PUBLIC_BIND_IP": "127.0.0.1",
            "ADMIN_SESSION_HOURS": "12", "ADMIN_IDLE_MINUTES": "30", "CHECKOUT_TTL_MINUTES": "30",
@@ -152,6 +155,50 @@ def enabled(v, flag, yes="1", no="0"):
     return value == yes
 
 
+def ingress(v, prefix, hostname, files, flags):
+    mode_key = prefix + "_INGRESS_MODE"
+    proxy_key = prefix + "_TRUSTED_PROXIES"
+    mode = v.get(mode_key, "direct")
+    v[mode_key] = mode
+    require(mode in {"direct", "external-http", "external-https"}, f"Invalid {mode_key}")
+    bind = address(v.get(prefix + "_BIND_IP", ""), prefix + "_BIND_IP")
+    scheme = "http" if mode == "external-http" else "https"
+    port_key = prefix + ("_HTTP_PORT" if scheme == "http" else "_TLS_PORT")
+    published = port(v.get(port_key, "18080" if prefix == "PUBLIC" else "18081"), port_key)
+    v[f"V2_{prefix}_INGRESS_PORT"] = str(published)
+    v[f"V2_{prefix}_INGRESS_TARGET"] = "8080" if scheme == "http" else "8443"
+    v[f"V2_{prefix}_INGRESS_AUTHORITY"] = ""
+    if mode == "direct":
+        v.pop(proxy_key, None)
+    else:
+        require(not bind.is_unspecified and (scheme == "https" or private(bind, loopback=True)),
+                f"{prefix}_BIND_IP must identify a specific loopback or private interface for External HTTP, "
+                "or a specific interface for External HTTPS")
+        peers = v.get(proxy_key, "").split(",")
+        require(len(peers) <= 32 and all(peer.strip() for peer in peers), f"{proxy_key} requires explicit proxy addresses")
+        selectors = []
+        for peer in peers:
+            peer = peer.strip()
+            try:
+                network = ipaddress.ip_network(peer, strict=True)
+            except ValueError:
+                raise Invalid(f"Invalid address or CIDR in {proxy_key}") from None
+            source = address(str(network.network_address), proxy_key)
+            require("%" not in peer and not source.is_unspecified and
+                    network.prefixlen >= (24 if network.version == 4 else 64),
+                    f"{proxy_key} requires a host or bounded subnet (IPv4 /24, IPv6 /64 or narrower)")
+            selectors.append(str(source) if network.num_addresses == 1 else str(network))
+        v[proxy_key] = ",".join(selectors)
+        browser = origin(v.get(prefix + "_ORIGIN", "https://" + hostname), prefix + "_ORIGIN")
+        require(browser.hostname == hostname, f"{prefix} host and origin differ")
+        v[f"V2_{prefix}_INGRESS_AUTHORITY"] = browser.netloc
+    scope = prefix.lower()
+    if scheme == "http":
+        files.append("ingress." + scope + ".http")
+    else:
+        flags.add(scope + "-tls")
+
+
 def design(role, raw, secrets):
     allowed = {"MZT_DEPLOY_ENV"} | (PUBLIC if role != "core" else set()) | (APPS if role != "edge" else set())
     if role != "single":
@@ -165,8 +212,6 @@ def design(role, raw, secrets):
     files = ["edge", "mode.edge"] if role == "edge" else ["core", "admin"]
     if role != "core":
         host(v.get("PUBLIC_HOST", ""), "PUBLIC_HOST")
-        address(v["PUBLIC_BIND_IP"], "PUBLIC_BIND_IP")
-        port(v["PUBLIC_TLS_PORT"], "PUBLIC_TLS_PORT")
     if role != "edge":
         public = origin(v.get("PUBLIC_ORIGIN", ""), "PUBLIC_ORIGIN")
         admin = origin(v.get("ADMIN_ORIGIN", ""), "ADMIN_ORIGIN")
@@ -179,7 +224,6 @@ def design(role, raw, secrets):
             require(not public.hostname.endswith("." + admin.hostname) and not admin.hostname.endswith("." + public.hostname),
                     "Passkey relying-party hostnames must not be nested")
         v["V2_PUBLIC_AUTHORITY"] = public.netloc
-        port(v["ADMIN_TLS_PORT"], "ADMIN_TLS_PORT")
         bind = address(v.get("ADMIN_BIND_IP", ""), "ADMIN_BIND_IP")
         mode = v["ADMIN_ACCESS_MODE"]
         require(v["ADMIN_2FA_POLICY"] in {"required", "optional", "disabled"}, "Invalid ADMIN_2FA_POLICY")
@@ -187,8 +231,9 @@ def design(role, raw, secrets):
         if mode == "public" and v["ADMIN_2FA_POLICY"] == "disabled":
             print("WARNING: public administrative access with 2FA disabled", file=sys.stderr)
         require(mode in {"private", "public", "local"}, "Invalid ADMIN_ACCESS_MODE")
-        require((mode == "local" and bind.is_loopback) or (mode == "private" and private(bind)) or
-                (mode == "public" and not bind.is_loopback), "Admin listener conflicts with ADMIN_ACCESS_MODE")
+        if v.get("ADMIN_INGRESS_MODE", "direct") == "direct":
+            require((mode == "local" and bind.is_loopback) or (mode == "private" and private(bind)) or
+                    (mode == "public" and not bind.is_loopback), "Admin listener conflicts with ADMIN_ACCESS_MODE")
         clients = [c.strip() for c in v.get("ADMIN_CLIENT_CIDRS", "").split(",")]
         if clients != ["internet"] or mode != "public":
             networks = [cidr(c) for c in clients]
@@ -207,6 +252,14 @@ def design(role, raw, secrets):
             require(path.is_absolute() and path.is_file(), "ALERTMANAGER_CONFIG requires an existing absolute file")
         if role == "single":
             files += ["edge", "mode.single"]
+    if role != "core":
+        ingress(v, "PUBLIC", v["PUBLIC_HOST"], files, flags)
+    if role != "edge":
+        ingress(v, "ADMIN", v["ADMIN_HOSTNAME"], files, flags)
+        if "admin-tls" in flags:
+            files.append("ingress.monitor.admin")
+        if role == "single" and "public-tls" in flags:
+            files.append("ingress.monitor.public")
     if role != "single":
         if link == "public":
             host(v.get("CORE_API_HOST", ""), "CORE_API_HOST")
@@ -507,14 +560,27 @@ def validate_topology(conf, role, v, flags, files):
         require(opts.get("com.docker.network.bridge.enable_ip_masquerade") == "false", "Private Core segment enables masquerading")
     publishes = {}
     if role != "core":
-        publishes["public-edge"] = (v["PUBLIC_BIND_IP"], int(v["PUBLIC_TLS_PORT"]), 8443)
+        publishes["public-edge"] = (v["PUBLIC_BIND_IP"], int(v["V2_PUBLIC_INGRESS_PORT"]), int(v["V2_PUBLIC_INGRESS_TARGET"]))
     if role != "edge":
-        publishes["admin-edge"] = (v["ADMIN_BIND_IP"], int(v["ADMIN_TLS_PORT"]), 8443)
+        publishes["admin-edge"] = (v["ADMIN_BIND_IP"], int(v["V2_ADMIN_INGRESS_PORT"]), int(v["V2_ADMIN_INGRESS_TARGET"]))
     if role == "core":
         if v["LINK_MODE"] == "public":
             publishes["core-gateway"] = (v["CORE_LISTEN_IP"], int(v["CORE_API_PORT"]), 8443)
         else:
             publishes["public-api"] = (v["CORE_LISTEN_IP"], int(v["CORE_API_PORT"]), 3000)
+    for prefix in ("PUBLIC", "ADMIN"):
+        service = prefix.lower() + "-edge"
+        if service in publishes:
+            edge_env = services[service]["environment"]
+            require(edge_env["EDGE_INGRESS_MODE"] == v[prefix + "_INGRESS_MODE"] and
+                    edge_env["EDGE_INGRESS_AUTHORITY"] == v[f"V2_{prefix}_INGRESS_AUTHORITY"] and
+                    edge_env["EDGE_TRUSTED_PROXIES"] == v.get(prefix + "_TRUSTED_PROXIES", ""),
+                    f"Incorrect ingress trust settings on {service}")
+    if "exporter" in services:
+        for scope in ("public", "admin"):
+            expected_tls = scope + "-tls" in flags and (role == "single" or scope == "admin")
+            require(services["exporter"]["environment"]["MONITOR_" + scope.upper() + "_TLS"] ==
+                    str(expected_tls).lower(), f"Incorrect {scope} TLS monitoring policy")
     seen = []
     for name, service in services.items():
         require(set(service.get("networks", {})) == expected[name], f"Unexpected networks on {name}")
@@ -715,7 +781,9 @@ def verify_secrets(conf, role, v, flags, directory, owner_on_host):
             raise Invalid(f"Missing, unreadable or malformed secret: {name}") from None
     require(mounts == expected and set(files) == set(expected), "The rendered secret mounts do not match the role inventory")
     if role == "edge":
-        require({path.name for path in directory.iterdir()} == set(expected), "The Edge secrets directory contains material outside its role")
+        # Keep the previous storefront pair on disk across HTTP/TLS switches, never mounted in HTTP.
+        allowed = set(expected) | ({"public_cert", "public_key"} if "public-tls" not in flags else set())
+        require({path.name for path in directory.iterdir()} <= allowed, "The Edge secrets directory contains material outside its role")
     for name, definition in services.items():
         for mount in definition.get("secrets", []):
             source = mount["source"]

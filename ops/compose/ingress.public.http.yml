@@ -1,0 +1,7 @@
+services:
+  public-edge:
+    secrets: !reset []
+
+secrets:
+  public_cert: !reset null
+  public_key: !reset null

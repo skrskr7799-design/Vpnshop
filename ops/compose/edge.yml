@@ -5,7 +5,15 @@ services:
   public-edge:
     user: "101:101"
     extends: {file: "${V2_LEGACY_COMPOSE:-compose.yml}", service: public-edge}
-    environment: {EDGE_SCOPE: public}
+    environment:
+      EDGE_SCOPE: public
+      EDGE_INGRESS_MODE: "${PUBLIC_INGRESS_MODE:-direct}"
+      EDGE_INGRESS_AUTHORITY: "${V2_PUBLIC_INGRESS_AUTHORITY:-}"
+      EDGE_TRUSTED_PROXIES: "${PUBLIC_TRUSTED_PROXIES:-}"
+    ports: !override
+      - target: ${V2_PUBLIC_INGRESS_TARGET:-8443}
+        published: "${V2_PUBLIC_INGRESS_PORT:-${PUBLIC_TLS_PORT:-443}}"
+        host_ip: "${PUBLIC_BIND_IP:-127.0.0.1}"
     networks: !override [public-ingress, public-assets]
 
 networks:

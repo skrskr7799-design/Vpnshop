@@ -77,3 +77,30 @@ jobs:
           name: vpnshop-test-candidate-${{ github.sha }}
           path: ${{ runner.temp }}/vpnshop-candidate
           if-no-files-found: error
+  standalone:
+    permissions:
+      contents: read
+      attestations: read
+    name: Standalone bundle and configuration acceptance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Build release worktree images
+        run: PYTHONDONTWRITEBYTECODE=1 python3 ops/scripts/v2_release.py build-candidate
+      - name: Exercise the package on a disposable Docker host
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -o pipefail
+          bash ops/scripts/v2_bundle_acceptance.sh 2>&1 | tee "$RUNNER_TEMP/standalone-acceptance.log"
+      - name: Upload isolated acceptance transcript
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: standalone-acceptance-${{ github.sha }}
+          path: ${{ runner.temp }}/standalone-acceptance.log
+          if-no-files-found: ignore
