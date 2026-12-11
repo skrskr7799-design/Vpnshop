@@ -9,6 +9,7 @@ import subprocess
 import unittest
 from tempfile import TemporaryDirectory
 from urllib.parse import quote
+from unittest.mock import patch
 
 import preflight
 
@@ -168,14 +169,22 @@ class Deployment(unittest.TestCase):
     def test_probe_contract_across_deployments_and_profiles(self):
         expected = {"public-api", "admin-api", "worker", "billing", "notifications"}
         for (role, link), entries in CONFIG.items():
-            profiles = ("auto", "micro", "small", "standard", "large") if role == "single" else ("auto",)
+            profiles = ("auto", "micro", "small", "standard", "large") if role != "edge" else ("auto",)
             for profile in profiles:
                 with self.subTest(role=role, link=link, profile=profile):
-                    settings(self.root / "resources.env", {"RESOURCE_PROFILE": profile})
-                    services = self.render(role, entries)["services"]
                     if role == "edge":
-                        self.assertFalse(expected & services.keys())
+                        self.assertFalse(expected & self.render(role, entries)["services"].keys())
                         continue
+                    path = self.root / "resources.env"
+                    settings(path, {"RESOURCE_PROFILE": profile})
+                    values, modules, _ = preflight.design(role, entries, self.secrets)
+                    # Render real Compose using an explicit large-capacity fixture.
+                    # The normal disposable preflight deliberately models a 2 CPU host.
+                    with patch.object(preflight, "docker_capacity", return_value=(8, 16384)):
+                        _, _, configuration = preflight.compose(
+                            values, role, modules, self.secrets, preflight.read_settings(self.release),
+                            f"vpnshop-{role}", False, resources_path=path)
+                    services = configuration["services"]
                     for service in expected:
                         self.assertEqual(services[service]["healthcheck"], {
                             "test": ["CMD", "/usr/local/bin/mzt-probe", service],

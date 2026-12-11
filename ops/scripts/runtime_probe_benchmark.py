@@ -41,7 +41,7 @@ def main(research, output):
 
 if __name__ == "__main__":
     directory = Path(sys.argv[1]).resolve()
-    revision = subprocess.check_output(["git", "-C", directory, "rev-parse", "HEAD"], text=True).strip()
+    revision = subprocess.check_output(["git", "-c", f"safe.directory={directory}", "-C", directory, "rev-parse", "HEAD"], text=True).strip()
     if revision != RESEARCH_SHA:
         raise SystemExit("Measurement harness revision does not match the accepted research")
     main(directory / "ops/research/healthcheck", Path(sys.argv[2]).resolve())

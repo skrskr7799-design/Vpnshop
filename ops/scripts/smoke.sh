@@ -151,14 +151,12 @@ if [[ "${MZT_PROBE_OUTAGE:-0}" == 1 ]]; then
     while (( SECONDS - start < limit )); do
       actual=$(docker inspect --format '{{.State.Health.Status}}' "${watched[@]}")
       if [[ $(grep -xc "$state" <<<"$actual") == "${#watched[@]}" ]]; then
-        printf '::notice title=Database outage smoke::%s after %s seconds
-' "$state" "$((SECONDS - start))"
+        printf '::notice title=Database outage smoke::%s after %s seconds\n' "$state" "$((SECONDS - start))"
         return 0
       fi
       sleep 1
     done
-    printf '::error title=Database outage smoke::Expected %s, got %s
-' "$state" "$(tr '\n' ' ' <<<"$actual")"
+    printf '::error title=Database outage smoke::Expected %s, got %s\n' "$state" "$(tr '\n' ' ' <<<"$actual")"
     return 1
   }
   dc stop -t 20 db

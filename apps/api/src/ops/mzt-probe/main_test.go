@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -58,12 +59,16 @@ func TestNoRedirects(t *testing.T) {
 			w.WriteHeader(204)
 			return
 		}
-		w.Header().Set("Location", r.URL.Query().Get("to"))
+		location := r.URL.Query().Get("to")
+		if location == "self" {
+			location = r.URL.RequestURI()
+		}
+		w.Header().Set("Location", location)
 		w.WriteHeader(302)
 	}))
 	defer server.Close()
-	for _, target := range []string{"/followed", "/?to=/", other.URL} {
-		if ready(server.URL+"/?to="+target, time.Second) {
+	for _, target := range []string{"/followed", "self", other.URL} {
+		if ready(server.URL+"/?to="+url.QueryEscape(target), time.Second) {
 			t.Errorf("redirect to %q was ready", target)
 		}
 	}
