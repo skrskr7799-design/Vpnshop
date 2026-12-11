@@ -39,7 +39,8 @@ jobs:
           done
           cmp "$RUNNER_TEMP/one" "$RUNNER_TEMP/two"
           file "$RUNNER_TEMP/one" | grep 'statically linked'
-          sha256sum "$RUNNER_TEMP/one"
+          digest=$(sha256sum "$RUNNER_TEMP/one" | cut -d ' ' -f1)
+          echo "::notice title=Reproducible static probe::sha256=$digest bytes=$(stat -c %s "$RUNNER_TEMP/one")"
           stat -c '%s bytes' "$RUNNER_TEMP/one"
   benchmark:
     if: github.ref == 'refs/heads/work/runtime-efficiency'
@@ -67,6 +68,20 @@ jobs:
             "$compiler" go build -trimpath -buildvcs=false -ldflags='-s -w -buildid=' -o fixture fixture.go
           docker run --rm --network none --entrypoint /usr/local/bin/mzt-probe "$APPLICATION" unauthorized && exit 1
           test "$?" = 2
+      - name: Compare runtime package inventory with v2.4.1
+        run: |
+          output="$RUNNER_TEMP/production-probe-results"
+          mkdir -p "$output"
+          reference=ghcr.io/skrskr7799-design/vpnshop/application@sha256:110bce3be890602ce7875e6b6b929c1861ff7d50743ca252d0696c4e2d88efa3
+          docker pull "$reference"
+          for image in baseline candidate; do
+            ref=$reference
+            if [[ "$image" == candidate ]]; then ref=$APPLICATION; fi
+            docker run --rm --network none --entrypoint dpkg-query "$ref" -W '-f=${Package}\t${Version}\n' >"$output/$image.packages.tsv"
+            docker image inspect --format '{{.Size}}' "$ref" >"$output/$image.image-bytes"
+          done
+          cmp "$output/baseline.packages.tsv" "$output/candidate.packages.tsv"
+          echo "::notice title=Application image difference::$(($(cat "$output/candidate.image-bytes") - $(cat "$output/baseline.image-bytes"))) bytes; same OS packages"
       - name: Compare current fetch and the production executable
         run: |
           set -o pipefail

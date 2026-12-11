@@ -37,7 +37,7 @@ FROM golang:1.26.10-bookworm@sha256:5de7c99eb78ca5e515a4c340235d0955ec5964a5071c
 ENV CGO_ENABLED=0 GO111MODULE=off GOENV=off GOTOOLCHAIN=local GOPROXY=off
 WORKDIR /src
 COPY apps/api/src/ops/mzt-probe/main.go .
-RUN go build -trimpath -buildvcs=false -ldflags='-s -w -buildid=' -o /mzt-probe .
+RUN --network=none go build -trimpath -buildvcs=false -ldflags='-s -w -buildid=' -o /mzt-probe .
 
 FROM node-runtime AS application
 ARG REVISION=unknown
