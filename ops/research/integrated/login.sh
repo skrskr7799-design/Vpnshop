@@ -9,6 +9,13 @@ request8() {
   shift 2
   curl -fsS --max-time 10 --noproxy '*' --cacert "$tmp/ca.crt" -H "Origin: https://$host" -H 'Content-Type: application/json' "https://$host/api/auth/$path" "$@"
 }
+if [[ ${1:-} == verify ]]; then
+  admin=admin.mzt.test:18444
+  request8 "$admin" login --data-binary @"$tmp/staff" | jq -e 'select(.step=="verify_2fa") | {stageToken}' >"$tmp/start"
+  python3 ops/scripts/totp_fixture_payload.py "$tmp/start" "$tmp/totp" >"$tmp/confirm"
+  request8 "$admin" 2fa/verify -c "$tmp/cookies" --data-binary @"$tmp/confirm" >/dev/null
+  exit 0
+fi
 jq -nc --arg password "df5-$(openssl rand -hex 24)" '{email:"df5@example.invalid",password:$password,name:"DF5_Fixture"}' >"$tmp/reg"
 request8 public.mzt.test:18443 register --data-binary @"$tmp/reg" >/dev/null
 jq 'del(.name)' "$tmp/reg" >"$tmp/login"

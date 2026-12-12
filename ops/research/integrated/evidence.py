@@ -48,7 +48,13 @@ def summary(folder):
                 overlap = [r[4] for r in requests if r[1]==zone and r[2].startswith("/api/") and
                            any(a<=r[0]<=b for a,b in end.items())]
                 data[zone+"Overlap"] = [len(overlap),dist(overlap)]
+        # Actions truncates individual annotations at 4096 bytes.
+        components = data.pop("components")
+        data["total"] = components.pop("total")
         emit(scenario,data)
+        names = sorted(components)
+        for i in range(0,len(names),7):
+            emit(scenario+str(i),{k:components[k] for k in names[i:i+7]})
     for key in ("transient","db-init-ms","start-ms","stop-ms","source"):
         if (folder/key).exists():
             meta[key]=(folder/key).read_text().strip()

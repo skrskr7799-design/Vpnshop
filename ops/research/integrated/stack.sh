@@ -47,6 +47,8 @@ boot() {
 }
 run_window() {
   phase=$1
+  # Read-only GET requests do not extend the 30 min admin idle window.
+  if [[ $1 == parallel || $1 == backlog ]]; then bash "$LAB/login.sh" "$tmp" verify; fi
   sleep 35
   sudo -n /usr/bin/python3 -B "$LAB/lab.py" "$1" "$VARIANT" "$duration" "$out" "$tmp" "$COMPOSE_PROJECT_NAME"
 }
