@@ -36,18 +36,10 @@ monitor_version() {
 }
 
 monitor_core() {
-  # The caller already stopped Single on an exclusive hosted runner. Keep its
-  # volumes, retire its fixed networks and use a distinct Core project.
+  # Use a separate hosted runner. The installer correctly rejects a retained
+  # Single pgdata volume even when no Single containers remain.
   phase='Core private link on disposable interface'
-  [[ -z $(docker ps -q --filter label=com.docker.compose.project=vpnshop-single) ]]
-  [[ -z $(docker ps -aq --filter label=com.docker.compose.project=vpnshop-core) ]]
-  [[ -z $(docker volume ls -q --filter label=com.docker.compose.project=vpnshop-core) ]]
-  docker rm -f "$proxy" >/dev/null
-  proxy=
-  docker ps -aq --filter label=com.docker.compose.project=vpnshop-single | xargs -r docker rm >/dev/null
-  docker network ls -q --filter label=com.docker.compose.project=vpnshop-single | xargs -r docker network rm >/dev/null
-  sudo -n mv "$root" "$tmp/single-root"
-  sudo -n mv "$cli" "$tmp/single-cli"
+  tls_material admin old
   test_project=vpnshop-core
   sudo -n ip address add 100.92.0.1/32 dev lo
   sudo -n python3 "$harness" run --archive "$legacy_archive" "$tmp/previous/vpnshop.sh" install "$previous" --role core
@@ -64,6 +56,9 @@ monitor_core() {
   install_tls admin old
   openssl rand -base64 32 | sudo -n sh -c "umask 077; cat > '$root/secrets/logical_key'; chown 999:999 '$root/secrets/logical_key'; chmod 0400 '$root/secrets/logical_key'"
   vp up
+  legacy_view=$(monitor_hash)
+  target_view=$(monitor_expected)
+  [[ $legacy_view != "$target_view" ]]
   monitor_check "$legacy_view" 0
   sql <"$fixtures/v2_bundle_acceptance.sql"
   sql <"$fixtures/../backup/control-totals.sql" >"$tmp/core-original"
@@ -76,7 +71,11 @@ monitor_core() {
   monitor_check "$legacy_view" 0
   vp up
   monitor_check "$target_view" -1
-  [[ $(db_identity) == "$db" ]]
+  local version
+  version=$(monitor_version)
+  vp up
+  [[ -n $version && $(monitor_version) == "$version" && $(db_identity) == "$db" ]]
+  sql <"$fixtures/../backup/control-totals.sql" | cmp "$tmp/core-original" -
   phase='Core logical restore of predecessor backup'
   python3 "$harness" confirm 'Type the backup ID to confirm' "$backup" sudo -n "$cli" restore "$backup"
   restore_id=$(sudo -n jq -er .scratch "$root/state/pending-update")

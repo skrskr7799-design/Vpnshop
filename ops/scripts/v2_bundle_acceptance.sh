@@ -376,54 +376,57 @@ gh attestation verify "$legacy_archive" -R skrskr7799-design/Vpnshop \
   --source-ref refs/heads/main --deny-self-hosted-runners
 # Use the already downloaded and verified bytes. The embedded installer still
 # checks the exact SHA before extracting the published artifact.
-sudo -n python3 "$harness" run --archive "$legacy_archive" "$tmp/previous/vpnshop.sh" install "$previous" --role single
-origins
-tls_material admin old
-tls_material public old
-if $patch; then configure_patch; else
-  install_tls admin old
-  install_tls public old
-fi
-openssl rand -base64 32 | sudo -n sh -c "umask 077; cat > '$root/secrets/logical_key'; chown 999:999 '$root/secrets/logical_key'; chmod 0400 '$root/secrets/logical_key'"
-# Validate the exact publisher-owned layout before the first native launch.
-previous_release="$root/releases/$previous"
-for directory in "$root" "$root/state" "$root/releases" "$root/secrets" "$root/backups" "$root/config" "$previous_release"; do
-  owner=$(sudo -n stat -c %u "$directory")
-  mode=$(sudo -n stat -c %a "$directory")
-  if [[ $owner != 0 ]] || (( 8#$mode & 022 )); then
-    printf '::error title=Published layout::%s has owner %s and mode %s\n' "$directory" "$owner" "$mode"
-    exit 1
+install_single() {
+  sudo -n python3 "$harness" run --archive "$legacy_archive" "$tmp/previous/vpnshop.sh" install "$previous" --role single
+  origins
+  tls_material admin old
+  tls_material public old
+  if $patch; then configure_patch; else
+    install_tls admin old
+    install_tls public old
   fi
-  [[ $(sudo -n stat -c %F "$directory") == directory ]]
-done
-vp up
-if $patch; then bring_up_patch_proxy; fi
-[[ $(get_public api/ready) == 200 ]]
-jq -nc --arg password "df5-$(openssl rand -hex 24)" \
-  '{email:"df5@example.invalid",password:$password,name:"DF5_Fixture"}' >"$tmp/registration"
-[[ $(get_public api/auth/register -H "Origin: $origin" -H 'Content-Type: application/json' \
-  --data-binary @"$tmp/registration") == 202 ]]
-sql <"$fixtures/v2_bundle_acceptance.sql"
-jq 'del(.name)' "$tmp/registration" >"$tmp/credentials"
-[[ $(get_public api/auth/login -H "Origin: $origin" -H 'Content-Type: application/json' \
-  -c "$tmp/customer.cookies" -D "$tmp/login.headers" --data-binary @"$tmp/credentials") == 200 ]]
-grep -Ei '^set-cookie: vpn_at=' "$tmp/login.headers" | grep -Eqi 'Secure'
-grep -Ei '^set-cookie: vpn_at=' "$tmp/login.headers" | grep -Eqi 'HttpOnly'
-grep -Ei '^set-cookie: vpn_at=' "$tmp/login.headers" | grep -Eqi 'SameSite=Lax'
-check_session() { [[ $(get_public api/me/subscription -b "$tmp/customer.cookies") == 200 ]]; }
-check_session
-controls >"$tmp/predecessor-controls"
-jq -e '.users == 1 and .orders == 1 and .payments == 1 and .ledger == 1 and .allocations == 1
-       and .grants == 1 and .jobs == 1' < <(head -n1 "$tmp/predecessor-controls") >/dev/null
-[[ $(wc -l <"$tmp/predecessor-controls") == 2 ]]
-vp backup
-if $patch; then
-  seed_patch_owner
-  check_patch_access
-  sudo -n sha256sum "$cli" | cut -d ' ' -f1 >"$tmp/published-cli"
-else
-  [[ ! -e $root/state/applied-config ]]
-fi
+  openssl rand -base64 32 | sudo -n sh -c "umask 077; cat > '$root/secrets/logical_key'; chown 999:999 '$root/secrets/logical_key'; chmod 0400 '$root/secrets/logical_key'"
+  # Validate the exact publisher-owned layout before the first native launch.
+  previous_release="$root/releases/$previous"
+  for directory in "$root" "$root/state" "$root/releases" "$root/secrets" "$root/backups" "$root/config" "$previous_release"; do
+    owner=$(sudo -n stat -c %u "$directory")
+    mode=$(sudo -n stat -c %a "$directory")
+    if [[ $owner != 0 ]] || (( 8#$mode & 022 )); then
+      printf '::error title=Published layout::%s has owner %s and mode %s\n' "$directory" "$owner" "$mode"
+      exit 1
+    fi
+    [[ $(sudo -n stat -c %F "$directory") == directory ]]
+  done
+  vp up
+  if $patch; then bring_up_patch_proxy; fi
+  [[ $(get_public api/ready) == 200 ]]
+  jq -nc --arg password "df5-$(openssl rand -hex 24)" \
+    '{email:"df5@example.invalid",password:$password,name:"DF5_Fixture"}' >"$tmp/registration"
+  [[ $(get_public api/auth/register -H "Origin: $origin" -H 'Content-Type: application/json' \
+    --data-binary @"$tmp/registration") == 202 ]]
+  sql <"$fixtures/v2_bundle_acceptance.sql"
+  jq 'del(.name)' "$tmp/registration" >"$tmp/credentials"
+  [[ $(get_public api/auth/login -H "Origin: $origin" -H 'Content-Type: application/json' \
+    -c "$tmp/customer.cookies" -D "$tmp/login.headers" --data-binary @"$tmp/credentials") == 200 ]]
+  grep -Ei '^set-cookie: vpn_at=' "$tmp/login.headers" | grep -Eqi 'Secure'
+  grep -Ei '^set-cookie: vpn_at=' "$tmp/login.headers" | grep -Eqi 'HttpOnly'
+  grep -Ei '^set-cookie: vpn_at=' "$tmp/login.headers" | grep -Eqi 'SameSite=Lax'
+  check_session() { [[ $(get_public api/me/subscription -b "$tmp/customer.cookies") == 200 ]]; }
+  check_session
+  controls >"$tmp/predecessor-controls"
+  jq -e '.users == 1 and .orders == 1 and .payments == 1 and .ledger == 1 and .allocations == 1
+         and .grants == 1 and .jobs == 1' < <(head -n1 "$tmp/predecessor-controls") >/dev/null
+  [[ $(wc -l <"$tmp/predecessor-controls") == 2 ]]
+  vp backup
+  if $patch; then
+    seed_patch_owner
+    check_patch_access
+    sudo -n sha256sum "$cli" | cut -d ' ' -f1 >"$tmp/published-cli"
+  else
+    [[ ! -e $root/state/applied-config ]]
+  fi
+}
+if ! $runtime_probe || [[ ${PATCH_ROLE:-single} == single ]]; then install_single; fi
 end
 
 heading "Build private immutable candidate bundle and upgrade with the predecessor CLI"
@@ -451,6 +454,21 @@ bundle="$tmp/candidate/vpnshop-deploy-$candidate.tar.gz"
 db_identity() {
   docker inspect "$(container db)" | jq -c '.[0] | {Id, started: .State.StartedAt, mounts: (.Mounts | sort_by(.Destination))}'
 }
+update_candidate() {
+  if ! sudo -n python3 "$harness" run --archive "$bundle" "$cli" update "$candidate" --yes \
+      >"$tmp/update-launcher.log" 2>&1; then
+    cat "$tmp/update-launcher.log"
+    sed -En 's@^Acceptance (launcher|preflight) error: @::error title=Standalone upgrade::@p' "$tmp/update-launcher.log"
+    return 1
+  fi
+  cat "$tmp/update-launcher.log"
+}
+if $runtime_probe && [[ ${PATCH_ROLE:-single} == core ]]; then
+  monitor_core
+  end
+  echo '::notice title=Core::Published CLI, view, repeated up, backup, restore and coordinated rollback verified'
+  exit 0
+fi
 if $patch; then
   (cd "$tmp/candidate" && sha256sum -c ./*.sha256)
   bash -n "$tmp/candidate/vpnshop.sh"
@@ -469,15 +487,6 @@ if $runtime_probe; then
 fi
 before_db=$(db_identity)
 phase='Apply candidate using the published installer'
-update_candidate() {
-  if ! sudo -n python3 "$harness" run --archive "$bundle" "$cli" update "$candidate" --yes \
-      >"$tmp/update-launcher.log" 2>&1; then
-    cat "$tmp/update-launcher.log"
-    sed -En 's@^Acceptance (launcher|preflight) error: @::error title=Standalone upgrade::@p' "$tmp/update-launcher.log"
-    return 1
-  fi
-  cat "$tmp/update-launcher.log"
-}
 update_candidate
 if $runtime_probe; then
   phase='Reproduce v2.4.1 launcher skipping view-only changes'
@@ -549,7 +558,6 @@ if $patch; then
   cmp "$tmp/patch-original" "$tmp/patch-rolled-back"
   vp down
   end
-  if $runtime_probe; then monitor_core; fi
   echo "::notice title=Patch round trip::Verified $previous → $candidate → $previous with External HTTP and unchanged state"
   exit
 fi

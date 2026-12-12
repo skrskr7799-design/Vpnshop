@@ -131,7 +131,11 @@ jobs:
 
   reliability-patch:
     if: contains(fromJSON('["work/rel-v2.4.1","work/runtime-efficiency"]'), github.head_ref || github.ref_name)
-    name: Published patch update and rollback (Compose 5.8.1)
+    name: Published patch update and rollback (Compose 5.8.1, ${{ matrix.role }})
+    strategy:
+      fail-fast: false
+      matrix:
+        role: ${{ fromJSON((github.head_ref || github.ref_name) == 'work/runtime-efficiency' && '["single","core"]' || '["single"]') }}
     permissions:
       contents: read
       attestations: read
@@ -159,6 +163,7 @@ jobs:
         run: python3 ops/scripts/v2_release.py build-candidate
       - name: Verify upgrade and rollback of the disposable installation
         env:
+          PATCH_ROLE: ${{ matrix.role }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
@@ -169,6 +174,6 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: reliability-patch-${{ github.sha }}-compose-5.8.1
+          name: reliability-patch-${{ github.sha }}-compose-5.8.1-${{ matrix.role }}
           path: ${{ runner.temp }}/reliability-patch.log
           if-no-files-found: ignore
