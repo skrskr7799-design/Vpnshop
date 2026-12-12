@@ -1,0 +1,41 @@
+name: RTE-08 Integrated measurements
+on:
+  push:
+    branches: [work/runtime-efficiency]
+    paths: ['ops/research/integrated/**', '.github/workflows/runtime-integrated.yml']
+permissions:
+  contents: read
+jobs:
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 85
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [baseline, candidate]
+        lane: [trial]
+        repeat: [1]
+    env:
+      VARIANT: ${{ matrix.variant }}
+      LANE: ${{ matrix.lane }}
+      LAB: ${{ github.workspace }}/ops/research/integrated
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare immutable inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash "$LAB/prepare.sh"
+      - name: Full stack on one shared slice
+        run: |
+          cd "$RUNNER_TEMP/source"
+          bash "$LAB/stack.sh"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: rte08-${{ matrix.variant }}-${{ matrix.lane }}-${{ matrix.repeat }}
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: error
