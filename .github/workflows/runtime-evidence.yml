@@ -19,14 +19,21 @@ jobs:
           set -euo pipefail
           run=48926420570
           test "$(gh run view "$run" --json headSha --jq .headSha)" = 008a2491b221fa4615010d610aaa183de3a1ef92
-          gh run watch "$run" --interval 90 > /dev/null
+          echo "::notice::Validated measurement source"
           gh run download "$run" --dir results
+          echo "::notice::Downloaded evidence"
           gh run view "$run" --json jobs --jq '.jobs[]|select(.conclusion=="failure")|.databaseId' |
           while read -r id; do
             [[ "$id" =~ ^[0-9]+$ ]]
-            lines=$(gh api "repos/$GH_REPO/actions/jobs/$id/logs" |
-              grep -oE 'lab.py", line [0-9]+, in [a-z_]+|AssertionError|RuntimeError|TimeoutExpired' | paste -sd, -)
-            echo "::notice title=Fault $id::$lines"
+            gh api "repos/$GH_REPO/actions/jobs/$id/logs" > "job-$id"
+            python3 - "$id" <<'PY'
+          import re,sys,pathlib
+          job=sys.argv[1]
+          log=pathlib.Path("job-"+job).read_text(errors="replace")
+          lines=re.findall(r'lab.py", line [0-9]+|[A-Za-z]+(?:Error|Exception|Expired)|exit code [0-9]+|server (?:stopped|started)|runtime failed to recover|ready without PostgreSQL',log)
+          print("::notice title=Fault "+job+"::"+",".join(lines[-18:]))
+          assert lines
+          PY
           done
           python3 - <<'PY'
           import json, pathlib
