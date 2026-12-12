@@ -92,6 +92,42 @@
 - [Payment attempt](https://github.com/skrskr7799-design/Vpnshop/blob/5f02cfb4cedee243a92fa2d5528599ce1c0aeea6/apps/api/src/modules/payments/attempts.ts#L12)
 - [Изменение срока](https://github.com/skrskr7799-design/Vpnshop/blob/5f02cfb4cedee243a92fa2d5528599ce1c0aeea6/apps/api/src/modules/admin/store-commands.ts#L406-L449)
 
+## Review 04 — TECH-06..08 (согласовано владельцем 2026-12-12)
+
+### TECH-06 — полные актуальные данные редактора тарифов
+
+**Классификация:** согласованная доработка read-side, известное ограничение, не дефект write-side. GET /plans/:id/versions возвращает страницу истории; currentOffers и review baseline ограничены доступными строками. MZT_FOUNDATION прямо описывает fallback при отсутствии baseline. Клиентский каталог уже учитывает Plan.isActive, PlanPrice.isActive и OfferVersion.withdrawnAt.
+
+**Согласовано:** отделить полный набор актуальных опубликованных предложений (по всем duration/currency) и их фактическую доступность в каталоге от пагинированной истории, editable plan metadata и черновика UI. Не считать Plan.isActive доказательством существования доступного предложения или готовности payment provider. Предпросмотр сравнивает именно актуальную matching version; не выдавать неизвестный baseline за новую публикацию. Read-side получать согласованный снимок данных и revision; сохранять expectedVersion, RBAC и действующие protected actions. Не изменять структуру Plan/PlanPrice/OfferVersion, правила публикации, цены/валюты, immutable snapshots, checkout и финансовое ядро. Использовать существующие MZT-компоненты.
+
+**Приёмка:** старое действующее предложение вне первой страницы при множестве версий другого предложения; активный/неактивный план и price, отозванная версия, пустой тариф, несколько валют и длительностей, повторная загрузка/конкурентная публикация, корректный fallback при неизвестном baseline, сохранённая история и ранее оформленные заказы.
+
+### TECH-07 — сохранение правил повторной публикации
+
+**Классификация:** намеренное поведение, изменение backend исключено из реализации. publishOffer переиспользует идентичную действующую версию; publishPlanTerms увеличивает Plan.revision. Сравнение planRevision защищает от применения устаревшей запланированной команды; не ослаблять этот механизм.
+
+**Согласовано:** если полное сопоставление с актуальными условиями TECH-06 доказывает отсутствие изменений, интерфейс сообщает об этом и не предлагает ненужную повторную публикацию. Не блокировать нужную публикацию при неизвестном baseline, неактивном price или отозванной версии. Если реальная команда отправлена, сохранить существующие правила ревизий и расписания; не менять no-op семантику API, idempotency, immutable offer history, worker или stale-schedule checks. Предупреждение о влиянии реальной публикации на расписание — в рамках существующего preview, без нового workflow.
+
+**Приёмка:** идентичные условия, реальное изменение, возврат к прежним условиям после отзыва, несколько currency/duration, stale/unknown baseline. Существующие тесты отмены/устаревания расписания и неизменности checkout snapshots сохранить.
+
+### TECH-08 — история запланированных публикаций
+
+**Классификация:** согласованное улучшение чтения, не доказанный дефект планировщика. Команда plan.schedule запрещает вторую SCHEDULED запись под plan lock; при нормальном использовании ожидающая запись не вытесняется более новыми задачами. API отдаёт последние 10 записей; UI v2.4.0 уже группирует pending/history.
+
+**Согласовано:** сохранить одну ожидающую публикацию на тариф, существующий worker, даты и переходы SCHEDULED/PUBLISHED/CANCELED/SUPERSEDED, авторизацию и проверку plan revision. Предоставить независимо доступную ожидающую публикацию и keyset-пагинацию полной истории (с корректными пустыми состояниями, датами и статусами), не переделывать утверждённый дизайн. Не добавлять множественное расписание, автообновление ревизии устаревшей задачи или новую семантику исполнения.
+
+**Приёмка:** более 10 исторических записей, независимое чтение ожидающей публикации, стабильный cursor, отсутствие дублей при обновлении, RBAC, действующие проверки concurrent worker/отмена/устаревание, сохранность заказов. Точные DTO/endpoint и реализацию согласовать с текущими contracts; миграция или изменение write-side не требуется по результатам review.
+
+### Источники Review 04
+
+- [Admin plans read API](https://github.com/skrskr7799-design/Vpnshop/blob/5f02cfb4cedee243a92fa2d5528599ce1c0aeea6/apps/api/src/modules/admin/routes/plans.routes.ts)
+- [Catalog](https://github.com/skrskr7799-design/Vpnshop/blob/5f02cfb4cedee243a92fa2d5528599ce1c0aeea6/apps/api/src/modules/commerce/commerce.routes.ts#L20-L35)
+- [Offer publication/versioning](https://github.com/skrskr7799-design/Vpnshop/blob/5f02cfb4cedee243a92fa2d5528599ce1c0aeea6/apps/api/src/modules/commerce/offers.ts)
+- [Scheduling commands](https://github.com/skrskr7799-design/Vpnshop/blob/5f02cfb4cedee243a92fa2d5528599ce1c0aeea6/apps/api/src/modules/admin/store-commands.ts#L84-L137)
+- [Scheduled publication worker](https://github.com/skrskr7799-design/Vpnshop/blob/5f02cfb4cedee243a92fa2d5528599ce1c0aeea6/apps/api/src/modules/commerce/offer-publications.ts)
+- [Integration tests](https://github.com/skrskr7799-design/Vpnshop/blob/5f02cfb4cedee243a92fa2d5528599ce1c0aeea6/apps/api/src/modules/commerce/commerce.int.test.ts#L270-L325)
+- [MZT Foundation — known baseline limitation](https://github.com/skrskr7799-design/Vpnshop/blob/5f02cfb4cedee243a92fa2d5528599ce1c0aeea6/docs/design/MZT_FOUNDATION.md#L124)
+
 ## Очередь review
 
-TECH-01..05 — согласованы требования; инженерные детали и live acceptance остаются открыты. TECH-06..25 — ожидают повторного рассмотрения; следующий блок TECH-06..08 (тарифы и расписание).
+TECH-01..08 — согласованы требования; TECH-07 backend исключён, оставлена только UX-доработка. Инженерные детали и live acceptance остаются открыты. TECH-09..25 — ожидают повторного рассмотрения; следующий блок TECH-09/10 (сеансы и Docker cleanup).
