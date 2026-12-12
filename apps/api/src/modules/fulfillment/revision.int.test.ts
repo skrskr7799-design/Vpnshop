@@ -931,3 +931,40 @@ it("applies confirmed staff extension, shortening and device limit without rewri
     expect(fixture.current).toMatchObject({ status: "DISABLED", expiresAt: new Date(stop.json().result.expiresAt) });
   } finally { await app.close(); }
 });
+
+it("wakes on a captured assignment and detects a stuck handler despite live lease renewals", async () => {
+  const bookingFixture = await booking();
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let started!: () => void;
+  const entered = new Promise<void>(resolve => { started = resolve; });
+  fixture.panel.findUser.mockImplementationOnce(async () => {
+    started();
+    await gate;
+    return null;
+  });
+  const worker = createFulfillmentWorker({
+    scheduled: true, panel: fixture.panel, internalSquadUuids: [squad],
+    leaseMs: 3000, log: { info() {}, warn() {}, error() {} },
+  });
+  worker.start();
+  try {
+    await vi.waitFor(() => expect(worker.status().ready).toBe(true), { timeout: 2000 });
+    await bookingFixture.capture();
+    await entered;
+    const heartbeat = worker.status().lastHeartbeat!;
+    expect(worker.status().ready).toBe(true);
+    await vi.waitFor(() => expect(worker.status().ready).toBe(false), { timeout: 4500 });
+    expect(worker.status().lastHeartbeat!).toBeGreaterThan(heartbeat);
+    expect(await prisma.fulfillmentLease.count({ where: { owner: worker.status().owner } })).toBe(1);
+    const drain = worker.stop();
+    expect(worker.status().draining).toBe(true);
+    release();
+    await drain;
+    expect((await jobFor()).status).toBe("CONFIRMED");
+    expect(await prisma.paymentTransaction.count()).toBe(1);
+  } finally {
+    release();
+    await worker.stop();
+  }
+});

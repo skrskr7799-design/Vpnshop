@@ -1,4 +1,4 @@
-import { Client } from "pg";
+import type { Client } from "pg";
 import { readSecret } from "../config/secrets";
 
 type Channel = "mzt_worker_wake" | "mzt_mail_wake";
@@ -35,6 +35,9 @@ export class BackgroundWake {
     try {
       const connectionString = readSecret("DATABASE_URL");
       if (!connectionString) throw new Error("Missing listener database");
+      // Billing has no event consumer and never loads the listener driver.
+      const { Client } = await import("pg");
+      if (this.stopped) return;
       client = new Client({ connectionString, application_name: this.channel, connectionTimeoutMillis: 1000,
         query_timeout: 1000, keepAlive: true, keepAliveInitialDelayMillis: 10_000 });
       this.client = client;
@@ -62,8 +65,9 @@ export class BackgroundWake {
   async wait(delay: number, minimum = 0) {
     // Even a continuous stream of hints cannot spin the consumer.
     const start = performance.now();
-    if (minimum > 0) await this.sleep(minimum, false);
-    if (!this.pending) await this.sleep(delay - (performance.now() - start), true);
+    if (!this.pending) await this.sleep(delay, true);
+    const remaining = minimum - (performance.now() - start);
+    if (remaining > 0) await this.sleep(remaining, false);
   }
 
   private async sleep(ms: number, interruptible: boolean) {

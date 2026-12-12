@@ -5,12 +5,16 @@ import { writeAudit } from "../admin/admin.audit";
 import { can, isAdminRole } from "../admin/admin.permissions";
 import { dbNow, offerTerms, publishPlanTerms } from "./offers";
 
-export async function publishDueOffers(limit = 10, stopping = () => false) {
+export async function publishDueOffers(limit = 10) {
   const candidates = await prisma.offerPublication.findMany({
     where: { status: "SCHEDULED", dueAt: { lte: await dbNow(prisma) } },
     orderBy: [{ dueAt: "asc" }, { id: "asc" }], take: limit,
     select: { id: true, planId: true },
   });
+  return publishCandidates(candidates, () => false);
+}
+
+export async function publishCandidates(candidates: { id: string; planId: string }[], stopping: () => boolean) {
   let processed = 0;
   for (const candidate of candidates) {
     if (stopping()) break;
@@ -20,7 +24,7 @@ export async function publishDueOffers(limit = 10, stopping = () => false) {
       if (!plan) return false;
       const schedule = await db.offerPublication.findUniqueOrThrow({ where: { id: candidate.id } });
       const now = await dbNow(db);
-      if (schedule.status !== "SCHEDULED" || schedule.dueAt > now) return false;
+      if (schedule.planId !== plan.id || schedule.status !== "SCHEDULED" || schedule.dueAt > now) return false;
       const actor = await db.user.findUnique({ where: { id: schedule.actorId }, select: {
         role: true, status: true, staffCredential: { select: { deactivatedAt: true } },
       } });

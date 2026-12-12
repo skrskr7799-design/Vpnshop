@@ -1,3 +1,4 @@
+import { schemaReady } from "../health/health.routes";
 import { wakeMail } from "../../lib/wake";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
@@ -49,10 +50,10 @@ export async function deliverNext(send: (mail: Mail, id: string) => Promise<void
 // Skip both writes when the outbox is empty. Keep the existing delivery and
 // expiry predicates authoritative, including the attempt cap and lease.
 export async function mailSchedule() {
-  const [row] = await prisma.$queryRaw<{ now: Date; due: Date | null }[]>`
-    SELECT statement_timestamp() AT TIME ZONE 'UTC' AS now,
+  const [row] = await prisma.$queryRaw<{ ready: boolean; now: Date; due: Date | null }[]>`
+    SELECT ${schemaReady} AS ready, statement_timestamp() AT TIME ZONE 'UTC' AS now,
       (SELECT min(least("expiresAt", CASE WHEN attempts < 6 THEN greatest("dueAt", "leaseUntil") END))
        FROM "NotificationOutbox") AS due`;
-  if (!row) throw new Error("NO_MAIL_SCHEDULE");
+  if (!row?.ready) throw new Error("NO_MAIL_SCHEDULE");
   return row.due ? +row.due - +row.now : Infinity;
 }

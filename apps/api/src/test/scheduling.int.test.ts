@@ -1,0 +1,160 @@
+import { randomUUID } from "node:crypto";
+import { beforeEach, expect, it, vi } from "vitest";
+import { env } from "../config/env";
+import { BackgroundWake } from "../lib/background";
+import { prisma } from "../lib/prisma";
+import { wakeWorker } from "../lib/wake";
+import { publishCandidates } from "../modules/commerce/offer-publications";
+import { createFulfillmentWorker } from "../modules/fulfillment/fulfillment.worker";
+import { workerMaintenance } from "../modules/fulfillment/worker-schedule";
+import { deliverNext, enqueueMail, mailSchedule } from "../modules/mail/outbox";
+import { resetDatabase } from "./db";
+
+beforeEach(async () => { await resetDatabase(); });
+
+const worker = () => createFulfillmentWorker({
+  scheduled: true, internalSquadUuids: [], log: { warn: vi.fn(), error: vi.fn(), info: vi.fn() },
+});
+const until = (check: () => Promise<void> | void, timeout = 2000) => vi.waitFor(check, { timeout, interval: 30 });
+
+async function publisher() {
+  const owner = await prisma.user.create({ data: { role: "OWNER" } });
+  await prisma.staffCredential.create({ data: { userId: owner.id, username: "scheduler", passwordHash: "fixture" } });
+  return async (delay: number, notify = true) => prisma.$transaction(async tx => {
+    const plan = await tx.plan.create({ data: { code: randomUUID(), name: "Scheduled", deviceLimit: 3 } });
+    const entry = await tx.offerPublication.create({ data: {
+      planId: plan.id, planRevision: plan.revision, actorId: owner.id, name: plan.name, deviceLimit: 3,
+      durationMonths: 1, currency: "RUB", amountMinor: 15000, dueAt: new Date(Date.now() + delay),
+    } });
+    if (notify) await wakeWorker(tx);
+    return entry;
+  });
+}
+
+it("commits hints atomically, ignores rollback and catches concurrent commits before sleeping", async () => {
+  const listener = new BackgroundWake("mzt_worker_wake", vi.fn());
+  const signal = vi.spyOn(listener, "signal");
+  try {
+    await listener.connect();
+    expect(listener.listening).toBe(true);
+    signal.mockClear();
+    listener.beginScan();
+    await expect(prisma.$transaction(async tx => {
+      await wakeWorker(tx);
+      throw new Error("ROLLBACK_FIXTURE");
+    })).rejects.toThrow("ROLLBACK_FIXTURE");
+    await prisma.$transaction(async tx => {
+      await wakeWorker(tx);
+      await wakeWorker(tx);
+      expect(signal).not.toHaveBeenCalled();
+    });
+    await until(() => { expect(signal).toHaveBeenCalledTimes(1); });
+    await listener.wait(30_000);
+  } finally { await listener.close(); }
+});
+
+it("advances an earlier deadline, drains concurrent commits once and catches a missed hint", async () => {
+  const publish = await publisher();
+  const later = await publish(60_000, false);
+  const consumer = worker();
+  consumer.start();
+  try {
+    await until(() => { expect(consumer.status()).toMatchObject({ listener: "listening", ready: true }); });
+    const earlier = await publish(400);
+    await until(async () => {
+      const row = await prisma.offerPublication.findUniqueOrThrow({ where: { id: earlier.id } });
+      expect(row.status).toBe("PUBLISHED");
+      expect(+row.finishedAt!).toBeGreaterThanOrEqual(+earlier.dueAt);
+    });
+    for (let i = 0; i < 3; i++) await Promise.all(Array.from({ length: 4 }, () => publish(-100)));
+    await until(async () => { expect(await prisma.offerVersion.count()).toBe(13); });
+    await publish(-100, false);
+    await until(async () => { expect(await prisma.offerVersion.count()).toBe(14); }, 4500);
+    expect(await prisma.offerPublication.findUnique({ where: { id: later.id } })).toMatchObject({ status: "SCHEDULED" });
+    expect(await prisma.auditLog.count({ where: { action: "plan.scheduled_publication" } })).toBe(14);
+  } finally { await consumer.stop(); }
+  expect(consumer.status().ready).toBe(false);
+});
+
+it("backs off from a locked due publication and resumes on the next scan", async () => {
+  const publish = await publisher();
+  const row = await publish(-100);
+  await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "Plan" WHERE id = ${row.planId} FOR UPDATE`;
+    const scan = await workerMaintenance(false, () => false);
+    expect(scan.processed).toBe(0);
+    expect(scan.delay).toBe(Infinity);
+  });
+  expect((await workerMaintenance(false, () => false)).processed).toBe(1);
+});
+
+it("uses outbox deadlines, keeps encrypted payloads and respects retries, leases and expiry", async () => {
+  const original = env.MAIL_QUEUE_KEY;
+  env.MAIL_QUEUE_KEY = Buffer.alloc(32, 9).toString("base64");
+  const listener = new BackgroundWake("mzt_mail_wake", vi.fn());
+  try {
+    await listener.connect();
+    listener.beginScan();
+    expect(await mailSchedule()).toBe(Infinity);
+    const mail = { to: "someone@example.invalid", subject: "test", text: "secret fixture" };
+    await prisma.$transaction(tx => enqueueMail(tx, mail, new Date(Date.now() + 180_000)));
+    await listener.wait(30_000);
+    expect(await mailSchedule()).toBeLessThanOrEqual(0);
+    const row = await prisma.notificationOutbox.findFirstOrThrow();
+    expect(row.payload).not.toContain(mail.text);
+    await expect(deliverNext(async () => { throw new Error("temporary"); })).rejects.toThrow("NOTIFICATION_DELIVERY_RETRY");
+    expect(await mailSchedule()).toBeGreaterThan(50_000);
+    await prisma.notificationOutbox.update({ where: { id: row.id }, data: {
+      dueAt: new Date(0), leaseUntil: new Date(Date.now() + 30_000),
+    } });
+    expect(await mailSchedule()).toBeGreaterThan(20_000);
+    expect(await deliverNext(vi.fn())).toBe(false);
+    await prisma.notificationOutbox.update({ where: { id: row.id }, data: { leaseUntil: null } });
+    const send = vi.fn(async () => {});
+    expect(await deliverNext(send)).toBe(true);
+    expect(send).toHaveBeenCalledWith(mail, row.id);
+    await prisma.$transaction(tx => enqueueMail(tx, mail, new Date(0)));
+    expect(await deliverNext(send)).toBe(false);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(await mailSchedule()).toBe(Infinity);
+  } finally {
+    env.MAIL_QUEUE_KEY = original;
+    await listener.close();
+  }
+});
+
+it("serves the database through fallback when only the dedicated connection fails", async () => {
+  const publish = await publisher();
+  const consumer = worker();
+  // The already-initialized Prisma client retains the disposable database URL.
+  vi.stubEnv("DATABASE_URL", "");
+  try {
+    consumer.start();
+    await until(() => { expect(consumer.status()).toMatchObject({ listener: "fallback", ready: true }); });
+    const offer = await publish(-10);
+    await until(async () => {
+      expect(await prisma.offerPublication.findUnique({ where: { id: offer.id } })).toMatchObject({ status: "PUBLISHED" });
+    }, 4500);
+    expect(consumer.status()).toMatchObject({ listener: "fallback", ready: true });
+    vi.unstubAllEnvs();
+    await until(() => { expect(consumer.status().listener).toBe("listening"); }, 5000);
+  } finally {
+    vi.unstubAllEnvs();
+    await consumer.stop();
+  }
+});
+
+it("stops between claims and catches up committed backlog on a fresh subscription", async () => {
+  const publish = await publisher();
+  const candidates = await Promise.all(Array.from({ length: 4 }, () => publish(-100)));
+  let claims = 0;
+  // Shutdown arrives between the first and second transaction in this batch.
+  expect(await publishCandidates(candidates, () => ++claims > 1)).toBe(1);
+  expect(await prisma.offerVersion.count()).toBe(1);
+  const next = worker();
+  next.start();
+  try {
+    await until(async () => { expect(await prisma.offerVersion.count()).toBe(4); });
+    expect(await prisma.auditLog.count({ where: { action: "plan.scheduled_publication" } })).toBe(4);
+  } finally { await next.stop(); }
+});

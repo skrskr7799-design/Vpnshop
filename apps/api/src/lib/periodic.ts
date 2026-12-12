@@ -25,7 +25,6 @@ export async function runPeriodic(service: string, port: number, tick: () => Pro
       let delay = 3000;
       let minimum = 3000;
       try {
-        if (!await databaseReady()) throw new Error("SCHEMA_NOT_READY");
         const due = await deadline();
         if (due <= 0) {
           if (!stopping) await tick(); // one attempt per three seconds, including failures

@@ -29,6 +29,7 @@ export function createFulfillmentWorker(options: WorkerOptions) {
   let idleDelay = pollMs;
   let nextRoutine = 0;
   let campaignBatch = false;
+  let dueAt = Infinity;
   let operationStarted = 0;
   let lastHeartbeat = 0;
   let healthy = false;
@@ -70,8 +71,9 @@ export function createFulfillmentWorker(options: WorkerOptions) {
     let localProcessed = 0;
     if (options.scheduled) {
       const local = await workerMaintenance(!!options.panel, () => stopping);
-      nextDelay = Math.min(pollMs, local.delay);
+      dueAt = performance.now() + local.delay;
       campaignBatch = local.campaign;
+      if (local.fullBatch && local.processed > 0) nextDelay = Math.min(nextDelay, 100);
       localProcessed = local.processed;
       alive();
       if (!options.panel) return localProcessed;
@@ -93,9 +95,9 @@ export function createFulfillmentWorker(options: WorkerOptions) {
         processed++;
       }
       if (!stopping) processed += await processPanelAccess(panel);
-      // Mail/campaign traffic must not accelerate external inventory or adoption.
+      // Local events must not accelerate external inventory or adoption.
       if (options.scheduled && Date.now() < nextRoutine) {
-        nextDelay = Math.min(nextDelay, nextRoutine - Date.now());
+        nextDelay = Math.min(nextDelay, Math.max(1, nextRoutine - Date.now()));
         return localProcessed + processed;
       }
       if (!stopping && panel.discoveryTag && Date.now() >= nextDiscoveryCheck) {
@@ -135,11 +137,10 @@ export function createFulfillmentWorker(options: WorkerOptions) {
       try {
         const count = await tick();
         if (options.scheduled) {
-          // Back off after campaign batches. Other work needs just one catch-up
-          // read to find the next head hidden by the previous due row.
+          // Back off after campaign batches. Only a full publication batch hides more due work.
           idleDelay = campaignBatch && count > 0 ? 250 : Math.min(pollMs, idleDelay * 4);
-          if (count > 0 && !campaignBatch) nextDelay = Math.min(nextDelay, 100);
-          nextDelay = Math.min(nextDelay, idleDelay);
+          if (options.panel && count > 0 && !campaignBatch) nextDelay = Math.min(nextDelay, 100);
+          nextDelay = Math.max(1, Math.min(nextDelay, idleDelay, dueAt - performance.now()));
           minimum = Math.min(nextDelay, 50);
         }
       } catch {
