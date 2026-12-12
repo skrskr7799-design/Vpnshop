@@ -43,6 +43,8 @@ def observe(label, start, expected, limit, services):
     found={}
     listener={}
     attempts=[]
+    sample=[]
+    together=None
     with ThreadPoolExecutor(max_workers=5) as pool:
         while time.monotonic()-start<limit:
             sample=list(pool.map(check,services))
@@ -53,11 +55,13 @@ def observe(label, start, expected, limit, services):
                     found.setdefault(service,elapsed)
                 if state=="listening" and service in listen:
                     listener.setdefault(service,elapsed)
-            if all(r[1]==expected for r in sample) and (expected!=200 or all(
-                    s not in listen or state=="listening" for s,_,state,_ in sample)):
-                break
+            if all(r[1]==expected for r in sample):
+                if together is None:
+                    together=round(max(r[3] for r in sample)-start,3)
+                if expected!=200 or all(s not in listen or state=="listening" for s,_,state,_ in sample):
+                    break
             time.sleep(1)
-    record(label,dict(first=found,listener=listener,final=[r[1] for r in sample]))
+    record(label,dict(together=together,first=found,listener=listener,final=[r[1] for r in sample]))
     (Path(out)/(label+".json")).write_text(json.dumps(attempts))
 
 
@@ -71,7 +75,7 @@ def health(target, start, limit):
         if all(s==target for s in states):
             break
         time.sleep(2)
-    record(target,times)
+    return times
 
 
 if listen:
@@ -87,12 +91,16 @@ if listen:
         assert len(after)==2 and before.isdisjoint(after)
 start=time.monotonic()
 docker("stop","-t","25",ids["db"])
-observe("loss",start,503,40,routes)
-health("unhealthy",start,145)
+with ThreadPoolExecutor(max_workers=1) as monitor:
+    docker_state=monitor.submit(health,"unhealthy",start,145)
+    observe("loss",start,503,40,routes)
+    record("unhealthy",docker_state.result())
 start=time.monotonic()
 docker("start",ids["db"])
-observe("recovery",start,200,60,routes)
-health("healthy",start,150)
+with ThreadPoolExecutor(max_workers=1) as monitor:
+    docker_state=monitor.submit(health,"healthy",start,150)
+    observe("recovery",start,200,60,routes)
+    record("healthy",docker_state.result())
 codes={}
 for name in routes:
     logs=sp.run(["docker","logs",ids[name]],stdout=sp.PIPE,stderr=sp.STDOUT,check=True).stdout
@@ -107,3 +115,7 @@ for name in ["worker","notifications","billing"]:
 assert len(results["healthy"])==len(results["unhealthy"])==len(routes)
 assert results["loss"]["final"]==[503]*5 and results["recovery"]["final"]==[200]*5
 assert set(results["recovery"]["listener"])==listen
+for name in ["worker","notifications","billing"]:
+    assert results["restart-"+name]["final"]==[200]
+    if name in listen:
+        assert name in results["restart-"+name]["listener"]

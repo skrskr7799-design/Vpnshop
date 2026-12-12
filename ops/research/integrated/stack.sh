@@ -17,6 +17,8 @@ sudo systemctl start rte08.slice
 dc config --format json | jq '{services:(.services|map_values({cgroup_parent:"rte08.slice"}))} |
   .services.db.command = $command' --argjson command "$(dc config --format json | jq '.services.db.command+["-c","shared_preload_libraries=pg_stat_statements","-c","track_commit_timestamp=on"]')" >"$tmp/limits.json"
 stack+=(-f "$tmp/limits.json")
+transient() { echo "$1 $(awk '/^usage_usec/{print $2}' /sys/fs/cgroup/rte08.slice/cpu.stat) $(cat /sys/fs/cgroup/rte08.slice/memory.current)" >> "$out/transient"; }
+transient init
 phase=initialization
 begin=$(date +%s%N)
 dc up -d --wait db
@@ -37,9 +39,11 @@ decide() {
 }
 boot() {
   local start
+  transient "$1-before"
   start=$(date +%s%N)
   dc up -d --wait --wait-timeout 150 "${services[@]}" "${billing[@]}"
   echo "$1 $state $((($(date +%s%N)-start)/1000000))" >>"$out/start-ms"
+  transient "$1-ready"
 }
 run_window() {
   phase=$1
@@ -69,22 +73,23 @@ case $LANE in
 esac
 if [[ $LANE == mocks || $LANE == trial ]]; then
   phase=mock
-  driver=$(docker run -d --network "${COMPOSE_PROJECT_NAME}_migration-db" --cgroup-parent rte08.slice --cpus .75 --memory 512m     --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,nosuid,nodev,noexec     -v "$tmp/secrets/migrator_url:/run/secrets/migrator_url:ro" -e DATABASE_URL_FILE=/run/secrets/migrator_url     -e EVENTS=$(((duration-8)/4)) -e NODE_ENV=test --label rte08.driver="$COMPOSE_PROJECT_NAME" rte08-driver)
+  driver=$(docker run -d --network "${COMPOSE_PROJECT_NAME}_migration-db" --cgroup-parent rte08.slice --cpus .75 --memory 512m     --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,nosuid,nodev,noexec     -v "$tmp/secrets/migrator_url:/run/secrets/migrator_url:ro" -e DATABASE_URL_FILE=/run/secrets/migrator_url     -e EVENTS=$(((duration-8)/40*10)) -e NODE_ENV=test --label rte08.driver="$COMPOSE_PROJECT_NAME" rte08-driver)
   trap 'docker rm -f "$driver" >/dev/null; cleanup' EXIT
   [[ $(docker inspect -f "{{.State.Running}}" "$driver") == true ]]
-  if [[ $(docker inspect -f "{{.State.Running}}" "$driver") != true ]]; then exit 1; fi
   run_window mock
   docker logs "$driver" 2>/dev/null | grep -Fx RTE08_COMPLETE
   docker logs "$driver" 2>&1 | grep '^RTE08 ' | cut -d' ' -f2- > "$out/mock-times.jsonl"
-  [[ $(wc -l < "$out/mock-times.jsonl") == $(((duration-8)/4)) ]]
+  [[ $(wc -l < "$out/mock-times.jsonl") == $(((duration-8)/40*10)) ]]
   docker stop "$driver"
   phase=faults
   sudo -n /usr/bin/python3 -B "$LAB/faults.py" "$VARIANT" "$out" "$COMPOSE_PROJECT_NAME" "$tmp"
 fi
 phase=shutdown
+begin=$(date +%s%N)
 dc stop -t 30 "${services[@]}" "${billing[@]}"
 for unit in public-api admin-api notifications worker billing; do
   [[ $(docker inspect -f '{{.State.ExitCode}}:{{.State.OOMKilled}}' "$(dc ps -aq "$unit")") == 0:false ]]
 done
+echo "$((($(date +%s%N)-begin)/1000000))" > "$out/stop-ms"
 boot restart
 echo "::notice title=Lifecycle::$(tr '\n' ' ' <"$out/start-ms")"

@@ -168,7 +168,8 @@ def produce(db, scenario, start, duration, tmp, candidate):
                     if tick%10==0:
                         requests.append(pool.submit(traffic.get,zone,"/login",start))
                 tick += 1
-            time.sleep(max(.001,min(.2,(batch*period-t if size else 1),(tick*spacing-t if traffic else 1))))
+            time.sleep(max(.001,min(.2,batch*period-t if size and batch*period < duration-(5 if duration<100 else 35) else 1,
+                                    tick*spacing-t if traffic and tick*spacing < duration-1 else 1)))
     return batch*size,[r.result() for r in requests]
 
 
@@ -218,10 +219,22 @@ def measure(scenario, variant, duration, out, tmp, project):
         extract(epoch FROM (pg_xact_commit_timestamp(p.xmin)-pg_xact_commit_timestamp(writer)))::float*1000,
         extract(epoch FROM pg_xact_commit_timestamp(writer))::float - %s
         FROM written JOIN "OfferPublication" p USING(id) ORDER BY batch,id""",(epoch,)).fetchall()
+    # Match PostgreSQL namespace PIDs to host tasks without exporting identifiers.
+    listeners=dict(db.execute("""SELECT pid,application_name FROM pg_stat_activity
+        WHERE application_name IN ('mzt_worker_wake','mzt_mail_wake')""").fetchall())
+    listener_pss={}
+    for pid in (paths["db"]/"cgroup.procs").read_text().split():
+        try:
+            ns=int(next(l for l in Path(f"/proc/{pid}/status").read_text().splitlines() if l.startswith("NSpid:")).split()[-1])
+            if ns in listeners:
+                listener_pss[listeners[ns]]=int(next(l for l in Path(f"/proc/{pid}/smaps_rollup").read_text().splitlines()
+                                                    if l.startswith("Pss:")).split()[1])
+        except (FileNotFoundError,ProcessLookupError):
+            pass
     db.close()
     groups=peaks(rows)
     report=dict(seconds=rows[-1][0],variant=variant,name=scenario,components={k:stats(rows,k) for k in paths},
-                sql=sql,connections=connections,images=images,sizes=sizes,peakCount=len(groups),
+                sql=sql,listenerKiB=listener_pss,connections=connections,images=images,sizes=sizes,peakCount=len(groups),
                 peakDuration=distribution([g[1] for g in groups]),jobs=len(jobs),expected=count)
     for key,data in [("samples",rows),("jobs",jobs),("http",http),("peaks",groups),("summary",report)]:
         (out/f"{scenario}-{key}.json").write_text(json.dumps(data,separators=(",",":")))
