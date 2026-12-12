@@ -1,3 +1,4 @@
+import { wakeWorker } from "../../lib/wake";
 import { createHash, randomBytes } from "node:crypto";
 import type { PanelAccessAction, PanelAccessStatus, Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -59,16 +60,19 @@ export async function enqueuePanelAccess(db: Prisma.TransactionClient, userId: s
       data: { panelRotationUses: { increment: 1 } } });
     if (!debit.count) throw new AppError(409, "PANEL_ROTATION_LIMIT");
   }
-  return db.panelAccessAction.create({ data: {
+  const action = await db.panelAccessAction.create({ data: {
     userId, requestKey, selector, kind: input.kind, customerRequested, subscriptionId: target.binding.subscriptionId,
     revision: target.desired.revision, targetHash: bindingFingerprint(target.binding),
   }, select: actionSelect });
+  await wakeWorker(db);
+  return action;
 }
 
 export async function recheckPanelAccess(db: Prisma.TransactionClient, userId: string, id: string, now: Date) {
   const changed = await db.panelAccessAction.updateMany({ where: { userId, id, status: "REVIEW" },
     data: { status: "DISPATCHED", checkAt: now } });
   if (!changed.count) throw new AppError(409, "PANEL_ACCESS_NOT_IN_REVIEW");
+  await wakeWorker(db);
 }
 
 // A committed claim permits exactly one dispatch attempt. A restarted process can only inspect it.

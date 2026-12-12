@@ -9,9 +9,6 @@ import { prisma } from "./lib/prisma";
 import { DEFAULT_LEASE_MS } from "./modules/fulfillment/fulfillment.constants";
 import { writeWorkerHeartbeat } from "./modules/fulfillment/worker-heartbeat";
 import { createFulfillmentWorker } from "./modules/fulfillment/fulfillment.worker";
-import { deliverCampaignBatch } from "./modules/admin/audience-campaigns";
-import { publishDueOffers } from "./modules/commerce/offer-publications";
-import { refreshDueAssignments } from "./modules/subscriptions/store";
 import { RemnawaveClient } from "./modules/remnawave/remnawave.client";
 
 const settings = z.object({
@@ -56,11 +53,7 @@ const worker = createFulfillmentWorker({
   panel: staging?.panel,
   panelReady: staging ? stagingReady : undefined,
   waitForSquadProfile: !!staging,
-  maintenance: legacy ? undefined : async () => {
-    if (!await databaseReady()) throw new Error("SCHEMA_NOT_READY");
-    const refreshed = await refreshDueAssignments(20, !!staging);
-    return refreshed + await publishDueOffers() + await deliverCampaignBatch();
-  },
+  scheduled: !legacy,
   api: legacy && new RemnawaveClient({
     baseUrl: legacy.REMNAWAVE_URL, token: legacy.REMNAWAVE_TOKEN, apiKey: legacy.REMNAWAVE_API_KEY,
     trustedProxyHeaders: legacy.REMNAWAVE_TRUSTED_PROXY_HEADERS, timeoutMs: config.WORKER_HTTP_TIMEOUT_MS,

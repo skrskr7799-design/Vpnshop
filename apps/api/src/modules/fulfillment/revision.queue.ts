@@ -1,3 +1,4 @@
+import { wakeWorker } from "../../lib/wake";
 import { AppError } from "../../lib/errors";
 import type { DesiredAssignment, JobStatus, PanelBinding, Prisma } from "@prisma/client";
 import { dbNow } from "../commerce/offers";
@@ -124,6 +125,7 @@ export async function settleRevision(job: RevisionJob, panelInstance: string, re
       lastError: status === "CONFIRMED" ? null : superseded ? "REVISION_CHANGED" : refreshed ? "LATE_WRITE_RECHECK" : result.code,
       lockedAt: null, ...(status === "CONFIRMED" && { attempts: 0, completedAt: now }),
     } });
+    await wakeWorker(db);
     if (superseded) return false;
     if (result.observed !== undefined) {
       const user = result.observed;
@@ -173,6 +175,7 @@ export async function requestRevisionCheck(job: RevisionJob) {
     } });
     await db.fulfillmentJob.updateMany({ where: { assignmentId: desired.id, status: "CONFIRMED" },
       data: { status: "VERIFY_PENDING", lastError: "LATE_WRITE_RECHECK" } });
+    await wakeWorker(db);
   });
 }
 
@@ -200,5 +203,6 @@ export async function scheduleRevisionVerification(db: Db, userId: string, expec
   await db.fulfillmentJob.update({ where: { id: target.job.id }, data: {
     status: "VERIFY_PENDING", verificationEpoch: { increment: 1 }, nextAttemptAt: now, lastError: "OPERATOR_VERIFY",
   } });
+  await wakeWorker(db);
   return { id: target.job.id, revision: subscription.revision, status: "VERIFY_PENDING" };
 }

@@ -1,3 +1,5 @@
+import { BackgroundWake } from "../../lib/background";
+import { workerMaintenance } from "./worker-schedule";
 import { randomUUID } from "node:crypto";
 import { DEFAULT_LEASE_MS, MAX_HEARTBEAT_INTERVAL_MS, MAX_JOBS_PER_TICK, POLL_INTERVAL_MS } from "./fulfillment.constants";
 import { processJob, type ProcessorDeps } from "./fulfillment.processor";
@@ -11,7 +13,7 @@ import { advancePanelInventory } from "./panel-inventory";
 import { processPanelAccess } from "./panel-access-actions";
 import { claimRevision } from "./revision.queue";
 
-export type WorkerOptions = Omit<ProcessorDeps, "api"> & { api?: ProcessorDeps["api"] } & { pollIntervalMs?: number; leaseMs?: number; maintenance?: () => Promise<number>; panel?: AssignmentPanel; panelReady?: () => Promise<boolean>; waitForSquadProfile?: boolean };
+export type WorkerOptions = Omit<ProcessorDeps, "api"> & { api?: ProcessorDeps["api"] } & { scheduled?: boolean; pollIntervalMs?: number; leaseMs?: number; maintenance?: () => Promise<number>; panel?: AssignmentPanel; panelReady?: () => Promise<boolean>; waitForSquadProfile?: boolean };
 export type FulfillmentWorker = ReturnType<typeof createFulfillmentWorker>;
 
 export function createFulfillmentWorker(options: WorkerOptions) {
@@ -21,7 +23,13 @@ export function createFulfillmentWorker(options: WorkerOptions) {
   const heartbeatMs = Math.min(MAX_HEARTBEAT_INTERVAL_MS, Math.floor(leaseMs / 3));
   let stopping = false;
   let loop: Promise<void> | undefined;
-  let wake: (() => void) | undefined;
+  const wake = new BackgroundWake("mzt_worker_wake", () =>
+    options.log.warn({ reasonCode: "WORKER_LISTEN_FALLBACK" }, "Using bounded polling"));
+  let nextDelay = pollMs;
+  let idleDelay = pollMs;
+  let nextRoutine = 0;
+  let campaignBatch = false;
+  let operationStarted = 0;
   let lastHeartbeat = 0;
   let healthy = false;
   let nextDiscoveryCheck = 0;
@@ -32,6 +40,7 @@ export function createFulfillmentWorker(options: WorkerOptions) {
   }
 
   async function execute(heartbeat: () => Promise<void>, process: (renew: () => Promise<void>) => Promise<void>) {
+    operationStarted = Date.now();
     let lost = false;
     async function renew() {
       if (lost) throw new LeaseLost();
@@ -52,13 +61,21 @@ export function createFulfillmentWorker(options: WorkerOptions) {
     } finally {
       clearInterval(timer);
       await inFlight;
+      operationStarted = 0;
     }
   }
 
   async function tick(): Promise<number> {
     if (stopping) return 0;
     let localProcessed = 0;
-    if (options.maintenance) {
+    if (options.scheduled) {
+      const local = await workerMaintenance(!!options.panel, () => stopping);
+      nextDelay = Math.min(pollMs, local.delay);
+      campaignBatch = local.campaign;
+      localProcessed = local.processed;
+      alive();
+      if (!options.panel) return localProcessed;
+    } else if (options.maintenance) {
       localProcessed = await options.maintenance();
       alive();
       if (!options.panel) return localProcessed;
@@ -76,12 +93,18 @@ export function createFulfillmentWorker(options: WorkerOptions) {
         processed++;
       }
       if (!stopping) processed += await processPanelAccess(panel);
+      // Mail/campaign traffic must not accelerate external inventory or adoption.
+      if (options.scheduled && Date.now() < nextRoutine) {
+        nextDelay = Math.min(nextDelay, nextRoutine - Date.now());
+        return localProcessed + processed;
+      }
       if (!stopping && panel.discoveryTag && Date.now() >= nextDiscoveryCheck) {
         nextDiscoveryCheck = Date.now() + 60_000;
         await scheduleIdentityDiscovery(panel, new Date());
       }
       if (!stopping) processed += await advancePanelInventory(panel);
       if (!stopping) processed += await advancePanelAdoption(panel);
+      nextRoutine = Date.now() + pollMs;
       return localProcessed + processed;
     }
     const api = options.api;
@@ -104,17 +127,27 @@ export function createFulfillmentWorker(options: WorkerOptions) {
   }
 
   async function run() {
+    if (options.scheduled) await wake.connect();
     while (!stopping) {
+      wake.beginScan();
+      nextDelay = pollMs;
+      let minimum = 0;
       try {
-        await tick();
+        const count = await tick();
+        if (options.scheduled) {
+          // Back off after campaign batches. Other work needs just one catch-up
+          // read to find the next head hidden by the previous due row.
+          idleDelay = campaignBatch && count > 0 ? 250 : Math.min(pollMs, idleDelay * 4);
+          if (count > 0 && !campaignBatch) nextDelay = Math.min(nextDelay, 100);
+          nextDelay = Math.min(nextDelay, idleDelay);
+          minimum = Math.min(nextDelay, 50);
+        }
       } catch {
         healthy = false;
+        minimum = nextDelay = pollMs;
         options.log.error({ reasonCode: "FULFILLMENT_POLL_FAILED" }, "fulfillment polling failed");
       }
-      if (!stopping) await new Promise<void>(resolve => {
-        const timer = setTimeout(resolve, pollMs);
-        wake = () => { clearTimeout(timer); resolve(); };
-      });
+      if (!stopping) await wake.wait(nextDelay, minimum);
     }
   }
 
@@ -123,12 +156,13 @@ export function createFulfillmentWorker(options: WorkerOptions) {
     start() { loop ??= run(); },
     async stop() {
       stopping = true;
-      wake?.();
-      await loop;
+      await Promise.all([wake.close(), loop]);
     },
     status() {
       return { owner, draining: stopping, lastHeartbeat: lastHeartbeat || null,
-        ready: !stopping && healthy && Date.now() - lastHeartbeat <= 2 * Math.max(heartbeatMs, pollMs) };
+        listener: options.scheduled ? wake.listening ? "listening" : "fallback" : "off",
+        ready: !stopping && healthy && (!operationStarted || Date.now() - operationStarted <= leaseMs) &&
+          Date.now() - lastHeartbeat <= 2 * Math.max(heartbeatMs, pollMs) };
     },
   };
 }

@@ -1,3 +1,4 @@
+import { wakeWorker } from "../../lib/wake";
 import { supportText } from "@vpn/shared";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
@@ -98,6 +99,7 @@ export const audienceCommands = {
         campaignId: preview.id, userId: row.id, version: new Date(row.version),
       })) });
       await ctx.db.adminAudiencePreview.update({ where: { id: preview.id }, data: { consumedAt: ctx.now, recipients: [] } });
+      await wakeWorker(ctx.db);
       return { id: preview.id, campaign: true, count: recipients.length };
     }
     const outcomes: { id: string; status: string }[] = [];

@@ -36,12 +36,14 @@
     "jose": "^6.2.17",
     "nodemailer": "^10.6.0",
     "otpauth": "^9.6.0",
+    "pg": "8.23.1",
     "zod": "^4.0.0"
   },
   "devDependencies": {
     "@remnawave/backend-contract": "3.4.17",
     "@types/node": "^22.0.0",
     "@types/nodemailer": "^8.0.2",
+    "@types/pg": "8.15.6",
     "pino-pretty": "^13.0.0",
     "prisma": "^6.19.0",
     "tsup": "^8.0.0",

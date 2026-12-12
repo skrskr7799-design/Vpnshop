@@ -5,7 +5,7 @@ import { writeAudit } from "../admin/admin.audit";
 import { can, isAdminRole } from "../admin/admin.permissions";
 import { dbNow, offerTerms, publishPlanTerms } from "./offers";
 
-export async function publishDueOffers(limit = 10) {
+export async function publishDueOffers(limit = 10, stopping = () => false) {
   const candidates = await prisma.offerPublication.findMany({
     where: { status: "SCHEDULED", dueAt: { lte: await dbNow(prisma) } },
     orderBy: [{ dueAt: "asc" }, { id: "asc" }], take: limit,
@@ -13,6 +13,7 @@ export async function publishDueOffers(limit = 10) {
   });
   let processed = 0;
   for (const candidate of candidates) {
+    if (stopping()) break;
     const finished = await prisma.$transaction(async db => {
       await lockStaffWrites(db);
       const [plan] = await db.$queryRaw<Plan[]>`SELECT * FROM "Plan" WHERE id = ${candidate.planId} FOR UPDATE SKIP LOCKED`;

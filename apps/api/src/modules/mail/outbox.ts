@@ -1,3 +1,4 @@
+import { wakeMail } from "../../lib/wake";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { env } from "../../config/env";
@@ -10,6 +11,7 @@ const mailKey = () => deriveKey(env.MAIL_QUEUE_KEY!, "notification-outbox-v1");
 export async function enqueueMail(db: Prisma.TransactionClient, mail: Mail, expiresAt: Date) {
   if (!env.MAIL_QUEUE_KEY) return;
   await db.notificationOutbox.create({ data: { payload: encrypt(JSON.stringify(mail), mailKey()), expiresAt }, select: { id: true } });
+  await wakeMail(db);
 }
 
 export class PermanentMailError extends Error {}
@@ -42,4 +44,15 @@ export async function deliverNext(send: (mail: Mail, id: string) => Promise<void
   }
   await prisma.notificationOutbox.deleteMany({ where: { id: entry.id, leaseId } });
   return true;
+}
+
+// Skip both writes when the outbox is empty. Keep the existing delivery and
+// expiry predicates authoritative, including the attempt cap and lease.
+export async function mailSchedule() {
+  const [row] = await prisma.$queryRaw<{ now: Date; due: Date | null }[]>`
+    SELECT statement_timestamp() AT TIME ZONE 'UTC' AS now,
+      (SELECT min(least("expiresAt", CASE WHEN attempts < 6 THEN greatest("dueAt", "leaseUntil") END))
+       FROM "NotificationOutbox") AS due`;
+  if (!row) throw new Error("NO_MAIL_SCHEDULE");
+  return row.due ? +row.due - +row.now : Infinity;
 }
