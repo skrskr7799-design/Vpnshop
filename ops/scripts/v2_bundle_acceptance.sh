@@ -91,7 +91,7 @@ vp() {
   fi
 }
 container() {
-  docker ps -aq --filter label=com.docker.compose.project=vpnshop-single \
+  docker ps -aq --filter "label=com.docker.compose.project=${test_project:-vpnshop-single}" \
     --filter "label=com.docker.compose.service=$1" --filter label=com.docker.compose.oneoff=False
 }
 set_setting() {
@@ -137,6 +137,7 @@ origins() {
   set_setting ADMIN_TLS_PORT "$admin_port"
 }
 sql() { docker exec -i "$(container db)" psql -U postgres -d vpnshop -XqAt -v ON_ERROR_STOP=1 "$@"; }
+source "$fixtures/monitor_acceptance.sh"
 db_fingerprint() { sql -c "SELECT md5(string_agg(id || checksum, ',' ORDER BY id)) FROM \"_prisma_migrations\""; }
 protected() {
   for service in db public-api worker billing; do
@@ -301,14 +302,23 @@ check_patch_access() {
   check_session
 }
 
+schema_snapshot() {
+  docker exec "$(container db)" pg_dump -U postgres --schema-only vpnshop |
+    sed '/^\\restrict /d; /^\\unrestrict /d'
+}
 patch_snapshot() {
   db_identity
   db_fingerprint
   controls
   sudo -n sha256sum "$root/state/applied-config"
   docker volume ls -q --filter label=com.docker.compose.project=vpnshop-single | sort
-  docker exec "$(container db)" pg_dump -U postgres --schema-only vpnshop |
-    sed '/^\\restrict /d; /^\\unrestrict /d' | sha256sum
+  if $runtime_probe; then
+    # Check the changed view separately against the exact target definition.
+    # Keep all owners, policies and ACLs in this comparison.
+    schema_snapshot | sed '/^CREATE VIEW public.mzt_operational_metrics /,/;$/d' | sha256sum
+  else
+    schema_snapshot | sha256sum
+  fi
   sudo -n find "$root/secrets" "$root/state/config-revisions/$(config_state)" -type f -print0 |
     sort -z | sudo -n xargs -0 sha256sum
   sql <<'SQL'
@@ -450,6 +460,13 @@ if $patch; then
   patch_snapshot >"$tmp/patch-planned"
   cmp "$tmp/patch-original" "$tmp/patch-planned"
 fi
+if $runtime_probe; then
+  legacy_view=$(monitor_hash)
+  target_view=$(monitor_expected)
+  [[ $legacy_view != "$target_view" ]]
+  monitor_check "$legacy_view" 0
+  schema_snapshot >"$tmp/full-legacy"
+fi
 before_db=$(db_identity)
 phase='Apply candidate using the published installer'
 update_candidate() {
@@ -462,6 +479,11 @@ update_candidate() {
   cat "$tmp/update-launcher.log"
 }
 update_candidate
+if $runtime_probe; then
+  phase='Reproduce v2.4.1 launcher skipping view-only changes'
+  monitor_check "$legacy_view" 0
+  schema_snapshot | cmp "$tmp/full-legacy" -
+fi
 phase='Start the updated deployment and verify its recorded configuration'
 vp up
 config_state >/dev/null
@@ -482,6 +504,11 @@ check_application_healthchecks() {
   done
 }
 if $runtime_probe; then
+  monitor_check "$target_view" -1
+  rule_version=$(monitor_version)
+  vp up
+  [[ -n $rule_version && $(monitor_version) == "$rule_version" ]]
+  monitor_check "$target_view" -1
   check_application_healthchecks probe
   vp status | tee "$tmp/candidate-status"
   grep -E '^Billing runtime +retained' "$tmp/candidate-status"
@@ -497,7 +524,18 @@ if $patch; then
   cmp "$tmp/patch-original" "$tmp/patch-updated"
 fi
 phase='Roll back against the compatible predecessor database'
-vp rollback --yes
+if $runtime_probe; then
+  # Crash after pointer switch, before the SQL transaction. Recovery must
+  # reconcile the selected release before declaring the rollback complete.
+  if sudo -n python3 "$harness" run --crash starting "$cli" rollback --yes; then exit 1; fi
+  [[ $(sudo -n jq -er .phase "$root/state/pending-update") == starting ]]
+  monitor_check "$target_view" -1
+  vp recover --yes
+  monitor_check "$legacy_view" 0
+  schema_snapshot | cmp "$tmp/full-legacy" -
+else
+  vp rollback --yes
+fi
 vp version | grep -F "$previous"
 [[ $(get_public api/ready) == 200 ]]
 check_session
@@ -511,6 +549,7 @@ if $patch; then
   cmp "$tmp/patch-original" "$tmp/patch-rolled-back"
   vp down
   end
+  if $runtime_probe; then monitor_core; fi
   echo "::notice title=Patch round trip::Verified $previous → $candidate → $previous with External HTTP and unchanged state"
   exit
 fi
@@ -679,6 +718,7 @@ python3 "$harness" confirm 'Type the backup ID to confirm' "$backup" sudo -n "$c
 expect_error 'Restore is awaiting reconciliation' vp down
 # The historical session must be revoked on restore; the financial records must survive.
 sql <"$fixtures/../backup/control-totals.sql" >"$tmp/restored-controls"
+monitor_check "$(monitor_expected)" -1
 head -n1 "$tmp/predecessor-controls" >"$tmp/expected-restored-controls"
 cmp "$tmp/expected-restored-controls" "$tmp/restored-controls"
 [[ $(sql -c "SELECT count(*) FROM \"SessionFamily\" WHERE \"userId\"='df5-user' AND \"revokedAt\" IS NULL") == 0 ]]
@@ -729,6 +769,7 @@ if docker image inspect "$edge_ref" >/dev/null 2>&1; then
   exit 1
 fi
 vp up | tee "$tmp/cold-up"
+monitor_check "$(monitor_expected)" -1
 grep -F 'Pull image 1/1 ·' "$tmp/cold-up"
 grep -F 'Check required secret files · OK' "$tmp/cold-up"
 grep -F 'Verify secret ownership · OK' "$tmp/cold-up"
