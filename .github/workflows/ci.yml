@@ -150,7 +150,16 @@ jobs:
       - name: Rehearse migrations and run PostgreSQL integration tests
         env:
           VPNSHOP_SERVICE_ID: ${{ job.services.postgres.id }}
+          RTE04_OUTPUT: ${{ runner.temp }}/background-cost.jsonl
         run: pnpm --filter @vpn/api test:integration
+
+      - name: Upload anonymized background operation measurements
+        if: ${{ !cancelled() && github.ref == 'refs/heads/work/runtime-efficiency' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: runtime-background-cost-${{ github.sha }}
+          path: ${{ runner.temp }}/background-cost.jsonl
+          if-no-files-found: warn
 
       - name: Responsive browser smoke and visual evidence
         env:

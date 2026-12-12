@@ -3,6 +3,12 @@ name: MZT production probe
 on:
   push:
     branches: [work/runtime-efficiency]
+    paths:
+      - 'apps/api/src/ops/mzt-probe/**'
+      - 'Dockerfile'
+      - 'ops/compose.yml'
+      - 'ops/scripts/runtime_probe_benchmark.py'
+      - '.github/workflows/runtime-probe-production.yml'
   pull_request:
     paths:
       - 'apps/api/src/ops/mzt-probe/**'

@@ -7,6 +7,7 @@ import { stagingPanel } from "./config/staging-panel";
 import { panelSettings } from "./config/panel-env";
 import { prisma } from "./lib/prisma";
 import { DEFAULT_LEASE_MS } from "./modules/fulfillment/fulfillment.constants";
+import { writeWorkerHeartbeat } from "./modules/fulfillment/worker-heartbeat";
 import { createFulfillmentWorker } from "./modules/fulfillment/fulfillment.worker";
 import { deliverCampaignBatch } from "./modules/admin/audience-campaigns";
 import { publishDueOffers } from "./modules/commerce/offer-publications";
@@ -77,20 +78,7 @@ probes.get("/ready", async (_req, reply) => {
 
 const heartbeatId = randomUUID();
 async function reportHeartbeat(ready: boolean) {
-  try {
-    const [clock] = await prisma.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AT TIME ZONE 'UTC' AS now`;
-    const observedAt = clock!.now;
-    await prisma.$executeRaw`
-      INSERT INTO "WorkerHeartbeat" (id, "observedAt", ready, "readyChangedAt")
-      VALUES (${heartbeatId}, ${observedAt}, ${ready}, ${observedAt})
-      ON CONFLICT (id) DO UPDATE SET
-        "observedAt" = excluded."observedAt",
-        ready = excluded.ready,
-        "readyChangedAt" = CASE WHEN "WorkerHeartbeat".ready = excluded.ready
-          THEN coalesce("WorkerHeartbeat"."readyChangedAt", excluded."readyChangedAt") ELSE excluded."readyChangedAt" END
-      WHERE "WorkerHeartbeat"."observedAt" <= excluded."observedAt"`;
-    await prisma.workerHeartbeat.deleteMany({ where: { observedAt: { lt: new Date(+observedAt - 86_400_000) } } });
-  } catch { probes.log.warn("Worker heartbeat is unavailable"); }
+  try { await writeWorkerHeartbeat(heartbeatId, ready); } catch { probes.log.warn("Worker heartbeat is unavailable"); }
 }
 const heartbeat = setInterval(() => { if (!draining) void reportHeartbeat(worker.status().ready); }, 15_000);
 heartbeat.unref();
