@@ -44,7 +44,10 @@ def main(root):
             "throttled_count": diff("nr_throttled") if isolated else None,
             "throttled_us": diff("throttled_usec") if isolated else None,
             "sql_per_second": sum(counts["sql_in_window"].values()) / counts["seconds"],
-            "connections": counts["connections_observed"], "in_window": counts["completed_in_window"],
+            "postgres_connections": counts["connections_observed"],
+            "redis_connections": counts["redis_connections_observed"],
+            "in_window": counts["completed_in_window"], "total_seconds": counts["seconds_through_drain"],
+            "cpu_ms_through_drain": counts["cgroup_through_drain"].get("usage_usec", 0) / 1000 if isolated else None,
         })
     print("# RTE-05 comparison\n")
     print("| Scenario | Mode | Jobs | Commit p95/p99 ms | Due p95/p99 ms | SQL/s | CPU % of core | PSS MiB | cgroup MiB | Throttled intervals |")

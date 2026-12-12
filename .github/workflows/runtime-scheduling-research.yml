@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: rte05-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   experiment:
     runs-on: ubuntu-24.04

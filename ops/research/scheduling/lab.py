@@ -414,6 +414,7 @@ async def phase(host, mode, scenario, repeat, output, scale):
                 await asyncio.wait_for(asyncio.gather(*(w.subscribed.wait() for w in workers)), 5)
             sampler = asyncio.create_task(resource_samples(host, folder / "resources.jsonl", stop))
             start = time.monotonic()
+            counters_before = cgroup()
             try:
                 expected = await workload(lab, scenario, scale)
                 duration = time.monotonic() - start
@@ -425,20 +426,33 @@ async def phase(host, mode, scenario, repeat, output, scale):
                         AND pid <> pg_backend_pid()
                     """)
                     connections = (await result.fetchone())[0]
+                redis_connections = 0
+                if mode == "redis":
+                    async with host.redis_client() as client:
+                        redis_connections = int((await client.info("clients"))["connected_clients"]) - 1
             finally:
                 stop.set()
                 await sampler
             # A scaled smoke can intentionally end before the fixed cadence
             # drains the queue. Integrity also covers the full drain.
             if len(during_window) < expected:
-                await lab.wait_completed(expected)
+                # At 100 jobs per 3-second tick the fixed comparator can
+                # legitimately need 27 seconds after a simultaneous commit.
+                await lab.wait_completed(expected, seconds=40)
+            finish = time.monotonic()
+            counters_after = cgroup()
             results = await lab.completed()
             assert len(results) == expected
+            assert all(started >= max(commit, due) for _, commit, due, started, _ in results)
             with (folder / "jobs.csv").open("w", newline="") as stream:
                 csv.writer(stream).writerows([["id", "commit_ms", "due_ms", "start_ms", "worker"], *results])
             (folder / "counts.json").write_text(json.dumps({
                 "seconds": duration, "sql_in_window": window_queries, "sql_total": lab.queries, "signals": lab.signals,
-                "connections_observed": connections, "completed_in_window": len(during_window), "jobs": expected,
+                "connections_observed": connections, "redis_connections_observed": redis_connections,
+                "completed_in_window": len(during_window), "jobs": expected,
+                "seconds_through_drain": finish - start,
+                "cgroup_through_drain": {key: counters_after[key] - v for key, v in counters_before.items()
+                                         if key != "cgroup_memory_bytes"},
             }) + "\n")
             print(f"{repeat} {mode} {scenario}: {len(during_window)}/{expected} in window, verified {len(results)}", flush=True)
     finally:
