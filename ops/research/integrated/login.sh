@@ -1,6 +1,7 @@
 #!/bin/bash
 set -Eeuo pipefail
 umask 077
+trap 'echo "::error::Fixture login failed at line $LINENO"' ERR
 tmp=$1
 shift
 request8() {

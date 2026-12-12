@@ -76,4 +76,5 @@ for (let i = 0; i < count; i++) {
 assert.equal(await prisma.paymentCase.count({where:{kind:"LOOKUP_UNAVAILABLE"}}),Math.ceil(count/5));
 assert.equal(await prisma.panelBinding.count({where:{panelInstance:"staging-rte08"}}),count-Math.ceil(count/5));
 await prisma.$disconnect();
+console.log("RTE08_COMPLETE");
 await wait(120000);

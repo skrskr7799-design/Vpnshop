@@ -27,14 +27,18 @@ def discover(project):
     services = dict(line.split() for line in docker("ps", "--filter", "label=com.docker.compose.project="+project,
                     "--format", '{{.Label "com.docker.compose.service"}} {{.ID}}').splitlines())
     driver = docker("ps", "--filter", "label=rte08.driver="+project, "-q")
+    if not driver and "mock" in sys.argv:
+        raise RuntimeError("fixture driver exited")
     if driver:
         services["driver"] = driver
     return services
 
 
-def connect(identity):
-    pid = int(docker("inspect", "-f", "{{.State.Pid}}", identity))
-    return psycopg.connect(host=f"/proc/{pid}/root/var/run/postgresql", dbname="vpnshop",
+def connect(identity, tmp, project):
+    networks = json.loads(docker("inspect", "-f", "{{json .NetworkSettings.Networks}}", identity))
+    host = networks[project+"_migration-db"]["IPAddress"]
+    assert host and project.startswith("mzt-ci-single-")
+    return psycopg.connect(host=host, dbname="vpnshop", password=(tmp/"db_superuser").read_text().strip(),
                            user="postgres", autocommit=True, connect_timeout=3)
 
 
@@ -180,7 +184,7 @@ def measure(scenario, variant, duration, out, tmp, project):
     images = {k:docker("inspect","-f","{{.Image}}",v) for k,v in ids.items()}
     sizes = {k:int(docker("image","inspect","-f","{{.Size}}",i)) for k,i in images.items()}
     paths["total"]=parent
-    db = connect(ids["db"])
+    db = connect(ids["db"], tmp, project)
     db.execute('CREATE TEMP TABLE written(id text, batch int, writer xid)')
     if scenario in ("rare","busy","dense"):
         db.execute("""INSERT INTO "User"(id,role,"updatedAt") VALUES ('rte-owner','OWNER',now()) ON CONFLICT DO NOTHING;
@@ -188,6 +192,7 @@ def measure(scenario, variant, duration, out, tmp, project):
     db.execute("SELECT pg_stat_statements_reset()")
     if scenario=="mock":
         docker("exec",ids["driver"],"touch","/tmp/go")
+    epoch = time.time()
     start = time.monotonic()
     rows=[]
     with ThreadPoolExecutor(max_workers=1) as pool:
@@ -195,7 +200,10 @@ def measure(scenario, variant, duration, out, tmp, project):
         for i in range(duration*10+1):
             time.sleep(max(0,start+i/10-time.monotonic()))
             t=time.monotonic()-start
-            sample={s:snapshot(path,i%10==0) for s,path in paths.items()}
+            sample={s:snapshot(path,False) for s,path in paths.items()}
+            if i%10==0:
+                for s,path in paths.items():
+                    sample[s]={**snapshot(path,True), **sample[s]}
             if i%10==0:
                 for k in ("rss","pss","processes"):
                     sample["total"][k]=sum(r[k] for s,r in sample.items() if s!="total")
@@ -207,8 +215,9 @@ def measure(scenario, variant, duration, out, tmp, project):
     connections=db.execute("""SELECT usename,count(*),count(*) FILTER(WHERE application_name IN ('mzt_worker_wake','mzt_mail_wake'))
         FROM pg_stat_activity WHERE starts_with(usename,'mzt_') GROUP BY 1""").fetchall()
     jobs=db.execute("""SELECT batch,status,extract(epoch FROM ("finishedAt"-"dueAt"))::float*1000,
-        extract(epoch FROM (pg_xact_commit_timestamp(p.xmin)-pg_xact_commit_timestamp(writer)))::float*1000
-        FROM written JOIN "OfferPublication" p USING(id) ORDER BY batch,id""").fetchall()
+        extract(epoch FROM (pg_xact_commit_timestamp(p.xmin)-pg_xact_commit_timestamp(writer)))::float*1000,
+        extract(epoch FROM pg_xact_commit_timestamp(writer))::float - %s
+        FROM written JOIN "OfferPublication" p USING(id) ORDER BY batch,id""",(epoch,)).fetchall()
     db.close()
     groups=peaks(rows)
     report=dict(seconds=rows[-1][0],variant=variant,name=scenario,components={k:stats(rows,k) for k in paths},
@@ -227,6 +236,8 @@ def measure(scenario, variant, duration, out, tmp, project):
     total=report["components"]["total"]
     print(f"::notice title={scenario}::"+json.dumps([total["1"],total["10"],total["memory"][0],
           sum(r[1] for r in sql),len(groups),report["lag"],report["drain"],report["public"],report["admin"],report["errors"]]))
+    if report["errors"]:
+        print("::error::HTTP status "+str(sorted({(r[1],r[2],r[3]) for r in http if r[3]!=200})))
     assert not report["errors"], sorted({r[3] for r in http})
 
 

@@ -8,7 +8,7 @@ import time
 
 from lab import docker, discover, connect
 
-variant, out, project = sys.argv[1:]
+variant, out, project, tmp = sys.argv[1:]
 ids = discover(project)
 routes = {"public-api":"3000/api/ready","admin-api":"3001/ready","worker":"3002/ready",
           "billing":"3003/ready","notifications":"3004/ready"}
@@ -75,7 +75,7 @@ def health(target, start, limit):
 
 
 if listen:
-    with connect(ids["db"]) as db:
+    with connect(ids["db"], Path(tmp), project) as db:
         query="SELECT pid FROM pg_stat_activity WHERE application_name IN ('mzt_worker_wake','mzt_mail_wake')"
         before=set(db.execute(query).fetchall())
         assert len(before)==2
