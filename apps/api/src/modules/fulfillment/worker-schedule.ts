@@ -8,19 +8,26 @@ import { refreshDueAssignments } from "../subscriptions/store";
 // The first two offers always wake the consumer. Only a sustained stream
 // shares a timer. New subscription, campaign and catch-up hints bypass it.
 export function publicationWindow() {
+  let first = -Infinity;
   let previous = -Infinity;
   let burstUntil = -Infinity;
   return {
     coalesce(hint: string) {
       if (hint !== "p") return false;
       const now = performance.now();
+      if (now - previous >= 1000) {
+        first = now;
+        burstUntil = -Infinity;
+      }
       const batching = now < burstUntil;
-      if (now - previous < 1000) burstUntil = now + 2000;
+      // A short burst keeps the fast path. Sustained publications revert
+      // to the original polling budget, without moving any other deadline.
+      if (now - first >= 1000) burstUntil = now + 3000;
       previous = now;
       return batching;
     },
     delay(offerMs: number) {
-      return performance.now() < burstUntil ? 1500 : offerMs;
+      return performance.now() < burstUntil ? Infinity : offerMs;
     },
   };
 }

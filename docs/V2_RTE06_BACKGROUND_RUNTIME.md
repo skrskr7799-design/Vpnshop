@@ -21,7 +21,7 @@ All existing provider admission checks apply.
 | Revision fulfillment, manual verification and late response | Assignment creation, operator verification, recheck and settlement signal Worker. Future nextAttemptAt sets a timer. Up to 50 serial claims, then yield. | Staging only. Preserve panel verification, lease, owner, generation, verify-first recovery, retry delays and existing write budget. A failed panel gate pauses remote work. Expired running leases are rediscovered within a polling turn. |
 | Panel access | Enqueue and operator recheck signal Worker. Future checkAt participates in the timer. | Retain the committed one-write reservation, deferred check and readback. Self-deferral is discovered on the next bounded scan. |
 | Discovery, inventory and adoption | Check routine panel work at most once per 3 s after a turn. Discovery remains gated at 60 s and inventory keeps its configured due time and page limit. | Bounded polling avoids extra upstream calls on a burst of local hints. Resume from persisted state. Worker progress required. |
-| Offer publication | Admin schedule/cancel sends a hint. Read up to 10 due heads and the next future time together. Two publication hints less than 1 s apart enable 1.5 s batching for a 2 s rolling window. Earlier subscription and panel deadlines retain priority. After a productive full batch check again within 100 ms. | Revalidate schedule, time, plan and actor inside each original transaction. Skip locked plans. No successful work means no tight rescan. |
+| Offer publication | Admin schedule/cancel sends a hint. Read up to 10 due heads and the next future time together. When publication hints arrive less than 1 s apart for at least 1 s, return this lane to its original 3 s polling budget. A gap of 1 s resets the burst on the next hint. Earlier subscription and panel deadlines retain priority. After a productive full batch check again within 100 ms. | Revalidate schedule, time, plan and actor inside each original transaction. Skip locked plans. No successful work means no tight rescan. |
 | Audience campaigns | Signal once on committed enqueue. Retain batches of 25 and per-recipient checks. After a productive campaign turn use 250 ms, then 1 s and 3 s when idle. | The batch remains atomic. Resume remaining recipients after failure. Same Worker readiness. |
 | Notification outbox | Mail enqueue signals its own channel. Recompute the earliest expiry or eligible retry including lease and attempt cap. Keep one delivery attempt per 3 s minimum start spacing. Idle hints coalesce for up to 100 ms. | Keep encryption, claim predicate, 2 minute lease, 60 s retry and SMTP failure semantics. Retried due times are picked up through the existing consumer's next scan. No external SMTP needed in the lab. |
 | Billing | Preserve RTE-03, including positive evidence for omission and guarded retention on uncertainty. A retained process checks the database every 3 s. | No financial adapter admitted. Inbox, unknown outcomes, reconciliation and refunds remain mock-only. There is no live financial dispatcher to accelerate. No extra listener or change to financial SLA. |
@@ -98,3 +98,25 @@ Connection counts are post-window snapshots. Each fault suite runs **after**
 the steady window and writes its own completion record. Missing fault records
 never count as success. A short local smoke run has no comparable CPU or memory
 isolation and cannot pass the report's duration checks.
+
+## Why dense publications retain their previous interval
+
+The [initial experiment](https://github.com/skrskr7799-design/Vpnshop/actions/runs/48926420570)
+exposed redundant catch-up queries. The next version folded readiness,
+candidate selection and future deadlines into one statement. Even after that
+change, the [immediate-wake experiment](https://github.com/skrskr7799-design/Vpnshop/actions/runs/48929834448)
+spent 26.51 CPU seconds per scheduled window against 19.91 for the reference.
+A [1.5 second batching experiment](https://github.com/skrskr7799-design/Vpnshop/actions/runs/48933173733)
+still cost 22.61 against 18.38 in that workload. There is no requirement to
+accelerate bulk publication at this cost. The dense stream therefore returns
+to the pre-existing poll budget. Isolated schedules keep their timer. The
+coalescer cannot filter any empty hint, including a revision or resubscription.
+Earlier subscription boundaries and panel deadlines remain independent.
+
+In the 1.5 second experiment all ten candidate fault suites passed. Two of ten
+historical reference suites missed the post-restart Worker readiness deadline
+after recording valid 900 second windows. An independent local restart test
+observed Prisma P1017 on successive reference Worker turns, consistent with
+stale pooled connections. The hosted failures identify the delayed service
+but do not establish the Prisma error code. Retain these failures in the
+record. Never retry a measurement to replace a failed fault result.

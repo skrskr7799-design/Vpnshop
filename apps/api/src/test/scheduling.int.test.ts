@@ -167,10 +167,13 @@ it("batches only a dense offer stream and leaves revision and catch-up hints imm
     expect(offers.delay(400)).toBe(400);
     vi.advanceTimersByTime(500);
     expect(offers.coalesce("p")).toBe(false);
+    expect(offers.delay(100)).toBe(100);
+    vi.advanceTimersByTime(500);
+    expect(offers.coalesce("p")).toBe(false);
     expect(offers.coalesce("p")).toBe(true);
     expect(offers.coalesce("")).toBe(false);
-    expect(offers.delay(10)).toBe(1500);
-    vi.advanceTimersByTime(2001);
+    expect(offers.delay(10)).toBe(Infinity);
+    vi.advanceTimersByTime(3001);
     expect(offers.coalesce("p")).toBe(false);
     expect(offers.delay(10)).toBe(10);
   } finally { vi.useRealTimers(); }
