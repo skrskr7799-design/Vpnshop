@@ -1,0 +1,39 @@
+name: RTE-06 Evidence review
+on:
+  push:
+    branches: [work/runtime-efficiency]
+    paths: ['.github/workflows/runtime-evidence.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Attribute post-measurement faults independently of completed windows
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          run=48926420570
+          test "$(gh run view "$run" --json headSha --jq .headSha)" = 008a2491b221fa4615010d610aaa183de3a1ef92
+          gh run watch "$run" --interval 90 > /dev/null
+          gh run download "$run" --dir results
+          gh run view "$run" --json jobs --jq '.jobs[]|select(.conclusion=="failure")|.databaseId' |
+          while read -r id; do
+            [[ "$id" =~ ^[0-9]+$ ]]
+            lines=$(gh api "repos/$GH_REPO/actions/jobs/$id/logs" |
+              grep -oE 'lab.py", line [0-9]+, in [a-z_]+|AssertionError|RuntimeError|TimeoutExpired' | paste -sd, -)
+            echo "::notice title=Fault $id::$lines"
+          done
+          python3 - <<'PY'
+          import json, pathlib
+          summaries = sorted(pathlib.Path("results").glob("*/summary.json"))
+          for path in summaries:
+              row = json.loads(path.read_text())
+              assert row["seconds"] >= 900 and not row["smoke"]
+              print("::notice title="+path.parent.name+"::"+json.dumps(row))
+          assert len(summaries) == 20
+          PY
