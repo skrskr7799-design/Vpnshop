@@ -123,6 +123,19 @@ it("measures scoped background work against the disposable PostgreSQL database",
   });
   await worker("heartbeat.write-and-prune", "eight-stale-rows", () => writeWorkerHeartbeat(owner, true));
   expect(await prisma.workerHeartbeat.count()).toBe(1);
+  const where = { id: owner };
+  const original = await prisma.workerHeartbeat.findUniqueOrThrow({ where });
+  await writeWorkerHeartbeat(owner, true);
+  expect((await prisma.workerHeartbeat.findUniqueOrThrow({ where })).readyChangedAt).toEqual(original.readyChangedAt);
+  await writeWorkerHeartbeat(owner, false);
+  const stopped = await prisma.workerHeartbeat.findUniqueOrThrow({ where });
+  expect(stopped.ready).toBe(false);
+  expect(stopped.readyChangedAt).toEqual(stopped.observedAt);
+  const future = new Date(+stopped.observedAt + 172_800_000);
+  await prisma.workerHeartbeat.update({ where, data: { observedAt: future } });
+  await writeWorkerHeartbeat(owner, true);
+  expect(await prisma.workerHeartbeat.findUniqueOrThrow({ where })).toMatchObject({ ready: false, observedAt: future });
+  await prisma.workerHeartbeat.update({ where, data: original });
 
   const job = await worker("claimRevision", "due", () => claimRevision(owner, 5000));
   expect(job).not.toBeNull();

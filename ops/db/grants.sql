@@ -121,13 +121,8 @@ GRANT SELECT ON ALL TABLES IN SCHEMA public TO mzt_backup;
 -- This view is the monitor role's only business data surface. It exposes aggregates.
 CREATE OR REPLACE VIEW mzt_operational_metrics WITH (security_barrier=true) AS
 SELECT
-  (SELECT COUNT(*) FROM "FulfillmentJob" j JOIN "DesiredAssignment" d ON d.id=j."assignmentId"
-    JOIN "Subscription" s ON s.id=d."subscriptionId" AND s.revision=d.revision
-    WHERE j.status IN ('PENDING','RETRY_WAIT','VERIFY_PENDING','NEEDS_REVIEW'))::bigint AS queue_depth,
-  COALESCE((SELECT GREATEST(0,EXTRACT(EPOCH FROM (timezone('utc',clock_timestamp())-MIN(j."nextAttemptAt"))))
-    FROM "FulfillmentJob" j JOIN "DesiredAssignment" d ON d.id=j."assignmentId"
-    JOIN "Subscription" s ON s.id=d."subscriptionId" AND s.revision=d.revision
-    WHERE j.status IN ('PENDING','RETRY_WAIT','VERIFY_PENDING') AND j."nextAttemptAt" <= timezone('utc',clock_timestamp())),0)::double precision AS oldest_ready_seconds,
+  queue.depth AS queue_depth,
+  GREATEST(0,EXTRACT(EPOCH FROM (timezone('utc',clock_timestamp())-queue.oldest)))::double precision AS oldest_ready_seconds,
   (SELECT COUNT(*) FROM "FulfillmentLease" WHERE "jobId" IS NOT NULL AND "expiresAt" <= clock_timestamp())::bigint AS expired_leases,
   COALESCE((SELECT GREATEST(0,EXTRACT(EPOCH FROM (timezone('utc',clock_timestamp())-MAX("observedAt"))))
     FROM "WorkerHeartbeat" WHERE ready),-1)::double precision AS worker_heartbeat_age_seconds,
@@ -142,7 +137,15 @@ SELECT
   current_setting('max_connections')::bigint AS postgres_max_connections,
   COALESCE((SELECT GREATEST(0,EXTRACT(EPOCH FROM (clock_timestamp()-last_archived_time))) FROM pg_stat_archiver),-1)::double precision
     AS wal_archive_age_seconds,
-  (SELECT failed_count FROM pg_stat_archiver)::bigint AS wal_archive_failures;
+  (SELECT failed_count FROM pg_stat_archiver)::bigint AS wal_archive_failures
+FROM (
+  SELECT COUNT(*) AS depth,
+    MIN(j."nextAttemptAt") FILTER (WHERE j.status IN ('PENDING','RETRY_WAIT','VERIFY_PENDING')
+      AND j."nextAttemptAt" <= timezone('utc',clock_timestamp())) AS oldest
+  FROM "FulfillmentJob" j JOIN "DesiredAssignment" d ON d.id=j."assignmentId"
+    JOIN "Subscription" s ON s.id=d."subscriptionId" AND s.revision=d.revision
+  WHERE j.status IN ('PENDING','RETRY_WAIT','VERIFY_PENDING','NEEDS_REVIEW')
+) queue;
 GRANT SELECT ON mzt_operational_metrics TO mzt_monitor;
 
 
