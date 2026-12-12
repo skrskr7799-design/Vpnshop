@@ -3,10 +3,10 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { env } from "../config/env";
 import { BackgroundWake } from "../lib/background";
 import { prisma } from "../lib/prisma";
-import { wakeWorker } from "../lib/wake";
+import { wakePublication, wakeWorker } from "../lib/wake";
 import { publishCandidates } from "../modules/commerce/offer-publications";
 import { createFulfillmentWorker } from "../modules/fulfillment/fulfillment.worker";
-import { workerMaintenance } from "../modules/fulfillment/worker-schedule";
+import { publicationWindow, workerMaintenance } from "../modules/fulfillment/worker-schedule";
 import { deliverNext, enqueueMail, mailSchedule } from "../modules/mail/outbox";
 import { resetDatabase } from "./db";
 
@@ -26,7 +26,7 @@ async function publisher() {
       planId: plan.id, planRevision: plan.revision, actorId: owner.id, name: plan.name, deviceLimit: 3,
       durationMonths: 1, currency: "RUB", amountMinor: 15000, dueAt: new Date(Date.now() + delay),
     } });
-    if (notify) await wakeWorker(tx);
+    if (notify) await wakePublication(tx);
     return entry;
   });
 }
@@ -157,4 +157,21 @@ it("stops between claims and catches up committed backlog on a fresh subscriptio
     await until(async () => { expect(await prisma.offerVersion.count()).toBe(4); });
     expect(await prisma.auditLog.count({ where: { action: "plan.scheduled_publication" } })).toBe(4);
   } finally { await next.stop(); }
+});
+
+it("batches only a dense offer stream and leaves revision and catch-up hints immediate", () => {
+  vi.useFakeTimers();
+  try {
+    const offers = publicationWindow();
+    expect(offers.coalesce("p")).toBe(false);
+    expect(offers.delay(400)).toBe(400);
+    vi.advanceTimersByTime(500);
+    expect(offers.coalesce("p")).toBe(false);
+    expect(offers.coalesce("p")).toBe(true);
+    expect(offers.coalesce("")).toBe(false);
+    expect(offers.delay(10)).toBe(1500);
+    vi.advanceTimersByTime(2001);
+    expect(offers.coalesce("p")).toBe(false);
+    expect(offers.delay(10)).toBe(10);
+  } finally { vi.useRealTimers(); }
 });

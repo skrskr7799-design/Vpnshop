@@ -80,6 +80,7 @@ def await_ready():
         if not unavailable:
             return
         time.sleep(.25)
+    print("::error title=Readiness deadline::Unavailable services " + ",".join(sorted(unavailable)), flush=True)
     raise RuntimeError("runtime failed to recover " + ",".join(sorted(unavailable)))
 
 
@@ -95,7 +96,7 @@ def enqueue(db, batch, size, delay):
           FROM "Plan" WHERE id LIKE %s RETURNING id,xmin)
           INSERT INTO written SELECT id,%s,xmin FROM added""", (delay, f"p{batch}-%", batch))
         if candidate:
-            db.execute("SELECT pg_notify('mzt_worker_wake','')")
+            db.execute("SELECT pg_notify('mzt_worker_wake','p')")
 
 
 def cpu():

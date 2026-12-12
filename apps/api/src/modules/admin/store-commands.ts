@@ -1,4 +1,4 @@
-import { wakeWorker } from "../../lib/wake";
+import { wakePublication } from "../../lib/wake";
 import { lockRegistrationPolicyChange, registrationSettings } from "../auth/registration-policy";
 import type { Prisma } from "@prisma/client";
 import { createPlanSchema, emailField, supportText, updatePlanSchema } from "@vpn/shared";
@@ -103,7 +103,7 @@ export const storeCommands = {
     const row = await ctx.db.offerPublication.create({ data: {
       ...terms, dueAt: time, planId: plan.id, planRevision: plan.revision, actorId: ctx.actor.userId,
     } });
-    await wakeWorker(ctx.db);
+    await wakePublication(ctx.db);
     return { id: row.id, planRevision: row.planRevision, status: row.status, dueAt };
   }),
   "plan.cancel_schedule": command("plans:write", z.strictObject({ publicationId: id }), async (ctx, input) => {
@@ -113,7 +113,7 @@ export const storeCommands = {
       data: { status: "CANCELED", finishedAt: await dbNow(ctx.db) },
     });
     if (!changed.count) throw new AppError(409, "OFFER_SCHEDULE_CHANGED");
-    await wakeWorker(ctx.db);
+    await wakePublication(ctx.db);
     return { id: input.publicationId, status: "CANCELED" };
   }),
   "plan.update": command("plans:write", updatePlanSchema, async (ctx, input) => {

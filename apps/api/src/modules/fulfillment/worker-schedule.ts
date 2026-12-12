@@ -5,6 +5,26 @@ import { publishCandidates } from "../commerce/offer-publications";
 import { schemaReady } from "../health/health.routes";
 import { refreshDueAssignments } from "../subscriptions/store";
 
+// The first two offers always wake the consumer. Only a sustained stream
+// shares a timer. New subscription, campaign and catch-up hints bypass it.
+export function publicationWindow() {
+  let previous = -Infinity;
+  let burstUntil = -Infinity;
+  return {
+    coalesce(hint: string) {
+      if (hint !== "p") return false;
+      const now = performance.now();
+      const batching = now < burstUntil;
+      if (now - previous < 1000) burstUntil = now + 2000;
+      previous = now;
+      return batching;
+    },
+    delay(offerMs: number) {
+      return performance.now() < burstUntil ? 1500 : offerMs;
+    },
+  };
+}
+
 type Deadlines = {
   ready: boolean;
   now: Date;
@@ -43,6 +63,8 @@ export async function workerMaintenance(panel: boolean, stopping: () => boolean)
   if (!stopping() && (panel || (boundary && boundary <= now))) processed += await refreshDueAssignments(20, panel, stopping);
   if (!stopping() && row.offers) processed += await publishCandidates(row.offers, stopping);
   if (!stopping() && campaign) processed += await deliverCampaignBatch();
-  const next = Math.min(...[boundary, publication, panelDue].flatMap(at => at && at > now ? [+at - +now] : []));
-  return { processed, campaign, fullBatch: row.offers?.length === 10, delay: Math.max(1, next - (performance.now() - started)) };
+  const elapsed = performance.now() - started;
+  const offerMs = publication ? Math.max(1, +publication - +now - elapsed) : Infinity;
+  const next = Math.min(...[boundary, panelDue].flatMap(at => at && at > now ? [+at - +now] : []));
+  return { processed, campaign, fullBatch: row.offers?.length === 10, offerMs, delay: Math.max(1, next - elapsed) };
 }

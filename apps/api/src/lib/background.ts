@@ -13,7 +13,8 @@ export class BackgroundWake {
   private stopped = false;
   private subscribed = false;
 
-  constructor(private readonly channel: Channel, private readonly degraded: () => void) {}
+  constructor(private readonly channel: Channel, private readonly degraded: () => void,
+    private readonly coalesce?: (hint: string) => boolean) {}
 
   get listening() { return this.subscribed; }
 
@@ -44,7 +45,7 @@ export class BackgroundWake {
       client.on("error", lost);
       client.on("end", lost);
       client.on("notification", event => {
-        if (event.channel === this.channel) this.signal();
+        if (event.channel === this.channel && !this.coalesce?.(event.payload ?? "")) this.signal();
       });
       await client.connect();
       await client.query(this.channel === "mzt_worker_wake" ? "LISTEN mzt_worker_wake" : "LISTEN mzt_mail_wake");

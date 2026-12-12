@@ -1,5 +1,5 @@
 import { BackgroundWake } from "../../lib/background";
-import { workerMaintenance } from "./worker-schedule";
+import { publicationWindow, workerMaintenance } from "./worker-schedule";
 import { randomUUID } from "node:crypto";
 import { DEFAULT_LEASE_MS, MAX_HEARTBEAT_INTERVAL_MS, MAX_JOBS_PER_TICK, POLL_INTERVAL_MS } from "./fulfillment.constants";
 import { processJob, type ProcessorDeps } from "./fulfillment.processor";
@@ -23,8 +23,9 @@ export function createFulfillmentWorker(options: WorkerOptions) {
   const heartbeatMs = Math.min(MAX_HEARTBEAT_INTERVAL_MS, Math.floor(leaseMs / 3));
   let stopping = false;
   let loop: Promise<void> | undefined;
+  const publications = publicationWindow();
   const wake = new BackgroundWake("mzt_worker_wake", () =>
-    options.log.warn({ reasonCode: "WORKER_LISTEN_FALLBACK" }, "Using bounded polling"));
+    options.log.warn({ reasonCode: "WORKER_LISTEN_FALLBACK" }, "Using bounded polling"), publications.coalesce);
   let nextDelay = pollMs;
   let idleDelay = pollMs;
   let nextRoutine = 0;
@@ -71,7 +72,7 @@ export function createFulfillmentWorker(options: WorkerOptions) {
     let localProcessed = 0;
     if (options.scheduled) {
       const local = await workerMaintenance(!!options.panel, () => stopping);
-      dueAt = performance.now() + local.delay;
+      dueAt = performance.now() + Math.min(local.delay, publications.delay(local.offerMs));
       campaignBatch = local.campaign;
       if (local.fullBatch && local.processed > 0) nextDelay = Math.min(nextDelay, 100);
       localProcessed = local.processed;

@@ -21,7 +21,7 @@ All existing provider admission checks apply.
 | Revision fulfillment, manual verification and late response | Assignment creation, operator verification, recheck and settlement signal Worker. Future nextAttemptAt sets a timer. Up to 50 serial claims, then yield. | Staging only. Preserve panel verification, lease, owner, generation, verify-first recovery, retry delays and existing write budget. A failed panel gate pauses remote work. Expired running leases are rediscovered within a polling turn. |
 | Panel access | Enqueue and operator recheck signal Worker. Future checkAt participates in the timer. | Retain the committed one-write reservation, deferred check and readback. Self-deferral is discovered on the next bounded scan. |
 | Discovery, inventory and adoption | Check routine panel work at most once per 3 s after a turn. Discovery remains gated at 60 s and inventory keeps its configured due time and page limit. | Bounded polling avoids extra upstream calls on a burst of local hints. Resume from persisted state. Worker progress required. |
-| Offer publication | Admin schedule/cancel sends a hint. Read up to 10 due heads and the next future time together. After a productive full batch check again within 100 ms. | Revalidate schedule, time, plan and actor inside each original transaction. Skip locked plans. No successful work means no tight rescan. |
+| Offer publication | Admin schedule/cancel sends a hint. Read up to 10 due heads and the next future time together. Two publication hints less than 1 s apart enable 1.5 s batching for a 2 s rolling window. Earlier subscription and panel deadlines retain priority. After a productive full batch check again within 100 ms. | Revalidate schedule, time, plan and actor inside each original transaction. Skip locked plans. No successful work means no tight rescan. |
 | Audience campaigns | Signal once on committed enqueue. Retain batches of 25 and per-recipient checks. After a productive campaign turn use 250 ms, then 1 s and 3 s when idle. | The batch remains atomic. Resume remaining recipients after failure. Same Worker readiness. |
 | Notification outbox | Mail enqueue signals its own channel. Recompute the earliest expiry or eligible retry including lease and attempt cap. Keep one delivery attempt per 3 s minimum start spacing. Idle hints coalesce for up to 100 ms. | Keep encryption, claim predicate, 2 minute lease, 60 s retry and SMTP failure semantics. Retried due times are picked up through the existing consumer's next scan. No external SMTP needed in the lab. |
 | Billing | Preserve RTE-03, including positive evidence for omission and guarded retention on uncertainty. A retained process checks the database every 3 s. | No financial adapter admitted. Inbox, unknown outcomes, reconciliation and refunds remain mock-only. There is no live financial dispatcher to accelerate. No extra listener or change to financial SLA. |
@@ -29,14 +29,13 @@ All existing provider admission checks apply.
 
 ## Failure boundaries
 
-* The shared wake latch clears **before** a scan. An empty, static channel hint
+* The shared wake latch clears **before** a scan. A constant channel hint
   during a scan remains pending. Repeated hints coalesce. A minimum yield of up to
   50 ms protects Worker from a hint flood. The timer can expire earlier for a
   known deadline. Business predicates always reread authorized state.
 * Initial LISTEN precedes catch-up. On an error, continue scanning at most 3 s
   apart when idle. Retry the dedicated connection after 250 ms, doubling up to
-  30 s. Successful resubscription forces another scan. The channel carries no
-  identifiers. Any database client able to notify can cause an extra check.
+  30 s. Successful resubscription forces another scan. Only publication hints carry a fixed single letter (p). No identifiers or job data are sent. Any database client able to notify can cause an extra check.
   PostgreSQL can reject a notifying transaction if its notification queue is full.
   Such a transaction fails atomically. Never hold the listener in a transaction.
 * Worker uses one read for the schema floor, period, offer and campaign heads
@@ -67,7 +66,7 @@ The application stage and static probe are used unchanged. A network-isolated
 lab runs PostgreSQL 17, the three actual Node entrypoints, Prisma, the listener
 sessions, five-second readiness probes and the Python driver within one 2 CPU,
 4 GiB cgroup. It uses the project's migrations and role grants. The driver
-creates disposable fixtures directly with SQL and emits the same empty hint
+creates disposable fixtures directly with SQL and emits the same publication hint
 as the candidate writer. No live API, SMTP, payment or panel traffic is used.
 The lab measures the background stack, excluding web requests, monitoring and
 the external ingress. The SQL writer and sampler are included in CPU costs.
