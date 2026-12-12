@@ -22,19 +22,6 @@ jobs:
           echo "::notice::Validated measurement source"
           gh run download "$run" --dir results
           echo "::notice::Downloaded evidence"
-          gh run view "$run" --json jobs --jq '.jobs[]|select(.conclusion=="failure")|.databaseId' |
-          while read -r id; do
-            [[ "$id" =~ ^[0-9]+$ ]]
-            gh api "repos/$GH_REPO/actions/jobs/$id/logs" > "job-$id"
-            python3 - "$id" <<'PY'
-          import re,sys,pathlib
-          job=sys.argv[1]
-          log=pathlib.Path("job-"+job).read_text(errors="replace")
-          lines=re.findall(r'lab.py", line [0-9]+|[A-Za-z]+(?:Error|Exception|Expired)|exit code [0-9]+|server (?:stopped|started)|runtime failed to recover|ready without PostgreSQL',log)
-          print("::notice title=Fault "+job+"::"+",".join(lines[-18:]))
-          assert lines
-          PY
-          done
           python3 - <<'PY'
           import json, pathlib
           summaries = sorted(pathlib.Path("results").glob("*/summary.json"))
@@ -44,3 +31,15 @@ jobs:
               print("::notice title="+path.parent.name+"::"+json.dumps(row))
           assert len(summaries) == 20
           PY
+          for id in 150477913504 150477913507 150477913523; do
+            echo "::notice::Inspecting job $id"
+            gh run view "$run" --job "$id" --log-failed > "job-$id"
+            python3 - "$id" <<'PY'
+          import re,sys,pathlib
+          job=sys.argv[1]
+          log=pathlib.Path("job-"+job).read_text(errors="replace")
+          lines=re.findall(r'lab.py", line [0-9]+|[A-Za-z]+(?:Error|Exception|Expired)|exit code [0-9]+|server (?:stopped|started)|runtime failed to recover|ready without PostgreSQL',log)
+          print("::notice title=Fault "+job+"::"+",".join(lines[-18:]))
+          assert lines
+          PY
+          done
