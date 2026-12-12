@@ -39,7 +39,7 @@ def summary(folder):
         data["peakTime"] = round(sum(g[1] for g in peaks),4)
         if peaks:
             data["largest"] = max(peaks,key=lambda g:g[2])[:3]
-        if scenario == "backlog":
+        if scenario in ("backlog","overlap"):
             end = {}
             for batch,status,lag,elapsed,begin in jobs:
                 if elapsed is not None:

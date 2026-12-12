@@ -48,7 +48,7 @@ boot() {
 run_window() {
   phase=$1
   # Read-only GET requests do not extend the 30 min admin idle window.
-  if [[ $1 == parallel || $1 == backlog ]]; then bash "$LAB/login.sh" "$tmp" verify; fi
+  if [[ $1 == overlap || $1 == parallel || $1 == backlog ]]; then bash "$LAB/login.sh" "$tmp" verify; fi
   sleep 35
   sudo -n /usr/bin/python3 -B "$LAB/lab.py" "$1" "$VARIANT" "$duration" "$out" "$tmp" "$COMPOSE_PROJECT_NAME"
 }
@@ -59,7 +59,7 @@ if [[ $LANE == idle || $LANE == trial ]]; then
   boot clean
   run_window clean
 fi
-if [[ $LANE == api || $LANE == trial ]]; then
+if [[ $LANE == aligned || $LANE == api || $LANE == trial ]]; then
   decide empty
   boot login
   bash "$LAB/login.sh" "$tmp" "${stack[@]}"
@@ -69,6 +69,7 @@ decide retained
 boot retained
 case $LANE in
   idle) run_window retained ;;
+  aligned) run_window control; run_window overlap ;;
   api) run_window ordinary; run_window parallel; run_window backlog ;;
   jobs) run_window rare; run_window dense; run_window busy ;;
   trial) run_window backlog ;;

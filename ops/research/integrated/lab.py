@@ -132,10 +132,14 @@ class Traffic:
 
 
 def produce(db, scenario, start, duration, tmp, candidate):
-    traffic = Traffic(tmp) if scenario in ("ordinary","parallel","backlog") else None
-    period,size,delay = {"rare":(7.1,1,0),"dense":(.55,1,1700),"busy":(.4,1,0),"backlog":(45,60,0)}.get(scenario,(1,0,0))
-    burst = 12 if scenario=="parallel" else 1
-    spacing = 10 if burst>1 else 1
+    traffic = Traffic(tmp) if scenario in ("ordinary","parallel","backlog","control","overlap") else None
+    period,size,delay = {"rare":(7.1,1,0),"dense":(.55,1,1700),"busy":(.4,1,0),"backlog":(45,60,0),"overlap":(45,60,0)}.get(scenario,(1,0,0))
+    aligned = scenario in ("control","overlap")
+    burst = 12 if aligned or scenario=="parallel" else 1
+    def deadline(index):
+        if aligned:
+            return (index//3)*45 + .05 + .18*(index%3)
+        return index*(10 if burst>1 else 1)
     batch = tick = 0
     requests = []
     renewed = False
@@ -161,15 +165,15 @@ def produce(db, scenario, start, duration, tmp, candidate):
             if traffic and t >= 780 and not renewed:
                 traffic.login()
                 renewed = True
-            if traffic and t >= tick*spacing and tick*spacing < duration-1:
+            if traffic and t >= deadline(tick) and deadline(tick) < duration-1:
                 for zone,path in [("public","/api/me/subscription"),("admin","/api/me")]:
                     for _ in range(burst):
                         requests.append(pool.submit(traffic.get,zone,path,start))
-                    if tick%10==0:
+                    if not aligned and tick%10==0:
                         requests.append(pool.submit(traffic.get,zone,"/login",start))
                 tick += 1
             time.sleep(max(.001,min(.2,batch*period-t if size and batch*period < duration-(5 if duration<100 else 35) else 1,
-                                    tick*spacing-t if traffic and tick*spacing < duration-1 else 1)))
+                                    deadline(tick)-t if traffic and deadline(tick) < duration-1 else 1)))
     return batch*size,[r.result() for r in requests]
 
 
@@ -251,6 +255,8 @@ def measure(scenario, variant, duration, out, tmp, project):
           sum(r[1] for r in sql),len(groups),report["lag"],report["drain"],report["public"],report["admin"],report["errors"]]))
     if report["errors"]:
         print("::error::HTTP status "+str(sorted({(r[1],r[2],r[3]) for r in http if r[3]!=200})))
+    if scenario in ("control","overlap"):
+        assert len(http)==1440
     assert not report["errors"], sorted({r[3] for r in http})
 
 
