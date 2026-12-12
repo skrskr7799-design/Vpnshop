@@ -9,7 +9,7 @@ async function query(path) {
   return (await response.json()).data;
 }
 const report = {};
-for (const metric of ["scrape_duration_seconds", "scrape_samples_scraped", "up"]) {
+for (const metric of ["scrape_duration_seconds", "scrape_samples_scraped", "up", "mzt_postgres_up", "mzt_queue_depth"]) {
   const { result } = await query("query?query=" + encodeURIComponent(metric + "[17m]"));
   report[metric] = Object.fromEntries(result.map(({metric, values}) => [metric.job, values]));
 }

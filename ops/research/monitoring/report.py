@@ -48,7 +48,12 @@ for job in ("public-api", "admin-api", "postgres-operations"):
     def inside(t):
         return short[0][0] <= t < short[-1][1] - 0.3
     samples = [(t, float(v)*1000) for t, v in prom["scrape_duration_seconds"][job] if inside(t)]
-    assert len(samples) >= 29 and all(float(v) == 1 for t, v in prom["up"][job] if inside(t))
+    assert len(samples) >= 29
+    for metric in (["up", "mzt_postgres_up", "mzt_queue_depth"] if job == "postgres-operations" else ["up"]):
+        evidence = {t: float(v) for t, v in prom[metric][job] if inside(t)}
+        assert set(evidence) == {t for t, _ in samples}, (job, metric)
+        if metric != "mzt_queue_depth":
+            assert all(value == 1 for value in evidence.values()), (job, metric)
     costs = []
     for t, ms in samples:
         overlapping = [(a, b, c) for a, b, c in short if b > t and a <= t + ms/1000]

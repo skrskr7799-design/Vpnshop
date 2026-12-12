@@ -19,6 +19,7 @@ python3 "$lab/report.py" "$out"
 # Prevent synthetic jobs from entering any handlers. Keep monitoring online.
 dc stop -t 25 worker billing public-api admin-api
 sql7() { dc exec -T db psql -XqAt -U postgres -d vpnshop -v ON_ERROR_STOP=1; }
+sql7 < "$lab/queue.sql"
 { echo 'CREATE TEMP TABLE rte07_disposable(id int);'; cat "$lab/fixture.sql"; } | sql7
 python3 "$lab/plans.py" generate | sql7 > "$out/plans.jsons"
 python3 "$lab/plans.py" "$out/plans.jsons"

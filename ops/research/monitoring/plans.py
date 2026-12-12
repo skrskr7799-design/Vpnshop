@@ -30,16 +30,23 @@ END $$;""")
     source = Path("apps/api/src/modules/fulfillment/worker-heartbeat.ts").read_text()
     upsert, = [s for s in source.split("`")[1::2] if 'INSERT INTO "WorkerHeartbeat"' in s]
     upsert = upsert.replace("${heartbeatId}", "'rte7-test'").replace("${ready}", "true")
-    upsert = upsert.replace("${observedAt}", "'2026-01-01'::timestamp")
+    upsert = upsert.replace("${observedAt}", ":'stamp'::timestamp")
     for _ in range(repeats):
         explain("SELECT clock_timestamp() AT TIME ZONE 'UTC' AS now")
+        # Separate successive indexed timestamps, outside the timed statements.
+        print(r"""DO $$ BEGIN PERFORM pg_sleep(0.002); END $$;
+SELECT date_trunc('milliseconds',clock_timestamp() AT TIME ZONE 'UTC') AS stamp \gset""")
         explain(upsert)
+        print(r"""SELECT "observedAt" - interval '24 hours' AS cutoff
+          FROM "WorkerHeartbeat" WHERE id='rte7-test' \gset""")
         # Same strict cutoff and role, no ORM/network timing in these plans.
-        prune = """DELETE FROM "WorkerHeartbeat" WHERE "observedAt" < '2025-12-31'"""
+        prune = """DELETE FROM "WorkerHeartbeat" WHERE "observedAt" < :'cutoff'::timestamp"""
         explain(prune)
         print("""INSERT INTO "WorkerHeartbeat"(id,"observedAt",ready)
-          SELECT 'rte7-test-'||i,'2025-12-01',false FROM generate_series(1,8) i;""")
+          SELECT 'rte7-test-'||i,:'cutoff'::timestamp - interval '1 day',false FROM generate_series(1,8) i;""")
         explain(prune)
+        print("""DO $$ BEGIN IF EXISTS (SELECT 1 FROM "WorkerHeartbeat" WHERE id LIKE 'rte7-test-%')
+          THEN RAISE EXCEPTION 'prune failed'; END IF; END $$;""")
     print("ROLLBACK;")
 
 
