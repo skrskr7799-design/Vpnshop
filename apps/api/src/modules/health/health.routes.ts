@@ -1,17 +1,20 @@
+import { Prisma } from "@prisma/client";
 import type { FastifyInstance } from "fastify";
 import { prisma } from "../../lib/prisma";
 
 export const schemaFloor = "20261202000400_mzt_identity";
 
+export const schemaReady = Prisma.sql`EXISTS (
+  SELECT 1 FROM "_prisma_migrations" WHERE migration_name = ${schemaFloor}
+    AND finished_at IS NOT NULL AND rolled_back_at IS NULL
+) AND NOT EXISTS (
+  SELECT 1 FROM "_prisma_migrations" WHERE finished_at IS NULL AND rolled_back_at IS NULL
+)`;
+
 export async function databaseReady() {
   try {
     const [row] = await prisma.$queryRaw<{ ready: boolean }[]>`
-      SELECT EXISTS (
-        SELECT 1 FROM "_prisma_migrations" WHERE migration_name = ${schemaFloor}
-          AND finished_at IS NOT NULL AND rolled_back_at IS NULL
-      ) AND NOT EXISTS (
-        SELECT 1 FROM "_prisma_migrations" WHERE finished_at IS NULL AND rolled_back_at IS NULL
-      ) AS ready`;
+      SELECT ${schemaReady} AS ready`;
     return row?.ready === true;
   } catch { return false; }
 }

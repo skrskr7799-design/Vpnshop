@@ -101,7 +101,7 @@ services:
       public-db:
       public-metrics: {ipv4_address: 172.30.76.10}
     healthcheck:
-      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/api/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: [CMD, /usr/local/bin/mzt-probe, public-api]
       interval: 5s
       timeout: 4s
       retries: 15
@@ -132,7 +132,7 @@ services:
       admin-db:
       admin-metrics: {ipv4_address: 172.30.77.11}
     healthcheck:
-      test: [CMD, node, -e, "fetch('http://127.0.0.1:3001/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: [CMD, /usr/local/bin/mzt-probe, admin-api]
       interval: 5s
       timeout: 4s
       retries: 15
@@ -145,7 +145,7 @@ services:
     secrets: [worker_url]
     networks: [tasks-db]
     healthcheck:
-      test: [CMD, node, -e, "fetch('http://127.0.0.1:3002/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: [CMD, /usr/local/bin/mzt-probe, worker]
       interval: 5s
       timeout: 4s
       retries: 15
@@ -157,7 +157,7 @@ services:
     secrets: [billing_url]
     networks: [finance-db]
     healthcheck:
-      test: [CMD, node, -e, "fetch('http://127.0.0.1:3003/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: [CMD, /usr/local/bin/mzt-probe, billing]
       interval: 5s
       timeout: 4s
       retries: 15
@@ -169,7 +169,7 @@ services:
     secrets: [notifications_url, smtp_url, mail_key]
     networks: [notifications-db]
     healthcheck:
-      test: [CMD, node, -e, "fetch('http://127.0.0.1:3004/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: [CMD, /usr/local/bin/mzt-probe, notifications]
       interval: 5s
       timeout: 4s
       retries: 15

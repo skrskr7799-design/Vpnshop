@@ -10,11 +10,19 @@ previous=v2.3.0
 candidate=v99.0.0
 notes_args=()
 patch=false
+runtime_probe=false
+published_sha=5f02cfb4cedee243a92fa2d5528599ce1c0aeea6
 if [[ ${1:-} == --v2.4.1 ]]; then
   previous=v2.4.0
   candidate=v2.4.1
   patch=true
   notes_args=(--notes "$PWD/docs/releases/V2.4.1_RELEASE_NOTES.json")
+elif [[ ${1:-} == --runtime-probe ]]; then
+  previous=v2.4.1
+  patch=true
+  runtime_probe=true
+  published_sha=b20a184bf932003954b3fecfa6f76340f978a7a4
+  notes_args=(--notes "$PWD/ops/scripts/runtime_probe_fixture_notes.json")
 fi
 port=18443
 admin_port=18444
@@ -43,6 +51,17 @@ cleanup() {
   local status=$1 line=$2
   if [[ $status != 0 ]]; then
     printf '::error title=Standalone acceptance phase::%s failed at line %s\n' "$phase" "$line"
+    # Preserve the failure and expose only project-local process state. Compare
+    # Docker's listing with inspect without dumping environment, labels or logs.
+    while read -r cid service state; do
+      [[ $cid =~ ^[0-9a-f]{64}$ && $service =~ ^[A-Za-z0-9_.-]+$ ]] || continue
+      details=$(docker inspect --format 'actual={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} restarts={{.RestartCount}}' "$cid") || details=unavailable
+      printf 'Project workload %s listed=%s %s\n' "$service" "$state" "$details"
+      if [[ $state != exited || $details != 'actual=exited exit=0 '* ]]; then
+        printf '::notice title=Project workload %s::listed=%s %s\n' "$service" "$state" "$details"
+      fi
+    done < <(docker ps --all --no-trunc --filter label=com.docker.compose.project=vpnshop-single \
+      --format '{{.ID}} {{.Label "com.docker.compose.service"}} {{.State}}')
     for state_file in "$root/state/role" "$root/state/last-successful-release" "$root/state/pending-update"; do
       if sudo -n test -f "$state_file"; then
         case "$state_file" in
@@ -72,7 +91,7 @@ vp() {
   fi
 }
 container() {
-  docker ps -aq --filter label=com.docker.compose.project=vpnshop-single \
+  docker ps -aq --filter "label=com.docker.compose.project=${test_project:-vpnshop-single}" \
     --filter "label=com.docker.compose.service=$1" --filter label=com.docker.compose.oneoff=False
 }
 set_setting() {
@@ -118,6 +137,7 @@ origins() {
   set_setting ADMIN_TLS_PORT "$admin_port"
 }
 sql() { docker exec -i "$(container db)" psql -U postgres -d vpnshop -XqAt -v ON_ERROR_STOP=1 "$@"; }
+source "$fixtures/monitor_acceptance.sh"
 db_fingerprint() { sql -c "SELECT md5(string_agg(id || checksum, ',' ORDER BY id)) FROM \"_prisma_migrations\""; }
 protected() {
   for service in db public-api worker billing; do
@@ -282,14 +302,23 @@ check_patch_access() {
   check_session
 }
 
+schema_snapshot() {
+  docker exec "$(container db)" pg_dump -U postgres --schema-only vpnshop |
+    sed '/^\\restrict /d; /^\\unrestrict /d'
+}
 patch_snapshot() {
   db_identity
   db_fingerprint
   controls
   sudo -n sha256sum "$root/state/applied-config"
   docker volume ls -q --filter label=com.docker.compose.project=vpnshop-single | sort
-  docker exec "$(container db)" pg_dump -U postgres --schema-only vpnshop |
-    sed '/^\\restrict /d; /^\\unrestrict /d' | sha256sum
+  if $runtime_probe; then
+    # Check the changed view separately against the exact target definition.
+    # Keep all owners, policies and ACLs in this comparison.
+    schema_snapshot | sed '/^CREATE VIEW public.mzt_operational_metrics /,/;$/d' | sha256sum
+  else
+    schema_snapshot | sha256sum
+  fi
   sudo -n find "$root/secrets" "$root/state/config-revisions/$(config_state)" -type f -print0 |
     sort -z | sudo -n xargs -0 sha256sum
   sql <<'SQL'
@@ -323,13 +352,13 @@ for image in $(jq -r '.images[].reference' "$tmp/predecessor/release-images.json
   docker pull "$image"
 done
 if $patch; then
-  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$fixtures" python3 - "$tmp/predecessor" <<'PY_PLAN'
+  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$fixtures" python3 - "$tmp/predecessor" "$published_sha" <<'PY_PLAN'
 from pathlib import Path
 import sys
 from release_bundle import manifest
 from v2_release import fingerprints, migration_history, verify_registry
 env, history, metadata = manifest(Path(sys.argv[1]))
-assert env["GIT_SHA"] == "5f02cfb4cedee243a92fa2d5528599ce1c0aeea6" and history == migration_history()
+assert env["GIT_SHA"] == sys.argv[2] and history == migration_history()
 current = fingerprints()
 reuse = sorted(name for name, previous in metadata["images"].items() if previous["fingerprint"] == current[name])
 assert "db" in reuse
@@ -347,54 +376,57 @@ gh attestation verify "$legacy_archive" -R skrskr7799-design/Vpnshop \
   --source-ref refs/heads/main --deny-self-hosted-runners
 # Use the already downloaded and verified bytes. The embedded installer still
 # checks the exact SHA before extracting the published artifact.
-sudo -n python3 "$harness" run --archive "$legacy_archive" "$tmp/previous/vpnshop.sh" install "$previous" --role single
-origins
-tls_material admin old
-tls_material public old
-if $patch; then configure_patch; else
-  install_tls admin old
-  install_tls public old
-fi
-openssl rand -base64 32 | sudo -n sh -c "umask 077; cat > '$root/secrets/logical_key'; chown 999:999 '$root/secrets/logical_key'; chmod 0400 '$root/secrets/logical_key'"
-# Validate the exact publisher-owned layout before the first native launch.
-previous_release="$root/releases/$previous"
-for directory in "$root" "$root/state" "$root/releases" "$root/secrets" "$root/backups" "$root/config" "$previous_release"; do
-  owner=$(sudo -n stat -c %u "$directory")
-  mode=$(sudo -n stat -c %a "$directory")
-  if [[ $owner != 0 ]] || (( 8#$mode & 022 )); then
-    printf '::error title=Published layout::%s has owner %s and mode %s\n' "$directory" "$owner" "$mode"
-    exit 1
+install_single() {
+  sudo -n python3 "$harness" run --archive "$legacy_archive" "$tmp/previous/vpnshop.sh" install "$previous" --role single
+  origins
+  tls_material admin old
+  tls_material public old
+  if $patch; then configure_patch; else
+    install_tls admin old
+    install_tls public old
   fi
-  [[ $(sudo -n stat -c %F "$directory") == directory ]]
-done
-vp up
-if $patch; then bring_up_patch_proxy; fi
-[[ $(get_public api/ready) == 200 ]]
-jq -nc --arg password "df5-$(openssl rand -hex 24)" \
-  '{email:"df5@example.invalid",password:$password,name:"DF5_Fixture"}' >"$tmp/registration"
-[[ $(get_public api/auth/register -H "Origin: $origin" -H 'Content-Type: application/json' \
-  --data-binary @"$tmp/registration") == 202 ]]
-sql <"$fixtures/v2_bundle_acceptance.sql"
-jq 'del(.name)' "$tmp/registration" >"$tmp/credentials"
-[[ $(get_public api/auth/login -H "Origin: $origin" -H 'Content-Type: application/json' \
-  -c "$tmp/customer.cookies" -D "$tmp/login.headers" --data-binary @"$tmp/credentials") == 200 ]]
-grep -Ei '^set-cookie: vpn_at=' "$tmp/login.headers" | grep -Eqi 'Secure'
-grep -Ei '^set-cookie: vpn_at=' "$tmp/login.headers" | grep -Eqi 'HttpOnly'
-grep -Ei '^set-cookie: vpn_at=' "$tmp/login.headers" | grep -Eqi 'SameSite=Lax'
-check_session() { [[ $(get_public api/me/subscription -b "$tmp/customer.cookies") == 200 ]]; }
-check_session
-controls >"$tmp/predecessor-controls"
-jq -e '.users == 1 and .orders == 1 and .payments == 1 and .ledger == 1 and .allocations == 1
-       and .grants == 1 and .jobs == 1' < <(head -n1 "$tmp/predecessor-controls") >/dev/null
-[[ $(wc -l <"$tmp/predecessor-controls") == 2 ]]
-vp backup
-if $patch; then
-  seed_patch_owner
-  check_patch_access
-  sudo -n sha256sum "$cli" | cut -d ' ' -f1 >"$tmp/published-cli"
-else
-  [[ ! -e $root/state/applied-config ]]
-fi
+  openssl rand -base64 32 | sudo -n sh -c "umask 077; cat > '$root/secrets/logical_key'; chown 999:999 '$root/secrets/logical_key'; chmod 0400 '$root/secrets/logical_key'"
+  # Validate the exact publisher-owned layout before the first native launch.
+  previous_release="$root/releases/$previous"
+  for directory in "$root" "$root/state" "$root/releases" "$root/secrets" "$root/backups" "$root/config" "$previous_release"; do
+    owner=$(sudo -n stat -c %u "$directory")
+    mode=$(sudo -n stat -c %a "$directory")
+    if [[ $owner != 0 ]] || (( 8#$mode & 022 )); then
+      printf '::error title=Published layout::%s has owner %s and mode %s\n' "$directory" "$owner" "$mode"
+      exit 1
+    fi
+    [[ $(sudo -n stat -c %F "$directory") == directory ]]
+  done
+  vp up
+  if $patch; then bring_up_patch_proxy; fi
+  [[ $(get_public api/ready) == 200 ]]
+  jq -nc --arg password "df5-$(openssl rand -hex 24)" \
+    '{email:"df5@example.invalid",password:$password,name:"DF5_Fixture"}' >"$tmp/registration"
+  [[ $(get_public api/auth/register -H "Origin: $origin" -H 'Content-Type: application/json' \
+    --data-binary @"$tmp/registration") == 202 ]]
+  sql <"$fixtures/v2_bundle_acceptance.sql"
+  jq 'del(.name)' "$tmp/registration" >"$tmp/credentials"
+  [[ $(get_public api/auth/login -H "Origin: $origin" -H 'Content-Type: application/json' \
+    -c "$tmp/customer.cookies" -D "$tmp/login.headers" --data-binary @"$tmp/credentials") == 200 ]]
+  grep -Ei '^set-cookie: vpn_at=' "$tmp/login.headers" | grep -Eqi 'Secure'
+  grep -Ei '^set-cookie: vpn_at=' "$tmp/login.headers" | grep -Eqi 'HttpOnly'
+  grep -Ei '^set-cookie: vpn_at=' "$tmp/login.headers" | grep -Eqi 'SameSite=Lax'
+  check_session() { [[ $(get_public api/me/subscription -b "$tmp/customer.cookies") == 200 ]]; }
+  check_session
+  controls >"$tmp/predecessor-controls"
+  jq -e '.users == 1 and .orders == 1 and .payments == 1 and .ledger == 1 and .allocations == 1
+         and .grants == 1 and .jobs == 1' < <(head -n1 "$tmp/predecessor-controls") >/dev/null
+  [[ $(wc -l <"$tmp/predecessor-controls") == 2 ]]
+  vp backup
+  if $patch; then
+    seed_patch_owner
+    check_patch_access
+    sudo -n sha256sum "$cli" | cut -d ' ' -f1 >"$tmp/published-cli"
+  else
+    [[ ! -e $root/state/applied-config ]]
+  fi
+}
+if ! $runtime_probe || [[ ${PATCH_ROLE:-single} == single ]]; then install_single; fi
 end
 
 heading "Build private immutable candidate bundle and upgrade with the predecessor CLI"
@@ -422,17 +454,6 @@ bundle="$tmp/candidate/vpnshop-deploy-$candidate.tar.gz"
 db_identity() {
   docker inspect "$(container db)" | jq -c '.[0] | {Id, started: .State.StartedAt, mounts: (.Mounts | sort_by(.Destination))}'
 }
-if $patch; then
-  (cd "$tmp/candidate" && sha256sum -c ./*.sha256)
-  bash -n "$tmp/candidate/vpnshop.sh"
-  python3 "$fixtures/v2_release.py" scan-bundle "$bundle"
-  patch_snapshot >"$tmp/patch-original"
-  sudo -n python3 "$harness" run --archive "$bundle" "$cli" update "$candidate" --dry-run
-  patch_snapshot >"$tmp/patch-planned"
-  cmp "$tmp/patch-original" "$tmp/patch-planned"
-fi
-before_db=$(db_identity)
-phase='Apply candidate using the published installer'
 update_candidate() {
   if ! sudo -n python3 "$harness" run --archive "$bundle" "$cli" update "$candidate" --yes \
       >"$tmp/update-launcher.log" 2>&1; then
@@ -442,7 +463,36 @@ update_candidate() {
   fi
   cat "$tmp/update-launcher.log"
 }
+if $runtime_probe && [[ ${PATCH_ROLE:-single} == core ]]; then
+  monitor_core
+  end
+  echo '::notice title=Core::Published CLI, view, repeated up, backup, restore and coordinated rollback verified'
+  exit 0
+fi
+if $patch; then
+  (cd "$tmp/candidate" && sha256sum -c ./*.sha256)
+  bash -n "$tmp/candidate/vpnshop.sh"
+  python3 "$fixtures/v2_release.py" scan-bundle "$bundle"
+  patch_snapshot >"$tmp/patch-original"
+  sudo -n python3 "$harness" run --archive "$bundle" "$cli" update "$candidate" --dry-run
+  patch_snapshot >"$tmp/patch-planned"
+  cmp "$tmp/patch-original" "$tmp/patch-planned"
+fi
+if $runtime_probe; then
+  legacy_view=$(monitor_hash)
+  target_view=$(monitor_expected)
+  [[ $legacy_view != "$target_view" ]]
+  monitor_check "$legacy_view" 0
+  schema_snapshot >"$tmp/full-legacy"
+fi
+before_db=$(db_identity)
+phase='Apply candidate using the published installer'
 update_candidate
+if $runtime_probe; then
+  phase='Reproduce v2.4.1 launcher skipping view-only changes'
+  monitor_check "$legacy_view" 0
+  schema_snapshot | cmp "$tmp/full-legacy" -
+fi
 phase='Start the updated deployment and verify its recorded configuration'
 vp up
 config_state >/dev/null
@@ -450,6 +500,28 @@ config_state >/dev/null
 if [[ $(db_identity) != "$before_db" ]]; then
   echo '::error::Compatible upgrade changed the database container, start time or mounts'
   exit 1
+fi
+check_application_healthchecks() {
+  local mode=$1 service
+  for service in public-api admin-api worker billing; do
+    docker inspect "$(container "$service")" | jq -e --arg mode "$mode" --arg service "$service" '
+      .[0] | .State.Health.Status == "healthy" and
+      (.Config.Healthcheck | .Interval == 5000000000 and .Timeout == 4000000000 and .Retries == 15 and
+       (if $mode == "probe" then .Test == ["CMD","/usr/local/bin/mzt-probe",$service]
+        else .Test[0:3] == ["CMD","node","-e"] end))
+    ' >/dev/null
+  done
+}
+if $runtime_probe; then
+  monitor_check "$target_view" -1
+  rule_version=$(monitor_version)
+  vp up
+  [[ -n $rule_version && $(monitor_version) == "$rule_version" ]]
+  monitor_check "$target_view" -1
+  check_application_healthchecks probe
+  vp status | tee "$tmp/candidate-status"
+  grep -E '^Billing runtime +retained' "$tmp/candidate-status"
+  vp doctor
 fi
 if $patch; then
   vp version | grep -F "$candidate"
@@ -461,10 +533,22 @@ if $patch; then
   cmp "$tmp/patch-original" "$tmp/patch-updated"
 fi
 phase='Roll back against the compatible predecessor database'
-vp rollback --yes
+if $runtime_probe; then
+  # Crash after pointer switch, before the SQL transaction. Recovery must
+  # reconcile the selected release before declaring the rollback complete.
+  if sudo -n python3 "$harness" run --crash starting "$cli" rollback --yes; then exit 1; fi
+  [[ $(sudo -n jq -er .phase "$root/state/pending-update") == starting ]]
+  monitor_check "$target_view" -1
+  vp recover --yes
+  monitor_check "$legacy_view" 0
+  schema_snapshot | cmp "$tmp/full-legacy" -
+else
+  vp rollback --yes
+fi
 vp version | grep -F "$previous"
 [[ $(get_public api/ready) == 200 ]]
 check_session
+if $runtime_probe; then check_application_healthchecks legacy; fi
 if $patch; then
   [[ $(sudo -n sha256sum "$cli" | cut -d ' ' -f1) == "$(cat "$tmp/published-cli")" ]]
   check_patch_access
@@ -474,7 +558,7 @@ if $patch; then
   cmp "$tmp/patch-original" "$tmp/patch-rolled-back"
   vp down
   end
-  echo "::notice title=v2.4.1 patch round trip::Verified v2.4.0 update and rollback with External HTTP, Telegram, both Passkey realms, OWNER and unchanged state"
+  echo "::notice title=Patch round trip::Verified $previous → $candidate → $previous with External HTTP and unchanged state"
   exit
 fi
 controls >"$tmp/rollback-controls"
@@ -642,6 +726,7 @@ python3 "$harness" confirm 'Type the backup ID to confirm' "$backup" sudo -n "$c
 expect_error 'Restore is awaiting reconciliation' vp down
 # The historical session must be revoked on restore; the financial records must survive.
 sql <"$fixtures/../backup/control-totals.sql" >"$tmp/restored-controls"
+monitor_check "$(monitor_expected)" -1
 head -n1 "$tmp/predecessor-controls" >"$tmp/expected-restored-controls"
 cmp "$tmp/expected-restored-controls" "$tmp/restored-controls"
 [[ $(sql -c "SELECT count(*) FROM \"SessionFamily\" WHERE \"userId\"='df5-user' AND \"revokedAt\" IS NULL") == 0 ]]
@@ -692,6 +777,7 @@ if docker image inspect "$edge_ref" >/dev/null 2>&1; then
   exit 1
 fi
 vp up | tee "$tmp/cold-up"
+monitor_check "$(monitor_expected)" -1
 grep -F 'Pull image 1/1 ·' "$tmp/cold-up"
 grep -F 'Check required secret files · OK' "$tmp/cold-up"
 grep -F 'Verify secret ownership · OK' "$tmp/cold-up"
@@ -720,6 +806,8 @@ cmp "$tmp/clean-snapshot" "$tmp/after-repeat"
 # Exercise read-only diagnostics against actual attachments, then deliberately
 # create drift in this disposable project and verify that doctor reports it.
 EXPECTED_FAILURE=1 vp doctor >"$tmp/doctor" || true
+grep -E '^Billing runtime +disabled' "$tmp/doctor"
+[[ -z $(container billing) ]]
 grep -E '^Docker attachments +OK: checked ([0-9]+)/\1 active services' "$tmp/doctor"
 docker network create mzt-crf-attachment >/dev/null
 docker network connect mzt-crf-attachment "$(container web)"
@@ -759,6 +847,10 @@ heading "Micro to Small to Micro: preserve data, database identity and unaffecte
 # Populate the new database before changing resources. Reuse the commercial fixture
 # without registration: the optional AuthIdentity INSERT selects no rows.
 sql <"$fixtures/v2_bundle_acceptance.sql"
+# The fixture now has a financial footprint. Accept the resulting activation
+# before recording unaffected workload identities for the resource-profile switch.
+vp up
+[[ -n $(container billing) ]]
 controls >"$tmp/profile-controls"
 jq -e '.users == 1 and .orders == 1 and .payments == 1 and .ledger == 1 and .allocations == 1
        and .grants == 1 and .jobs == 1' < <(head -n1 "$tmp/profile-controls") >/dev/null
@@ -874,6 +966,9 @@ set_setting TELEGRAM_AUTH_ENABLED false
 set_setting MZT_ENABLE_OAUTH_EGRESS 0
 vp config apply --yes
 providers | jq -e '.google == false and .telegram == false' >/dev/null
+worker_before_drain=$(container worker)
+[[ $worker_before_drain =~ ^[0-9a-f]{12,64}$ ]]
 vp down
+[[ $(docker inspect --format '{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}' "$worker_before_drain") == "exited 0 false" ]]
 end
 echo "Standalone install, upgrade, lifecycle, recovery and Direct/External listeners verified."

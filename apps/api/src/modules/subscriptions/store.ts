@@ -1,3 +1,4 @@
+import { wakeWorker } from "../../lib/wake";
 import { randomUUID } from "node:crypto";
 import type { Prisma, Subscription } from "@prisma/client";
 import { stagingPanelSettings } from "../../config/staging-panel";
@@ -116,13 +117,15 @@ export async function projectAssignment(db: Db, subscription: Subscription, now:
     where: { id: subscription.id }, data: { revision: assignment.revision, nextBoundaryAt },
   });
   await db.fulfillmentJob.create({ data: { assignmentId: assignment.id, nextAttemptAt: now } });
+  await wakeWorker(db);
   return assignment;
 }
 
 // A missed tick projects the current interval directly; history retains earlier revisions.
-export async function refreshDueAssignments(limit = 20, recoverPausedAssignments = false) {
+export async function refreshDueAssignments(limit = 20, recoverPausedAssignments = false, stopping = () => false) {
   let processed = 0;
   for (; processed < limit; processed++) {
+    if (stopping()) break;
     const changed = await subscriptionTransaction(async db => {
       const [subscription] = await db.$queryRaw<Subscription[]>`
         SELECT s.* FROM "Subscription" s WHERE s."nextBoundaryAt" <= (clock_timestamp() AT TIME ZONE 'UTC')

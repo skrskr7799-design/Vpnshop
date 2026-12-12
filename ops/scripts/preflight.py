@@ -472,6 +472,7 @@ def compose(settings, role, files, secrets, release, project, disposable, *, pro
     for key in PUBLIC | LINK | CORE | APPS | IMAGES | {"V2_WEB_PROXY", "V2_PUBLIC_AUTHORITY", "CORE_API_ADDR", "MZT_DEPLOY_ENV", "V2_GOOGLE_CONFIGURED", "V2_TELEGRAM_CONFIGURED"}:
         env.pop(key, None)
     env.update(v)
+    env.pop("V2_BILLING_PROFILE", None)
     env["V2_LEGACY_COMPOSE"] = str(OPS / "compose.yml")
     env["V2_MONITORING_DIR"] = str(monitoring_dir or OPS / "monitoring")
     path = resources_path or (project_dir / "config" / "resources.env" if project_dir else None)
@@ -630,6 +631,9 @@ def validate_topology(conf, role, v, flags, files):
                 "Administrative edge access policy is incorrect")
         require(any(m.get("source") == "pgdata" and m.get("target") == "/state/db" for m in services["db"].get("volumes", [])),
                 "PostgreSQL must retain the existing pgdata layout")
+        require(services["billing"].get("profiles") == ["monitoring"] and
+                services["billing"].get("environment", {}).get("BILLING_MODE") == "disabled",
+                "Billing requires the guarded lifecycle profile")
         require(("mail" not in services["notifications"].get("profiles", [])) == ("smtp" in flags),
                 "Notification process activation differs from SMTP policy")
         require((web.get("MAIL_TRANSPORT_ENABLED") == "true") == ("smtp" in flags) and

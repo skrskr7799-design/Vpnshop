@@ -381,6 +381,9 @@ class VirtualRuntime:
     def start(self, *services):
         self.events.append(("start", self.values["VPNSHOP_VERSION"], services))
 
+    def reconcile_monitor_view(self):
+        self.events.append(("view", self.values["VPNSHOP_VERSION"]))
+
     def stop_writers(self):
         self.events.append(("drain", self.values["VPNSHOP_VERSION"]))
 
@@ -496,6 +499,18 @@ class CLITests(ReleaseFixtures):
         self.assertEqual(secrets_before, {path.name: path.read_bytes() for path in self.deploy.secrets.iterdir()})
         self.assertEqual(config, self.deploy.config.read_bytes())
         self.assertEqual(resources.read_text(), "RESOURCE_PROFILE=micro\n")
+
+    def test_core_view_failure_resumes_after_switch_and_rollback_uses_target(self):
+        self.install("core")
+        with patch.object(VirtualRuntime, "reconcile_monitor_view", side_effect=bundle.ReleaseError("view failed")):
+            with self.assertRaisesRegex(bundle.ReleaseError, "view failed"):
+                self.update(self.candidate(names=("migrator",)), "--yes")
+        self.assertEqual(self.deploy.read_pending()["phase"], "starting")
+        self.deploy.recover(cli.parser().parse_args(["recover", "--yes"]))
+        with patch.object(cli, "ask"):
+            self.deploy.rollback(cli.parser().parse_args(["rollback", "--yes", "--order", "core-first"]))
+        self.assertEqual([e[1] for e in VirtualRuntime.events if e[0] == "view"], ["v2.1.0", "v2.0.0"])
+        self.assertFalse(any(e[0] == "migrate" for e in VirtualRuntime.events))
 
     def test_failed_healthcheck_retains_pending_and_resume_only_target(self):
         self.install("edge")

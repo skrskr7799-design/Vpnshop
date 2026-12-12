@@ -164,7 +164,7 @@ if __name__ == "__main__":
     bundle.add_argument("--notes", type=Path)
     launch = actions.add_parser("run")
     launch.add_argument("--archive", type=Path)
-    launch.add_argument("--crash", choices=("config-prepared", "config-applying", "config-verified", "config-reverting"))
+    launch.add_argument("--crash", choices=("starting", "config-prepared", "config-applying", "config-verified", "config-reverting"))
     launch.add_argument("launcher", type=Path)
     launch.add_argument("args", nargs=argparse.REMAINDER)
     interactive = actions.add_parser("configure")

@@ -21,6 +21,45 @@ import preflight
 import vpnshop_cli as cli
 
 
+class BillingLifecycleTests(unittest.TestCase):
+    def setUp(self):
+        self.runtime = object.__new__(cli.Runtime)
+        self.runtime.env = {}
+        self.runtime.services = {
+            "billing": {"profiles": ["monitoring"], "environment": {"BILLING_MODE": "disabled"}},
+            "db": {}, "public-api": {"environment": {"PAYMENTS_ENABLED": "false"}},
+        }
+
+    def test_only_positive_empty_evidence_suspends_the_service(self):
+        with patch.object(self.runtime, "sql", side_effect=["empty", "retained"]) as query:
+            self.assertNotIn("billing", self.runtime.active())
+            self.assertEqual(self.runtime.env["V2_BILLING_PROFILE"], "billing-dormant")
+            self.assertNotIn("billing", self.runtime.active())
+            query.assert_called_once()
+            self.assertIn("BEGIN READ ONLY", query.call_args.args[0])
+            self.assertIn('public."WebhookEvent"', query.call_args.args[0])
+            self.assertIn("'mzt_retained_'", query.call_args.args[0])
+            self.assertEqual(self.runtime.resolve_billing(refresh=True), "retained")
+            self.assertIn("billing", self.runtime.active())
+            self.assertNotIn("V2_BILLING_PROFILE", self.runtime.env)
+
+    def test_unknown_and_error_keep_finance_in_expected_topology(self):
+        for value in ("unexpected", cli.ReleaseError("database unavailable"), subprocess.TimeoutExpired("sql", 8)):
+            with self.subTest(value=value), patch.object(self.runtime, "sql", side_effect=[value]):
+                self.assertEqual(self.runtime.resolve_billing(refresh=True), "unknown")
+                self.assertIn("billing", self.runtime.active())
+
+    def test_admission_or_legacy_release_never_uses_empty_database_to_disable(self):
+        with patch.object(self.runtime, "sql") as query:
+            self.runtime.services["public-api"]["environment"]["PAYMENTS_ENABLED"] = "true"
+            self.assertEqual(self.runtime.resolve_billing(), "unknown")
+            self.assertIn("billing", self.runtime.active())
+            del self.runtime.services["billing"]["profiles"]
+            self.assertEqual(self.runtime.resolve_billing(), "legacy")
+            self.assertIn("billing", self.runtime.active())
+            query.assert_not_called()
+
+
 class ContainerAttachmentTests(unittest.TestCase):
     def setUp(self):
         self.runtime = object.__new__(cli.Runtime)

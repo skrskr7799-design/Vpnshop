@@ -1,7 +1,7 @@
 import nodemailer from "nodemailer";
 import { env } from "./config/env";
 import { runPeriodic } from "./lib/periodic";
-import { deliverNext, PermanentMailError } from "./modules/mail/outbox";
+import { deliverNext, mailSchedule, PermanentMailError } from "./modules/mail/outbox";
 
 if (env.MZT_PROCESS !== "notifications" || !env.SMTP_URL || !env.MAIL_QUEUE_KEY) throw new Error("Invalid notification process configuration");
 const url = new URL(env.SMTP_URL);
@@ -20,4 +20,4 @@ await runPeriodic("notifications", 3004, () => deliverNext(async (mail, id) => {
     if (code && code >= 500 && code < 600) throw new PermanentMailError();
     throw error;
   }
-}));
+}), mailSchedule);

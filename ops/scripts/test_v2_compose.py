@@ -9,6 +9,7 @@ import subprocess
 import unittest
 from tempfile import TemporaryDirectory
 from urllib.parse import quote
+from unittest.mock import patch
 
 import preflight
 
@@ -164,6 +165,34 @@ class Deployment(unittest.TestCase):
                     self.assertNotIn("ports", services["admin-api"])
                     self.assertNotIn("smtp_url", conf["secrets"])
                     self.assertEqual(services["notifications"]["profiles"], ["mail"])
+                    self.assertEqual(services["billing"]["profiles"], ["monitoring"])
+
+    def test_probe_contract_across_deployments_and_profiles(self):
+        expected = {"public-api", "admin-api", "worker", "billing", "notifications"}
+        for (role, link), entries in CONFIG.items():
+            profiles = ("auto", "micro", "small", "standard", "large") if role != "edge" else ("auto",)
+            for profile in profiles:
+                with self.subTest(role=role, link=link, profile=profile):
+                    if role == "edge":
+                        self.assertFalse(expected & self.render(role, entries)["services"].keys())
+                        continue
+                    path = self.root / "resources.env"
+                    settings(path, {"RESOURCE_PROFILE": profile})
+                    values, modules, _ = preflight.design(role, entries, self.secrets)
+                    # Render real Compose using an explicit large-capacity fixture.
+                    # The normal disposable preflight deliberately models a 2 CPU host.
+                    with patch.object(preflight, "docker_capacity", return_value=(8, 16384)):
+                        _, _, configuration = preflight.compose(
+                            values, role, modules, self.secrets, preflight.read_settings(self.release),
+                            f"vpnshop-{role}", False, resources_path=path)
+                    services = configuration["services"]
+                    for service in expected:
+                        self.assertEqual(services[service]["healthcheck"], {
+                            "test": ["CMD", "/usr/local/bin/mzt-probe", service],
+                            "interval": "5s", "timeout": "4s", "retries": 15,
+                        })
+                    self.assertEqual(services["db"]["healthcheck"]["test"],
+                                     ["CMD-SHELL", "pg_isready -U postgres -h 127.0.0.1 -d vpnshop"])
 
     def test_micro_profile_renders_limits_before_start(self):
         selection, profile = preflight.resources((1, 1945), "auto")

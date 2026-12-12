@@ -11,15 +11,20 @@ export async function publishDueOffers(limit = 10) {
     orderBy: [{ dueAt: "asc" }, { id: "asc" }], take: limit,
     select: { id: true, planId: true },
   });
+  return publishCandidates(candidates, () => false);
+}
+
+export async function publishCandidates(candidates: { id: string; planId: string }[], stopping: () => boolean) {
   let processed = 0;
   for (const candidate of candidates) {
+    if (stopping()) break;
     const finished = await prisma.$transaction(async db => {
       await lockStaffWrites(db);
       const [plan] = await db.$queryRaw<Plan[]>`SELECT * FROM "Plan" WHERE id = ${candidate.planId} FOR UPDATE SKIP LOCKED`;
       if (!plan) return false;
       const schedule = await db.offerPublication.findUniqueOrThrow({ where: { id: candidate.id } });
       const now = await dbNow(db);
-      if (schedule.status !== "SCHEDULED" || schedule.dueAt > now) return false;
+      if (schedule.planId !== plan.id || schedule.status !== "SCHEDULED" || schedule.dueAt > now) return false;
       const actor = await db.user.findUnique({ where: { id: schedule.actorId }, select: {
         role: true, status: true, staffCredential: { select: { deactivatedAt: true } },
       } });

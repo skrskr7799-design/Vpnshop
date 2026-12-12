@@ -14,6 +14,7 @@ services:
     extends: {file: "${V2_LEGACY_COMPOSE:-compose.yml}", service: worker}
   billing:
     extends: {file: "${V2_LEGACY_COMPOSE:-compose.yml}", service: billing}
+    profiles: ["${V2_BILLING_PROFILE:-monitoring}"]
   notifications:
     extends: {file: "${V2_LEGACY_COMPOSE:-compose.yml}", service: notifications}
     profiles: [mail]
