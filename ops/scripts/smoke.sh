@@ -278,6 +278,8 @@ dc exec -T admin-api node -e 'fetch("http://172.30.76.10:3000/api/ready",{signal
 
 # Exporter isolation, rule syntax, alert delivery and secret-free log records.
 dc exec -T prometheus promtool check config /etc/prometheus/prometheus.yml
+dc exec -T db psql -XqAt -U postgres -d vpnshop -v ON_ERROR_STOP=1 < ops/scripts/test_monitor_ages.sql
+python3 ops/scripts/monitor_rule_fixture.py | dc exec -T prometheus promtool test rules /dev/stdin
 dc exec -T alertmanager amtool check-config /etc/alertmanager/alertmanager.yml
 dc exec -T exporter node -e 'fetch("http://172.30.75.12:9100/metrics").then(async r=>process.exit((await r.text()).includes("mzt_postgres_up 1")?0:1)).catch(()=>process.exit(1))'
 dc exec -T exporter test ! -e /run/secrets/admin_tls_key

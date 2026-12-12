@@ -125,17 +125,17 @@ SELECT
   GREATEST(0,EXTRACT(EPOCH FROM (timezone('utc',clock_timestamp())-queue.oldest)))::double precision AS oldest_ready_seconds,
   (SELECT COUNT(*) FROM "FulfillmentLease" WHERE "jobId" IS NOT NULL AND "expiresAt" <= clock_timestamp())::bigint AS expired_leases,
   COALESCE((SELECT GREATEST(0,EXTRACT(EPOCH FROM (timezone('utc',clock_timestamp())-MAX("observedAt"))))
-    FROM "WorkerHeartbeat" WHERE ready),-1)::double precision AS worker_heartbeat_age_seconds,
+    FROM "WorkerHeartbeat" WHERE ready HAVING MAX("observedAt") IS NOT NULL),-1)::double precision AS worker_heartbeat_age_seconds,
   (SELECT COUNT(*) FROM "Payment" WHERE "accountId" IS NOT NULL AND (status='UNKNOWN' OR
      "nextCheckAt" < timezone('utc',clock_timestamp())))::bigint AS payment_backlog,
   (SELECT COUNT(*) FROM "PaymentTransaction" t LEFT JOIN "OrderAllocation" a ON a."captureId"=t.id
      WHERE t.kind='CAPTURE' AND a.id IS NULL)::bigint AS unallocated_captures,
   (SELECT COUNT(*) FROM "PanelBinding" WHERE "blockedReason" IS NOT NULL)::bigint AS panel_drift,
   COALESCE((SELECT GREATEST(0,EXTRACT(EPOCH FROM (timezone('utc',clock_timestamp())-MAX("observedAt"))))
-    FROM "PanelObservation"),-1)::double precision AS panel_observation_age_seconds,
+    FROM "PanelObservation" HAVING MAX("observedAt") IS NOT NULL),-1)::double precision AS panel_observation_age_seconds,
   (SELECT numbackends FROM pg_stat_database WHERE datname=current_database())::bigint AS postgres_connections,
   current_setting('max_connections')::bigint AS postgres_max_connections,
-  COALESCE((SELECT GREATEST(0,EXTRACT(EPOCH FROM (clock_timestamp()-last_archived_time))) FROM pg_stat_archiver),-1)::double precision
+  COALESCE((SELECT GREATEST(0,EXTRACT(EPOCH FROM (clock_timestamp()-last_archived_time))) FROM pg_stat_archiver WHERE last_archived_time IS NOT NULL),-1)::double precision
     AS wal_archive_age_seconds,
   (SELECT failed_count FROM pg_stat_archiver)::bigint AS wal_archive_failures
 FROM (

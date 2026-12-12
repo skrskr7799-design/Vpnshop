@@ -558,6 +558,42 @@ class Runtime:
             self.compose("run", "-T", "--rm", "--no-deps", "--pull", "never", "migrator", timeout=900, stage="migrate", services=("migrator",))
             demand(self.inventory()[0] == self.history, "Migrator completed without the expected PostgreSQL history")
 
+    def reconcile_monitor_view(self):
+        # Prisma history does not cover this aggregate. Use the selected bundle
+        # even on rollback to a release predating this CLI. Never replay ACLs.
+        grants = (self.release / "db/grants.sql").read_text()
+        queries = re.findall(
+            r"^CREATE OR REPLACE VIEW mzt_operational_metrics WITH \(security_barrier=true\) AS\s+(SELECT\s+[^;]+);",
+            grants, re.MULTILINE)
+        demand(len(queries) == 1 and "\\" not in queries[0] and "$monitor$" not in queries[0],
+               "Missing or ambiguous monitoring view in release")
+        query, = queries
+        # Compare PostgreSQL's canonical definitions, independent of formatting.
+        # CREATE OR REPLACE preserves owner, dependencies, identity and privileges.
+        result = self.sql(f"""BEGIN;
+SET LOCAL ROLE mzt_migrator;
+SET LOCAL search_path = pg_catalog, public, pg_temp;
+SET LOCAL lock_timeout = '5s';
+CREATE TEMP VIEW expected_monitor AS {query};
+DO $monitor$
+DECLARE
+  expected text := pg_get_viewdef('pg_temp.expected_monitor'::regclass);
+  actual regclass := 'public.mzt_operational_metrics'::regclass;
+BEGIN
+  IF pg_get_viewdef(actual) IS DISTINCT FROM expected THEN
+    CREATE OR REPLACE VIEW public.mzt_operational_metrics WITH (security_barrier=true) AS {query};
+  END IF;
+  IF pg_get_viewdef(actual) IS DISTINCT FROM expected
+     OR NOT EXISTS (SELECT FROM pg_class WHERE oid=actual AND relowner=current_user::regrole
+       AND 'security_barrier=true'=ANY(reloptions))
+     OR NOT has_table_privilege('mzt_monitor', actual, 'SELECT') THEN
+    RAISE EXCEPTION 'Monitoring view verification failed';
+  END IF;
+END $monitor$;
+COMMIT;
+SELECT 'verified';""")
+        demand(result == "verified", "Monitoring view verification failed")
+
     def resolve_billing(self, *, refresh=False):
         billing = self.services.get("billing", {})
         if billing.get("profiles") != ["monitoring"]:
@@ -1547,6 +1583,8 @@ class Deployment:
                            "Previously initialized installation has no migration history. Inspect the PostgreSQL volume.")
             if actual:
                 safe_line("Up", "Apply migrations · SKIPPED (expected history already applied)")
+                with progress("Reconcile monitoring view", operation="Up"):
+                    runtime.reconcile_monitor_view()
             else:
                 with progress("Initialize database and verify migrations", operation="Up"):
                     runtime.migrate()
@@ -1735,6 +1773,9 @@ class Deployment:
             self.switch("current", target)
         pending["switched"] = True
         self.set_pending(pending, "starting")
+        if self.role != "edge":
+            with progress("Reconcile monitoring view"):
+                candidate.reconcile_monitor_view()
         with progress("Reconcile Compose services"):
             candidate.start()
         with progress("Verify service readiness"):
