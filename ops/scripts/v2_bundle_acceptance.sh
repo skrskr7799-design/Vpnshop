@@ -51,6 +51,17 @@ cleanup() {
   local status=$1 line=$2
   if [[ $status != 0 ]]; then
     printf '::error title=Standalone acceptance phase::%s failed at line %s\n' "$phase" "$line"
+    # Preserve the failure and expose only project-local process state. Compare
+    # Docker's listing with inspect without dumping environment, labels or logs.
+    while read -r cid service state; do
+      [[ $cid =~ ^[0-9a-f]{64}$ && $service =~ ^[A-Za-z0-9_.-]+$ ]] || continue
+      details=$(docker inspect --format 'actual={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} restarts={{.RestartCount}}' "$cid") || details=unavailable
+      printf 'Project workload %s listed=%s %s\n' "$service" "$state" "$details"
+      if [[ $state != exited || $details != 'actual=exited exit=0 '* ]]; then
+        printf '::notice title=Project workload %s::listed=%s %s\n' "$service" "$state" "$details"
+      fi
+    done < <(docker ps --all --no-trunc --filter label=com.docker.compose.project=vpnshop-single \
+      --format '{{.ID}} {{.Label "com.docker.compose.service"}} {{.State}}')
     for state_file in "$root/state/role" "$root/state/last-successful-release" "$root/state/pending-update"; do
       if sudo -n test -f "$state_file"; then
         case "$state_file" in
@@ -906,6 +917,9 @@ set_setting TELEGRAM_AUTH_ENABLED false
 set_setting MZT_ENABLE_OAUTH_EGRESS 0
 vp config apply --yes
 providers | jq -e '.google == false and .telegram == false' >/dev/null
+worker_before_drain=$(container worker)
+[[ $worker_before_drain =~ ^[0-9a-f]{12,64}$ ]]
 vp down
+[[ $(docker inspect --format '{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}' "$worker_before_drain") == "exited 0 false" ]]
 end
 echo "Standalone install, upgrade, lifecycle, recovery and Direct/External listeners verified."

@@ -120,3 +120,21 @@ observed Prisma P1017 on successive reference Worker turns, consistent with
 stale pooled connections. The hosted failures identify the delayed service
 but do not establish the Prisma error code. Retain these failures in the
 record. Never retry a measurement to replace a failed fault result.
+
+## Acceptance evidence
+
+The [final runtime matrix](https://github.com/skrskr7799-design/Vpnshop/actions/runs/48936270878)
+uses application revision `6fa5f185c477cbfaca43bb54993b92d1604e2d9d` and
+baseline `a7781d7f36a3905504b3665ec07535485f03d4d6`. Each idle observation
+window recorded 5,377 total statements on the baseline and 1,789 on the
+candidate. The mean cgroup memory in those runs rose from 235.36 to 246.81 MiB.
+The extra per-process listener and its client have a cost. No blanket memory
+reduction or production VPS saving is inferred. See the comparison job for
+pooled latency distributions and the fault outcome of each variant.
+
+In the [standalone 5.8.1 check](https://github.com/skrskr7799-design/Vpnshop/actions/runs/48936270867/job/150510234457)
+the last down command reported a live project workload after Docker stop.
+The service name was not captured. Keep the failure visible. Standalone
+acceptance now records safe per-container state on failure and explicitly
+checks that the same Worker exits with code zero without an OOM kill.
+No change to the CLI stop policy or its deadlines was made.
