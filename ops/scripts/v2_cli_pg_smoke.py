@@ -305,6 +305,8 @@ def main(arguments):
         only_database()
         deployment.finish_restore(restore_id)
         demand(deployment.read_pending() is None, "Successful finish left a pending operation")
+        runtime = cli.Runtime(deployment, selected)
+        demand(runtime.resolve_billing() == "retained", "Retained PostgreSQL database must keep Billing active")
         runtime.verify_live()
         smoke_stop(deployment, runtime)
     print("PASS: SMTP reconciliation, PostgreSQL 17 backup, interrupted swap, durable review and explicit restore completion.")

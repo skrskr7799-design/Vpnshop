@@ -153,12 +153,20 @@ jobs:
           RTE04_OUTPUT: ${{ runner.temp }}/background-cost.jsonl
         run: pnpm --filter @vpn/api test:integration
 
+      - name: Summarize isolated background operation measurements
+        if: ${{ !cancelled() && github.ref == 'refs/heads/work/runtime-efficiency' }}
+        run: |
+          set -o pipefail
+          python3 ops/scripts/background_cost_summary.py "$RUNNER_TEMP/background-cost.jsonl" | tee "$RUNNER_TEMP/background-cost.md" >>"$GITHUB_STEP_SUMMARY"
+
       - name: Upload anonymized background operation measurements
         if: ${{ !cancelled() && github.ref == 'refs/heads/work/runtime-efficiency' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: runtime-background-cost-${{ github.sha }}
-          path: ${{ runner.temp }}/background-cost.jsonl
+          path: |
+            ${{ runner.temp }}/background-cost.jsonl
+            ${{ runner.temp }}/background-cost.md
           if-no-files-found: warn
 
       - name: Responsive browser smoke and visual evidence

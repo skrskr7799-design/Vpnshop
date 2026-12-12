@@ -10,6 +10,8 @@ import { refreshDueAssignments } from "../modules/subscriptions/store";
 import { advancePanelAdoption } from "../modules/fulfillment/panel-adoption";
 import { scheduleIdentityDiscovery } from "../modules/fulfillment/panel-discovery";
 import { advancePanelInventory } from "../modules/fulfillment/panel-inventory";
+import { processJob } from "../modules/fulfillment/fulfillment.processor";
+import { createFakePanel } from "../modules/remnawave/remnawave.testing";
 import { claimNextJob, renewOwnedLease } from "../modules/fulfillment/fulfillment.queue";
 import { claimRevision } from "../modules/fulfillment/revision.queue";
 import { processRevision } from "../modules/fulfillment/revision.processor";
@@ -106,11 +108,16 @@ it("measures scoped background work against the disposable PostgreSQL database",
   }));
   await prisma.offerPublication.createMany({ data: publications });
   expect(await worker("publishDueOffers", "eight-publications", publishDueOffers)).toBe(8);
+  const audience = await prisma.user.createManyAndReturn({
+    data: Array.from({ length: 201 }, (_, index) => ({ email: `audience-${index}@example.invalid` })),
+  });
   await prisma.audienceCampaign.create({ data: { id: "rte04-campaign", actorId: actor.id,
-    segmentId: "all", segmentRevision: 0, total: subscribers.length, marketing: false, title: "Research", body: "Research",
-    recipients: { create: subscribers.map(user => ({ userId: user.id, version: user.updatedAt })) } } });
-  expect(await worker("deliverCampaignBatch", "eight-recipients", deliverCampaignBatch)).toBe(8);
-  expect(await prisma.customerNotice.count()).toBe(8);
+    segmentId: "all", segmentRevision: 0, total: audience.length, marketing: false, title: "Research", body: "Research",
+    recipients: { create: audience.map(user => ({ userId: user.id, version: user.updatedAt })) } } });
+  for (let batch = 0; batch < 4; batch++) {
+    expect(await worker("deliverCampaignBatch", "25-of-201-recipients", deliverCampaignBatch)).toBe(25);
+  }
+  expect(await prisma.customerNotice.count()).toBe(100);
   await prisma.workerHeartbeat.createMany({
     data: subscribers.map(user => ({ id: user.id, observedAt: past, ready: false })),
   });
@@ -125,7 +132,16 @@ it("measures scoped background work against the disposable PostgreSQL database",
   }
   const order = await createOrder(subscribers[0]!.id);
   await createJob(order.id);
-  expect(await worker("claimNextJob", "due", () => claimNextJob(owner, 5000))).not.toBeNull();
+  const legacyJob = await worker("claimNextJob", "due", () => claimNextJob(owner, 5000));
+  expect(legacyJob).not.toBeNull();
+  if (legacyJob) {
+    const legacyPanel = createFakePanel();
+    const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    expect(await worker("processJob", "legacy-panel-mock", () => processJob(legacyJob, {
+      api: legacyPanel.api, internalSquadUuids: ["11111111-1111-4111-8111-111111111111"], log,
+    }))).toBe("done");
+    expect(legacyPanel.calls.create).toBe(1);
+  }
 
   await prisma.user.update({ where: { id: subscribers[0]!.id }, data: { emailVerifiedAt: new Date() } });
   await worker("scheduleIdentityDiscovery", "verified-identity", () => scheduleIdentityDiscovery(panel, new Date()));
@@ -139,7 +155,7 @@ it("measures scoped background work against the disposable PostgreSQL database",
     const local = await createOrder(subscribers[index]!.id, { status: "PENDING" });
     await prisma.payment.create({ data: { orderId: local.id, provider: account.provider, accountId: account.id,
       merchantReference: reference, requestKeyHash: randomUUID(), channel: "SBP", amount: local.amount,
-      currency: local.currency, status: "UNKNOWN", nextCheckAt: past, externalId: reference } });
+      currency: local.currency, expiresAt: local.expiresAt, status: "UNKNOWN", nextCheckAt: past, externalId: reference } });
     await acceptWebhook(account, reference, { externalPaymentId: reference, merchantReference: reference,
       status: "PROCESSING", movement: null });
   }
@@ -153,22 +169,5 @@ it("measures scoped background work against the disposable PostgreSQL database",
   expect(rows.every(row => row.sql > 0)).toBe(true);
   if (process.env.RTE04_OUTPUT) {
     appendFileSync(process.env.RTE04_OUTPUT, rows.map(row => JSON.stringify(row)).join("\n") + "\n");
-  }
-  for (const service of ["worker", "billing"]) {
-    for (const idle of [true, false]) {
-      const grouped = new Map<string, Measurement[]>();
-      for (const row of rows.filter(item => item.service === service && (item.case === "idle") === idle)) {
-        const label = idle ? row.operation : row.operation + "/" + row.case;
-        const values = grouped.get(label) ?? [];
-        values.push(row);
-        grouped.set(label, values);
-      }
-      const summary = [...grouped].map(([label, samples]) => {
-        const avg = (key: "cpuMs" | "wallMs" | "sql" | "driverMs") =>
-          +(samples.reduce((total, row) => total + row[key], 0) / samples.length).toFixed(2);
-        return [label, samples.length, avg("cpuMs"), avg("wallMs"), avg("sql"), avg("driverMs")];
-      });
-      console.log(`::notice title=RTE04 ${service} ${idle ? "idle" : "loaded"}::${JSON.stringify(summary)}`);
-    }
   }
 }, 30_000);

@@ -787,6 +787,10 @@ heading "Micro to Small to Micro: preserve data, database identity and unaffecte
 # Populate the new database before changing resources. Reuse the commercial fixture
 # without registration: the optional AuthIdentity INSERT selects no rows.
 sql <"$fixtures/v2_bundle_acceptance.sql"
+# The fixture now has a financial footprint. Accept the resulting activation
+# before recording unaffected workload identities for the resource-profile switch.
+vp up
+[[ -n $(container billing) ]]
 controls >"$tmp/profile-controls"
 jq -e '.users == 1 and .orders == 1 and .payments == 1 and .ledger == 1 and .allocations == 1
        and .grants == 1 and .jobs == 1' < <(head -n1 "$tmp/profile-controls") >/dev/null
