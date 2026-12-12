@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: rte05-${{ github.ref }}
@@ -21,9 +22,32 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Reuse completed measurements when only reporting changed
+        id: reuse
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          [[ "$PREVIOUS" =~ ^[0-9a-f]{40}$ ]] || exit 0
+          git diff --quiet "$PREVIOUS" HEAD -- ops/research/scheduling || exit 0
+          run_id=$(gh run list --workflow runtime-scheduling-research.yml --commit "$PREVIOUS" \
+            --status completed --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          [[ -n "$run_id" ]] || exit 0
+          gh run view "$run_id" --json jobs --jq '.jobs[].steps[] |
+            select(.name=="Compare four approaches including faults and resource accounting") | .conclusion' |
+            grep -qx success || exit 0
+          gh run download "$run_id" -n "rte05-measurements-$PREVIOUS" -D "$RUNNER_TEMP/rte05-recovered"
+          [[ -s "$RUNNER_TEMP/rte05-recovered/faults.json" && -s "$RUNNER_TEMP/rte05-recovered/metadata.json" ]]
+          mv "$RUNNER_TEMP/rte05-recovered" "$RUNNER_TEMP/rte05"
+          echo "reused=true" >>"$GITHUB_OUTPUT"
+          echo "::notice title=RTE05 evidence origin::Run $run_id, experiment source $PREVIOUS"
       - name: Build the disposable PostgreSQL and Redis laboratory
+        if: steps.reuse.outputs.reused != 'true'
         run: docker build -t rte05-local ops/research/scheduling
       - name: Compare four approaches including faults and resource accounting
+        if: steps.reuse.outputs.reused != 'true'
         run: |
           mkdir -p "$RUNNER_TEMP/rte05"
           sudo chown 999:999 "$RUNNER_TEMP/rte05"
@@ -33,6 +57,7 @@ jobs:
       - name: Summarize exact commit latency, due time and infrastructure cost
         run: |
           set -o pipefail
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/rte05"
           python3 ops/research/scheduling/summary.py "$RUNNER_TEMP/rte05" | tee "$RUNNER_TEMP/rte05/summary.md" >>"$GITHUB_STEP_SUMMARY"
       - name: Upload measurements and fault evidence
         if: ${{ !cancelled() }}
