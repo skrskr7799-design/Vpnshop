@@ -67,15 +67,20 @@ def ready(service):
 
 
 def await_ready():
+    unavailable = set(services)
     for _ in range(60):
         assert all(p.poll() is None for p in processes)
-        try:
-            if all(ready(name) for name in services):
-                return
-        except OSError:
-            pass
+        unavailable = set()
+        for name in services:
+            try:
+                if not ready(name):
+                    unavailable.add(name)
+            except OSError:
+                unavailable.add(name)
+        if not unavailable:
+            return
         time.sleep(.25)
-    raise RuntimeError("runtime failed to recover")
+    raise RuntimeError("runtime failed to recover " + ",".join(sorted(unavailable)))
 
 
 def enqueue(db, batch, size, delay):
@@ -158,9 +163,15 @@ def measure(db):
 
 def faults(db):
     if candidate:
-        assert db.execute("""SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE
-          application_name IN ('mzt_worker_wake','mzt_mail_wake')""").fetchall() == [(True,), (True,)]
+        listeners = """SELECT pid FROM pg_stat_activity WHERE
+                       application_name IN ('mzt_worker_wake','mzt_mail_wake')"""
+        before = {row[0] for row in db.execute(listeners)}
+        assert len(before) == 2
+        for pid in before:
+            assert db.execute("SELECT pg_terminate_backend(%s, 2000)", (pid,)).fetchone() == (True,)
         await_ready()
+        after = {row[0] for row in db.execute(listeners)}
+        assert len(after) == 2 and before.isdisjoint(after)
     pgctl("stop", "-m", "fast")
     for service in services:
         try:
@@ -181,7 +192,13 @@ def faults(db):
 with tempfile.TemporaryDirectory() as directory:
     data = Path(directory) / "pg"
     url = "postgresql://postgres@127.0.0.1:54392/postgres"
-    sp.run(["initdb", "-D", str(data), "-U", "postgres", "--locale=C", "-E", "UTF8", "-A", "trust"], check=True)
+    # No trust authentication, including for optional local smoke tests.
+    pwfile = Path(directory) / "pg-password"
+    os.environ["PGPASSWORD"] = secrets.token_hex(24)
+    pwfile.write_text(os.environ["PGPASSWORD"])
+    sp.run(["initdb", "-D", str(data), "-U", "postgres", "--locale=C", "-E", "UTF8",
+            "-A", "scram-sha-256", "--pwfile", str(pwfile)], check=True)
+    pwfile.unlink()
     with (data / "postgresql.conf").open("a") as conf:
         conf.write(f"\nport=54392\nlisten_addresses='127.0.0.1'\nunix_socket_directories='{directory}'\n"
                    "shared_preload_libraries='pg_stat_statements'\ntrack_commit_timestamp=on\ntimezone='UTC'\n")
@@ -190,7 +207,11 @@ with tempfile.TemporaryDirectory() as directory:
         with psycopg.connect(url, autocommit=True) as admin:
             setup(admin)
             measure(admin)
-            faults(admin)
+            try:
+                faults(admin)
+            except Exception as exc:
+                (args.output / "failure.json").write_text(json.dumps(dict(phase="faults", error=type(exc).__name__)))
+                raise
         for process in processes:
             process.terminate()
         for process in processes:

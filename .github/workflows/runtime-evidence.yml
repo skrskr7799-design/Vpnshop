@@ -28,7 +28,7 @@ jobs:
           for path in summaries:
               row = json.loads(path.read_text())
               assert row["seconds"] >= 900 and not row["smoke"]
-              print("::notice title="+path.parent.name+"::"+json.dumps(row))
+              if "baseline-scheduled" in path.parent.name: print("::notice title="+path.parent.name+"::"+json.dumps(row))
           assert len(summaries) == 20
           PY
           for id in 150477913504 150477913507 150477913523; do
