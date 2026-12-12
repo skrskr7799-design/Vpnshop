@@ -72,6 +72,9 @@ def main(arguments):
     with patch.object(cli, "Runtime", FixtureRuntime), patch.object(cli, "ask"):
         runtime = cli.Runtime(deployment, selected)
         demand(runtime.inventory()[0] == runtime.history, "Live migration checksums differ")
+        demand(runtime.resolve_billing() == "empty", "Fresh fixture unexpectedly has a financial footprint")
+        runtime.reconcile_inactive()
+        demand("billing" not in runtime.active(), "Empty fixture still expects Billing")
         mail_at = FixtureRuntime.stack.index("ops/compose/mail.yml")
         demand(FixtureRuntime.stack[mail_at - 1] == "-f", "Mail overlay must be a separate Compose file")
 

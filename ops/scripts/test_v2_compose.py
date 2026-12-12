@@ -165,6 +165,7 @@ class Deployment(unittest.TestCase):
                     self.assertNotIn("ports", services["admin-api"])
                     self.assertNotIn("smtp_url", conf["secrets"])
                     self.assertEqual(services["notifications"]["profiles"], ["mail"])
+                    self.assertEqual(services["billing"]["profiles"], ["monitoring"])
 
     def test_probe_contract_across_deployments_and_profiles(self):
         expected = {"public-api", "admin-api", "worker", "billing", "notifications"}

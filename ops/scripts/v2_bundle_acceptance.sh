@@ -472,7 +472,8 @@ check_application_healthchecks() {
 }
 if $runtime_probe; then
   check_application_healthchecks probe
-  vp status
+  vp status | tee "$tmp/candidate-status"
+  grep -E '^Billing runtime +retained' "$tmp/candidate-status"
   vp doctor
 fi
 if $patch; then
@@ -745,6 +746,8 @@ cmp "$tmp/clean-snapshot" "$tmp/after-repeat"
 # Exercise read-only diagnostics against actual attachments, then deliberately
 # create drift in this disposable project and verify that doctor reports it.
 EXPECTED_FAILURE=1 vp doctor >"$tmp/doctor" || true
+grep -E '^Billing runtime +disabled' "$tmp/doctor"
+[[ -z $(container billing) ]]
 grep -E '^Docker attachments +OK: checked ([0-9]+)/\1 active services' "$tmp/doctor"
 docker network create mzt-crf-attachment >/dev/null
 docker network connect mzt-crf-attachment "$(container web)"

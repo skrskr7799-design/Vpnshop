@@ -520,9 +520,9 @@ class Runtime:
         return call(self.command + list(args), env=self.env, timeout=timeout, input=input, stdin=stdin,
                     stdout=stdout, check=check, stage=stage, services=services)
 
-    def sql(self, sql, database="vpnshop", *, exec_args=()):
+    def sql(self, sql, database="vpnshop", *, exec_args=(), timeout=180):
         return self.compose("exec", "-T", *exec_args, "db", "psql", "-XqAt", "-v", "ON_ERROR_STOP=1",
-                            "-U", "postgres", "-d", database, input=sql.encode()).stdout.decode().strip()
+                            "-U", "postgres", "-d", database, input=sql.encode(), timeout=timeout).stdout.decode().strip()
 
     def inventory(self, database="vpnshop"):
         table, count, size, pg = self.sql(
@@ -558,9 +558,51 @@ class Runtime:
             self.compose("run", "-T", "--rm", "--no-deps", "--pull", "never", "migrator", timeout=900, stage="migrate", services=("migrator",))
             demand(self.inventory()[0] == self.history, "Migrator completed without the expected PostgreSQL history")
 
+    def resolve_billing(self, *, refresh=False):
+        billing = self.services.get("billing", {})
+        if billing.get("profiles") != ["monitoring"]:
+            return "legacy" if billing else "not-applicable"
+        if refresh or not hasattr(self, "_billing_state"):
+            # Absence is only evidence while this release admits no provider.
+            # Keep the guarded process if any financial history or retained
+            # database exists. A terminal status says nothing about late events.
+            state = "unknown"
+            if (billing.get("environment", {}).get("BILLING_MODE") == "disabled"
+                    and self.services["public-api"]["environment"].get("PAYMENTS_ENABLED") == "false"):
+                try:
+                    evidence = self.sql("""
+                        BEGIN READ ONLY;
+                        SET LOCAL statement_timeout = '2s';
+                        SELECT CASE
+                            WHEN EXISTS (SELECT FROM pg_database WHERE starts_with(datname, 'mzt_retained_'))
+                                OR EXISTS (SELECT FROM public."MerchantAccount")
+                                OR EXISTS (SELECT FROM public."Payment")
+                                OR EXISTS (SELECT FROM public."WebhookEvent")
+                                OR EXISTS (SELECT FROM public."PaymentTransaction")
+                                OR EXISTS (SELECT FROM public."PaymentCase")
+                                OR EXISTS (SELECT FROM public."RefundIntent")
+                                OR EXISTS (SELECT FROM public."Order")
+                            THEN 'retained'
+                            ELSE 'empty'
+                        END;
+                        COMMIT;
+                        """, timeout=8)
+                    if evidence in {"retained", "empty"}:
+                        state = evidence
+                except (ReleaseError, OSError, ValueError, subprocess.TimeoutExpired):
+                    pass
+            self._billing_state = state
+            if state == "empty":
+                self.env["V2_BILLING_PROFILE"] = "billing-dormant"
+            else:
+                self.env.pop("V2_BILLING_PROFILE", None)
+        return self._billing_state
+
     def active(self):
+        dormant = self.resolve_billing() == "empty"
         return [name for name, definition in self.services.items()
-                if not definition.get("profiles") or ACTIVE_PROFILES.intersection(definition["profiles"])]
+                if not (dormant and name == "billing")
+                and (not definition.get("profiles") or ACTIVE_PROFILES.intersection(definition["profiles"]))]
 
     def project_containers(self):
         return project_containers(self.project, self.env)
@@ -594,6 +636,7 @@ class Runtime:
 
     def start(self, *services):
         if not services:
+            self.resolve_billing(refresh=True)
             self.reconcile_inactive()
         converge = ("--remove-orphans",) if not services else ()
         self.compose("up", "-d", "--pull", "never", "--wait", "--wait-timeout", "150",
@@ -679,6 +722,7 @@ class Runtime:
                     raise ReleaseError(f"New listener cannot bind on this host: {service} {ip}:{port}") from None
 
     def converge_config(self, services, material_before):
+        self.resolve_billing(refresh=True)
         self.reconcile_inactive()
         drift = self.drift()
         current = self.containers()
@@ -2040,6 +2084,14 @@ class Deployment:
 
         results.check("Secret mounts", mounts)
         safe_line("Selected resource profile", runtime.env.get("VPNSHOP_RESOURCE_PROFILE", "NOT CHECKED"))
+        billing = runtime.resolve_billing()
+        if billing != "not-applicable":
+            safe_line("Billing runtime", {
+                "empty": "disabled · no financial footprint and provider admission closed",
+                "retained": "retained · financial evidence present; provider contract blocked",
+                "unknown": "retained · financial state unverified; provider contract blocked",
+                "legacy": "legacy · always started by this release",
+            }[billing])
         listed = results.check("Compose containers", runtime.containers, render=None)
         if listed is not None:
             drift = results.check("Running configuration", runtime.drift,
@@ -2226,7 +2278,7 @@ class Deployment:
             runtime.compose("up", "-d", "--no-deps", "--pull", "never", "--wait", "--wait-timeout", "150",
                             service, timeout=260, stage="start", services=(service,))
         else:
-            runtime.compose("stop", "--timeout", "120", timeout=260)
+            runtime.compose("--profile", "*", "stop", "--timeout", "120", timeout=260)
             self.up(warn_draft=False)
         if service in {"public-edge", "admin-edge", "core-gateway"}:
             runtime.verify_listener(service)
@@ -2673,7 +2725,9 @@ def mutate(args, deployment, source_factory):
         demand(command and (command[0] in read_commands or command == ["config", "--services"]) and
                not any(arg.startswith(("--env", "--file", "--project")) or arg in ("-f", "-p") for arg in command[1:]),
                "Use compose ps, top, images, port or config --services. Workload changes use the VPNShop lifecycle commands.")
-        Runtime(deployment, current, read_only=True).compose(*command, stdout=None)
+        runtime = Runtime(deployment, current, read_only=True)
+        runtime.resolve_billing()
+        runtime.compose(*command, stdout=None)
     return 0
 
 

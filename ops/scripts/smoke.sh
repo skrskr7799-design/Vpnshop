@@ -236,6 +236,8 @@ if [[ "${MZT_V2_SMOKE:-0}" == 1 ]]; then
   if [[ "${MZT_V2_CLI_SMOKE:-0}" == 1 ]]; then
     PYTHONDONTWRITEBYTECODE=1 python3 ops/scripts/v2_cli_pg_smoke.py "$tmp" \
       --env-file "$tmp/settings" --profile monitoring "${stack[@]}"
+    # The raw Compose smoke exercises the retained service and its ACLs as well.
+    dc up -d --wait --no-deps billing
   fi
 fi
 dc exec -T db psql -U postgres -d vpnshop -Atc '
