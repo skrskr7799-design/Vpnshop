@@ -321,9 +321,16 @@ it("closes only new payment admissions and still settles a prior attempt during 
     expect((await create(acceptedOrder.id, key)).json().attempt.id).toBe(payment.id);
     const event = capture(payment);
     expect((await post("already-accepted", event)).statusCode).toBe(200);
-    await processInbox(account);
+    await runPaymentMaintenance(account, fixture.adapter);
     expect((await fetchPayment(payment.id)).status).toBe("SUCCEEDED");
     expect(await prisma.paymentTransaction.count()).toBe(1);
+    const original = event.movement!.key;
+    const lateRefund = capture(payment, { kind: "REFUND", amountMinor: "100", originalMovementKey: original });
+    expect((await post("late-refund", lateRefund)).statusCode).toBe(200);
+    await runPaymentMaintenance(account, fixture.adapter);
+    await runPaymentMaintenance(account, fixture.adapter);
+    const facts = await prisma.paymentTransaction.findMany({ select: { kind: true }, orderBy: { kind: "asc" } });
+    expect(facts.map(fact => fact.kind)).toEqual(["CAPTURE", "REFUND"]);
     expect(fixture.sent).toHaveLength(1);
   } finally {
     env.PAYMENTS_ENABLED = previousPayments;

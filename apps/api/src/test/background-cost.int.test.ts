@@ -107,9 +107,15 @@ it("measures scoped background work against the disposable PostgreSQL database",
   await prisma.offerPublication.createMany({ data: publications });
   expect(await worker("publishDueOffers", "eight-publications", publishDueOffers)).toBe(8);
   await prisma.audienceCampaign.create({ data: { id: "rte04-campaign", actorId: actor.id,
-    segmentId: "all", segmentRevision: 1, total: subscribers.length, marketing: false, title: "Research", body: "Research",
+    segmentId: "all", segmentRevision: 0, total: subscribers.length, marketing: false, title: "Research", body: "Research",
     recipients: { create: subscribers.map(user => ({ userId: user.id, version: user.updatedAt })) } } });
   expect(await worker("deliverCampaignBatch", "eight-recipients", deliverCampaignBatch)).toBe(8);
+  expect(await prisma.customerNotice.count()).toBe(8);
+  await prisma.workerHeartbeat.createMany({
+    data: subscribers.map(user => ({ id: user.id, observedAt: past, ready: false })),
+  });
+  await worker("heartbeat.write-and-prune", "eight-stale-rows", () => writeWorkerHeartbeat(owner, true));
+  expect(await prisma.workerHeartbeat.count()).toBe(1);
 
   const job = await worker("claimRevision", "due", () => claimRevision(owner, 5000));
   expect(job).not.toBeNull();
