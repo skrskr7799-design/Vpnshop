@@ -1,0 +1,54 @@
+name: RTE-06 Background measurements
+on:
+  push:
+    branches: [work/runtime-efficiency]
+    paths:
+      - 'ops/research/background/**'
+      - '.github/workflows/runtime-background.yml'
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [baseline, candidate]
+        scenario: [idle, rare, busy, scheduled, backlog]
+        repeat: [1, 2]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Build isolated lab from production application target
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          set -euo pipefail
+          revision=$GITHUB_SHA
+          if [[ $VARIANT == baseline ]]; then revision=a7781d7f36a3905504b3665ec07535485f03d4d6; fi
+          mkdir "$RUNNER_TEMP/source"
+          git archive "$revision" | tar -x -C "$RUNNER_TEMP/source"
+          cat "$RUNNER_TEMP/source/Dockerfile" ops/research/background/Dockerfile |
+            docker build --target rte06 -t rte06-local -f - "$RUNNER_TEMP/source"
+          mkdir "$RUNNER_TEMP/results"
+          echo "$revision" >"$RUNNER_TEMP/results/source.txt"
+          sudo chown 999:999 "$RUNNER_TEMP/results"
+      - name: Fifteen minute window then listener, database and shutdown faults
+        env:
+          VARIANT: ${{ matrix.variant }}
+          SCENARIO: ${{ matrix.scenario }}
+        run: |
+          docker run --rm --network none --cgroupns private --cpus 2 --memory 4g --shm-size 128m \
+            -v "$PWD/ops/research/background/lab.py:/lab/lab.py:ro" -v "$RUNNER_TEMP/results:/results" \
+            rte06-local "$SCENARIO" "$VARIANT" /results
+          echo "::notice title=RTE06::$(cat "$RUNNER_TEMP/results/summary.json")"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: ${{ !cancelled() }}
+        with:
+          name: rte06-${{ matrix.variant }}-${{ matrix.scenario }}-${{ matrix.repeat }}
+          path: ${{ runner.temp }}/results
+          if-no-files-found: error
