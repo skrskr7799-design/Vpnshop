@@ -10,10 +10,8 @@ async function smoke() {
   const staging = stagingPanel(10_000);
   if (!staging) throw new Error("Staging mode required");
   const { panel, client, squads } = staging;
-  const metadata = await client.getMetadata();
-  if (metadata.version !== "3.4.9") throw new Error("Unsupported staging version");
-  const known = await client.listInternalSquads();
-  if (squads.some(id => !known.some(squad => squad.uuid.toLowerCase() === id))) throw new Error("Unknown staging squad");
+  if (!await staging.readiness.check(console)) throw new Error("Staging contract or squads unavailable");
+  const version = staging.readiness.version;
 
   async function inspectLink(url: string) {
     // URLs are already origin-validated by assignmentPanel. Never log the URL/body,
@@ -79,7 +77,7 @@ async function smoke() {
   } finally {
     await cleanup();
   }
-  console.log(`Remnawave ${metadata.version}: isolated transport smoke passed`);
+  console.log(`Remnawave ${version}: isolated transport smoke passed`);
 }
 
 await smoke().catch(() => {

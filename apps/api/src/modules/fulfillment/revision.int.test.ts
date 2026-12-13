@@ -12,6 +12,7 @@ import { recordLookup } from "../payments/ledger";
 import { createFakePanel } from "../remnawave/remnawave.testing";
 import { assignmentPanel, type AssignmentPanel } from "../remnawave/remnawave.assignment";
 import { RemnawaveClient } from "../remnawave/remnawave.client";
+import { panelReadiness } from "../remnawave/remnawave.compat";
 import { PANEL_USER } from "../remnawave/remnawave.fixtures";
 import { RemnawaveError } from "../remnawave/remnawave.errors";
 import { allocateCapture } from "../subscriptions/allocation";
@@ -1146,4 +1147,55 @@ it.each([
     expect(await binding()).toMatchObject({ createDispatched: false, remoteUserId: null });
   }
   expect(await prisma.periodGrant.findUnique({ where: { id: grant.id } })).toEqual(grant);
+});
+
+it("verifies a dispatched create after a panel downgrade without repeating creation or lookup", async () => {
+  const grant = await (await booking()).capture();
+  const create = fixture.panel.createUser.getMockImplementation()!;
+  fixture.panel.createUser.mockImplementationOnce(async (...args) => {
+    await create(...args);
+    throw new RemnawaveError("unavailable", null, "Lost response");
+  });
+  let version = "3.4.11";
+  const readiness = panelReadiness({ getMetadata: async () => ({ version }),
+    listInternalSquads: async () => [{ uuid: squad, name: "test" }] }, [squad]);
+  const log = { warn() {}, info() {}, error() {} };
+  const worker = createFulfillmentWorker({ panel: { ...fixture.panel, contractCurrent: readiness.current },
+    panelReady: () => readiness.check(log), internalSquadUuids: [squad], leaseMs: 5000, log });
+  await worker.tick();
+  expect(await binding()).toMatchObject({ createDispatched: true, remoteUserId: null });
+  await due();
+  version = "3.4.9";
+  readiness.observe(version);
+  expect(readiness.current()).toBe(false);
+  await worker.tick();
+  expect(await binding()).toMatchObject({ remoteUserId: 922n });
+  expect(await jobFor()).toMatchObject({ status: "CONFIRMED", writes: 1 });
+  expect(fixture.panel.createUser).toHaveBeenCalledTimes(1);
+  expect(fixture.panel.findUsersByContact).toHaveBeenCalledTimes(1);
+  expect(fixture.panel.updateAbsoluteProfile).not.toHaveBeenCalled();
+  expect(fixture.current?.expiresAt).toEqual(grant.endAt);
+});
+
+it.each(["unknown", "unavailable"])("maintains period boundaries with an %s panel contract", async mode => {
+  const grant = await (await booking()).capture();
+  // Project the paid grant immediately before its start, then cross the real boundary.
+  const before = await subscriptionTransaction(async db =>
+    projectAssignment(db, (await lockSubscription(db, user.id))!, new Date(+grant.startAt - 1), "BOUNDARY_FIXTURE", true));
+  expect(before).toMatchObject({ enabled: false, nextBoundaryAt: grant.startAt });
+  const readiness = panelReadiness({ async getMetadata() {
+    if (mode === "unavailable") throw new RemnawaveError("unavailable", 503, "Synthetic outage");
+    return { version: "3.4.12" };
+  }, listInternalSquads: async () => [{ uuid: squad, name: "test" }] }, [squad]);
+  const log = { warn() {}, info() {}, error() {} };
+  const worker = createFulfillmentWorker({ scheduled: true, panel: fixture.panel,
+    panelReady: () => readiness.check(log), internalSquadUuids: [squad], leaseMs: 5000, log });
+  expect(await worker.tick()).toBeGreaterThan(0);
+  expect(await prisma.subscription.findUniqueOrThrow({ where: { id: grant.subscriptionId } }))
+    .toMatchObject({ revision: before.revision + 1, nextBoundaryAt: grant.endAt });
+  expect(await jobFor()).toMatchObject({ attempts: 0, writes: 0 });
+  expect(fixture.panel.findUser).not.toHaveBeenCalled();
+  expect(await prisma.periodGrant.findUnique({ where: { id: grant.id } })).toEqual(grant);
+  expect(await prisma.paymentTransaction.count()).toBe(1);
+  expect(await prisma.orderAllocation.count()).toBe(1);
 });

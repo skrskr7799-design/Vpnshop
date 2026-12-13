@@ -1,3 +1,4 @@
+import { panelReadiness, supportsPanel } from "./remnawave.compat";
 import { z } from "zod";
 import { RemnawaveError } from "./remnawave.errors";
 import {
@@ -30,6 +31,7 @@ export const REMNAWAVE_ROUTES = {
 
 export type RemnawaveClientConfig = {
   baseUrl: string;
+  installation?: { instance: string; squads: readonly string[] };
   token: string;
   /** X-Api-Key для панели, закрытой Caddy */
   apiKey?: string;
@@ -69,6 +71,7 @@ type RequestOptions<T> = {
   method: "GET" | "POST" | "PATCH";
   path: string;
   schema: z.ZodType<T>;
+  access?: boolean;
   body?: unknown;
 };
 
@@ -79,19 +82,38 @@ export class RemnawaveClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
 
+  readonly readiness?: ReturnType<typeof panelReadiness>;
+
   constructor(private readonly config: RemnawaveClientConfig) {
+    const installation = config.installation && { instance: config.installation.instance, squads: [...config.installation.squads] };
+    this.config = { ...config, installation };
+    if (installation) this.readiness = panelReadiness(this, installation.squads);
     this.baseUrl = config.baseUrl;
     this.fetchImpl = config.fetchImpl ?? fetch;
   }
 
-  /** Версия панели: нужна, чтобы заметить несовместимость на старте */
-  async getMetadata(): Promise<{ version: string }> {
-    const { response } = await this.request({
-      method: "GET",
-      path: REMNAWAVE_ROUTES.metadata,
-      schema: metadataResponseSchema,
-    });
-    return { version: response.version };
+  async getMetadata(singleAttempt = false): Promise<{ version: string }> {
+    const probe = { method: "GET", path: REMNAWAVE_ROUTES.metadata, schema: metadataResponseSchema } as const;
+    try {
+      const { response } = singleAttempt ? await this.requestOnce(probe) : await this.request(probe);
+      this.readiness?.observe(response.version);
+      return { version: response.version };
+    } catch (error) {
+      this.readiness?.observe();
+      throw error;
+    }
+  }
+
+  assertInstallation({ instance, origin, allowedSquads }: { instance: string; origin: string; allowedSquads?: readonly string[] }) {
+    const scope = this.config.installation;
+    if (scope && (origin !== this.baseUrl || instance !== scope.instance ||
+        !allowedSquads || scope.squads.length !== allowedSquads.length || scope.squads.some(id => !allowedSquads.includes(id))))
+      throw new Error("PANEL_CONTRACT_MISMATCH");
+  }
+
+  private assertWriteReady(access = false) {
+    if (this.readiness && !this.readiness.current(access ? "access" : "revision"))
+      throw new RemnawaveError("unavailable", null, "Remnawave compatibility check required");
   }
 
   /** null, если пользователя нет (404) */
@@ -111,10 +133,7 @@ export class RemnawaveClient {
 
   // One version probe per lookup. No transport retries outside the worker's lease checks.
   async supportsIdentityStream() {
-    const { response } = await this.requestOnce({
-      method: "GET", path: REMNAWAVE_ROUTES.metadata, schema: metadataResponseSchema,
-    });
-    return response.version === "3.4.11";
+    return supportsPanel((await this.getMetadata(true)).version, "identityStream");
   }
 
   async streamContact(field: keyof PanelContacts, value: string, guard: () => Promise<void>) {
@@ -175,12 +194,12 @@ export class RemnawaveClient {
 
   async revokeSubscriptionForStaging(id: number, replacement: string): Promise<void> {
     const shortUuid = z.string().regex(/^[A-Za-z0-9_-]{16,64}$/).parse(replacement);
-    await this.request({ method: "POST", path: REMNAWAVE_ROUTES.revokeSubscription(id),
+    await this.request({ method: "POST", access: true, path: REMNAWAVE_ROUTES.revokeSubscription(id),
       schema: userResponseSchema, body: { shortUuid, revokeOnlyPasswords: false } });
   }
 
   async deleteDevicesForStaging(id: number, hwid?: string): Promise<void> {
-    await this.request({ method: "POST",
+    await this.request({ method: "POST", access: true,
       path: hwid === undefined ? REMNAWAVE_ROUTES.deleteAllDevices : REMNAWAVE_ROUTES.deleteDevice,
       schema: hwidDevicesResponseSchema, body: hwid === undefined ? { userId: id } : { userId: id, hwid } });
   }
@@ -264,7 +283,8 @@ export class RemnawaveClient {
     throw lastError!;
   }
 
-  private async requestOnce<T>({ method, path, body, schema }: RequestOptions<T>): Promise<T> {
+  private async requestOnce<T>({ method, path, body, schema, access }: RequestOptions<T>): Promise<T> {
+    if (method !== "GET") this.assertWriteReady(access);
     const stream = path.startsWith(REMNAWAVE_ROUTES.usersStream + "?");
     const safePath = stream ? REMNAWAVE_ROUTES.usersStream : path;
     const strict = stream || this.config.strictErrors === true;
@@ -284,9 +304,10 @@ export class RemnawaveClient {
     }
 
     if (!res.ok) throw await toHttpError(res, method, safePath, strict);
-    if (stream && res.status !== 200) {
+    const probe = path === REMNAWAVE_ROUTES.metadata || path === REMNAWAVE_ROUTES.internalSquads;
+    if ((stream || probe) && res.status !== 200) {
       await res.body?.cancel().catch(() => {});
-      throw new RemnawaveError("invalid_response", res.status, "Unexpected identity stream status");
+      throw new RemnawaveError("invalid_response", res.status, "Unexpected panel read status");
     }
 
     try {

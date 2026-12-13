@@ -88,6 +88,7 @@ export function createFulfillmentWorker(options: WorkerOptions) {
       if (stopping || (options.panelReady && !await options.panelReady())) return localProcessed;
       let processed = 0;
       while (!stopping && processed < MAX_JOBS_PER_TICK) {
+        if (panel.contractCurrent && !panel.contractCurrent()) return localProcessed + processed;
         const job = await claimRevision(owner, leaseMs, options.waitForSquadProfile);
         alive();
         if (!job) break;
@@ -95,7 +96,9 @@ export function createFulfillmentWorker(options: WorkerOptions) {
         await execute(() => renewOwnedLease(job, leaseMs), () => processRevision(job, panel));
         processed++;
       }
+      if (panel.contractCurrent && !panel.contractCurrent()) return localProcessed + processed;
       if (!stopping) processed += await processPanelAccess(panel);
+      if (panel.contractCurrent && !panel.contractCurrent()) return localProcessed + processed;
       // Local events must not accelerate external inventory or adoption.
       if (options.scheduled && Date.now() < nextRoutine) {
         nextDelay = Math.min(nextDelay, Math.max(1, nextRoutine - Date.now()));

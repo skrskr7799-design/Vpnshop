@@ -40,10 +40,11 @@ export function stagingPanel(timeoutMs: number) {
   if (!config) return undefined;
   const client = new RemnawaveClient({
     baseUrl: config.REMNAWAVE_STAGING_ORIGIN, token: config.REMNAWAVE_STAGING_TOKEN,
+    installation: { instance: config.REMNAWAVE_STAGING_INSTANCE, squads: config.REMNAWAVE_STAGING_SQUADS },
     apiKey: config.REMNAWAVE_STAGING_API_KEY, strictErrors: true, readRetries: 0, timeoutMs,
   });
   return {
-    client, squads: config.REMNAWAVE_STAGING_SQUADS,
+    client, readiness: client.readiness!, squads: config.REMNAWAVE_STAGING_SQUADS,
     panel: assignmentPanel(client, {
       instance: config.REMNAWAVE_STAGING_INSTANCE, origin: config.REMNAWAVE_STAGING_ORIGIN,
       linkOrigin: config.REMNAWAVE_STAGING_LINK_ORIGIN, timeoutMs, allowedSquads: config.REMNAWAVE_STAGING_SQUADS,

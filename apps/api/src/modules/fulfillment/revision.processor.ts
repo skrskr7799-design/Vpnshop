@@ -47,6 +47,8 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
     return observed;
   };
   const write = async (action: () => Promise<void>, changes?: Parameters<typeof markDispatch>[2]) => {
+    if (panel.contractCurrent && !panel.contractCurrent())
+      throw new RemnawaveError("unavailable", null, "Panel check expired before dispatch");
     await markDispatch(job, budget, changes);
     sentWrite = true;
     writeAmbiguous = true;

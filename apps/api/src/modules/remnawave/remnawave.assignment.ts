@@ -1,3 +1,4 @@
+import { supportsPanel } from "./remnawave.compat";
 import type { PanelContacts, RemnawaveClient } from "./remnawave.client";
 import type { RemnawaveUserStatus } from "./remnawave.schemas";
 
@@ -35,6 +36,7 @@ export interface AssignmentPanel {
   origin: string;
   timeoutMs: number;
   allowedSquads?: readonly string[];
+  contractCurrent?(): boolean;
   findUser(username: string): Promise<PanelUser | null>;
   readBack(id: number): Promise<PanelUser | null>;
   createUser(username: string, marker: string, profile: AbsoluteProfile, contacts?: PanelContacts): Promise<void>;
@@ -62,6 +64,7 @@ export interface AssignmentPanel {
 export function assignmentPanel(client: RemnawaveClient, installation: {
   instance: string; origin: string; linkOrigin: string; timeoutMs: number; allowedSquads?: readonly string[]; accessWrites?: boolean; contactWrites?: boolean; allowAdoption?: boolean; importExtensions?: boolean; syncIntervalMs?: number; inventoryIntervalMs?: number; discoveryTag?: string;
 }): AssignmentPanel {
+  client.assertInstallation(installation);
   type User = NonNullable<Awaited<ReturnType<RemnawaveClient["getUserById"]>>>;
   const normalize = (user: User): PanelUser => ({
     id: user.id, username: user.username, marker: user.description ?? null, status: user.status,
@@ -71,6 +74,7 @@ export function assignmentPanel(client: RemnawaveClient, installation: {
   return {
     instance: installation.instance, origin: installation.origin, timeoutMs: installation.timeoutMs,
     allowedSquads: installation.allowedSquads,
+    contractCurrent: () => client.readiness?.current() ?? true,
     inventoryIntervalMs: installation.inventoryIntervalMs,
     syncIntervalMs: installation.syncIntervalMs,
     importExtensions: installation.importExtensions,
@@ -119,7 +123,7 @@ export function assignmentPanel(client: RemnawaveClient, installation: {
     getUserDevices: id => client.getUserDevices(id),
     ...(installation.accessWrites ? { accessWrites: {
       async assertSupported() {
-        if ((await client.getMetadata()).version !== "3.4.9") throw new Error("PANEL_ACCESS_CONTRACT");
+        if (!supportsPanel((await client.getMetadata()).version, "access")) throw new Error("PANEL_ACCESS_CONTRACT");
       },
       rotate: (id: number, replacement: string) => client.revokeSubscriptionForStaging(id, replacement),
       unlink: (id: number, hwid?: string) => client.deleteDevicesForStaging(id, hwid),
