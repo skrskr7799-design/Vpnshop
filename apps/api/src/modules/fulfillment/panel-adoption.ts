@@ -1,3 +1,4 @@
+import { RevisionReview } from "./revision.queue";
 import { currentLegacyPolicy, inspectLegacy, legacyProof } from "./legacy-adoption";
 import { legacyMarker } from "./legacy-binding";
 import { createHash, randomUUID } from "node:crypto";
@@ -127,7 +128,7 @@ export async function advancePanelAdoption(panel: AssignmentPanel) {
       }
     }
   } catch (error) {
-    if (error instanceof AppError) return review(error.code);
+    if (error instanceof RevisionReview) return review(error.message);
     return review("PANEL_READ_FAILED");
   }
   if (!remote) return review("PANEL_ADOPTION_PROOF_CHANGED");

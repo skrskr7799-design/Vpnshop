@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { PanelInventoryFinding, Prisma } from "@prisma/client";
-import { AppError } from "../../lib/errors";
+import { RevisionReview } from "./revision.queue";
 import { prisma } from "../../lib/prisma";
 import { dbNow } from "../commerce/offers";
 import type { AssignmentPanel, PanelUser } from "../remnawave/remnawave.assignment";
@@ -44,11 +44,11 @@ export async function inspectLegacy(panel: AssignmentPanel, finding: PanelInvent
     const owned = await prisma.panelInventoryFinding.findFirst({ where: { id: finding.id,
       adoptionLeaseId: leaseId, adoptionState: "QUEUED", adoptionLeaseUntil: { gt: new Date(+now + panel.timeoutMs) } },
       select: { id: true } });
-    if (!owned || !panel.contractCurrent?.()) throw new AppError(409, "PANEL_CANDIDATE_STALE");
+    if (!owned || !panel.contractCurrent?.()) throw new RevisionReview("PANEL_CANDIDATE_STALE");
   };
-  if (!contacts.telegramId) throw new AppError(409, "PANEL_IDENTITY_UNVERIFIED");
+  if (!contacts.telegramId) throw new RevisionReview("PANEL_IDENTITY_UNVERIFIED");
   const search = await panel.openIdentitySearch?.(guard);
-  if (!search) throw new AppError(409, "PANEL_LOOKUP_INCOMPLETE");
+  if (!search) throw new RevisionReview("PANEL_LOOKUP_INCOMPLETE");
   let candidate: PanelUser | undefined;
   for (const field of ["telegramId", "email"] as const) {
     if (contacts[field] === undefined) continue;
@@ -56,20 +56,20 @@ export async function inspectLegacy(panel: AssignmentPanel, finding: PanelInvent
     const { users, total, evidence } = await search(field, value);
     if (total !== users.length || evidence?.scope !== "complete-exact-identity" || evidence.field !== field ||
         evidence.value !== value || evidence.origin !== panel.origin || evidence.instance !== panel.instance)
-      throw new AppError(409, "PANEL_LOOKUP_INCOMPLETE");
+      throw new RevisionReview("PANEL_LOOKUP_INCOMPLETE");
     if (field === "email" && candidate?.email === null && !users.length) continue;
     const row = users[0];
     if (users.length !== 1 || !row || row[field] !== contacts[field] || !legacyProof(row, policy, finding, contacts, await dbNow(prisma)))
-      throw new AppError(409, "PANEL_CONTACT_AMBIGUOUS");
+      throw new RevisionReview("PANEL_CONTACT_AMBIGUOUS");
     if (field === "telegramId") {
       if (evidence.legacy?.policyId !== policy.commandId || evidence.legacy.remoteId !== row.id ||
-          evidence.legacy.createdAt !== row.createdAt!.toISOString()) throw new AppError(409, "PANEL_LOOKUP_INCOMPLETE");
+          evidence.legacy.createdAt !== row.createdAt!.toISOString()) throw new RevisionReview("PANEL_LOOKUP_INCOMPLETE");
       candidate = row;
     }
   }
   await guard();
   const remote = candidate && await panel.readBack(candidate.id);
   if (!remote || !legacyProof(remote, policy, finding, contacts, await dbNow(prisma)))
-    throw new AppError(409, "PANEL_ADOPTION_PROOF_CHANGED");
+    throw new RevisionReview("PANEL_ADOPTION_PROOF_CHANGED");
   return remote;
 }
