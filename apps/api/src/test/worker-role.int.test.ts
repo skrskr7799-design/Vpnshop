@@ -239,3 +239,18 @@ it("holds the owner, subscription and lease locks together against another conne
     ]) await expect(read).rejects.toMatchObject({ meta: { code: "55P03" } });
   }, true);
 });
+
+it.each(["MZT", "fallback"])("creates and verifies the %s username under worker grants", async mode => {
+  if (mode === "MZT") await setup.mztName.create({ data: { userId, key: "fixture", name: "Fixture" } });
+  const username = mode === "MZT" ? "MZT_Fixture" : "stg_" + userId.replaceAll("-", "").toLowerCase();
+  const { panel } = fixture;
+  const job = await claim();
+  await processRevision(job, panel);
+  expect(panel.createUser).toHaveBeenCalledTimes(1);
+  expect(panel.createUser.mock.calls[0]![0]).toBe(username);
+  expect(panel.findUser.mock.calls).toEqual([[username], [username]]);
+  expect(await binding()).toMatchObject({ username, remoteUserId: 922n, confirmedRevision: job.revision });
+  expect(await jobState()).toMatchObject({ status: "CONFIRMED", writes: 1 });
+  expect(await prisma.panelObservation.findFirst({ where: { assignmentId: job.assignmentId } }))
+    .toMatchObject({ comparison: "MATCHED", remoteUserId: 922n });
+});
