@@ -1,3 +1,4 @@
+import type { AssignmentPanel } from "../../remnawave/remnawave.assignment";
 import { registrationSettings } from "../../auth/registration-policy";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -12,7 +13,7 @@ const uuid = z.uuid();
 const id = (req: FastifyRequest) => z.object({ id: uuid }).parse(req.params).id;
 const defaultSettings = { version: 0, subscriptionLinkAllowed: true, fulfillmentLagWarnSeconds: 900, paymentLagWarnSeconds: 900 };
 
-export function registerStoreRoutes(app: FastifyInstance, execute: Execute) {
+export function registerStoreRoutes(app: FastifyInstance, execute: Execute, panel?: AssignmentPanel) {
   // Named routes and generic dispatch share the same auth, normalized command and audit.
   const routes: [string, string, Permission, ((req: FastifyRequest) => string)?][] = [
     ["/plans", "plan.create", "plans:write", req => z.object({ command: z.object({ code: z.string() }) }).parse(req.body).command.code],
@@ -52,9 +53,12 @@ export function registerStoreRoutes(app: FastifyInstance, execute: Execute) {
   }
   app.patch("/operations/settings", { preHandler: requireAdmin("settings:write") },
     req => execute(req, "settings.update", "default"));
-  app.get("/operations/settings", { preHandler: requireAdmin("settings:write") }, async () => {
+  app.get("/operations/settings", { preHandler: requireAdmin("settings:write") }, async req => {
     const row = await prisma.adminOperationalSettings.findUnique({ where: { id: "default" } });
-    return { ...(row ?? defaultSettings), ...registrationSettings(row) };
+    return { ...(row ?? defaultSettings), ...registrationSettings(row),
+      legacyAdoption: req.admin?.role === "OWNER" ? row?.legacyAdoption : undefined,
+      adoptionScope: req.admin?.role === "OWNER" && panel?.allowedSquads?.length
+        ? { instance: panel.instance, origin: panel.origin, squads: panel.allowedSquads } : undefined };
   });
   app.get("/orders/:id/refunds", { preHandler: requireAdmin("finance:read") }, async req => {
     const orderId = id(req);

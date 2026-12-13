@@ -38,17 +38,18 @@ export async function knownPanelProfile(db: Prisma.TransactionClient, panel: Ass
   }, select: { id: true } });
 }
 
-export async function identifyPanelCandidates(db: Prisma.TransactionClient, users: PanelUser[], trustedTag: string, now: Date) {
+export async function identifyPanelCandidates(db: Prisma.TransactionClient, users: PanelUser[], trustedTag: string | null, now: Date) {
   const emails = users.flatMap(user => user.email ? [user.email.toLowerCase()] : []);
   const subjects = users.flatMap(user => Number.isSafeInteger(user.telegramId) ? [String(user.telegramId)] : []);
   const status = { role: "USER", status: "ACTIVE", activationRequired: false } as const;
   const localEmails = emails.length ? await db.user.findMany({
     where: { ...status, email: { in: emails }, emailVerifiedAt: { not: null } }, select: { id: true, email: true },
   }) : [];
-  const localTelegram = subjects.length ? await db.authIdentity.findMany({
-    where: { provider: "TELEGRAM", providerId: { in: subjects }, verifiedAt: { not: null }, user: status },
-    select: { userId: true, providerId: true },
-  }) : [];
+  // Prisma's relation query also selects protected identity columns under mzt_worker.
+  const localTelegram = subjects.length ? await db.$queryRaw<{ userId: string; providerId: string }[]>`
+    SELECT a."userId", a."providerId" FROM "AuthIdentity" a JOIN "User" u ON u.id = a."userId"
+    WHERE a.provider = 'TELEGRAM' AND a."verifiedAt" IS NOT NULL AND a."providerId" = ANY(${subjects}::text[])
+      AND u.role = 'USER' AND u.status = 'ACTIVE' AND NOT u."activationRequired"` : [];
   const byEmail = new Map(localEmails.map(user => [user.email, user.id]));
   const byTelegram = new Map(localTelegram.map(identity => [identity.providerId, identity.userId]));
   const candidates = new Map<number, { userId: string | null; code: string }>();
@@ -64,7 +65,7 @@ export async function identifyPanelCandidates(db: Prisma.TransactionClient, user
         code: "PANEL_CONTACT_AMBIGUOUS" });
       continue;
     }
-    const trusted = remote.tag === trustedTag && !!remote.marker && remote.status === "ACTIVE" && remote.expiresAt > now;
+    const trusted = trustedTag && remote.tag === trustedTag && !!remote.marker && remote.status === "ACTIVE" && remote.expiresAt > now;
     candidates.set(remote.id, { userId, code: trusted ? "PANEL_CONTACT_CANDIDATE" : "PANEL_CONTACT_UNTRUSTED" });
   }
   return candidates;

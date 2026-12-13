@@ -1,3 +1,7 @@
+import { inventoryContacts } from "./panel-contacts";
+import { adoptionPolicy } from "./adoption-policy";
+import { legacySnapshot } from "./legacy-adoption";
+import { bindingIdentityMatches } from "./legacy-binding";
 import { randomUUID } from "node:crypto";
 import type { PanelInventory } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
@@ -5,7 +9,6 @@ import { dbNow } from "../commerce/offers";
 import { coversProfile, type AssignmentPanel, type PanelUser } from "../remnawave/remnawave.assignment";
 import { identifyPanelCandidates } from "./panel-discovery";
 import { absoluteProfile } from "./revision.processor";
-import { bindingIdentityMatches } from "./revision.queue";
 
 export const inventoryPageSize = 50;
 const defaultIntervalMs = 10_000;
@@ -53,8 +56,11 @@ export async function advancePanelInventory(panel: AssignmentPanel): Promise<num
     } }) : [];
     const byRemote = new Map(bindings.map(b => [b.remoteUserId, b]));
     const bySubscription = new Map(revisions.map(revision => [revision.subscriptionId, revision]));
-    const candidates = inventory.discoveryTag && inventory.discoveryTag === panel.discoveryTag
-      ? await identifyPanelCandidates(db, page.users.filter(row => !byRemote.has(BigInt(row.id))), inventory.discoveryTag, finished)
+    const policy = panel.openIdentitySearch && await adoptionPolicy(db, panel);
+    const automatic = policy && inventory.createdAt >= new Date(policy.since) ? policy : null;
+    const manual = inventory.discoveryTag && inventory.discoveryTag === panel.discoveryTag;
+    const candidates = manual || automatic
+      ? await identifyPanelCandidates(db, page.users.filter(row => !byRemote.has(BigInt(row.id))), manual ? inventory.discoveryTag : null, finished)
       : new Map<number, { userId: string | null; code: string }>();
     const possibleIds = [...new Set([...candidates.values()].flatMap(item => item.userId ? [item.userId] : []))];
     const localSubscriptions = possibleIds.length ? await db.subscription.findMany({
@@ -68,20 +74,24 @@ export async function advancePanelInventory(panel: AssignmentPanel): Promise<num
     for (const item of [...candidates.values(), ...earlier]) {
       if (item.userId) multiplicity.set(item.userId, (multiplicity.get(item.userId) ?? 0) + 1);
     }
-    const findings = page.users.flatMap(remote => {
+    const owners = await inventoryContacts(db, bindings.filter(b => b.legacyCreatedAt).map(b => b.subscription.userId));
+    const findings = (await Promise.all(page.users.map(async remote => {
       const binding = byRemote.get(BigInt(remote.id));
       const desired = binding && bySubscription.get(binding.subscriptionId);
       const candidate = candidates.get(remote.id);
       const unboundCode = candidate?.userId && (multiplicity.get(candidate.userId) ?? 0) > 1 ? "PANEL_CONTACT_AMBIGUOUS" :
         candidate?.userId && alreadySubscribed.has(candidate.userId) ? "PANEL_CONTACT_LOCAL_SUBSCRIPTION" : candidate?.code;
-      const code = !binding ? unboundCode ?? "UNBOUND_PANEL_USER" : !bindingIdentityMatches(binding, remote) ? "PANEL_IDENTITY_CONFLICT" :
+      const code = !binding ? unboundCode ?? "UNBOUND_PANEL_USER" : !await bindingIdentityMatches(db, binding.subscription.userId, panel, binding, remote, owners) ? "PANEL_IDENTITY_CONFLICT" :
         !desired ? "LOCAL_ASSIGNMENT_MISSING" : desired.enabled
           ? remote.status !== "ACTIVE" || !coversProfile(remote, absoluteProfile(desired)) ? "PANEL_PROFILE_DRIFT" :
             desired.expiresAt && remote.expiresAt > desired.expiresAt ? "PANEL_EXTENSION_OBSERVED" : null
           : remote.status === "DISABLED" ? null : "PANEL_STATUS_DRIFT";
-      return code ? [{ inventoryId: inventory.id, remoteUserId: BigInt(remote.id), code,
+      const approval = automatic && candidate?.userId && remote.telegramId && !binding &&
+        (code === "PANEL_CONTACT_UNTRUSTED" || code === "PANEL_CONTACT_CANDIDATE")
+        ? legacySnapshot(automatic, candidate.userId, remote) : null;
+      return code ? [{ adoptionApproval: approval, inventoryId: inventory.id, remoteUserId: BigInt(remote.id), code,
         userId: binding?.subscription.userId ?? candidate?.userId ?? null }] : [];
-    });
+    }))).flat();
     const unbound = page.users.length - bindings.length;
     const offset = inventory.offset + page.users.length;
     const completed = offset === page.total;
@@ -97,6 +107,15 @@ export async function advancePanelInventory(panel: AssignmentPanel): Promise<num
       const ambiguous = earlier.filter(item => item.userId && (multiplicity.get(item.userId) ?? 0) > 1).map(row => row.id);
       if (ambiguous.length) await db.panelInventoryFinding.updateMany({ where: { id: { in: ambiguous } },
         data: { code: "PANEL_CONTACT_AMBIGUOUS" } });
+    }
+    // No backlog sweep. Only an inventory with one eligible finding can enqueue an automatic attempt.
+    if (advanced.count && completed && automatic) {
+      const eligible = await db.panelInventoryFinding.findMany({ where: { inventoryId: inventory.id,
+        code: { in: ["PANEL_CONTACT_UNTRUSTED", "PANEL_CONTACT_CANDIDATE"] }, adoptionState: null,
+        adoptionApproval: { startsWith: "legacy:" + automatic.commandId + ":" } }, take: 2, select: { id: true } });
+      if (eligible.length === 1) await db.panelInventoryFinding.updateMany({
+        where: { id: eligible[0]!.id, adoptionState: null }, data: { adoptionState: "QUEUED" },
+      });
     }
   });
   return 1;

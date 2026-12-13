@@ -1,3 +1,4 @@
+import { bindingIdentityMatches } from "./legacy-binding";
 import { wakeWorker } from "../../lib/wake";
 import { createHash, randomBytes } from "node:crypto";
 import type { PanelAccessAction, PanelAccessStatus, Prisma } from "@prisma/client";
@@ -10,7 +11,6 @@ import type { AssignmentPanel } from "../remnawave/remnawave.assignment";
 import { coversProfile } from "../remnawave/remnawave.assignment";
 import { lockSubscription } from "../subscriptions/store";
 import { absoluteProfile } from "./revision.processor";
-import { bindingIdentityMatches } from "./revision.queue";
 import { activePanelAccess, bindingFingerprint, deviceSelector, readAccessTarget } from "./subscription-access";
 import { subscriptionLinkAllowed } from "./subscription-link-policy";
 
@@ -110,6 +110,12 @@ export async function processPanelAccess(panel: AssignmentPanel): Promise<number
 
   try {
     const dispatched = await prisma.$transaction(async db => {
+      const binding = await db.panelBinding.findUnique({ where: { subscriptionId: action.subscriptionId },
+        select: { legacyCreatedAt: true } });
+      if (binding?.legacyCreatedAt) {
+        const [owner] = await db.$queryRaw<{ eligible: boolean }[]>`SELECT mzt_lock_panel_profile_owner(${action.userId}) AS eligible`;
+        if (!owner?.eligible) return false;
+      }
       const subscription = await lockSubscription(db, action.userId);
       if (!subscription || subscription.id !== action.subscriptionId || subscription.revision !== action.revision) return false;
       const lease = await db.fulfillmentLease.findUnique({ where: { userId: action.userId } });
@@ -128,7 +134,7 @@ export async function processPanelAccess(panel: AssignmentPanel): Promise<number
       await writes.assertSupported();
       const id = Number(target.binding.remoteUserId);
       const remote = await panel.readBack(id);
-      if (!remote || !bindingIdentityMatches(target.binding, remote) || remote.status !== "ACTIVE" ||
+      if (!remote || !await bindingIdentityMatches(db, action.userId, panel, target.binding, remote) || remote.status !== "ACTIVE" ||
           !coversProfile(remote, absoluteProfile(target.desired))) return false;
       let hwid: string | undefined;
       if (action.kind === "UNLINK_ONE") {
@@ -158,10 +164,10 @@ async function verifyPanelAccess(panel: AssignmentPanel, action: PanelAccessActi
   const id = Number(binding.remoteUserId);
   if (action.kind === "ROTATE") {
     const result = await panel.accessWrites!.readRotation(id);
-    return !!result && bindingIdentityMatches(binding, result.user) && digest(result.shortUuid) === action.replacementHash;
+    return !!result && await bindingIdentityMatches(prisma, action.userId, panel, binding, result.user) && digest(result.shortUuid) === action.replacementHash;
   }
   const remote = await panel.readBack(id);
-  if (!remote || !bindingIdentityMatches(binding, remote)) return false;
+  if (!remote || !await bindingIdentityMatches(prisma, action.userId, panel, binding, remote)) return false;
   const result = await panel.getUserDevices!(id);
   return action.kind === "UNLINK_ALL" ? result.total === 0 : result.total === result.devices.length &&
     result.devices.every(device => device.hwid && deviceSelector(binding, device) !== action.selector);

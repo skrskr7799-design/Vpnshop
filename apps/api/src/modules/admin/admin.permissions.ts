@@ -6,7 +6,7 @@ const restricted = [
   "finance:reconcile", "finance:refund", "subscription:adjust", "audit:read",
   "settings:write", "support:write",
 ] as const;
-const owner = ["staff:read", "staff:write", "users:create"] as const;
+const owner = ["adoption:write", "staff:read", "staff:write", "users:create"] as const;
 export const PERMISSIONS = [...operational, ...restricted, ...owner] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export type AdminRole = Extract<UserRole, "OWNER" | "ADMIN" | "SUPPORT">;

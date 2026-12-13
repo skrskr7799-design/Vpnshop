@@ -295,6 +295,37 @@ export TEST_WORKER_DATABASE_URL="$base/vpnshop_worker"
 sql vpnshop_passkeys < ../../ops/db/grants.sql
 export TEST_PASSKEY_DATABASE_URL="$base/vpnshop_passkeys"
 
+phase=v250-binding-upgrade
+# v2.5.0 and accepted 01A.3 have the same Prisma tree (7f77310d).
+mkdir "$tmp/v250"
+git -C ../.. archive 5d4f2e75d7e6fb9660138f23518cd1f311e3be6c apps/api/prisma | tar -x -C "$tmp/v250"
+sql postgres <<'SQL'
+CREATE DATABASE vpnshop_v250 OWNER vpnshop_migrator;
+SQL
+export DATABASE_URL="$base/vpnshop_v250"
+pnpm exec prisma migrate deploy --schema "$tmp/v250/apps/api/prisma/schema.prisma"
+sql vpnshop_v250 <<'SQL'
+INSERT INTO "User" (id, "updatedAt") VALUES ('prior', NOW());
+INSERT INTO "Subscription" (id, "userId", revision) VALUES ('prior-sub','prior',1);
+INSERT INTO "PanelBinding" ("subscriptionId","panelInstance",origin,username,marker,"remoteUserId","createDispatched","confirmedRevision","confirmedAt")
+VALUES ('prior-sub','staging-test','https://panel.example.invalid','previous','vpnshop:previous',713,true,1,NOW());
+INSERT INTO "PeriodGrant" (id,"subscriptionId",serial,"startAt","endAt","createdAt","calendarVersion","deviceLimit","adminCommandId")
+VALUES ('prior-grant','prior-sub',1,'2026-10-01','2027-10-01','2026-10-01',1,5,'previous-command');
+INSERT INTO "AdminOperationalSettings" (id,version) VALUES ('default',17);
+SQL
+pnpm exec prisma migrate deploy
+check_schema
+sql vpnshop_v250 <<'SQL'
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT FROM "PanelBinding" WHERE "subscriptionId"='prior-sub' AND "remoteUserId"=713
+      AND username='previous' AND marker='vpnshop:previous' AND "createDispatched" AND "confirmedRevision"=1 AND "legacyCreatedAt" IS NULL)
+    OR NOT EXISTS (SELECT FROM "PeriodGrant" WHERE id='prior-grant' AND "deviceLimit"=5 AND "endAt"='2027-10-01')
+    OR NOT EXISTS (SELECT FROM "AdminOperationalSettings" WHERE version=17 AND "legacyAdoption" IS NULL)
+  THEN RAISE EXCEPTION 'v2.5.0 binding, rights or policy changed'; END IF;
+END $$;
+SQL
+
 phase=v210-release-upgrade
 mkdir "$tmp/v210"
 git -C ../.. archive 54803aefff8098e1918ee9612d2d2c13933c7b39 apps/api/prisma | tar -x -C "$tmp/v210"

@@ -421,7 +421,11 @@ export function Settings({ integrations }: { integrations?: Record<string, unkno
   return allowed ? <SettingsDetail integrations={integrations} /> : null;
 }
 function SettingsDetail({ integrations }: { integrations?: Record<string, unknown> }) {
-  const query = useAdmin<Row>("/operations/settings");
+  type Scope = { instance: string; origin: string; squads: string[] };
+  const query = useAdmin<Row & { legacyAdoption?: Scope; adoptionScope?: Scope }>("/operations/settings");
+  const canAdopt = useCan("adoption:write");
+  const policy = query.data?.legacyAdoption;
+  const scope = policy ?? query.data?.adoptionScope;
   const [category, setCategory] = useState("access");
   const categories: { value: string; label: string; icon: ComponentType<{ size?: number }> }[] = [
     { value: "access", label: "Регистрация", icon: UserPlusIcon },
@@ -465,6 +469,20 @@ function SettingsDetail({ integrations }: { integrations?: Record<string, unknow
         permission="settings:write" target="default" version={String(query.data.version)}
         fields={[{ name: "allowed", label: "Разрешить выдачу ссылок по умолчанию", type: "checkbox",
           value: String(query.data.subscriptionLinkAllowed === true) }]} /></section>}
+      {category === "subscription" && canAdopt && scope && <section>
+        <h3>Принятие существующих профилей</h3>
+        <StatusView presentation={permissionPresentation(!!policy)} />
+        <p>После инвентаризации магазин сможет принять один однозначно подтверждённый профиль.
+          Без проверки полноты поиска и принадлежности профиля потребуется ручная проверка.</p>
+        <p className="admin-meta">Панель {scope.instance} · {scope.origin}</p>
+        <p className="admin-meta">Разрешённые группы · {scope.squads.join(", ")}</p>
+        <p>Отзыв разрешения сохраняет ранее принятые подписки.</p>
+        <Action title={policy ? "Отозвать разрешение на принятие" : "Разрешить принятие в указанных группах"}
+          operation="settings.legacy_adoption" permission="adoption:write" target="default" version={String(query.data.version)}
+          payload={policy ? { enabled: false } : { enabled: true, instance: scope.instance, origin: scope.origin }}
+          fields={policy ? [] : [{ name: "squads", label: "Группы принятия (UUID через запятую)",
+            value: scope.squads.join(","), hint: "Укажите только разрешённые группы из списка выше." }]} />
+      </section>}
       {category === "operations" && <section><h3>Пороги предупреждений</h3>
         <p>Определяют, когда задержка выдачи или платежа требует внимания. Не меняют интервалы повторов и срок подписки.</p>
         <RecordFacts density="balanced" className="admin-settings-facts" items={[

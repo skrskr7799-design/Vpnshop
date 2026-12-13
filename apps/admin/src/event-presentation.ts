@@ -19,6 +19,7 @@ const auditActionNames: Record<string, string> = {
   "user.registration.activate": "Подтверждение регистрации", "user.registration.cancel": "Отмена заявки на регистрацию",
   "user.password.set": "Установка пароля клиента", "user.account_status": "Изменение статуса аккаунта",
   "segment.create": "Создание сегмента", "segment.archive": "Архивация сегмента", "audience.preview": "Предварительная проверка аудитории", "audience.apply": "Выполнение массовой операции", "audience.export": "Экспорт списка получателей",
+  "settings.legacy_adoption": "Изменение правил принятия профилей",
   "settings.registration": "Изменение правил регистрации", "settings.update": "Изменение настроек", "payment.case_review": "Запись результата проверки платежа",
   "user.password.send_reset": "Запрос восстановления пароля",
   "user.hold": "Приостановка доступа",

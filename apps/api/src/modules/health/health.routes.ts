@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import type { FastifyInstance } from "fastify";
 import { prisma } from "../../lib/prisma";
 
-export const schemaFloor = "20261202000400_mzt_identity";
+export const schemaFloor = "20261213000100_legacy_adoption";
 
 export const schemaReady = Prisma.sql`EXISTS (
   SELECT 1 FROM "_prisma_migrations" WHERE migration_name = ${schemaFloor}

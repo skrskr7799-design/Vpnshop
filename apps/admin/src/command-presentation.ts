@@ -50,6 +50,7 @@ const icons: Readonly<Partial<Record<string, IconName>>> = {
   "staff.sessions.revoke": "out",
   "user.sessions.revoke": "out",
   "staff.session.revoke": "out",
+  "settings.legacy_adoption": "key",
   "settings.registration": "users",
   "inventory.adopt_candidate": "users",
   "user.notice.send": "send",
@@ -148,6 +149,7 @@ const systemGlyphs: Readonly<Partial<Record<string, ComponentType<{ size?: numbe
   "user.password.send_reset": MailIcon,
   "staff.create": UserPlusIcon,
   "user.create": UserPlusIcon,
+  "settings.legacy_adoption": KeyIcon,
   "settings.registration": UserPlusIcon,
   "inventory.adopt_candidate": UsersIcon,
 };

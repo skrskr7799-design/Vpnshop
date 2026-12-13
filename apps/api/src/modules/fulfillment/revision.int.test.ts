@@ -1,3 +1,5 @@
+import { legacyDirectory, subject } from "../../test/legacy-directory";
+import { subscriptionLink, subscriptionDevices } from "./subscription-access";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { buildApp } from "../../app";
@@ -25,7 +27,7 @@ import { advancePanelAdoption, cancelInventoryAdoption, queueInventoryAdoption, 
 import { scheduleIdentityDiscovery } from "./panel-discovery";
 import { advancePanelInventory } from "./panel-inventory";
 import { processRevision } from "./revision.processor";
-import { processPanelAccess, recheckPanelAccess } from "./panel-access-actions";
+import { enqueuePanelAccess, processPanelAccess, recheckPanelAccess } from "./panel-access-actions";
 import { claimRevision, requestRevisionCheck } from "./revision.queue";
 
 const squad = "11111111-1111-4111-8111-111111111111";
@@ -1198,4 +1200,252 @@ it.each(["unknown", "unavailable"])("maintains period boundaries with an %s pane
   expect(await prisma.periodGrant.findUnique({ where: { id: grant.id } })).toEqual(grant);
   expect(await prisma.paymentTransaction.count()).toBe(1);
   expect(await prisma.orderAllocation.count()).toBe(1);
+});
+
+it.each([null, "Owner note, not a technical marker"])("imports Legacy %j once, observes without writes, then serves an independent purchase", async marker => {
+  const directory = legacyDirectory();
+  const { panel, profile, mutations } = directory;
+  profile.marker = marker;
+  await directory.prepare(prisma, user.id);
+  expect(await advancePanelInventory(panel)).toBe(1);
+  await Promise.all([advancePanelAdoption(panel), advancePanelAdoption(panel)]);
+  expect(await binding()).toMatchObject({ legacyCreatedAt: profile.createdAt, remoteUserId: 901n,
+    username: profile.username, origin: panel.origin, panelInstance: panel.instance, createDispatched: false });
+  expect((await binding()).marker).toMatch(/^legacy:v1:/);
+  expect(await prisma.periodGrant.count()).toBe(1);
+  expect(await prisma.periodGrant.findFirst()).toMatchObject({ orderId: null, allocationId: null,
+    deviceLimit: 3, endAt: profile.expiresAt });
+  expect(await prisma.subscription.findFirst()).toMatchObject({ adoptedSquads: profile.squads });
+  expect(await prisma.order.count()).toBe(0);
+  expect(await prisma.paymentTransaction.count()).toBe(0);
+  expect(await prisma.auditLog.findFirst({ where: { action: "subscription.panel_profile_adopted" } })).toMatchObject({
+    actorId: null, data: { actor: "SYSTEM", policyCommandId: directory.policy.commandId, policyVersion: 1 },
+  });
+  await prisma.adminOperationalSettings.deleteMany();
+  const restart = async () => {
+    const worker = createFulfillmentWorker({ panel, internalSquadUuids: [squad], leaseMs: 5000,
+      log: { warn() {}, info() {}, error() {} } });
+    await worker.tick();
+  };
+  panel.readBack.mockRejectedValueOnce(new RemnawaveError("unavailable", 503, "Offline"));
+  await restart();
+  expect((await jobFor()).status).toBe("RETRY_WAIT");
+  profile.marker = "Updated notes";
+  await due();
+  await restart();
+  expect(await jobFor()).toMatchObject({ status: "CONFIRMED", writes: 0 });
+  await due();
+  await restart();
+  expect(await subscriptionLink(user.id, panel)).toEqual({ subscriptionUrl: secret });
+  expect(await subscriptionDevices(user.id, panel)).toMatchObject({ total: 0, limit: 3 });
+  expect(mutations()).toEqual([0, 0, 0, 0, 0, 0, 0]);
+  expect(await prisma.periodGrant.count()).toBe(1);
+  const paid = await (await booking(5)).capture();
+  expect(paid.startAt).toEqual(profile.expiresAt);
+  await restart();
+  expect(mutations()).toEqual([0, 0, 0, 0, 0, 0, 0]);
+  // Cross the imported period boundary in the existing projection.
+  await subscriptionTransaction(async db => projectAssignment(db, (await lockSubscription(db, user.id))!,
+    paid.startAt, "PERIOD_BOUNDARY", true));
+  expect((await prisma.desiredAssignment.findFirstOrThrow({ orderBy: { revision: "desc" } }))).toMatchObject({
+    grantId: paid.id, internalSquads: profile.squads, deviceLimit: 5 });
+});
+
+it.each(["duplicate", "email conflict", "no telegram", "incomplete", "no provenance", "unavailable", "incompatible",
+  "expired", "disabled", "unknown squad", "empty squads", "null limit", "zero limit", "unlimited", "no creation date",
+  "policy off", "policy revoked", "identity drift", "stale lease", "stale contract", "new generation", "paid",
+  "dispatch", "binding", "held"] as const)("keeps unsafe legacy evidence unbound: %s", async mode => {
+  const directory = legacyDirectory();
+  const { panel, profile, state, mutations } = directory;
+  const scan = await directory.prepare(prisma, user.id);
+  switch (mode) {
+    case "duplicate": state.duplicate = true; break;
+    case "email conflict": profile.email = "somebody@example.invalid"; break;
+    case "no telegram": await prisma.authIdentity.updateMany({ data: { verifiedAt: null } }); break;
+    case "incomplete": state.complete = false; break;
+    case "no provenance": state.provenance = false; break;
+    case "unavailable": panel.readBack.mockRejectedValueOnce(new Error("Offline")); break;
+    case "incompatible": state.version = "3.4.10"; break;
+    case "expired": profile.expiresAt = new Date(0); break;
+    case "disabled": profile.status = "DISABLED"; break;
+    case "unknown squad": profile.squads = [secondSquad]; break;
+    case "empty squads": profile.squads = []; break;
+    case "null limit": profile.deviceLimit = null; break;
+    case "zero limit": profile.deviceLimit = 0; break;
+    case "unlimited": profile.expiresAt = new Date("2099-01-01"); break;
+    case "no creation date": delete profile.createdAt; break;
+    case "policy off": await prisma.adminOperationalSettings.deleteMany(); break;
+  }
+  await advancePanelInventory(panel);
+  if (mode === "policy revoked") await prisma.adminOperationalSettings.deleteMany();
+  panel.readBack.mockImplementation(async () => {
+    if (mode === "identity drift") await prisma.authIdentity.updateMany({ data: { verifiedAt: null } });
+    if (mode === "stale lease") await prisma.panelInventoryFinding.updateMany({ data: { adoptionLeaseUntil: new Date(0) } });
+    if (mode === "stale contract") state.ready = false;
+    if (mode === "new generation") profile.createdAt = new Date();
+    if (mode === "paid") await (await booking()).capture();
+    if (["dispatch", "binding", "held"].includes(mode)) {
+      const sub = await prisma.subscription.create({ data: { userId: user.id } });
+      if (mode === "held") await placeStaffHold(user.id, admin.id, "review", "ADMIN", "test");
+      else await prisma.panelBinding.create({ data: { subscriptionId: sub.id, panelInstance: panel.instance, origin: panel.origin,
+        username: "prior", marker: "existing", createDispatched: mode === "dispatch", remoteUserId: mode === "binding" ? 999n : null } });
+    }
+    return profile;
+  });
+  await advancePanelAdoption(panel);
+  expect(await prisma.panelInventoryFinding.findFirst({ where: { inventoryId: scan.id, adoptionState: "ADOPTED" } })).toBeNull();
+  expect(await prisma.panelBinding.count({ where: { legacyCreatedAt: { not: null } } })).toBe(0);
+  expect(await prisma.periodGrant.count()).toBe(mode === "paid" ? 1 : 0);
+  expect(mutations()).toEqual([0, 0, 0, 0, 0, 0, 0]);
+});
+
+it.each(["recreated", "username", "telegram", "email", "local identity", "missing", "origin", "instance"] as const)(
+  "rejects legacy takeover on links, devices and reconciliation: %s", async mode => {
+    const directory = legacyDirectory();
+    const { panel, fixture: remote, profile } = directory;
+    await directory.prepare(prisma, user.id);
+    await advancePanelInventory(panel);
+    await advancePanelAdoption(panel);
+    await processRevision((await claimRevision("verify", 5000))!, panel);
+    expect((await jobFor()).status).toBe("CONFIRMED");
+    if (mode === "recreated") profile.createdAt = new Date();
+    if (mode === "username") profile.username = "replacement";
+    if (mode === "telegram") profile.telegramId = subject + 1;
+    if (mode === "email") profile.email = "conflict@example.invalid";
+    if (mode === "local identity") await prisma.authIdentity.updateMany({ data: { verifiedAt: null } });
+    if (mode === "missing") remote.change(null);
+    if (mode === "origin") panel.origin = "https://other.invalid";
+    if (mode === "instance") panel.instance = "staging-other";
+    await expect(subscriptionLink(user.id, panel)).rejects.toThrow();
+    await expect(subscriptionDevices(user.id, panel)).rejects.toThrow();
+    await due();
+    await processRevision((await claimRevision("verify-again", 5000))!, panel);
+    expect((await jobFor()).status).toBe("NEEDS_REVIEW");
+    expect(directory.mutations()).toEqual([0, 0, 0, 0, 0, 0, 0]);
+  });
+
+it("limits legacy policy to OWNER commands and serializes revocation against an in-flight import", async () => {
+  const directory = legacyDirectory();
+  const { panel, policy } = directory;
+  const app = await buildAdminApp({ panel: { getMetadata: async () => ({ version: "3.4.11" }) },
+    assignmentPanel: panel, logger: false });
+  try {
+    const owner = await createEnrolledAdmin("legacy-owner@example.org", "OWNER");
+    const api = as(app, owner.sessionToken);
+    const operation = "settings.legacy_adoption";
+    const enable = { enabled: true, instance: panel.instance, origin: panel.origin, squads: squad };
+    expect((await api.get("/api/operations/settings")).json().legacyAdoption).toBeFalsy();
+    for (const role of ["ADMIN", "SUPPORT"] as const) {
+      const staff = await createEnrolledAdmin(role.toLowerCase() + "@example.org", role);
+      expect((await as(app, staff.sessionToken).command(operation, "default", 0, enable)).statusCode).toBe(403);
+    }
+    const unconfirmed = await app.inject({ method: "POST", url: "/api/commands/" + operation + "/default",
+      cookies: { vpn_admin: owner.sessionToken }, headers: { origin: env.ADMIN_ORIGIN, "idempotency-key": randomUUID() },
+      payload: { expectedVersion: 0, reason: "Fixture approval", command: enable } });
+    expect(unconfirmed.json().error.code).toBe("STEP_UP_REQUIRED");
+    expect((await api.command(operation, "default", 0, { ...enable, origin: "https://wrong.invalid" })).statusCode).toBe(409);
+    const key = randomUUID();
+    const result = await api.command(operation, "default", 0, enable, { key });
+    expect(result.statusCode).toBe(200);
+    const commandId = result.json().commandId;
+    expect((await api.command(operation, "default", 0, enable, { key })).json().commandId).toBe(commandId);
+    expect((await api.command(operation, "default", 0, enable)).json().error.code).toBe("VERSION_CONFLICT");
+    expect(await prisma.auditLog.count({ where: { action: operation, actorId: owner.userId, commandId } })).toBe(1);
+    policy.commandId = commandId;
+    await prisma.authIdentity.create({ data: { userId: user.id, provider: "TELEGRAM", providerId: String(subject), verifiedAt: new Date() } });
+    await prisma.panelInventory.create({ data: { panelOrigin: policy.origin, panelInstance: policy.instance } });
+    await advancePanelInventory(panel);
+    let revoked = false;
+    panel.readBack.mockImplementationOnce(async () => {
+      const cancel = await api.command(operation, "default", 1, { enabled: false });
+      revoked = cancel.statusCode === 200;
+      return directory.profile;
+    });
+    await advancePanelAdoption(panel);
+    expect(revoked).toBe(true);
+    expect(await prisma.panelInventoryFinding.findFirst()).toMatchObject({ adoptionState: "REVIEW" });
+    expect(await prisma.periodGrant.count()).toBe(0);
+    expect(await prisma.panelBinding.count()).toBe(0);
+  } finally { await app.close(); }
+});
+
+it("uses the same legacy binding for an independent paid renewal after the imported grant", async () => {
+  const directory = legacyDirectory();
+  const { panel, profile } = directory;
+  await directory.prepare(prisma, user.id);
+  profile.expiresAt = new Date(+(await dbNow(prisma)) + 4000);
+  profile.email = user.email;
+  await advancePanelInventory(panel);
+  await advancePanelAdoption(panel);
+  await processRevision((await claimRevision("initial", 5000))!, panel);
+  expect((await jobFor()).status).toBe("CONFIRMED");
+  expect(directory.mutations()).toEqual([0, 0, 0, 0, 0, 0, 0]);
+  const paid = await (await booking(5)).capture();
+  expect(paid.startAt).toEqual(profile.expiresAt);
+  await new Promise(resolve => setTimeout(resolve, Math.max(0, +paid.startAt - +(new Date())) + 50));
+  await refreshDueAssignments();
+  await processRevision((await claimRevision("purchased", 5000))!, panel);
+  expect((await jobFor()).status).toBe("CONFIRMED");
+  expect(panel.createUser).not.toHaveBeenCalled();
+  expect(panel.updateAbsoluteProfile).toHaveBeenCalledExactlyOnceWith(901, {
+    expiresAt: paid.endAt, deviceLimit: 5, squads: profile.squads });
+  expect(await prisma.periodGrant.count()).toBe(2);
+  expect(await prisma.paymentTransaction.count()).toBe(1);
+});
+
+it("imports one observed legacy extension without contact writes and rejects settings drift", async () => {
+  const directory = legacyDirectory();
+  const { panel, profile } = directory;
+  await directory.prepare(prisma, user.id);
+  await advancePanelInventory(panel);
+  await advancePanelAdoption(panel);
+  await processRevision((await claimRevision("first", 5000))!, panel);
+  profile.expiresAt = new Date(+profile.expiresAt + 86400000);
+  for (const owner of ["extension", "restart"]) {
+    await due();
+    await processRevision((await claimRevision(owner, 5000))!, panel);
+    expect((await jobFor()).status).toBe("CONFIRMED");
+    expect(await prisma.periodGrant.count()).toBe(2);
+  }
+  expect(await prisma.periodGrant.findFirst({ where: { serial: 2 } })).toMatchObject({ endAt: profile.expiresAt });
+  expect(await prisma.order.count()).toBe(0);
+  profile.deviceLimit = 7;
+  await due();
+  await processRevision((await claimRevision("drift", 5000))!, panel);
+  expect((await jobFor()).status).toBe("NEEDS_REVIEW");
+  expect(directory.mutations()).toEqual([0, 0, 0, 0, 0, 0, 0]);
+});
+
+it.each([true, false])("checks the original legacy generation before explicit rotation, replaced=%s", async replaced => {
+  const directory = legacyDirectory();
+  const { panel, profile } = directory;
+  await directory.prepare(prisma, user.id);
+  await advancePanelInventory(panel);
+  await advancePanelAdoption(panel);
+  await processRevision((await claimRevision("confirmed", 5000))!, panel);
+  expect(directory.mutations()).toEqual([0, 0, 0, 0, 0, 0, 0]);
+  await prisma.$transaction(db => enqueuePanelAccess(db, user.id, randomUUID(), { kind: "ROTATE" }, true, panel));
+  profile.marker = "a normal note";
+  if (replaced) profile.createdAt = new Date();
+  await processPanelAccess(panel);
+  expect(panel.accessWrites.rotate).toHaveBeenCalledTimes(replaced ? 0 : 1);
+  expect((await prisma.panelAccessAction.findFirstOrThrow()).status).toBe(replaced ? "CANCELED" : "DISPATCHED");
+});
+
+it("does not turn a multi-customer scan into a bulk legacy import", async () => {
+  const directory = legacyDirectory();
+  const { panel, profile } = directory;
+  await directory.prepare(prisma, user.id);
+  const other = await createUser();
+  await prisma.authIdentity.create({ data: {
+    userId: other.id, provider: "TELEGRAM", providerId: String(subject + 1), verifiedAt: new Date(),
+  } });
+  panel.readUsersPage.mockResolvedValue({ total: 2, users: [
+    { ...profile, id: 902, username: "other", telegramId: subject + 1 }, profile,
+  ] });
+  await advancePanelInventory(panel);
+  expect(await prisma.panelInventoryFinding.count()).toBe(2);
+  expect(await advancePanelAdoption(panel)).toBe(0);
+  expect(panel.findUsersByContact).not.toHaveBeenCalled();
+  expect(await prisma.periodGrant.count()).toBe(0);
 });

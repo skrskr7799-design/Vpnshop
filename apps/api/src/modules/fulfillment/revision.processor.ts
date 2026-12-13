@@ -1,5 +1,7 @@
+import { bindingIdentityMatches } from "./legacy-binding";
 import { mztPanelUsername } from "@vpn/shared";
 import { periodTail } from "../subscriptions/store";
+import { prisma } from "../../lib/prisma";
 import { dbNow } from "../commerce/offers";
 import { isUniqueViolation } from "../../lib/db-errors";
 import { randomUUID } from "node:crypto";
@@ -12,7 +14,7 @@ import { confirmedPanelContacts, contactChanges } from "./panel-contacts";
 import { backoffMs } from "./fulfillment.backoff";
 import { LeaseLost } from "./fulfillment.queue";
 import {
-  bindingIdentityMatches, driftIntervalMs, guardedRevision, markDispatch, requestRevisionCheck,
+  driftIntervalMs, guardedRevision, markDispatch, requestRevisionCheck,
   LeaseWindowTooShort, RevisionReview, settleRevision, Superseded, type RevisionJob,
 } from "./revision.queue";
 
@@ -31,6 +33,8 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
   let disableConfirmed = false;
   let writeAmbiguous = false;
   let contactConflict = false;
+  let legacyBinding: PanelBinding | undefined;
+  let readOnlyImport = false;
   const budget = panel.timeoutMs + 250;
   const guard = () => guardedRevision(job, budget, async () => {});
   const contacts = () => guardedRevision(job, budget, db => confirmedPanelContacts(db, job.userId));
@@ -39,7 +43,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
     observed = binding.remoteUserId === null ? await panel.findUser(binding.username) :
       await panel.readBack(Number(binding.remoteUserId));
     observedAt = new Date();
-    if (observed && (!bindingIdentityMatches(binding, observed) ||
+    if (observed && (!await bindingIdentityMatches(prisma, job.userId, panel, binding, observed) ||
         (binding.remoteUserId === null && !binding.createDispatched))) {
       throw new RevisionReview("PANEL_IDENTITY_CONFLICT");
     }
@@ -49,7 +53,8 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
   const write = async (action: () => Promise<void>, changes?: Parameters<typeof markDispatch>[2]) => {
     if (panel.contractCurrent && !panel.contractCurrent())
       throw new RemnawaveError("unavailable", null, "Panel check expired before dispatch");
-    await markDispatch(job, budget, changes);
+    if (readOnlyImport) throw new RevisionReview("PANEL_PROFILE_DRIFT");
+    await markDispatch(job, budget, changes, legacyBinding && { binding: legacyBinding, panel, observed });
     sentWrite = true;
     writeAmbiguous = true;
     await action();
@@ -98,10 +103,19 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
       const held = !desired.enabled && !!await db.serviceHold.findFirst({
         where: { subscriptionId: job.subscriptionId, releasedAt: null }, select: { id: true },
       });
-      return { desired, binding, previous, held, importedExtension, inactiveCutoff };
+      // A natural boundary after an imported grant is still observation-only.
+      const importedBoundary = binding.legacyCreatedAt && !desired.enabled && desired.reason === "PERIOD_BOUNDARY" && !held &&
+        (await db.periodGrant.findFirst({ where: { subscriptionId: job.subscriptionId },
+          orderBy: { serial: "desc" }, select: { panelObservationId: true } }))?.panelObservationId;
+      return { desired, binding, previous, held, importedExtension, inactiveCutoff, importedBoundary };
     });
     if (target.desired.reason.startsWith("ADMIN_") && !panel.accessWrites) throw new RevisionReview("PANEL_ACCESS_WRITES_DISABLED");
     let { binding } = target;
+    if (binding.legacyCreatedAt) {
+      legacyBinding = binding;
+      readOnlyImport = !!target.importedBoundary || (target.importedExtension &&
+        !target.desired.reason.startsWith("ADMIN_") && target.desired.reason !== "SERVICE_HOLD_RELEASED");
+    }
     if (binding.blockedReason && (target.desired.enabled || target.desired.reason === "PERIOD_BOUNDARY" || target.desired.reason.startsWith("ADMIN_"))) throw new RevisionReview(binding.blockedReason);
     verifyingCreate = binding.createDispatched && binding.remoteUserId === null;
     let user = await read(binding);
@@ -132,6 +146,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
     }
     if (user) {
       binding = await ensureBound(binding, user);
+      if (legacyBinding && user.expiresAt.getUTCFullYear() >= 2099) throw new RevisionReview("PANEL_PROFILE_DRIFT");
       if (!target.desired.enabled) {
         const cutoff = target.inactiveCutoff;
         if (cutoff && binding.confirmedRevision === job.revision &&
@@ -152,7 +167,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
           });
           if (!eligible) throw new RevisionReview("PANEL_EXTENSION_RETAINED");
           await settleRevision(job, panel.instance, { status: "CONFIRMED", code: "PANEL_EXPIRED_EXTENSION_OBSERVED",
-            delayMs: driftIntervalMs, observed, observedAt, importExpired: true });
+            delayMs: driftIntervalMs, observed, observedAt, importExpired: true, legacyBinding });
           return;
         }
         if (user.status !== "DISABLED") {
@@ -201,7 +216,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
         }
       }
     }
-    if (user?.status === "ACTIVE" && target.desired.enabled && panel.updateContacts &&
+    if (!readOnlyImport && user?.status === "ACTIVE" && target.desired.enabled && panel.updateContacts &&
         coversProfile(user, absoluteProfile(target.desired))) {
       const trusted = await contacts();
       const { patch, conflict } = contactChanges(user, trusted);
@@ -224,7 +239,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
     writeAmbiguous = false;
     const extension = user && target.desired.expiresAt && user.expiresAt > target.desired.expiresAt;
     const settled = await settleRevision(job, panel.instance, {
-      importExtension: !!(panel.importExtensions && extension && !sentWrite && !contactConflict && binding.confirmedRevision === job.revision),
+      legacyBinding, importExtension: !!(panel.importExtensions && extension && !sentWrite && !contactConflict && binding.confirmedRevision === job.revision),
       status: "CONFIRMED", code: contactConflict ? "PANEL_CONTACT_CONFLICT" : extension ? "PANEL_EXTENSION_OBSERVED" : "MATCHED", delayMs: panel.syncIntervalMs ?? driftIntervalMs, observed, observedAt,
       bindingPatch: disableConfirmed ? { disabledByShop: true } : target.desired.enabled ? { disabledByShop: false } : undefined,
     });

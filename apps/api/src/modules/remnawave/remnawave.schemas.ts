@@ -11,6 +11,7 @@ const isoDate = z.iso.datetime().transform((value) => new Date(value));
 
 export const remnawaveUserSchema = z.object({
   id: z.number().int().positive(), // в API 3.x пользователь адресуется по числовому id или username
+  createdAt: isoDate.optional(),
   description: z.string().nullable().optional(),
   shortUuid: z.string(),
   username: z.string(),

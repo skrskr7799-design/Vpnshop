@@ -100,7 +100,7 @@ GRANT SELECT,INSERT,UPDATE (amount,"isActive") ON "PlanPrice" TO mzt_worker;
 GRANT SELECT,INSERT,UPDATE ("withdrawnAt") ON "OfferVersion" TO mzt_worker;
 GRANT SELECT ("userId","deactivatedAt") ON "StaffCredential" TO mzt_worker;
 GRANT SELECT ("userId",provider,"providerId","verifiedAt") ON "AuthIdentity" TO mzt_worker;
-GRANT SELECT (id,"subscriptionLinkAllowed") ON "AdminOperationalSettings" TO mzt_worker;
+GRANT SELECT (id,"subscriptionLinkAllowed","legacyAdoption") ON "AdminOperationalSettings" TO mzt_worker;
 GRANT SELECT,UPDATE ("status","checkAt","updatedAt","replacementHash") ON "PanelAccessAction" TO mzt_worker;
 GRANT SELECT ON "User","Order","MerchantAccount","PaymentTransaction","OrderAllocation","PeriodGrant","ServiceHold","Adjustment" TO mzt_worker;
 GRANT SELECT,UPDATE,INSERT (id,"userId","legacyUnverified") ON "Subscription" TO mzt_worker;

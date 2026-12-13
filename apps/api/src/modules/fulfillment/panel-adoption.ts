@@ -1,3 +1,5 @@
+import { currentLegacyPolicy, inspectLegacy, legacyProof } from "./legacy-adoption";
+import { legacyMarker } from "./legacy-binding";
 import { createHash, randomUUID } from "node:crypto";
 import type { PanelInventoryFinding, Prisma } from "@prisma/client";
 import { AppError } from "../../lib/errors";
@@ -69,15 +71,21 @@ function profileProof(panel: AssignmentPanel, profile: PanelUser | null, candida
 }
 
 export async function advancePanelAdoption(panel: AssignmentPanel) {
-  if (!panel.findUsersByContact || !panel.discoveryTag) return 0;
+  const manual = panel.findUsersByContact && panel.discoveryTag;
+  if (!manual && !panel.openIdentitySearch) return 0;
   const now = await dbNow(prisma);
   const scope = { adoptionState: "QUEUED", OR: [{ adoptionLeaseUntil: null }, { adoptionLeaseUntil: { lte: now } }],
-    inventory: { panelInstance: panel.instance, panelOrigin: panel.origin, discoveryTag: panel.discoveryTag } };
+    inventory: { panelInstance: panel.instance, panelOrigin: panel.origin },
+    AND: [{ OR: [
+      ...(manual ? [{ adoptionActorId: { not: null }, inventory: { discoveryTag: panel.discoveryTag } }] : []),
+      { adoptionActorId: null, adoptionApproval: { startsWith: "legacy:" } },
+    ] }] };
   const finding = await prisma.panelInventoryFinding.findFirst({ where: scope, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
-  if (!finding?.userId || !finding.adoptionActorId) return 0;
+  if (!finding?.userId) return 0;
   const { id, userId, adoptionActorId } = finding;
+  const automatic = adoptionActorId === null;
   const leaseId = randomUUID();
-  const leaseUntil = new Date(+now + 3 * panel.timeoutMs + 30_000);
+  const leaseUntil = new Date(+now + (automatic ? 8 : 3) * panel.timeoutMs + 30_000);
   const claimed = await prisma.panelInventoryFinding.updateMany({ where: { id, ...scope },
     data: { adoptionLeaseId: leaseId, adoptionLeaseUntil: leaseUntil } });
   if (!claimed.count) return 0;
@@ -88,31 +96,38 @@ export async function advancePanelAdoption(panel: AssignmentPanel) {
     return 1;
   };
 
-  if (!await eligibleFinding(prisma, panel, finding)) return review("PANEL_CANDIDATE_STALE");
-  const contacts = await confirmedPanelContacts(prisma, userId);
+  if (!automatic && !await eligibleFinding(prisma, panel, finding)) return review("PANEL_CANDIDATE_STALE");
+  const contacts = await confirmedPanelContacts(prisma, userId, automatic ? "first-create" : "sync");
   let remote: PanelUser | null;
   try {
-    remote = await panel.readBack(Number(finding.remoteUserId));
-    if (!remote || !profileProof(panel, remote, finding, now) || !matchesContacts(remote, contacts)) {
-      return review("PANEL_ADOPTION_PROOF_CHANGED");
-    }
-    const lookups: Array<["email" | "telegramId", string]> = [];
-    if (remote.email) lookups.push(["email", remote.email.toLowerCase()]);
-    if (remote.telegramId != null) lookups.push(["telegramId", String(remote.telegramId)]);
-    for (const [field, value] of lookups) {
-      const result = await panel.findUsersByContact(field, value);
-      if (result.total !== result.users.length) return review("PANEL_CONTACT_AMBIGUOUS");
-      const exact = result.users.filter(row => field === "email" ? row.email?.toLowerCase() === value : String(row.telegramId) === value);
-      const current = exact[0];
-      if (exact.length !== 1 || !current || !profileProof(panel, current, finding, now) ||
-          current.username !== remote.username || current.marker !== remote.marker ||
-          current.email?.toLowerCase() !== remote.email?.toLowerCase() || current.telegramId !== remote.telegramId ||
-          !matchesContacts(current, contacts)) {
-        return review("PANEL_CONTACT_AMBIGUOUS");
+    if (automatic) {
+      const policy = await currentLegacyPolicy(prisma, panel, finding, now);
+      if (!policy) return review("PANEL_CANDIDATE_STALE");
+      remote = await inspectLegacy(panel, finding, leaseId, contacts, policy);
+    } else {
+      remote = await panel.readBack(Number(finding.remoteUserId));
+      if (!remote || !profileProof(panel, remote, finding, now) || !matchesContacts(remote, contacts)) {
+        return review("PANEL_ADOPTION_PROOF_CHANGED");
       }
-      remote = current;
+      const lookups: Array<["email" | "telegramId", string]> = [];
+      if (remote.email) lookups.push(["email", remote.email.toLowerCase()]);
+      if (remote.telegramId != null) lookups.push(["telegramId", String(remote.telegramId)]);
+      for (const [field, value] of lookups) {
+        const result = await panel.findUsersByContact!(field, value);
+        if (result.total !== result.users.length) return review("PANEL_CONTACT_AMBIGUOUS");
+        const exact = result.users.filter(row => field === "email" ? row.email?.toLowerCase() === value : String(row.telegramId) === value);
+        const current = exact[0];
+        if (exact.length !== 1 || !current || !profileProof(panel, current, finding, now) ||
+            current.username !== remote.username || current.marker !== remote.marker ||
+            current.email?.toLowerCase() !== remote.email?.toLowerCase() || current.telegramId !== remote.telegramId ||
+            !matchesContacts(current, contacts)) {
+          return review("PANEL_CONTACT_AMBIGUOUS");
+        }
+        remote = current;
+      }
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof AppError) return review(error.code);
     return review("PANEL_READ_FAILED");
   }
   if (!remote) return review("PANEL_ADOPTION_PROOF_CHANGED");
@@ -122,16 +137,24 @@ export async function advancePanelAdoption(panel: AssignmentPanel) {
       await lockStaffWrites(db);
       const at = await dbNow(db);
       const locked = await db.panelInventoryFinding.updateMany({
-        where: { ...owned, adoptionLeaseUntil: { gt: at }, userId, adoptionActorId },
+        where: { ...owned, adoptionLeaseUntil: { gt: at }, userId, adoptionActorId, adoptionApproval: finding.adoptionApproval },
         data: { adoptionCode: null },
       });
       if (!locked.count) return;
-      const admin = await db.staffCredential.findUnique({ where: { userId: adoptionActorId },
-        select: { deactivatedAt: true, user: { select: { role: true, status: true } } } });
-      if (!admin || admin.deactivatedAt || admin.user.status !== "ACTIVE" || !isAdminRole(admin.user.role) ||
-          !can(admin.user.role, "bindings:write")) throw new AppError(403, "PANEL_ADOPTION_ACTOR_REVOKED");
+      if (adoptionActorId !== null) {
+        const admin = await db.staffCredential.findUnique({ where: { userId: adoptionActorId },
+          select: { deactivatedAt: true, user: { select: { role: true, status: true } } } });
+        if (!admin || admin.deactivatedAt || admin.user.status !== "ACTIVE" || !isAdminRole(admin.user.role) ||
+            !can(admin.user.role, "bindings:write")) throw new AppError(403, "PANEL_ADOPTION_ACTOR_REVOKED");
+      }
       const [owner] = await db.$queryRaw<{ eligible: boolean }[]>`SELECT mzt_lock_panel_profile_owner(${userId}) AS eligible`;
-      if (!owner?.eligible || !profileProof(panel, profile, finding, at) || !await eligibleFinding(db, panel, finding) ||
+      if (!owner?.eligible) throw new AppError(409, "PANEL_ADOPTION_PROOF_CHANGED");
+      const policy = automatic ? await currentLegacyPolicy(db, panel, finding, at) : null;
+      if (automatic) {
+        const current = await confirmedPanelContacts(db, userId, "first-create");
+        if (!policy || current.email !== contacts.email || current.telegramId !== contacts.telegramId ||
+            !legacyProof(profile, policy, finding, current, at)) throw new AppError(409, "PANEL_ADOPTION_PROOF_CHANGED");
+      } else if (!profileProof(panel, profile, finding, at) || !await eligibleFinding(db, panel, finding) ||
           !matchesContacts(profile, await confirmedPanelContacts(db, userId))) {
         throw new AppError(409, "PANEL_ADOPTION_PROOF_CHANGED");
       }
@@ -147,7 +170,13 @@ export async function advancePanelAdoption(panel: AssignmentPanel) {
       }
       const tail = await periodTail(db, subscription.id);
       const resolving = subscription.revision !== 0;
-      if (resolving) {
+      if (automatic) {
+        if (resolving || binding || tail.serial || subscription.adminDeviceLimit !== null || subscription.adoptedSquads.length ||
+            await db.serviceHold.findFirst({ where: { subscriptionId: subscription.id, releasedAt: null } }))
+          throw new AppError(409, "PANEL_ADOPTION_LOCAL_RIGHTS");
+        subscription.adoptedSquads = profile.squads;
+        await db.subscription.update({ where: { id: subscription.id }, data: { adoptedSquads: profile.squads } });
+      } else if (resolving) {
         const periods = await db.periodGrant.findMany({ where: { subscriptionId: subscription.id, endAt: { gt: at } },
           include: { adjustment: true }, orderBy: { startAt: "asc" } });
         const future = periods.filter(row => periodEnd(row) > at && periodEnd(row) > row.startAt);
@@ -187,9 +216,14 @@ export async function advancePanelAdoption(panel: AssignmentPanel) {
         subscription.adoptedSquads = profile.squads;
       }
       const baseline = await projectAssignment(db, subscription, at, "PANEL_ADOPTION_BASELINE", true);
-      const identity = { username: profile.username, marker: profile.marker!, remoteUserId: BigInt(profile.id),
+      const identity = { username: profile.username, marker: automatic
+        ? legacyMarker(userId, panel.instance, panel.origin, profile.id, profile.username, profile.createdAt!, contacts.telegramId!)
+        : profile.marker!, remoteUserId: BigInt(profile.id),
         confirmedRevision: baseline.revision, confirmedAt: at, blockedReason: null };
-      await db.panelBinding.upsert({ where: { subscriptionId: subscription.id },
+      if (automatic) {
+        await db.panelBinding.create({ data: { subscriptionId: subscription.id, panelInstance: panel.instance,
+          origin: panel.origin, ...identity, legacyCreatedAt: profile.createdAt! } });
+      } else await db.panelBinding.upsert({ where: { subscriptionId: subscription.id },
         create: { subscriptionId: subscription.id, panelInstance: panel.instance, origin: panel.origin, ...identity },
         update: identity });
       const observation = await db.panelObservation.create({ data: {
@@ -206,7 +240,14 @@ export async function advancePanelAdoption(panel: AssignmentPanel) {
         resolving ? "PANEL_PROFILE_RESOLVED" : "PANEL_PROFILE_ADOPTED", true);
       await db.panelInventoryFinding.update({ where: { id },
         data: { adoptionState: "ADOPTED", adoptionLeaseId: null, adoptionLeaseUntil: null, adoptionCode: "PANEL_PROFILE_ADOPTED" } });
-      await auditDecision(db, subscription.id, "subscription.panel_profile_adopted", { findingId: id, periodId: period?.id ?? null }, adoptionActorId);
+      await auditDecision(db, subscription.id, "subscription.panel_profile_adopted", { findingId: id, periodId: period?.id ?? null,
+        ...(policy && { actor: "SYSTEM", policyCommandId: policy.commandId, policyVersion: policy.version }) }, adoptionActorId);
+      if (automatic) {
+        // Command Protocol and this transaction hold the same staff advisory lock through commit.
+        const end = await dbNow(db);
+        if (!period || end >= leaseUntil || end >= profile.expiresAt ||
+            !(await currentLegacyPolicy(db, panel, finding, end))) throw new AppError(409, "PANEL_CANDIDATE_STALE");
+      }
     });
   } catch (error) {
     if (error instanceof AppError) return review(error.code);

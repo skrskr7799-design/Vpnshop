@@ -1,3 +1,4 @@
+import { bindingIdentityMatches } from "./legacy-binding";
 import { wakeWorker } from "../../lib/wake";
 import { AppError } from "../../lib/errors";
 import type { DesiredAssignment, JobStatus, PanelBinding, Prisma } from "@prisma/client";
@@ -98,8 +99,11 @@ export function guardedRevision<T>(job: RevisionJob, budgetMs: number,
 }
 
 export function markDispatch(job: RevisionJob, budgetMs: number, changes?:
-  { disabledByShop: false } | { firstCreate: PanelBinding; contacts: PanelContacts; panel: AssignmentPanel }) {
+  { disabledByShop: false } | { firstCreate: PanelBinding; contacts: PanelContacts; panel: AssignmentPanel },
+  legacy?: { binding: PanelBinding; panel: AssignmentPanel; observed: PanelUser | null | undefined }) {
   return guardedRevision(job, budgetMs, async db => {
+    if (legacy && (!legacy.observed || !await bindingIdentityMatches(db, job.userId, legacy.panel, legacy.binding, legacy.observed)))
+      throw new RevisionReview("PANEL_IDENTITY_CONFLICT");
     await markRevisionWriter(db);
     const reserved = await db.fulfillmentJob.updateMany({
       where: { id: job.id, status: "RUNNING", writes: { lt: maxWrites } }, data: { writes: { increment: 1 } },
@@ -119,14 +123,20 @@ export function markDispatch(job: RevisionJob, budgetMs: number, changes?:
     } else if (changes) {
       await db.panelBinding.update({ where: { subscriptionId: job.subscriptionId }, data: changes });
     }
-  }, !!changes && "firstCreate" in changes);
+  }, !!legacy || (!!changes && "firstCreate" in changes));
 }
 
-type Outcome = { status: JobStatus; code: string; delayMs: number; observed?: PanelUser | null;
+type Outcome = { legacyBinding?: PanelBinding; status: JobStatus; code: string; delayMs: number; observed?: PanelUser | null;
   observedAt?: Date; importExtension?: boolean; importExpired?: boolean; bindingPatch?: Prisma.PanelBindingUpdateInput };
 
 export async function settleRevision(job: RevisionJob, panelInstance: string, result: Outcome) {
   return subscriptionTransaction(async db => {
+    if (result.legacyBinding && (result.importExtension || result.importExpired)) {
+      const [owner] = await db.$queryRaw<{ eligible: boolean }[]>`SELECT mzt_lock_panel_profile_owner(${job.userId}) AS eligible`;
+      if (!owner?.eligible || !result.observed || !await bindingIdentityMatches(db, job.userId,
+        { instance: panelInstance, origin: result.legacyBinding.origin }, result.legacyBinding, result.observed))
+        throw new RevisionReview("PANEL_IDENTITY_CONFLICT");
+    }
     const subscription = await lockSubscription(db, job.userId);
     const released = await db.$executeRaw`UPDATE "FulfillmentLease" SET "jobId" = NULL, owner = NULL, "expiresAt" = NULL
       WHERE ${leaseOwnership(job)}`;
@@ -200,9 +210,6 @@ export async function requestRevisionCheck(job: RevisionJob) {
   });
 }
 
-export const bindingIdentityMatches = (binding: PanelBinding, user: PanelUser) =>
-  Number.isSafeInteger(user.id) && user.id > 0 && user.username === binding.username && user.marker === binding.marker &&
-  (binding.remoteUserId === null || BigInt(user.id) === binding.remoteUserId);
 
 
 // Intent only. The worker retains the lease protocol and rereads before a panel write.

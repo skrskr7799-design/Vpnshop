@@ -95,7 +95,7 @@ export async function buildAdminApp(options: AdminAppOptions) {
     async (api) => {
       api.get("/config", (_req, reply) => reply.header("Cache-Control", "no-store").send(runtimeMetadata(env)));
       const execute = registerCommandProtocol(api, { ...staffCommands, ...storeCommands, ...audienceCommands, ...inventoryCommands(options.assignmentPanel), ...panelAccessCommands(options.assignmentPanel), ...supportCommands });
-      registerStoreRoutes(api, execute);
+      registerStoreRoutes(api, execute, options.assignmentPanel);
       await api.register(staffRoutes);
       await api.register(healthRoutes);
       await api.register(adminAuthRoutes);

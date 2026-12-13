@@ -254,3 +254,39 @@ it.each(["MZT", "fallback"])("creates and verifies the %s username under worker 
   expect(await prisma.panelObservation.findFirst({ where: { assignmentId: job.assignmentId } }))
     .toMatchObject({ comparison: "MATCHED", remoteUserId: 922n });
 });
+
+it.each(["import", "revoked", "no proof"] as const)("runs automatic adoption as restricted mzt_worker: %s", async mode => {
+  const { advancePanelInventory } = await import("../modules/fulfillment/panel-inventory");
+  const { advancePanelAdoption } = await import("../modules/fulfillment/panel-adoption");
+  const { legacyDirectory } = await import("./legacy-directory");
+  const directory = legacyDirectory();
+  const { panel, profile, state } = directory;
+  const customer = await setup.user.create({ data: { email: "legacy@example.invalid", emailVerifiedAt: new Date() } });
+  await setup.panelInventory.deleteMany();
+  const scan = await directory.prepare(setup, customer.id);
+  await setup.fulfillmentJob.updateMany({ data: { nextAttemptAt: new Date(Date.now() + 3600000) } });
+  expect(await prisma.$queryRaw`SELECT current_user::text AS role`).toEqual([{ role: "mzt_worker" }]);
+  await expect(prisma.$executeRaw`UPDATE "AdminOperationalSettings" SET "legacyAdoption" = NULL WHERE false`)
+    .rejects.toMatchObject({ meta: { code: "42501" } });
+  await expect(prisma.$queryRaw`SELECT "twoFactorPolicy" FROM "AdminOperationalSettings"`)
+    .rejects.toMatchObject({ meta: { code: "42501" } });
+  expect(await advancePanelInventory(panel)).toBe(1);
+  if (mode === "revoked") await setup.adminOperationalSettings.deleteMany();
+  if (mode === "no proof") state.provenance = false;
+  expect(await advancePanelAdoption(panel)).toBe(1);
+  const finding = await prisma.panelInventoryFinding.findFirstOrThrow({ where: { inventoryId: scan.id } });
+  expect(finding.adoptionState).toBe(mode === "import" ? "ADOPTED" : "REVIEW");
+  const imported = await prisma.subscription.findUnique({ where: { userId: customer.id }, include: { panelBinding: true } });
+  if (mode === "import") {
+    expect(imported).toMatchObject({ adoptedSquads: profile.squads, panelBinding: { legacyCreatedAt: profile.createdAt } });
+    const job = (await claimRevision("legacy", 15000))!;
+    await processRevision(job, panel);
+    expect(await prisma.fulfillmentJob.findUnique({ where: { id: job.id } })).toMatchObject({ status: "CONFIRMED", writes: 0 });
+    const recheck = await setup.panelInventory.create({ data: { panelInstance: panel.instance, panelOrigin: panel.origin } });
+    await advancePanelInventory(panel);
+    expect(await prisma.panelInventory.findUnique({ where: { id: recheck.id } })).toMatchObject({ matched: 1, conflicts: 0 });
+    expect(await prisma.auditLog.findFirst({ where: { entityId: imported!.id } })).toMatchObject({ actorId: null,
+      data: { actor: "SYSTEM", policyCommandId: directory.policy.commandId } });
+  } else expect(imported).toBeNull();
+  expect(directory.mutations()).toEqual([0, 0, 0, 0, 0, 0, 0]);
+});

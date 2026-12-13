@@ -732,6 +732,7 @@ model DesiredAssignment {
 }
 
 model PanelBinding {
+  legacyCreatedAt DateTime?
   subscriptionId String @id
   panelInstance String
   origin String
@@ -1051,6 +1052,7 @@ model RefundIntent {
 }
 
 model AdminOperationalSettings {
+  legacyAdoption Json?
   registrationEnabled Boolean?
   emailRegistrationEnabled Boolean @default(true)
   googleRegistrationEnabled Boolean @default(true)

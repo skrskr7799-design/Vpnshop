@@ -3,6 +3,7 @@ import type { PanelContacts, RemnawaveClient } from "./remnawave.client";
 import type { RemnawaveUserStatus } from "./remnawave.schemas";
 
 export type PanelUser = {
+  createdAt?: Date;
   id: number;
   username: string;
   marker: string | null;
@@ -24,6 +25,8 @@ export type ContactSearch = {
   // and legacy coverage for this identifier may attest this. Never copy from wire JSON.
   evidence?: {
     scope: "complete-exact-identity";
+    // Independent attestation of provenance, generation stability and operational race controls.
+    legacy?: { remoteId: number; createdAt: string; policyId: string };
     instance: string;
     origin: string;
     field: keyof PanelContacts;
@@ -67,7 +70,7 @@ export function assignmentPanel(client: RemnawaveClient, installation: {
   client.assertInstallation(installation);
   type User = NonNullable<Awaited<ReturnType<RemnawaveClient["getUserById"]>>>;
   const normalize = (user: User): PanelUser => ({
-    id: user.id, username: user.username, marker: user.description ?? null, status: user.status,
+    createdAt: user.createdAt, id: user.id, username: user.username, marker: user.description ?? null, status: user.status,
     expiresAt: user.expireAt, deviceLimit: user.hwidDeviceLimit, email: user.email, telegramId: user.telegramId, tag: user.tag,
     squads: user.activeInternalSquads.map(squad => squad.uuid.toLowerCase()).sort(),
   });

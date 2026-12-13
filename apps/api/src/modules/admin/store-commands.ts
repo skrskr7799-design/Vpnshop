@@ -1,6 +1,7 @@
+import { adoptionScope } from "../fulfillment/adoption-policy";
 import { wakePublication } from "../../lib/wake";
 import { lockRegistrationPolicyChange, registrationSettings } from "../auth/registration-policy";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { createPlanSchema, emailField, supportText, updatePlanSchema } from "@vpn/shared";
 import { z } from "zod";
 import { emailAvailable, env } from "../../config/env";
@@ -392,7 +393,7 @@ export const storeCommands = {
     const old = await ctx.db.adminOperationalSettings.findUnique({ where: { id: "default" } });
     expectVersion(ctx.expectedVersion, old?.version ?? 0);
     if (ctx.targetId !== "default") throw new AppError(400, "INVALID_TARGET");
-    return ctx.db.adminOperationalSettings.upsert({ where: { id: "default" },
+    return ctx.db.adminOperationalSettings.upsert({ where: { id: "default" }, omit: { legacyAdoption: true },
       create: { id: "default", version: 1, ...input }, update: { version: { increment: 1 }, ...input } }) as Promise<Prisma.InputJsonObject>;
   }),
 };
@@ -406,6 +407,26 @@ export function panelAccessCommands(panel?: AssignmentPanel) {
     return user;
   }
   return {
+    "settings.legacy_adoption": command("adoption:write", z.discriminatedUnion("enabled", [
+      z.strictObject({ enabled: z.literal(false) }),
+      adoptionScope.extend({ enabled: z.literal(true), squads: z.string().min(1).max(4096) }),
+    ]), async (ctx, input) => {
+      if (ctx.actor.role !== "OWNER") throw new AppError(403, "FORBIDDEN");
+      const id = "default";
+      if (ctx.targetId !== id) throw new AppError(400, "INVALID_TARGET");
+      const old = await ctx.db.adminOperationalSettings.findUnique({ where: { id } });
+      expectVersion(ctx.expectedVersion, old?.version ?? 0);
+      const version = (old?.version ?? 0) + 1;
+      const squads = input.enabled ? adoptionScope.shape.squads.parse(input.squads.split(",").map(id => id.trim().toLowerCase())) : [];
+      if (input.enabled && (!panel?.openIdentitySearch || panel.origin !== input.origin || panel.instance !== input.instance ||
+          !squads.every(uuid => panel.allowedSquads?.includes(uuid)))) throw new AppError(409, "PANEL_UNAVAILABLE");
+      const legacyAdoption = input.enabled ? { instance: input.instance, origin: input.origin,
+        squads: [...new Set(squads)].sort(), version, since: ctx.now.toISOString(), commandId: ctx.commandId } : Prisma.DbNull;
+      await ctx.db.adminOperationalSettings.upsert({ where: { id },
+        create: { id, version, legacyAdoption }, update: { version, legacyAdoption } });
+      return { version, enabled: input.enabled, previous: old?.legacyAdoption ?? null,
+        scope: input.enabled ? input : null };
+    }),
     "subscription.change": command("subscription:adjust", z.discriminatedUnion("kind", [
       z.strictObject({ kind: z.literal("EXTEND"), expiresAt: z.iso.datetime() }),
       z.strictObject({ kind: z.literal("SHORTEN"), expiresAt: z.iso.datetime() }),
