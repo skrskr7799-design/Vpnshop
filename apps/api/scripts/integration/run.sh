@@ -6,7 +6,7 @@ cd "$(dirname "$0")/../.."
 
 # Ignore ambient database URLs (including developers' local .env). Only the newly
 # allocated PostgreSQL credentials below are used by Prisma and Vitest.
-unset DATABASE_URL TEST_DATABASE_URL TEST_PASSKEY_DATABASE_URL PGHOST PGPORT PGUSER PGDATABASE PGPASSWORD
+unset DATABASE_URL TEST_DATABASE_URL TEST_PASSKEY_DATABASE_URL TEST_WORKER_DATABASE_URL PGHOST PGPORT PGUSER PGDATABASE PGPASSWORD
 tmp=$(mktemp -d)
 owned_container=
 monitor_pid=
@@ -277,16 +277,21 @@ phase=passkey-runtime-roles
 sql postgres <<SQL
 CREATE ROLE mzt_public LOGIN PASSWORD '$password';
 CREATE ROLE mzt_admin LOGIN PASSWORD '$password';
-CREATE ROLE mzt_worker;
+CREATE ROLE mzt_worker LOGIN PASSWORD '$password';
 CREATE ROLE mzt_billing;
 CREATE ROLE mzt_notifications;
 CREATE ROLE mzt_backup;
 CREATE ROLE mzt_monitor;
+CREATE DATABASE vpnshop_worker TEMPLATE vpnshop_suite OWNER vpnshop_migrator;
+REVOKE CONNECT ON DATABASE vpnshop_worker FROM PUBLIC;
+GRANT CONNECT ON DATABASE vpnshop_worker TO mzt_worker;
 CREATE DATABASE vpnshop_passkeys TEMPLATE vpnshop_suite OWNER vpnshop_migrator;
 CREATE DATABASE vpnshop_v210 OWNER vpnshop_migrator;
 REVOKE CONNECT ON DATABASE vpnshop_passkeys, vpnshop_v210 FROM PUBLIC;
 GRANT CONNECT ON DATABASE vpnshop_passkeys, vpnshop_v210 TO mzt_public, mzt_admin;
 SQL
+sql vpnshop_worker < ../../ops/db/grants.sql
+export TEST_WORKER_DATABASE_URL="$base/vpnshop_worker"
 sql vpnshop_passkeys < ../../ops/db/grants.sql
 export TEST_PASSKEY_DATABASE_URL="$base/vpnshop_passkeys"
 

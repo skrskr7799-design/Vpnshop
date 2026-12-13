@@ -1,0 +1,241 @@
+import { randomUUID } from "node:crypto";
+import { PrismaClient } from "@prisma/client";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { mockPanel } from "./revision-panel";
+
+// The suite safety check already ran on vpnshop_suite. Use a separate migrated
+// template copy, with ops/db/grants.sql, on that same disposable server.
+const suite = new URL(process.env.TEST_DATABASE_URL ?? "");
+const url = new URL(process.env.TEST_WORKER_DATABASE_URL ?? "");
+if (url.protocol !== "postgresql:" || url.hostname !== "127.0.0.1" || !url.port || url.port !== suite.port ||
+    url.username !== "vpnshop_migrator" || url.pathname !== "/vpnshop_worker" || url.search || url.hash) {
+  throw new Error("Worker tests require the disposable production-grants fixture");
+}
+const setup = new PrismaClient({ datasourceUrl: url.href });
+url.username = "mzt_worker";
+vi.resetModules();
+vi.stubEnv("DATABASE_URL", url.href);
+const { prisma } = await import("../lib/prisma");
+const { BackgroundWake } = await import("../lib/background");
+const { wakeWorker } = await import("../lib/wake");
+const { LeaseLost } = await import("../modules/fulfillment/fulfillment.queue");
+const { claimRevision, markDispatch, settleRevision, guardedRevision, Superseded } = await import("../modules/fulfillment/revision.queue");
+const { processRevision } = await import("../modules/fulfillment/revision.processor");
+const { confirmedPanelContacts } = await import("../modules/fulfillment/panel-contacts");
+const { lookupFirstProfile } = await import("../modules/fulfillment/panel-discovery");
+const { projectAssignment, auditDecision } = await import("../modules/subscriptions/store");
+const { RemnawaveError } = await import("../modules/remnawave/remnawave.errors");
+
+beforeAll(async () => {
+  const [identity] = await prisma.$queryRaw<unknown[]>`
+    SELECT current_user::text AS role, session_user::text AS login, current_database()::text AS db,
+      rolsuper, rolbypassrls, row_security_active('"User"') AS users, row_security_active('"Order"') AS orders
+    FROM pg_roles WHERE rolname = current_user`;
+  expect(identity).toEqual({ role: "mzt_worker", login: "mzt_worker", db: "vpnshop_worker",
+    rolsuper: false, rolbypassrls: false, users: true, orders: true });
+  console.info("Restricted worker identity", identity);
+});
+afterAll(async () => {
+  await Promise.all([prisma.$disconnect(), setup.$disconnect()]);
+  vi.unstubAllEnvs();
+});
+
+const squad = "11111111-1111-4111-8111-111111111111";
+const contacts = { email: "worker@example.invalid", telegramId: 123456 };
+let userId: string;
+let subscriptionId: string;
+let fixture: ReturnType<typeof mockPanel>;
+beforeEach(async () => {
+  fixture = mockPanel();
+  await setup.$transaction(async db => {
+    await db.$executeRaw`TRUNCATE "FulfillmentLease", "FulfillmentJob", "DesiredAssignment", "ServiceHold",
+      "Adjustment", "PeriodGrant", "OrderAllocation", "Subscription", "RefundIntent", "PaymentTransaction",
+      "PanelObservation", "PanelBinding", "AuditLog"`;
+    await db.user.deleteMany();
+    const now = new Date();
+    const user = await db.user.create({ data: { email: contacts.email, emailVerifiedAt: now,
+      identities: { create: { provider: "TELEGRAM", providerId: String(contacts.telegramId), verifiedAt: now } } } });
+    userId = user.id;
+    const sub = await db.subscription.create({ data: { userId, adoptedSquads: [squad] } });
+    subscriptionId = sub.id;
+    await db.periodGrant.create({ data: { subscriptionId, serial: 1, startAt: now, createdAt: now,
+      endAt: new Date(+now + 86400000), calendarVersion: 1, deviceLimit: 3, adminCommandId: randomUUID() } });
+    await projectAssignment(db, sub, now, "PERIOD_BOUNDARY");
+  });
+});
+
+async function claim() {
+  const job = await claimRevision(randomUUID(), 15000);
+  expect(job).toMatchObject({ subscriptionId, userId, revision: 1 });
+  return job!;
+}
+const binding = () => prisma.panelBinding.findUniqueOrThrow({ where: { subscriptionId } });
+const jobState = () => prisma.fulfillmentJob.findFirstOrThrow({ where: { assignment: { subscriptionId, revision: 1 } } });
+async function due() {
+  await setup.fulfillmentJob.update({ where: { id: (await jobState()).id }, data: { nextAttemptAt: new Date(0) } });
+}
+
+it("reads verified references and locks the owner without credential or identity write privileges", async () => {
+  expect(await confirmedPanelContacts(prisma, userId, "first-create")).toEqual(contacts);
+  expect(await prisma.$queryRaw`SELECT mzt_lock_panel_profile_owner(${userId}) AS eligible`).toEqual([{ eligible: true }]);
+  await expect(prisma.$queryRaw`SELECT "passwordHash" FROM "AuthIdentity" LIMIT 0`).rejects.toMatchObject({ meta: { code: "42501" } });
+  await expect(prisma.$executeRaw`UPDATE "AuthIdentity" SET "verifiedAt" = NULL WHERE false`).rejects.toMatchObject({ meta: { code: "42501" } });
+});
+
+it("commits one reservation, verifies the binding, wakes on settlement and audits a later verified extension", async () => {
+  const listener = new BackgroundWake("mzt_worker_wake", vi.fn());
+  const signal = vi.spyOn(listener, "signal");
+  const { panel } = fixture;
+  try {
+    await listener.connect();
+    expect(listener.listening).toBe(true);
+    listener.beginScan();
+    signal.mockClear();
+    await expect(prisma.$transaction(async tx => {
+      await wakeWorker(tx);
+      throw new Error("rollback");
+    })).rejects.toThrow("rollback");
+    const job = await claim();
+    expect(await claimRevision("competitor", 15000)).toBeNull();
+    const create = panel.createUser.getMockImplementation()!;
+    panel.createUser.mockImplementationOnce(async (...args) => {
+      expect(await binding()).toMatchObject({ createDispatched: true, remoteUserId: null });
+      expect(await jobState()).toMatchObject({ status: "RUNNING", writes: 1 });
+      await create(...args);
+    });
+    await processRevision(job, panel);
+    await listener.wait(2000);
+    expect(signal).toHaveBeenCalledTimes(1);
+    expect(await jobState()).toMatchObject({ status: "CONFIRMED", lastError: null });
+    expect(panel.findUsersByContact).toHaveBeenCalledTimes(2);
+    expect(panel.findUser).toHaveBeenCalledTimes(2);
+    expect(await binding()).toMatchObject({ remoteUserId: 922n, confirmedRevision: 1 });
+    expect(await jobState()).toMatchObject({ status: "CONFIRMED", writes: 1 });
+    expect(await prisma.panelObservation.findFirst()).toMatchObject({ comparison: "MATCHED", generation: job.generation,
+      owner: job.owner, remoteUserId: 922n, revision: 1 });
+    // First-create records an observation. This existing follow-up path also writes AuditLog.
+    expect(await prisma.auditLog.count()).toBe(0);
+    panel.importExtensions = true;
+    fixture.change({ ...fixture.current!, expiresAt: new Date(+fixture.current!.expiresAt + 86400000) });
+    await due();
+    await processRevision(await claim(), panel);
+    expect(panel.readBack).toHaveBeenCalledWith(922);
+    expect(panel.createUser).toHaveBeenCalledTimes(1);
+    expect(await prisma.auditLog.count({ where: { entityId: subscriptionId, action: "subscription.panel_extension_imported" } })).toBe(1);
+  } finally { await listener.close(); }
+});
+
+// Exercise the contracts separately too, so a failure in username resolution
+// cannot conceal a second failure in dispatch, settlement or restricted grants.
+async function reserveTarget() {
+  const job = await claim();
+  const firstCreate = await prisma.panelBinding.create({ data: { subscriptionId, origin: fixture.panel.origin,
+    panelInstance: fixture.panel.instance, username: "reserved", marker: randomUUID() } });
+  const verified = await confirmedPanelContacts(prisma, userId, "first-create");
+  const lookup = await lookupFirstProfile(fixture.panel, verified, () => guardedRevision(job, 270, async () => {}));
+  expect(lookup).toBe("ABSENT");
+  return { job, dispatch: { firstCreate, contacts: verified, panel: fixture.panel } };
+}
+
+it.each(["incomplete", "unknown", "conflict"])("classifies %s with restricted identity reads", async mode => {
+  const { panel } = fixture;
+  const job = await claim();
+  const search = panel.findUsersByContact.getMockImplementation()!;
+  panel.findUsersByContact.mockImplementationOnce(async (field, value) => {
+    const page = await search(field, value);
+    if (mode === "incomplete") return { ...page, total: 2 };
+    if (mode === "unknown") return { users: [], total: 0 };
+    return { ...page, total: 1, users: [{ id: 88, username: "other", marker: null,
+      telegramId: contacts.telegramId, email: "foreign@example.invalid", status: "ACTIVE", expiresAt: new Date(), deviceLimit: 3, squads: [squad] }] };
+  });
+  const result = await lookupFirstProfile(panel, await confirmedPanelContacts(prisma, userId, "first-create"),
+    () => guardedRevision(job, 270, async () => {}));
+  expect(result).toBe(mode === "conflict" ? "PANEL_CONTACT_CONFLICT" : "PANEL_LOOKUP_INCOMPLETE");
+});
+
+it.each(["identity", "stale", "lease"])("rolls back reservation after %s drift", async mode => {
+  const { job, dispatch } = await reserveTarget();
+  if (mode === "identity") await setup.authIdentity.updateMany({ where: { userId }, data: { verifiedAt: null } });
+  if (mode === "lease") await setup.fulfillmentLease.update({ where: { userId }, data: { generation: { increment: 1 } } });
+  if (mode === "stale") await setup.$transaction(async db => {
+    const sub = await db.subscription.findUniqueOrThrow({ where: { id: subscriptionId } });
+    await projectAssignment(db, sub, new Date(), "PERIOD_BOUNDARY", true);
+  });
+  const attempt = markDispatch(job, 270, dispatch);
+  if (mode === "identity") await expect(attempt).rejects.toThrow("PANEL_IDENTITY_UNVERIFIED");
+  else await expect(attempt).rejects.toBeInstanceOf(mode === "lease" ? LeaseLost : Superseded);
+  expect(await binding()).toMatchObject({ remoteUserId: null, createDispatched: false });
+  expect(await jobState()).toMatchObject({ writes: 0 });
+  expect(await prisma.periodGrant.count()).toBe(1);
+});
+
+it("persists a guarded reservation and observation, and accepts a transactional audit entry", async () => {
+  const { job, dispatch } = await reserveTarget();
+  const { firstCreate, panel } = dispatch;
+  await markDispatch(job, 270, dispatch);
+  expect(await binding()).toMatchObject({ createDispatched: true });
+  const desired = await prisma.desiredAssignment.findUniqueOrThrow({ where: { id: job.assignmentId } });
+  await panel.createUser(firstCreate.username, firstCreate.marker, {
+    expiresAt: desired.expiresAt!, deviceLimit: desired.deviceLimit!, squads: desired.internalSquads,
+  });
+  const observed = await panel.findUser(firstCreate.username);
+  expect(observed).toMatchObject({ id: 922, marker: firstCreate.marker });
+  await guardedRevision(job, 0, async db => {
+    await db.panelBinding.update({ where: { subscriptionId }, data: { remoteUserId: BigInt(observed!.id) } });
+    await auditDecision(db, subscriptionId, "fixture.worker_contract", {});
+  });
+  expect(await settleRevision(job, panel.instance, {
+    status: "CONFIRMED", code: "MATCHED", delayMs: 60000, observed, observedAt: new Date(),
+  })).toBe(true);
+  expect(await binding()).toMatchObject({ remoteUserId: 922n, confirmedRevision: 1 });
+  expect(await prisma.auditLog.count({ where: { action: "fixture.worker_contract" } })).toBe(1);
+  expect(await prisma.panelObservation.count({ where: { comparison: "MATCHED", generation: job.generation } })).toBe(1);
+});
+
+it.each(["before HTTP", "lost response"])("never repeats create after reservation and %s", async mode => {
+  const { panel } = fixture;
+  const job = await claim();
+  if (mode === "before HTTP") {
+    const firstCreate = await prisma.panelBinding.create({ data: { subscriptionId, origin: panel.origin,
+      panelInstance: panel.instance, username: "reserved", marker: randomUUID() } });
+    await markDispatch(job, 270, { firstCreate, contacts, panel });
+    await setup.fulfillmentLease.update({ where: { userId }, data: { expiresAt: new Date(0) } });
+  } else {
+    const create = panel.createUser.getMockImplementation()!;
+    panel.createUser.mockImplementationOnce(async (...args) => {
+      await create(...args);
+      throw new RemnawaveError("unavailable", null, "lost");
+    });
+    await processRevision(job, panel);
+    expect(await jobState()).toMatchObject({ status: "VERIFY_PENDING", writes: 1 });
+    await due();
+    panel.findUser.mockResolvedValueOnce(null);
+  }
+  const next = await claim();
+  expect(next.generation).toBeGreaterThan(job.generation);
+  await processRevision(next, panel);
+  expect(await binding()).toMatchObject({ createDispatched: true, remoteUserId: null });
+  expect(await jobState()).toMatchObject({ status: "VERIFY_PENDING", writes: 1 });
+  await due();
+  await processRevision(await claim(), panel);
+  expect(await jobState()).toMatchObject({ status: mode === "before HTTP" ? "VERIFY_PENDING" : "CONFIRMED", writes: 1 });
+  expect(panel.createUser).toHaveBeenCalledTimes(mode === "before HTTP" ? 0 : 1);
+});
+
+it("can read the name by userId but cannot read the primary key", async () => {
+  await setup.mztName.create({ data: { userId, key: "fixture", name: "Fixture" } });
+  expect(await prisma.$queryRaw`SELECT name FROM "MztName" WHERE "userId" = ${userId}`).toEqual([{ name: "Fixture" }]);
+  await expect(prisma.$queryRaw`SELECT key FROM "MztName" LIMIT 0`).rejects.toMatchObject({ meta: { code: "42501" } });
+});
+
+it("holds the owner, subscription and lease locks together against another connection", async () => {
+  const job = await claim();
+  await guardedRevision(job, 270, async db => {
+    expect(await db.$queryRaw`SELECT current_user::text AS role`).toEqual([{ role: "mzt_worker" }]);
+    for (const read of [
+      setup.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE NOWAIT`,
+      setup.$queryRaw`SELECT id FROM "Subscription" WHERE id = ${subscriptionId} FOR UPDATE NOWAIT`,
+      setup.$queryRaw`SELECT owner FROM "FulfillmentLease" WHERE "userId" = ${userId} FOR UPDATE NOWAIT`,
+    ]) await expect(read).rejects.toMatchObject({ meta: { code: "55P03" } });
+  }, true);
+});
