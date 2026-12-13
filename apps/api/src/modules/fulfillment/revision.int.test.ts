@@ -10,6 +10,9 @@ import { createSession, revokeSessionFamily } from "../auth/session.service";
 import { dbNow } from "../commerce/offers";
 import { recordLookup } from "../payments/ledger";
 import { createFakePanel } from "../remnawave/remnawave.testing";
+import { assignmentPanel, type AssignmentPanel } from "../remnawave/remnawave.assignment";
+import { RemnawaveClient } from "../remnawave/remnawave.client";
+import { PANEL_USER } from "../remnawave/remnawave.fixtures";
 import { RemnawaveError } from "../remnawave/remnawave.errors";
 import { allocateCapture } from "../subscriptions/allocation";
 import { placeStaffHold, releaseStaffHold } from "../subscriptions/holds";
@@ -1093,4 +1096,54 @@ it("does not reserve a create when a second worker takes the lease during lookup
   expect(fixture.panel.createUser).toHaveBeenCalledTimes(1);
   expect(await jobFor()).toMatchObject({ status: "CONFIRMED", writes: 1 });
   expect(await binding()).toMatchObject({ remoteUserId: 922n });
+});
+
+it.each([
+  ["visible empty", "PANEL_LOOKUP_INCOMPLETE"],
+  ["expired", "PANEL_EXISTING_PROFILE_REVIEW"],
+  ["duplicates", "PANEL_CONTACT_CONFLICT"],
+  ["identity changed", "PANEL_IDENTITY_UNVERIFIED"],
+  ["revision changed", "SUPERSEDED"],
+  ["covered fixture", "CONFIRMED"],
+] as const)("guards first create through Users Stream: %s", async (scenario, expected) => {
+  const grant = await (await booking()).capture();
+  const job = (await claimRevision("stream-worker", 5000))!;
+  const { origin, instance, timeoutMs } = fixture.panel;
+  const queries: string[] = [];
+  const client = new RemnawaveClient({ baseUrl: origin, token: "fixture", fetchImpl: async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/system/metadata") return Response.json({ response: { version: "3.4.11" } });
+    queries.push(url.search);
+    if (scenario === "identity changed")
+      await prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: null } });
+    if (scenario === "revision changed") await republishSquads(secondSquad);
+    const hasMore = scenario === "identity changed" || scenario === "revision changed";
+    const row = { ...PANEL_USER, status: "EXPIRED", email: user.email, expireAt: "2020-01-01T00:00:00Z" };
+    const users = hasMore || scenario === "duplicates" ? [row, { ...row, id: 8, username: "another" }]
+      : scenario === "expired" ? [row] : [];
+    return Response.json({ response: { users, hasMore, nextCursor: hasMore ? "8" : null } });
+  } });
+  const stream = assignmentPanel(client, { origin, instance, timeoutMs, linkOrigin: origin });
+  const panel: AssignmentPanel = { ...fixture.panel, async openIdentitySearch(guard) {
+    const search = await stream.openIdentitySearch!(guard);
+    if (!search || scenario !== "covered fixture") return search;
+    // Only the isolated directory has independent proof of complete visibility and coverage.
+    return async (field, value) => ({ ...await search(field, value),
+      evidence: { scope: "complete-exact-identity", instance, origin, field, value } });
+  } };
+  await processRevision(job, panel);
+  expect(queries).toEqual(["?email=" + encodeURIComponent(user.email!) + "&size=2"]);
+  expect(fixture.panel.findUsersByContact).not.toHaveBeenCalled();
+  const result = await prisma.fulfillmentJob.findUniqueOrThrow({ where: { id: job.id } });
+  if (expected === "CONFIRMED") {
+    expect(result.status).toBe("CONFIRMED");
+    expect(fixture.panel.createUser).toHaveBeenCalledTimes(1);
+    expect(await binding()).toMatchObject({ remoteUserId: 922n, confirmedRevision: 1 });
+  } else {
+    expect(result).toMatchObject(expected === "SUPERSEDED" ? { status: expected, writes: 0 }
+      : { status: "NEEDS_REVIEW", lastError: expected, writes: 0 });
+    expect(fixture.panel.createUser).not.toHaveBeenCalled();
+    expect(await binding()).toMatchObject({ createDispatched: false, remoteUserId: null });
+  }
+  expect(await prisma.periodGrant.findUnique({ where: { id: grant.id } })).toEqual(grant);
 });

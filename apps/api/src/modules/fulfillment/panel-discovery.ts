@@ -74,17 +74,22 @@ export async function identifyPanelCandidates(db: Prisma.TransactionClient, user
 // to the revision processor so its existing retry and review policy still applies.
 export async function lookupFirstProfile(panel: AssignmentPanel, contacts: PanelContacts, guard: () => Promise<void>) {
   if (!contacts.email && !contacts.telegramId) return "PANEL_IDENTITY_UNVERIFIED";
-  if (!panel.findUsersByContact) return "PANEL_LOOKUP_INCOMPLETE";
+  // A version mismatch must never fall through to the manual adoption contains query.
+  const search = panel.openIdentitySearch ? await panel.openIdentitySearch(guard) : panel.findUsersByContact;
+  if (!search) return "PANEL_LOOKUP_INCOMPLETE";
   let candidate: number | undefined;
   let incomplete = false;
+  let covered = true;
   for (const field of ["telegramId", "email"] as const) {
     if (contacts[field] === undefined) continue;
     const value = String(contacts[field]);
-    await guard();
-    const { users, total, evidence } = await panel.findUsersByContact(field, value);
-    if (total !== users.length || evidence?.scope !== "complete-exact-identity" ||
+    if (!panel.openIdentitySearch) await guard();
+    const { users, total, evidence } = await search(field, value);
+    if (panel.openIdentitySearch) await guard();
+    if (total !== users.length) incomplete = true;
+    if (evidence?.scope !== "complete-exact-identity" ||
         evidence.instance !== panel.instance || evidence.origin !== panel.origin ||
-        evidence.field !== field || evidence.value !== value) incomplete = true;
+        evidence.field !== field || evidence.value !== value) covered = false;
     for (const row of users) {
       const actual = field === "email" ? row.email?.toLowerCase() : row.telegramId;
       if (actual !== contacts[field] || !Number.isSafeInteger(row.id) || row.id <= 0) {
@@ -98,5 +103,6 @@ export async function lookupFirstProfile(panel: AssignmentPanel, contacts: Panel
     }
   }
   if (incomplete) return "PANEL_LOOKUP_INCOMPLETE";
-  return candidate === undefined ? "ABSENT" : "PANEL_EXISTING_PROFILE_REVIEW";
+  if (candidate !== undefined) return "PANEL_EXISTING_PROFILE_REVIEW";
+  return covered ? "ABSENT" : "PANEL_LOOKUP_INCOMPLETE";
 }

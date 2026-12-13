@@ -115,7 +115,12 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
       }
       const profile = absoluteProfile(target.desired);
       const verified = await guardedRevision(job, budget, db => confirmedPanelContacts(db, job.userId, "first-create"));
-      const lookup = await lookupFirstProfile(panel, verified, guard);
+      const checkLookup = () => guardedRevision(job, budget, async db => {
+        const current = await confirmedPanelContacts(db, job.userId, "first-create");
+        if (current.email !== verified.email || current.telegramId !== verified.telegramId)
+          throw new RevisionReview("PANEL_IDENTITY_UNVERIFIED");
+      });
+      const lookup = await lookupFirstProfile(panel, verified, checkLookup);
       if (lookup !== "ABSENT") throw new RevisionReview(lookup);
       await write(() => panel.createUser(binding.username, binding.marker, profile, panel.updateContacts ? verified : undefined),
         { firstCreate: binding, contacts: verified, panel });

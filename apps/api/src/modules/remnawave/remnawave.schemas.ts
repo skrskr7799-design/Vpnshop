@@ -34,6 +34,16 @@ export const userResponseSchema = envelope(remnawaveUserSchema);
 export const usersPageSchema = envelope(z.object({ users: z.array(remnawaveUserSchema).max(100),
   total: z.number().int().min(0).max(2_000_000_000),
 }));
+// Remnawave 3.4.11 /users/stream. Both contact keys must be present, even when null.
+export const streamPageSize = 2;
+export const usersStreamSchema = envelope(z.object({
+  users: z.array(remnawaveUserSchema.extend({
+    email: z.email().nullable(),
+    telegramId: z.number().int().nullable(),
+  })).max(streamPageSize),
+  hasMore: z.boolean(),
+  nextCursor: z.string().nullable(),
+}));
 export const internalSquadsResponseSchema = envelope(
   z.object({ internalSquads: z.array(z.object({ uuid: z.string(), name: z.string() })) }),
 );

@@ -6,6 +6,8 @@ import {
   metadataResponseSchema,
   userResponseSchema,
   usersPageSchema,
+  usersStreamSchema,
+  streamPageSize,
   type RemnawaveUser,
   type RemnawaveUserStatus,
 } from "./remnawave.schemas";
@@ -13,6 +15,7 @@ import {
 // Маршруты в точности как в официальном контракте (проверяется тестом).
 export const REMNAWAVE_ROUTES = {
   users: "/api/users/",
+  usersStream: "/api/users/stream", // pinned upstream 6853666, newer than the vendored contract
   userById: (id: number) => `/api/users/${id}`,
   disable: (id: number) => `/api/users/${id}/actions/disable`,
   enable: (id: number) => `/api/users/${id}/actions/enable`,
@@ -104,6 +107,44 @@ export class RemnawaveClient {
       if (err instanceof RemnawaveError && err.kind === "not_found" && (!this.config.strictErrors || err.errorCode === "A063")) return null;
       throw err;
     }
+  }
+
+  // One version probe per lookup. No transport retries outside the worker's lease checks.
+  async supportsIdentityStream() {
+    const { response } = await this.requestOnce({
+      method: "GET", path: REMNAWAVE_ROUTES.metadata, schema: metadataResponseSchema,
+    });
+    return response.version === "3.4.11";
+  }
+
+  async streamContact(field: keyof PanelContacts, value: string, guard: () => Promise<void>) {
+    const invalid = () => new RemnawaveError("invalid_response", null, "Invalid identity stream");
+    if (field === "telegramId" ? !/^[1-9][0-9]*$/.test(value) || !Number.isSafeInteger(Number(value))
+      : field !== "email" || !z.email().safeParse(value).success) throw invalid();
+    const matches: RemnawaveUser[] = [];
+    let lastId = 0;
+    for (let page = 0; page < 3; page++) {
+      const query = new URLSearchParams({ [field]: value, size: String(streamPageSize) });
+      if (lastId) query.set("cursor", String(lastId));
+      await guard();
+      const { response: { users, hasMore, nextCursor } } = await this.requestOnce({
+        method: "GET", path: REMNAWAVE_ROUTES.usersStream + "?" + query, schema: usersStreamSchema,
+      });
+      // size+1 guarantees a full non-terminal page and at least one subsequent row.
+      if (lastId && !users.length) throw invalid();
+      for (const row of users) {
+        if (row.id <= lastId || (field === "telegramId" ? row.telegramId !== Number(value) : row.email !== value))
+          throw invalid();
+        lastId = row.id;
+        matches.push(row);
+      }
+      if (!hasMore) {
+        if (nextCursor !== null) throw invalid();
+        return matches;
+      }
+      if (users.length !== streamPageSize || nextCursor !== String(lastId)) throw invalid();
+    }
+    throw new RemnawaveError("invalid_response", null, "Identity stream page budget exhausted");
   }
 
   async getUsersPage(start: number, size: number) {
@@ -224,6 +265,9 @@ export class RemnawaveClient {
   }
 
   private async requestOnce<T>({ method, path, body, schema }: RequestOptions<T>): Promise<T> {
+    const stream = path.startsWith(REMNAWAVE_ROUTES.usersStream + "?");
+    const safePath = stream ? REMNAWAVE_ROUTES.usersStream : path;
+    const strict = stream || this.config.strictErrors === true;
     const hasBody = body !== undefined;
     let res: Response;
     try {
@@ -236,18 +280,22 @@ export class RemnawaveClient {
       });
     } catch (err) {
       const reason = err instanceof Error ? err.name : "error";
-      throw new RemnawaveError("unavailable", null, `Remnawave ${method} ${path}: ${reason}`);
+      throw new RemnawaveError("unavailable", null, `Remnawave ${method} ${safePath}: ${reason}`);
     }
 
-    if (!res.ok) throw await toHttpError(res, method, path, this.config.strictErrors === true);
+    if (!res.ok) throw await toHttpError(res, method, safePath, strict);
+    if (stream && res.status !== 200) {
+      await res.body?.cancel().catch(() => {});
+      throw new RemnawaveError("invalid_response", res.status, "Unexpected identity stream status");
+    }
 
     try {
-      return schema.parse(await (this.config.strictErrors ? readBoundedJson(res) : res.json()));
+      return schema.parse(await (strict ? readBoundedJson(res) : res.json()));
     } catch {
       throw new RemnawaveError(
         "invalid_response",
         res.status,
-        `Remnawave ${method} ${path}: ответ не совпал со схемой (проверьте версию панели)`,
+        `Remnawave ${method} ${safePath}: ответ не совпал со схемой (проверьте версию панели)`,
       );
     }
   }

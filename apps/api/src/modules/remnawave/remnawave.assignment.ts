@@ -43,6 +43,7 @@ export interface AssignmentPanel {
   disableUser(id: number): Promise<void>;
   enableUser(id: number): Promise<void>;
   readUsersPage?(offset: number, limit: number): Promise<{ users: PanelUser[]; total: number }>;
+  openIdentitySearch?(guard: () => Promise<void>): Promise<((field: keyof PanelContacts, value: string) => Promise<ContactSearch>) | undefined>;
   findUsersByContact?(field: "email" | "telegramId", value: string): Promise<ContactSearch>;
   importExtensions?: boolean;
   syncIntervalMs?: number;
@@ -74,6 +75,15 @@ export function assignmentPanel(client: RemnawaveClient, installation: {
     syncIntervalMs: installation.syncIntervalMs,
     importExtensions: installation.importExtensions,
     discoveryTag: installation.discoveryTag,
+    async openIdentitySearch(guard) {
+      await guard();
+      if (!await client.supportsIdentityStream()) return undefined;
+      return async (field, value) => {
+        const users = await client.streamContact(field, value, guard);
+        // Traversal is complete for visible rows only. No attestation of legacy coverage.
+        return { users: users.map(normalize), total: users.length };
+      };
+    },
     ...(installation.allowAdoption && installation.discoveryTag && {
       async findUsersByContact(field, value) {
         // contains, first ten rows only. Even total=0 cannot attest identity coverage.
