@@ -450,7 +450,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
             fits:card.scrollWidth<=card.clientWidth+1 && id.right<=state.left+1 && Math.max(id.bottom,state.bottom)<=body.top+1,
             hasOrderLink:!!card.querySelector(".mz-record-action a")};
         })()`);
-        assert.deepEqual(period,{reference:"period-smoke",status:"Текущий период",labels:["Последняя проверка","Следующее изменение"],fits:true,hasOrderLink:false},
+        assert.deepEqual(period,{reference:"period-smoke",status:"Текущий период",labels:["Последняя проверка","Окончание покрытия","Следующее изменение"],fits:true,hasOrderLink:false},
           `MZT subscription record and connection facts at ${width}px: ${JSON.stringify(period)}`);
       }
       if (site === "web" && ["checkout","checkout-multi"].includes(screen.id)) {

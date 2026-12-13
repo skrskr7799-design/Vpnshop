@@ -5,8 +5,11 @@ import { adminErrors } from "./admin";
 import { lookupError } from "./core";
 describe("contextual error registry baseline", () => {
   it("tracks expanded contextual definitions", () => {
-    expect([authErrors, accountErrors, adminErrors].map(x => Object.keys(x).length)).toEqual([49,46,93]);
-    expect(new Set([authErrors,accountErrors,adminErrors].flatMap(x => Object.keys(x))).size).toBe(149);
+    expect([authErrors, accountErrors, adminErrors].map(x => Object.keys(x).length)).toEqual([49,48,94]);
+    expect(new Set([authErrors,accountErrors,adminErrors].flatMap(x => Object.keys(x))).size).toBe(152);
+    expect(accountErrors.SUBSCRIPTION_UNLIMITED).toMatchObject({kind:"restriction",recovery:"refresh"});
+    expect(accountErrors.RENEWAL_TERM_CONFLICT).toMatchObject({kind:"conflict",recovery:"contact-support"});
+    expect(adminErrors.PAID_TERM_PROTECTED).toMatchObject({kind:"validation",recovery:"correct-input"});
   });
   it("retains customer and admin credential wording", () => {
     expect(authErrors.INVALID_CREDENTIALS.description).toBe("Неверная почта или пароль.");
