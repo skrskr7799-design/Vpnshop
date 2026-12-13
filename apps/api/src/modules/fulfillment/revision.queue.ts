@@ -1,3 +1,4 @@
+import { lockTerm } from "../subscriptions/term";
 import { bindingIdentityMatches } from "./legacy-binding";
 import { wakeWorker } from "../../lib/wake";
 import { AppError } from "../../lib/errors";
@@ -131,6 +132,7 @@ type Outcome = { legacyBinding?: PanelBinding; status: JobStatus; code: string; 
 
 export async function settleRevision(job: RevisionJob, panelInstance: string, result: Outcome) {
   return subscriptionTransaction(async db => {
+    if (result.importExtension || result.importExpired) await lockTerm(db, job.userId);
     if (result.legacyBinding && (result.importExtension || result.importExpired)) {
       const [owner] = await db.$queryRaw<{ eligible: boolean }[]>`SELECT mzt_lock_panel_profile_owner(${job.userId}) AS eligible`;
       if (!owner?.eligible || !result.observed || !await bindingIdentityMatches(db, job.userId,

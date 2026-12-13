@@ -1,3 +1,4 @@
+import { coverage, termType, unlimitedPreset, unlimitedSince } from "../../subscriptions/term";
 import { sessionClient, sessionNetwork } from "../../auth/session-presentation";
 import { sessionIps } from "../../auth/session.service";
 import { periodEnd } from "../../subscriptions/store";
@@ -6,7 +7,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { emailAvailable, env } from "../../../config/env";
 import { AppError } from "../../../lib/errors";
-import { keysetPage, keysetQuery, keysetWhere, newestFirst } from "../../../lib/keyset";
+import { keysetBoundary, keysetPage, keysetQuery, keysetWhere, newestFirst } from "../../../lib/keyset";
 import { prisma } from "../../../lib/prisma";
 import { subscriptionOverview } from "../../account/projections";
 import { dbNow } from "../../commerce/offers";
@@ -208,7 +209,8 @@ export const adminReadRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = 
     if (!row) throw missing();
     const staff = can(adminOf(req).role, "users:write");
     const { subscription } = row;
-    const overview = (await subscriptionOverview(userId)).subscription;
+    const summary = await subscriptionOverview(userId);
+    const overview = summary.subscription;
     const currentPeriod = overview?.currentPeriod;
     const seen = staff ? await prisma.sessionFamily.findFirst({ where: { userId },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { createdAt: true } }) : null;
@@ -220,8 +222,9 @@ export const adminReadRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = 
         emailResetEligible: row.status === "ACTIVE" && !!row.emailVerifiedAt && !row.emailLoginDisabled && password?.providerId === row.email } }),
       right: overview?.rightStatus ?? "EMPTY",
       ...(staff && { lastSessionAt: seen?.createdAt ?? null }),
-      coverage: overview && { endsAt: overview.coverageEndsAt, delivery: overview.delivery.status,
+      coverage: overview && { termType: overview.termType, endsAt: overview.coverageEndsAt, delivery: overview.delivery.status,
         periodName: currentPeriod?.snapshot?.name ?? null, deviceLimit: currentPeriod?.deviceLimit ?? null },
+      unlimitedPreset: panel?.accessWrites && overview?.termType === "FINITE" ? unlimitedPreset(new Date(summary.serverTime)) : null,
       subscription: subscription && { id: subscription.id, revision: subscription.revision, canChange: !!panel?.accessWrites, legacy: subscription.legacyUnverified,
         nextBoundaryAt: subscription.nextBoundaryAt,
         binding: subscription.panelBinding && { ...subscription.panelBinding,
@@ -280,19 +283,38 @@ export const adminReadRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = 
     const scope = "admin-periods:" + userId;
     const rows = await prisma.periodGrant.findMany({ where: { subscription: { userId }, ...keysetWhere(scope, cursor) },
       select: periodSelect, orderBy: newestFirst, take: limit + 1 });
-    return keysetPage(scope, rows, limit, row => ({ ...row, effectiveEndAt: periodEnd(row) }));
+    return keysetPage(scope, rows, limit, row => ({ ...row, termType: termType(periodEnd(row)), effectiveEndAt: periodEnd(row) }));
   });
   app.get("/subscriptions", { preHandler: requireAdmin("users:read") }, async req => {
-    const { cursor, limit, userId } = keysetQuery.extend({ userId: id.optional() }).parse(req.query);
-    const scope = pageScope("admin-subscriptions", { userId });
-    const rows = await prisma.subscription.findMany({
-      where: { userId, ...keysetWhere(scope, cursor) },
-      select: { id: true, userId: true, revision: true, createdAt: true, legacyUnverified: true, nextBoundaryAt: true,
-        panelBinding: { select: { confirmedAt: true, confirmedRevision: true, blockedReason: true } },
-        _count: { select: { holds: { where: { releasedAt: null } }, periods: true } },
-      }, orderBy: newestFirst, take: limit + 1,
-    });
-    return keysetPage(scope, rows, limit, row => row);
+    const { cursor, limit, userId, term } = keysetQuery.extend({
+      userId: id.optional(), term: z.enum(["UNLIMITED", "FINITE"]).optional(),
+    }).parse(req.query);
+    const scope = pageScope("admin-subscriptions", { userId, term });
+    const key = keysetBoundary(scope, cursor);
+    return prisma.$transaction(async db => {
+      const now = await dbNow(db);
+      const page = await db.$queryRaw<{ id: string | null; endsAt: Date | null; unlimited: number }[]>`
+        WITH terms AS (
+          SELECT *, "endsAt" >= ${unlimitedSince()} AS unlimited FROM (${coverage(now, userId)}) c
+        ), visible AS (SELECT id, "endsAt" FROM terms
+            WHERE ${term ? Prisma.sql`unlimited = ${term === "UNLIMITED"}` : Prisma.sql`TRUE`}
+            ${key ? Prisma.sql`AND ("createdAt", id) < (${key.createdAt}, ${key.id})` : Prisma.empty}
+            ORDER BY "createdAt" DESC, id DESC LIMIT ${limit + 1})
+        SELECT visible.*, totals.unlimited FROM
+          (SELECT count(*) FILTER (WHERE unlimited)::int AS unlimited FROM terms) totals
+          LEFT JOIN visible ON true`;
+      const ends = new Map(page.map(row => [row.id, row.endsAt]));
+      const rows = await db.subscription.findMany({
+        where: { id: { in: page.flatMap(row => row.id ? [row.id] : []) } },
+        select: { id: true, userId: true, revision: true, createdAt: true, legacyUnverified: true, nextBoundaryAt: true,
+          panelBinding: { select: { confirmedAt: true, confirmedRevision: true, blockedReason: true } },
+          _count: { select: { holds: { where: { releasedAt: null } }, periods: true } },
+        }, orderBy: newestFirst,
+      });
+      return { ...keysetPage(scope, rows, limit, row => ({
+        ...row, termType: termType(ends.get(row.id)), endsAt: ends.get(row.id),
+      })), unlimitedCount: page[0]!.unlimited };
+    }, { isolationLevel: "RepeatableRead" });
   });
 
   app.get("/orders", { preHandler: requireAdmin("orders:read") }, async req => {
@@ -334,7 +356,7 @@ export const adminReadRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = 
     return { ...orderDto(order), owner: owner && publicUser(owner, can(adminOf(req).role, "users:write")),
       allocation: order.allocation && { id: order.allocation.id, createdAt: order.allocation.createdAt,
         ...(finance && { captureId: order.allocation.captureId }) },
-      period: order.period && { id: order.period.id, startAt: order.period.startAt, endAt: order.period.endAt, adjustment: order.period.adjustment },
+      period: order.period && { termType: termType(periodEnd(order.period)), effectiveEndAt: periodEnd(order.period), id: order.period.id, startAt: order.period.startAt, endAt: order.period.endAt, adjustment: order.period.adjustment },
       attempts: attempts.map(({ accountId, reasonCode, ...attempt }) => ({ ...attempt, reasonCode: knownCode(reasonCode), verified: accountId !== null })),
       job: job && jobDto(job), observations: observations.map(observationDto),
     };

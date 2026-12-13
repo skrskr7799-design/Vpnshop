@@ -1,3 +1,4 @@
+import { lockTerm } from "../subscriptions/term";
 import { RevisionReview } from "./revision.queue";
 import { currentLegacyPolicy, inspectLegacy, legacyProof } from "./legacy-adoption";
 import { legacyMarker } from "./legacy-binding";
@@ -148,6 +149,7 @@ export async function advancePanelAdoption(panel: AssignmentPanel) {
         if (!admin || admin.deactivatedAt || admin.user.status !== "ACTIVE" || !isAdminRole(admin.user.role) ||
             !can(admin.user.role, "bindings:write")) throw new AppError(403, "PANEL_ADOPTION_ACTOR_REVOKED");
       }
+      await lockTerm(db, userId);
       const [owner] = await db.$queryRaw<{ eligible: boolean }[]>`SELECT mzt_lock_panel_profile_owner(${userId}) AS eligible`;
       if (!owner?.eligible) throw new AppError(409, "PANEL_ADOPTION_PROOF_CHANGED");
       const policy = automatic ? await currentLegacyPolicy(db, panel, finding, at) : null;

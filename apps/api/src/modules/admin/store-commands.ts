@@ -1,3 +1,4 @@
+import { lockTerm, termType } from "../subscriptions/term";
 import { adoptionScope } from "../fulfillment/adoption-policy";
 import { wakePublication } from "../../lib/wake";
 import { lockRegistrationPolicyChange, registrationSettings } from "../auth/registration-policy";
@@ -19,7 +20,7 @@ import { scheduleRevisionVerification } from "../fulfillment/revision.queue";
 import { appendCompensation } from "../subscriptions/compensation";
 import { hasPendingEvidence } from "../subscriptions/allocation";
 import { releaseStoredHold, storeHold } from "../subscriptions/holds";
-import { createSubscription, lockSubscription, periodTail, projectAssignment } from "../subscriptions/store";
+import { createSubscription, lockSubscription, periodEnd, periodTail, projectAssignment } from "../subscriptions/store";
 import { lockEntitlementAccount, lockOrder, noteCase } from "../payments/store";
 import { command, expectVersion, type CommandContext } from "./commands";
 
@@ -433,6 +434,7 @@ export function panelAccessCommands(panel?: AssignmentPanel) {
       z.strictObject({ kind: z.literal("DEVICES"), deviceLimit: z.number().int().positive().max(2147483647) }),
     ]), async (ctx, input) => {
       if (!panel?.accessWrites) throw new AppError(503, "PANEL_ACCESS_WRITES_DISABLED");
+      await lockTerm(ctx.db, versionTarget(ctx));
       const subscription = await lockSubscription(ctx.db, versionTarget(ctx));
       if (!subscription || subscription.legacyUnverified) throw new AppError(409, "SUBSCRIPTION_NOT_EDITABLE");
       expectVersion(ctx.expectedVersion, subscription.revision);
@@ -450,6 +452,12 @@ export function panelAccessCommands(panel?: AssignmentPanel) {
         const startAt = new Date(Math.max(+now, +(tail.endAt ?? now)));
         if (input.kind === "SHORTEN") {
           if (!tail.endAt || expiresAt >= tail.endAt) throw new AppError(409, "INVALID_SUBSCRIPTION_TERM");
+          if (termType(tail.endAt) === "UNLIMITED") {
+            const paid = await ctx.db.periodGrant.findMany({ where: { subscriptionId: subscription.id,
+              orderId: { not: null }, endAt: { gt: expiresAt } }, include: { adjustment: true } });
+            if (paid.some(grant => periodEnd(grant) > grant.startAt && periodEnd(grant) > expiresAt))
+              throw new AppError(409, "PAID_TERM_PROTECTED");
+          }
           subscription.adminShortenRevision = subscription.revision + 1;
           subscription.adminShortenAt = expiresAt;
           await ctx.db.subscription.update({ where: { id: subscription.id }, data: { adminShortenRevision: subscription.adminShortenRevision, adminShortenAt: expiresAt } });

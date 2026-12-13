@@ -1,3 +1,4 @@
+import { renewalBlock, requireRenewable } from "../subscriptions/term";
 import { periodTail } from "../subscriptions/store";
 import { catalogQuerySchema, checkoutBodySchema, checkoutKeySchema, orderParamsSchema } from "@vpn/shared";
 import type { FastifyPluginAsync } from "fastify";
@@ -95,6 +96,7 @@ export const commerceRoutes: FastifyPluginAsync<{ payments?: PaymentProviderAdap
         const version = await requireCurrentOffer(db, offerVersionId);
         const subscription = await db.subscription.findUnique({ where: { userId }, select: { id: true, legacyUnverified: true } });
         if (subscription?.legacyUnverified) throw new AppError(409, "LEGACY_ACCESS_UNVERIFIED");
+        await requireRenewable(db, userId);
         const tail = subscription && await periodTail(db, subscription.id);
         const now = await dbNow(db);
         return { estimatedEndAt: computeTargetExpireAt(tail?.endAt ?? null, version.durationMonths, now).toISOString() };
@@ -120,7 +122,8 @@ export const commerceRoutes: FastifyPluginAsync<{ payments?: PaymentProviderAdap
       if (!order) throw new AppError(404, "NOT_FOUND");
       const now = await dbNow(prisma);
       const open = !!payments && !restriction() && order.status === "PENDING" && order.expiresAt > now &&
-        order.currency === "RUB" && order.offerVersionId !== null;
+        order.currency === "RUB" && order.offerVersionId !== null &&
+        !await renewalBlock(prisma, req.auth!.userId, now);
       const activeAttempt = open && await prisma.payment.findFirst({
         where: { orderId: id, OR: [
           { status: { notIn: ["FAILED", "EXPIRED", "CANCELED"] } }, { externalId: { not: null } },

@@ -1,3 +1,4 @@
+import { currentEnd, termType } from "../subscriptions/term";
 import { periodEnd } from "../subscriptions/store";
 import { Prisma } from "@prisma/client";
 import type { OwnerOrderSummary, OwnerPayment, OwnerPeriod, OwnerSubscription } from "@vpn/shared";
@@ -16,7 +17,7 @@ type PeriodRow = Prisma.PeriodGrantGetPayload<{ include: typeof periodInclude }>
 const boundary = periodEnd;
 const periodDto = (grant: PeriodRow): OwnerPeriod => ({
   id: grant.id, orderId: grant.orderId, kind: grant.order ? "PURCHASE" : grant.panelObservationId ? "PANEL" : grant.adminCommandId ? "ADMIN" : "COMPENSATION", deviceLimit: grant.deviceLimit, serial: grant.serial, startAt: grant.startAt.toISOString(), endAt: grant.endAt.toISOString(),
-  effectiveEndAt: boundary(grant).toISOString(), snapshot: grant.order && snapshot(grant.order),
+  termType: termType(boundary(grant)), effectiveEndAt: boundary(grant).toISOString(), snapshot: grant.order && snapshot(grant.order),
   adjustments: grant.adjustment ? [{ id: grant.adjustment.id, effectiveAt: grant.adjustment.effectiveAt.toISOString(), kind: grant.adjustment.reason }] : [],
 });
 
@@ -33,12 +34,8 @@ export async function subscriptionOverview(userId: string, panel?: AssignmentPan
     });
     const remaining = inScope.filter(grant => boundary(grant) > now && boundary(grant) > grant.startAt);
     const active = remaining[0] && remaining[0].startAt <= now ? remaining[0] : null;
-    let end = active ? boundary(active) : null;
-    for (const grant of remaining.slice(1)) {
-      if (!end || grant.startAt > end) break;
-      end = boundary(grant);
-    }
-    const tail = await db.periodGrant.findFirst({ where: { subscriptionId: sub.id }, orderBy: { serial: "desc" } });
+    const end = await currentEnd(db, userId, now);
+    const tail = !remaining.length && await db.periodGrant.findFirst({ where: { subscriptionId: sub.id }, orderBy: { serial: "desc" } });
     const last = remaining.findLast(grant => grant.orderId !== null);
     const assignment = await db.desiredAssignment.findUnique({ where: { subscriptionId_revision: {
       subscriptionId: sub.id, revision: sub.revision,
@@ -54,7 +51,7 @@ export async function subscriptionOverview(userId: string, panel?: AssignmentPan
       : rightStatus === "EMPTY" ? "NOT_REQUESTED"
       : observationFresh && assignment?.enabled && assignment.grantId === active?.id ? "READY" : "WAITING";
     return { serverTime, subscription: { id: sub.id, rightStatus, linkAllowed: await subscriptionLinkAllowed(db, userId), currentPeriod: active && { ...periodDto(active), deviceLimit: sub.adminDeviceLimit ?? active.deviceLimit },
-      coverageEndsAt: end?.toISOString() ?? null, paidThroughAt: last ? boundary(last).toISOString() : null,
+      termType: termType(end), coverageEndsAt: end?.toISOString() ?? null, paidThroughAt: last ? boundary(last).toISOString() : null,
       nextBoundaryAt: sub.nextBoundaryAt?.toISOString() ?? null, delivery: {
         status: delivery, observedAt: observedAt?.toISOString() ?? null, observationFresh,
         reasonCode: sub.panelBinding?.blockedReason ?? assignment?.job?.lastError ?? null,

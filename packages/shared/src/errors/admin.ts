@@ -8,6 +8,7 @@ export const adminErrors = {
   PASSKEY_DISABLED: { kind: "availability", tone: "danger", recovery: "wait", title: "Временно недоступно", description: "Ключи доступа сейчас недоступны." },
   PASSKEY_ALREADY_REGISTERED: { kind: "conflict", tone: "attention", recovery: "correct-input", title: "Проверьте ключи доступа", description: "Этот ключ уже добавлен." },
   PASSKEY_LIMIT: { kind: "conflict", tone: "attention", recovery: "correct-input", title: "Проверьте ключи доступа", description: "Достигнут лимит ключей." },
+  PAID_TERM_PROTECTED: { kind: "validation", tone: "attention", recovery: "correct-input", title: "Проверьте срок", description: "Новая дата затрагивает оплаченный период. Выберите дату не раньше его окончания." },
   INVALID_SUBSCRIPTION_TERM: { kind: "validation", tone: "attention", recovery: "correct-input", title: "Проверьте данные", description: "Новая дата должна менять срок в выбранном направлении." },
   SUBSCRIPTION_NOT_EDITABLE: { kind: "restriction", tone: "neutral", recovery: "contact-support", title: "Действие недоступно", description: "Для изменения нужна подтверждённая привязка подписки." },
   PANEL_ADOPTION_PREVIEW_CHANGED: { kind: "conflict", tone: "attention", recovery: "refresh", title: "Условия изменились", description: "Условия изменились. Перепроверьте конфликт и подтвердите новый результат." },

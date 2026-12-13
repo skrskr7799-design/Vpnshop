@@ -225,8 +225,9 @@ const server = createServer(async (req, res) => {
   if (path === "/api/auth/staff-passkeys") { staffKeyReads++; return json({ items: [{ id: "fixture-staff-key", label: "Ключ сотрудника", createdAt: now, lastUsedAt: null }] }); }
   if (path === "/api/audit") return json(pages([historical]));
   if (path === "/api/audit/audit-fixture-001") return json(historical);
-  if (path === "/api/subscriptions") return json(pages([{ id: "subscription-fixture-001", userId: customer.id, revision: 3,
-    panelBinding: null, _count: { periods: 1 }, nextBoundaryAt: now }]));
+  if (path === "/api/subscriptions") return json({ ...pages([{ id: "subscription-fixture-001", userId: customer.id, revision: 3,
+    termType: "UNLIMITED", endsAt: "2101-01-02T01:00:00.000Z", panelBinding: null, _count: { periods: 1 },
+    nextBoundaryAt: "2101-01-02T01:00:00.000Z" }]), unlimitedCount: 1 });
   if (path === "/api/config") return json({ version: 1, product: { brandName: "Компания «Магазин связи»" } });
   if (path === "/api/operations/status") serviceReads++;
   if (path === "/api/operations/status" && diagnosticFixture) return json({ asOf: now,

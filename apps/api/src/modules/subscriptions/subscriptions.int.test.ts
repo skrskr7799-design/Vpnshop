@@ -1,3 +1,4 @@
+import { currentEnd, termType } from "./term";
 import { randomUUID } from "node:crypto";
 import { beforeEach, expect, it } from "vitest";
 import type { MerchantAccount, PaymentTransaction } from "@prisma/client";
@@ -340,4 +341,33 @@ it("refuses to release a chargeback while another related event awaits processin
   expect((await current()).enabled).toBe(false);
   await processInbox(account);
   expect(await applyReversal(reversal.id)).toMatchObject({ status: "RELEASED" });
+});
+
+it("keeps the unlimited source immutable when a verified refund ends coverage", async () => {
+  const start = new Date("2025-02-01T00:00:00Z");
+  const cutoff = new Date("2025-02-10T00:00:00Z");
+  const end = new Date("2100-01-01T00:00:00Z");
+  const { grant, capture } = await historicalInterval(start, end, 1, 4);
+  expect(termType(await currentEnd(prisma, userId, start))).toBe("UNLIMITED");
+  const refund = await reverse(capture, "REFUND", capture.amountMinor, cutoff);
+  expect(await applyReversal(refund.id)).toMatchObject({ status: "ADJUSTED" });
+  expect(termType(await currentEnd(prisma, userId, start))).toBe("FINITE");
+  expect(await currentEnd(prisma, userId, cutoff)).toBeNull();
+  expect(await prisma.periodGrant.findUnique({ where: { id: grant.id } })).toEqual(grant);
+  expect(await booked(capture)).toEqual(grant);
+});
+
+it("schedules the actual unlimited horizon once and never pushes it forward", async () => {
+  const start = new Date("2025-02-01T00:00:00Z");
+  const end = new Date("2099-01-01T00:00:00Z");
+  await historicalInterval(start, end, 1, 3);
+  const project = (at: Date) => subscriptionTransaction(async db =>
+    projectAssignment(db, (await lockSubscription(db, userId))!, at, "PERIOD_BOUNDARY"));
+  expect(await project(start)).toMatchObject({ enabled: true, nextBoundaryAt: end, expiresAt: end });
+  expect(await refreshDueAssignments()).toBe(0);
+  expect(await project(new Date(+end - 1))).toMatchObject({ revision: 1 });
+  expect(await project(end)).toMatchObject({ revision: 2, enabled: false, nextBoundaryAt: null });
+  expect(await project(new Date(+end + 1))).toMatchObject({ revision: 2 });
+  expect(await prisma.periodGrant.count()).toBe(1);
+  expect(await prisma.fulfillmentJob.count()).toBe(2);
 });

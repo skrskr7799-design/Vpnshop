@@ -1,3 +1,4 @@
+import { lockTerm, beyondRenewalWindow } from "./term";
 import type { MerchantAccount, Payment, PaymentTransaction } from "@prisma/client";
 import { dbNow } from "../commerce/offers";
 import { lockOrder, lockEntitlementAccount, noteCase } from "../payments/store";
@@ -82,11 +83,14 @@ export async function allocateCapture(captureId: string) {
     if (reversal) return review("CAPTURE_REVERSED");
     if (await hasBlockingCases(db, fact, payment)) return { status: "REVIEW" as const, reason: "FINANCIAL_REVIEW" };
 
+    await lockTerm(db, order.userId);
     const subscription = await createSubscription(db, order.userId);
     if (subscription.legacyUnverified) return review("LEGACY_ACCESS_UNVERIFIED");
     const tail = await periodTail(db, subscription.id);
     // Clock is read after acquiring the subscription lock, including after lock contention.
     const grantedAt = await dbNow(db);
+    // Even after a gap, ordinary allocation appends at the raw calendar tail.
+    if (beyondRenewalWindow(tail.endAt, grantedAt)) return review("CAPTURE_NOT_ALLOCATED");
     const startAt = tail.endAt && tail.endAt > grantedAt ? tail.endAt : grantedAt;
     const allocation = await db.orderAllocation.create({ data: { orderId: order.id, captureId, createdAt: grantedAt } });
     const grant = await db.periodGrant.create({ data: {

@@ -146,7 +146,6 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
     }
     if (user) {
       binding = await ensureBound(binding, user);
-      if (legacyBinding && user.expiresAt.getUTCFullYear() >= 2099) throw new RevisionReview("PANEL_PROFILE_DRIFT");
       if (!target.desired.enabled) {
         const cutoff = target.inactiveCutoff;
         if (cutoff && binding.confirmedRevision === job.revision &&

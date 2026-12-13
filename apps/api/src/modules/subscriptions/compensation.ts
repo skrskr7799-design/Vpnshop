@@ -1,3 +1,4 @@
+import { lockTerm } from "./term";
 import type { Prisma } from "@prisma/client";
 import { AppError } from "../../lib/errors";
 import { dbNow } from "../commerce/offers";
@@ -10,6 +11,7 @@ export function requireCompensationPolicy() {
 export async function appendCompensation(db: Prisma.TransactionClient, userId: string, expectedVersion: string, reason: string,
   input: { incidentId: string; affectedPeriodId: string; durationSeconds: number }) {
   requireCompensationPolicy();
+  await lockTerm(db, userId);
   const subscription = await lockSubscription(db, userId);
   if (!subscription || subscription.legacyUnverified) throw new AppError(409, "INELIGIBLE_PERIOD");
   const basis = await db.periodGrant.findFirst({ where: {

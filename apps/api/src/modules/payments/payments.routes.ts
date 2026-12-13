@@ -23,7 +23,7 @@ export function paymentOwnerRoutes(app: FastifyInstance, adapter?: PaymentProvid
     if (!adapter) throw new AppError(503, "PAYMENTS_DISABLED");
     const attempt = await createAttempt(await merchantAccount(adapter), adapter, req.auth!.userId, id, channel, key, restriction, true);
     const pending = ["SUBMITTING", "UNKNOWN"].includes(attempt.status);
-    return reply.code(pending ? 202 : 201).send(await attemptResult(attempt, true));
+    return reply.code(pending ? 202 : 201).send(await attemptResult(attempt, req.auth!.userId, true));
   });
 
   app.get("/orders/:id/payments/:paymentId", async req => {
@@ -33,7 +33,7 @@ export function paymentOwnerRoutes(app: FastifyInstance, adapter?: PaymentProvid
     } });
     if (!payment) throw new AppError(404, "NOT_FOUND");
     const fixture = adapter && await merchantAccount(adapter);
-    return attemptResult(payment, !!fixture && fixture.id === payment.accountId);
+    return attemptResult(payment, req.auth!.userId, !!fixture && fixture.id === payment.accountId);
   });
 }
 

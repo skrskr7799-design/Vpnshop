@@ -325,7 +325,7 @@ export function ConnectionPage() {
       <div className="mz-disclosure-reveal" id="connect-credentials"><div className="mz-disclosure-content"><ConnectionCard/></div></div>
     </details>
     <RegisteredDevices enabled={Boolean(subscription && displayDelivery(subscription) === "READY")} />
-    {paymentsEnabled && subscription && ["ACTIVE", "EXPIRED"].includes(subscription.rightStatus) &&
+    {paymentsEnabled && subscription && subscription.termType !== "UNLIMITED" && ["ACTIVE", "EXPIRED"].includes(subscription.rightStatus) &&
       <Card className="mzt-panel"><h2 className="mzt-section-title"><CalendarRepeatIcon size={20} />Продление</h2>
         {subscription.coverageEndsAt && <p>Доступ до {date(subscription.coverageEndsAt)}{period && ` · До ${deviceCountText(period.deviceLimit)}`}</p>}
         <Link className={buttonClass("secondary")} to="/account/plans?renewal=1">Продлить подписку</Link>

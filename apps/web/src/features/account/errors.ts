@@ -9,8 +9,8 @@ const registry: ErrorRegistry = accountErrors;
  * These describe this request, never assert that an earlier attempt failed.
  */
 const rejection: Partial<Record<AccountOperation, Readonly<Record<string, number>>>> = {
-  checkout: { OFFER_CHANGED: 409, OFFER_UNAVAILABLE: 409 },
-  payment: { ORDER_CLOSED: 409, CHANNEL_UNAVAILABLE: 409, ATTEMPT_IN_PROGRESS: 409 },
+  checkout: { SUBSCRIPTION_UNLIMITED: 409, RENEWAL_TERM_CONFLICT: 409, OFFER_CHANGED: 409, OFFER_UNAVAILABLE: 409 },
+  payment: { SUBSCRIPTION_UNLIMITED: 409, RENEWAL_TERM_CONFLICT: 409, ORDER_CLOSED: 409, CHANNEL_UNAVAILABLE: 409, ATTEMPT_IN_PROGRESS: 409 },
   management: { PANEL_ACCESS_PENDING: 409, PANEL_ROTATION_LIMIT: 409 },
   support: { CASE_RESOLVED: 409, CASE_STATUS_CONFLICT: 409 },
 };

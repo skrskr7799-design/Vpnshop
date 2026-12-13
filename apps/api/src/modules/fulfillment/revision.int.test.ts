@@ -1,3 +1,5 @@
+import { subscriptionOverview } from "../account/projections";
+import { currentEnd, renewalBlock } from "../subscriptions/term";
 import { independentCustomers, legacyDirectory, subject } from "../../test/legacy-directory";
 import { subscriptionLink, subscriptionDevices } from "./subscription-access";
 import { randomUUID } from "node:crypto";
@@ -1252,7 +1254,7 @@ it.each([null, "Owner note, not a technical marker"])("imports Legacy %j once, o
 });
 
 it.each(["duplicate", "email conflict", "no telegram", "incomplete", "no provenance", "unavailable", "incompatible",
-  "expired", "disabled", "unknown squad", "empty squads", "null limit", "zero limit", "unlimited", "no creation date",
+  "expired", "disabled", "unknown squad", "empty squads", "null limit", "zero limit", "invalid date", "no creation date",
   "policy off", "policy revoked", "identity drift", "stale lease", "stale contract", "new generation", "paid",
   "dispatch", "binding", "held"] as const)("keeps unsafe legacy evidence unbound: %s", async mode => {
   const directory = legacyDirectory();
@@ -1272,7 +1274,7 @@ it.each(["duplicate", "email conflict", "no telegram", "incomplete", "no provena
     case "empty squads": profile.squads = []; break;
     case "null limit": profile.deviceLimit = null; break;
     case "zero limit": profile.deviceLimit = 0; break;
-    case "unlimited": profile.expiresAt = new Date("2099-01-01"); break;
+    case "invalid date": profile.expiresAt = new Date(NaN); break;
     case "no creation date": delete profile.createdAt; break;
     case "policy off": await prisma.adminOperationalSettings.deleteMany(); break;
   }
@@ -1576,4 +1578,80 @@ it("skips customers imported from the previous scan between pages of the next in
   expect(await prisma.periodGrant.count()).toBe(2);
   expect(panel.readBack).toHaveBeenCalledTimes(2);
   expect(mutations()).toEqual([0, 0, 0, 0, 0, 0, 0]);
+});
+
+it.each([0, 1])("projects unlimited only across continuous coverage, gap %i ms", async gap => {
+  const now = await dbNow(prisma);
+  const finite = new Date(+now + 3600000);
+  const end = new Date("2100-01-01T00:00:00Z");
+  const sub = await prisma.subscription.create({ data: { userId: user.id } });
+  const grant = { subscriptionId: sub.id, deviceLimit: 2, createdAt: now, calendarVersion: 1 };
+  await prisma.periodGrant.createMany({ data: [
+    { ...grant, startAt: now, endAt: finite, serial: 1, adminCommandId: randomUUID() },
+    { ...grant, startAt: new Date(+finite + gap), endAt: end, serial: 2, adminCommandId: randomUUID() },
+  ] });
+  const expected = { termType: gap ? "FINITE" : "UNLIMITED", coverageEndsAt: (gap ? finite : end).toISOString() };
+  expect((await subscriptionOverview(user.id)).subscription).toMatchObject({ ...expected, delivery: { status: "WAITING" } });
+  expect(await renewalBlock(prisma, user.id, now)).toBe(gap ? "TAIL" : "UNLIMITED");
+  expect(await currentEnd(prisma, user.id, finite)).toEqual(gap ? null : end);
+  expect(await currentEnd(prisma, user.id, end)).toBeNull();
+  await placeStaffHold(user.id, admin.id, "review", "ADMIN", "test");
+  expect((await subscriptionOverview(user.id)).subscription).toMatchObject({ ...expected, rightStatus: "HELD" });
+});
+
+it("imports mixed finite and unlimited Legacy profiles once with the original dates and no writes", async () => {
+  const { panel, rows, ids, mutations } = await independentCustomers(prisma, user.id, 3);
+  rows[1]!.expiresAt = new Date("2099-01-01T00:00:00.000Z");
+  rows[2]!.expiresAt = new Date("2101-09-12T18:03:02.111Z");
+  await advancePanelInventory(panel);
+  for (const id of ids) expect(await advancePanelAdoption(panel), id).toBe(1);
+  for (const phase of ["first", "restart"]) {
+    await prisma.fulfillmentJob.updateMany({ data: { nextAttemptAt: new Date(0) } });
+    for (const id of ids) await processRevision((await claimRevision(phase + id, 5000))!, panel);
+  }
+  for (const [index, id] of ids.entries()) {
+    const remote = rows[index]!;
+    expect((await subscriptionOverview(id, panel)).subscription).toMatchObject({
+      termType: index ? "UNLIMITED" : "FINITE", coverageEndsAt: remote.expiresAt.toISOString(),
+      delivery: { status: "READY" }, currentPeriod: { deviceLimit: remote.deviceLimit },
+    });
+    expect(await prisma.subscription.findUnique({ where: { userId: id }, include: { panelBinding: true } }))
+      .toMatchObject({ adoptedSquads: remote.squads, panelBinding: { username: remote.username, remoteUserId: BigInt(remote.id) } });
+  }
+  expect(await prisma.periodGrant.count()).toBe(3);
+  expect(await prisma.paymentTransaction.count()).toBe(0);
+  expect(mutations()).toEqual([0, 0, 0, 0, 0, 0, 0]);
+});
+
+it("changes an existing paid term to unlimited and back with version, replay and paid floor", async () => {
+  const paid = await (await booking()).capture();
+  await tick();
+  const operator = await createEnrolledAdmin("term-admin@example.invalid", "ADMIN");
+  const panel = { ...fixture.panel, accessWrites: { assertSupported: vi.fn(), rotate: vi.fn(), unlink: vi.fn(), readRotation: vi.fn() } };
+  const app = await buildAdminApp({ panel: { getMetadata: async () => ({ version: "3.4.11" }) }, assignmentPanel: panel, logger: false });
+  const client = as(app, operator.sessionToken);
+  const change = (revision: number, kind: string, expiresAt: string, key = randomUUID()) =>
+    client.command("subscription.change", user.id, revision, { kind, expiresAt }, { key });
+  try {
+    const first = "2099-01-01T00:00:00.000Z";
+    const key = randomUUID();
+    const result = await change(1, "EXTEND", first, key);
+    expect(result.statusCode, result.body).toBe(200);
+    expect((await change(1, "EXTEND", first, key)).json().commandId).toBe(result.json().commandId);
+    expect((await change(1, "EXTEND", first)).json().error.code).toBe("VERSION_CONFLICT");
+    expect((await subscriptionOverview(user.id)).subscription?.termType).toBe("UNLIMITED");
+    const allocation = await prisma.orderAllocation.findUniqueOrThrow({ where: { orderId: paid.orderId! } });
+    expect(await allocateCapture(allocation.captureId)).toEqual({ status: "ALLOCATED", grant: paid });
+    expect((await change(2, "EXTEND", "2100-02-01T00:00:00.000Z")).statusCode).toBe(200);
+    await processRevision((await claimRevision("unlimited", 5000))!, panel);
+    expect(fixture.current?.expiresAt).toEqual(new Date("2100-02-01Z"));
+    expect((await change(3, "SHORTEN", new Date(+paid.endAt - 1).toISOString())).json().error.code).toBe("PAID_TERM_PROTECTED");
+    expect((await change(3, "SHORTEN", paid.endAt.toISOString())).statusCode).toBe(200);
+    await processRevision((await claimRevision("finite", 5000))!, panel);
+    expect(fixture.current).toMatchObject({ expiresAt: paid.endAt, deviceLimit: paid.deviceLimit });
+    expect((await subscriptionOverview(user.id)).subscription?.termType).toBe("FINITE");
+    expect(await prisma.periodGrant.findUnique({ where: { id: paid.id } })).toEqual(paid);
+    expect(await prisma.periodGrant.count()).toBe(3);
+    expect(await prisma.auditLog.count({ where: { action: "subscription.change" } })).toBe(3);
+  } finally { await app.close(); }
 });

@@ -1,3 +1,4 @@
+import { members } from "./audience-members";
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -544,4 +545,35 @@ it("resolves current audit usernames in one bounded lookup per page and preserve
     expect((await prisma.auditLog.findUniqueOrThrow({ where: { id: entries[0]!.id } })).actorId).toBe(admin.userId);
   } finally { lookup.mockRestore(); }
   expect((await supportApi.get("/api/audit")).statusCode).toBe(401);
+});
+
+it("filters unlimited coverage before pagination and reuses effective dates for detail, history and reminders", async () => {
+  const now = new Date();
+  const soon = new Date(+now + 86400000);
+  const distant = new Date("2100-06-01T00:00:00Z");
+  const ids: string[] = [];
+  for (let i = 0; i < 4; i++) {
+    const customer = await createUser();
+    ids.push(customer.id);
+    const sub = await prisma.subscription.create({ data: { userId: customer.id } });
+    const base = { subscriptionId: sub.id, createdAt: now, deviceLimit: 3, calendarVersion: 1 };
+    await prisma.periodGrant.create({ data: { ...base, startAt: now, endAt: soon, adminCommandId: randomUUID(), serial: 1 } });
+    await prisma.periodGrant.create({ data: { ...base, startAt: new Date(+soon + (i === 2 ? 1 : 0)),
+      endAt: distant, adminCommandId: randomUUID(), serial: 2, adminEndAt: i === 3 ? soon : null } });
+  }
+  const path = "/api/subscriptions?limit=1&term=UNLIMITED";
+  const first = await api.get(path);
+  expect(first.statusCode, first.body).toBe(200);
+  expect(first.json()).toMatchObject({ unlimitedCount: 2, items: [{ termType: "UNLIMITED", endsAt: distant.toISOString() }] });
+  const next = (await api.get(path + "&cursor=" + first.json().nextCursor)).json();
+  expect(next).toMatchObject({ unlimitedCount: 2, nextCursor: null });
+  expect([first.json().items[0].userId, next.items[0].userId].sort()).toEqual(ids.slice(0, 2).sort());
+  expect((await api.get("/api/subscriptions?term=FINITE&cursor=" + first.json().nextCursor)).statusCode).toBe(400);
+  expect((await api.get("/api/subscriptions?term=FINITE")).json().items).toHaveLength(2);
+  expect((await api.get("/api/users/" + ids[2])).json().coverage).toMatchObject({ termType: "FINITE", endsAt: soon.toISOString() });
+  expect((await api.get("/api/users/" + ids[2] + "/periods")).json().items).toContainEqual(
+    expect.objectContaining({ serial: 2, termType: "UNLIMITED", endAt: distant.toISOString() }));
+  const expiring = await prisma.user.findMany({ where: await members(prisma, "EXPIRING", now, { limit: 10 }) });
+  expect(expiring.map(row => row.id).sort()).toEqual(ids.slice(2).sort());
+  expect(await prisma.user.count({ where: await members(prisma, "EXPIRING", new Date("2100-05-31Z"), { limit: 10 }) })).toBe(0);
 });

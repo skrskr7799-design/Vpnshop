@@ -30,7 +30,7 @@ export async function deliverCampaignBatch() {
           SELECT * FROM mzt_lock_notice_recipient(${row.userId})`;
         if (user && campaign.marketing && !user.marketingNoticesOptIn) status = "NO_CONSENT";
         else if (user && +user.updatedAt === +row.version && await db.user.findFirst({
-          where: { id: row.userId, ...members(segment.kind, now) }, select: { id: true },
+          where: { id: row.userId, ...await members(db, segment.kind, now, { userId: row.userId, limit: 1 }) }, select: { id: true },
         })) {
           await db.customerNotice.create({ data: {
             userId: row.userId, title: campaign.title, body: campaign.body, marketing: campaign.marketing,

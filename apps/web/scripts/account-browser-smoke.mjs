@@ -250,11 +250,12 @@ const server = createServer(async (req, res) => {
   if (path === "/api/me/subscription") {
     for (let i = 0; slowOverview && i < 200; i++) await delay(50);
     if (subscriptionState === "ERROR") return json({ error: { code: "INTERNAL" } }, 503);
-    const active = ["ACTIVE", "EXPIRING", "WAITING"].includes(subscriptionState);
-    const end = subscriptionState === "EXPIRING" ? soon : later;
+    const unlimited = subscriptionState === "UNLIMITED";
+    const active = unlimited || ["ACTIVE", "EXPIRING", "WAITING"].includes(subscriptionState);
+    const end = unlimited ? "2101-01-02T01:00:00.000Z" : subscriptionState === "EXPIRING" ? soon : later;
     return json({ serverTime: now, subscription: subscriptionState === "EMPTY" ? null : {
       rightStatus: active ? "ACTIVE" : subscriptionState, currentPeriod: active ? { ...period, endAt: end, effectiveEndAt: end } : null,
-      coverageEndsAt: active ? end : null, paidThroughAt: later,
+      termType: unlimited ? "UNLIMITED" : active ? "FINITE" : null, coverageEndsAt: active ? end : null, paidThroughAt: later,
       delivery: { status: subscriptionState === "WAITING" ? "WAITING" : active ? "READY" : "EXPIRED", observedAt: now, observationFresh: active },
     } });
   }
@@ -1167,6 +1168,20 @@ try {
     }
     await fit();
   }
+  subscriptionState = "UNLIMITED";
+  for (const width of [360, 1440]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
+    await send("Page.navigate", { url: origin + "/account/subscription" });
+    await until(text("Бессрочно"));
+    await fit();
+    assert.ok(await evaluate(`(() => {
+      const hero = document.querySelector(".mzt-subscription-summary");
+      return hero.innerText.includes("∞") && !hero.innerText.includes("дн.") &&
+        !!hero.querySelector(".mz-orbit-ring") && !hero.querySelector(".mz-chronograph circle, a[href*=renewal]") &&
+        !!hero.querySelector('a[href="/account/connect"]');
+    })()`));
+  }
+  await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   subscriptionState = "ACTIVE";
   registeredDevices = 0;
   await send("Page.navigate", { url: origin + "/account" });
@@ -1335,6 +1350,7 @@ try {
         { id: "oauth-login", path: "/login?error=OAUTH_DENIED", ready: "Google", guest: true, oauth: true, measure: true, afterLoad: true },
         { id: "not-found", path: "/page-not-found", ready: "Страница не найдена", guest: true },
         { id: "dashboard", path: "/account", ready: "Показать ссылку и QR", measure: true },
+        { id: "subscription-unlimited", path: "/account/subscription", ready: "Бессрочно", subscription: "UNLIMITED" },
         { id: "subscription-empty", path: "/account", ready: "Нет подписки", subscription: "EMPTY" },
         { id: "subscription-first-device", path: "/account", ready: "Подключить устройство", devices: 0 },
         { id: "subscription-expiring", path: "/account", ready: "Подписка скоро истечёт", subscription: "EXPIRING" },

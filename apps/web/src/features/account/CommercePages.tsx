@@ -35,6 +35,34 @@ function Panel({ children, className = "" }: { children: ReactNode; className?: 
   return <Card className={`mzt-panel ${className}`}>{children}</Card>;
 }
 
+// The existing clock supports an empty dial. Keep its maze and omit the progress ring.
+function SubscriptionSummary(props: Parameters<typeof SubscriptionHero>[0]) {
+  const sub = props.summary.subscription;
+  if (sub?.termType !== "UNLIMITED") return <SubscriptionHero {...props} />;
+  const delivery = displayDelivery(sub);
+  const support = sub.rightStatus === "HELD" || sub.rightStatus === "LEGACY_REVIEW" || delivery === "REVIEW";
+  const connect = props.onSubscription || delivery === "READY" && sub.linkAllowed !== false;
+  return <Card className="mzt-subscription-summary" geometry="cipher-duo" geometrySize="panel">
+    <div className="mzt-subscription-summary__detail">
+      <StatusView presentation={subscriptionHeroStatus(sub.rightStatus, delivery, false)} />
+      <h2>Бессрочная подписка</h2>
+      <p className="mz-muted">{support ? "Обратитесь в поддержку для проверки доступа."
+        : delivery === "READY" ? "Платное продление не требуется." : "Доступ к VPN пока не подтверждён."}</p>
+      {sub.currentPeriod && <div className="mzt-hero-devices"><MonitorIcon size={18} />
+        <span className="mzt-hero-devices__label">До {deviceCountText(sub.currentPeriod.deviceLimit)}</span></div>}
+      <div className="mz-actions mzt-subscription-summary__actions">
+        <Link className={buttonClass()} to={support ? "/account/support" : connect ? "/account/connect" : "/account/subscription"}>
+          {support ? "Написать в поддержку" : connect ? "Перейти к подключению" : "Управлять подпиской"}
+        </Link>
+      </div>
+    </div>
+    <div className="mzt-hero-clock">
+      <SubscriptionChronograph days={null} warning={false} />
+      <div className="mz-chronograph__reading" style={{ position: "absolute" }}><strong aria-hidden="true">∞</strong><span>Бессрочно</span></div>
+    </div>
+  </Card>;
+}
+
 function SubscriptionHero({ summary, orders = [], onSubscription = false }: {
   summary: OwnerSubscription; orders?: OwnerOrderSummary[]; onSubscription?: boolean;
 }) {
@@ -113,7 +141,7 @@ export function DashboardPage() {
     {customer?.mztName === null && <p><Link to="/account/security">Выбрать имя</Link></p>}
     <LoadState pending={overview.isPending} error={overview.error} retry={overview.refetch} layout="subscription" label="Загружаем подписку…" />
     {overview.data && !overview.isError && <>
-      <SubscriptionHero summary={overview.data} orders={orders.isError ? undefined : orders.data?.items} />
+      <SubscriptionSummary summary={overview.data} orders={orders.isError ? undefined : orders.data?.items} />
       <ConnectionCard compact canChooseTariff={orders.isSuccess && !orders.data.items.some(order => order.orderState === "OPEN")} />
     </>}
     {!overview.isPending && !orders.isPending && <div className="mzt-account-overview-bottom">
@@ -140,6 +168,7 @@ export function DashboardPage() {
 }
 
 export function PlansPage() {
+  const overview = useSubscription();
   const salesClosed = useProductConfig().data?.availability.payments === false;
   const catalog = useOwner<{ offers: Offer[] }>("/plans");
   const navigate = useNavigate();
@@ -147,7 +176,8 @@ export function PlansPage() {
   const [choice, setChoice] = useState<Offer>();
   const [section] = useSearchParams();
   const renewal = section.get("renewal") === "1";
-  const estimate = useOwner<RenewalPreview>(renewal && choice
+  const unlimited = overview.data?.subscription?.termType === "UNLIMITED";
+  const estimate = useOwner<RenewalPreview>(!unlimited && renewal && choice
     ? "/me/subscription/renewal?" + new URLSearchParams({ offerVersionId: choice.id }) : null);
   const [error, setError] = useState<ErrorPresentation | null>(null);
   const keys = useRef(new Map<string, string>());
@@ -183,6 +213,8 @@ export function PlansPage() {
   const basePrice = choice && catalog.data?.offers.find(offer => offer.durationMonths === 1 &&
     offer.planId === choice.planId && offer.deviceLimit === choice.deviceLimit && offer.price.currency === choice.price.currency);
   const saving = choice && basePrice ? basePrice.price.amountMinor * choice.durationMonths - choice.price.amountMinor : 0;
+  if (unlimited && !unresolved) return <><PageHeader title="Бессрочная подписка" description="Платное продление не требуется." />
+    <Link className={buttonClass("secondary")} to="/account/subscription">Моя подписка</Link></>;
   return <><PageHeader title={renewal ? "Продление подписки" : "Тарифы"} description="Выберите срок подписки и количество устройств." />
     <LoadState pending={catalog.isPending} error={catalog.error} retry={catalog.refetch} layout="catalog" label="Загружаем тарифы…" />
     {error && !choice && <ErrorSignal presentation={error} />}
@@ -345,13 +377,14 @@ export function SubscriptionPage() {
   const delivery = sub ? displayDelivery(sub) : null;
   return <><PageHeader title="Подписка" description="Управляйте подпиской и следите за сроком её действия." />
     <LoadState pending={overview.isPending} error={overview.error} retry={overview.refetch} layout="subscription" label="Загружаем подписку…" />
-    {overview.data && !overview.isError && <SubscriptionHero summary={overview.data} onSubscription />}
+    {overview.data && !overview.isError && <SubscriptionSummary summary={overview.data} onSubscription />}
     {sub && delivery && !overview.isError && <Panel>
       <h2>Состояние подписки</h2>
       <div className="mzt-subscription-connection"><span className="mz-muted">Подключение</span><StatusView presentation={subscriptionConnectionStatus(sub.rightStatus, delivery, sub.linkAllowed)} /></div>
       <Disclosure className="mzt-disclosure" icon={LinkIcon} label="Подробности подключения">
         <RecordFacts density="compact" items={[
           {key:"observed",label:"Последняя проверка",value:date(sub.delivery.observedAt)},
+          {key:"end",label:"Окончание покрытия",value:date(sub.coverageEndsAt)},
           {key:"boundary",label:"Следующее изменение",value:date(sub.nextBoundaryAt)},
         ]}/>
       </Disclosure>
@@ -361,7 +394,7 @@ export function SubscriptionPage() {
       <RecordCard density="balanced" reference={<span title={period.id}>Период / № {shortReference(period.id)}</span>}
         status={sub?.currentPeriod?.id === period.id ? <Status registry={subscriptionPeriodContext} value="CURRENT" mode="compact"/> : undefined}
         title={period.snapshot ? titleOf(period.snapshot) : ({ PURCHASE: "Покупка", COMPENSATION: "Компенсация", PANEL: "Синхронизированная подписка", ADMIN: "Изменение подписки" })[period.kind]}
-        icon={CalendarIcon} meta={<>{date(period.startAt)} — {date(period.effectiveEndAt)}</>}
+        icon={CalendarIcon} meta={<>{period.termType === "UNLIMITED" && "∞ Бессрочно · "}{date(period.startAt)} — {date(period.effectiveEndAt)}</>}
         value={deviceCountText(period.deviceLimit, false)}
         action={period.orderId ? <Link className="mzt-record-link" to={`/account/orders/${period.orderId}`}>Посмотреть заказ <ArrowRightIcon size={16}/></Link> : undefined}
         details={<Disclosure className="mzt-disclosure" icon={CalendarIcon} label="Сведения о периоде">

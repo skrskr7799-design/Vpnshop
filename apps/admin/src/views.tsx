@@ -41,7 +41,7 @@ import { reviewedReason } from "./diagnostic-presentation";
 import { useCan, useSession } from "./session";
 
 export type Row = Record<string, unknown> & { id: string };
-export type Page = { items: Row[]; nextCursor: string | null };
+export type Page = { unlimitedCount?: number; items: Row[]; nextCursor: string | null };
 export function useAdmin<T>(path: string, polling?: number) {
   const session = useSession();
   return useQuery({ queryKey: ["admin", session?.user.id, path], queryFn: ({ signal }) => api<T>(path, { signal }),
@@ -56,7 +56,7 @@ const labels: Record<string, string> = {
   publicReply: "Ответ клиенту", incidentId: "Идентификатор инцидента", days: "Количество дней", affectedPeriodId: "Затронутый период",
   registrationEnabled: "Новые регистрации", emailRegistrationEnabled: "Регистрация по email", telegramRegistrationEnabled: "Регистрация через Telegram", googleRegistrationEnabled: "Регистрация через Google",
   fulfillmentLagWarnSeconds: "Порог задержки выдачи (сек)", paymentLagWarnSeconds: "Порог задержки платежа (сек)", disposition: "Результат проверки", policy: "Политика",
-  nextCheckAt: "Следующая проверка", nextBoundaryAt: "Следующее изменение периода",
+  nextCheckAt: "Следующая проверка", termType: "Тип срока", nextBoundaryAt: "Следующее изменение периода",
   entityId: "ID объекта", commandId: "ID команды", panelBinding: "Привязка к панели",
   binding: "Привязка к панели", canChange: "Изменения на панели разрешены", holds: "Удержания доступа",
   legacy: "Унаследованная неподтверждённая подписка", legacyUnverified: "Унаследованная неподтверждённая подписка",
@@ -103,6 +103,7 @@ const labels: Record<string, string> = {
   comparison: "Сверка", lastSeenAt: "Активность", userAgent: "Устройство", revokedAt: "Отозвана", current: "Текущая",
 };
 const domainLabels: Record<string, string> = {
+  UNLIMITED: "∞ Бессрочно", FINITE: "Срочная",
   PASSKEY: "Ключ доступа", EMAIL: "Email", GOOGLE: "Google", TELEGRAM: "Telegram", PLATEGA: "Platega", CRYPTO: "Криптовалюта", TELEGRAM_STARS: "Telegram Stars",
   WEBHOOK: "Уведомление провайдера", LOOKUP: "Запрос к провайдеру",
   SERVICE: "Сервисное уведомление", MARKETING: "Маркетинговое уведомление", COMPENSATE: "Начисление дней", REVOKE_SESSIONS: "Завершение сеансов",
@@ -184,7 +185,7 @@ export function FactComparison({ prior, next, appearance = "table" }: { prior: R
 const compactColumns: Record<string, string[]> = {
   "/users": ["email", "status", "activation"], "/orders": ["id", "orderPrice", "status", "delivery", "createdAt"],
   "/payments/transactions": ["amountMinor", "kind", "allocation", "id", "providerTime"], "/payments/attempts": ["id", "status", "orderId", "amount", "updatedAt", "nextCheckAt"],
-  "/subscriptions": ["userId", "nextBoundaryAt", "panelBinding"], "/support/cases": ["subject", "customer", "status", "updatedAt", "unread"],
+  "/subscriptions": ["userId", "termType", "nextBoundaryAt", "panelBinding"], "/support/cases": ["subject", "customer", "status", "updatedAt", "unread"],
   "/audit": ["action", "actorId", "createdAt"],
   "/plans": ["name", "deviceLimit", "isActive"], "/staff": ["username", "role", "status", "activeSessions"],
   "/payments/cases": ["id", "kind", "status", "nextCheckAt"], "/jobs": ["status", "nextAttemptAt", "reasonCode", "id"],
@@ -424,7 +425,8 @@ export function List({ title, path, columns, filters = [], destination, children
     </form>;
   return <div className="admin-list-layout">{!hideHeading && (nested ? <h2>{title}</h2> : <PageHeader title={title} />)}{children}
     {actionCount > 0 && <div className="admin-list-toolbar">
-      <div className="admin-list-toolbar-label">{data && !denied && <><span className="mz-data-list-count">{adminNumber(data.items.length)} на странице</span>{search && <span className="admin-meta">Результаты поиска</span>}</>}</div>
+      <div className="admin-list-toolbar-label">{data && !denied && <><span className="mz-data-list-count">{adminNumber(data.items.length)} на странице</span>
+        {path === "/subscriptions" && data.unlimitedCount !== undefined && <span className="admin-meta">Бессрочных подписок · {adminNumber(data.unlimitedCount)}</span>}{search && <span className="admin-meta">Результаты поиска</span>}</>}</div>
       <ActionRail label="Управление списком" appearance={actionCount > 1 ? "unified" : "individual"}>
         {canSearch && <IconButton icon={SearchIcon} label="Поиск записи" title="Поиск записи" type="button" aria-expanded={panel === "search"} aria-controls={panelId + "-search"} disabled={creationActive} data-selected={Boolean(search) || undefined} onClick={() => togglePanel("search")} />}
         {filters.length > 0 && <IconButton icon={FilterIcon} label={activeFilters ? "Фильтры · применены" : "Фильтры"} title={activeFilters ? "Фильтры · применены" : "Фильтры"} type="button" aria-expanded={panel === "filters"} aria-controls={panelId + "-filters"} disabled={creationActive} data-selected={activeFilters || undefined} onClick={() => togglePanel("filters")} />}

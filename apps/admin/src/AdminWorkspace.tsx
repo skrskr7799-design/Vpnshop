@@ -304,9 +304,9 @@ function CustomerDetails({ row }: { row: Row }) {
   const canSeeFinance = useCan("finance:read");
   const canSeeJobs = useCan("jobs:read");
   const canSeeSupport = useCan("support:read");
-  const coverage = row.coverage as { endsAt?: string | null; deviceLimit?: number | null } | null;
+  const coverage = row.coverage as { termType?: string; endsAt?: string | null; deviceLimit?: number | null } | null;
   const ends = parseDisplayInstant(coverage?.endsAt);
-  const days = ends === null ? null : Math.max(0, Math.ceil((ends - Date.now()) / 86_400_000));
+  const days = coverage?.termType === "UNLIMITED" || ends === null ? null : Math.max(0, Math.ceil((ends - Date.now()) / 86_400_000));
   const counts = row.counts as { orders?: number } | undefined;
   const name = String(row.mztName ?? row.displayName ?? row.email ?? "Клиент");
   const tabs = customerTabs.filter(item => item.value !== "finance" || canSeeOrders || canSeeFinance);
@@ -323,6 +323,7 @@ function CustomerDetails({ row }: { row: Row }) {
         {typeof row.right === "string" && <span className="admin-meta">Подписка · <StatusView presentation={lookupStatus(subscriptionRight, row.right, "admin")} /></span>}
       </div>
       {coverage && <div className="customer-summary__coverage">
+        {coverage.termType === "UNLIMITED" && <span><strong>∞</strong> Бессрочно</span>}
         {days !== null && <span><strong>{adminNumber(days)}</strong> дн. · до {adminTime(coverage.endsAt, "audit")}</span>}
         {coverage.deviceLimit != null && <span><MonitorIcon size={18} />Лимит устройств: {adminNumber(coverage.deviceLimit)}</span>}
       </div>}
@@ -650,7 +651,7 @@ export default function AdminWorkspace() {
         </List>
       </Permit>} />
       <Route path="users/:id/periods" element={<ForId render={id => <List title="Периоды доступа" path={`/users/${id}/periods`}
-        columns={["orderId", "serial", "startAt", "endAt", "effectiveEndAt", "deviceLimit", "adjustment"]} />} />} />
+        columns={["orderId", "serial", "termType", "startAt", "endAt", "effectiveEndAt", "deviceLimit", "adjustment"]} />} />} />
       <Route path="users/:id/notices" element={<Permit permission="users:write"><ForId render={id =>
         <List title="Сервисные сообщения клиента" path={`/users/${id}/notices`}
           columns={["title", "body", "createdAt", "readAt"]}>
@@ -686,7 +687,8 @@ export default function AdminWorkspace() {
         </>}</Detail>
       </Permit>} />
       <Route path="subscriptions" element={<List title="Подписки" path="/subscriptions"
-        columns={["userId", "nextBoundaryAt", "panelBinding", "_count", "revision", "id", "legacyUnverified", "createdAt"]} filters={[["userId", "ID пользователя"]]}
+        columns={["userId", "termType", "endsAt", "nextBoundaryAt", "panelBinding", "_count", "revision", "id", "legacyUnverified", "createdAt"]}
+        filters={[["userId", "ID пользователя"], ["term", "Тип срока", ["FINITE", "UNLIMITED"]]]}
         destination={row => "/users/" + row.userId} />} />
       <Route path="jobs" element={<List title="Выдача подписок" path="/jobs" columns={jobColumns} filters={jobFilters}
         destination={row => "/jobs/" + row.id} />} />

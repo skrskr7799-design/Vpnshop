@@ -16,9 +16,10 @@ export const ownerOrderDetailSchema = ownerOrderSummarySchema.extend({
   refunds: z.array(z.object({ id: z.string(), amountMinor: z.string(), currency: z.string(), confirmedAt: z.iso.datetime().nullable() })),
 });
 
+const termType = z.enum(["FINITE", "UNLIMITED"]).nullable().optional();
 export const periodSchema = z.object({
   id: z.string(), orderId: z.string().nullable(), kind: z.enum(["PURCHASE", "COMPENSATION", "PANEL", "ADMIN"]), deviceLimit: z.number(), serial: z.number(), startAt: z.iso.datetime(), endAt: z.iso.datetime(),
-  effectiveEndAt: z.iso.datetime(), snapshot: orderSnapshotSchema.nullable(),
+  termType, effectiveEndAt: z.iso.datetime(), snapshot: orderSnapshotSchema.nullable(),
   adjustments: z.array(z.object({ id: z.string(), effectiveAt: z.iso.datetime(), kind: z.string() })),
 });
 
@@ -27,7 +28,7 @@ export const subscriptionSummarySchema = z.object({
   subscription: z.object({
     id: z.string(), rightStatus: z.enum(["ACTIVE", "HELD", "SCHEDULED", "EXPIRED", "EMPTY", "LEGACY_REVIEW"]),
     currentPeriod: periodSchema.nullable(), linkAllowed: z.boolean().optional(),
-    coverageEndsAt: z.iso.datetime().nullable(), paidThroughAt: z.iso.datetime().nullable(), nextBoundaryAt: z.iso.datetime().nullable(),
+    termType, coverageEndsAt: z.iso.datetime().nullable(), paidThroughAt: z.iso.datetime().nullable(), nextBoundaryAt: z.iso.datetime().nullable(),
     delivery: z.object({ status: ownerOrderSummarySchema.shape.deliveryStatus, observedAt: z.iso.datetime().nullable(),
       observationFresh: z.boolean(), reasonCode: z.string().nullable() }),
   }).nullable(),

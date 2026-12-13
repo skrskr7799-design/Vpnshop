@@ -1,3 +1,5 @@
+import { allocateCapture } from "../subscriptions/allocation";
+import { lockTerm } from "../subscriptions/term";
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { paymentResponseSchema } from "@vpn/shared";
@@ -377,4 +379,44 @@ it("pauses new admission during an explicit panel scan while replay and settleme
   expect(fixture.sent).toHaveLength(1);
   await prisma.panelInventory.update({ where: { id: scan.id }, data: { purchasePauseUntil: new Date(0) } });
   expect((await create(second.id)).statusCode).toBe(201);
+});
+
+it("serializes unlimited admission against checkout and attempt, preserves replay and late capture", async () => {
+  const offer = (await order()).offerVersionId!;
+  const key = randomUUID();
+  const initial = await checkout(buyer.userId, key, offer);
+  const other = await order();
+  const attemptKey = randomUUID();
+  const started = await create(initial.id, attemptKey);
+  const payment = await prisma.payment.findUniqueOrThrow({ where: { id: started.json().attempt.id } });
+  const url = "/api/orders";
+  const buy = () => app.inject({ method: "POST", url, cookies: buyer.cookies, payload: { offerVersionId: offer },
+    headers: { origin: env.WEB_ORIGIN, "idempotency-key": randomUUID() } });
+  let pending!: Promise<unknown[]>;
+  await prisma.$transaction(async db => {
+    await lockTerm(db, buyer.userId);
+    pending = Promise.all([buy(), create(other.id)].map(async req => (await req).json().error?.code));
+    const sub = await db.subscription.create({ data: { userId: buyer.userId } });
+    await db.periodGrant.create({ data: { subscriptionId: sub.id, startAt: new Date(), endAt: new Date("2099-02-01Z"),
+      serial: 1, calendarVersion: 1, deviceLimit: 3, adminCommandId: randomUUID(), createdAt: new Date() } });
+  });
+  expect(await pending).toEqual(["SUBSCRIPTION_UNLIMITED", "SUBSCRIPTION_UNLIMITED"]);
+  expect((await checkout(buyer.userId, key, offer)).id).toBe(initial.id);
+  const replay = (await create(initial.id, attemptKey)).json();
+  expect(replay.attempt.id).toBe(payment.id);
+  expect(replay.nextAction).toEqual({ type: "WAIT" });
+  expect((await app.inject({ url: url + "/" + initial.id + "/payments/" + payment.id, cookies: buyer.cookies }))
+    .json().nextAction).toEqual({ type: "WAIT" });
+  expect(fixture.sent).toHaveLength(1);
+  expect((await app.inject({ url: "/api/me/subscription/renewal?offerVersionId=" + offer, cookies: buyer.cookies }))
+    .json().error.code).toBe("SUBSCRIPTION_UNLIMITED");
+  expect((await app.inject({ url: url + "/" + other.id, cookies: buyer.cookies })).json().canStartPayment).toBe(false);
+  await recordLookup(account, capture(payment));
+  const fact = await prisma.paymentTransaction.findFirstOrThrow();
+  expect(await allocateCapture(fact.id)).toEqual({ status: "REVIEW", reason: "CAPTURE_NOT_ALLOCATED" });
+  await caseExists("CAPTURE_NOT_ALLOCATED");
+  expect(await prisma.paymentTransaction.findMany()).toEqual([fact]);
+  expect(await prisma.orderAllocation.count()).toBe(0);
+  expect(await prisma.periodGrant.count()).toBe(1);
+  expect(await prisma.refundIntent.count()).toBe(0);
 });

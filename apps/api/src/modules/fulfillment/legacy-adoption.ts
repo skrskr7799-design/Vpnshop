@@ -19,7 +19,7 @@ export function legacyProof(profile: PanelUser, policy: AdoptionPolicy, finding:
   return !!finding.userId && Number.isSafeInteger(profile.id) && profile.id > 0 && BigInt(profile.id) === finding.remoteUserId &&
     !!profile.username && !!profile.createdAt && profile.createdAt <= now && !!contacts.telegramId &&
     profile.telegramId === contacts.telegramId && (profile.email === null || (!!profile.email && profile.email === contacts.email)) &&
-    profile.status === "ACTIVE" && profile.expiresAt > now && profile.expiresAt.getUTCFullYear() < 2099 &&
+    profile.status === "ACTIVE" && profile.expiresAt > now && Number.isFinite(+profile.expiresAt) &&
     Number.isInteger(profile.deviceLimit) && profile.deviceLimit! > 0 && profile.deviceLimit! <= 2147483647 &&
     profile.squads.length > 0 && new Set(profile.squads).size === profile.squads.length &&
     profile.squads.every(id => policy.squads.includes(id)) &&

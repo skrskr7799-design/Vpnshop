@@ -220,9 +220,9 @@ function PanelDeviceActions({ row, version, blocked, parentUnavailable }: { row:
 }
 
 function subscriptionChangeContext(row: Row) {
-  const coverage = row.coverage as { endsAt?: string | null; deviceLimit?: number | null } | null;
+  const coverage = row.coverage as { termType?: string; endsAt?: string | null; deviceLimit?: number | null } | null;
   const ends = adminTime(coverage?.endsAt, "audit");
-  return `Текущее окончание: ${ends}. Лимит устройств: ${coverage?.deviceLimit ?? "—"}.`;
+  return `Текущее окончание: ${coverage?.termType === "UNLIMITED" ? "∞ Бессрочно · " : ""}${ends}. Лимит устройств: ${coverage?.deviceLimit ?? "—"}.`;
 }
 
 export function AccessActions({ row, section }: { row: Row; section: "account" | "subscription" | "devices" }) {
@@ -253,6 +253,10 @@ export function AccessActions({ row, section }: { row: Row; section: "account" |
       permission="bindings:write" target={row.id} version={revision} payload={{ decision: "KEEP_HOLD" }}
       fields={[{ name: "reviewId", label: "ID операторского дела" }]} />}
     {subscription?.canChange && subscription.binding?.remoteUserId && <>
+      {typeof row.unlimitedPreset === "string" && <Action title="Сделать бессрочной" operation="subscription.change"
+        permission="subscription:adjust" target={row.id} version={revision}
+        context={subscriptionChangeContext(row) + " Новое окончание: " + adminTime(row.unlimitedPreset, "audit")}
+        payload={{ kind: "EXTEND", expiresAt: row.unlimitedPreset }} />}
       <Action title="Продлить подписку" operation="subscription.change" permission="subscription:adjust" target={row.id} version={revision}
         context={subscriptionChangeContext(row)} payload={{ kind: "EXTEND" }} fields={[{ name: "expiresAt", label: "Новая дата окончания", type: "datetime-local" }]} />
     </>}

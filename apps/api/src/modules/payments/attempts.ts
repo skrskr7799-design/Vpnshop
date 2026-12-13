@@ -1,3 +1,4 @@
+import { lockTerm, requireRenewable, renewalBlock } from "../subscriptions/term";
 import { randomUUID } from "node:crypto";
 import type { MerchantAccount, Payment } from "@prisma/client";
 import { paymentAttemptSchema, type PaymentChannel } from "@vpn/shared";
@@ -25,6 +26,8 @@ export async function createAttempt(
     const denied = restriction?.();
     if (denied) throw new AppError(503, denied);
     await requirePurchaseAdmission(db);
+    await lockTerm(db, userId);
+    await requireRenewable(db, userId);
     if (requireName) await requirePurchaseName(db, userId);
     const now = await dbNow(db);
     if (order.status !== "PENDING" || order.expiresAt <= now) throw new AppError(409, "ORDER_CLOSED");
@@ -100,10 +103,11 @@ export function paymentDto(payment: Payment) {
   });
 }
 
-export async function attemptResult(payment: Payment, allowRedirect: boolean) {
+export async function attemptResult(payment: Payment, userId: string, allowRedirect: boolean) {
   const attempt = paymentDto(payment);
+  const now = await dbNow(prisma);
   const nextAction = allowRedirect && attempt.status === "AWAITING_CUSTOMER" && payment.redirectUrl &&
-    payment.expiresAt! > await dbNow(prisma)
+    payment.expiresAt! > now && !await renewalBlock(prisma, userId, now)
     ? { type: "REDIRECT" as const, url: payment.redirectUrl, expiresAt: attempt.expiresAt }
     : { type: "WAIT" as const };
   return { attempt, nextAction };

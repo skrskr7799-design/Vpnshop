@@ -55,7 +55,7 @@ export const audienceCommands = {
     expectVersion(ctx.expectedVersion, segment.revision);
     const limit = effect.kind === "SERVICE" || effect.kind === "MARKETING" ? maxCampaign : maxAudience;
     const recipients = await ctx.db.user.findMany({ where: {
-      ...members(segment.kind, ctx.now), ...(effect.kind === "MARKETING" && { marketingNoticesOptIn: true }),
+      ...await members(ctx.db, segment.kind, ctx.now, { limit: limit + 1, marketing: effect.kind === "MARKETING" }), ...(effect.kind === "MARKETING" && { marketingNoticesOptIn: true }),
     }, orderBy: { id: "asc" }, take: limit + 1, select: { id: true, updatedAt: true } });
     if (recipients.length > limit) throw new AppError(409, limit === maxCampaign ? "CAMPAIGN_TOO_LARGE" : "AUDIENCE_TOO_LARGE");
     const bases = new Map<string, { periodId: string; revision: number }>();
@@ -113,7 +113,7 @@ export const audienceCommands = {
         outcomes.push({ id: target.id, status: "CHANGED" });
         continue;
       }
-      const member = await ctx.db.user.findFirst({ where: { id: user.id, ...members(segment.kind, ctx.now) }, select: { id: true } });
+      const member = await ctx.db.user.findFirst({ where: { id: user.id, ...await members(ctx.db, segment.kind, ctx.now, { userId: user.id, limit: 1 }) }, select: { id: true } });
       if (!member) {
         outcomes.push({ id: target.id, status: "CHANGED" });
         continue;
