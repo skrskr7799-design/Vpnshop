@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { PanelUser } from "../remnawave/remnawave.assignment";
 import type { PanelContacts } from "../remnawave/remnawave.client";
 
-export async function confirmedPanelContacts(db: Prisma.TransactionClient, userId: string): Promise<PanelContacts> {
+export async function confirmedPanelContacts(db: Prisma.TransactionClient, userId: string, purpose: "sync" | "first-create" = "sync"): Promise<PanelContacts> {
   const owner = await db.user.findUnique({ where: { id: userId }, select: {
     role: true, status: true, activationRequired: true, email: true, emailVerifiedAt: true,
   } });
@@ -15,6 +15,10 @@ export async function confirmedPanelContacts(db: Prisma.TransactionClient, userI
       AND provider = 'TELEGRAM' AND "verifiedAt" IS NOT NULL ORDER BY "providerId" LIMIT 2`;
   const subject = telegram.length === 1 ? telegram[0]!.providerId : "";
   const telegramId = /^[1-9][0-9]{0,15}$/.test(subject) ? Number(subject) : NaN;
+  // A sync may omit unusable fields. A negative identity search cannot omit a
+  // verified identifier just because the panel cannot represent it safely.
+  if (purpose === "first-create" && ((email && !email.success) ||
+      (telegram.length > 0 && !Number.isSafeInteger(telegramId)))) return {};
   return { ...(email?.success && { email: email.data.toLowerCase() }),
     ...(Number.isSafeInteger(telegramId) && { telegramId }) };
 }

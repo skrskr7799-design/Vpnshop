@@ -41,6 +41,7 @@ beforeEach(async () => {
   vi.stubEnv("REMNAWAVE_STAGING_SQUADS", squad);
   fixture = mockPanel();
   user = await createUser();
+  await prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } });
   admin = await prisma.user.create({ data: { role: "ADMIN" } });
 });
 afterEach(() => { vi.unstubAllEnvs(); });
@@ -131,6 +132,7 @@ it("creates only for proven rights, verifies identity and shares one lease acros
   await tick();
   expect(fixture.current?.expiresAt).toEqual(grant.endAt);
   expect(fixture.panel.createUser).toHaveBeenCalledTimes(1);
+  expect(fixture.panel.findUsersByContact).toHaveBeenCalledExactlyOnceWith("email", user.email);
 });
 
 it("reads before retrying an unknown create and survives a crash after an external write", async () => {
@@ -731,6 +733,7 @@ it("discards a previous link if a rotation completes during the panel read", asy
 
 
 it("only sends verified contact fields and fills a missing contact through revision read-back", async () => {
+  await prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: null } });
   const telegramId = 536728913;
   await prisma.authIdentity.create({ data: { userId: user.id, provider: "TELEGRAM",
     providerId: String(telegramId), verifiedAt: new Date() } });
@@ -967,4 +970,127 @@ it("wakes on a captured assignment and detects a stuck handler despite live leas
     release();
     await worker.stop();
   }
+});
+
+it.each([
+  ["other username", "PANEL_EXISTING_PROFILE_REVIEW"],
+  ["duplicates", "PANEL_CONTACT_CONFLICT"],
+  ["truncated", "PANEL_LOOKUP_INCOMPLETE"],
+  ["unproven empty", "PANEL_LOOKUP_INCOMPLETE"],
+  ["wrong scope", "PANEL_LOOKUP_INCOMPLETE"],
+  ["ignored filter", "PANEL_LOOKUP_INCOMPLETE"],
+  ["unverified", "PANEL_IDENTITY_UNVERIFIED"],
+  ["unsafe Telegram subject", "PANEL_IDENTITY_UNVERIFIED"],
+  ["identity changed", "PANEL_IDENTITY_UNVERIFIED"],
+  ["binding changed", "PANEL_BINDING_CHANGED"],
+  ["unavailable", "PANEL_UNAVAILABLE"],
+])("retains the paid right without a first dispatch on %s", async (scenario, code) => {
+  const grant = await (await booking()).capture();
+  if (scenario === "unverified") await prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: null } });
+  if (scenario === "unsafe Telegram subject") await prisma.authIdentity.create({ data: {
+    userId: user.id, provider: "TELEGRAM", providerId: "9007199254740993", verifiedAt: new Date(),
+  } });
+  const lookup = fixture.panel.findUsersByContact;
+  const search = lookup.getMockImplementation()!;
+  lookup.mockImplementationOnce(async (field, value) => {
+    const page = await search(field, value);
+    const profile = { id: 99, username: "OtherName", marker: "legacy", email: value, status: "ACTIVE" as const,
+      expiresAt: grant.endAt, deviceLimit: 5, squads: [squad] };
+    switch (scenario) {
+      case "other username": return { ...page, total: 1, users: [profile] };
+      case "duplicates": return { ...page, total: 2, users: [profile, { ...profile, id: 100 }] };
+      case "truncated": return { ...page, total: 11 };
+      case "unproven empty": return { total: 0, users: [] };
+      case "wrong scope": return { ...page, evidence: { ...page.evidence!, origin: "https://other.invalid" } };
+      case "ignored filter": return { ...page, total: 1, users: [{ ...profile, email: "other@example.invalid" }] };
+      case "unavailable": throw new RemnawaveError("unavailable", 503, "Synthetic outage");
+      case "identity changed":
+        await prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: null } });
+        break;
+      case "binding changed":
+        await prisma.panelBinding.update({ where: { subscriptionId: grant.subscriptionId }, data: { blockedReason: "PANEL_IDENTITY_CONFLICT" } });
+        break;
+    }
+    return page;
+  });
+  await tick();
+  if (scenario === "unverified") expect(lookup).not.toHaveBeenCalled();
+  expect(fixture.panel.createUser).not.toHaveBeenCalled();
+  expect(await binding()).toMatchObject({ createDispatched: false, remoteUserId: null });
+  expect(await jobFor()).toMatchObject({ status: scenario === "unavailable" ? "RETRY_WAIT" : "NEEDS_REVIEW", lastError: code, writes: 0 });
+  expect(await prisma.periodGrant.findUnique({ where: { id: grant.id } })).toEqual(grant);
+  expect(await prisma.orderAllocation.count()).toBe(1);
+  expect(await prisma.paymentTransaction.count()).toBe(1);
+});
+
+it("checks all verified identifiers and stops on competing profile owners", async () => {
+  await prisma.authIdentity.create({ data: { userId: user.id, provider: "TELEGRAM", providerId: "123456", verifiedAt: new Date() } });
+  await (await booking()).capture();
+  const search = fixture.panel.findUsersByContact.getMockImplementation()!;
+  fixture.panel.findUsersByContact.mockImplementation(async (field, value) => ({
+    ...await search(field, value), total: 1, users: [{
+      ...(field === "email" ? { email: value, id: 1 } : { telegramId: Number(value), id: 2 }),
+      username: "other", marker: null, status: "ACTIVE", deviceLimit: 5, squads: [squad], expiresAt: new Date(),
+    }],
+  }));
+  await tick();
+  expect(fixture.panel.findUsersByContact).toHaveBeenCalledTimes(2);
+  expect(await jobFor()).toMatchObject({ status: "NEEDS_REVIEW", lastError: "PANEL_CONTACT_CONFLICT" });
+  expect(fixture.panel.createUser).not.toHaveBeenCalled();
+});
+
+it("cannot dispatch a stale revision after lookup I/O", async () => {
+  await (await booking()).capture();
+  const search = fixture.panel.findUsersByContact.getMockImplementation()!;
+  fixture.panel.findUsersByContact.mockImplementationOnce(async (field, value) => {
+    await republishSquads(secondSquad);
+    return search(field, value);
+  });
+  const job = await tick();
+  expect(await prisma.fulfillmentJob.findUnique({ where: { id: job.id } })).toMatchObject({ status: "SUPERSEDED", writes: 0 });
+  expect(fixture.panel.createUser).not.toHaveBeenCalled();
+});
+
+it("verifies a lost create across empty reads and restart without repeating lookup or dispatch", async () => {
+  await (await booking()).capture();
+  const create = fixture.panel.createUser.getMockImplementation()!;
+  fixture.panel.createUser.mockImplementationOnce(async (...args) => {
+    await create(...args);
+    throw new RemnawaveError("unavailable", null, "Response lost");
+  });
+  await tick();
+  fixture.panel.findUser.mockResolvedValueOnce(null);
+  fixture.panel.findUsersByContact.mockRejectedValue(new Error("Lookup unavailable"));
+  await due();
+  await tick("restart");
+  expect(await jobFor()).toMatchObject({ status: "VERIFY_PENDING", writes: 1 });
+  expect(await binding()).toMatchObject({ createDispatched: true, remoteUserId: null });
+  await due();
+  await tick("verify");
+  expect(await binding()).toMatchObject({ remoteUserId: 922n });
+  expect(await jobFor()).toMatchObject({ status: "CONFIRMED" });
+  expect(fixture.panel.findUsersByContact).toHaveBeenCalledTimes(1);
+  expect(fixture.panel.createUser).toHaveBeenCalledTimes(1);
+});
+
+it("cannot use inventory absence when contact lookup is not exposed", async () => {
+  await (await booking()).capture();
+  const job = await claimRevision("no-contact-capability", 5000);
+  await processRevision(job!, { ...fixture.panel, findUsersByContact: undefined });
+  expect(await jobFor()).toMatchObject({ status: "NEEDS_REVIEW", lastError: "PANEL_LOOKUP_INCOMPLETE", writes: 0 });
+  expect(fixture.panel.createUser).not.toHaveBeenCalled();
+});
+
+it("does not reserve a create when a second worker takes the lease during lookup", async () => {
+  await (await booking()).capture();
+  const search = fixture.panel.findUsersByContact.getMockImplementation()!;
+  fixture.panel.findUsersByContact.mockImplementationOnce(async (field, value) => {
+    await prisma.fulfillmentLease.update({ where: { userId: user.id }, data: { expiresAt: new Date(0) } });
+    await tick("new-owner");
+    return search(field, value);
+  });
+  await tick("old-owner");
+  expect(fixture.panel.createUser).toHaveBeenCalledTimes(1);
+  expect(await jobFor()).toMatchObject({ status: "CONFIRMED", writes: 1 });
+  expect(await binding()).toMatchObject({ remoteUserId: 922n });
 });

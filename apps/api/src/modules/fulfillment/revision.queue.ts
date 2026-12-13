@@ -2,7 +2,10 @@ import { wakeWorker } from "../../lib/wake";
 import { AppError } from "../../lib/errors";
 import type { DesiredAssignment, JobStatus, PanelBinding, Prisma } from "@prisma/client";
 import { dbNow } from "../commerce/offers";
-import type { PanelUser } from "../remnawave/remnawave.assignment";
+import { confirmedPanelContacts } from "./panel-contacts";
+import { knownPanelProfile } from "./panel-discovery";
+import type { PanelContacts } from "../remnawave/remnawave.client";
+import type { AssignmentPanel, PanelUser } from "../remnawave/remnawave.assignment";
 import { auditDecision, periodEnd, periodTail, projectAssignment, lockSubscription, subscriptionTransaction, type Db } from "../subscriptions/store";
 import { acquireLease, LeaseLost, leaseOwnership, type OwnedLease } from "./fulfillment.queue";
 
@@ -48,8 +51,14 @@ export async function claimRevision(owner: string, leaseMs: number, waitForSquad
 }
 
 export function guardedRevision<T>(job: RevisionJob, budgetMs: number,
-  operation: (db: Db, desired: DesiredAssignment, now: Date, importedExtension: boolean, inactiveCutoff: Date | null) => Promise<T>) {
+  operation: (db: Db, desired: DesiredAssignment, now: Date, importedExtension: boolean, inactiveCutoff: Date | null) => Promise<T>,
+  lockProfileOwner = false) {
   return subscriptionTransaction(async db => {
+    // Same order and restricted-role owner lock as panel adoption, before subscription/lease.
+    if (lockProfileOwner) {
+      const [owner] = await db.$queryRaw<{ eligible: boolean }[]>`SELECT mzt_lock_panel_profile_owner(${job.userId}) AS eligible`;
+      if (!owner?.eligible) throw new RevisionReview("PANEL_IDENTITY_UNVERIFIED");
+    }
     const subscription = await lockSubscription(db, job.userId);
     const [lease] = await db.$queryRaw<{ enough: boolean }[]>`
       SELECT "expiresAt" > clock_timestamp() + ${budgetMs} * interval '1 millisecond' AS enough
@@ -88,17 +97,29 @@ export function guardedRevision<T>(job: RevisionJob, budgetMs: number,
   });
 }
 
-export function markDispatch(job: RevisionJob, budgetMs: number, changes: Prisma.PanelBindingUpdateInput = {}) {
+export function markDispatch(job: RevisionJob, budgetMs: number, changes?:
+  { disabledByShop: false } | { firstCreate: PanelBinding; contacts: PanelContacts; panel: AssignmentPanel }) {
   return guardedRevision(job, budgetMs, async db => {
     await markRevisionWriter(db);
     const reserved = await db.fulfillmentJob.updateMany({
       where: { id: job.id, status: "RUNNING", writes: { lt: maxWrites } }, data: { writes: { increment: 1 } },
     });
     if (reserved.count !== 1) throw new RevisionReview("WRITE_BUDGET_EXHAUSTED");
-    if (Object.keys(changes).length) {
+    if (changes && "firstCreate" in changes) {
+      const { firstCreate: binding, contacts, panel } = changes;
+      const current = await confirmedPanelContacts(db, job.userId, "first-create");
+      if ((!current.email && !current.telegramId) || current.email !== contacts.email || current.telegramId !== contacts.telegramId)
+        throw new RevisionReview("PANEL_IDENTITY_UNVERIFIED");
+      if (await knownPanelProfile(db, panel, job.userId)) throw new RevisionReview("PANEL_EXISTING_PROFILE_REVIEW");
+      const claimed = await db.panelBinding.updateMany({ where: {
+        subscriptionId: job.subscriptionId, panelInstance: panel.instance, origin: panel.origin,
+        username: binding.username, marker: binding.marker, remoteUserId: null, blockedReason: null, createDispatched: false,
+      }, data: { createDispatched: true } });
+      if (claimed.count !== 1) throw new RevisionReview("PANEL_BINDING_CHANGED");
+    } else if (changes) {
       await db.panelBinding.update({ where: { subscriptionId: job.subscriptionId }, data: changes });
     }
-  });
+  }, !!changes && "firstCreate" in changes);
 }
 
 type Outcome = { status: JobStatus; code: string; delayMs: number; observed?: PanelUser | null;

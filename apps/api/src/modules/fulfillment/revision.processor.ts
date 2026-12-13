@@ -7,7 +7,7 @@ import type { DesiredAssignment, PanelBinding } from "@prisma/client";
 import { coversProfile, matchesProfile, type AbsoluteProfile, type AssignmentPanel, type PanelUser } from "../remnawave/remnawave.assignment";
 import { RemnawaveError } from "../remnawave/remnawave.errors";
 import { remnawaveUsernameFor } from "../remnawave/remnawave.username";
-import { knownPanelProfile } from "./panel-discovery";
+import { knownPanelProfile, lookupFirstProfile } from "./panel-discovery";
 import { confirmedPanelContacts, contactChanges } from "./panel-contacts";
 import { backoffMs } from "./fulfillment.backoff";
 import { LeaseLost } from "./fulfillment.queue";
@@ -27,6 +27,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
   let observed: PanelUser | null | undefined;
   let observedAt: Date | undefined;
   let sentWrite = false;
+  let verifyingCreate = false;
   let disableConfirmed = false;
   let writeAmbiguous = false;
   let contactConflict = false;
@@ -96,15 +97,24 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
     if (target.desired.reason.startsWith("ADMIN_") && !panel.accessWrites) throw new RevisionReview("PANEL_ACCESS_WRITES_DISABLED");
     let { binding } = target;
     if (binding.blockedReason && (target.desired.enabled || target.desired.reason === "PERIOD_BOUNDARY" || target.desired.reason.startsWith("ADMIN_"))) throw new RevisionReview(binding.blockedReason);
+    verifyingCreate = binding.createDispatched && binding.remoteUserId === null;
     let user = await read(binding);
+    // A lost response (or crash after reservation) is not proof that creation failed.
+    // Keep verifying the original name + marker even if identity lookup is unavailable.
+    if (!user && binding.createDispatched) {
+      throw new RemnawaveError("unavailable", null, "Dispatched create requires read-back");
+    }
     if (!user && target.desired.enabled) {
       if (target.importedExtension) throw new RevisionReview("PANEL_IDENTITY_CONFLICT");
-      if (!binding.createDispatched && await guardedRevision(job, budget, db => knownPanelProfile(db, panel, job.userId))) {
+      if (await guardedRevision(job, budget, db => knownPanelProfile(db, panel, job.userId))) {
         throw new RevisionReview("PANEL_EXISTING_PROFILE_REVIEW");
       }
       const profile = absoluteProfile(target.desired);
-      const initialContacts = panel.updateContacts ? await contacts() : undefined;
-      await write(() => panel.createUser(binding.username, binding.marker, profile, initialContacts), { createDispatched: true });
+      const verified = await guardedRevision(job, budget, db => confirmedPanelContacts(db, job.userId, "first-create"));
+      const lookup = await lookupFirstProfile(panel, verified, guard);
+      if (lookup !== "ABSENT") throw new RevisionReview(lookup);
+      await write(() => panel.createUser(binding.username, binding.marker, profile, panel.updateContacts ? verified : undefined),
+        { firstCreate: binding, contacts: verified, panel });
       binding = { ...binding, createDispatched: true };
       user = await read(binding);
       if (!user) throw new RemnawaveError("unavailable", null, "Create requires read-back");
@@ -223,7 +233,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
       : error instanceof RemnawaveError ? `PANEL_${error.kind.toUpperCase()}` : "SYNC_INTERRUPTED";
     const manualBlock = ["MANUAL_DISABLE_REVIEW", "PANEL_IDENTITY_CONFLICT", "BOUND_USER_MISSING"].includes(code);
     const status = stale ? "SUPERSEDED" : review || job.attempts >= maxAttempts ? "NEEDS_REVIEW"
-      : writeAmbiguous || sentWrite ? "VERIFY_PENDING" : "RETRY_WAIT";
+      : writeAmbiguous || sentWrite || verifyingCreate ? "VERIFY_PENDING" : "RETRY_WAIT";
     const settled = await settleRevision(job, panel.instance, {
       status, code, observed, observedAt, delayMs: stale ? 1000 : backoffMs(job.attempts),
       bindingPatch: manualBlock ? { blockedReason: code } : undefined,

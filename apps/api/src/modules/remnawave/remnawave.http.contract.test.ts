@@ -21,6 +21,9 @@ it("uses the pinned routes and sanitized failures against an isolated HTTP serve
     if (req.headers.authorization !== "Bearer outbound-token") return send(res, 403, {});
     const query = new URL(req.url ?? "/", "http://localhost");
     if (req.method === "GET" && query.searchParams.has("filters")) {
+      if (query.searchParams.get("filters")?.includes("telegramId")) {
+        return send(res, 200, { response: { users: [], total: 0, evidence: { scope: "complete-exact-identity" } } });
+      }
       return send(res, 200, { response: { users: [user], total: 1 } });
     }
     let raw = "";
@@ -58,6 +61,10 @@ it("uses the pinned routes and sanitized failures against an isolated HTTP serve
     expect(request.searchParams.get("size")).toBe("10");
     expect(JSON.parse(request.searchParams.get("filters")!)).toEqual([{ id: "email", value: "synthetic+fixture@example.invalid" }]);
     expect(JSON.parse(request.searchParams.get("filterModes")!)).toEqual({ email: "contains" });
+    expect(panel.findUsersByContact).toBeUndefined();
+    const discovery = assignmentPanel(client, { instance: panel.instance, origin, linkOrigin: "https://panel.example.com",
+      timeoutMs: 200, allowAdoption: true, discoveryTag: "FIXTURE" });
+    expect(await discovery.findUsersByContact!("telegramId", "123456")).toEqual({ total: 0, users: [] });
     behavior = "proxy404";
     await expect(panel.findUser(PANEL_USER.username)).rejects.toMatchObject({ message: "Remnawave returned 404" });
     behavior = "timeout";

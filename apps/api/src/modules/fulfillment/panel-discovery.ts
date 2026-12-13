@@ -1,3 +1,4 @@
+import type { PanelContacts } from "../remnawave/remnawave.client";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import type { AssignmentPanel, PanelUser } from "../remnawave/remnawave.assignment";
@@ -33,7 +34,7 @@ export async function knownPanelProfile(db: Prisma.TransactionClient, panel: Ass
   }, orderBy: [{ finishedAt: "desc" }, { id: "desc" }], select: { id: true } });
   if (!baseline) return false;
   return !!await db.panelInventoryFinding.findFirst({ where: { inventoryId: baseline.id, userId,
-    code: { in: ["PANEL_CONTACT_CANDIDATE", "PANEL_CONTACT_LOCAL_SUBSCRIPTION", "PANEL_CONTACT_AMBIGUOUS"] },
+    code: { in: ["PANEL_CONTACT_CANDIDATE", "PANEL_CONTACT_LOCAL_SUBSCRIPTION", "PANEL_CONTACT_AMBIGUOUS", "PANEL_CONTACT_UNTRUSTED"] },
   }, select: { id: true } });
 }
 
@@ -67,4 +68,35 @@ export async function identifyPanelCandidates(db: Prisma.TransactionClient, user
     candidates.set(remote.id, { userId, code: trusted ? "PANEL_CONTACT_CANDIDATE" : "PANEL_CONTACT_UNTRUSTED" });
   }
   return candidates;
+}
+
+// A candidate is a veto, never authorization to bind. Transport errors propagate
+// to the revision processor so its existing retry and review policy still applies.
+export async function lookupFirstProfile(panel: AssignmentPanel, contacts: PanelContacts, guard: () => Promise<void>) {
+  if (!contacts.email && !contacts.telegramId) return "PANEL_IDENTITY_UNVERIFIED";
+  if (!panel.findUsersByContact) return "PANEL_LOOKUP_INCOMPLETE";
+  let candidate: number | undefined;
+  let incomplete = false;
+  for (const field of ["telegramId", "email"] as const) {
+    if (contacts[field] === undefined) continue;
+    const value = String(contacts[field]);
+    await guard();
+    const { users, total, evidence } = await panel.findUsersByContact(field, value);
+    if (total !== users.length || evidence?.scope !== "complete-exact-identity" ||
+        evidence.instance !== panel.instance || evidence.origin !== panel.origin ||
+        evidence.field !== field || evidence.value !== value) incomplete = true;
+    for (const row of users) {
+      const actual = field === "email" ? row.email?.toLowerCase() : row.telegramId;
+      if (actual !== contacts[field] || !Number.isSafeInteger(row.id) || row.id <= 0) {
+        incomplete = true;
+        continue;
+      }
+      if (users.length > 1 || (candidate !== undefined && candidate !== row.id) ||
+          (row.email != null && row.email.toLowerCase() !== contacts.email) ||
+          (row.telegramId != null && row.telegramId !== contacts.telegramId)) return "PANEL_CONTACT_CONFLICT";
+      candidate = row.id;
+    }
+  }
+  if (incomplete) return "PANEL_LOOKUP_INCOMPLETE";
+  return candidate === undefined ? "ABSENT" : "PANEL_EXISTING_PROFILE_REVIEW";
 }

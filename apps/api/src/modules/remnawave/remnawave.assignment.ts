@@ -16,6 +16,20 @@ export type PanelUser = {
 
 export type AbsoluteProfile = { expiresAt: Date; deviceLimit: number; squads: string[] };
 
+export type ContactSearch = {
+  users: PanelUser[];
+  total: number;
+  // Only an adapter with independently established exact filtering, complete visibility
+  // and legacy coverage for this identifier may attest this. Never copy from wire JSON.
+  evidence?: {
+    scope: "complete-exact-identity";
+    instance: string;
+    origin: string;
+    field: keyof PanelContacts;
+    value: string;
+  };
+};
+
 export interface AssignmentPanel {
   instance: string;
   origin: string;
@@ -29,7 +43,7 @@ export interface AssignmentPanel {
   disableUser(id: number): Promise<void>;
   enableUser(id: number): Promise<void>;
   readUsersPage?(offset: number, limit: number): Promise<{ users: PanelUser[]; total: number }>;
-  findUsersByContact?(field: "email" | "telegramId", value: string): Promise<{ users: PanelUser[]; total: number }>;
+  findUsersByContact?(field: "email" | "telegramId", value: string): Promise<ContactSearch>;
   importExtensions?: boolean;
   syncIntervalMs?: number;
   inventoryIntervalMs?: number;
@@ -62,6 +76,7 @@ export function assignmentPanel(client: RemnawaveClient, installation: {
     discoveryTag: installation.discoveryTag,
     ...(installation.allowAdoption && installation.discoveryTag && {
       async findUsersByContact(field, value) {
+        // contains, first ten rows only. Even total=0 cannot attest identity coverage.
         const result = await client.findUsersByContact(field, value);
         return { total: result.total, users: result.users.map(normalize) };
       },

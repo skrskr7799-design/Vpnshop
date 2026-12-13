@@ -16,6 +16,8 @@ export const diagnosticReasons: Readonly<Record<string, string>> = {
   BOUND_USER_MISSING: "Связанный профиль не найден", PANEL_BINDING_CHANGED: "Привязка профиля изменилась",
   ATTEMPT_BUDGET_EXHAUSTED: "Исчерпаны попытки обработки", PANEL_INSTALLATION_CONFLICT: "Конфликт экземпляра панели",
   STAGING_SQUAD_UNAPPROVED: "Группа панели не подтверждена", PANEL_ACCESS_WRITES_DISABLED: "Изменения доступа на панели отключены",
+  PANEL_IDENTITY_UNVERIFIED: "Требуется повторная проверка контактов клиента",
+  PANEL_LOOKUP_INCOMPLETE: "Не удалось подтвердить отсутствие профиля на панели",
   PANEL_EXISTING_PROFILE_REVIEW: "Требуется проверка существующего профиля", PANEL_PROFILE_DRIFT: "Обнаружено расхождение профиля",
   PANEL_EXTENSION_RETAINED: "Сохранено продление на панели", PANEL_LIMITED: "Профиль ограничен на панели",
   MANUAL_DISABLE_REVIEW: "Требуется проверка ручного отключения", PROFILE_MISMATCH_BEFORE_ENABLE: "Профиль не совпадает перед включением",

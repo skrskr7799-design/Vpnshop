@@ -14,6 +14,8 @@ describe("contextual language", () => {
     expect(filterCaption("RECENT", ["RECENT"])).toBe("RECENT");
   });
   it("does not invent a reason for an unknown code", () => {
+    expect(reasonDescription("PANEL_LOOKUP_INCOMPLETE")).toBe("Не удалось подтвердить отсутствие профиля на панели");
+    expect(reasonDescription("PANEL_IDENTITY_UNVERIFIED")).toBe("Требуется повторная проверка контактов клиента");
     expect(reasonDescription("PANEL_DISABLED")).toBe("Выдача через Remnawave отключена");
     expect(reasonDescription("FUTURE_CODE")).toBe("Причина в подробностях");
   });
