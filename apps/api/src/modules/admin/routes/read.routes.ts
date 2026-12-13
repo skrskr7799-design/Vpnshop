@@ -1,3 +1,4 @@
+import { activationPolicy } from "../../auth/registration-policy";
 import { initialOffer } from "../initial-grant";
 import { coverage, termType, unlimitedPreset, unlimitedSince } from "../../subscriptions/term";
 import { sessionClient, sessionNetwork } from "../../auth/session-presentation";
@@ -174,9 +175,20 @@ export const adminReadRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = 
   app.get("/users/registrations", { preHandler: requireAdmin("users:write") }, async req => {
     const { cursor, limit } = keysetQuery.parse(req.query);
     const scope = "admin-pending-registration";
-    const rows = await prisma.pendingRegistration.findMany({ where: { expiresAt: { gt: new Date() }, ...keysetWhere(scope, cursor) },
+    const policy = await activationPolicy(prisma);
+    const now = await dbNow(prisma);
+    const rows = await prisma.pendingRegistration.findMany({ where: { expiresAt: { gt: now }, ...keysetWhere(scope, cursor) },
       orderBy: newestFirst, take: limit + 1, select: { id: true, email: true, createdAt: true, expiresAt: true, passwordHash: true, approvalHash: true } });
+    // Count live password claims across pages for just the emails on this page.
+    const claims = policy.allowActivationWithoutReference && rows.length ? await prisma.pendingRegistration.groupBy({
+      by: ["email"], where: { email: { in: rows.map(row => row.email) }, expiresAt: { gt: now }, passwordHash: { not: null } },
+      _count: { _all: true },
+    }) : [];
+    const counts = new Map(claims.map(group => [group.email, group._count._all]));
     return keysetPage(scope, rows, limit, row => ({
+      ...(policy.allowActivationWithoutReference && row.passwordHash && row.approvalHash && {
+        activationPolicyVersion: policy.version, multipleClaims: counts.get(row.email) !== 1,
+      }),
       id: row.id, email: row.email, createdAt: row.createdAt, expiresAt: row.expiresAt, version: row.createdAt,
       state: !row.passwordHash ? "AWAITING_PASSWORD" : row.approvalHash ? "AWAITING_REVIEW" : "EMAIL_CONFIRMATION",
     }));

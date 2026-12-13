@@ -55,7 +55,7 @@ export function registerStoreRoutes(app: FastifyInstance, execute: Execute, pane
     req => execute(req, "settings.update", "default"));
   app.get("/operations/settings", { preHandler: requireAdmin("settings:write") }, async req => {
     const row = await prisma.adminOperationalSettings.findUnique({ where: { id: "default" } });
-    return { ...(row ?? defaultSettings), ...registrationSettings(row),
+    return { ...(row ?? defaultSettings), ...registrationSettings(row), allowActivationWithoutReference: row?.allowActivationWithoutReference === true,
       legacyAdoption: req.admin?.role === "OWNER" ? row?.legacyAdoption : undefined,
       adoptionScope: req.admin?.role === "OWNER" && panel?.allowedSquads?.length
         ? { instance: panel.instance, origin: panel.origin, squads: panel.allowedSquads } : undefined };

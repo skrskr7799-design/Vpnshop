@@ -268,6 +268,10 @@ it.each(["import", "revoked", "no proof"] as const)("runs automatic adoption as 
   expect(await prisma.$queryRaw`SELECT current_user::text AS role`).toEqual([{ role: "mzt_worker" }]);
   await expect(prisma.$executeRaw`UPDATE "AdminOperationalSettings" SET "legacyAdoption" = NULL WHERE false`)
     .rejects.toMatchObject({ meta: { code: "42501" } });
+  await expect(prisma.$queryRaw`SELECT "allowActivationWithoutReference" FROM "AdminOperationalSettings"`)
+    .rejects.toMatchObject({ meta: { code: "42501" } });
+  await expect(prisma.$executeRaw`UPDATE "AdminOperationalSettings" SET "allowActivationWithoutReference" = TRUE WHERE false`)
+    .rejects.toMatchObject({ meta: { code: "42501" } });
   await expect(prisma.$queryRaw`SELECT "twoFactorPolicy" FROM "AdminOperationalSettings"`)
     .rejects.toMatchObject({ meta: { code: "42501" } });
   expect(await advancePanelInventory(panel)).toBe(1);

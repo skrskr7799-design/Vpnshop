@@ -8,6 +8,8 @@ const withoutReason = new Set([
 ]);
 
 export function adminCommandPolicy(operation: string, payload: unknown = {}) {
+  if (operation === "user.registration.activate" && typeof payload === "object" && payload !== null &&
+      "activationPolicyVersion" in payload) return { stepUp: true, reason: true };
   const draft = operation === "plan.update" && typeof payload === "object" && payload !== null && !("isActive" in payload);
   if (draft || routine.has(operation)) return { stepUp: false, reason: false };
   return { stepUp: true, reason: !withoutReason.has(operation) };

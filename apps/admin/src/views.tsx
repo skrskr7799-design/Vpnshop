@@ -54,6 +54,8 @@ export function RequestState({ state, layout, label, metricLabels, retryInToolba
 }
 const labels: Record<string, string> = {
   publicReply: "Ответ клиенту", incidentId: "Идентификатор инцидента", days: "Количество дней", affectedPeriodId: "Затронутый период",
+  activationPolicyVersion: "Версия правил активации", allowActivationWithoutReference: "Активация без номера",
+  independentlyVerified: "Независимая проверка", registrationId: "Заявка",
   registrationEnabled: "Новые регистрации", emailRegistrationEnabled: "Регистрация по email", telegramRegistrationEnabled: "Регистрация через Telegram", googleRegistrationEnabled: "Регистрация через Google",
   fulfillmentLagWarnSeconds: "Порог задержки выдачи (сек)", paymentLagWarnSeconds: "Порог задержки платежа (сек)", disposition: "Результат проверки", policy: "Политика",
   adminCommandId: "Административное начисление · команда", manual: "Ручная проверка",

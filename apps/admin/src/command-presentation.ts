@@ -51,6 +51,7 @@ const icons: Readonly<Partial<Record<string, IconName>>> = {
   "user.sessions.revoke": "out",
   "staff.session.revoke": "out",
   "settings.legacy_adoption": "key",
+  "settings.registration_activation": "shield",
   "settings.registration": "users",
   "inventory.adopt_candidate": "users",
   "user.notice.send": "send",
@@ -80,6 +81,8 @@ const disruptive = new Set([
   "segment.archive"
 ]);
 export function commandPresentation(operation: string, payload: Readonly<Record<string, unknown>> = {}): { icon: IconName; danger: boolean; impact?: ActionImpact } {
+  if (operation === "settings.registration_activation" || operation === "user.registration.activate" && "activationPolicyVersion" in payload)
+    return { icon: operation === "settings.registration_activation" ? "shield" : "check", danger: false, impact: "attention" };
   if (operation === "staff.totp.request") return { icon: "shield", danger: false, impact: "attention" };
   if (operation === "user.account_status" || operation === "staff.status") {
     return payload.status === "ACTIVE" ? { icon: "unlock", danger: false } : { icon: "lock", danger: true };
@@ -152,6 +155,7 @@ const systemGlyphs: Readonly<Partial<Record<string, ComponentType<{ size?: numbe
   "staff.create": UserPlusIcon,
   "user.create": UserPlusIcon,
   "settings.legacy_adoption": KeyIcon,
+  "settings.registration_activation": ShieldCheckIcon,
   "settings.registration": UserPlusIcon,
   "inventory.adopt_candidate": UsersIcon,
 };

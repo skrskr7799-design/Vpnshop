@@ -1053,6 +1053,7 @@ model RefundIntent {
 }
 
 model AdminOperationalSettings {
+  allowActivationWithoutReference Boolean @default(false)
   legacyAdoption Json?
   registrationEnabled Boolean?
   emailRegistrationEnabled Boolean @default(true)

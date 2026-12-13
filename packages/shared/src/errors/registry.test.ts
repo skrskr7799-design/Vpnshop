@@ -5,8 +5,9 @@ import { adminErrors } from "./admin";
 import { lookupError } from "./core";
 describe("contextual error registry baseline", () => {
   it("tracks expanded contextual definitions", () => {
-    expect([authErrors, accountErrors, adminErrors].map(x => Object.keys(x).length)).toEqual([49,48,95]);
-    expect(new Set([authErrors,accountErrors,adminErrors].flatMap(x => Object.keys(x))).size).toBe(153);
+    expect([authErrors, accountErrors, adminErrors].map(x => Object.keys(x).length)).toEqual([49,48,96]);
+    expect(new Set([authErrors,accountErrors,adminErrors].flatMap(x => Object.keys(x))).size).toBe(154);
+    expect(adminErrors.REGISTRATION_REFERENCE_REQUIRED).toMatchObject({kind:"restriction",recovery:"refresh"});
     expect(adminErrors.INITIAL_GRANT_UNAVAILABLE).toMatchObject({kind:"restriction",recovery:"refresh"});
     expect(accountErrors.SUBSCRIPTION_UNLIMITED).toMatchObject({kind:"restriction",recovery:"refresh"});
     expect(accountErrors.RENEWAL_TERM_CONFLICT).toMatchObject({kind:"conflict",recovery:"contact-support"});

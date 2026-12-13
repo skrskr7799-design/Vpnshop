@@ -321,7 +321,7 @@ BEGIN
   IF NOT EXISTS (SELECT FROM "PanelBinding" WHERE "subscriptionId"='prior-sub' AND "remoteUserId"=713
       AND username='previous' AND marker='vpnshop:previous' AND "createDispatched" AND "confirmedRevision"=1 AND "legacyCreatedAt" IS NULL)
     OR NOT EXISTS (SELECT FROM "PeriodGrant" WHERE id='prior-grant' AND "deviceLimit"=5 AND "endAt"='2027-10-01')
-    OR NOT EXISTS (SELECT FROM "AdminOperationalSettings" WHERE version=17 AND "legacyAdoption" IS NULL)
+    OR NOT EXISTS (SELECT FROM "AdminOperationalSettings" WHERE version=17 AND "legacyAdoption" IS NULL AND "allowActivationWithoutReference" IS FALSE)
   THEN RAISE EXCEPTION 'v2.5.0 binding, rights or policy changed'; END IF;
 END $$;
 SQL

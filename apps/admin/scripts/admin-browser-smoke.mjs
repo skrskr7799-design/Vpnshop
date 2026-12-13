@@ -17,6 +17,10 @@ const dist = resolve(import.meta.dirname, "../dist");
 const profile = await mkdtemp(join(tmpdir(), "mzt-admin-smoke-"));
 const now = new Date().toISOString();
 let signedIn = false;
+let activationFixture = false;
+let activationVersion = 1;
+let allowActivationWithoutReference = false;
+let activationDone = false;
 let initialOffer = null;
 let role = "OWNER";
 // Use exact server permission groups for the dedicated full-role matrix.
@@ -200,7 +204,9 @@ const server = createServer(async (req, res) => {
     if (!admin) return json({ error: { code: "FORBIDDEN" } }, 403);
     registrationReads++;
     for (let i=0;holdRegistrationRead && i<200;i++) await delay(50);
-    return json(pages([{ id:"registration-fixture", email:"pending@example.invalid", state:"AWAITING_REVIEW", createdAt:now, expiresAt:new Date(Date.parse(now)+86400000).toISOString(), version:now }]));
+    if (activationFixture && activationDone) return json(pages([]));
+    return json(pages([{ ...(activationFixture && allowActivationWithoutReference && { activationPolicyVersion: activationVersion, multipleClaims: false }),
+      id:"registration-fixture", email:"pending@example.invalid", state:"AWAITING_REVIEW", createdAt:now, expiresAt:new Date(Date.parse(now)+86400000).toISOString(), version:now }]));
   }
   if (path === "/api/users/id-customer/notices") {
     if (!admin) return json({ error: { code: "FORBIDDEN" } }, 403);
@@ -243,7 +249,7 @@ const server = createServer(async (req, res) => {
     { key: "panel", state: "UNAVAILABLE", observedAt: null, data: null, reasonCode: panelDisabled ? "PANEL_DISABLED" : "PANEL_UNAVAILABLE" },
   ], alerts: [{ id: "worker", kind: "worker", reasonCode: "WORKER_STALE" },
     ...(!panelDisabled ? [{ id: "panel", kind: "panel", reasonCode: "PANEL_UNAVAILABLE" }] : [])] });
-  if (path === "/api/operations/settings" && admin) return json({ version: 1, registrationEnabled: true,
+  if (path === "/api/operations/settings" && admin) return json({ version: activationVersion, allowActivationWithoutReference, registrationEnabled: true,
     emailRegistrationEnabled: true, telegramRegistrationEnabled: false, googleRegistrationEnabled: false,
     subscriptionLinkAllowed: true, fulfillmentLagWarnSeconds: 900, paymentLagWarnSeconds: 900 });
   if (path === "/api/operations/inventory") return json({ configured: true, pageSize: 50, cadenceSeconds: 10,
@@ -325,6 +331,24 @@ const server = createServer(async (req, res) => {
   if (path.startsWith("/api/commands/")) {
     const operation = path.split("/")[3];
     const receipt = body => json({status:"SUCCEEDED",targetId:decodeURIComponent(path.split("/")[4]),...body});
+    if (activationFixture && operation === "settings.registration_activation") {
+      assert.equal(role, "OWNER");
+      assert.equal(input.expectedVersion, String(activationVersion));
+      assert.equal(input.confirmationId, "confirmation-test");
+      assert.deepEqual(input.command, { allowActivationWithoutReference: !allowActivationWithoutReference });
+      allowActivationWithoutReference = !allowActivationWithoutReference;
+      return receipt({ commandId: "activation-policy", result: { allowActivationWithoutReference, version: ++activationVersion } });
+    }
+    if (activationFixture && operation === "user.registration.activate") {
+      assert.equal(role, "ADMIN");
+      assert.equal(path.split("/")[4], "registration-fixture");
+      assert.equal(input.expectedVersion, now);
+      assert.equal(input.confirmationId, "confirmation-test");
+      assert.ok(allowActivationWithoutReference);
+      assert.deepEqual(input.command, { independentlyVerified: true, activationPolicyVersion: activationVersion });
+      activationDone = true;
+      return receipt({ commandId: "activated", result: { id: "user-fixture", active: true } });
+    }
     if (operation === "subscription.initial" && initialOffer) {
       assert.equal(input.expectedVersion, initialOffer.version);
       assert.equal(input.confirmationId, "confirmation-test");
@@ -2091,6 +2115,54 @@ try {
     await until(text("Ожидаем подтверждения"));
   }
   console.log("OWNER initial grant: role isolation, finite, unlimited, manual check, secure preview and pending passed");
+  // Registration activation: switch both ways and review a specific claim under ADMIN.
+  activationFixture = true;
+  const visitActivation = async (actor, path, ready, width) => {
+    role = actor;
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
+    await send("Page.navigate", { url: origin + path });
+    await until(text(ready));
+    await fit();
+  };
+  const confirmActivation = async () => {
+    await fill("reason", "Заявитель проверен по независимому каналу");
+    await click("Проверить изменения");
+    await until('Boolean(document.querySelector("dialog[open] [name=password]"))');
+    await fit();
+    await fill("password", fixtureSignInPassword);
+    await fill("code", "123456");
+    await click("Подтвердить и выполнить");
+  };
+  const relax = "Разрешить активацию без номера";
+  const restore = "Вернуть обязательный номер";
+  const without = "Без номера · pending@example.invalid";
+  await visitActivation("ADMIN", "/users/registrations", "Подтвердить pending@example.invalid", 360);
+  assert.equal(await evaluate(text(without)), false);
+  await visitActivation("OWNER", "/operations", relax, 1440);
+  await click(relax);
+  await confirmActivation();
+  await until(text(restore));
+  await visitActivation("ADMIN", "/operations?policy=admin", "Ручная активация по email", 360);
+  assert.equal(await evaluate(text(restore)), false);
+  await visitActivation("ADMIN", "/users/registrations", without, 360);
+  await click(without);
+  await until(text("который задал её пароль"));
+  assert.ok(await evaluate(`(() => {
+    const check = document.querySelector("input[name=independentlyVerified]");
+    if (!check || check.validity.valid) return false;
+    check.click();
+    check.closest("details").scrollIntoView({block:"center",behavior:"instant"});
+    return check.validity.valid;
+  })()`));
+  await confirmActivation();
+  await until(text("Ожидающих регистраций нет"));
+  assert.equal(activationDone, true);
+  await visitActivation("OWNER", "/operations?policy=owner", restore, 1440);
+  await click(restore);
+  await confirmActivation();
+  await until(text(relax));
+  assert.equal(allowActivationWithoutReference, false);
+  console.log("Registration activation: strict default, OWNER toggle, ADMIN confirmation and strict restoration passed");
   }
 } finally {
   chromium?.ws.close();

@@ -34,7 +34,7 @@ import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigat
 import { Audiences } from "./Audiences";
 import { Action } from "./commands";
 import { PublicationRecoveryProvider, PublicationRecoveryNotice, recoveryScope, usePublicationRecoveryStore } from "./publication-recovery";
-import { AccessActions, CustomerCredentials, Invite, OrderActions, PlanActions, PlanCreate, Settings, StaffActions, StaffCreate, UserCreate } from "./actions";
+import { RegistrationReview, AccessActions, CustomerCredentials, Invite, OrderActions, PlanActions, PlanCreate, Settings, StaffActions, StaffCreate, UserCreate } from "./actions";
 import { api, ApiError, adminError } from "./api";
 import { ErrorSignal, type ErrorSignalPresentation } from "@vpn/ui/error-signal";
 import { Session, useCan, useSession, type Principal } from "./session";
@@ -640,15 +640,13 @@ export default function AdminWorkspace() {
       <Route path="users/registrations" element={<Permit permission="users:write">
         <List title="Ожидающие регистрации" path="/users/registrations" columns={["email", "state", "createdAt", "expiresAt"]}
           actions={rows => rows.map(row => <section key={row.id}>
-            {row.state === "AWAITING_REVIEW" && <Action title={`Подтвердить ${row.email}`}
-              operation="user.registration.activate" permission="users:write" target={row.id} context={String(row.email)} version={String(row.version)}
-              fields={[{ name: "registrationReference", label: "Номер заявки, показанный клиенту при регистрации" }]} />}
+            {row.state === "AWAITING_REVIEW" && <RegistrationReview row={row} />}
             <Action title={`Отменить заявку ${row.email}`} operation="user.registration.cancel"
               permission="users:write" target={row.id} version={String(row.version)} />
           </section>)}>
           <CustomerListNavigation />
           <p className="admin-meta">Заявки ещё не являются активными аккаунтами.</p>
-          <p>Сначала подтвердите личность клиента по доверенному каналу и сверьте номер из его формы регистрации. Пароль запрашивать не нужно.</p>
+          <p>Проверьте личность клиента по доверенному каналу. Для подтверждения по номеру сверьте его с формой регистрации клиента. Не запрашивайте пароль.</p>
         </List>
       </Permit>} />
       <Route path="users/:id/periods" element={<ForId render={id => <List title="Периоды доступа" path={`/users/${id}/periods`}

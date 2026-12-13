@@ -2,7 +2,7 @@ import { initialGrant } from "./initial-grant";
 import { lockTerm, termType } from "../subscriptions/term";
 import { adoptionScope } from "../fulfillment/adoption-policy";
 import { wakePublication } from "../../lib/wake";
-import { lockRegistrationPolicyChange, registrationSettings } from "../auth/registration-policy";
+import { activationPolicy, lockRegistrationPolicy, lockRegistrationPolicyChange, registrationSettings } from "../auth/registration-policy";
 import { Prisma } from "@prisma/client";
 import { createPlanSchema, emailField, supportText, updatePlanSchema } from "@vpn/shared";
 import { z } from "zod";
@@ -84,6 +84,12 @@ async function customerPassword(ctx: CommandContext) {
   return { owner, credential };
 }
 
+// Free-text reasons go to audit. Keep pasted registration references and credential hashes out.
+function checkActivationReason(reason: string) {
+  if (/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|[0-9a-f]{64}|\$argon2/i.test(reason))
+    throw new AppError(400, "VALIDATION_ERROR");
+}
+
 export const storeCommands = {
   "plan.create": command("plans:write", createPlanSchema.strict(), async (ctx, input) => {
     expectVersion(ctx.expectedVersion, 0);
@@ -163,20 +169,41 @@ export const storeCommands = {
     await ctx.db.user.update({ where: { id: owner.id }, data: { activationRequired: false, manualActivatedAt: ctx.now } });
     return { id: owner.id, active: true, method: "MANUAL", activatedAt: ctx.now.toISOString() };
   }),
-  "user.registration.activate": command("users:write", z.strictObject({ registrationReference: z.uuid() }), async (ctx, input) => {
-    const pending = await ctx.db.pendingRegistration.findFirst({ where: { id: versionTarget(ctx), expiresAt: { gt: ctx.now } } });
+  "user.registration.activate": command("users:write", z.union([
+    z.strictObject({ registrationReference: z.uuid() }),
+    z.strictObject({ independentlyVerified: z.literal(true), activationPolicyVersion: z.number().int().nonnegative() }),
+  ]), async (ctx, input) => {
+    checkActivationReason(ctx.reason);
+    // Same order as registration: policy, then email. Review is independent of new sign-ups.
+    await lockRegistrationPolicy(ctx.db);
+    const pending = await ctx.db.pendingRegistration.findFirst({ where: { id: versionTarget(ctx), expiresAt: { gt: ctx.now } },
+      select: { id: true, email: true, createdAt: true } });
     if (!pending) throw new AppError(404, "NOT_FOUND");
     expectVersion(ctx.expectedVersion, pending.createdAt);
-    if (!pending.passwordHash || pending.approvalHash !== sha256(input.registrationReference.toLowerCase()))
-      throw new AppError(409, "REGISTRATION_REFERENCE_MISMATCH");
     await lockRegistration(ctx.db, pending.email);
-    if (await emailInUse(ctx.db, pending.email)) throw new AppError(409, "USER_EMAIL_IN_USE");
-    const latest = await ctx.db.pendingRegistration.findFirst({ where: { id: pending.id, expiresAt: { gt: await dbNow(ctx.db) } },
-      include: { mztName: true } });
+    const policy = await activationPolicy(ctx.db);
+    const now = await dbNow(ctx.db);
+    const latest = await ctx.db.pendingRegistration.findFirst({
+      where: { id: pending.id, email: pending.email, expiresAt: { gt: now } },
+      select: { passwordHash: true, approvalHash: true, emailVerifiedAt: true, createdAt: true, mztName: { select: { name: true } } },
+    });
     if (!latest) throw new AppError(409, "VERSION_CONFLICT");
+    expectVersion(ctx.expectedVersion, latest.createdAt);
+    if (!latest.passwordHash || !latest.approvalHash) throw new AppError(409, "REGISTRATION_REFERENCE_MISMATCH");
+    if ("registrationReference" in input) {
+      if (latest.approvalHash !== sha256(input.registrationReference.toLowerCase()))
+        throw new AppError(409, "REGISTRATION_REFERENCE_MISMATCH");
+    } else {
+      expectVersion(String(input.activationPolicyVersion), policy.version);
+      if (!policy.allowActivationWithoutReference || await ctx.db.pendingRegistration.findFirst({
+        where: { email: pending.email, id: { not: pending.id }, passwordHash: { not: null }, expiresAt: { gt: now } },
+        select: { id: true },
+      })) throw new AppError(409, "REGISTRATION_REFERENCE_REQUIRED");
+    }
+    if (await emailInUse(ctx.db, pending.email)) throw new AppError(409, "USER_EMAIL_IN_USE");
     try {
-      const user = await createEmailAccount(ctx.db, { email: pending.email, passwordHash: pending.passwordHash,
-        emailVerifiedAt: latest.emailVerifiedAt ?? undefined, manualActivatedAt: ctx.now });
+      const user = await createEmailAccount(ctx.db, { email: pending.email, passwordHash: latest.passwordHash,
+        emailVerifiedAt: latest.emailVerifiedAt ?? undefined, manualActivatedAt: now });
       if (latest.mztName) {
         const transferred = await ctx.db.mztName.updateMany({
           where: { pendingId: pending.id, expiresAt: { gt: await dbNow(ctx.db) } },
@@ -185,7 +212,10 @@ export const storeCommands = {
         if (transferred.count !== 1) throw new AppError(409, "MZT_NAME_TAKEN");
       }
       await ctx.db.pendingRegistration.deleteMany({ where: { email: pending.email } });
-      return { id: user.id, active: true, method: "MANUAL", activatedAt: ctx.now.toISOString() };
+      return { id: user.id, active: true, method: "MANUAL", activatedAt: now.toISOString(),
+        registrationId: pending.id, activationPolicyVersion: policy.version,
+        allowActivationWithoutReference: policy.allowActivationWithoutReference,
+        independentlyVerified: "independentlyVerified" in input };
     } catch (error) {
       if (isUniqueViolation(error)) throw new AppError(409, "USER_EMAIL_IN_USE");
       throw error;
@@ -374,6 +404,21 @@ export const storeCommands = {
       update: { version: { increment: 1 }, subscriptionLinkAllowed: input.allowed },
     });
     return { previous: old?.subscriptionLinkAllowed ?? true, allowed: current.subscriptionLinkAllowed, version: current.version };
+  }),
+  "settings.registration_activation": command("registration:policy", z.strictObject({
+    allowActivationWithoutReference: z.boolean(),
+  }), async (ctx, input) => {
+    if (ctx.actor.role !== "OWNER") throw new AppError(403, "FORBIDDEN");
+    if (ctx.targetId !== "default") throw new AppError(400, "INVALID_TARGET");
+    await lockRegistrationPolicyChange(ctx.db);
+    checkActivationReason(ctx.reason);
+    const previous = await activationPolicy(ctx.db);
+    expectVersion(ctx.expectedVersion, previous.version);
+    const current = await ctx.db.adminOperationalSettings.upsert({ where: { id: "default" },
+      create: { id: "default", version: 1, ...input }, update: { version: { increment: 1 }, ...input },
+      select: { version: true, allowActivationWithoutReference: true },
+    });
+    return { previous, ...current };
   }),
   "settings.registration": command("settings:write", z.strictObject({
     registrationEnabled: z.boolean(), emailRegistrationEnabled: z.boolean(),

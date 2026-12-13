@@ -14,7 +14,7 @@ import { adminLogin, changeTemporaryStaffPassword, confirmEnrollment, startEnrol
 import { adoptLegacyOwner, bootstrapOwner, recoverOwner } from "./auth/local-admin";
 import { synchronizeAdminPolicy } from "./auth/policy";
 import { currentCode } from "./auth/totp";
-import { as, buildTestAdminApp, createAdminUser, createEnrolledAdmin, ctx, PASSWORD } from "./admin.test-helpers";
+import { as, buildTestAdminApp, createAdminUser, createEnrolledAdmin, ctx, PASSWORD, prepareCommand } from "./admin.test-helpers";
 
 const temp = "initial-staff-fixture-23";
 const permanent = "replacement-fixture-34";
@@ -311,4 +311,160 @@ it("linearizes mutually deactivating owners", async () => {
   const duplicate = await prisma.staffCredential.create({ data: { username: alice.username, passwordHash: "fixture",
     user: { create: { role: "OWNER" } } } }).catch(error => error);
   expect(isUniqueViolation(duplicate)).toBe(true);
+});
+
+const activation = "user.registration.activate";
+const configure = "settings.registration_activation";
+const manual = (activationPolicyVersion: number) => ({ activationPolicyVersion, independentlyVerified: true });
+const mode = (allowActivationWithoutReference: boolean) => ({ allowActivationWithoutReference });
+async function application(email = "activation@example.invalid") {
+  const name = "Review_" + randomBytes(4).toString("hex");
+  const res = await publicPost("register", { email, name, password: permanent });
+  expect(res.statusCode).toBe(202);
+  const registrationReference = res.json().registrationReference as string;
+  const row = await prisma.pendingRegistration.findFirstOrThrow({ where: { approvalHash: sha256(registrationReference) } });
+  return { ...row, name, registrationReference, version: row.createdAt.toISOString() };
+}
+
+it("activation policy defaults to strict and only OWNER can change it without changing registration channels", async () => {
+  const owner = await createEnrolledAdmin("policy@example.invalid", "OWNER");
+  const api = as(adminApp, owner.sessionToken);
+  const admin = await createEnrolledAdmin("review@example.invalid");
+  const support = await createEnrolledAdmin("help@example.invalid", "SUPPORT");
+  const claim = await application();
+  const settings = async () => (await api.get("/api/operations/settings")).json();
+  await prisma.adminOperationalSettings.deleteMany();
+  expect(await settings()).toMatchObject({ version: 0, ...mode(false) });
+  expect((await direct(admin.sessionToken, activation, claim.id, claim.version, {})).statusCode).toBe(400);
+  expect((await api.command(activation, claim.id, claim.version, manual(0))).json().error.code).toBe("REGISTRATION_REFERENCE_REQUIRED");
+  expect((await api.command(configure, "default", 0, mode(true), { expired: true })).statusCode).toBe(403);
+  const channels = { registrationEnabled: false, emailRegistrationEnabled: false, googleRegistrationEnabled: true, telegramRegistrationEnabled: false };
+  const thresholds = { paymentLagWarnSeconds: 600, fulfillmentLagWarnSeconds: 120 };
+  for (const actor of [admin, support]) {
+    expect((await direct(actor.sessionToken, configure, "default", 0, mode(true))).statusCode).toBe(403);
+    for (const [op, body] of [["settings.update", thresholds], ["settings.registration", channels]] as const)
+      expect((await direct(actor.sessionToken, op, "default", 0, { ...body, ...mode(true) })).statusCode)
+        .toBe(actor === admin ? 400 : 403);
+  }
+  expect((await direct(support.sessionToken, activation, claim.id, claim.version, manual(0))).statusCode).toBe(403);
+  expect((await direct("no-staff-session", configure, "default", 0, mode(true))).statusCode).toBe(401);
+  expect((await direct("no-staff-session", activation, claim.id, claim.version, manual(0))).statusCode).toBe(401);
+  expect((await as(adminApp, admin.sessionToken).command("settings.registration", "default", 0, channels)).statusCode).toBe(200);
+  const key = randomUUID();
+  const enable = () => api.command(configure, "default", 1, mode(true), { key });
+  const receipt = await enable();
+  expect(receipt.statusCode, receipt.body).toBe(200);
+  expect((await enable()).json()).toEqual(receipt.json());
+  expect((await api.command(configure, "default", 1, mode(false))).json().error.code).toBe("VERSION_CONFLICT");
+  expect(await settings()).toMatchObject({ version: 2, ...channels, ...mode(true) });
+  expect((await publicPost("register", { email: "closed@example.invalid", name: "ClosedName", password: permanent })).statusCode).toBe(403);
+  expect(await prisma.pendingRegistration.count()).toBe(1);
+  expect(await prisma.user.count({ where: { role: "USER" } })).toBe(0);
+  expect(await prisma.auditLog.count({ where: { action: configure, actorId: owner.userId } })).toBe(1);
+});
+
+it("activation policy binds the independent decision to one claim and preserves unverified ownership, name and audit", async () => {
+  const owner = await createEnrolledAdmin("owner@example.invalid", "OWNER");
+  const admin = await createEnrolledAdmin("operator@example.invalid");
+  const api = as(adminApp, admin.sessionToken);
+  const claim = await application();
+  const enable = await as(adminApp, owner.sessionToken).command(configure, "default", 0, mode(true));
+  expect(enable.statusCode, enable.body).toBe(200);
+  const list = (await api.get("/api/users/registrations")).json();
+  expect(list.items).toMatchObject([{ id: claim.id, activationPolicyVersion: 1, multipleClaims: false }]);
+  const raw = (body: object) => direct(admin.sessionToken, activation, claim.id, claim.version, body);
+  expect((await raw({ ...manual(1), independentlyVerified: false })).statusCode).toBe(400);
+  expect((await raw({ ...manual(1), registrationReference: randomUUID() })).statusCode).toBe(400);
+  expect((await raw({ registrationReference: randomUUID() })).json().error.code).toBe("REGISTRATION_REFERENCE_MISMATCH");
+  for (const reason of [claim.registrationReference, claim.approvalHash!]) {
+    expect((await api.command(activation, claim.id, claim.version, manual(1), { reason })).statusCode).toBe(400);
+  }
+  expect((await api.command(activation, claim.id, claim.version, manual(1), { expired: true })).statusCode).toBe(403);
+  expect((await api.command(activation, claim.id, claim.version, manual(1), { reason: "fixture audit insert failure" })).statusCode).toBe(500);
+  expect(await prisma.pendingRegistration.count()).toBe(1);
+  const key = randomUUID();
+  const approve = () => api.command(activation, claim.id, claim.version, manual(1), { key });
+  const result = await approve();
+  expect(result.statusCode, result.body).toBe(200);
+  expect((await approve()).json()).toEqual(result.json());
+  expect((await api.command(activation, claim.id, claim.version, manual(1))).statusCode).toBe(404);
+  const user = await prisma.user.findUniqueOrThrow({ where: { email: claim.email }, include: { identities: true, mztName: true } });
+  expect(user).toMatchObject({ emailVerifiedAt: null, manualActivatedAt: expect.any(Date), mztName: { name: claim.name },
+    identities: [{ verifiedAt: null, passwordHash: claim.passwordHash }] });
+  const audit = await prisma.auditLog.findMany({ where: { action: activation } });
+  expect(audit).toMatchObject([{ actorId: admin.userId, outcome: "SUCCEEDED", reason: "Integration test command",
+    data: { registrationId: claim.id, id: user.id, ...mode(true), ...manual(1) } }]);
+  const visible = JSON.stringify([audit, await prisma.adminCommand.findMany(), list, result.json()]);
+  for (const secret of [claim.registrationReference, claim.approvalHash, claim.passwordHash, claim.tokenHash, permanent,
+    "approvalHash", "tokenHash", "passwordHash", "registrationReference"]) if (secret) expect(visible).not.toContain(secret);
+  expect(await prisma.subscription.count() + await prisma.periodGrant.count() + await prisma.fulfillmentJob.count() +
+    await prisma.panelBinding.count() + await prisma.panelInventory.count()).toBe(0);
+});
+
+it("activation policy rejects conflicting claimants across pages, cancelled and expired claims", async () => {
+  const owner = await createEnrolledAdmin("owner@example.invalid", "OWNER");
+  const api = as(adminApp, owner.sessionToken);
+  await api.command(configure, "default", 0, mode(true));
+  const first = await application();
+  const second = await application();
+  const page = (await api.get("/api/users/registrations?limit=1")).json();
+  expect(page.items).toMatchObject([{ multipleClaims: true }]);
+  for (const claim of [first, second]) {
+    expect((await api.command(activation, claim.id, claim.version, manual(1))).json().error.code).toBe("REGISTRATION_REFERENCE_REQUIRED");
+  }
+  expect(await prisma.pendingRegistration.count()).toBe(2);
+  expect((await direct(owner.sessionToken, "user.registration.cancel", second.id, second.version, {})).statusCode).toBe(200);
+  expect((await api.command(activation, second.id, second.version, manual(1))).statusCode).toBe(404);
+  await prisma.pendingRegistration.update({ where: { id: first.id }, data: { expiresAt: new Date(0) } });
+  expect((await api.command(activation, first.id, first.version, manual(1))).statusCode).toBe(404);
+  expect(await prisma.user.count({ where: { role: "USER" } })).toBe(0);
+});
+
+it("activation policy fences stale proofs after restoration and staff revocation and serializes competing operators", async () => {
+  const owner = await createEnrolledAdmin("owner@example.invalid", "OWNER");
+  const admin = await createEnrolledAdmin("operator@example.invalid");
+  const api = as(adminApp, owner.sessionToken);
+  const other = as(adminApp, admin.sessionToken);
+  const claim = await application();
+  await api.command(configure, "default", 0, mode(true));
+  const prepare = (version: number) => prepareCommand(admin.sessionToken, activation, claim.id, claim.version, manual(version));
+  const send = (payload: object) => adminApp.inject({ method: "POST", url: "/api/commands/" + activation + "/" + claim.id,
+    cookies: { vpn_admin: admin.sessionToken }, headers: { origin: env.ADMIN_ORIGIN, "idempotency-key": randomUUID() }, payload });
+  const stale = await prepare(1);
+  expect((await api.command(configure, "default", 1, mode(false))).statusCode).toBe(200);
+  expect((await send(stale)).json().error.code).toBe("VERSION_CONFLICT");
+  expect((await other.command(activation, claim.id, claim.version, manual(2))).statusCode).toBe(409);
+  await api.command(configure, "default", 2, mode(true));
+  expect((await send(stale)).statusCode).toBe(409);
+  const revoked = await prepare(3);
+  await prisma.user.update({ where: { id: admin.userId }, data: { role: "SUPPORT" } });
+  expect([401,403]).toContain((await send(revoked)).statusCode);
+  const second = as(adminApp, (await createEnrolledAdmin("second@example.invalid")).sessionToken);
+  const replies = await Promise.all([api, second].map(operator => operator.command(activation, claim.id, claim.version, manual(3))));
+  expect(replies.map(r => r.statusCode).sort()).toEqual([200,404]);
+  expect(await prisma.auditLog.count({ where: { action: activation } })).toBe(1);
+});
+
+it("activation policy serializes an OWNER restoring strict mode against an ADMIN confirming a claim", async () => {
+  const owner = as(adminApp, (await createEnrolledAdmin("owner@example.invalid", "OWNER")).sessionToken);
+  const admin = as(adminApp, (await createEnrolledAdmin("admin@example.invalid")).sessionToken);
+  const claim = await application();
+  expect((await owner.command(configure, "default", 0, mode(true))).statusCode).toBe(200);
+  const [restore, approve] = await Promise.all([
+    owner.command(configure, "default", 1, mode(false)),
+    admin.command(activation, claim.id, claim.version, manual(1)),
+  ]);
+  expect(restore.statusCode).toBe(200);
+  expect(await prisma.adminOperationalSettings.findUnique({ where: { id: "default" } }))
+    .toMatchObject({ version: 2, ...mode(false) });
+  if (approve.statusCode === 200) {
+    expect(await prisma.auditLog.findFirst({ where: { action: activation } }))
+      .toMatchObject({ data: { registrationId: claim.id, ...mode(true), ...manual(1) } });
+    expect(await prisma.pendingRegistration.count()).toBe(0);
+  } else {
+    expect(approve.json().error.code).toBe("VERSION_CONFLICT");
+    expect(await prisma.pendingRegistration.count()).toBe(1);
+    expect(await prisma.user.count({ where: { role: "USER" } })).toBe(0);
+    expect(await prisma.auditLog.count({ where: { action: activation } })).toBe(0);
+  }
 });

@@ -44,6 +44,7 @@ export const adminErrors = {
   INVALID_CREDENTIALS: { kind: "authentication", tone: "attention", recovery: "restart", title: "Не удалось подтвердить вход", description: "Проверьте имя пользователя и пароль." },
   LAST_OWNER: { kind: "restriction", tone: "neutral", recovery: "contact-support", title: "Действие недоступно", description: "Должен остаться действующий владелец с постоянным паролем." },
   STAFF_USERNAME_IN_USE: { kind: "validation", tone: "attention", recovery: "correct-input", title: "Проверьте данные", description: "Это имя пользователя уже занято." },
+  REGISTRATION_REFERENCE_REQUIRED: { kind: "restriction", tone: "attention", recovery: "refresh", title: "Нужен номер заявки", description: "Обновите список и сверьте номер конкретной заявки с клиентом." },
   REGISTRATION_REFERENCE_MISMATCH: { kind: "validation", tone: "attention", recovery: "correct-input", title: "Проверьте данные", description: "Номер не соответствует этой заявке. Проверьте его с клиентом." },
   PASSWORD_NOT_CONFIGURED: { kind: "restriction", tone: "neutral", recovery: "contact-support", title: "Действие недоступно", description: "У клиента нет подключённого пароля." },
   PASSWORD_RESET_UNAVAILABLE: { kind: "restriction", tone: "neutral", recovery: "contact-support", title: "Действие недоступно", description: "Для отправки письма нужен подтверждённый email и доступный вход." },

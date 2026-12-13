@@ -461,6 +461,29 @@ export function StaffActions({ row }: { row: Row }) {
     </>}
   </>;
 }
+export function RegistrationReview({ row }: { row: Row }) {
+  const target = `${row.email} · ${shortReference(row.id)} · ${adminTime(row.createdAt, "audit")}`;
+  const warning = "Если выбрана чужая заявка, доступ получит человек, который задал её пароль. Активация не подтверждает владение почтой.";
+  return <>
+    <Action title={`Подтвердить ${row.email}`} operation="user.registration.activate" permission="users:write"
+      target={row.id} context={String(row.email)} version={String(row.version)}
+      fields={[{ name: "registrationReference", label: "Номер заявки, показанный клиенту при регистрации" }]} />
+    {typeof row.activationPolicyVersion === "number" && (row.multipleClaims !== false ?
+      <p className="admin-meta">Есть несколько заявок на этот адрес. Сверьте номер выбранной заявки с клиентом.</p> :
+      <Action key={row.activationPolicyVersion} title={`Без номера · ${row.email}`} operation="user.registration.activate"
+        permission="users:write" target={row.id} context={target + ". " + warning} version={String(row.version)}
+        payload={{ activationPolicyVersion: row.activationPolicyVersion }}
+        fields={[{ name: "independentlyVerified", type: "checkbox", label: "Независимая проверка" }]}
+        renderFields={pending => <>
+          <p>Выбранная заявка · {target}</p>
+          <Feedback tone="attention">{warning}</Feedback>
+          <Checkbox name="independentlyVerified" required disabled={pending}>
+            Я проверил личность заявителя по независимому каналу и убедился, что это его заявка.
+          </Checkbox>
+        </>} />)}
+  </>;
+}
+
 export function Settings({ integrations }: { integrations?: Record<string, unknown> }) {
   const allowed = useCan("settings:write");
   return allowed ? <SettingsDetail integrations={integrations} /> : null;
@@ -469,6 +492,8 @@ function SettingsDetail({ integrations }: { integrations?: Record<string, unknow
   type Scope = { instance: string; origin: string; squads: string[] };
   const query = useAdmin<Row & { legacyAdoption?: Scope; adoptionScope?: Scope }>("/operations/settings");
   const canAdopt = useCan("adoption:write");
+  const canSetActivation = useCan("registration:policy");
+  const relaxed = query.data?.allowActivationWithoutReference === true;
   const policy = query.data?.legacyAdoption;
   const scope = policy ?? query.data?.adoptionScope;
   const [category, setCategory] = useState("access");
@@ -507,6 +532,12 @@ function SettingsDetail({ integrations }: { integrations?: Record<string, unknow
             { name: "telegramRegistrationEnabled", label: "Регистрация через Telegram", type: "checkbox", booleanControl: "switch", value: String(query.data.telegramRegistrationEnabled !== false) },
             { name: "googleRegistrationEnabled", label: "Регистрация через Google", type: "checkbox", booleanControl: "switch", value: String(query.data.googleRegistrationEnabled !== false) },
           ]} />
+        <h3>Ручная активация по email</h3>
+        <p>{relaxed ? "Можно подтвердить единственную заявку без номера после независимой проверки личности." : "Номер заявки обязателен."}</p>
+        {canSetActivation && <Action key={String(query.data.version)} operation="settings.registration_activation" permission="registration:policy"
+          title={relaxed ? "Вернуть обязательный номер" : "Разрешить активацию без номера"}
+          target="default" version={String(query.data.version)} payload={{ allowActivationWithoutReference: !relaxed }}
+          context={relaxed ? "Для каждой заявки потребуется номер." : "Оператор сможет подтвердить заявку без номера. Ошибка даст доступ владельцу чужого пароля."} />}
       </section>}
       {category === "subscription" && <section><h3>Выдача ссылок по умолчанию</h3>
         <StatusView presentation={permissionPresentation(query.data.subscriptionLinkAllowed)} />
