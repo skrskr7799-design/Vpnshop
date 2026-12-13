@@ -290,3 +290,25 @@ it.each(["import", "revoked", "no proof"] as const)("runs automatic adoption as 
   } else expect(imported).toBeNull();
   expect(directory.mutations()).toEqual([0, 0, 0, 0, 0, 0, 0]);
 });
+
+it("isolates independent customers under restricted mzt_worker with competing claims", async () => {
+  const { advancePanelInventory } = await import("../modules/fulfillment/panel-inventory");
+  const { advancePanelAdoption } = await import("../modules/fulfillment/panel-adoption");
+  const { independentCustomers } = await import("./legacy-directory");
+  const first = await setup.user.create({ data: { email: "first@example.invalid" } });
+  await setup.panelInventory.deleteMany();
+  const { panel, scan, ids, mutations } = await independentCustomers(setup, first.id);
+  expect(await prisma.$queryRaw`SELECT current_user::text AS role`).toEqual([{ role: "mzt_worker" }]);
+  await advancePanelInventory(panel);
+  expect(await prisma.panelInventoryFinding.count({ where: { inventoryId: scan.id, adoptionState: "QUEUED" } })).toBe(2);
+  await Promise.all([advancePanelAdoption(panel), advancePanelAdoption(panel)]);
+  await advancePanelAdoption(panel);
+  expect(await advancePanelAdoption(panel)).toBe(0);
+  expect(await prisma.panelInventoryFinding.count({ where: { inventoryId: scan.id, adoptionState: "ADOPTED" } })).toBe(2);
+  for (const id of ids) {
+    const sub = await prisma.subscription.findUniqueOrThrow({ where: { userId: id } });
+    expect(await prisma.panelBinding.count({ where: { subscriptionId: sub.id } })).toBe(1);
+    expect(await prisma.periodGrant.count({ where: { subscriptionId: sub.id } })).toBe(1);
+  }
+  expect(mutations()).toEqual([0, 0, 0, 0, 0, 0, 0]);
+});

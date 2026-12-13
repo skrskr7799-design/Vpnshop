@@ -19,7 +19,7 @@ export function legacyDirectory() {
   const panel = {
     ...fixture.panel, allowedSquads: [legacySquad, "22222222-2222-4222-8222-222222222222"],
     importExtensions: true, contractCurrent: () => state.ready,
-    readUsersPage: vi.fn(async () => ({ users: [profile], total: 1 })),
+    readUsersPage: vi.fn(async (_offset: number, _limit: number) => ({ users: [profile], total: 1 })),
     updateContacts: vi.fn(async () => {}), getUserDevices: vi.fn(async () => ({ devices: [], total: 0 })),
     accessWrites: { assertSupported: vi.fn(async () => {}), rotate: vi.fn(async () => {}),
       unlink: vi.fn(async () => {}), readRotation: vi.fn(async () => null) },
@@ -33,8 +33,9 @@ export function legacyDirectory() {
           result.users.push({ ...profile, id: 902 });
           result.total++;
         }
-        if (state.provenance && result.evidence && profile.createdAt) result.evidence.legacy = {
-          policyId: policy.commandId, createdAt: profile.createdAt.toISOString(), remoteId: profile.id,
+        const match = result.users[0];
+        if (state.provenance && result.evidence && match?.createdAt) result.evidence.legacy = {
+          policyId: policy.commandId, createdAt: match.createdAt.toISOString(), remoteId: match.id,
         };
         return state.complete ? result : { users: result.users, total: result.total };
       };
@@ -49,4 +50,32 @@ export function legacyDirectory() {
     return db.panelInventory.create({ data: { panelOrigin: policy.origin, panelInstance: policy.instance } });
   }
   return { fixture, profile, policy, panel, state, mutations, prepare };
+}
+
+// All three reads use the same synthetic directory, including unmatched and duplicate rows.
+export async function independentCustomers(db: Prisma.TransactionClient, firstId: string, count = 2) {
+  const directory = legacyDirectory();
+  const { panel, profile } = directory;
+  const scan = await directory.prepare(db, firstId);
+  const ids = [firstId];
+  const rows = [profile];
+  for (let i = 1; i < count; i++) {
+    const telegramId = subject + i;
+    const customer = await db.user.create({ data: { identities: { create: {
+      provider: "TELEGRAM", providerId: String(telegramId), verifiedAt: new Date(),
+    } } } });
+    ids.push(customer.id);
+    rows.push({ ...profile, id: profile.id - i, username: "independent_" + i, telegramId });
+  }
+  panel.readUsersPage.mockImplementation(async (offset, limit) => ({
+    users: rows.slice(offset, offset + limit), total: rows.length,
+  }));
+  panel.findUsersByContact.mockImplementation(async (field, value) => {
+    const users = rows.filter(row => String(row[field]) === value);
+    return { users, total: users.length, evidence: {
+      scope: "complete-exact-identity", instance: panel.instance, origin: panel.origin, field, value,
+    } };
+  });
+  panel.readBack.mockImplementation(async id => rows.find(row => row.id === id) ?? null);
+  return { ...directory, ids, rows, scan };
 }

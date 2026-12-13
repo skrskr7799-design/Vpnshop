@@ -1,4 +1,4 @@
-import { legacyDirectory, subject } from "../../test/legacy-directory";
+import { independentCustomers, legacyDirectory, subject } from "../../test/legacy-directory";
 import { subscriptionLink, subscriptionDevices } from "./subscription-access";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -1432,20 +1432,148 @@ it.each([true, false])("checks the original legacy generation before explicit ro
   expect((await prisma.panelAccessAction.findFirstOrThrow()).status).toBe(replaced ? "CANCELED" : "DISPATCHED");
 });
 
-it("does not turn a multi-customer scan into a bulk legacy import", async () => {
-  const directory = legacyDirectory();
-  const { panel, profile } = directory;
-  await directory.prepare(prisma, user.id);
-  const other = await createUser();
-  await prisma.authIdentity.create({ data: {
-    userId: other.id, provider: "TELEGRAM", providerId: String(subject + 1), verifiedAt: new Date(),
-  } });
-  panel.readUsersPage.mockResolvedValue({ total: 2, users: [
-    { ...profile, id: 902, username: "other", telegramId: subject + 1 }, profile,
-  ] });
+it("adopts independent customers one per routine tick and reconciles both without writes", async () => {
+  const { panel, mutations, ids, policy } = await independentCustomers(prisma, user.id);
+  const worker = () => createFulfillmentWorker({ panel, internalSquadUuids: [squad], leaseMs: 5000,
+    log: { warn() {}, info() {}, error() {} } });
+  await worker().tick();
+  expect(await prisma.periodGrant.count()).toBe(1);
+  expect(await prisma.panelInventoryFinding.count({ where: { adoptionState: "QUEUED" } })).toBe(1);
+  await worker().tick();
+  expect(await prisma.periodGrant.count()).toBe(2);
+  await worker().tick();
+  await prisma.fulfillmentJob.updateMany({ data: { nextAttemptAt: new Date(0) } });
+  await worker().tick();
+  expect(await prisma.subscription.findMany({ select: { userId: true } })).toEqual(
+    expect.arrayContaining(ids.map(userId => ({ userId }))));
+  expect(await prisma.panelBinding.count()).toBe(2);
+  expect(await prisma.periodGrant.count()).toBe(2);
+  expect(await prisma.fulfillmentJob.count({ where: { status: "CONFIRMED", writes: 0 } })).toBe(2);
+  const logs = await prisma.auditLog.findMany({ where: { action: "subscription.panel_profile_adopted" } });
+  expect(logs).toHaveLength(2);
+  for (const log of logs) expect(log).toMatchObject({ actorId: null, data: { actor: "SYSTEM", policyCommandId: policy.commandId } });
+  expect(await prisma.order.count()).toBe(0);
+  expect(await prisma.paymentTransaction.count()).toBe(0);
+  expect(panel.readUsersPage).toHaveBeenCalledTimes(1);
+  expect(mutations()).toEqual([0, 0, 0, 0, 0, 0, 0]);
+});
+
+it.each(["same page", "next page", "failed page"] as const)("isolates ambiguous customers: %s", async mode => {
+  const { panel, rows, scan, ids, mutations } = await independentCustomers(prisma, user.id, 4);
+  if (mode !== "same page") {
+    while (rows.length < 50) rows.push({ ...rows[0]!, id: 901 - rows.length, telegramId: null });
+  }
+  rows.push({ ...rows[2]!, id: 800, username: "duplicate" });
   await advancePanelInventory(panel);
-  expect(await prisma.panelInventoryFinding.count()).toBe(2);
+  if (mode !== "same page") {
+    expect(await advancePanelAdoption(panel)).toBe(0);
+    expect(await prisma.panelInventoryFinding.count({ where: { adoptionState: "QUEUED" } })).toBe(0);
+    await prisma.panelInventory.update({ where: { id: scan.id }, data: { dueAt: new Date(0) } });
+    if (mode === "failed page") rows.pop();
+    await advancePanelInventory(panel);
+  }
+  if (mode === "failed page") {
+    expect(await prisma.panelInventory.findUnique({ where: { id: scan.id } })).toMatchObject({ status: "FAILED" });
+    expect(await advancePanelAdoption(panel)).toBe(0);
+    expect(panel.findUsersByContact).not.toHaveBeenCalled();
+    return;
+  }
+  expect(await prisma.panelInventoryFinding.count({ where: {
+    userId: ids[2]!, code: "PANEL_CONTACT_AMBIGUOUS", adoptionState: null,
+  } })).toBe(2);
+  expect(await prisma.panelInventoryFinding.count({ where: { adoptionState: "QUEUED" } })).toBe(3);
+  for (let i = 0; i < 3; i++) expect(await advancePanelAdoption(panel)).toBe(1);
+  expect(await advancePanelAdoption(panel)).toBe(0);
+  const imported = await prisma.subscription.findMany({ select: { userId: true } });
+  expect(imported.map(row => row.userId).sort()).toEqual([ids[0], ids[1], ids[3]].sort());
+  expect(mutations()).toEqual([0, 0, 0, 0, 0, 0, 0]);
+});
+
+it("never bulk imports strangers or cross-owner matches from a full inventory page", async () => {
+  const { panel, rows } = await independentCustomers(prisma, user.id);
+  rows[1]!.email = user.email;
+  rows.shift();
+  while (rows.length < 50) rows.push({ ...rows[0]!, id: 900 - rows.length, email: null, telegramId: subject + 100 + rows.length });
+  const before = await prisma.user.count();
+  await advancePanelInventory(panel);
+  expect(await prisma.panelInventoryFinding.count({ where: { userId: null, code: "PANEL_CONTACT_AMBIGUOUS" } })).toBe(1);
+  expect(await prisma.panelInventoryFinding.count({ where: { code: "UNBOUND_PANEL_USER" } })).toBe(49);
   expect(await advancePanelAdoption(panel)).toBe(0);
   expect(panel.findUsersByContact).not.toHaveBeenCalled();
+  expect(await prisma.user.count()).toBe(before);
   expect(await prisma.periodGrant.count()).toBe(0);
+});
+
+it.each(["revoked", "replaced", "expired waiting", "expired reading", "newer scan"] as const)(
+  "revalidates each pending customer after partial adoption: %s", async mode => {
+    const { panel, policy, scan, rows, mutations } = await independentCustomers(prisma, user.id);
+    await advancePanelInventory(panel);
+    await advancePanelAdoption(panel);
+    const first = await prisma.panelBinding.findFirstOrThrow();
+    const expire = () => prisma.panelInventory.update({ where: { id: scan.id },
+      data: { finishedAt: new Date(Date.now() - 30 * 60_000) } });
+    if (mode === "expired waiting") await expire();
+    if (mode === "revoked") await prisma.adminOperationalSettings.deleteMany();
+    if (mode === "replaced") await prisma.adminOperationalSettings.update({ where: { id: "default" },
+      data: { version: 2, legacyAdoption: { ...policy, version: 2, commandId: randomUUID() } } });
+    if (mode === "expired reading" || mode === "newer scan") panel.readBack.mockImplementationOnce(async id => {
+      if (mode === "expired reading") await expire();
+      else {
+        await prisma.panelInventory.create({ data: { panelInstance: panel.instance, panelOrigin: panel.origin } });
+        await advancePanelInventory(panel);
+      }
+      return rows.find(row => row.id === id)!;
+    });
+    expect(await advancePanelAdoption(panel)).toBe(1);
+    expect(panel.readBack).toHaveBeenCalledTimes(mode === "expired reading" || mode === "newer scan" ? 2 : 1);
+    expect(await prisma.panelInventoryFinding.count({ where: { inventoryId: scan.id, adoptionState: "REVIEW" } })).toBe(1);
+    expect(await prisma.panelBinding.findMany()).toEqual([first]);
+    expect(await prisma.periodGrant.count()).toBe(1);
+    if (mode === "newer scan") {
+      expect(await advancePanelAdoption(panel)).toBe(1);
+      expect(await advancePanelAdoption(panel)).toBe(0);
+      expect(await prisma.panelBinding.count()).toBe(2);
+      expect(await prisma.periodGrant.count()).toBe(2);
+      expect(await prisma.paymentTransaction.count()).toBe(0);
+    }
+    expect(mutations()).toEqual([0, 0, 0, 0, 0, 0, 0]);
+  });
+
+it("isolates a failed read and a concurrent paid grant while another customer succeeds", async () => {
+  const { panel, rows, mutations } = await independentCustomers(prisma, user.id, 3);
+  await advancePanelInventory(panel);
+  panel.readBack.mockImplementation(async id => {
+    if (id === 901) await (await booking()).capture();
+    if (id === 900) throw new Error("Offline");
+    return rows.find(row => row.id === id)!;
+  });
+  for (let i = 0; i < 3; i++) expect(await advancePanelAdoption(panel)).toBe(1);
+  expect(await prisma.panelInventoryFinding.count({ where: { adoptionState: "REVIEW" } })).toBe(2);
+  expect(await prisma.panelBinding.findMany()).toMatchObject([{ remoteUserId: 899n }]);
+  expect(await prisma.periodGrant.count()).toBe(2);
+  expect(await prisma.periodGrant.count({ where: { orderId: { not: null } } })).toBe(1);
+  expect(await prisma.paymentTransaction.count()).toBe(1);
+  expect(mutations()).toEqual([0, 0, 0, 0, 0, 0, 0]);
+});
+
+it("skips customers imported from the previous scan between pages of the next inventory", async () => {
+  const { panel, scan, rows, mutations } = await independentCustomers(prisma, user.id);
+  await advancePanelInventory(panel);
+  while (rows.length < 51) rows.push({ ...rows[0]!, id: 901 - rows.length, telegramId: null });
+  const next = await prisma.panelInventory.create({ data: { panelInstance: panel.instance, panelOrigin: panel.origin } });
+  await advancePanelInventory(panel);
+  expect(await advancePanelAdoption(panel)).toBe(1);
+  const first = await prisma.panelInventoryFinding.findFirstOrThrow({ where: { inventoryId: scan.id, adoptionState: "ADOPTED" } });
+  await prisma.panelInventory.update({ where: { id: next.id }, data: { dueAt: new Date(0) } });
+  await advancePanelInventory(panel);
+  const queued = await prisma.panelInventoryFinding.findMany({ where: { inventoryId: next.id, adoptionState: "QUEUED" } });
+  expect(queued).toHaveLength(1);
+  expect(queued[0]!.userId).not.toBe(first.userId);
+  expect(await advancePanelAdoption(panel)).toBe(1);
+  expect(await prisma.panelInventoryFinding.count({ where: { inventoryId: scan.id, adoptionState: "REVIEW" } })).toBe(1);
+  expect(await advancePanelAdoption(panel)).toBe(1);
+  expect(await advancePanelAdoption(panel)).toBe(0);
+  expect(await prisma.periodGrant.count()).toBe(2);
+  expect(panel.readBack).toHaveBeenCalledTimes(2);
+  expect(mutations()).toEqual([0, 0, 0, 0, 0, 0, 0]);
 });

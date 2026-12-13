@@ -5,6 +5,7 @@ import { bindingIdentityMatches } from "./legacy-binding";
 import { randomUUID } from "node:crypto";
 import type { PanelInventory } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
+import { lockStaffWrites } from "../admin/auth/write-lock";
 import { dbNow } from "../commerce/offers";
 import { coversProfile, type AssignmentPanel, type PanelUser } from "../remnawave/remnawave.assignment";
 import { identifyPanelCandidates } from "./panel-discovery";
@@ -95,6 +96,9 @@ export async function advancePanelInventory(panel: AssignmentPanel): Promise<num
     const unbound = page.users.length - bindings.length;
     const offset = inventory.offset + page.users.length;
     const completed = offset === page.total;
+    // Serialize publication with adoption's last freshness check. Match Command Protocol
+    // lock order (staff before inventory row) so cancellation cannot invert the locks.
+    if (completed && automatic) await lockStaffWrites(db);
     const advanced = await db.panelInventory.updateMany({ where: { id: inventory.id, status: "RUNNING", leaseId }, data: {
       status: completed ? "COMPLETED" : "RUNNING", finishedAt: completed ? finished : null,
       expectedTotal: page.total, offset, lastRemoteId: page.users.length ? BigInt(page.users.at(-1)!.id) : inventory.lastRemoteId,
@@ -108,14 +112,17 @@ export async function advancePanelInventory(panel: AssignmentPanel): Promise<num
       if (ambiguous.length) await db.panelInventoryFinding.updateMany({ where: { id: { in: ambiguous } },
         data: { code: "PANEL_CONTACT_AMBIGUOUS" } });
     }
-    // No backlog sweep. Only an inventory with one eligible finding can enqueue an automatic attempt.
     if (advanced.count && completed && automatic) {
-      const eligible = await db.panelInventoryFinding.findMany({ where: { inventoryId: inventory.id,
-        code: { in: ["PANEL_CONTACT_UNTRUSTED", "PANEL_CONTACT_CANDIDATE"] }, adoptionState: null,
-        adoptionApproval: { startsWith: "legacy:" + automatic.commandId + ":" } }, take: 2, select: { id: true } });
-      if (eligible.length === 1) await db.panelInventoryFinding.updateMany({
-        where: { id: eligible[0]!.id, adoptionState: null }, data: { adoptionState: "QUEUED" },
-      });
+      if ((await adoptionPolicy(db, panel))?.commandId !== automatic.commandId) return;
+      // multiplicity has disqualified same-client matches across pages. A previous scan
+      // may have imported a customer since their page was read. Exclude them in the same UPDATE.
+      await db.$executeRaw`
+        UPDATE "PanelInventoryFinding" f SET "adoptionState" = 'QUEUED'
+        WHERE f."inventoryId" = ${inventory.id} AND f."userId" IS NOT NULL
+          AND f."adoptionState" IS NULL AND f."adoptionActorId" IS NULL
+          AND f.code IN ('PANEL_CONTACT_UNTRUSTED', 'PANEL_CONTACT_CANDIDATE')
+          AND starts_with(f."adoptionApproval", ${"legacy:" + automatic.commandId + ":"})
+          AND NOT EXISTS (SELECT 1 FROM "Subscription" s WHERE s."userId" = f."userId")`;
     }
   });
   return 1;
