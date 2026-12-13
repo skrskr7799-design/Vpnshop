@@ -34,13 +34,16 @@ export type ContactSearch = {
   };
 };
 
+export type UsernameAbsence = { scope: "exact-username"; instance: string; origin: string; username: string };
+
 export interface AssignmentPanel {
   instance: string;
   origin: string;
   timeoutMs: number;
   allowedSquads?: readonly string[];
   contractCurrent?(): boolean;
-  findUser(username: string): Promise<PanelUser | null>;
+  // Negative username evidence must come from the same read. Live visibility is unverified.
+  findUser(username: string, absent?: (evidence: UsernameAbsence) => void): Promise<PanelUser | null>;
   readBack(id: number): Promise<PanelUser | null>;
   createUser(username: string, marker: string, profile: AbsoluteProfile, contacts?: PanelContacts): Promise<void>;
   updateContacts?(id: number, contacts: PanelContacts): Promise<void>;

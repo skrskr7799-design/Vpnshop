@@ -15,6 +15,7 @@ const auditActionNames: Record<string, string> = {
   "staff.password.changed": "Смена пароля сотрудника", "staff.password.reset": "Назначение временного пароля",
   "staff.sessions.revoke_others": "Завершение остальных сеансов", "staff.session.owner_revoke": "Отзыв собственного сеанса",
   "staff.sessions.revoke": "Завершение сеансов сотрудника", "staff.session.revoke": "Отзыв сеанса сотрудника",
+  "subscription.initial": "Первичная бесплатная выдача подписки",
   "user.create": "Создание заявки на регистрацию", "user.activate": "Активация аккаунта",
   "user.registration.activate": "Подтверждение регистрации", "user.registration.cancel": "Отмена заявки на регистрацию",
   "user.password.set": "Установка пароля клиента", "user.account_status": "Изменение статуса аккаунта",

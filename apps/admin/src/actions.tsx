@@ -10,7 +10,7 @@ import { MZT_RESERVED_NAMES } from "@vpn/shared";
 import { currentOffers, offerCurrencies, offerCurrency, offerDuration, offerDurations, offerMajorInput, offerMinorInput, publicationGroups, type OfferCurrency } from "./operational-presentation";
 import { useMemo, useState, type ComponentType } from "react";
 import type { OwnerDevices, PanelAccessManagement } from "@vpn/shared";
-import { ActionPortal, ActionRail, Button, CodeDisplay, Disclosure, FormField, Input, PrecisionInput, Select, Tabs, type CommandDockItem } from "@vpn/ui";
+import { ActionPortal, ActionRail, Button, Checkbox, Feedback, CodeDisplay, Disclosure, FormField, Input, PrecisionInput, Select, Tabs, type CommandDockItem } from "@vpn/ui";
 import { createDraftPlanCode } from "./plan-code";
 import { describeWarningSeconds } from "./operations-presentation";
 import { Link } from "react-router";
@@ -225,7 +225,47 @@ function subscriptionChangeContext(row: Row) {
   return `Текущее окончание: ${coverage?.termType === "UNLIMITED" ? "∞ Бессрочно · " : ""}${ends}. Лимит устройств: ${coverage?.deviceLimit ?? "—"}.`;
 }
 
+type InitialOffer = { version: string; manual: boolean; preset: string | null };
+
+function InitialGrant({ row, offer }: { row: Row; offer: InitialOffer }) {
+  const [mode, setMode] = useState("months");
+  const preset = mode === "preset" && offer.preset;
+  const term = mode === "months" || mode === "date" ? "FINITE" : "UNLIMITED";
+  const warning = "Нет подтверждённого Telegram или email. Без этих контактов можно создать второй профиль. Проверьте клиента и панель вручную.";
+  return <Action title="Выдать подписку" operation="subscription.initial" permission="subscription:initial"
+    target={row.id} version={offer.version} priority="primary" retainWhileActive
+    context={String(row.mztName ?? row.email ?? row.id) + " · Бесплатная выдача. " + (offer.manual ? warning : "Профиль проверит Worker до выдачи.")}
+    payload={{ term, manual: false, ...(preset ? { expiresAt: preset } : {}) }}
+    fields={[
+      { name: "term", label: "Срок", options: [{ value: "FINITE", label: "Срочная" }, { value: "UNLIMITED", label: "Бессрочная" }] },
+      { name: "durationMonths", label: "Месяцев", type: "number" },
+      { name: "expiresAt", label: "Окончание", type: "datetime-local" },
+      { name: "deviceLimit", label: "Лимит устройств", type: "number" },
+      { name: "manual", label: "Ручная проверка без подтверждённых контактов", type: "checkbox" },
+    ]} renderFields={pending => <>
+      <p className="admin-meta">Аккаунт активен. Подписка и известные привязки не найдены. Выдача бесплатная. Подключение станет доступно после проверки панели.</p>
+      {offer.manual ? <Feedback tone="attention">{warning}</Feedback> :
+        <p className="admin-meta">Есть подтверждённый контакт. Перед созданием профиля магазин проверит совпадения в панели.</p>}
+      <FormField label="Срок">{control => <Select {...control} value={mode} disabled={pending} onChange={event => setMode(event.target.value)}>
+        <option value="months">Срочная · продолжительность</option>
+        <option value="date">Срочная · точная дата</option>
+        {offer.preset && <option value="preset">Бессрочная · по текущему дню</option>}
+        <option value="unlimited">Бессрочная · точная дата</option>
+      </Select>}</FormField>
+      {mode === "months" ? <FormField label="Продолжительность">{control => <Select {...control} name="durationMonths" disabled={pending}>
+        {offerDurations.map(months => <option key={months} value={months}>{months} мес.</option>)}
+      </Select>}</FormField> : preset ? <p>Техническое окончание · {adminTime(preset, "audit")}</p> :
+        <FormField label="Дата окончания" hint="Местное время. Тип срока сервер проверит по UTC.">{control =>
+          <Input {...control} type="datetime-local" name="expiresAt" required disabled={pending}/>}</FormField>}
+      <FormField label="Лимит устройств">{control =>
+        <Input {...control} name="deviceLimit" type="number" min={1} max={2147483647} required disabled={pending}/>}</FormField>
+      {offer.manual && <Checkbox name="manual" required disabled={pending}>Я проверил клиента вручную. Существующий профиль мне неизвестен. Риск дублирования принимаю.</Checkbox>}
+    </>}/>;
+}
+
 export function AccessActions({ row, section }: { row: Row; section: "account" | "subscription" | "devices" }) {
+  const canIssue = useCan("subscription:initial");
+  const offer = row.initialOffer as InitialOffer | null;
   const canManagePanel = useCan("access:write");
   const subscription = row.subscription as { id: string; revision: number; canChange?: boolean; binding: { blockedReason?: string; remoteUserId?: string | null } | null; holds: Row[] } | null;
   const revision = subscription?.revision ?? 0;
@@ -238,6 +278,7 @@ export function AccessActions({ row, section }: { row: Row; section: "account" |
       permission="users:write" target={row.id} version={String(row.version)} payload={{ status: row.status === "BLOCKED" ? "ACTIVE" : "BLOCKED" }} />
   </>;
   return <>
+    {canIssue && !subscription && offer && <InitialGrant key={row.id + offer.version} row={row} offer={offer}/>}
     <Action title="Удержать VPN-доступ" operation="user.hold" permission="access:write" target={row.id} version={revision}
       fields={[{ name: "kind", label: "Основание", options: [{ value: "ADMIN", label: "Решение администратора" }, { value: "FRAUD", label: "Подозрение на мошенничество" }, { value: "SERVICE_CONFLICT", label: "Конфликт обслуживания" }] }]} />
     {subscription?.holds.filter(hold => !hold.releasedAt && String(hold.source ?? "").startsWith("staff:")).map(hold =>

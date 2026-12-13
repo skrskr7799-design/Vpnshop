@@ -1,8 +1,11 @@
+import { currentInitialAuthority, initialReason } from "./initial-authority";
+import { lockStaffWrites } from "../admin/auth/write-lock";
+import type { UsernameAbsence } from "../remnawave/remnawave.assignment";
 import { lockTerm } from "../subscriptions/term";
 import { bindingIdentityMatches } from "./legacy-binding";
 import { wakeWorker } from "../../lib/wake";
 import { AppError } from "../../lib/errors";
-import type { DesiredAssignment, JobStatus, PanelBinding, Prisma } from "@prisma/client";
+import { type DesiredAssignment, type JobStatus, type PanelBinding, Prisma } from "@prisma/client";
 import { dbNow } from "../commerce/offers";
 import { confirmedPanelContacts } from "./panel-contacts";
 import { knownPanelProfile } from "./panel-discovery";
@@ -54,9 +57,13 @@ export async function claimRevision(owner: string, leaseMs: number, waitForSquad
 
 export function guardedRevision<T>(job: RevisionJob, budgetMs: number,
   operation: (db: Db, desired: DesiredAssignment, now: Date, importedExtension: boolean, inactiveCutoff: Date | null) => Promise<T>,
-  lockProfileOwner = false) {
+  lockProfileOwner = false, initial = false) {
   return subscriptionTransaction(async db => {
     // Same order and restricted-role owner lock as panel adoption, before subscription/lease.
+    if (initial) {
+      await lockStaffWrites(db);
+      await lockTerm(db, job.userId);
+    }
     if (lockProfileOwner) {
       const [owner] = await db.$queryRaw<{ eligible: boolean }[]>`SELECT mzt_lock_panel_profile_owner(${job.userId}) AS eligible`;
       if (!owner?.eligible) throw new RevisionReview("PANEL_IDENTITY_UNVERIFIED");
@@ -100,9 +107,10 @@ export function guardedRevision<T>(job: RevisionJob, budgetMs: number,
 }
 
 export function markDispatch(job: RevisionJob, budgetMs: number, changes?:
-  { disabledByShop: false } | { firstCreate: PanelBinding; contacts: PanelContacts; panel: AssignmentPanel },
+  { disabledByShop: false } | { firstCreate: PanelBinding; contacts: PanelContacts; panel: AssignmentPanel; initial?: boolean; absence?: UsernameAbsence },
   legacy?: { binding: PanelBinding; panel: AssignmentPanel; observed: PanelUser | null | undefined }) {
-  return guardedRevision(job, budgetMs, async db => {
+  const initial = !!(changes && "firstCreate" in changes && changes.initial);
+  return guardedRevision(job, budgetMs, async (db, desired, now) => {
     if (legacy && (!legacy.observed || !await bindingIdentityMatches(db, job.userId, legacy.panel, legacy.binding, legacy.observed)))
       throw new RevisionReview("PANEL_IDENTITY_CONFLICT");
     await markRevisionWriter(db);
@@ -113,9 +121,31 @@ export function markDispatch(job: RevisionJob, budgetMs: number, changes?:
     if (changes && "firstCreate" in changes) {
       const { firstCreate: binding, contacts, panel } = changes;
       const current = await confirmedPanelContacts(db, job.userId, "first-create");
-      if ((!current.email && !current.telegramId) || current.email !== contacts.email || current.telegramId !== contacts.telegramId)
+      const missing = !current.email && !current.telegramId;
+      let validUntil: Date | undefined;
+      if (desired.reason === initialReason) {
+        const approval = initial && await currentInitialAuthority(db, job.userId, desired, now, panel);
+        if (!approval || missing !== approval.manual) throw new RevisionReview("PANEL_IDENTITY_UNVERIFIED");
+        validUntil = approval.validUntil;
+        const proof = changes.absence;
+        if (missing && (proof?.scope !== "exact-username" || proof.username !== binding.username ||
+            proof.instance !== panel.instance || proof.origin !== panel.origin))
+          throw new RevisionReview("PANEL_LOOKUP_INCOMPLETE");
+      } else if (missing || initial || (desired.revision > 1 && await db.periodGrant.findFirst({
+        where: { subscriptionId: job.subscriptionId, serial: 1, initialAuthority: { not: Prisma.DbNull } }, select: { id: true },
+      }))) throw new RevisionReview("PANEL_IDENTITY_UNVERIFIED");
+      if (current.email !== contacts.email || current.telegramId !== contacts.telegramId)
         throw new RevisionReview("PANEL_IDENTITY_UNVERIFIED");
-      if (await knownPanelProfile(db, panel, job.userId)) throw new RevisionReview("PANEL_EXISTING_PROFILE_REVIEW");
+      if (await knownPanelProfile(db, panel, job.userId, initial)) throw new RevisionReview("PANEL_EXISTING_PROFILE_REVIEW");
+      if (validUntil) {
+        const [fresh] = await db.$queryRaw<{ ok: boolean; authorized: boolean }[]>`
+          SELECT "expiresAt" > clock_timestamp() + ${budgetMs} * interval '1 millisecond' AS ok,
+            ${validUntil}::timestamp > (clock_timestamp() AT TIME ZONE 'UTC') + ${budgetMs} * interval '1 millisecond' AS authorized
+          FROM "FulfillmentLease" WHERE ${leaseOwnership(job)}`;
+        if (!fresh?.ok) throw new LeaseWindowTooShort();
+        if (!fresh.authorized) throw new RevisionReview("PANEL_IDENTITY_UNVERIFIED");
+        if (!panel.contractCurrent?.()) throw new RevisionReview("PANEL_LOOKUP_INCOMPLETE");
+      }
       const claimed = await db.panelBinding.updateMany({ where: {
         subscriptionId: job.subscriptionId, panelInstance: panel.instance, origin: panel.origin,
         username: binding.username, marker: binding.marker, remoteUserId: null, blockedReason: null, createDispatched: false,
@@ -124,7 +154,7 @@ export function markDispatch(job: RevisionJob, budgetMs: number, changes?:
     } else if (changes) {
       await db.panelBinding.update({ where: { subscriptionId: job.subscriptionId }, data: changes });
     }
-  }, !!legacy || (!!changes && "firstCreate" in changes));
+  }, !!legacy || (!!changes && "firstCreate" in changes), initial);
 }
 
 type Outcome = { legacyBinding?: PanelBinding; status: JobStatus; code: string; delayMs: number; observed?: PanelUser | null;

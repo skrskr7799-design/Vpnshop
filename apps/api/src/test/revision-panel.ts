@@ -32,3 +32,16 @@ export function mockPanel() {
   } satisfies AssignmentPanel;
   return { panel, setProfile, get current() { return remote; }, change(user: PanelUser | null) { remote = user; } };
 }
+
+// Only this isolated directory can attest a negative username read.
+export function initialPanel(fixture: ReturnType<typeof mockPanel>, squad: string) {
+  return {
+    ...fixture.panel, allowedSquads: [squad], contractCurrent: (): boolean => true,
+    accessWrites: { assertSupported: vi.fn(), rotate: vi.fn(), unlink: vi.fn(), readRotation: vi.fn() },
+    async findUser(username: string, absent?: Parameters<AssignmentPanel["findUser"]>[1]) {
+      const row = await fixture.panel.findUser(username);
+      if (!row) absent?.({ scope: "exact-username", username, origin: fixture.panel.origin, instance: fixture.panel.instance });
+      return row;
+    },
+  } satisfies AssignmentPanel;
+}

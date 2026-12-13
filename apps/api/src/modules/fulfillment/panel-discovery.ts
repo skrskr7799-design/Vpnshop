@@ -27,8 +27,11 @@ export async function scheduleIdentityDiscovery(panel: AssignmentPanel, now: Dat
   if (changes?.exists) await prisma.panelInventory.createMany({ data: scope, skipDuplicates: true });
 }
 
-export async function knownPanelProfile(db: Prisma.TransactionClient, panel: AssignmentPanel, userId: string) {
-  if (!panel.discoveryTag) return false;
+export async function knownPanelProfile(db: Prisma.TransactionClient, panel: AssignmentPanel, userId: string, initial = false) {
+  if (initial && await db.panelInventoryFinding.findFirst({ where: {
+    userId, adoptionState: { in: ["QUEUED", "REVIEW"] },
+  }, select: { id: true } })) return true;
+  if (!initial && !panel.discoveryTag) return false;
   const baseline = await db.panelInventory.findFirst({ where: {
     panelInstance: panel.instance, panelOrigin: panel.origin, discoveryTag: panel.discoveryTag, status: "COMPLETED",
   }, orderBy: [{ finishedAt: "desc" }, { id: "desc" }], select: { id: true } });

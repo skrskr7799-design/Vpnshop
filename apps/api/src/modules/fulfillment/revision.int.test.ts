@@ -1,3 +1,5 @@
+import { checkout } from "../commerce/orders";
+import { publishPlanTerms } from "../commerce/offers";
 import { subscriptionOverview } from "../account/projections";
 import { currentEnd, renewalBlock } from "../subscriptions/term";
 import { independentCustomers, legacyDirectory, subject } from "../../test/legacy-directory";
@@ -9,7 +11,7 @@ import { env } from "../../config/env";
 import { prisma } from "../../lib/prisma";
 import { resetDatabase } from "../../test/db";
 import { createUser } from "../../test/factories";
-import { mockPanel, secret } from "../../test/revision-panel";
+import { initialPanel, mockPanel, secret } from "../../test/revision-panel";
 import { createSession, revokeSessionFamily } from "../auth/session.service";
 import { dbNow } from "../commerce/offers";
 import { recordLookup } from "../payments/ledger";
@@ -1654,4 +1656,209 @@ it("changes an existing paid term to unlimited and back with version, replay and
     expect(await prisma.periodGrant.count()).toBe(3);
     expect(await prisma.auditLog.count({ where: { action: "subscription.change" } })).toBe(3);
   } finally { await app.close(); }
+});
+
+async function initialCase(manual: boolean) {
+  if (manual) await prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: null } });
+  const panel = initialPanel(fixture, squad);
+  const owner = await createEnrolledAdmin("initial@example.invalid", "OWNER");
+  const app = await buildAdminApp({ panel: { getMetadata: async () => ({ version: "3.4.11" }) }, assignmentPanel: panel, logger: false });
+  const client = as(app, owner.sessionToken);
+  const detail = () => client.get("/api/users/" + user.id);
+  const offer = (await detail()).json().initialOffer;
+  const data = manual ? { term: "UNLIMITED", expiresAt: offer?.preset, deviceLimit: 4, manual }
+    : { term: "FINITE", durationMonths: 3, deviceLimit: 4, manual };
+  const issue = (key = randomUUID()) => client.command("subscription.initial", user.id, offer.version, data, { key });
+  return { app, client, detail, owner, offer, data, issue, panel };
+}
+
+it.each([false, true])("OWNER initial grant, exact scope, atomic replay and recovery manual=%s", async manual => {
+  const { app, client, detail, offer, data, issue, panel } = await initialCase(manual);
+  try {
+    expect(offer).toMatchObject({ manual });
+    const operation = "subscription.initial";
+    const attempt = (cmd: object, reason = "Initial subscription verified") =>
+      client.command(operation, user.id, offer.version, cmd, { reason });
+    expect((await attempt({ ...data, manual: !manual })).statusCode).toBe(409);
+    expect((await attempt(data, ".....")).statusCode).toBe(400);
+    expect((await client.command(operation, user.id, offer.version, data, { expired: true })).statusCode).toBe(403);
+    for (const role of ["ADMIN", "SUPPORT"] as const) {
+      const other = as(app, (await createEnrolledAdmin(role.toLowerCase()+"@example.invalid", role)).sessionToken);
+      expect((await other.get("/api/users/" + user.id)).json().initialOffer).toBeUndefined();
+      expect((await other.command(operation, user.id, offer.version, data)).statusCode).toBe(403);
+    }
+    expect((await as(app, "no-admin-session").post("/api/commands/subscription.initial/" + user.id, {})).statusCode).toBe(401);
+    const keys = [randomUUID(), randomUUID()];
+    const results = await Promise.all(keys.map(key => issue(key)));
+    expect(results.map(r => r.statusCode).sort(), results.map(r => r.body).join()).toEqual([200, 409]);
+    const winner = results.findIndex(r => r.statusCode === 200);
+    const receipt = results[winner]!.json();
+    expect(receipt.result.status).toBe("WAITING_EXTERNAL");
+    expect((await issue(keys[winner])).json()).toEqual(receipt);
+    expect((await detail()).json().initialOffer).toBeUndefined();
+    const grant = await prisma.periodGrant.findFirstOrThrow();
+    expect(grant).toMatchObject({ adminCommandId: receipt.commandId, deviceLimit: 4, orderId: null,
+      initialAuthority: { manual } });
+    expect(await prisma.auditLog.count({ where: { action: operation } })).toBe(1);
+    expect(await prisma.fulfillmentJob.count()).toBe(1);
+    expect(await prisma.order.count() + await prisma.payment.count() + await prisma.paymentTransaction.count()).toBe(0);
+    expect(fixture.panel.createUser).not.toHaveBeenCalled();
+    if (manual) {
+      const create = fixture.panel.createUser.getMockImplementation()!;
+      fixture.panel.createUser.mockImplementationOnce(async (...args) => {
+        await create(...args);
+        throw new RemnawaveError("unavailable", null, "Lost response");
+      });
+    }
+    await processRevision((await claimRevision("issue", 5000))!, panel);
+    if (manual) {
+      expect((await jobFor()).status).toBe("VERIFY_PENDING");
+      await prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } });
+      await prisma.fulfillmentJob.updateMany({ data: { nextAttemptAt: new Date(0) } });
+      await processRevision((await claimRevision("restart", 5000))!, { ...panel, accessWrites: undefined });
+    }
+    expect(await jobFor()).toMatchObject({ status: "CONFIRMED", writes: 1 });
+    expect(fixture.panel.createUser).toHaveBeenCalledTimes(1);
+    expect(fixture.current).toMatchObject({ expiresAt: grant.endAt, deviceLimit: 4, squads: [squad] });
+    expect(await prisma.periodGrant.count()).toBe(1);
+    if (manual) expect(grant.endAt.toISOString()).toBe(offer.preset);
+    else expect((await (await booking()).capture()).startAt).toEqual(grant.endAt);
+  } finally { await app.close(); }
+});
+
+it.each(["identity", "revocation", "unknown", "unavailable", "compatibility", "revision", "found"])
+("OWNER initial grant rejects stale or unsafe dispatch: %s", async mode => {
+  const { app, issue, owner, panel } = await initialCase(true);
+  try {
+    expect((await issue()).statusCode).toBe(200);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).emailVerifiedAt).toBeNull();
+    if (mode === "identity") await prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } });
+    if (mode === "revocation") await prisma.staffCredential.update({ where: { userId: owner.userId }, data: { deactivatedAt: new Date() } });
+    if (mode === "unknown") panel.findUser = async () => null;
+    if (mode === "unavailable") fixture.panel.findUser.mockRejectedValueOnce(new RemnawaveError("unavailable", null, "offline"));
+    if (mode === "compatibility") panel.contractCurrent = () => false;
+    if (mode === "found") fixture.change({ username: "legacy", id: 12, marker: null, status: "ACTIVE",
+      expiresAt: new Date("2099-01-01Z"), squads: [squad], deviceLimit: 1 });
+    const job = (await claimRevision("first", 5000))!;
+    if (mode === "revision") await prisma.subscription.updateMany({ data: { revision: 2 } });
+    await processRevision(job, panel);
+    expect(fixture.panel.createUser).not.toHaveBeenCalled();
+    expect(await prisma.panelBinding.count({ where: { createDispatched: true } })).toBe(0);
+  } finally { await app.close(); }
+});
+
+it("OWNER initial grant validates explicit terms, eligibility and audit rollback", async () => {
+  const { app, client, offer, issue, detail, panel, owner } = await initialCase(true);
+  try {
+    const date = (expiresAt: string, deviceLimit = 3) => client.command("subscription.initial", user.id, offer.version,
+      { term: "FINITE", expiresAt, deviceLimit, manual: true });
+    expect((await date("2099-01-01T00:00:00Z")).statusCode).toBe(409);
+    expect((await date("2000-01-01T00:00:00Z")).statusCode).toBe(409);
+    const direct = (command: object) => app.inject({ method: "POST", url: "/api/commands/subscription.initial/" + user.id,
+      headers: { origin: env.ADMIN_ORIGIN, "idempotency-key": randomUUID() }, cookies: { vpn_admin: owner.sessionToken },
+      payload: { expectedVersion: offer.version, reason: "Manual verification", command } });
+    const draft = { term: "FINITE", expiresAt: "2089-01-01T00:00:00Z", deviceLimit: 1 };
+    expect((await direct({ ...draft, manual: true, deviceLimit: 0 })).statusCode).toBe(400);
+    expect((await direct(draft)).statusCode).toBe(400);
+    expect((await direct({ ...draft, manual: true })).statusCode).toBe(403);
+    expect((await client.command("subscription.initial", user.id, offer.version,
+      { term: "FINITE", durationMonths: 1, deviceLimit: 1, manual: true }, { reason: "fixture audit insert failure" })).statusCode).toBe(500);
+    expect(await prisma.adminCommand.count() + await prisma.subscription.count() + await prisma.periodGrant.count() +
+      await prisma.desiredAssignment.count() + await prisma.fulfillmentJob.count()).toBe(0);
+    const unavailable = async () => {
+      expect((await detail()).json().initialOffer).toBeFalsy();
+      expect((await issue()).statusCode).toBe(409);
+    };
+    panel.allowedSquads = [secondSquad];
+    await unavailable();
+    panel.allowedSquads = [squad];
+    for (const data of [{ status: "BLOCKED" as const }, { status: "ACTIVE" as const, activationRequired: true }]) {
+      await prisma.user.update({ where: { id: user.id }, data });
+      await unavailable();
+    }
+    await prisma.user.update({ where: { id: user.id }, data: { activationRequired: false } });
+    expect((await issue()).json().error.code).toBe("VERSION_CONFLICT");
+    const subscription = await prisma.subscription.create({ data: { userId: user.id } });
+    await unavailable();
+    await prisma.subscription.update({ where: { id: subscription.id }, data: { legacyUnverified: true } });
+    await unavailable();
+  } finally { await app.close(); }
+});
+
+it("serializes initial unlimited grant against first checkout without touching a winning order", async () => {
+  const { app, issue } = await initialCase(true);
+  try {
+    const plan = await prisma.plan.create({ data: { name: "Test", code: randomUUID(), deviceLimit: 3 } });
+    const version = await publishPlanTerms(prisma, plan, { name: plan.name, deviceLimit: 3,
+      amountMinor: 100, currency: "RUB", durationMonths: 1 }, await dbNow(prisma));
+    const [result, purchase] = await Promise.all([issue(), checkout(user.id, randomUUID(), version.id)
+      .then(() => "ordered").catch((e: unknown) => (e as { code: string }).code)]);
+    const won = result.statusCode === 200;
+    expect([result.statusCode, purchase]).toEqual(won ? [200, "SUBSCRIPTION_UNLIMITED"] : [409, "ordered"]);
+    expect(await prisma.periodGrant.count()).toBe(won ? 1 : 0);
+    expect(await prisma.order.count()).toBe(won ? 0 : 1);
+  } finally { await app.close(); }
+});
+
+it("serializes automatic adoption and initial grant for the same verified customer", async () => {
+  const directory = legacyDirectory();
+  await directory.prepare(prisma, user.id);
+  const { app, issue } = await initialCase(false);
+  try {
+    expect(await advancePanelInventory(directory.panel)).toBe(1);
+    const [result, imported] = await Promise.all([issue(), advancePanelAdoption(directory.panel)]);
+    expect(result.statusCode).toBe(409);
+    expect(imported).toBe(1);
+    expect(await prisma.periodGrant.count()).toBe(1);
+    expect(await prisma.periodGrant.count({ where: { adminCommandId: { not: null } } })).toBe(0);
+    expect(directory.mutations()).toEqual([0, 0, 0, 0, 0, 0, 0]);
+  } finally { await app.close(); }
+});
+
+it.each([0, 1, 2])("standard initial grant requires complete identity absence, veto rows=%i", async count => {
+  const { app, client, offer, panel } = await initialCase(false);
+  try {
+    const expiresAt = "2088-12-31T23:59:59.123Z";
+    const result = await client.command("subscription.initial", user.id, offer.version,
+      { term: "FINITE", expiresAt, deviceLimit: 5, manual: false });
+    expect(result.statusCode).toBe(200);
+    expect(result.json().result.expiresAt).toBe(expiresAt);
+    fixture.panel.findUsersByContact.mockImplementationOnce(async (field, value) => ({
+      users: Array.from({ length: count }, (_, i) => ({ id: 888+i, username: "other"+i,
+        email: value, status: "EXPIRED" as const, expiresAt: new Date(0), marker: null, squads: [], deviceLimit: 2 })),
+      total: count, ...(count && { evidence: { scope: "complete-exact-identity" as const, field, value,
+        instance: panel.instance, origin: panel.origin } }),
+    }));
+    await processRevision((await claimRevision("first", 5000))!, panel);
+    expect(fixture.panel.createUser).not.toHaveBeenCalled();
+    expect((await jobFor()).status).toBe("NEEDS_REVIEW");
+    expect(await prisma.periodGrant.count()).toBe(1);
+  } finally { await app.close(); }
+});
+
+it("initial grant persists and projects under production mzt_admin grants without privileged SQL", async () => {
+  // Reuse the disposable grants database that already permits mzt_admin connections.
+  const { passkeyTestDatabase } = await import("../passkeys/passkey.integration-fixture");
+  const { initialOffer, initialGrant } = await import("../admin/initial-grant");
+  const { staff } = passkeyTestDatabase();
+  const panel = initialPanel(fixture, squad);
+  const rollback = new Error("end isolated transaction");
+  try {
+    await staff.$transaction(async db => {
+      expect(await db.$queryRaw`SELECT current_user::text AS role`).toEqual([{ role: "mzt_admin" }]);
+      const customer = await db.user.create({ data: { email: randomUUID()+"@example.invalid" } });
+      const actor = await db.user.create({ data: { role: "OWNER" } });
+      const offer = await initialOffer(db, customer.id, panel);
+      const commandId = randomUUID();
+      const receipt = await initialGrant(panel).run({
+        db, targetId: customer.id, expectedVersion: offer!.version, reason: "Standalone role contract",
+        now: await dbNow(db), commandId, transient: {}, actor: { role: "OWNER", userId: actor.id,
+          email: null, username: "test", requiresTotp: true, enrolled: true, credentialVersion: 1, sessionId: randomUUID() },
+      }, { term: "FINITE", manual: true, durationMonths: 1, deviceLimit: 2 });
+      expect(receipt.status).toBe("WAITING_EXTERNAL");
+      expect(await db.periodGrant.findUnique({ where: { adminCommandId: commandId } })).toMatchObject({ serial: 1 });
+      throw rollback;
+    });
+  } catch (error) { if (error !== rollback) throw error; }
+  finally { await staff.$disconnect(); }
 });

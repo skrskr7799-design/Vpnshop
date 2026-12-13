@@ -85,6 +85,7 @@ export function commandPresentation(operation: string, payload: Readonly<Record<
     return payload.status === "ACTIVE" ? { icon: "unlock", danger: false } : { icon: "lock", danger: true };
   }
   if (operation === "user.panel_access.request") return { icon: payload.kind === "ROTATE" ? "key" : "unlink", danger: true };
+  if (operation === "subscription.initial") return { icon: "plus", danger: false, impact: "attention" };
   if (operation === "subscription.change") {
     return payload.kind === "EXTEND" ? { icon: "plus", danger: false } :
       payload.kind === "SHORTEN" ? { icon: "minus", danger: true } : { icon: "monitor", danger: false };
@@ -130,6 +131,7 @@ const systemGlyphs: Readonly<Partial<Record<string, ComponentType<{ size?: numbe
   "refund.request": RefundIcon,
   "payment.case_review": CardIcon,
   "plan.schedule": CalendarClockIcon,
+  "subscription.initial": CalendarPlusIcon,
   "subscription.compensate": CalendarPlusIcon,
   "staff.sessions.revoke": LogOutIcon,
   "user.sessions.revoke": LogOutIcon,

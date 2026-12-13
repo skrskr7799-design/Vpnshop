@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { mockPanel } from "./revision-panel";
+import { initialPanel, mockPanel } from "./revision-panel";
 
 // The suite safety check already ran on vpnshop_suite. Use a separate migrated
 // template copy, with ops/db/grants.sql, on that same disposable server.
@@ -313,4 +313,38 @@ it.each([false, true])("isolates independent customers under restricted mzt_work
     expect(await prisma.periodGrant.count({ where: { subscriptionId: sub.id } })).toBe(1);
   }
   expect(mutations()).toEqual([0, 0, 0, 0, 0, 0, 0]);
+});
+
+it.each(["verified", "manual", "expired", "revoked"])("initial authority under restricted mzt_worker: %s", async mode => {
+  const { initialIdentity, initialScope, initialReason } = await import("../modules/fulfillment/initial-authority");
+  expect(await prisma.$queryRaw`SELECT current_user::text AS role`).toEqual([{ role: "mzt_worker" }]);
+  await expect(prisma.$queryRaw`SELECT id FROM "AdminCommand" LIMIT 1`).rejects.toMatchObject({ meta: { code: "42501" } });
+  await expect(prisma.$executeRaw`UPDATE "PeriodGrant" SET "initialAuthority" = NULL WHERE false`).rejects.toMatchObject({ meta: { code: "42501" } });
+  await expect(prisma.$executeRaw`INSERT INTO "PeriodGrant" ("initialAuthority") SELECT NULL::jsonb WHERE false`).rejects.toMatchObject({ meta: { code: "42501" } });
+  const actorId = randomUUID();
+  const panel = initialPanel(fixture, squad);
+  const manual = mode !== "verified";
+  try {
+    await setup.$transaction(async db => {
+      await db.fulfillmentJob.updateMany({ data: { nextAttemptAt: new Date(Date.now()+3600000) } });
+      await db.user.create({ data: { id: actorId, role: "OWNER", staffCredential: { create: {
+        username: "initial", passwordHash: "fixture", deactivatedAt: mode === "revoked" ? new Date() : null } } } });
+      const client = await db.user.create({ data: { email: "initial@example.invalid", emailVerifiedAt: manual ? null : new Date() } });
+      userId = client.id;
+      const sub = await db.subscription.create({ data: { userId, adoptedSquads: [squad] } });
+      subscriptionId = sub.id;
+      const now = new Date(Date.now() - (mode === "expired" ? 31*60_000 : 0));
+      const identity = await initialIdentity(db, userId, panel, [squad]);
+      const data = { id: randomUUID(), subscriptionId, serial: 1, startAt: now, createdAt: now,
+        endAt: new Date("2100-01-01Z"), calendarVersion: 1, deviceLimit: 3, adminCommandId: randomUUID() };
+      await db.periodGrant.create({ data: { ...data, initialAuthority: {
+        actorId, manual, scope: initialScope(actorId, identity!.version, data) } } });
+      await projectAssignment(db, sub, now, initialReason);
+    });
+    await processRevision(await claim(), panel);
+    const allowed = mode === "verified" || mode === "manual";
+    expect(fixture.panel.createUser).toHaveBeenCalledTimes(allowed ? 1 : 0);
+    expect(await prisma.panelBinding.findUnique({ where: { subscriptionId } })).toMatchObject({
+      createDispatched: allowed, confirmedRevision: allowed ? 1 : null });
+  } finally { await setup.staffCredential.deleteMany({ where: { userId: actorId } }); }
 });

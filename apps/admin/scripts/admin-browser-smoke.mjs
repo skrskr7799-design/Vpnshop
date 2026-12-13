@@ -17,6 +17,7 @@ const dist = resolve(import.meta.dirname, "../dist");
 const profile = await mkdtemp(join(tmpdir(), "mzt-admin-smoke-"));
 const now = new Date().toISOString();
 let signedIn = false;
+let initialOffer = null;
 let role = "OWNER";
 // Use exact server permission groups for the dedicated full-role matrix.
 // Keep the earlier narrow synthetic permission scenarios unchanged.
@@ -268,6 +269,8 @@ const server = createServer(async (req, res) => {
     {selector:"a".repeat(64),model:"Synthetic Android",platform:"Android",registeredAt:now,updatedAt:now},
     {selector:null,model:null,platform:"Windows",registeredAt:now,updatedAt:now},
   ]});
+  if (initialOffer && path === "/api/users/id-customer") return json({ ...customer, activation: "ACTIVE", right: "EMPTY",
+    initialOffer, subscription: null, version: now, identities: [] });
   if (path === "/api/users/id-customer") return json({ ...customer, right: customerRight,
     coverage: customerRight === "EMPTY" ? null : { endsAt: new Date(Date.parse(now) + 20 * 86_400_000).toISOString(), deviceLimit: 5, delivery: "READY" },
     subscription: customerPortalFixture ? { id: "fixture-subscription", revision: 2, canChange: true, legacy: false, nextBoundaryAt: now, binding: { username: "fixture-user", panelInstance: "fixture-panel", remoteUserId: "remote-fixture", confirmedAt: now, confirmedRevision: 2, blockedReason: null, disabledByShop: false }, holds: [] } : capturingScreens ? { id: "fixture-subscription", revision: 2, binding: { confirmedAt: now, confirmedRevision: 2 }, holds: [] } : null, version: now,
@@ -322,6 +325,13 @@ const server = createServer(async (req, res) => {
   if (path.startsWith("/api/commands/")) {
     const operation = path.split("/")[3];
     const receipt = body => json({status:"SUCCEEDED",targetId:decodeURIComponent(path.split("/")[4]),...body});
+    if (operation === "subscription.initial" && initialOffer) {
+      assert.equal(input.expectedVersion, initialOffer.version);
+      assert.equal(input.confirmationId, "confirmation-test");
+      assert.deepEqual(input.command, { manual: initialOffer.manual, term: initialOffer.manual ? "UNLIMITED" : "FINITE",
+        deviceLimit: 4, ...(initialOffer.manual ? { expiresAt: initialOffer.preset } : { durationMonths: 1 }) });
+      return receipt({ commandId: "initial-proof", result: { status: "WAITING_EXTERNAL" } });
+    }
     if (operation === "audience.preview") {
       assert.equal(role, "OWNER");
       assert.equal(input.expectedVersion, "0");
@@ -2030,6 +2040,57 @@ try {
     await writeFile(join(output,"role-actions.json"),JSON.stringify({permissions:fullRolePermissions,checks:roleEvidence},null,2)+"\n");
     console.log("MZT RF-02D2: "+roleEvidence.length+" role evidence entries; ADMIN/SUPPORT allowed and denied List routes, keyboard and independent surfaces passed");
   }
+  // Initial grant: use the real permission matrix, even if an offer leaks into a non-owner response.
+  signedIn = true;
+  roleMatrix = true;
+  const grantShot = async name => {
+    if (!process.env.MZT_VISUAL_DIR || process.env.MZT_CAPTURE_SCREENSHOTS === "false") return;
+    const dir = join(process.env.MZT_VISUAL_DIR, "initial");
+    await mkdir(dir, { recursive: true });
+    await delay(350);
+    const image = await send("Page.captureScreenshot", { format: "png" });
+    await writeFile(join(dir, name + ".png"), Buffer.from(image.data, "base64"));
+  };
+  for (const [actor, width, manual] of [["ADMIN", 1440, false], ["SUPPORT", 360, true], ["OWNER", 1440, false], ["OWNER", 360, true]]) {
+    role = actor;
+    initialOffer = { version: "a".repeat(64), manual, preset: "2099-07-16T11:45:00.000Z" };
+    await send("Emulation.setDeviceMetricsOverride", { width, height: width === 360 ? 880 : 1000, deviceScaleFactor: 1, mobile: width === 360 });
+    await send("Page.navigate", { url: origin + "/users/id-customer?actor=" + actor + width + "#subscription" });
+    await until(text("Периоды доступа"));
+    if (actor !== "OWNER") {
+      assert.equal(await evaluate(text("Выдать подписку")), false);
+      continue;
+    }
+    await click("Выдать подписку");
+    await until(text("Проверить изменения"));
+    if (manual) {
+      await until(text("можно создать второй профиль"));
+      assert.ok(await evaluate(`(() => {
+        const box = document.querySelector('[name=manual]');
+        if (!box || box.validity.valid) return false;
+        box.click();
+        const select = box.form.querySelector("select");
+        select.value = "preset";
+        select.dispatchEvent(new Event("change", { bubbles:true }));
+        return true;
+      })()`));
+      await until(text("Техническое окончание"));
+    }
+    await fill("deviceLimit", "4");
+    await fill("reason", "Проверил клиента и доступные сведения в панели");
+    await evaluate('document.querySelector("[name=deviceLimit]").closest("details").scrollIntoView({block:"start",behavior:"instant"});window.scrollBy({top:-64,behavior:"instant"})');
+    await fit();
+    await grantShot("grant-" + width);
+    await click("Проверить изменения");
+    await until('Boolean(document.querySelector("dialog[open] [name=password]"))');
+    await fit();
+    await grantShot("confirmation-" + width);
+    await fill("password", fixtureSignInPassword);
+    await fill("code", "123456");
+    await click("Подтвердить и выполнить");
+    await until(text("Ожидаем подтверждения"));
+  }
+  console.log("OWNER initial grant: role isolation, finite, unlimited, manual check, secure preview and pending passed");
   }
 } finally {
   chromium?.ws.close();

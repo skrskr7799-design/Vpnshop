@@ -335,6 +335,7 @@ function CustomerDetails({ row }: { row: Row }) {
       </section>}
       {tab === "subscription" && <>
         <section className="mz-card panel"><h2>Подписка</h2><Facts statusSource="/users" data={row}
+          fieldLabels={row.administrativePeriod ? { coverage: "Административное начисление" } : undefined}
           keys={["right", "coverage", "subscription", "subscriptionLinkPolicy"].filter(key => Object.hasOwn(row, key))} />
           <Link className={buttonClass("secondary")} to={`/users/${row.id}/periods`}>Периоды доступа</Link>
         </section>
@@ -651,7 +652,7 @@ export default function AdminWorkspace() {
         </List>
       </Permit>} />
       <Route path="users/:id/periods" element={<ForId render={id => <List title="Периоды доступа" path={`/users/${id}/periods`}
-        columns={["orderId", "serial", "termType", "startAt", "endAt", "effectiveEndAt", "deviceLimit", "adjustment"]} />} />} />
+        columns={["orderId", "adminCommandId", "serial", "termType", "startAt", "endAt", "effectiveEndAt", "deviceLimit", "adjustment"]} />} />} />
       <Route path="users/:id/notices" element={<Permit permission="users:write"><ForId render={id =>
         <List title="Сервисные сообщения клиента" path={`/users/${id}/notices`}
           columns={["title", "body", "createdAt", "readAt"]}>

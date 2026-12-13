@@ -646,6 +646,7 @@ model Subscription {
 }
 
 model PeriodGrant {
+  initialAuthority Json?
   adminEndAt DateTime?
   adminCommandId String? @unique
   id              String @id @default(uuid())

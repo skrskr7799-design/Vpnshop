@@ -1,3 +1,4 @@
+import { AppError } from "../../lib/errors";
 import { wakeWorker } from "../../lib/wake";
 import { randomUUID } from "node:crypto";
 import type { Prisma, Subscription } from "@prisma/client";
@@ -27,17 +28,18 @@ export async function lockSubscription(db: Db, userId: string) {
   return subscription;
 }
 
-export async function createSubscription(db: Db, userId: string) {
+export async function createSubscription(db: Db, userId: string, options?: { requireNew: true }) {
   const [legacy] = await db.$queryRaw<{ existing: boolean }[]>`
     SELECT EXISTS (
       SELECT 1 FROM "User" u WHERE u.id = ${userId} AND u."remnawaveUserId" IS NOT NULL
       UNION ALL SELECT 1 FROM "Order" o WHERE o."userId" = ${userId} AND o.status IN ('PAID','FULFILLED')
         AND NOT EXISTS (SELECT 1 FROM "OrderAllocation" a WHERE a."orderId" = o.id)
     ) AS existing`;
-  await db.$executeRaw`
+  const inserted = await db.$executeRaw`
     INSERT INTO "Subscription" (id, "userId", "legacyUnverified")
     VALUES (${randomUUID()}, ${userId}, ${legacy?.existing ?? false})
     ON CONFLICT ("userId") DO NOTHING`;
+  if (options?.requireNew && !inserted) throw new AppError(409, "INITIAL_GRANT_UNAVAILABLE");
   return (await lockSubscription(db, userId))!;
 }
 

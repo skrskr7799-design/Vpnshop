@@ -56,6 +56,7 @@ const labels: Record<string, string> = {
   publicReply: "Ответ клиенту", incidentId: "Идентификатор инцидента", days: "Количество дней", affectedPeriodId: "Затронутый период",
   registrationEnabled: "Новые регистрации", emailRegistrationEnabled: "Регистрация по email", telegramRegistrationEnabled: "Регистрация через Telegram", googleRegistrationEnabled: "Регистрация через Google",
   fulfillmentLagWarnSeconds: "Порог задержки выдачи (сек)", paymentLagWarnSeconds: "Порог задержки платежа (сек)", disposition: "Результат проверки", policy: "Политика",
+  adminCommandId: "Административное начисление · команда", manual: "Ручная проверка",
   nextCheckAt: "Следующая проверка", termType: "Тип срока", nextBoundaryAt: "Следующее изменение периода",
   entityId: "ID объекта", commandId: "ID команды", panelBinding: "Привязка к панели",
   binding: "Привязка к панели", canChange: "Изменения на панели разрешены", holds: "Удержания доступа",

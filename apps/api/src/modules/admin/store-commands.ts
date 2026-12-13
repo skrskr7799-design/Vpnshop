@@ -1,3 +1,4 @@
+import { initialGrant } from "./initial-grant";
 import { lockTerm, termType } from "../subscriptions/term";
 import { adoptionScope } from "../fulfillment/adoption-policy";
 import { wakePublication } from "../../lib/wake";
@@ -428,6 +429,7 @@ export function panelAccessCommands(panel?: AssignmentPanel) {
       return { version, enabled: input.enabled, previous: old?.legacyAdoption ?? null,
         scope: input.enabled ? input : null };
     }),
+    "subscription.initial": initialGrant(panel),
     "subscription.change": command("subscription:adjust", z.discriminatedUnion("kind", [
       z.strictObject({ kind: z.literal("EXTEND"), expiresAt: z.iso.datetime() }),
       z.strictObject({ kind: z.literal("SHORTEN"), expiresAt: z.iso.datetime() }),

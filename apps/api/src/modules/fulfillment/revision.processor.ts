@@ -1,3 +1,5 @@
+import { initialReason } from "./initial-authority";
+import type { UsernameAbsence } from "../remnawave/remnawave.assignment";
 import { bindingIdentityMatches } from "./legacy-binding";
 import { mztPanelUsername } from "@vpn/shared";
 import { periodTail } from "../subscriptions/store";
@@ -26,6 +28,7 @@ export function absoluteProfile(desired: DesiredAssignment): AbsoluteProfile {
 }
 
 export async function processRevision(job: RevisionJob, panel: AssignmentPanel) {
+  let absence: UsernameAbsence | undefined;
   let observed: PanelUser | null | undefined;
   let observedAt: Date | undefined;
   let sentWrite = false;
@@ -34,13 +37,15 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
   let writeAmbiguous = false;
   let contactConflict = false;
   let legacyBinding: PanelBinding | undefined;
-  let readOnlyImport = false;
+  let readOnly = false;
   const budget = panel.timeoutMs + 250;
   const guard = () => guardedRevision(job, budget, async () => {});
   const contacts = () => guardedRevision(job, budget, db => confirmedPanelContacts(db, job.userId));
-  const read = async (binding: PanelBinding) => {
+  const read = async (binding: PanelBinding, initialRead = false) => {
     await guard();
-    observed = binding.remoteUserId === null ? await panel.findUser(binding.username) :
+    observed = binding.remoteUserId === null ? await (initialRead
+      ? panel.findUser(binding.username, proof => { absence = proof; })
+      : panel.findUser(binding.username)) :
       await panel.readBack(Number(binding.remoteUserId));
     observedAt = new Date();
     if (observed && (!await bindingIdentityMatches(prisma, job.userId, panel, binding, observed) ||
@@ -53,7 +58,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
   const write = async (action: () => Promise<void>, changes?: Parameters<typeof markDispatch>[2]) => {
     if (panel.contractCurrent && !panel.contractCurrent())
       throw new RemnawaveError("unavailable", null, "Panel check expired before dispatch");
-    if (readOnlyImport) throw new RevisionReview("PANEL_PROFILE_DRIFT");
+    if (readOnly) throw new RevisionReview("PANEL_PROFILE_DRIFT");
     await markDispatch(job, budget, changes, legacyBinding && { binding: legacyBinding, panel, observed });
     sentWrite = true;
     writeAmbiguous = true;
@@ -109,16 +114,21 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
           orderBy: { serial: "desc" }, select: { panelObservationId: true } }))?.panelObservationId;
       return { desired, binding, previous, held, importedExtension, inactiveCutoff, importedBoundary };
     });
-    if (target.desired.reason.startsWith("ADMIN_") && !panel.accessWrites) throw new RevisionReview("PANEL_ACCESS_WRITES_DISABLED");
+    if (target.desired.reason.startsWith("ADMIN_") && !panel.accessWrites) {
+      // A reserved create may still be verified, never repeated or patched under a closed gate.
+      if (target.desired.reason !== initialReason || !target.binding.createDispatched)
+        throw new RevisionReview("PANEL_ACCESS_WRITES_DISABLED");
+      readOnly = true;
+    }
     let { binding } = target;
     if (binding.legacyCreatedAt) {
       legacyBinding = binding;
-      readOnlyImport = !!target.importedBoundary || (target.importedExtension &&
+      readOnly = !!target.importedBoundary || (target.importedExtension &&
         !target.desired.reason.startsWith("ADMIN_") && target.desired.reason !== "SERVICE_HOLD_RELEASED");
     }
     if (binding.blockedReason && (target.desired.enabled || target.desired.reason === "PERIOD_BOUNDARY" || target.desired.reason.startsWith("ADMIN_"))) throw new RevisionReview(binding.blockedReason);
     verifyingCreate = binding.createDispatched && binding.remoteUserId === null;
-    let user = await read(binding);
+    let user = await read(binding, !binding.createDispatched && target.desired.reason === initialReason);
     // A lost response (or crash after reservation) is not proof that creation failed.
     // Keep verifying the original name + marker even if identity lookup is unavailable.
     if (!user && binding.createDispatched) {
@@ -126,7 +136,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
     }
     if (!user && target.desired.enabled) {
       if (target.importedExtension) throw new RevisionReview("PANEL_IDENTITY_CONFLICT");
-      if (await guardedRevision(job, budget, db => knownPanelProfile(db, panel, job.userId))) {
+      if (await guardedRevision(job, budget, db => knownPanelProfile(db, panel, job.userId, target.desired.reason === initialReason))) {
         throw new RevisionReview("PANEL_EXISTING_PROFILE_REVIEW");
       }
       const profile = absoluteProfile(target.desired);
@@ -136,10 +146,20 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
         if (current.email !== verified.email || current.telegramId !== verified.telegramId)
           throw new RevisionReview("PANEL_IDENTITY_UNVERIFIED");
       });
-      const lookup = await lookupFirstProfile(panel, verified, checkLookup);
-      if (lookup !== "ABSENT") throw new RevisionReview(lookup);
+      const initial = target.desired.reason === initialReason;
+      if (initial) {
+        await guard();
+        await panel.accessWrites!.assertSupported();
+      }
+      if (initial && !verified.email && !verified.telegramId) {
+        // No contact to search. Neither a missing response nor metadata attests name visibility.
+        if (!absence) throw new RevisionReview("PANEL_LOOKUP_INCOMPLETE");
+      } else {
+        const lookup = await lookupFirstProfile(panel, verified, checkLookup);
+        if (lookup !== "ABSENT") throw new RevisionReview(lookup);
+      }
       await write(() => panel.createUser(binding.username, binding.marker, profile, panel.updateContacts ? verified : undefined),
-        { firstCreate: binding, contacts: verified, panel });
+        { firstCreate: binding, contacts: verified, panel, initial, absence });
       binding = { ...binding, createDispatched: true };
       user = await read(binding);
       if (!user) throw new RemnawaveError("unavailable", null, "Create requires read-back");
@@ -215,7 +235,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
         }
       }
     }
-    if (!readOnlyImport && user?.status === "ACTIVE" && target.desired.enabled && panel.updateContacts &&
+    if (!readOnly && user?.status === "ACTIVE" && target.desired.enabled && panel.updateContacts &&
         coversProfile(user, absoluteProfile(target.desired))) {
       const trusted = await contacts();
       const { patch, conflict } = contactChanges(user, trusted);

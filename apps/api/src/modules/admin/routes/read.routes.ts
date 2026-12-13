@@ -1,3 +1,4 @@
+import { initialOffer } from "../initial-grant";
 import { coverage, termType, unlimitedPreset, unlimitedSince } from "../../subscriptions/term";
 import { sessionClient, sessionNetwork } from "../../auth/session-presentation";
 import { sessionIps } from "../../auth/session.service";
@@ -121,7 +122,7 @@ function movementDto(row: Prisma.PaymentTransactionGetPayload<{ select: typeof m
   return { ...row, amountMinor: row.amountMinor.toString() };
 }
 const periodSelect = {
-  adminEndAt: true,
+  adminEndAt: true, adminCommandId: true,
   id: true, orderId: true, serial: true, createdAt: true, startAt: true, endAt: true, deviceLimit: true,
   adjustment: { select: { id: true, effectiveAt: true, reason: true } },
 } as const;
@@ -220,10 +221,12 @@ export const adminReadRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = 
       ...(can(adminOf(req).role, "access:write") && { subscriptionLinkPolicy: row.subscriptionLinkPolicy }),
       ...(staff && { access: { hasPassword: !!password?.passwordHash, passwordRecoveryRequired: !!password?.passwordRecoveryRequired, mailAvailable: emailAvailable && !!env.MAIL_QUEUE_KEY,
         emailResetEligible: row.status === "ACTIVE" && !!row.emailVerifiedAt && !row.emailLoginDisabled && password?.providerId === row.email } }),
+      ...(currentPeriod?.kind === "ADMIN" && { administrativePeriod: true }),
       right: overview?.rightStatus ?? "EMPTY",
       ...(staff && { lastSessionAt: seen?.createdAt ?? null }),
       coverage: overview && { termType: overview.termType, endsAt: overview.coverageEndsAt, delivery: overview.delivery.status,
         periodName: currentPeriod?.snapshot?.name ?? null, deviceLimit: currentPeriod?.deviceLimit ?? null },
+      ...(!subscription && can(adminOf(req).role, "subscription:initial") && { initialOffer: await initialOffer(prisma, userId, panel) }),
       unlimitedPreset: panel?.accessWrites && overview?.termType === "FINITE" ? unlimitedPreset(new Date(summary.serverTime)) : null,
       subscription: subscription && { id: subscription.id, revision: subscription.revision, canChange: !!panel?.accessWrites, legacy: subscription.legacyUnverified,
         nextBoundaryAt: subscription.nextBoundaryAt,
