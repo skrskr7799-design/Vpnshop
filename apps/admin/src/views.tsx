@@ -24,7 +24,7 @@ import { auditOutcome } from "@vpn/ui/status/registry/audit";
 import { offerSale, offerPublication } from "@vpn/ui/status/registry/offers";
 import { contextualStatus, contextualCaption, nestedStatusSource } from "./status-presentation";
 import { Disclosure, Breadcrumbs, Button, Card, CodeDisplay, DataTable, FormField, Icon, IconButton, InfoTip, Input, Select, MetricCard, PageHeader, Pagination,
-  Timeline, Conversation, ConversationDay, ConversationMessage, ActionRail, DataListHeader, EventLog, ImpactPreview, type ImpactAppearance, type IconName } from "@vpn/ui";
+  Timeline, Conversation, ConversationDay, ConversationMessage, ActionRail, DataListCount, DataListHeader, FilterSwitch, EventLog, ImpactPreview, type ImpactAppearance, type IconName } from "@vpn/ui";
 import { formatMinorAmount, supportCategory, supportPriority, supportStatus } from "@vpn/shared";
 import { EmptyState as SemanticEmptyState } from "@vpn/ui/empty";
 import { QuietLoad, StructuralSkeleton, type SkeletonLayout } from "@vpn/ui/loading";
@@ -465,7 +465,7 @@ export function List({ title, path, columns, filters = [], destination, children
     </form>;
   return <div className="admin-list-layout">{!hideHeading && (nested ? <h2>{title}</h2> : <PageHeader title={title} />)}{children}
     {actionCount > 0 && <div className="admin-list-toolbar">
-      <div className="admin-list-toolbar-label">{data && !denied && <><span className="mz-data-list-count">{adminNumber(data.items.length)} на странице</span>
+      <div className="admin-list-toolbar-label">{data && !denied && <><DataListCount count={data.items.length} formatCount={adminNumber}/>
         {path === "/subscriptions" && !data.counts && data.unlimitedCount !== undefined && <span className="admin-meta">Бессрочных подписок · {adminNumber(data.unlimitedCount)}</span>}{search && <span className="admin-meta">Результаты поиска</span>}</>}</div>
       <ActionRail label="Управление списком" appearance={actionCount > 1 ? "unified" : "individual"}>
         {canSearch && <IconButton icon={SearchIcon} label="Поиск записи" title="Поиск записи" type="button" aria-expanded={panel === "search"} aria-controls={panelId + "-search"} disabled={creationActive} data-selected={Boolean(search) || undefined} onClick={() => togglePanel("search")} />}
@@ -494,13 +494,11 @@ export function List({ title, path, columns, filters = [], destination, children
       </p>}
       {filterForm}
     </div>}
-    {sessions && data?.sessionCounts && <div role="group" aria-label="Выбор сеансов">
-      {(["all", "active", "history"] as const).map(key => <Button key={key} variant="secondary" aria-pressed={section === key}
-        onClick={() => { const next = new URLSearchParams(params); next.set("section", key); next.delete("cursor"); setParams(next); }}>
-        {key === "all" ? "Все" : key === "active" ? "Активные · " + adminNumber(data.sessionCounts!.active)
-          : "История · " + adminNumber(data.sessionCounts!.history)}
-      </Button>)}
-    </div>}
+    {sessions && !denied && <FilterSwitch label="Выбор сеансов" value={section} items={[
+      {value:"all",label:"Все"},
+      {value:"active",label:"Активные",count:data?.sessionCounts && adminNumber(data.sessionCounts.active)},
+      {value:"history",label:"История",count:data?.sessionCounts && adminNumber(data.sessionCounts.history)},
+    ]} onChange={key => { const next = new URLSearchParams(params); next.set("section", key); next.delete("cursor"); setParams(next); }}/>} 
     {path === "/subscriptions" && data?.counts && !denied && <SubscriptionTotals counts={data.counts}/>}
     {(!search || denied) && <RequestState state={query} layout="records" label="Загружаем список…" retryInToolbar={canRefresh} />}
     {data && (data.items.length > 0 || emptyConfirmed) && <section className="admin-list-results" aria-label={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"}>
@@ -823,7 +821,7 @@ export function PlanDetail({ actions }: { actions?: (plan: Row, offers: Row[], p
     {actions?.(data.plan, current, data.publications ?? [], "schedule", query.isError)}
     <section className="admin-plan-history" aria-label="История предложений">
       <h2>История предложений</h2>
-      <ReadListToolbar label="Управление историей предложений" state={query} context={<span className="mz-data-list-count">{adminNumber(data.items.length)} на странице</span>}
+      <ReadListToolbar label="Управление историей предложений" state={query} context={<DataListCount count={data.items.length} formatCount={adminNumber}/>}
         onFirst={cursor ? () => setParams({}, { state }) : undefined}
         onNext={data.nextCursor ? () => setParams({ cursor: data.nextCursor! }, { state }) : undefined} />
       {(data.items.length > 0 || (!query.isError && !query.isPending)) && <Table recordCards rows={data.items} paginated={Boolean(cursor)} emptyConfirmed={!query.isError && !query.isPending} columns={["id", "version", "name", "amount", "deviceLimit", "durationMonths", "publishedAt", "withdrawnAt"]} />}
