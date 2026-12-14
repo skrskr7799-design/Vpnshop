@@ -10,7 +10,7 @@ import { MZT_RESERVED_NAMES } from "@vpn/shared";
 import { publicationComparison, offerCurrencies, offerCurrency, offerDuration, offerDurations, offerMajorInput, offerMinorInput, publicationGroups, type OfferCurrency } from "./operational-presentation";
 import { useMemo, useState, type ComponentType } from "react";
 import type { OwnerDevices, PanelAccessManagement } from "@vpn/shared";
-import { ActionPortal, ActionRail, Button, Checkbox, Feedback, CodeDisplay, Disclosure, FormField, Input, PrecisionInput, Select, Tabs, type CommandDockItem } from "@vpn/ui";
+import { ActionPortal, ActionRail, Button, DataListCount, Checkbox, Feedback, CodeDisplay, Disclosure, FormField, Input, PrecisionInput, Select, Tabs, type CommandDockItem } from "@vpn/ui";
 import { createDraftPlanCode } from "./plan-code";
 import { describeWarningSeconds } from "./operations-presentation";
 import { Link } from "react-router";
@@ -451,7 +451,7 @@ function Refunds({ row }: { row: Row }) {
     <p>Одобрение резервирует сумму. Исполнение провайдером закрыто до приёмки интеграции.</p>
     <RequestState state={query} retryInToolbar={Boolean(query.data) && !readDenied(query) && !requestActive && activeApprovals.length === 0} />
     {query.data && !readDenied(query) && <ReadListToolbar label="Управление намерениями возврата" state={query} refreshLabel="Обновить намерения возврата"
-      disabled={requestActive || activeApprovals.length > 0} context={<span className="mz-data-list-count">{adminNumber(query.data.items.length)} на странице</span>} />}
+      disabled={requestActive || activeApprovals.length > 0} context={<DataListCount count={query.data.items.length} formatCount={adminNumber}/>} />}
     {query.data && !readDenied(query) && (query.data.items.length > 0 || (!query.isError && !query.isPending)) && <Table recordCards statusSource="refund-intent" rows={query.data.items} emptyConfirmed={!query.isError && !query.isPending} columns={["id", "status", "amountMinor", "currency", "expiresAt"]} />}
     {!readDenied(query) && query.data?.items.filter(refund => refund.status === "AWAITING_APPROVAL" && refund.initiatorId !== actor).map(refund =>
       <Action key={refund.id} readUnavailable={query.isError} retainWhileActive onActivityChange={approvalActivity[refund.id]} title={"Одобрить возврат · " + shortReference(refund.id)} operation="refund.approve"
