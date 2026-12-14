@@ -60,3 +60,12 @@ it("covers real staff enrollment, adoption and email fields without conflating t
   expect(audienceStatusSource("UNKNOWN")).toBeUndefined();
   expect(contextualStatus(audienceStatusSource("COMPENSATE"), "status", "REVOKED")?.known).toBe(false);
 });
+
+it("recognizes archive, invitation and reset states only in their staff contexts", () => {
+  expect(contextualCaption("/staff","status","ARCHIVED")).toBe("В архиве");
+  for (const code of ["ACTIVE","EXPIRED","CONSUMED","REPLACED","ISSUER_INVALIDATED","REVOKED"])
+    expect(contextualStatus("/staff/invitations","status",code)?.known).toBe(true);
+  for (const code of ["PENDING","APPROVED","EXPIRED","STALE","CANCELED"])
+    expect(contextualStatus("/staff/fixture/resets","status",code)?.known).toBe(true);
+  expect(contextualStatus("/users","status","ARCHIVED")?.known).toBe(false);
+});

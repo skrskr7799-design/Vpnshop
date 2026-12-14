@@ -468,3 +468,60 @@ it("activation policy serializes an OWNER restoring strict mode against an ADMIN
     expect(await prisma.auditLog.count({ where: { action: activation } })).toBe(0);
   }
 });
+
+it("requires sensitive reasons and forbids foreign self-change and non-owner staff writes", async () => {
+  const owner = await createEnrolledAdmin("owner04@example.invalid","OWNER");
+  for (const role of ["ADMIN","SUPPORT"] as const) {
+    const actor = await createEnrolledAdmin(role.toLowerCase()+"04@example.invalid",role);
+    const client = as(adminApp, actor.sessionToken);
+    for (const route of ["/staff/invitations", "/staff/"+owner.userId+"/resets", "/staff/"+owner.userId+"/passkeys"])
+      expect((await client.get("/api"+route)).statusCode).toBe(403);
+    for (const operation of ["staff.archive","staff.unarchive","staff.passkeys.revoke","staff.invite.revoke","staff.totp.cancel"])
+      expect((await direct(actor.sessionToken, operation, owner.userId, 1, {})).statusCode).toBe(403);
+    expect((await client.command("staff.self.password.change", owner.userId, 1,
+      { newPassword: permanent, confirmation: permanent })).statusCode).toBe(403);
+    expect((await direct(owner.sessionToken, "staff.archive", actor.userId, 1, {})).statusCode).toBe(400);
+    expect((await direct(owner.sessionToken, "staff.sessions.revoke", actor.userId, 1, {})).statusCode).toBe(403);
+  }
+});
+
+it.each(["staff.password.reset", "staff.status"])("fences self password change against %s and outstanding login stages", async operation => {
+  const owner = await createEnrolledAdmin("other@example.invalid","OWNER");
+  const actor = await createEnrolledAdmin("change@example.invalid","OWNER");
+  const prior = await adminLogin({ username: actor.username, password: PASSWORD }, ctx);
+  expect(prior.step).toBe("verify_2fa");
+  const self = as(adminApp, actor.sessionToken);
+  const admin = as(adminApp, owner.sessionToken);
+  const pair = await Promise.all([
+    admin.command(operation, actor.userId, 1, operation === "staff.status" ? { status:"DEACTIVATED" } : { temporaryPassword:temp }),
+    self.command("staff.self.password.change", actor.userId, 1, { newPassword: permanent, confirmation: permanent }),
+  ]);
+  expect(pair.filter(response => response.statusCode === 200)).toHaveLength(1);
+  expect([401,409]).toContain(pair.find(response => response.statusCode !== 200)!.statusCode);
+  expect(await prisma.staffChallenge.count({ where: { userId: actor.userId, consumedAt:null } })).toBe(0);
+  expect(await prisma.adminSession.count({ where: { userId: actor.userId, revokedAt:null } })).toBe(0);
+  expect(await prisma.staffCredential.findUnique({ where: { userId: actor.userId } })).toMatchObject({ version:2 });
+});
+
+it("preserves TOTP across forced replacement and deactivation, never reauthorizes the old invitation", async () => {
+  const first = await createEnrolledAdmin("leader@example.invalid","OWNER");
+  const issuer = await createEnrolledAdmin("issuer@example.invalid","OWNER");
+  const admin = as(adminApp, first.sessionToken);
+  const email = "new@example.invalid";
+  const issued = await as(adminApp, issuer.sessionToken).command("staff.invite", email, 0, { email,role:"SUPPORT" });
+  const id = issuer.userId;
+  const replace = async (password: string, next: string) => {
+    const login = await adminLogin({ username:issuer.username, password }, ctx);
+    if (login.step !== "change_password") throw new Error("Missing temporary password stage");
+    expect((await changeTemporaryStaffPassword(login.stageToken, next, ctx)).step).toBe("verify_2fa");
+  };
+  expect((await admin.command("staff.password.reset", id, 1, { temporaryPassword:temp })).statusCode).toBe(200);
+  await replace(temp,permanent);
+  const version = (await prisma.staffCredential.findUniqueOrThrow({ where:{ userId:id } })).version;
+  expect((await admin.command("staff.status", id, version, { status:"BLOCKED" })).statusCode).toBe(200);
+  expect((await admin.command("staff.status", id, version+1, { status:"DEACTIVATED" })).statusCode).toBe(200);
+  expect((await admin.command("staff.restore", id, version+2, { temporaryPassword:temp })).statusCode).toBe(200);
+  await replace(temp,permanent);
+  expect((await admin.post("/api/auth/invitations/accept", { token:issued.json().invitationToken,password:permanent })).json().error.code).toBe("INVITE_INVALID");
+  expect(await prisma.adminTotp.count({where:{userId:id}})).toBe(1);
+});

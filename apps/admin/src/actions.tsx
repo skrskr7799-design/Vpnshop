@@ -449,7 +449,8 @@ export function StaffActions({ row }: { row: Row }) {
   const context = String(row.username ?? row.id);
   const identity = { permission: "staff:write", target: row.id, version, context, retainWhileActive: true };
   const allowed = useCan("staff:write");
-  const mutable = row.version !== null && row.status !== "DEACTIVATED";
+  const audit = useCan("audit:read");
+  const mutable = row.version !== null && row.status !== "DEACTIVATED" && row.status !== "ARCHIVED";
   const other = row.id !== current && mutable;
   const [activeIds, setActiveIds] = useState<string[]>([]);
   const activity = useMemo(() => Object.fromEntries(["profile","role","password","totp","request","sessions","status","deactivate"].map(id => [id, (active: boolean) => {
@@ -458,10 +459,20 @@ export function StaffActions({ row }: { row: Row }) {
   const locked = (...ids: string[]) => ids.some(id => activeIds.includes(id));
   return <>
     <div className="actions" aria-label="Связанные разделы сотрудника"><Link className="mz-navigation-link" to={`/staff/${row.id}/sessions`}>Сессии сотрудника <ArrowRightIcon size={16}/></Link>
-      <Link className="mz-navigation-link" to={`/audit?entityId=${row.id}`}>История действий <ArrowRightIcon size={16}/></Link></div>
-    {(row.resets as Row[] | undefined)?.filter(reset => !reset.approvedBy && reset.actorId !== current && row.id !== current).map(reset =>
-      <Action key={reset.id} {...identity} title={"Одобрить сброс TOTP · " + shortReference(reset.id)} operation="staff.totp.approve"
-        payload={{ requestId: reset.id }} />)}
+      {audit && <>
+        <Link className="mz-navigation-link" to={`/audit?actorId=${row.id}`}>Действия сотрудника <ArrowRightIcon size={16}/></Link>
+        <Link className="mz-navigation-link" to={`/audit?entityId=${row.id}`}>История учётной записи <ArrowRightIcon size={16}/></Link>
+      </>}
+      <Link className="mz-navigation-link" to={`/staff/${row.id}/passkeys`}>Ключи сотрудника <ArrowRightIcon size={16}/></Link>
+      <Link className="mz-navigation-link" to={`/staff/${row.id}/resets`}>Заявки на сброс TOTP <ArrowRightIcon size={16}/></Link>
+    </div>
+    {allowed && row.id !== current && row.status === "DEACTIVATED" && <>
+      <Action {...identity} title="Переместить в архив" operation="staff.archive" />
+      <Action {...identity} title="Восстановить сотрудника" operation="staff.restore"
+        fields={[{ name: "temporaryPassword", label: "Новый временный пароль (24 часа)", type: "password" }]} />
+    </>}
+    {allowed && row.id !== current && row.status === "ARCHIVED" &&
+      <Action {...identity} title="Вернуть из архива без доступа" operation="staff.unarchive" />}
     {allowed && mutable && <Disclosure variant="group" label="Учётная запись" description="Профиль и роль" icon={UserIcon} lockedOpen={locked("profile","role")}>
       <Action {...identity} title="Изменить профиль сотрудника и завершить сессии" operation="staff.profile" onActivityChange={activity.profile}
         fields={[
@@ -477,8 +488,8 @@ export function StaffActions({ row }: { row: Row }) {
         <Action {...identity} title="Назначить временный пароль и завершить сессии" operation="staff.password.reset" onActivityChange={activity.password}
           fields={[{ name: "temporaryPassword", label: "Временный пароль (действует 24 часа)", type: "password" }]} />
         <Action {...identity} title="Сбросить TOTP и завершить сессии" operation="staff.totp.reset" onActivityChange={activity.totp} />
-        <Action {...identity} title="Запросить сброс TOTP с вторым подтверждением" operation="staff.totp.request" onActivityChange={activity.request}
-          fields={[{ name: "recoveryCaseId", label: "ID подтверждённого дела восстановления" }]} />
+        {row.status === "ACTIVE" && <Action {...identity} title="Запросить сброс TOTP с вторым подтверждением" operation="staff.totp.request" onActivityChange={activity.request}
+          fields={[{ name: "recoveryCaseId", label: "ID подтверждённого дела восстановления" }]} />}
       </Disclosure>
       <Disclosure variant="group" label="Контроль доступа" description="Состояние аккаунта и сеансы" icon={ShieldIcon} lockedOpen={locked("sessions","status","deactivate")}>
         <Action {...identity} title="Завершить все сессии сотрудника" operation="staff.sessions.revoke" onActivityChange={activity.sessions} />

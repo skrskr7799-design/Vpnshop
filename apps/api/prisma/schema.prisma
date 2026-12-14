@@ -948,6 +948,7 @@ model SupportReadCursor {
 }
 
 model StaffCredential {
+  archivedAt DateTime?
   passkeyInvalidatedAt DateTime?
   userId       String @id
   username     String @unique
@@ -975,6 +976,8 @@ model StaffChallenge {
 }
 
 model StaffInvite {
+  revokedAt DateTime?
+  revocationReason String?
   issuedBy   String?
   id         String @id @default(uuid())
   email      String
@@ -987,6 +990,9 @@ model StaffInvite {
 }
 
 model StaffReset {
+  requesterVersion Int?
+  canceledAt DateTime?
+  cancellationReason String?
   id         String @id @default(uuid())
   userId     String
   actorId    String

@@ -312,10 +312,42 @@ VALUES ('prior-sub','staging-test','https://panel.example.invalid','previous','v
 INSERT INTO "PeriodGrant" (id,"subscriptionId",serial,"startAt","endAt","createdAt","calendarVersion","deviceLimit","adminCommandId")
 VALUES ('prior-grant','prior-sub',1,'2026-10-01','2027-10-01','2026-10-01',1,5,'previous-command');
 INSERT INTO "AdminOperationalSettings" (id,version) VALUES ('default',17);
+INSERT INTO "User" (id,role,status,"updatedAt") VALUES ('owner04','OWNER','ACTIVE',now()),('retired04','SUPPORT','BLOCKED',now());
+INSERT INTO "StaffCredential" ("userId",username,"passwordHash","deactivatedAt")
+VALUES ('owner04','owner04','fixture',NULL), ('retired04','retired04','fixture',now());
+INSERT INTO "AdminSession" (id,"userId","tokenHash","idleExpiresAt","expiresAt") VALUES ('session04','owner04','fixture',now()+interval '1 hour',now()+interval '1 day');
+INSERT INTO "PasskeyCredential" (id,"userId",realm,"rpId","credentialId","userHandle","publicKey",counter,"deviceType","backedUp",label)
+SELECT id,id,'STAFF','example.invalid',id,id,'fixture',0,'singleDevice',false,'fixture' FROM "User" WHERE id IN ('owner04','retired04');
+INSERT INTO "StaffInvite" (id,"issuedBy",email,role,"tokenHash","expiresAt","consumedAt")
+SELECT id,'owner04',id||'@example.invalid','ADMIN',id,deadline,used FROM (VALUES
+  ('active',now()+interval '1 day',NULL), ('expired',now()-interval '1 day',NULL), ('used',now()+interval '1 day',now())) f(id,deadline,used);
+INSERT INTO "StaffReset" (id,"userId","actorId",version,"caseId","expiresAt","approvedBy")
+SELECT id,'retired04','owner04',1,'case04',"expiresAt",CASE WHEN id='used' THEN 'prior-approver' END FROM "StaffInvite";
 SQL
 pnpm exec prisma migrate deploy
 check_schema
 sql vpnshop_v250 <<'SQL'
+DO $$
+BEGIN
+  IF EXISTS (SELECT FROM "StaffInvite" WHERE "consumedAt" IS NULL AND "expiresAt" > now())
+    OR EXISTS (SELECT FROM "StaffReset" WHERE "approvedBy" IS NULL AND "expiresAt" > now())
+    OR NOT EXISTS (SELECT FROM "StaffInvite" WHERE id='active' AND "revocationReason"='MIGRATION' AND "revokedAt"="expiresAt")
+    OR NOT EXISTS (SELECT FROM "StaffReset" WHERE id='active' AND "cancellationReason"='MIGRATION' AND "canceledAt"="expiresAt")
+    OR EXISTS (SELECT FROM "StaffInvite" WHERE id<>'active' AND "revokedAt" IS NOT NULL)
+    OR EXISTS (SELECT FROM "StaffReset" WHERE id<>'active' AND "canceledAt" IS NOT NULL OR "requesterVersion" IS NOT NULL)
+    OR NOT EXISTS (SELECT FROM "StaffReset" WHERE id='used' AND "approvedBy"='prior-approver')
+    OR NOT EXISTS (SELECT FROM "StaffInvite" WHERE id='used' AND "consumedAt" IS NOT NULL)
+    OR NOT EXISTS (SELECT FROM "AdminSession" WHERE id='session04' AND "revokedAt" IS NULL)
+    OR NOT EXISTS (SELECT FROM "PasskeyCredential" WHERE id='owner04' AND "revokedAt" IS NULL)
+    OR NOT EXISTS (SELECT FROM "PasskeyCredential" WHERE id='retired04' AND "revokedAt" IS NOT NULL)
+    OR NOT EXISTS (SELECT FROM "StaffCredential" WHERE "userId"='retired04' AND "archivedAt" IS NULL AND "deactivatedAt" IS NOT NULL)
+  THEN RAISE EXCEPTION 'Staff upgrade changed historical evidence or left authority live'; END IF;
+  BEGIN
+    UPDATE "StaffCredential" SET "archivedAt"=now() WHERE "userId"='owner04';
+    RAISE EXCEPTION 'Archive check missing';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+END $$;
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT FROM "PanelBinding" WHERE "subscriptionId"='prior-sub' AND "remoteUserId"=713

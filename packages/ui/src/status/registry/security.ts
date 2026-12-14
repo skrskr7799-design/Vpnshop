@@ -34,3 +34,20 @@ export const sessionContext = {
     label: "Текущий сеанс", description: "Сеанс отмечен сервером как текущий. Не состояние VPN-подключения.",
   }),
 } as const satisfies StatusRegistry;
+
+export const staffInvitation = {
+  ACTIVE: entry("Действует", "Доступно однократное принятие.", "success", "mail"),
+  CONSUMED: entry("Принято", "Сотрудник принял приглашение.", "neutral", "user"),
+  REPLACED: entry("Заменено", "Выдано другое приглашение.", "neutral", "mail"),
+  ISSUER_INVALIDATED: entry("Полномочия утрачены", "Приглашение больше не действует.", "neutral", "lock"),
+  EXPIRED: sessionState.EXPIRED,
+  REVOKED: sessionState.REVOKED,
+} as const satisfies StatusRegistry;
+
+export const staffRecovery = {
+  PENDING: entry("Ожидает подтверждения", "Нужно решение другого владельца.", "attention", "hourglass"),
+  APPROVED: entry("Подтверждена", "Сброс подтверждён.", "success", "key"),
+  CANCELED: entry("Отменена", "Запрос закрыт без подтверждения.", "neutral", "lock"),
+  STALE: entry("Устарела", "Полномочия или учётные данные изменились.", "neutral", "lock"),
+  EXPIRED: entry("Истекла", "Срок подтверждения истёк.", "neutral", "hourglass"),
+} as const satisfies StatusRegistry;

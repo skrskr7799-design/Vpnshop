@@ -1,4 +1,4 @@
-import { staffEnrollment } from "@vpn/ui/status/registry/security";
+import { staffEnrollment, staffInvitation, staffRecovery } from "@vpn/ui/status/registry/security";
 import { panelAdoption } from "@vpn/ui/status/registry/inventory";
 import { observationState, integrationConfig, featureAvailability } from "@vpn/ui/status/registry/services";
 import { credentialState, emailState } from "@vpn/ui/status/registry/security";
@@ -7,7 +7,7 @@ import { audienceDelivery } from "@vpn/ui/status/registry/notifications";
 import { audienceResult } from "@vpn/ui/status/registry/audiences";
 import { lookupStatus, type StatusRegistry } from "@vpn/ui/status/core";
 import { supportStatus, supportPriority } from "@vpn/ui/status/registry/support";
-import { userStatus, staffStatus } from "@vpn/ui/status/registry/accounts";
+import { userStatus, staffLifecycle } from "@vpn/ui/status/registry/accounts";
 import { accountActivation, registrationState } from "@vpn/ui/status/registry/activation";
 import { orderStatus } from "@vpn/ui/status/registry/orders";
 import { paymentStatus } from "@vpn/ui/status/registry/payments";
@@ -32,7 +32,8 @@ const contexts: Readonly<Record<string, Readonly<Record<string, StatusRegistry>>
   "/payments/attempts": { status: paymentStatus },
   "/payments/cases": { status: financeCaseStatus },
   "/jobs": { status: fulfillmentJob },
-  "/staff": { status: staffStatus, enrollmentState: staffEnrollment },
+  "/staff/invitations": { status: staffInvitation },
+  "/staff": { status: staffLifecycle, enrollmentState: staffEnrollment },
   "panel-adoption": { adoptionState: panelAdoption, status: panelAdoption },
   "refund-intent": { status: refundApprovalStatus },
   "audience-notice": { status: audienceDelivery },
@@ -52,6 +53,7 @@ const contexts: Readonly<Record<string, Readonly<Record<string, StatusRegistry>>
 export function registryForField(source: string | undefined, field: string): StatusRegistry | undefined {
   if (!source) return undefined;
   const path = source.split("?")[0] ?? source;
+  if (/^\/staff\/[^/]+\/resets$/.test(path)) return field === "status" ? staffRecovery : undefined;
   if (/^\/operations\/inventory\/[^/]+\/findings$/.test(path)) return field === "adoptionState" ? panelAdoption : undefined;
   if (/^\/orders\/[^/]+\/refunds$/.test(path)) return field === "status" ? refundApprovalStatus : undefined;
   if (/^\/orders\/[^/]+\/finance$/.test(path)) return field === "status" ? paymentStatus : undefined;
@@ -102,7 +104,7 @@ export function commandStatusSource(operation: string): string | undefined {
   if (operation === "refund.request" || operation === "refund.approve") return "refund-intent";
   if (operation === "plan.schedule" || operation === "plan.cancel_schedule") return "/plans/publications";
   if (operation === "payment.case_review") return "/payments/cases";
-  if (operation === "staff.status") return "/staff";
+  if (["staff.status","staff.archive","staff.unarchive","staff.restore"].includes(operation)) return "/staff";
   if (operation === "inventory.start" || operation === "inventory.cancel") return "/operations/inventory";
   if (operation === "inventory.adopt_candidate") return "panel-adoption";
   if (operation === "user.panel_access.recheck" || operation === "user.panel_access.request") return "/operations/panel-access";

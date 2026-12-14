@@ -229,6 +229,12 @@ it("validates assignments, isolates internal triage and surfaces inactive assign
   expect(resolved.statusCode).toBe(200);
   const reopened = await member.post(cases + "/" + id + "/status", { action: "reopen" });
   expect(reopened.json().case.status).toBe("OPEN");
+  expect((await prisma.supportCase.findUniqueOrThrow({ where: { id } })).assigneeId).toBeNull();
+  const again = await mutate(reopened.json().case.updatedAt, { status: "RESOLVED", assigneeId: operator.userId });
+  const next = again.json().result.case.updatedAt;
+  expect((await mutate(next, { status: "OPEN", assigneeId: operator.userId })).statusCode).toBe(409);
+  expect((await mutate(next, { status: "OPEN" })).statusCode).toBe(200);
+  expect((await prisma.supportCase.findUniqueOrThrow({ where: { id } })).assigneeId).toBeNull();
 });
 
 it("commits one optional email job per staff reply and never includes the message", async () => {
@@ -256,4 +262,27 @@ it("commits one optional email job per staff reply and never includes the messag
   } finally {
     env.MAIL_QUEUE_KEY = original;
   }
+});
+
+it("serializes staff retirement with queued assignment and simultaneous customer reopen", async () => {
+  const member = await owner();
+  const manager = await createEnrolledAdmin("owner-race@example.invalid","OWNER");
+  const agent = await createEnrolledAdmin("agent-race@example.invalid","SUPPORT");
+  const client = as(admin, manager.sessionToken);
+  const create = async () => (await member.post(cases, { category:"ACCOUNT", subject:"Профиль", message:"Проверьте доступ" })).json().case;
+  const resolved = await create();
+  const open = await create();
+  const assigned = await client.command("support.action", resolved.id, resolved.updatedAt, { status:"RESOLVED", assigneeId:agent.userId });
+  expect(assigned.statusCode).toBe(200);
+  const [reopen, assign, retire] = await Promise.all([
+    member.post(cases + "/" + resolved.id + "/status", { action:"reopen" }),
+    client.command("support.action", open.id, open.updatedAt, { assigneeId:agent.userId }),
+    client.command("staff.status", agent.userId, 1, { status:"DEACTIVATED" }),
+  ]);
+  expect(reopen.statusCode).toBe(200);
+  expect(retire.statusCode).toBe(200);
+  expect([200,409]).toContain(assign.statusCode);
+  if (assign.statusCode === 409) expect(assign.json().error.code).toBe("INVALID_ASSIGNEE");
+  expect(await prisma.supportCase.count({ where: { status:"OPEN", assigneeId:null } })).toBe(2);
+  expect(await prisma.supportEvent.count({ where: { kind:"REOPENED" } })).toBe(1);
 });

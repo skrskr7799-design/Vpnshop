@@ -255,3 +255,134 @@ it("reconciles only a matching actor, operation, target, key and fingerprint wit
   await prisma.adminSession.updateMany({where:{userId:alice.userId},data:{revokedAt:new Date()}});
   expect((await lookup(alice)).statusCode).toBe(401);
 });
+
+it("retires only open assignments, isolates archive and restores with a fresh temporary credential", async () => {
+  const target = await createEnrolledAdmin("archive@example.invalid", "SUPPORT");
+  const id = target.userId;
+  const user = await createUser();
+  const statuses = ["OPEN", "IN_PROGRESS", "WAITING_CUSTOMER", "RESOLVED", "CLOSED"] as const;
+  const cases = await Promise.all(statuses.map(status => prisma.supportCase.create({ data: {
+    status, category: "OTHER", userId: user.id, assigneeId: id, fingerprint: status, requestKeyHash: randomUUID(),
+  } })));
+  const status = (version: number, value: string) => first.command("staff.status", id, version, { status: value });
+  expect((await first.command("staff.archive", id, 1, {})).statusCode).toBe(409);
+  expect((await status(1, "BLOCKED")).statusCode).toBe(200);
+  expect(await prisma.supportCase.count({ where: { assigneeId: id } })).toBe(5);
+  expect((await status(2, "ACTIVE")).statusCode).toBe(200);
+  const results = await Promise.all([status(3, "DEACTIVATED"), second.command("staff.status", id, 3, { status: "DEACTIVATED" })]);
+  expect(results.map(r => r.statusCode).sort()).toEqual([200, 409]);
+  expect(results.find(r => r.statusCode === 200)!.json().result.unassigned).toBe(3);
+  for (const row of cases) {
+    const next = await prisma.supportCase.findUniqueOrThrow({ where: { id: row.id } });
+    if (["CLOSED", "RESOLVED"].includes(row.status)) expect(next).toEqual(row);
+    else { expect(next.assigneeId).toBeNull(); expect(+next.updatedAt).toBeGreaterThan(+row.updatedAt); }
+  }
+  expect(await prisma.supportEvent.count()).toBe(0);
+  expect((await first.command("staff.archive", id, 4, {})).statusCode).toBe(200);
+  expect((await first.get("/api/staff")).body).not.toContain(id);
+  expect((await first.get("/api/staff?status=ARCHIVED&limit=1")).json().items).toMatchObject([{ id, status: "ARCHIVED" }]);
+  const temporaryPassword = randomUUID();
+  expect((await first.command("staff.restore", id, 5, { temporaryPassword })).statusCode).toBe(409);
+  expect((await first.command("staff.unarchive", id, 5, {})).json().result.status).toBe("DEACTIVATED");
+  expect((await status(6, "ACTIVE")).statusCode).toBe(409);
+  const restored = await first.command("staff.restore", id, 6, { temporaryPassword });
+  expect(restored.statusCode).toBe(200);
+  expect(restored.body).not.toContain(temporaryPassword);
+  const credential = await prisma.staffCredential.findUniqueOrThrow({ where: { userId: id } });
+  expect(credential).toMatchObject({ version: 7, archivedAt: null, deactivatedAt: null });
+  expect(+credential.temporaryUntil! - Date.now()).toBeCloseTo(86400000, -4);
+  expect(await prisma.adminTotp.count({ where: { userId: id } })).toBe(1);
+  expect(await prisma.supportCase.count({ where: { assigneeId: id } })).toBe(2);
+  expect((await as(app, target.sessionToken).get("/api/me")).statusCode).toBe(401);
+});
+
+it.each([["staff.role","role","ADMIN"],["staff.role","role","DISABLED"],["staff.status","status","BLOCKED"],
+  ["staff.password.reset","temporaryPassword","Test-only-temporary-04"]])("burns issuer and requester authority on %s %s %s", async (op, field, value) => {
+  const target = await createEnrolledAdmin("target@example.invalid", "SUPPORT");
+  const issue = await first.command("staff.invite", "inv@example.invalid", 0, { email: "inv@example.invalid", role: "ADMIN" });
+  const request = await first.command("staff.totp.request", target.userId, 1, { recoveryCaseId: "CASE-4" });
+  expect((await second.command(op!, alice.userId, 1, { [field!]: value })).statusCode).toBe(200);
+  if (value === "ADMIN") expect((await second.command("staff.role", alice.userId, 2, { role: "OWNER" })).statusCode).toBe(200);
+  if (value === "BLOCKED" || value === "DISABLED") expect((await second.command("staff.status", alice.userId, 2, { status: "ACTIVE" })).statusCode).toBe(200);
+  const history = await second.get("/api/staff/invitations");
+  expect(history.json().items[0].status).toBe("ISSUER_INVALIDATED");
+  expect(history.body).not.toContain(issue.json().invitationToken);
+  expect(history.body).not.toContain("tokenHash");
+  expect((await second.get("/api/staff/" + target.userId + "/resets")).json().items[0]).toMatchObject({ status: "CANCELED", approvedBy: null });
+  expect((await second.command("staff.totp.approve", target.userId, 1, { requestId: request.json().result.id })).statusCode).toBe(409);
+  expect(await prisma.staffInvite.count({ where: { expiresAt: { gt: new Date() } } })).toBe(0);
+});
+
+it("requires proof for optional reason and accepts exactly one concurrent revoke or consumption", async () => {
+  const email = "invite@example.invalid";
+  const issue = () => first.command("staff.invite", email, 0, { email, role: "SUPPORT" });
+  await issue();
+  const active = (await issue()).json();
+  const path = "/api/staff/invitations?limit=1";
+  const page = (await first.get(path)).json();
+  expect((await first.get(path + "&cursor=" + page.nextCursor)).json().items[0].status).toBe("REPLACED");
+  const body = { expectedVersion: active.result.expiresAt, command: {} };
+  const operation = "staff.invite.revoke";
+  const targetId = active.result.id;
+  expect((await send(alice, operation, targetId, body)).statusCode).toBe(403);
+  await prisma.adminTotp.update({ where: { userId: alice.userId }, data: { lastUsedStep: null } });
+  const proof = await first.post("/api/auth/step-up", { ...body, operation, targetId, permission: "staff:write",
+    password: PASSWORD, code: currentCode(alice.secret) });
+  expect(proof.statusCode).toBe(200);
+  const pair = await Promise.all([send(alice, operation, targetId, { ...body, confirmationId: proof.json().confirmationId }),
+    first.post("/api/auth/invitations/accept", { token: active.invitationToken, password: PASSWORD })]);
+  expect(pair.map(r => r.statusCode)).toSatisfy((codes: number[]) => codes.join() === "200,400" || codes.join() === "409,204");
+});
+
+it("distinguishes requester drift, expiry and explicit cancellation without inventing approval", async () => {
+  const target = await createEnrolledAdmin("cases@example.invalid", "SUPPORT");
+  const id = target.userId;
+  const request = async () => (await first.command("staff.totp.request", id, 1, { recoveryCaseId: "TEST-04" })).json().result.id;
+  const canceled = await request();
+  expect((await second.command("staff.totp.cancel", id, 1, { requestId: canceled })).statusCode).toBe(200);
+  const stale = await request();
+  const expired = await request();
+  await prisma.staffReset.update({ where: { id: expired }, data: { expiresAt: new Date(0) } });
+  await prisma.staffCredential.update({ where: { userId: alice.userId }, data: { version: { increment: 1 } } });
+  const history = (await second.get("/api/staff/" + id + "/resets")).json().items;
+  expect(history).toEqual(expect.arrayContaining(["CANCELED","STALE","EXPIRED"].map(status =>
+    expect.objectContaining({ status, canApprove: false, approvedBy: null }))));
+  expect((await second.command("staff.totp.approve", id, 1, { requestId: stale })).statusCode).toBe(409);
+});
+
+it("serializes issuer retirement with acceptance and invalidates target-side resets and previous proofs", async () => {
+  const email = "candidate04@example.invalid";
+  const invitation = await first.command("staff.invite",email,0,{email,role:"ADMIN"});
+  const request = await second.command("staff.totp.request", alice.userId, 1, { recoveryCaseId: "CASE-04" });
+  const [accept, retire] = await Promise.all([
+    first.post("/api/auth/invitations/accept", { token:invitation.json().invitationToken, password:PASSWORD }),
+    second.command("staff.status",alice.userId,1,{status:"DEACTIVATED"}),
+  ]);
+  expect(retire.statusCode).toBe(200);
+  expect([204,400]).toContain(accept.statusCode);
+  const row = await prisma.staffInvite.findUniqueOrThrow({ where:{ id:invitation.json().result.id } });
+  expect(Boolean(row.consumedAt)).toBe(accept.statusCode===204);
+  expect(Boolean(row.revokedAt)).toBe(accept.statusCode===400);
+  expect(await prisma.staffReset.findUnique({ where:{ id:request.json().result.id } })).toMatchObject({ cancellationReason:"LIFECYCLE", approvedBy:null });
+});
+
+it("paginates archived accounts with versioned replay and retains username reservations", async () => {
+  const key = randomUUID();
+  const ids = [];
+  for (const name of ["retired-one","retired-two"]) {
+    const target = await createEnrolledAdmin(name+"@example.invalid","SUPPORT");
+    ids.push(target.userId);
+    expect((await first.command("staff.status",target.userId,1,{status:"DEACTIVATED"})).statusCode).toBe(200);
+    const archive = () => first.command("staff.archive",target.userId,2,{},{key});
+    const saved = await archive();
+    expect(saved.statusCode).toBe(200);
+    expect((await archive()).json()).toEqual(saved.json());
+    expect((await first.command("staff.create","new",0,{username:target.username,role:"SUPPORT",temporaryPassword:PASSWORD})).statusCode).toBe(409);
+  }
+  const url = "/api/staff?status=ARCHIVED&limit=1";
+  const page = (await first.get(url)).json();
+  const end = (await first.get(url+"&cursor="+page.nextCursor)).json();
+  expect(end.nextCursor).toBeNull();
+  expect([page.items[0].id,end.items[0].id].sort()).toEqual(ids.sort());
+  expect((await first.get("/api/staff?cursor="+page.nextCursor)).statusCode).toBe(400);
+});

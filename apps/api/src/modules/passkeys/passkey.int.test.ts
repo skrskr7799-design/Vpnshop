@@ -425,3 +425,73 @@ it.each(["token", "staff"] as const)("revokes customer access on %s recovery but
     expect((await inject(customer, app, { url: "/api/auth/me", cookies: { vpn_at: second.accessToken } })).statusCode).toBe(401);
   } finally { await Promise.all([app.close(), adminApp.close()]); }
 });
+
+it.each(["OWNER","ADMIN","SUPPORT"] as const)("mzt_admin self password replacement for %s preserves factors and revokes sessions", async role => {
+  env.ADMIN_2FA_POLICY = "required";
+  const app = await buildTestAdminApp();
+  try {
+    bind(app, staff);
+    const account = await passkeyDatabaseScope.run(prisma, () => createEnrolledAdmin("change@example.invalid", role));
+    const { userId: targetId } = account;
+    const client = as(app, account.sessionToken);
+    await prisma.adminTotp.update({ where: { userId: targetId }, data: { lastUsedStep: null } });
+    await prisma.passkeyCredential.create({ data: { userId: targetId, realm: "STAFF", rpId: "admin.example.invalid",
+      credentialId: randomUUID(), userHandle: randomUUID(), counter: 0n, transports: [], publicKey: Buffer.from("fixture"), deviceType: "singleDevice", backedUp: false, label: "fixture" } });
+    const newPassword = randomUUID();
+    const operation = "staff.self.password.change";
+    const body = { expectedVersion: "1", command: { newPassword, confirmation: newPassword } };
+    const step = { ...body, operation, targetId, permission: "security:self", code: currentCode(account.secret), password: PASSWORD };
+    expect((await client.post("/api/auth/step-up", { ...step, password: newPassword })).statusCode).toBe(401);
+    expect((await client.post("/api/auth/step-up", { ...step, command: { newPassword, confirmation: PASSWORD } })).statusCode).toBe(400);
+    const proof = await client.post("/api/auth/step-up", step);
+    expect(proof.statusCode, proof.body).toBe(200);
+    const response = await inject(staff, app, { method: "POST", url: "/api/commands/" + operation + "/" + targetId,
+      headers: { origin: env.ADMIN_ORIGIN, "idempotency-key": randomUUID() }, cookies: { vpn_admin: account.sessionToken },
+      payload: { ...body, confirmationId: proof.json().confirmationId } });
+    expect(response.statusCode, response.body).toBe(200);
+    expect((await client.get("/api/me")).statusCode).toBe(401);
+    const credential = await staff.staffCredential.findUniqueOrThrow({ where: { userId: targetId } });
+    expect(credential).toMatchObject({ version: 2, temporaryUntil: null });
+    expect(await staff.passkeyCredential.count({ where: { userId: targetId, revokedAt: null } })).toBe(1);
+    expect(await staff.adminTotp.count({ where: { userId: targetId } })).toBe(1);
+    expect(JSON.stringify([response.body, await staff.auditLog.findMany(), await staff.adminCommand.findMany()])).not.toContain(newPassword);
+    const login = await client.post("/api/auth/login", { username: account.username, password: newPassword });
+    expect(login.json().step).toBe("verify_2fa");
+  } finally { await app.close(); }
+});
+
+it("mzt_admin isolates staff keys by owner and realm and archives without DELETE", async () => {
+  env.ADMIN_2FA_POLICY = "required";
+  const app = await buildTestAdminApp();
+  try {
+    bind(app, staff);
+    await passkeyDatabaseScope.run(staff, async () => {
+      const owner = await createEnrolledAdmin("leader@example.invalid","OWNER");
+      const member = await createEnrolledAdmin("member@example.invalid","ADMIN");
+      const id = member.userId;
+      const client = as(app, owner.sessionToken);
+      const key = (userId: string, realm: "STAFF" | "CUSTOMER") => prisma.passkeyCredential.create({ data: {
+        userId, realm, rpId: "admin.example.invalid", credentialId: randomUUID(), userHandle: randomUUID(),
+        counter: 0n, transports: [], publicKey: Buffer.from("fixture"), deviceType: "singleDevice", backedUp: false, label: "key" } });
+      const one = await key(id, "STAFF");
+      const foreign = await key(owner.userId, "STAFF");
+      const customerKey = await key(id, "CUSTOMER");
+      await key(id, "STAFF");
+      const path = "/api/staff/" + id + "/passkeys";
+      const keys = await client.get(path);
+      expect(keys.json().items).toHaveLength(2);
+      for (const secret of [one.credentialId, one.userHandle, "publicKey", customerKey.id]) expect(keys.body).not.toContain(secret);
+      expect((await as(app, member.sessionToken).get(path)).statusCode).toBe(403);
+      for (const keyId of [foreign.id, customerKey.id])
+        expect((await client.command("staff.passkey.revoke", id, 1, { keyId })).statusCode).toBe(404);
+      expect((await client.command("staff.passkey.revoke", id, 1, { keyId: one.id })).statusCode).toBe(200);
+      expect((await client.get(path)).json().items).toHaveLength(1);
+      expect((await client.command("staff.passkeys.revoke", id, 2, {})).statusCode).toBe(200);
+      expect((await prisma.passkeyCredential.findUniqueOrThrow({ where: { id: customerKey.id } })).revokedAt).toBeNull();
+      expect((await client.command("staff.status", id, 3, { status: "DEACTIVATED" })).statusCode).toBe(200);
+      expect((await client.command("staff.archive", id, 4, {})).statusCode).toBe(200);
+      expect((await client.get("/api/staff?status=ARCHIVED")).json().items[0].id).toBe(id);
+      expect(await staff.$queryRaw`SELECT has_table_privilege(current_user, '"User"', 'DELETE') AS allowed`).toEqual([{ allowed: false }]);
+    });
+  } finally { await app.close(); }
+});

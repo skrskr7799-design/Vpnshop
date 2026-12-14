@@ -283,7 +283,7 @@ export async function changeCustomerCase(userId: string, id: string, key: string
     await db.supportEvent.create({ data: {
       caseId: id, author: "CUSTOMER", actorId: userId, kind: action === "close" ? "CLOSED" : "REOPENED", fromStatus: row.status, toStatus: status, requestKeyHash, fingerprint: action, createdAt: now,
     } });
-    return { case: summary(await db.supportCase.update({ where: { id }, data: { status, updatedAt: now } })) };
+    return { case: summary(await db.supportCase.update({ where: { id }, data: { status, updatedAt: now, ...(action === "reopen" && { assigneeId: null }) } })) };
   });
 }
 
@@ -293,6 +293,8 @@ async function applyStaffChange(ctx: CommandContext, input: CaseChange) {
   expectVersion(ctx.expectedVersion, row.updatedAt);
   const status = input.status ?? (input.publicReply ? "WAITING_CUSTOMER" : row.status);
   requireTransition(row.status, status);
+  const reopening = row.status === "RESOLVED" && status === "OPEN";
+  if (reopening && input.assigneeId) throw new AppError(409, "INVALID_ASSIGNEE");
   if (input.publicReply && (row.status === "CLOSED" || row.status === "RESOLVED" && status !== "OPEN"))
     throw new AppError(409, "CASE_RESOLVED");
   if (input.assigneeId && !await ctx.db.user.findFirst({ where: { id: input.assigneeId, ...eligibleStaff }, select: { id: true } }))
@@ -312,7 +314,7 @@ async function applyStaffChange(ctx: CommandContext, input: CaseChange) {
     if (owner?.email) await enqueueMail(ctx.db, supportUpdateMail(owner.email, id), new Date(+now + 86_400_000));
   }
   const updated = await ctx.db.supportCase.update({ where: { id }, data: {
-    status, updatedAt: now, priority: input.priority, assigneeId: input.assigneeId,
+    status, updatedAt: now, priority: input.priority, assigneeId: reopening ? null : input.assigneeId,
   } });
   const { subject: _privateSubject, ...caseState } = summary(updated);
   return { case: caseState, before: row.status, after: status, replied: !!input.publicReply,

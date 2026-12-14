@@ -717,9 +717,9 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
   }
   assert.equal(metrics.responsive.length, screens.length * viewports.length, "Full responsive matrix retained");
   if (site === "admin") {
-    assert.equal(screens.filter(screen=>screen.listActions).length,22,"All 21 List sites plus nested finance attempt variant must remain in the action matrix");
-    assert.equal(metrics.listActions.length,22*viewports.length,"Full List action matrix retained");
-    console.log(`Admin RF-02D: ${metrics.listActions.length} scoped action checks across 21 List sites plus finance variant`);
+    assert.equal(screens.filter(screen=>screen.listActions).length,25,"All 24 List sites plus nested finance attempt variant must remain in the action matrix");
+    assert.equal(metrics.listActions.length,25*viewports.length,"Full List action matrix retained");
+    console.log(`Admin RF-02D: ${metrics.listActions.length} scoped action checks across 24 List sites plus finance variant`);
   }
   assert.equal(metrics.screenshots.count, captureScreenshots ? screens.length * snapshotWidths.length : 0, "Screenshot mode evidence count");
   assert.equal(metrics.screenshots.supplemental.length,captureScreenshots?screens.filter(s=>s.captureEnd).length*3:0,"Supplemental form-end evidence count");

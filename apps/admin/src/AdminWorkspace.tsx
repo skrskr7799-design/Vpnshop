@@ -17,7 +17,7 @@ import { StatusView } from "@vpn/ui/status";
 import { StatusSymbol } from "@vpn/ui/status/symbols";
 import { lookupStatus } from "@vpn/ui/status/core";
 import { supportStatus as ticketStates, supportPriority as ticketPriorities } from "@vpn/ui/status/registry/support";
-import { userStatus, staffStatus } from "@vpn/ui/status/registry/accounts";
+import { userStatus, staffLifecycle as staffStatus } from "@vpn/ui/status/registry/accounts";
 import { accountActivation } from "@vpn/ui/status/registry/activation";
 import { deliveryStatus } from "@vpn/ui/status/registry/access";
 import { subscriptionRight } from "@vpn/ui/status/registry/subscriptions";
@@ -454,8 +454,10 @@ function StaffList() {
   const allowed = useCan("staff:write");
   return <List title="Сотрудники" path="/staff"
     columns={["username", "role", "status", "activeSessions", "displayName", "enrollmentState", "createdAt", "lastLoginAt"]}
-    filters={[["q", "Имя пользователя"], ["role", "Роль", ["OWNER", "ADMIN", "SUPPORT"]], ["status", "Статус", ["ACTIVE", "BLOCKED", "DEACTIVATED"]]]}
-    destination={row => "/staff/" + row.id} creation={allowed ? {label:"Добавление сотрудника", icon:UserPlusIcon, render:onActivityChange => <StaffOnboarding onActivityChange={onActivityChange}/>} : undefined} />;
+    filters={[["q", "Имя пользователя"], ["role", "Роль", ["OWNER", "ADMIN", "SUPPORT"]], ["status", "Статус", ["ACTIVE", "BLOCKED", "DEACTIVATED", "ARCHIVED"]]]}
+    destination={row => "/staff/" + row.id} creation={allowed ? {label:"Добавление сотрудника", icon:UserPlusIcon, render:onActivityChange => <StaffOnboarding onActivityChange={onActivityChange}/>} : undefined}>
+    <Link className="mz-navigation-link" to="/staff/invitations">История приглашений</Link>
+  </List>;
 }
 function OwnSessions() {
   const [securityOpen, setSecurityOpen] = useState<string | null>("sessions");
@@ -497,6 +499,11 @@ function OwnSessions() {
   return <><PageHeader title="Безопасность и сессии"/>
     <section className="mz-card panel">
     {issue && <ErrorSignal presentation={issue} appearance="edge" />}
+    <Action title="Изменить пароль" operation="staff.self.password.change" permission="security:self"
+      target={me.user.id} version={me.security.version} after={() => window.location.reload()}
+      context="После изменения пароля войдите снова. Ключи доступа и второй фактор сохранятся."
+      fields={[{ name: "newPassword", type: "password", label: "Новый пароль" },
+        { name: "confirmation", type: "password", label: "Повторите новый пароль" }]} />
     <CommandDock embedded className="mz-security-dock" label="Безопасность сотрудника" openId={securityOpen} onOpenChange={setSecurityOpen} lockedOpen={setup || codes.length ? "totp" : undefined} items={[
       ...(passkeys.available ? [{ id:"passkeys", label:"Ключи доступа", value: passkeys.keys.isError ? "Нет данных" : keyCount === undefined ? "Загрузка" : securityCount(keyCount, ["ключ","ключа","ключей"]), icon:<SecuritySymbol kind="passkey" state={keyCount === undefined ? "unknown" : keyCount ? "connected" : "empty"}/>, content:<StaffPasskeys embedded/> }] : []),
       { id:"totp", label:"2FA", value: me.security.policy === "disabled" ? "Отключена" : me.security.enrolled ? "Подключена" : "Не подключена", icon:<SecuritySymbol kind="2fa" state={me.security.policy === "disabled" ? "empty" : me.security.enrolled ? "connected" : me.security.policy === "required" ? "attention" : "empty"}/>, content:<section className="mz-security-content"><h2 className="mz-visually-hidden">Двухфакторная аутентификация</h2>
@@ -714,9 +721,34 @@ export default function AdminWorkspace() {
       <Route path="staff/:id" element={<Permit permission="staff:read"><Detail title="Сотрудник" path="/staff" hideTitle>{row => <>
         <StaffProfile row={row} /><StaffActions key={row.id} row={row} />
         <Disclosure variant="group" icon={TerminalSquareIcon} label="Техническая информация" description="Идентификаторы и служебные данные">
-          <Facts statusSource="/staff" data={row} keys={Object.keys(row).filter(key => !staffProfileFields.includes(key) && key !== "role" && key !== "status")} />
+          <Facts statusSource="/staff" data={row} keys={Object.keys(row).filter(key => !staffProfileFields.includes(key) && key !== "role" && key !== "status" && key !== "resets")} />
         </Disclosure>
       </>}</Detail></Permit>} />
+      <Route path="staff/invitations" element={<Permit permission="staff:read">
+        <List title="Приглашения сотрудников" path="/staff/invitations" columns={["email","role","status","expiresAt","id"]}
+          actions={rows => rows.filter(r => r.status === "ACTIVE").map(r =>
+            <Action key={r.id} title={"Отозвать приглашение · " + r.email} operation="staff.invite.revoke" permission="staff:write"
+              target={r.id} version={String(r.expiresAt)} context={String(r.email)} />)} />
+      </Permit>} />
+      <Route path="staff/:id/passkeys" element={<Permit permission="staff:read">
+        <Detail title="Ключи сотрудника" path="/staff">{staff => <List title="Ключи доступа" nested path={`/staff/${staff.id}/passkeys`}
+          columns={["label","createdAt","lastUsedAt","id"]} actions={rows => rows.length ? <>
+            {rows.map(r => <Action key={r.id} title={"Отозвать ключ · " + r.label + " · " + shortReference(r.id)}
+              operation="staff.passkey.revoke" payload={{ keyId:r.id }} permission="staff:write" version={String(staff.version)}
+              target={staff.id} context={String(staff.username)} />)}
+            <Action title="Отозвать все ключи и завершить сеансы" operation="staff.passkeys.revoke" permission="staff:write"
+              version={String(staff.version)} target={staff.id} context={String(staff.username)} /></> : null} />}</Detail>
+      </Permit>} />
+      <Route path="staff/:id/resets" element={<Permit permission="staff:read">
+        <Detail title="Восстановление TOTP" path="/staff">{staff => <List title="Заявки на сброс TOTP" nested path={`/staff/${staff.id}/resets`}
+          columns={["caseId","status","expiresAt","actorId","approvedBy","id"]} actions={rows => rows.map(r =>
+            <div key={r.id}>{r.canApprove === true && <Action title={"Одобрить сброс TOTP · " + r.caseId}
+              operation="staff.totp.approve" payload={{ requestId:r.id }} permission="staff:write" version={String(staff.version)}
+              target={staff.id} context={String(staff.username)} />}
+              {r.status === "PENDING" && <Action title={"Отменить заявку · " + r.caseId} operation="staff.totp.cancel"
+                payload={{ requestId:r.id }} permission="staff:write" version={String(staff.version)} target={staff.id}
+                context={String(staff.username)} />}</div>)} />}</Detail>
+      </Permit>} />
       <Route path="staff/:id/sessions" element={<Permit permission="staff:read">
         <Detail title="Сессии сотрудника" path="/staff">{staff => <List title="Устройства" nested path={`/staff/${staff.id}/sessions`}
           columns={[]} listTitle="Сеансы сотрудника" emptyTitle="Сеансов пока нет" renderRows={rows => <SessionCards rows={rows} action={row =>

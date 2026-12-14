@@ -34,6 +34,8 @@ export function Action({ title, operation, permission, target, version, fields =
 }) {
   const allowed = useCan(permission);
   const policy = adminCommandPolicy(operation, payload);
+  const optionalReason = !policy.reason && policy.stepUp && operation.startsWith("staff.") &&
+    !["staff.create","staff.invite","staff.self.password.change"].includes(operation);
   const presentation = commandPresentation(operation, payload);
   const needsCode = useSession()?.security?.requiresTotp ?? true;
   const cache = useQueryClient();
@@ -99,8 +101,12 @@ export function Action({ title, operation, permission, target, version, fields =
       setError({ kind: "validation", tone: "attention", recovery: "correct-input", outcome: "not-applicable", title: "Проверьте данные", description: "Введите текст ответа." });
       return;
     }
+    if (operation === "staff.self.password.change" && command.newPassword !== command.confirmation) {
+      setError({ kind: "validation", tone: "attention", recovery: "correct-input", outcome: "not-applicable", title: "Проверьте пароль", description: "Новые пароли не совпадают." });
+      return;
+    }
     const prepared = { targetId: typeof target === "function" ? target(command) : target,
-      command, expectedVersion: String(version), ...(policy.reason && { reason: String(values.get("reason") ?? "").trim() }) };
+      command, expectedVersion: String(version), ...((policy.reason || optionalReason && String(values.get("reason") ?? "").trim()) && { reason: String(values.get("reason") ?? "").trim() }) };
     // Freeze display facts together with the already immutable command envelope. Never send review metadata.
     const before = policy.stepUp ? baseline?.(command) : undefined;
     const safeBefore = before && Object.fromEntries(Object.entries(before).filter(([key]) => !fields.some(field=>field.name===key && field.type==="password")));
@@ -239,8 +245,17 @@ export function Action({ title, operation, permission, target, version, fields =
           : field.type === "number" && field.precision ? <PrecisionInput {...control} name={field.name} type="number" unit={field.precision.unit} leadingIcon={field.precision.icon} defaultValue={field.value} min={field.min} max={field.max} required={field.required ?? true} />
           : <Input {...control} name={field.name} type={field.type ?? "text"} defaultValue={field.value} min={field.min} max={field.max} required={field.required ?? true} />}
       </FormField>)}
-      {policy.reason && <FormField label="Причина изменения" hint="Укажите причину для журнала действий.">{control =>
-        <Textarea {...control} name="reason" minLength={5} maxLength={500} rows={2} required />}</FormField>}
+      {fields.some(field => field.name === "temporaryPassword") && <Button type="button" variant="secondary" onClick={event => {
+        const input = event.currentTarget.form?.elements.namedItem("temporaryPassword");
+        if (input instanceof HTMLInputElement) {
+          const bytes = crypto.getRandomValues(new Uint8Array(18));
+          input.value = btoa(String.fromCharCode(...bytes));
+          input.focus();
+          input.select();
+        }
+      }}>Сгенерировать временный пароль</Button>}
+      {(policy.reason || optionalReason) && <FormField label={policy.reason ? "Причина изменения" : "Причина изменения (необязательно)"} hint="Укажите причину для журнала действий.">{control =>
+        <Textarea {...control} name="reason" minLength={5} maxLength={500} rows={2} required={policy.reason} />}</FormField>}
       {readUnavailable && <p className="admin-meta" role="status">Обновите сведения перед новой операцией.</p>}
       {!inlineReply && <LivingActionButton disabled={readUnavailable || submitDisabled} type="submit" variant={presentation.danger && !policy.stepUp ? "danger" : "secondary"} working={pending} label={policy.stepUp ? "Проверить изменения" : title}/>}
     </form>}
@@ -281,5 +296,7 @@ export function Action({ title, operation, permission, target, version, fields =
     </SecureConfirmationDialog>
   </>;
   return inlineReply ? <section className="command admin-support-composer" aria-label="Ответ клиенту">{content}</section> : embedded ? <section className="command mz-command-embedded" aria-label={title}>{content}</section> :
-    <Disclosure className="command" variant="action" label={title} {...presentation} icon={commandGlyph(operation, payload)} priority={priority} triggerLabel={triggerLabel} iconOnly={iconOnly} open={entry ? true : undefined} lockedOpen={retainWhileActive && active} onToggle={event => { if (!event.currentTarget.open) { setResult(undefined); if (store && typeof target==="string" && store.getSnapshot().get(target)?.operation===tracked) store.dismiss(target); } }}>{content}</Disclosure>;
+    <Disclosure className="command" variant="action" label={title} {...presentation} icon={commandGlyph(operation, payload)} priority={priority} triggerLabel={triggerLabel} iconOnly={iconOnly} open={entry ? true : undefined} lockedOpen={retainWhileActive && active} onToggle={event => { if (!event.currentTarget.open) {
+      for (const input of event.currentTarget.querySelectorAll<HTMLInputElement>('input[autocomplete="new-password"]')) input.value = "";
+      setResult(undefined); if (store && typeof target==="string" && store.getSnapshot().get(target)?.operation===tracked) store.dismiss(target); } }}>{content}</Disclosure>;
 }

@@ -4,6 +4,8 @@ const routine = new Set([
   "user.registration.cancel", "support.reply", "support.action", "settings.update",
 ]);
 const withoutReason = new Set([
+  "staff.password.reset", "staff.self.password.change", "staff.sessions.revoke", "staff.session.revoke",
+  "staff.passkey.revoke", "staff.passkeys.revoke", "staff.invite.revoke",
   "staff.create", "staff.invite", "user.password.set", "user.password.send_reset",
 ]);
 

@@ -96,6 +96,7 @@ const labels: Record<string, string> = {
   open: "Открыто", panelReady: "Подтверждено панелью", total: "Всего", new: "Новые",
   code: "Код", name: "Название", deviceLimit: "Устройства", attempts: "Попытки", revision: "Ревизия",
   createdAt: "Создано", updatedAt: "Обновлено", providerTime: "Время провайдера", reasonCode: "Причина",
+  caseId: "Дело", approvedBy: "Подтвердил", lastUsedAt: "Последнее использование", label: "Название ключа",
   receivedAt: "Получено", action: "Действие", actorId: "ID сотрудника", actorUsername: "Сотрудник", permission: "Разрешение",
   version: "Версия", category: "Категория", kind: "Тип", role: "Роль", enrollmentState: "Второй фактор",
   errors: "Ошибки", overdue: "Просрочено", stuck: "Требует сверки", awaiting: "Ожидает оплаты",

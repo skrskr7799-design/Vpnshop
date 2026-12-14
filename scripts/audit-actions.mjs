@@ -43,8 +43,8 @@ console.log("MZT action inventory:",{files,buttons,disclosures,rails,nativeExcep
 // RF-02D: prevent an added or removed List call site from silently escaping the reviewed screen matrix.
 const workspace=await readFile(join(root,"apps/admin/src/AdminWorkspace.tsx"),"utf8");
 const smoke=await readFile(join(root,"apps/admin/scripts/admin-browser-smoke.mjs"),"utf8");
-assert.equal([...workspace.matchAll(/<List\b/g)].length,21,"Review new/removed List call sites and update RF-02D browser matrix");
-assert.equal([...smoke.matchAll(/\blistActions:\s*\[/g)].length,22,"21 List routes and nested finance attempt variant need explicit action expectations");
+assert.equal([...workspace.matchAll(/<List\b/g)].length,24,"Review new/removed List call sites and update RF-02D browser matrix");
+assert.equal([...smoke.matchAll(/\blistActions:\s*\[/g)].length,25,"24 List routes and nested finance attempt variant need explicit action expectations");
 // RF-03A: reviewed secondary actions must not regress to bare text.
 const planActions=await readFile(join(root,"apps/admin/src/actions.tsx"),"utf8");
 const ownerSupport=await readFile(join(root,"apps/web/src/features/account/SupportPages.tsx"),"utf8");

@@ -228,7 +228,11 @@ const server = createServer(async (req, res) => {
   if (path === "/api/payments/transactions") return json(pages([movement, unsettledMovement]));
   if (path === "/api/jobs") return json(pages([job]));
   if (path === "/api/jobs/job-pending") return json(job);
-  if (path === "/api/staff") return json(pages([staff]));
+  if (path === "/api/staff") return json(pages([searchParams.get("status")==="ARCHIVED" ? {...staff,status:"ARCHIVED"} : staff]));
+  if (path === "/api/staff/invitations") return json(pages([{id:"invite-04",email:"new@example.invalid",role:"SUPPORT",status:"ACTIVE",expiresAt:now}]));
+  if (path === "/api/staff/staff-001/resets") return json(pages([{id:"reset-04",caseId:"CASE-04",actorId:"other",canApprove:true,status:"PENDING",expiresAt:now}]));
+  if (path === "/api/staff/staff-001/passkeys") return json(pages([{id:"key-04",label:"Ключ оператора",createdAt:now,lastUsedAt:null}]));
+  if (path === "/api/staff/retired") return json({...staff,id:"retired",status:"DEACTIVATED"});
   if (path === "/api/staff/staff-001") return json(staff);
   if (path === "/api/staff/staff-001/sessions" || path === "/api/auth/sessions") return json(pages([session, expiredSession]));
   if (path === "/api/auth/staff-passkeys") { staffKeyReads++; return json({ items: [{ id: "fixture-staff-key", label: "Ключ сотрудника", createdAt: now, lastUsedAt: null }] }); }
@@ -1253,13 +1257,15 @@ try {
   await until('(() => { const state = document.querySelector("td[data-column=enrollmentState] .mz-semantic-status[data-known=true][data-tone=success]"); return state?.querySelector(".mz-semantic-status__label")?.textContent === "Подключён" && Boolean(state.querySelector("svg")); })()');
   await until('(() => { const b = document.querySelector(".admin-list-toolbar button[aria-label=\\\"Добавление сотрудника\\\"]"); if (!b?.checkVisibility()) return false; b.click(); return true; })()');
   await click("Создать сотрудника");
+  await click("Сгенерировать временный пароль");
+  assert.equal(await evaluate('document.querySelector("input[name=temporaryPassword]").value.length'),24);
   await fill("username", "new-employee");
   await fill("temporaryPassword", fixtureTemporary);
   await confirmIdentity(false);
   await verifyCommandResult("staff.create-saved");
   await until('(() => { const link = document.getElementById("row-staff-001"); if (!link?.checkVisibility()) return false; link.click(); return true; })()');
   await until('document.querySelectorAll(".mz-disclosure--group").length === 4');
-  assert.ok(await evaluate(`(() => {const links=[...document.querySelectorAll('[aria-label="Связанные разделы сотрудника"] a')];return links.length===2&&links.every(a=>a.classList.contains('mz-navigation-link')&&a.offsetHeight>=44)&&links[0].getAttribute('href')==='/staff/staff-001/sessions'&&links[1].getAttribute('href')==='/audit?entityId=staff-001';})()`),"Staff related sections use shared accessible navigation, not mutation controls");
+  assert.ok(await evaluate(`(() => {const links=[...document.querySelectorAll('[aria-label="Связанные разделы сотрудника"] a')];return links.length===5&&links.every(a=>a.classList.contains('mz-navigation-link')&&a.offsetHeight>=44)&&links[0].getAttribute('href')==='/staff/staff-001/sessions'&&links[1].getAttribute('href')==='/audit?actorId=staff-001'&&links[2].getAttribute('href')==='/audit?entityId=staff-001'&&links[3].getAttribute('href')==='/staff/staff-001/passkeys'&&links[4].getAttribute('href')==='/staff/staff-001/resets';})()`),"Staff related sections use shared accessible navigation, not mutation controls");
   assert.ok(await evaluate('(() => { const groups=[...document.querySelectorAll(".mz-disclosure--group")]; return groups.every(g=>!g.open) && groups[3].querySelector(".mz-disclosure-label").textContent==="Техническая информация"; })()'));
   await evaluate('document.querySelectorAll(".mz-disclosure--group")[3].querySelector("summary").click()');
   await until('document.querySelectorAll(".mz-disclosure--group")[3].open');
@@ -1704,6 +1710,23 @@ try {
           await visibleControl(screen.control);
           return;
         }
+        if(screen.id==="staff-password"){
+          await click("Изменить пароль");
+          await visibleControl("input[name=confirmation]");
+          return;
+        }
+        if(screen.id==="staff-restore"){
+          await click("Восстановить сотрудника");
+          await visibleControl("input[name=temporaryPassword]");
+          return;
+        }
+        if(screen.id==="staff-archive-confirm"){
+          await click("Переместить в архив");
+          await fill("reason","Проверка архивирования");
+          await click("Проверить изменения");
+          await visibleControl("dialog[open] input[name=password]");
+          return;
+        }
         if(screen.id==="refund-form"){
           assert.ok(fullRolePermissions[role].includes("finance:refund"),"Refund visual fixture requires a server-authorized role");
           await click("Зарезервировать возврат");
@@ -1855,6 +1878,13 @@ try {
         { id: "support-thread", path: "/support/case-1", ready: "Переписка" },
         { id: "support-details-open", path: "/support/case-1", ready: "Переписка", afterLoad: true },
         { id: "staff", listActions: ["Фильтры","Обновить список","Все поля","Добавление сотрудника"], path: "/staff", ready: staff.username },
+        { id: "staff-archive", path: "/staff?status=ARCHIVED", ready: "В архиве" },
+        { id: "staff-restore", path: "/staff/retired", ready: "Восстановить сотрудника", afterLoad:true },
+        { id: "staff-archive-confirm", path: "/staff/retired", ready: "Переместить в архив", afterLoad:true, captureSelector:"dialog[open]" },
+        { id: "staff-password", path: "/security", ready: "Изменить пароль", afterLoad:true },
+        { id: "staff-invites", listActions: ["Обновить список"], path: "/staff/invitations", ready: "new@example.invalid" },
+        { id: "staff-keys", listActions: ["Обновить список"], path: "/staff/staff-001/passkeys", ready: "Ключ оператора" },
+        { id: "staff-resets", listActions: ["Обновить список"], path: "/staff/staff-001/resets", ready: "CASE-04" },
         { id: "staff-details", path: "/staff/staff-001", ready: staff.email },
         { id: "staff-sessions", listActions: ["Обновить список"], path: "/staff/staff-001/sessions", ready: "Safari · iOS" },
         { id: "security", listActions: ["Обновить список"], path: "/security", ready: "Safari · iOS" },
@@ -1941,13 +1971,16 @@ try {
       { path:"/support", api:"/api/support/cases", permission:"support:read", actions:[F,R,D] },
       { path:"/audit", api:"/api/audit", permission:"audit:read", actions:[F,R] },
       { path:"/staff", api:"/api/staff", permission:"staff:read", actions:[F,R,D], creation:{permission:"staff:write",label:"Добавление сотрудника"} },
+      { path:"/staff/invitations", api:"/api/staff/invitations", permission:"staff:read", actions:[R] },
+      { path:"/staff/staff-001/passkeys", api:"/api/staff/staff-001/passkeys", permission:"staff:read", actions:[R] },
+      { path:"/staff/staff-001/resets", api:"/api/staff/staff-001/resets", permission:"staff:read", actions:[R] },
       { path:"/staff/staff-001/sessions", api:"/api/staff/staff-001/sessions", permission:"staff:read", actions:[R] },
       { path:"/security", api:"/api/auth/sessions", permission:"security:self", actions:[R] },
       { path:"/operations/inventory", api:"/api/operations/inventory", permission:"jobs:write", actions:[R,D] },
       { path:"/operations/inventory/inventory-completed", api:"/api/operations/inventory/inventory-completed/findings", permission:"jobs:write", actions:[R,D] },
       { path:"/operations/panel-access", api:"/api/operations/panel-access", permission:"access:write", actions:[F,R,D] },
     ];
-    assert.equal(roleScreens.length,22);
+    assert.equal(roleScreens.length,25);
     const roleEvidence = [];
     const roleViewport = width => send("Emulation.setDeviceMetricsOverride", {width,height:900,deviceScaleFactor:1,mobile:width<820});
     async function roleVisit(path) {
@@ -2262,6 +2295,10 @@ try {
   if (!process.argv.includes("--atelier-fast") && process.env.MZT_VISUAL_DIR && process.env.MZT_CAPTURE_SCREENSHOTS !== "false") {
     const files = await readdir(process.env.MZT_VISUAL_DIR, { recursive: true });
     const images = files.filter(file => file.endsWith(".png"));
+    const staffImages = images.filter(file => file.startsWith("admin/staff-"));
+    console.log("Staff PNG files:",staffImages.length,staffImages.sort().join(" "));
+    for (const name of ["archive","restore","archive-confirm","password","invites","keys","resets","details","sessions","create-form"])
+      for (const width of [390,1440]) assert.ok(staffImages.includes(join("admin","staff-"+name+"-"+width+".png")));
     const registry = images.filter(file => /^admin\/(subscriptions|registry-filters|registry-customer|user-subscription)-[0-9]+[.]png$/.test(file));
     console.log("Registry PNG files:", registry.length, registry.sort().join(" "));
     for (const name of ["subscriptions","registry-filters","registry-customer","user-subscription"])

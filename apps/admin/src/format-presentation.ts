@@ -4,7 +4,7 @@ import { formatInteger } from "@vpn/shared/format/number";
 /** Explicit record fields. Do not infer a timestamp from arbitrary user text. */
 const timeFields = new Set([
   "createdAt", "updatedAt", "providerTime", "receivedAt", "publishedAt", "withdrawnAt",
-  "leaseUntil", "nextAttemptAt", "expiresAt", "observedAt", "startAt", "endAt",
+  "lastUsedAt", "leaseUntil", "nextAttemptAt", "expiresAt", "observedAt", "startAt", "endAt",
   "effectiveEndAt", "endsAt", "panelExpiresAt", "paidEndsAt", "localEndAt",
   "resultEndsAt", "purchasePauseUntil", "dueAt", "nextCheckAt", "nextBoundaryAt",
   "lastSessionAt", "verifiedAt", "readAt", "lastLoginAt", "temporaryUntil",
