@@ -2,6 +2,7 @@ import { readdir, readFile, mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { gzipSync } from "node:zlib";
 import assert from "node:assert/strict";
+import { entryBudgets } from "./frontend-budgets.mjs";
 
 const output = process.argv[2];
 assert.ok(output,"Output file is required");
@@ -23,8 +24,10 @@ for (const site of ["web", "admin"]) {
 await mkdir(dirname(output),{recursive:true});
 await writeFile(output,JSON.stringify(result,null,2)+"\n");
 console.log(JSON.stringify(Object.fromEntries(Object.entries(result).map(([site,{jsBytes,jsGzip,entryJsGzip,entryCssGzip}])=>[site,{jsBytes,jsGzip,entryJsGzip,entryCssGzip}]))));
-// Same existing limits as scripts/visual-qa.mjs; no budget increase.
+// Both checks share the owner-approved entry budget.
 for(const [site,{entryJsGzip,entryCssGzip}] of Object.entries(result)){
-  assert.ok(entryJsGzip!==null&&entryJsGzip<=150*1024,`${site} first route JS gzip budget: ${entryJsGzip} bytes / ${150*1024}`);
-  assert.ok(entryCssGzip!==null&&entryCssGzip<=25*1024,`${site} first route CSS gzip budget: ${entryCssGzip} bytes / ${25*1024}`);
+  const budget=entryBudgets(site);
+  assert.ok(entryJsGzip!==null&&entryJsGzip<=budget.js,`${site} first route JS gzip budget: ${entryJsGzip} bytes / ${budget.js}`);
+  assert.ok(entryCssGzip!==null&&entryCssGzip<=budget.css,`${site} first route CSS gzip budget: ${entryCssGzip} bytes / ${budget.css}`);
+  if(entryCssGzip>=budget.css*.95) console.warn(`${site} entry CSS above 95% of budget; review before further growth`);
 }
