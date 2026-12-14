@@ -35,6 +35,21 @@ function Panel({ children, className = "" }: { children: ReactNode; className?: 
   return <Card className={`mzt-panel ${className}`}>{children}</Card>;
 }
 
+// Owner-supplied Atelier Infinity Regular; replace this glyph with the SDK export once available.
+function InfinityChronograph({ showLabel = true }: { showLabel?: boolean }) {
+  return <div className="mzt-hero-clock">
+    <SubscriptionChronograph days={null} warning={false} />
+    <div className="mz-chronograph__reading" style={{ position: "absolute" }}>
+      <strong aria-hidden="true"><svg data-local-atelier="infinity-regular" xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor"
+        strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" focusable="false"
+        style={{ display: "block", marginBlock: "-0.2em" }}>
+        <path d="M12 12C9.9 9.1 8.6 7.5 6.2 7.5C3.65 7.5 2.25 9.55 2.25 12S3.65 16.5 6.2 16.5C8.6 16.5 9.9 14.9 12 12S15.4 7.5 17.8 7.5C20.35 7.5 21.75 9.55 21.75 12S20.35 16.5 17.8 16.5C15.4 16.5 14.1 14.9 12 12Z"/>
+      </svg></strong>{showLabel && <span>Бессрочно</span>}
+    </div>
+  </div>;
+}
+
 // The existing clock supports an empty dial. Keep its maze and omit the progress ring.
 function SubscriptionSummary(props: Parameters<typeof SubscriptionHero>[0]) {
   const sub = props.summary.subscription;
@@ -57,7 +72,7 @@ function SubscriptionSummary(props: Parameters<typeof SubscriptionHero>[0]) {
   const detail = held ? "Обратитесь в поддержку для уточнения причины приостановки."
     : review ? "Подключение требует проверки. Обратитесь в поддержку."
     : linkDisabled ? "Подписка действует, но получение ссылки ограничено."
-    : unlimitedReady ? "Платное продление не требуется."
+    : unlimitedReady ? "Без необходимости продления."
     : deliveryOrder ? "Подписка оформлена. Подготавливаем данные для подключения."
     : sub.rightStatus === "SCHEDULED" ? "Данные для подключения станут доступны после начала подписки и подготовки подключения."
     : sub.rightStatus === "EXPIRED" ? "Срок доступа истёк."
@@ -76,18 +91,7 @@ function SubscriptionSummary(props: Parameters<typeof SubscriptionHero>[0]) {
         <Link className={buttonClass()} to={primary.path}>{primary.label}</Link>
       </div>}
     </div>
-    <div className="mzt-hero-clock">
-      <SubscriptionChronograph days={null} warning={false} />
-      <div className="mz-chronograph__reading" style={{ position: "absolute" }}>
-        {/* Owner-supplied Atelier Infinity Regular; replace with the SDK export once available. */}
-        <strong aria-hidden="true"><svg data-local-atelier="infinity-regular" xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor"
-          strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" focusable="false"
-          style={{ display: "block", marginBlock: "-0.2em" }}>
-          <path d="M12 12C9.9 9.1 8.6 7.5 6.2 7.5C3.65 7.5 2.25 9.55 2.25 12S3.65 16.5 6.2 16.5C8.6 16.5 9.9 14.9 12 12S15.4 7.5 17.8 7.5C20.35 7.5 21.75 9.55 21.75 12S20.35 16.5 17.8 16.5C15.4 16.5 14.1 14.9 12 12Z"/>
-        </svg></strong><span>Бессрочно</span>
-      </div>
-    </div>
+    <InfinityChronograph />
   </Card>;
 }
 
@@ -213,7 +217,7 @@ export function PlansPage() {
   const [checkoutBlocked,setCheckoutBlocked]=useState(false);
   const inFlight = useRef(false);
   async function buy(offer: Offer) {
-    if (inFlight.current || checkoutBlocked || unresolved && unresolved.id!==offer.id) return;
+    if (inFlight.current || checkoutBlocked || unresolved && unresolved.id!==offer.id || unlimited && !unresolved) return;
     inFlight.current = true;
     const replay=unresolved?.id===offer.id;
     const key = keys.current.get(offer.id) ?? crypto.randomUUID();
@@ -241,20 +245,33 @@ export function PlansPage() {
   const basePrice = choice && catalog.data?.offers.find(offer => offer.durationMonths === 1 &&
     offer.planId === choice.planId && offer.deviceLimit === choice.deviceLimit && offer.price.currency === choice.price.currency);
   const saving = choice && basePrice ? basePrice.price.amountMinor * choice.durationMonths - choice.price.amountMinor : 0;
-  if (unlimited && !unresolved) return <><PageHeader title="Бессрочная подписка" description="Платное продление не требуется." />
-    <Link className={buttonClass("secondary")} to="/account/subscription">Моя подписка</Link></>;
+  // Do not infer an entitlement from a missing or failed overview. Existing checkout recovery stays visible.
+  if (!unresolved && !checkoutBlocked && pending === null && (overview.isPending || overview.isError)) return <>
+    <PageHeader title={renewal ? "Продление подписки" : "Тарифы"} description="Выберите срок подписки и количество устройств." />
+    <LoadState pending={overview.isPending} error={overview.error} retry={overview.refetch} layout="catalog" label="Проверяем подписку…" />
+  </>;
+  if (unlimited && overview.isSuccess && !unresolved && !checkoutBlocked && pending === null) return <>
+    <PageHeader title="Тарифы" description="Управление подпиской MZT" />
+    <div className="mzt-unlimited-plans">
+      <EmptyState kind="quiet" title="У вас бессрочная подписка" illustration={<InfinityChronograph showLabel={false} />}>
+        <p className="mz-muted">Дополнительное продление не требуется.</p>
+        <Link className={buttonClass("secondary")} to="/account/subscription">Моя подписка <ArrowRightIcon size={16} /></Link>
+      </EmptyState>
+    </div>
+  </>;
   return <><PageHeader title={renewal ? "Продление подписки" : "Тарифы"} description="Выберите срок подписки и количество устройств." />
-    <LoadState pending={catalog.isPending} error={catalog.error} retry={catalog.refetch} layout="catalog" label="Загружаем тарифы…" />
+    {!unlimited && <LoadState pending={catalog.isPending} error={catalog.error} retry={catalog.refetch} layout="catalog" label="Загружаем тарифы…" />}
     {error && !choice && <ErrorSignal presentation={error} />}
     {unresolved && !choice && <div className="mzt-actions"><Button variant="secondary" onClick={()=>setChoice(unresolved)}>Вернуться к заказу</Button></div>}
-    {!catalog.isPending && !catalog.isError && catalog.data?.offers.length === 0 && <EmptyState kind="quiet" title="Доступных предложений пока нет" />}
-    <div className="mzt-grid mzt-catalog">{catalog.data?.offers.map(offer => <Panel className="mzt-offer" key={offer.id}>
+    {!unlimited && !catalog.isPending && !catalog.isError && catalog.data?.offers.length === 0 && <EmptyState kind="quiet" title="Доступных предложений пока нет" />}
+    {!unlimited && <div className="mzt-grid mzt-catalog">{catalog.data?.offers.map(offer => <Panel className="mzt-offer" key={offer.id}>
       <header><h2>{offer.name}</h2></header>
       <p className="mzt-price">{amount(offer.price.amountMinor, offer.price.currency)}</p>
       <p className="mz-muted">{formatDuration(offer.durationMonths, "month", "compact") ?? "—"} · до {deviceCountText(offer.deviceLimit)}</p>
       {salesClosed ? <p className="mz-muted">Покупка временно недоступна</p> :
         <Button variant="secondary" block disabled={Boolean(unresolved && unresolved.id!==offer.id)} onClick={() => { if(!unresolved)setError(null); setChoice(unresolved ?? offer); }}>Выбрать</Button>}
-    </Panel>)}</div>
+    </Panel>)}</div>}
+    {unlimited && checkoutBlocked && !choice && <p className="mz-muted">Повтор запроса заблокирован. <Link to="/account/orders">Проверьте список заказов</Link> и обратитесь в поддержку.</p>}
     <Dialog className="mzt-checkout-dialog" open={!!choice} title="Проверьте условия" busy={pending !== null} onClose={() => setChoice(undefined)}>
       {choice && <><h3>{choice.name}</h3><RecordFacts density="balanced" items={[
         {key:"total",label:"Итого",value:<strong>{amount(choice.price.amountMinor, choice.price.currency)}</strong>,numeric:true},
@@ -264,7 +281,7 @@ export function PlansPage() {
         ...(saving > 0 ? [{key:"saving",label:"Экономия против помесячной оплаты",value:amount(saving, choice.price.currency),numeric:true}] : []),
         {key:"devices",label:"Устройства",value:"До "+(formatInteger(choice.deviceLimit) ?? "—"),numeric:true},
       ]}/>
-        {renewal && <><LoadState pending={estimate.isPending} error={estimate.error} retry={estimate.refetch} />
+        {renewal && !unlimited && <><LoadState pending={estimate.isPending} error={estimate.error} retry={estimate.refetch} />
           {estimate.data && !estimate.isError && <p>Предварительная дата окончания: {date(estimate.data.estimatedEndAt)}.
             Фактический срок определяется после подтверждения оплаты.</p>}</>}
         <p className="mzt-checkout-note"><ClockIcon size={16} /><span>Цена, срок и лимит сохранятся до даты, указанной в созданном заказе. Способ оплаты выбирается после создания. Списания пока не будет.</span></p>
@@ -273,7 +290,7 @@ export function PlansPage() {
         {error && <ErrorSignal presentation={error} />}
         {checkoutBlocked && <p className="mz-muted">Повтор запроса заблокирован. Проверьте список заказов и обратитесь в поддержку.</p>}
         <div className="mz-actions mzt-checkout-actions"><Button variant="quiet" disabled={!!pending} onClick={() => setChoice(undefined)}>Отмена</Button>
-          <LivingActionButton working={!!pending} disabled={checkoutBlocked || salesClosed || (renewal && (!estimate.data || estimate.isError))} onClick={() => void buy(choice)} label={unresolved?"Повторить тот же запрос":"Создать заказ"} /></div></>}
+          <LivingActionButton working={!!pending} disabled={checkoutBlocked || salesClosed || (unlimited && !unresolved) || (renewal && !unlimited && (!estimate.data || estimate.isError))} onClick={() => void buy(choice)} label={unresolved?"Повторить тот же запрос":"Создать заказ"} /></div></>}
     </Dialog>
   </>;
 }
