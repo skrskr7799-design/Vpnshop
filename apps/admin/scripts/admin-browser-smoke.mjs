@@ -2237,35 +2237,48 @@ try {
       continue;
     }
     await click("Выдать подписку");
-    await until(text("Проверить изменения"));
+    await until(text("Проверить параметры"));
+    await until('Boolean(document.querySelector(".admin-initial-grant .admin-grant-customer"))');
+    assert.ok(await evaluate('document.querySelector(".admin-initial-grant [name=grantTermChoice][value=FINITE]").checked'));
     if (manual) {
       await until(text("можно создать второй профиль"));
       assert.ok(await evaluate(`(() => {
         const box = document.querySelector('[name=manual]');
-        if (!box || box.validity.valid) return false;
+        if (!box || box.checked || box.validity.valid || !box.form.querySelector('button[type=submit]').disabled) return false;
         box.click();
-        const select = box.form.querySelector("select");
-        select.value = "preset";
-        select.dispatchEvent(new Event("change", { bubbles:true }));
+        box.form.querySelector('[name=grantTermChoice][value=UNLIMITED]').click();
         return true;
       })()`));
       await until(text("Техническое окончание"));
+      await until('!document.querySelector(".admin-initial-grant [name=manual]").checked && document.querySelector(".admin-initial-grant button[type=submit]").disabled');
     }
     await fill("deviceLimit", "4");
     await fill("reason", "Проверил клиента и доступные сведения в панели");
+    if (manual) await evaluate('document.querySelector(".admin-initial-grant [name=manual]").click()');
     await evaluate('document.querySelector("[name=deviceLimit]").closest("details").scrollIntoView({block:"start",behavior:"instant"});window.scrollBy({top:-64,behavior:"instant"})');
     await fit();
     await grantShot("grant-" + width);
-    await click("Проверить изменения");
-    await until('Boolean(document.querySelector("dialog[open] [name=password]"))');
+    await click("Проверить параметры");
+    await until('Boolean(document.querySelector("dialog[open].admin-initial-grant-confirm [name=password]"))');
     await fit();
+    assert.ok(await evaluate(`(() => {
+      const dialog=document.querySelector("dialog[open].admin-initial-grant-confirm");
+      const review=dialog.querySelector(".admin-grant-review-card");
+      const detail=dialog.querySelector(".mz-secure-review details");
+      return review?.innerText.includes("Бесплатно") && review.innerText.includes("Проверил клиента") &&
+        review.innerText.includes(${JSON.stringify(manual?"Бессрочно":"1 мес.")}) &&
+        detail && !detail.open && detail.textContent.includes(${JSON.stringify("a".repeat(64))}) &&
+        !review.innerText.includes(${JSON.stringify("a".repeat(64))}) &&
+        !!dialog.querySelector(".mz-secure-panel [name=code]") && dialog.querySelectorAll("form").length===1;
+    })()`));
+    if (manual) assert.ok(await evaluate('document.querySelector("dialog[open] .mz-secure-review").innerText.includes("Риск дублирования принимаю")'));
     await grantShot("confirmation-" + width);
     await fill("password", fixtureSignInPassword);
     await fill("code", "123456");
-    await click("Подтвердить и выполнить");
+    await click("Подтвердить выдачу");
     await until(text("Ожидаем подтверждения"));
   }
-  console.log("OWNER initial grant: role isolation, finite, unlimited, manual check, secure preview and pending passed");
+  console.log("OWNER Grant Workspace: role isolation, finite, unlimited, manual reset, readable frozen preview, secure proof and pending passed");
   // Registration activation: switch both ways and review a specific claim under ADMIN.
   activationFixture = true;
   const visitActivation = async (actor, path, ready, width) => {
