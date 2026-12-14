@@ -66,3 +66,20 @@ it("uses the explicit compact device glyph without replacing the original regula
   expect(regular).toContain("mz-empty-art");
   expect(regular).not.toContain(renderToStaticMarkup(<MonitorIcon size={22}/>));
 });
+
+it("allows a decorative illustration only for an opt-in regular state", () => {
+  const art = <span data-test-art="signature">Decoration</span>;
+  const regular = renderToStaticMarkup(<EmptyState kind="quiet" title="Состояние" illustration={art}><a href="/account/subscription">Моя подписка</a></EmptyState>);
+  expect(regular).toContain('class="mz-empty-custom-art" aria-hidden="true"');
+  expect(regular).toContain('data-test-art="signature"');
+  expect(regular).not.toContain('class="mz-empty-art"');
+  expect(regular).toContain('href="/account/subscription"');
+  for (const compact of [
+    <EmptyState kind="quiet" density="compact" title="Состояние" illustration={art} />,
+    <EmptyState title="Состояние" illustration={art} />,
+  ]) {
+    const html = renderToStaticMarkup(compact);
+    expect(html).not.toContain("data-test-art");
+    expect(html).toContain('class="mz-state-icon"');
+  }
+});
