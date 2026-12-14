@@ -27,10 +27,17 @@ type Envelope = {
   command: Command; expectedVersion: string; reason?: string; confirmationId?: string;
 };
 type Preview = Omit<Envelope, "confirmationId"> & { targetId: string };
+/** Presentation only: reviewed facts come from the frozen, password-filtered envelope. */
+type ActionFormPresentation = {
+  className: string; reasonLabel?: string; prepareLabel?: string; confirmationTitle?: string; confirmLabel?: string;
+  onChange?: (event: FormEvent<HTMLFormElement>) => void;
+  afterReason?: (pending: boolean) => ReactNode;
+  review?: (facts: Readonly<{ targetId: string; expectedVersion: string; command: Readonly<Command>; reason?: string; context?: string }>) => ReactNode;
+};
 export type Result = CommandReceipt;
-export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, financialFacts, after, context, inlineReply = false, embedded = false, renderFields, onActivityChange, retainWhileActive = false, priority, triggerLabel, iconOnly = false, submitDisabled = false, readUnavailable = false }: {
+export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, financialFacts, after, context, inlineReply = false, embedded = false, renderFields, onActivityChange, retainWhileActive = false, priority, triggerLabel, iconOnly = false, submitDisabled = false, readUnavailable = false, formPresentation }: {
   title: string; operation: string; permission: string; target: string | ((body: Command) => string);
-  version: string | number; fields?: Field[]; payload?: Command; baseline?: (command: Command) => Record<string, unknown> | undefined; financialFacts?: { amountMinor: unknown; currency: unknown }; after?: (response: Result, command: Command) => unknown; context?: string; inlineReply?: boolean; embedded?: boolean; renderFields?: (pending: boolean) => ReactNode; onActivityChange?: (active: boolean) => void; retainWhileActive?: boolean; priority?: "primary" | "secondary"; triggerLabel?: string; iconOnly?: boolean; submitDisabled?: boolean; readUnavailable?: boolean;
+  version: string | number; fields?: Field[]; payload?: Command; baseline?: (command: Command) => Record<string, unknown> | undefined; financialFacts?: { amountMinor: unknown; currency: unknown }; after?: (response: Result, command: Command) => unknown; context?: string; inlineReply?: boolean; embedded?: boolean; renderFields?: (pending: boolean) => ReactNode; onActivityChange?: (active: boolean) => void; retainWhileActive?: boolean; priority?: "primary" | "secondary"; triggerLabel?: string; iconOnly?: boolean; submitDisabled?: boolean; readUnavailable?: boolean; formPresentation?: ActionFormPresentation;
 }) {
   const allowed = useCan(permission);
   const policy = adminCommandPolicy(operation, payload);
@@ -232,7 +239,7 @@ export function Action({ title, operation, permission, target, version, fields =
       {retryBlocked && <p className="admin-meta">Обнаружено несовпадение ключа запроса. Проверьте журнал действий; новый запрос не создаётся.</p>}
       <LivingActionButton variant="secondary" working={pending} disabled={retryBlocked && !policy.stepUp} onClick={() => policy.stepUp ? setPreviewOpen(true) : void execute()}
         label={policy.stepUp ? "Вернуться к попытке" : "Повторить тот же запрос"}/>
-    </div> : <form onSubmit={prepare}>
+    </div> : <form onSubmit={prepare} className={formPresentation?.className} onChange={formPresentation?.onChange}>
       {inlineReply && <MessageComposer name="publicReply" value={replyDraft} onChange={setReplyDraft}
         label="Ответ клиенту" hint="Сообщение увидит клиент." sendLabel={title} pending={pending} />}
       {renderFields ? renderFields(pending) : fields.filter(field => !inlineReply || field.name !== "publicReply").map(field => field.type === "checkbox" ? (field.booleanControl === "switch"
@@ -255,15 +262,17 @@ export function Action({ title, operation, permission, target, version, fields =
           input.select();
         }
       }}>Сгенерировать временный пароль</Button>}
-      {(policy.reason || optionalReason) && <FormField label={policy.reason ? "Причина изменения" : "Причина изменения (необязательно)"} hint="Укажите причину для журнала действий.">{control =>
+      {(policy.reason || optionalReason) && <FormField label={formPresentation?.reasonLabel ?? (policy.reason ? "Причина изменения" : "Причина изменения (необязательно)")} hint="Укажите причину для журнала действий.">{control =>
         <Textarea {...control} name="reason" minLength={5} maxLength={500} rows={2} required={policy.reason} />}</FormField>}
+      {formPresentation?.afterReason?.(pending)}
       {readUnavailable && <p className="admin-meta" role="status">Обновите сведения перед новой операцией.</p>}
-      {!inlineReply && <LivingActionButton disabled={readUnavailable || submitDisabled} type="submit" variant={presentation.danger && !policy.stepUp ? "danger" : "secondary"} working={pending} label={policy.stepUp ? "Проверить изменения" : title}/>}
+      {!inlineReply && <LivingActionButton disabled={readUnavailable || submitDisabled} type="submit" variant={presentation.danger && !policy.stepUp ? "danger" : "secondary"} working={pending} label={policy.stepUp ? formPresentation?.prepareLabel ?? "Проверить изменения" : title}/>}
     </form>}
-    <SecureConfirmationDialog open={previewOpen} onClose={closePreview} title={title} busy={pending} className="command-confirm"
+    <SecureConfirmationDialog open={previewOpen} onClose={closePreview} title={formPresentation?.confirmationTitle ?? title} busy={pending} className={["command-confirm", formPresentation && formPresentation.className + "-confirm"].filter(Boolean).join(" ")}
       headerIcon={commandGlyph(operation, preview?.command ?? payload)} impact={confirmationImpact}>
       {preview && <>
         <section className="mz-secure-review" aria-label="Проверка изменений">
+          {formPresentation?.review ? formPresentation.review({ targetId: preview.targetId, expectedVersion: preview.expectedVersion, command: visibleCommand, reason: preview.reason, context: review?.context }) : <>
           <div className="mz-secure-target"><p>Объект <CodeDisplay>{review?.context ?? preview.targetId}</CodeDisplay> · версия {preview.expectedVersion}</p></div>
         {(operation==="refund.request" || operation==="refund.approve") && <FinancialImpact
           label={operation==="refund.request"?"Сумма намерения возврата":"Сумма одобрения возврата"}
@@ -275,6 +284,7 @@ export function Action({ title, operation, permission, target, version, fields =
         {prior ? <><FactComparison prior={prior} next={visibleCommand} appearance={operation==="plan.publish"?"delta":"table"} />
           {preview.reason && <Facts data={{ reason: preview.reason }} />}</> :
           <section><h3>Изменения</h3><Facts data={{ ...visibleCommand, ...(preview.reason && { reason: preview.reason }) }} fieldLabels={Object.fromEntries(fields.map(field => [field.name, field.label]))} optionLabels={Object.fromEntries(fields.filter(field => field.options).map(field => [field.name, Object.fromEntries(field.options!.map(option => typeof option === "string" ? [option, optionCaption(option)] : [option.value, option.label]))]))} /></section>}
+          </>}
         </section>
         {error && <ErrorSignal presentation={error} appearance="edge" />}
         {blockedByOther ? <p className="admin-meta">Сначала проверьте результат другой операции с этим тарифом.</p> : conflict ? <Button variant="secondary" onClick={() => { closePreview(); void cache.invalidateQueries({ queryKey: ["admin"] }); }}>Обновить объект</Button>
@@ -290,7 +300,7 @@ export function Action({ title, operation, permission, target, version, fields =
             <DialogActions>
               <Button variant="secondary" disabled={pending} onClick={closePreview}>Отмена</Button>
               {readUnavailable && <p className="admin-meta" role="status">Обновите сведения перед новой операцией.</p>}
-              <LivingActionButton disabled={readUnavailable} variant={actionVariant("primary", confirmationImpact)} type="submit" working={pending} label="Подтвердить и выполнить" />
+              <LivingActionButton disabled={readUnavailable} variant={actionVariant("primary", confirmationImpact)} type="submit" working={pending} label={formPresentation?.confirmLabel ?? "Подтвердить и выполнить"} />
             </DialogActions>
           </form>}
       </>}
