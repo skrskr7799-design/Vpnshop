@@ -22,6 +22,9 @@ let activationVersion = 1;
 let allowActivationWithoutReference = false;
 let activationDone = false;
 let initialOffer = null;
+let grantCase = null;
+let grantAttempts = [];
+let grantProofs = [];
 let role = "OWNER";
 // Use exact server permission groups for the dedicated full-role matrix.
 // Keep the earlier narrow synthetic permission scenarios unchanged.
@@ -348,6 +351,10 @@ const server = createServer(async (req, res) => {
   }
   if (path === "/api/auth/step-up") {
     stepUps++;
+    if (grantCase && input.operation === "subscription.initial") {
+      grantProofs.push({targetId:input.targetId, expectedVersion:input.expectedVersion, command:input.command, reason:input.reason});
+      if (input.code !== "123456") return json({error:{code:"INVALID_CODE"}},403);
+    }
     if (input.code !== "123456" || !permissions.includes(input.permission) || !admin) return json({ error: { code: "FORBIDDEN" } }, 403);
     return json({ confirmationId: "confirmation-test" });
   }
@@ -384,8 +391,18 @@ const server = createServer(async (req, res) => {
     if (operation === "subscription.initial" && initialOffer) {
       assert.equal(input.expectedVersion, initialOffer.version);
       assert.equal(input.confirmationId, "confirmation-test");
-      assert.deepEqual(input.command, { manual: initialOffer.manual, term: initialOffer.manual ? "UNLIMITED" : "FINITE",
+      assert.deepEqual(input.command, grantCase?.command ?? { manual: initialOffer.manual, term: initialOffer.manual ? "UNLIMITED" : "FINITE",
         deviceLimit: 4, ...(initialOffer.manual ? { expiresAt: initialOffer.preset } : { durationMonths: 1 }) });
+      if (grantCase) {
+        assert.equal(role,"OWNER");
+        assert.equal(input.reason,grantCase.reason);
+        const attempt = {key:req.headers["idempotency-key"],body:input};
+        assert.ok(attempt.key);
+        if (grantAttempts.length) assert.deepEqual(attempt,grantAttempts[0],"Replay must preserve the exact key and command envelope");
+        grantAttempts.push(attempt);
+        if (grantAttempts.length === 1 && grantCase.outcome === "stale") return json({error:{code:"VERSION_CONFLICT"}},409);
+        if (grantAttempts.length === 1 && grantCase.outcome === "unknown") return json({error:{code:"UNAVAILABLE"}},503);
+      }
       return receipt({ commandId: "initial-proof", result: { status: "WAITING_EXTERNAL" } });
     }
     if (operation === "audience.preview") {
@@ -2336,6 +2353,71 @@ try {
   }
   console.log("OWNER Grant Workspace: role isolation, finite, unlimited, manual reset, readable frozen preview, secure proof and pending passed");
   console.log("Grant mobile: 320/390/768 layout and short viewport modal hit targets, focus, cancellation, no command before proof");
+  // Verify the actual date controls and command envelope independently of the preset.
+  // Browser fixture responses do not replace the real API/DB integration tests.
+  for (const [name,term,localDate,outcome] of [
+    ["finite-date","FINITE","2098-12-20T12:30","stale"],
+    ["unlimited-date","UNLIMITED","2100-01-20T12:30","unknown"],
+  ]) {
+    role="OWNER";
+    initialOffer={version:"b".repeat(64),manual:false,preset:null};
+    grantAttempts=[]; grantProofs=[];
+    const reason="Проверка точной даты и защищённой выдачи";
+    await send("Emulation.setDeviceMetricsOverride",{width:390,height:760,deviceScaleFactor:1,mobile:true});
+    await send("Page.navigate",{url:origin+"/users/id-customer?grant="+name+"#subscription"});
+    await until(text("Периоды доступа"));
+    await click("Выдать подписку");
+    await until(text("Проверить параметры"));
+    assert.equal(await evaluate('Boolean(document.querySelector(".admin-initial-grant [name=manual]"))'),false);
+    if(term==="UNLIMITED") {
+      await evaluate('document.querySelector(".admin-initial-grant [name=grantTermChoice][value=UNLIMITED]").click()');
+      await until('document.querySelector(".admin-initial-grant [name=grantMode]")?.value==="unlimited"');
+    } else {
+      await evaluate(`(() => {
+        const field=document.querySelector(".admin-initial-grant [name=grantMode]");
+        field.value="date";field.dispatchEvent(new Event("change",{bubbles:true}));
+      })()`);
+    }
+    await until('Boolean(document.querySelector(".admin-initial-grant [name=expiresAt]")) && !document.querySelector(".admin-initial-grant [name=durationMonths]")');
+    const expiresAt=await evaluate(`new Date(${JSON.stringify(localDate)}).toISOString()`);
+    grantCase={command:{term,manual:false,deviceLimit:4,expiresAt},reason,outcome};
+    await fill("deviceLimit","4");await fill("reason",reason);
+    assert.ok(await evaluate('!document.querySelector(".admin-initial-grant").checkValidity()'),"An explicit date is required");
+    await fill("expiresAt",localDate);
+    await click("Проверить параметры");
+    await until('Boolean(document.querySelector("dialog[open].admin-initial-grant-confirm [name=password]"))');
+    assert.equal(grantProofs.length,0);assert.equal(grantAttempts.length,0);
+    assert.ok(await evaluate(`(() => {
+      const dialog=document.querySelector("dialog[open].admin-initial-grant-confirm");
+      return dialog.querySelector(".admin-grant-review-card").innerText.includes(${JSON.stringify(reason)}) &&
+        dialog.querySelector(".mz-secure-review details").textContent.includes(${JSON.stringify("b".repeat(64))});
+    })()`));
+    if (outcome==="unknown") {
+      await fill("password",fixtureSignInPassword);await fill("code","000000");
+      await click("Подтвердить выдачу");
+      await until(text("Требуется подтверждение"));
+      assert.equal(grantProofs.length,1);assert.equal(grantAttempts.length,0,"Rejected proof must not execute a grant");
+    }
+    await fill("password",fixtureSignInPassword);await fill("code","123456");
+    await click("Подтвердить выдачу");
+    if (outcome==="stale") {
+      await until(text("Обновить объект"));
+      assert.equal(grantAttempts.length,1);
+      assert.equal(grantProofs.length,1);
+      await click("Обновить объект");
+      await until('!document.querySelector("dialog[open].admin-initial-grant-confirm")');
+      assert.equal(grantAttempts.length,1,"Refreshing stale facts must not resend");
+    } else {
+      await until(text("Повторить тот же запрос"));
+      assert.equal(grantAttempts.length,1);assert.equal(grantProofs.length,2);
+      await click("Повторить тот же запрос");
+      await until(text("Ожидаем подтверждения"));
+      assert.equal(grantAttempts.length,2);assert.equal(grantProofs.length,2,"Replay must not request a new proof");
+    }
+    for(const proof of grantProofs) assert.deepEqual(proof,{targetId:"id-customer",expectedVersion:initialOffer.version,command:grantCase.command,reason});
+    grantCase=null;
+  }
+  console.log("Grant acceptance: exact finite/unlimited dates, required date, rejected proof, stale refresh, unknown outcome and immutable replay passed");
   // Registration activation: switch both ways and review a specific claim under ADMIN.
   activationFixture = true;
   const visitActivation = async (actor, path, ready, width) => {
