@@ -27,7 +27,7 @@ import { StaffPasskeys, useStaffPasskeyData } from "./StaffPasskeys";
 import { EmptyState as SemanticEmptyState } from "@vpn/ui/empty";
 import "@vpn/ui/empty/style.css";
 import { useProductBrand } from "./config";
-import { CommandDock, SecuritySymbol, securityCount, SupportChoice, type CommandDockItem, Badge, BrandMark, Button, Disclosure, CodeDisplay, Dialog, EmptyState, InfoTip, Input, LabyrinthBackground, useMobileKeyboard, PageHeader, SignatureScene, Tabs, Timeline, buttonClass } from "@vpn/ui";
+import { CommandDock, SecuritySymbol, DataListCount, securityCount, SupportChoice, type CommandDockItem, Badge, BrandMark, Button, Disclosure, CodeDisplay, Dialog, EmptyState, InfoTip, Input, LabyrinthBackground, useMobileKeyboard, PageHeader, SignatureScene, Tabs, Timeline, buttonClass } from "@vpn/ui";
 import { supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -839,7 +839,7 @@ function SupportRail() {
   return <section className="mz-card panel">
     <h2>Обращения</h2>
     <RequestState state={query} />
-    {query.data && !query.isError && <ReadListToolbar label="Управление очередью обращений" state={query} context={<span className="mz-data-list-count">{adminNumber(query.data.items.length)} на странице</span>} />}
+    {query.data && !query.isError && <ReadListToolbar label="Управление очередью обращений" state={query} context={<DataListCount count={query.data.items.length} formatCount={adminNumber}/>} />}
     {query.data && !query.isError && (query.data.items.length ? <div className="admin-support-list"><RecordList>
       {query.data.items.map(ticket => {
         const to = "/support/" + ticket.id;
