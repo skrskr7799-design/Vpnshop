@@ -4,6 +4,7 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { setTimeout as delay } from "node:timers/promises";
+import { entryBudgets } from "./frontend-budgets.mjs";
 
 const ingress = readFileSync(new URL("../ops/nginx/edge.conf", import.meta.url), "utf8");
 const csp = ingress.match(/add_header Content-Security-Policy "([^"]+)" always;/)?.[1];
@@ -675,8 +676,9 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
   }
   const index = Object.entries(metrics.assets).find(([name]) => /^index-.*\.js$/.test(name));
   const css = Object.entries(metrics.assets).find(([name]) => /^index-.*\.css$/.test(name));
-  assert.ok(index && index[1].gzip <= 150 * 1024, `${site} first route JS gzip budget: ${index?.[1].gzip ?? "missing"} bytes / ${150 * 1024}`);
-  assert.ok(css && css[1].gzip <= 25 * 1024, "First route CSS gzip budget");
+  const budget = entryBudgets(site);
+  assert.ok(index && index[1].gzip <= budget.js, `${site} first route JS gzip budget: ${index?.[1].gzip ?? "missing"} bytes / ${budget.js}`);
+  assert.ok(css && css[1].gzip <= budget.css, `${site} first route CSS gzip budget: ${css?.[1].gzip ?? "missing"} bytes / ${budget.css}`);
   const fonts = Object.entries(metrics.assets).filter(([name]) => name.endsWith(".woff2"));
   assert.ok(fonts.reduce((sum, [, asset]) => sum + asset.bytes, 0) <= 90 * 1024, "Font budget");
 
