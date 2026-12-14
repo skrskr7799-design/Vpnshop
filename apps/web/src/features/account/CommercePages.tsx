@@ -38,6 +38,10 @@ function Panel({ children, className = "" }: { children: ReactNode; className?: 
 // The existing clock supports an empty dial. Keep its maze and omit the progress ring.
 function SubscriptionSummary(props: Parameters<typeof SubscriptionHero>[0]) {
   const sub = props.summary.subscription;
+  const unlimitedReady = sub?.termType === "UNLIMITED" && sub.rightStatus === "ACTIVE" && displayDelivery(sub) === "READY";
+  // Share the finite hero's owner/session-scoped cache; never fetch registrations for an unavailable entitlement.
+  const devices = useOwner<OwnerDevices>(unlimitedReady ? "/me/subscription/devices" : null);
+  const deviceCount = unlimitedReady && devices.isSuccess ? devices.data.total : undefined;
   if (sub?.termType !== "UNLIMITED") return <SubscriptionHero {...props} />;
   const delivery = displayDelivery(sub);
   const support = sub.rightStatus === "HELD" || sub.rightStatus === "LEGACY_REVIEW" || delivery === "REVIEW";
@@ -49,7 +53,10 @@ function SubscriptionSummary(props: Parameters<typeof SubscriptionHero>[0]) {
       <p className="mz-muted">{support ? "Обратитесь в поддержку для проверки доступа."
         : delivery === "READY" ? "Платное продление не требуется." : "Доступ к VPN пока не подтверждён."}</p>
       {sub.currentPeriod && <div className="mzt-hero-devices"><MonitorIcon size={18} />
-        <span className="mzt-hero-devices__label">До {deviceCountText(sub.currentPeriod.deviceLimit)}</span></div>}
+        <span className="mzt-hero-devices__label">{deviceCount === undefined ? `Лимит устройств: ${sub.currentPeriod.deviceLimit}`
+          : `Зарегистрировано устройств: ${deviceCount} из ${devices.data?.limit ?? sub.currentPeriod.deviceLimit}`}</span>
+        <InfoTip label="Как учитываются устройства" text="Здесь показаны регистрации устройств. Количество подключений к VPN может отличаться." />
+      </div>}
       <div className="mz-actions mzt-subscription-summary__actions">
         <Link className={buttonClass()} to={support ? "/account/support" : connect ? "/account/connect" : "/account/subscription"}>
           {support ? "Написать в поддержку" : connect ? "Перейти к подключению" : "Управлять подпиской"}
@@ -58,7 +65,15 @@ function SubscriptionSummary(props: Parameters<typeof SubscriptionHero>[0]) {
     </div>
     <div className="mzt-hero-clock">
       <SubscriptionChronograph days={null} warning={false} />
-      <div className="mz-chronograph__reading" style={{ position: "absolute" }}><strong aria-hidden="true">∞</strong><span>Бессрочно</span></div>
+      <div className="mz-chronograph__reading" style={{ position: "absolute" }}>
+        {/* Owner-supplied Atelier Infinity Regular; replace with the SDK export once available. */}
+        <strong aria-hidden="true"><svg data-local-atelier="infinity-regular" xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor"
+          strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" focusable="false"
+          style={{ display: "block", marginBlock: "-0.2em" }}>
+          <path d="M12 12C9.9 9.1 8.6 7.5 6.2 7.5C3.65 7.5 2.25 9.55 2.25 12S3.65 16.5 6.2 16.5C8.6 16.5 9.9 14.9 12 12S15.4 7.5 17.8 7.5C20.35 7.5 21.75 9.55 21.75 12S20.35 16.5 17.8 16.5C15.4 16.5 14.1 14.9 12 12Z"/>
+        </svg></strong><span>Бессрочно</span>
+      </div>
     </div>
   </Card>;
 }
