@@ -1,8 +1,6 @@
-/* List controls: separate from the protected original chronograph stylesheet. */
-.mz-data-list-count > strong { color:var(--mz-text); font-size:1rem; }
-.mz-action-rail[data-appearance="unified"][data-layout="selection"] { width:100%; }
-.mz-action-rail[data-layout="selection"] > .mz-button { flex:1 1 auto; padding:6px 4px; font-size:.8rem; gap:2px; }
-.mz-action-rail[data-appearance="unified"][data-layout="selection"] > .mz-button--quiet[aria-pressed="true"]:not(:disabled) { background:var(--mz-focus-surface); color:var(--mz-on-selected); }
-@media(forced-colors:active) {
-  .mz-action-rail[data-layout="selection"] > [aria-pressed="true"] { outline:1px solid Highlight; outline-offset:-2px; }
-}
+/* Shared list controls, independent of the protected original stylesheet. */
+.mz-data-list-count>strong {color:var(--mz-text);font-size:1rem}
+.mz-action-rail[data-layout=selection] {min-width:100%}
+[data-layout=selection]>.mz-button {flex:auto;min-width:44px;padding:6px 4px;font-size:.8rem;gap:2px}
+.mz-action-rail[data-layout=selection]>.mz-button[aria-pressed=true]:not(:disabled) {background:var(--mz-focus-surface);color:var(--mz-on-selected)}
+@media(forced-colors:active){[data-layout=selection]>[aria-pressed=true]{outline:1px solid Highlight;outline-offset:-2px}}
