@@ -222,7 +222,8 @@ const server = createServer(async (req, res) => {
     : json({ error:{code:"FORBIDDEN"} },403);
   if (path === "/api/users/id-customer/sessions") {
     if (!admin) return json({ error: { code: "FORBIDDEN" } }, 403);
-    return json({...pages([{ ...session, current:false, network:null }, expiredSession]),sessionCounts:{active:1,history:1}});
+    const section=searchParams.get("section");
+    return json({...pages([...(section!=="history"?[{...session,current:false,network:null}]:[]),...(section!=="active"?[expiredSession]:[])]),sessionCounts:{active:1,history:1}});
   }
   if (path === "/api/orders") return json(pages([order]));
   if (path === "/api/orders/order-1") return json(order);
@@ -240,7 +241,10 @@ const server = createServer(async (req, res) => {
   if (path === "/api/staff/staff-001/passkeys") return json(pages([{id:"key-04",label:"Ключ оператора",createdAt:now,lastUsedAt:null}]));
   if (path === "/api/staff/retired") return json({...staff,id:"retired",status:"DEACTIVATED"});
   if (path === "/api/staff/staff-001") return json(staff);
-  if (path === "/api/staff/staff-001/sessions" || path === "/api/auth/sessions") return json({...pages([{ ...session, current:path === "/api/auth/sessions" }, expiredSession]),sessionCounts:{active:1,history:1}});
+  if (path === "/api/staff/staff-001/sessions" || path === "/api/auth/sessions") {
+    const section=searchParams.get("section"),current=path==="/api/auth/sessions";
+    return json({...pages([...(current||section!=="history"?[{...session,current}]:[]),...(section!=="active"?[expiredSession]:[])]),sessionCounts:{active:1,history:1}});
+  }
   if (path === "/api/auth/staff-passkeys") { staffKeyReads++; return json({ items: [{ id: "fixture-staff-key", label: "Ключ сотрудника", createdAt: now, lastUsedAt: null }] }); }
   if (path === "/api/audit") return json(pages([historical]));
   if (path === "/api/audit/audit-fixture-001") return json(historical);
@@ -1352,6 +1356,23 @@ try {
   assert.equal(await evaluate('document.querySelectorAll(".admin-session-card .admin-session-body > button").length'), 1);
   await fit();
   assert.equal(await evaluate('[...document.querySelectorAll(".mz-security-dock .mz-command-dock-panel:not([hidden]) h2")].filter(h => h.textContent === "Сеансы").length'),0, "No duplicate session heading inside dock");
+  // Shared filter controls remain distinct from the action toolbar and use global counts.
+  const switchSelector = '.mz-security-dock .mz-action-rail[data-layout="selection"]';
+  for (const [index,section,rows] of [[1,"active",1],[2,"history",2],[0,"all",2]]) {
+    await evaluate(`document.querySelectorAll(${JSON.stringify(switchSelector+" button")})[${index}].focus();document.querySelectorAll(${JSON.stringify(switchSelector+" button")})[${index}].click()`);
+    await until(`new URLSearchParams(location.search).get("section")===${JSON.stringify(section)} && document.querySelectorAll(".admin-session-card").length===${rows}`);
+    await until(`(() => {
+      const rail=document.querySelector(${JSON.stringify(switchSelector)});
+      const buttons=[...rail.querySelectorAll("button")],selected=buttons[${index}];
+      return buttons.length===3 && buttons.filter(b=>b.getAttribute("aria-pressed")==="true").length===1 &&
+        selected.getAttribute("aria-pressed")==="true" && selected===document.activeElement &&
+        buttons.every(b=>b.getBoundingClientRect().height>=44) &&
+        getComputedStyle(selected).backgroundColor!==getComputedStyle(buttons.find(b=>b!==selected)).backgroundColor &&
+        buttons[1].textContent.includes("1") && buttons[2].textContent.includes("1") &&
+        document.querySelector(".mz-security-dock .admin-list-toolbar .mz-data-list-count strong")?.textContent===${JSON.stringify(String(rows))};
+    })()`);
+    await fit();
+  }
   await click("Завершить остальные сессии");
   await evaluate('document.querySelector(".mz-security-dock .mz-command-dock-trigger:has(svg[data-kind$=fa])").click()');
   await until(text("Политика: Обязательна"));
