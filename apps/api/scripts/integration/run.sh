@@ -384,6 +384,52 @@ BEGIN
 END $$;
 SQL
 
+phase=customer-key-restore
+# Match the ACL-free logical restore. No runtime connections before grants.
+sql postgres <<'SQL'
+CREATE DATABASE vpnshop_restored OWNER vpnshop_migrator TEMPLATE template0;
+REVOKE CONNECT ON DATABASE vpnshop_restored FROM PUBLIC;
+SQL
+docker exec "$container" pg_dump -U postgres --role=mzt_backup --enable-row-security --no-owner --no-acl -Fc vpnshop_v210 |
+  docker exec -i "$container" pg_restore -U postgres --role=vpnshop_migrator --exit-on-error --single-transaction \
+    --no-owner --no-acl -d vpnshop_restored
+for pass in 1 2; do
+  { echo 'SET ROLE vpnshop_migrator;'; cat ../../ops/db/grants.sql; } | sql vpnshop_restored
+done
+sql vpnshop_restored <<'SQL'
+SET ROLE vpnshop_migrator;
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM pg_proc p WHERE p.pronamespace='public'::regnamespace
+      AND p.proname IN ('mzt_customer_passkey_metadata','mzt_revoke_customer_passkey')
+      AND pg_get_userbyid(p.proowner)=current_user AND p.prosecdef AND p.proconfig=ARRAY['search_path=pg_catalog']
+      AND has_function_privilege('mzt_admin',p.oid,'EXECUTE')
+      AND NOT EXISTS (SELECT FROM pg_roles r WHERE r.rolname LIKE 'mzt_%' AND r.rolname <> 'mzt_admin'
+                      AND has_function_privilege(r.oid,p.oid,'EXECUTE'))) <> 2 THEN
+    RAISE EXCEPTION 'Incorrect restored owner or ACL';
+  END IF;
+END $$;
+SET ROLE mzt_admin;
+DO $$
+BEGIN
+  IF EXISTS (SELECT FROM "PasskeyCredential" WHERE id='v210-key')
+    OR NOT EXISTS (SELECT FROM public.mzt_customer_passkey_metadata('v210-owner','shop.example.invalid',1,NULL,NULL) WHERE id='v210-key')
+    OR NOT EXISTS (SELECT FROM "SessionFamily" WHERE id='v210-session' AND "revokedAt" IS NULL)
+  THEN RAISE EXCEPTION 'Restored customer key, session or realm isolation failed'; END IF;
+END $$;
+SET ROLE vpnshop_migrator;
+REVOKE EXECUTE ON FUNCTION public.mzt_customer_passkey_metadata(text,text,integer,timestamp,text),
+  public.mzt_revoke_customer_passkey(text,text,text) FROM mzt_admin;
+DO $$
+BEGIN
+  IF EXISTS (SELECT FROM pg_proc p CROSS JOIN pg_roles r WHERE r.rolname LIKE 'mzt_%'
+      AND p.proname IN ('mzt_customer_passkey_metadata','mzt_revoke_customer_passkey')
+      AND has_function_privilege(r.oid,p.oid,'EXECUTE')) THEN
+    RAISE EXCEPTION 'Incompatible writer still has customer key access';
+  END IF;
+END $$;
+SQL
+
 export DATABASE_URL="$base/vpnshop_suite"
 export MAIL_TRANSPORT_ENABLED=true
 phase=suite-grants

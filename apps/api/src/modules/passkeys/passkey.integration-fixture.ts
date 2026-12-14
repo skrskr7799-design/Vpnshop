@@ -15,7 +15,7 @@ export function passkeyTestDatabase() {
   function client(role: "mzt_public" | "mzt_admin" | "vpnshop_migrator") {
     const connection = new URL(url);
     connection.username = role;
-    return new PrismaClient({ datasourceUrl: connection.href });
+    return new PrismaClient({ datasourceUrl: connection.href, log: [{ emit: "event", level: "query" }] });
   }
   const owner = client("vpnshop_migrator");
   const customer = client("mzt_public");

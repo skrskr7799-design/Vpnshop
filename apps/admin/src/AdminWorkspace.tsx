@@ -40,7 +40,7 @@ import { api, ApiError, adminError } from "./api";
 import { ErrorSignal, type ErrorSignalPresentation } from "@vpn/ui/error-signal";
 import { Session, useCan, useSession, type Principal } from "./session";
 import { Dashboard, Detail, Facts, jobColumns, jobFilters, List, orderColumns, orderFilters, PlanDetail,
-  RequestState, SupportDetail, SupportTicketRecord, SessionCards, Freshness, type Row, type Page, ticketColumns, ticketFilters, useAdmin, valueText } from "./views";
+  RequestState, SupportDetail, SupportTicketRecord, sessionQuery, SessionCards, Freshness, type Row, type Page, ticketColumns, ticketFilters, useAdmin, valueText } from "./views";
 
 const groups: { title: string; links: [path: string, title: string, permission: string, icon: ComponentType<{ size?: number } >][] }[] = [
   { title: "Управление магазином", links: [["/", "Обзор", "dashboard:read", DashboardIcon], ["/users", "Пользователи", "users:read", UsersIcon],
@@ -332,7 +332,7 @@ function CustomerDetails({ row }: { row: Row }) {
     </section>
     <Tabs capsule label="Разделы карточки пользователя" items={tabs} value={tab} onChange={setTab}>
       {tab === "overview" && <section className="mz-card panel"><h2>Профиль</h2><Facts statusSource="/users" data={row}
-        keys={["mztName", "email", "emailVerified", "createdAt", "lastSessionAt", "id"].filter(key => Object.hasOwn(row, key))} />
+        keys={["mztName", "email", "emailVerified", "createdAt", "lastSessionAt", "lastActivityAt", "id"].filter(key => Object.hasOwn(row, key))} />
         <AccessActions row={row} section="account" />
       </section>}
       {tab === "subscription" && <>
@@ -354,6 +354,7 @@ function CustomerDetails({ row }: { row: Row }) {
           <CustomerCredentials row={row} />
           <section className="admin-customer-session-actions"><h3>Сеансы клиента</h3>
             <Link className={buttonClass("secondary")} to={`/users/${row.id}/sessions`}>Сессии клиента</Link>
+            <Link className={buttonClass("secondary")} to={`/users/${row.id}/passkeys`}>Ключи доступа клиента</Link>
             <Action title="Завершить все сессии клиента" operation="user.sessions.revoke" permission="users:write"
               target={row.id} version={String(row.version)} context={String(row.email ?? row.id)} />
           </section>
@@ -488,9 +489,9 @@ function OwnSessions() {
     finally { setBusy(false); }
   }
   const policies = { required: "Обязательна", optional: "По выбору", disabled: "Отключена" };
-  const sessionSummary = useAdmin<Page>("/auth/sessions");
-  const activeCount = sessionSummary.isSuccess && !sessionSummary.isError && sessionSummary.data.nextCursor === null
-    ? sessionSummary.data.items.filter(row => row.state === "ACTIVE").length : undefined;
+  const [params] = useSearchParams();
+  const sessionSummary = useAdmin<Page>("/auth/sessions?" + sessionQuery(params));
+  const activeCount = sessionSummary.isSuccess ? sessionSummary.data.sessionCounts?.active : undefined;
   const sessionList = <List title="Сеансы" nested hideHeading path="/auth/sessions"
     columns={[]} renderRows={rows => <SessionCards rows={rows} action={row =>
       <Button variant="danger" disabled={busy} onClick={() => void change("/auth/sessions/" + row.id, "DELETE")}>
@@ -665,11 +666,25 @@ export default function AdminWorkspace() {
           columns={["title", "body", "createdAt", "readAt"]}>
           <Link className="mz-navigation-link" to={`/users/${id}`}><ArrowLeftIcon size={16}/>К карточке клиента</Link>
         </List>} /></Permit>} />
-      <Route path="users/:id/sessions" element={<Permit permission="users:write"><ForId render={id =>
-        <List title="Сессии клиента" path={`/users/${id}/sessions`}
-          columns={[]} listTitle="Сеансы клиента" emptyTitle="Сеансов пока нет" renderRows={rows => <SessionCards rows={rows} />}>
-          <Link className="mz-navigation-link" to={`/users/${id}`}><ArrowLeftIcon size={16}/>К карточке клиента</Link>
-        </List>} /></Permit>} />
+      <Route path="users/:id/sessions" element={<Permit permission="users:write">
+        <Detail title="Сессии клиента" path="/users">{user => <List title="Сеансы" nested path={`/users/${user.id}/sessions`}
+          columns={[]} listTitle="Сеансы клиента" emptyTitle="Сеансов пока нет" renderRows={rows => <SessionCards rows={rows} action={row =>
+            <Action title={"Завершить сеанс · " + shortReference(row.id)} operation="user.session.revoke" permission="users:write"
+              target={user.id} version={String(user.version)} payload={{ sessionId: row.id }} />} />}>
+          <Link className="mz-navigation-link" to={`/users/${user.id}`}><ArrowLeftIcon size={16}/>К карточке клиента</Link>
+        </List>}</Detail></Permit>} />
+      <Route path="users/:id/passkeys" element={<Permit permission="users:write">
+        <Detail title="Ключи доступа клиента" path="/users">{user => <List title="Ключи текущего домена" nested path={`/users/${user.id}/passkeys`}
+          columns={["label","createdAt","lastUsedAt","id"]} actions={rows => <>
+            {rows.map(r => <Action key={r.id} title={"Отозвать ключ · " + r.label + " · " + shortReference(r.id)}
+              operation="user.passkey.revoke" payload={{ keyId:r.id }} permission="users:write" version={String(user.version)}
+              target={user.id} context={String(user.email ?? user.id)} />)}
+            <Action title="Отозвать все ключи клиента" operation="user.passkeys.revoke" permission="users:write"
+              version={String(user.version)} target={user.id} context="Включая ключи прежних доменов. Все сеансы клиента завершатся." />
+          </>}>
+          <p>Отзыв любого ключа завершит все сеансы клиента. Массовый отзыв включает ключи прежних доменов.</p>
+          <Link className="mz-navigation-link" to={`/users/${user.id}`}><ArrowLeftIcon size={16}/>К карточке клиента</Link>
+        </List>}</Detail></Permit>} />
       <Route path="orders" element={<List title="Заказы" path="/orders" columns={orderColumns} filters={orderFilters}
         destination={row => "/orders/" + row.id} />} />
       <Route path="orders/:id" element={<OrderDetails />} />
@@ -750,7 +765,7 @@ export default function AdminWorkspace() {
                 context={String(staff.username)} />}</div>)} />}</Detail>
       </Permit>} />
       <Route path="staff/:id/sessions" element={<Permit permission="staff:read">
-        <Detail title="Сессии сотрудника" path="/staff">{staff => <List title="Устройства" nested path={`/staff/${staff.id}/sessions`}
+        <Detail title="Сессии сотрудника" path="/staff">{staff => <List title="Сеансы" nested path={`/staff/${staff.id}/sessions`}
           columns={[]} listTitle="Сеансы сотрудника" emptyTitle="Сеансов пока нет" renderRows={rows => <SessionCards rows={rows} action={row =>
             <Action key={row.id} title={"Отозвать сеанс · " + shortReference(row.id)} operation="staff.session.revoke"
               permission="staff:write" version={String(staff.version)} target={staff.id} payload={{ sessionId: row.id }} />} />} />}

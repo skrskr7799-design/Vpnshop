@@ -378,7 +378,8 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
           assert.ok(await evaluate(`(() => {
             const history=document.querySelector(".admin-session-history");
             const rows=[...document.querySelectorAll(".admin-session-detail")];
-            const current=document.querySelector(".admin-session-card[data-current] .admin-session-detail > summary");
+            const marker=document.querySelector(".admin-session-card[data-current] .admin-session-detail > summary");
+            const current=${screen.id==="security" ? "marker" : "!marker && rows[0]?.querySelector('summary')"};
             const closed=[history,...rows];
             return !!history&&rows.length===2&&closed.every(node=>!node.open)
               &&!!current&&current.checkVisibility()&&current.offsetHeight>=44&&current.offsetWidth>=44
@@ -423,7 +424,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
             fits:!!list&&list.checkVisibility()&&list.getBoundingClientRect().width>0&&list.getBoundingClientRect().height>0&&list.scrollWidth<=list.clientWidth+1&&card.scrollWidth<=card.clientWidth+1};
         }))()`);
         assert.deepEqual(sessions,[
-          {labels:["Последняя активность","Истекает","Сеть при входе"],current:"Текущий сеанс",network:true,raw:false,fits:true},
+          {labels:["Последняя активность","Истекает","Сеть при входе"],current:screen.id==="security"?"Текущий сеанс":null,network:true,raw:false,fits:true},
           {labels:["Последняя активность","Истекает"],current:null,network:false,raw:false,fits:true}
         ],`MZT admin session facts at ${width}px (${screen.id}): ${JSON.stringify(sessions)}`);
         }
@@ -717,9 +718,9 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
   }
   assert.equal(metrics.responsive.length, screens.length * viewports.length, "Full responsive matrix retained");
   if (site === "admin") {
-    assert.equal(screens.filter(screen=>screen.listActions).length,25,"All 24 List sites plus nested finance attempt variant must remain in the action matrix");
-    assert.equal(metrics.listActions.length,25*viewports.length,"Full List action matrix retained");
-    console.log(`Admin RF-02D: ${metrics.listActions.length} scoped action checks across 24 List sites plus finance variant`);
+    assert.equal(screens.filter(screen=>screen.listActions).length,26,"All 25 List sites plus nested finance attempt variant must remain in the action matrix");
+    assert.equal(metrics.listActions.length,26*viewports.length,"Full List action matrix retained");
+    console.log(`Admin RF-02D: ${metrics.listActions.length} scoped action checks across 25 List sites plus finance variant`);
   }
   assert.equal(metrics.screenshots.count, captureScreenshots ? screens.length * snapshotWidths.length : 0, "Screenshot mode evidence count");
   assert.equal(metrics.screenshots.supplemental.length,captureScreenshots?screens.filter(s=>s.captureEnd).length*3:0,"Supplemental form-end evidence count");

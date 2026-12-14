@@ -42,7 +42,7 @@ import { useCan, useSession } from "./session";
 
 export type Row = Record<string, unknown> & { id: string };
 type SubscriptionCounts = Record<"total" | "ACTIVE" | "EXPIRED" | "HELD" | "SCHEDULED" | "REVIEW" | "UNLIMITED", number>;
-export type Page = { counts?: SubscriptionCounts; unlimitedCount?: number; items: Row[]; nextCursor: string | null };
+export type Page = { enabled?: boolean; sessionCounts?: { active: number; history: number }; counts?: SubscriptionCounts; unlimitedCount?: number; items: Row[]; nextCursor: string | null };
 export function useAdmin<T>(path: string, polling?: number) {
   const session = useSession();
   return useQuery({ queryKey: ["admin", session?.user.id, path], queryFn: ({ signal }) => api<T>(path, { signal }),
@@ -78,7 +78,7 @@ const labels: Record<string, string> = {
   registration: "Новые регистрации", payments: "Новые платежи", support: "Новые обращения", maintenance: "Обслуживание",
   runtimeConfigVersion: "Версия публичной конфигурации", remnawave: "Remnawave", smtp: "SMTP", google: "Google",
   telegram: "Telegram", platega: "Platega",
-  lastSessionAt: "Последняя выданная сессия", loginMethod: "Способ входа", coverage: "Оплаченный период",
+  lastSessionAt: "Последний вход", lastActivityAt: "Последняя зафиксированная активность", loginMethod: "Способ входа", coverage: "Оплаченный период",
   periodName: "Название тарифа", endsAt: "Окончание периода",
   subscriptionLinkAllowed: "Выдача ссылок по умолчанию", subscriptionLinkPolicy: "Политика ссылки",
   identities: "Способы входа", provider: "Провайдер", verifiedAt: "Подтверждён",
@@ -371,6 +371,12 @@ const listTitles: Record<string, string> = {
 };
 type FilterOption = string | { value: string; label: string };
 type Filter = [key: string, title: string, values?: readonly FilterOption[]];
+export function sessionQuery(params: URLSearchParams) {
+  const result = new URLSearchParams({section:params.get("section") ?? "all"});
+  if (params.get("cursor")) result.set("cursor", params.get("cursor")!);
+  return result.toString();
+}
+
 export function List({ title, path, columns, filters = [], destination, children, actions, nested = false, hideHeading = false, polling, footer, listTitle, emptyTitle, priority, renderRows, creation }: {
   title: string; path: string; columns: string[]; filters?: Filter[]; destination?: (row: Row) => string;
   children?: ReactNode; actions?: (rows: Row[]) => ReactNode; nested?: boolean; hideHeading?: boolean; polling?: number; footer?: ReactNode; listTitle?: string; emptyTitle?: string; priority?: string[]; renderRows?: (rows: Row[]) => ReactNode;
@@ -380,7 +386,9 @@ export function List({ title, path, columns, filters = [], destination, children
   const queryString = new URLSearchParams();
   for (const [key] of filters) if (params.get(key)) queryString.set(key, params.get(key)!);
   if (params.get("cursor")) queryString.set("cursor", params.get("cursor")!);
-  const key = queryString.toString();
+  const sessions = path.endsWith("/sessions");
+  const section = params.get("section") ?? "all";
+  const key = sessions ? sessionQuery(params) : queryString.toString();
   const query = useAdmin<Page>(path + (key ? (path.includes("?") ? "&" : "?") + key : ""), polling ?? (path === "/support/cases" ? 30_000 : undefined));
   const [search, setSearch] = useState<Page>();
   const [panel, setPanel] = useState<"search" | "filters" | "create" | null>(null);
@@ -486,12 +494,20 @@ export function List({ title, path, columns, filters = [], destination, children
       </p>}
       {filterForm}
     </div>}
+    {sessions && data?.sessionCounts && <div role="group" aria-label="Выбор сеансов">
+      {(["all", "active", "history"] as const).map(key => <Button key={key} variant="secondary" aria-pressed={section === key}
+        onClick={() => { const next = new URLSearchParams(params); next.set("section", key); next.delete("cursor"); setParams(next); }}>
+        {key === "all" ? "Все" : key === "active" ? "Активные · " + adminNumber(data.sessionCounts!.active)
+          : "История · " + adminNumber(data.sessionCounts!.history)}
+      </Button>)}
+    </div>}
     {path === "/subscriptions" && data?.counts && !denied && <SubscriptionTotals counts={data.counts}/>}
     {(!search || denied) && <RequestState state={query} layout="records" label="Загружаем список…" retryInToolbar={canRefresh} />}
     {data && (data.items.length > 0 || emptyConfirmed) && <section className="admin-list-results" aria-label={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"}>
       {actionCount === 0 ? <DataListHeader title={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"} count={data.items.length} formatCount={adminNumber}/> : null}
       {staleList && <p className="mz-load-stale-list" role="status">Показаны последние доступные данные.</p>}
-      {renderRows && data.items.length ? renderRows(data.items) : path === "/audit" && data.items.length ? <AuditEvents rows={data.items} /> :
+      {data.enabled === false && path.endsWith("/passkeys") ? <p>Просмотр ключей текущего домена недоступен.</p> :
+        renderRows && data.items.length ? renderRows(data.items) : path === "/audit" && data.items.length ? <AuditEvents rows={data.items} /> :
         <Table recordCards={compactRecords} statusSource={path} rows={data.items} columns={columns} destination={destination} compactUsers={path === "/users"}
           allColumns={allColumns} priority={resolvedPriority} emptyTitle={emptyTitle ?? listEmptyTitles[path]} support={path === "/support/cases"} orderList={path === "/orders"}
           filtered={Boolean(search) || filters.some(([field]) => Boolean(params.get(field)))} paginated={!search && params.has("cursor")} emptyConfirmed={emptyConfirmed} />}
@@ -505,6 +521,8 @@ export function List({ title, path, columns, filters = [], destination, children
 }
 /** Server-classified login metadata only; no raw user-agent or exact address. */
 export function SessionCards({ rows, action, otherAction }: { rows: Row[]; action?: (row: Row) => ReactNode; otherAction?: ReactNode }) {
+  const [params] = useSearchParams();
+  const historyOnly = params.get("section") === "history";
   const groups = sessionGroups(rows);
   const session = (row: Row) => {
     const client = row.client as { deviceType?: unknown; browser?: unknown; os?: unknown } | null | undefined;
@@ -536,11 +554,12 @@ export function SessionCards({ rows, action, otherAction }: { rows: Row[]; actio
   const list = (items: Row[], label: string) => <ul className="admin-session-list" aria-label={label}>{items.map(session)}</ul>;
   return <div className="admin-session-groups">
     {groups.current.length > 0 && <section aria-label="Текущий сеанс"><h3 className="admin-session-group-title">Текущий сеанс</h3>{list(groups.current, "Текущий сеанс")}</section>}
-    <section aria-label="Другие активные сеансы"><h3 className="admin-session-group-title">Другие активные сеансы <span>{adminNumber(groups.active.length)} на странице</span></h3>
+    {!historyOnly && <section aria-label="Другие активные сеансы"><h3 className="admin-session-group-title">{groups.current.length ? "Другие активные сеансы" : "Активные сеансы"} <span>{adminNumber(groups.active.length)} на странице</span></h3>
       {groups.active.length ? list(groups.active, "Активные сеансы") : <p className="admin-meta">На этой странице других активных сеансов нет.</p>}
-    </section>
-    {otherAction}
-    {groups.history.length > 0 && <Disclosure variant="row" className="admin-session-history" label="История сеансов" summaryContent={<span className="admin-session-history-copy"><strong>История сеансов</strong><small>{adminNumber(groups.history.length)} завершённых на странице</small></span>}>
+    </section>}
+    {!historyOnly && otherAction}
+    {historyOnly ? (groups.history.length ? list(groups.history, "Завершённые сеансы") : <p>На этой странице нет завершённых сеансов.</p>) :
+      groups.history.length > 0 && <Disclosure variant="row" className="admin-session-history" label="История сеансов" summaryContent={<span className="admin-session-history-copy"><strong>История сеансов</strong><small>{adminNumber(groups.history.length)} завершённых на странице</small></span>}>
       {list(groups.history, "Завершённые сеансы")}
     </Disclosure>}
     {groups.unknown.length > 0 && <section aria-label="Сеансы с неизвестным состоянием"><h3 className="admin-session-group-title">Неизвестное состояние</h3>{list(groups.unknown, "Сеансы с неизвестным состоянием")}</section>}

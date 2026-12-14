@@ -28,6 +28,18 @@ function relyingParty(origin: string, development: boolean) {
   }
 }
 
+// The admin process receives the two trusted origins, never the public login switch.
+// Managing existing keys must not enable login or registration.
+export function customerManagementRp(config: PasskeyConfig) {
+  const customer = relyingParty(config.WEB_ORIGIN, config.NODE_ENV !== "production");
+  const staff = relyingParty(config.ADMIN_ORIGIN, config.NODE_ENV !== "production");
+  return customer && staff && isolated(customer.rpId, staff.rpId) ? customer.rpId : null;
+}
+
+function isolated(customer: string, staff: string) {
+  return customer !== staff && !customer.endsWith("." + staff) && !staff.endsWith("." + customer);
+}
+
 export function passkeyConfigurationIsValid(config: PasskeyConfig) {
   if (!config.PASSKEY_CUSTOMER_ENABLED && !config.PASSKEY_STAFF_ENABLED) return true;
   const development = config.NODE_ENV !== "production";
@@ -39,7 +51,7 @@ export function passkeyConfigurationIsValid(config: PasskeyConfig) {
   if (development && customer.rpId === "localhost" && staff.rpId === "localhost") {
     return !(config.PASSKEY_CUSTOMER_ENABLED && config.PASSKEY_STAFF_ENABLED);
   }
-  return customer.rpId !== staff.rpId && !customer.rpId.endsWith("." + staff.rpId) && !staff.rpId.endsWith("." + customer.rpId);
+  return isolated(customer.rpId, staff.rpId);
 }
 
 export function configuredPasskeyRealm(config: PasskeyConfig, realm: "CUSTOMER" | "STAFF") {

@@ -99,9 +99,9 @@ export function SecurityPage() {
       <CommandDock className="mz-security-dock" label="Безопасность аккаунта" openId={securityOpen} onOpenChange={setSecurityOpen} items={[
         { id:"methods", label:"Способы входа", value: methods.isError ? "Нет данных" : usableCount === undefined ? "Загрузка" : securityCount(usableCount, ["способ","способа","способов"]), icon:<SecuritySymbol kind="methods" state={usableCount === undefined ? "unknown" : usableCount ? "connected" : "attention"}/>, content:<LoginMethods embedded/> },
         ...(passkeys.available ? [{ id:"passkeys", label:"Ключи доступа", value: passkeys.keys.isError ? "Нет данных" : keyCount === undefined ? "Загрузка" : securityCount(keyCount, ["ключ","ключа","ключей"]), icon:<SecuritySymbol kind="passkey" state={keyCount === undefined ? "unknown" : keyCount ? "connected" : "empty"}/>, content:<Passkeys embedded/> }] : []),
-        { id:"sessions", label:"Сеансы", value: devices.isError ? "Нет данных" : devices.data ? securityCount(devices.data.sessions.length, ["устройство","устройства","устройств"]) : "Загрузка", icon:<SecuritySymbol kind="sessions" state={devices.isError || !devices.data ? "unknown" : devices.data.sessions.some(device => device.current) ? "connected" : "neutral"}/>, content:<section aria-labelledby="sessions-title">
-      <h2 className="mz-visually-hidden" id="sessions-title">Активные устройства</h2>
-      <p className="mz-muted">Устройства, на которых выполнен вход в кабинет. Не список VPN-подключений.</p>
+        { id:"sessions", label:"Сеансы", value: devices.isError ? "Нет данных" : devices.data ? securityCount(devices.data.sessions.length, ["сеанс","сеанса","сеансов"]) : "Загрузка", icon:<SecuritySymbol kind="sessions" state={devices.isError || !devices.data ? "unknown" : devices.data.sessions.some(device => device.current) ? "connected" : "neutral"}/>, content:<section aria-labelledby="sessions-title">
+      <h2 className="mz-visually-hidden" id="sessions-title">Активные сеансы</h2>
+      <p className="mz-muted">Входы в кабинет. На одном устройстве может быть несколько сеансов. Лимит устройств VPN учитывается отдельно.</p>
       <LoadState pending={devices.isPending} error={devices.error} retry={devices.refetch} />
       {!devices.isError && devices.data?.sessions.length === 0 && <EmptyState title="Активных сеансов нет" icon={MonitorIcon} />}
       {!devices.isError && !!devices.data?.sessions.length && <ul className="mzt-session-list">{devices.data.sessions.map(device => <li className="mzt-device-card" key={device.id}>
@@ -140,7 +140,7 @@ export function SecurityPage() {
     <ConfirmDialog open={target !== null} appearance="cipher" impact="critical" headerIcon={LogOutIcon} headerContext="Безопасность аккаунта"
       title="Отозвать доступ" confirmLabel="Отозвать" busy={busy}
       onClose={() => { setTarget(null); setError(null); }} onConfirm={() => void revoke(target === "others" ? undefined : target?.id)}>
-      <p>{target === "others" ? "Остальные устройства выйдут из аккаунта." : target ? deviceTitle(target) : ""}</p>
+      <p>{target === "others" ? "Остальные сеансы будут завершены." : target ? deviceTitle(target) : ""}</p>
       {error && <ErrorSignal presentation={error} appearance="edge" />}
     </ConfirmDialog>
   </>;

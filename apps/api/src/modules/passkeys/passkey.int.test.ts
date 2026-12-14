@@ -5,10 +5,10 @@ import { buildApp } from "../../app";
 import type { PasskeyRealm } from "@prisma/client";
 import { env } from "../../config/env";
 import { passkeyDatabaseScope, passkeyTestDatabase } from "./passkey.integration-fixture";
-import { as, buildTestAdminApp, createAdminUser, createEnrolledAdmin, PASSWORD } from "../admin/admin.test-helpers";
+import { as, buildTestAdminApp, createAdminUser, createEnrolledAdmin, prepareCommand, PASSWORD } from "../admin/admin.test-helpers";
 import { currentCode } from "../admin/auth/totp";
 import { hashPassword } from "../auth/password";
-import { createSession } from "../auth/session.service";
+import { createSession, rotateSession } from "../auth/session.service";
 
 // Only the connection changes inside an HTTP request. Prisma and all route code are real.
 vi.mock("../../lib/prisma", async importOriginal => {
@@ -494,4 +494,224 @@ it("mzt_admin isolates staff keys by owner and realm and archives without DELETE
       expect(await staff.$queryRaw`SELECT has_table_privilege(current_user, '"User"', 'DELETE') AS allowed`).toEqual([{ allowed: false }]);
     });
   } finally { await app.close(); }
+});
+
+it("keeps both customer functions private to admin with migrator ownership and no inherited or PUBLIC runtime access", async () => {
+  const matrix = await prisma.$queryRaw<Record<string, unknown>[]>`
+    SELECT p.proname, pg_get_userbyid(p.proowner) AS owner, p.prosecdef, p.proconfig,
+      array_agg(r.rolname::text ORDER BY r.rolname) FILTER (WHERE has_function_privilege(r.oid,p.oid,'EXECUTE')) AS callers,
+      bool_or(r.rolsuper OR r.rolbypassrls) AS bypass,
+      EXISTS (SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0) AS exposed
+    FROM pg_proc p CROSS JOIN pg_roles r
+    WHERE p.pronamespace='public'::regnamespace AND p.proname IN ('mzt_customer_passkey_metadata','mzt_revoke_customer_passkey')
+      AND r.rolname IN ('mzt_admin','mzt_public','mzt_worker','mzt_billing','mzt_notifications','mzt_monitor','mzt_backup')
+    GROUP BY p.oid ORDER BY p.proname`;
+  expect(matrix).toHaveLength(2);
+  for (const row of matrix) expect(row).toMatchObject({ owner: "vpnshop_migrator", prosecdef: true,
+    proconfig: ["search_path=pg_catalog"], callers: ["mzt_admin"], bypass: false, exposed: false });
+  await expect(customer.$queryRaw`SELECT public.mzt_revoke_customer_passkey('x','y','z')`).rejects.toThrow(/42501/);
+  await expect(customer.$queryRaw`SELECT id FROM public.mzt_customer_passkey_metadata('x','z',1,NULL,NULL)`).rejects.toThrow(/42501/);
+  for (const size of [0,102]) await expect(staff.$queryRaw`SELECT id FROM public.mzt_customer_passkey_metadata(
+    'x','z',${size}::integer,NULL,NULL)`).rejects.toThrow(/22023/);
+  await expect(staff.$queryRaw`SELECT id FROM public.mzt_customer_passkey_metadata('x','z',1,NULL,'y')`).rejects.toThrow(/22023/);
+});
+
+it("isolates customer key metadata, rolls back audit failure and distinguishes current RP from all-RP revocation", async () => {
+  env.ADMIN_2FA_POLICY = "required";
+  const app = await buildTestAdminApp();
+  try {
+    bind(app, staff);
+    const target = await prisma.user.create({ data: {} });
+    const other = await prisma.user.create({ data: {} });
+    const userId = target.id;
+    const rpId = "shop.example.invalid";
+    const key = (owner = userId, rp = rpId, realm: PasskeyRealm = "CUSTOMER") => prisma.passkeyCredential.create({ data: {
+      userId: owner, realm, rpId: rp, credentialId: randomUUID(), userHandle: randomUUID(), createdAt: new Date(10),
+      counter: 0n, transports: [], publicKey: Buffer.from("fixture"), deviceType: "singleDevice", backedUp: false, label: "key" } });
+    const one = await key(), two = await key(), old = await key(userId,"old.example.invalid");
+    const foreign = await key(other.id), wrong = await key(userId, rpId, "STAFF");
+    const challenge = await customer.passkeyChallenge.create({ data: { id: randomUUID(), realm: "CUSTOMER", userId,
+      purpose: "ENROLL", rpId, origin: env.WEB_ORIGIN, challenge: randomUUID(), browserHash: randomUUID(), expiresAt: new Date(Date.now()+60000) } });
+    await passkeyDatabaseScope.run(customer, () => createSession(target, {}));
+    expect(await staff.passkeyCredential.count({ where: { id: one.id } })).toBe(0);
+    expect(await staff.passkeyCredential.updateMany({ where: { id: one.id }, data: { label: "hidden" } })).toEqual({ count: 0 });
+    await staff.$transaction(async db => {
+      await db.$executeRaw`SET LOCAL search_path = pg_temp, pg_catalog`;
+      expect(await db.$queryRaw`SELECT id FROM public.mzt_customer_passkey_metadata(${userId},${rpId},1,NULL,NULL)`).toHaveLength(1);
+      expect(await db.$queryRaw`SELECT public.mzt_revoke_customer_passkey(${userId},${one.id},'wrong') AS ok`).toEqual([{ok:false}]);
+    });
+    await passkeyDatabaseScope.run(staff, async () => {
+      const operator = await createEnrolledAdmin("admin@example.invalid","ADMIN");
+      const client = as(app, operator.sessionToken);
+      const support = as(app, (await createEnrolledAdmin("support@example.invalid","SUPPORT")).sessionToken);
+      const url = "/api/users/" + userId + "/passkeys";
+      const version = target.updatedAt.toISOString();
+      const op = "user.passkey.revoke";
+      env.PASSKEY_CUSTOMER_ENABLED = false; // deployed admin process
+      env.WEB_ORIGIN = env.ADMIN_ORIGIN;
+      expect((await client.get(url)).json()).toEqual({enabled:false, items:[], nextCursor:null});
+      expect((await client.command(op,userId,version,{keyId:one.id})).statusCode).toBe(404);
+      env.WEB_ORIGIN = config.WEB_ORIGIN;
+      expect((await support.get(url)).statusCode).toBe(403);
+      expect((await support.command(op,userId,version,{keyId:one.id})).statusCode).toBe(403);
+      expect((await client.get(url+"?rpId=wrong")).statusCode).toBe(400);
+      const first = (await client.get(url+"?limit=1")).json();
+      env.WEB_ORIGIN = "https://old.example.invalid";
+      expect((await client.get(url+"?limit=1&cursor="+first.nextCursor)).statusCode).toBe(400);
+      env.WEB_ORIGIN = config.WEB_ORIGIN;
+      const last = (await client.get(url+"?limit=1&cursor="+first.nextCursor)).json();
+      expect(last.nextCursor).toBeNull();
+      expect((await client.get(url.replace(userId,other.id)+"?cursor="+first.nextCursor)).statusCode).toBe(400);
+      expect([...first.items,...last.items]).toEqual([one.id,two.id].sort().reverse().map(id =>
+        ({id,label:"key",createdAt:one.createdAt.toISOString(),lastUsedAt:null})));
+      for (const keyId of [wrong.id, old.id, foreign.id, randomUUID()])
+        expect((await client.command(op,userId,version,{keyId})).statusCode).toBe(404);
+      const input = { keyId:one.id };
+      const raw = (payload:object) => app.inject({method:"POST",url:"/api/commands/"+op+"/"+userId,
+        headers:{origin:env.ADMIN_ORIGIN,"idempotency-key":randomUUID()}, cookies:{vpn_admin:operator.sessionToken}, payload});
+      expect((await raw({expectedVersion:version,command:input})).statusCode).toBe(403);
+      const proof = await prepareCommand(operator.sessionToken,op,userId,version,input);
+      expect((await raw({...proof,command:{keyId:two.id}})).statusCode).toBe(403);
+      expect((await client.command(op,userId,version,input,{expired:true})).statusCode).toBeGreaterThanOrEqual(400);
+      await prisma.$executeRaw`REVOKE INSERT ON "AuditLog" FROM mzt_admin`;
+      try {
+        expect((await client.command(op,userId,version,input)).statusCode).toBe(500);
+      } finally { await prisma.$executeRaw`GRANT INSERT ON "AuditLog" TO mzt_admin`; }
+      expect(await customer.passkeyChallenge.count({where:{id:challenge.id}})).toBe(1);
+      expect(await customer.sessionFamily.count({where:{userId,revokedAt:null}})).toBe(1);
+      expect(await staff.adminCommand.count({where:{targetId:userId}})).toBe(0);
+      const options = {key:randomUUID(),omitReason:true};
+      const prepared = await prepareCommand(operator.sessionToken,op,userId,version,input,options);
+      const run = () => app.inject({method:"POST",url:"/api/commands/"+op+"/"+userId,
+        headers:{origin:env.ADMIN_ORIGIN,"idempotency-key":options.key}, cookies:{vpn_admin:operator.sessionToken}, payload:prepared});
+      const result = await run();
+      expect(result.statusCode,result.body).toBe(200);
+      expect((await run()).json().commandId).toBe(result.json().commandId);
+      expect((await raw(prepared)).statusCode).toBe(403);
+      expect(await customer.passkeyChallenge.count({where:{id:challenge.id}})).toBe(0);
+      expect(await customer.sessionFamily.count({where:{userId,revokedAt:null}})).toBe(0);
+      expect(await customer.passkeyCredential.count({where:{userId,revokedAt:null}})).toBe(2);
+      expect((await client.command("user.passkeys.revoke",userId,version,{})).statusCode).toBe(409);
+      const fresh = (await staff.user.findUniqueOrThrow({where:{id:userId}})).updatedAt.toISOString();
+      expect((await client.command(op,userId,fresh,input)).statusCode).toBe(404);
+      expect((await client.command("user.passkeys.revoke",userId,fresh,{})).statusCode).toBe(200);
+      expect(await customer.passkeyCredential.count({where:{userId,revokedAt:null}})).toBe(0);
+      expect(await prisma.passkeyCredential.count({where:{id:{in:[foreign.id,wrong.id]},revokedAt:null}})).toBe(2);
+      const saved = JSON.stringify([result.json(),await staff.auditLog.findMany(),await staff.adminCommand.findMany()]);
+      for (const secret of [one.credentialId,one.userHandle,"publicKey","browserHash"]) expect(saved).not.toContain(secret);
+    });
+  } finally { await app.close(); }
+});
+
+it("bounds session reads independently of history, pins self and serializes individual revocation with refresh", async () => {
+  env.ADMIN_2FA_POLICY = "required";
+  const app = await buildTestAdminApp();
+  try {
+    bind(app, staff);
+    const user = await prisma.user.create({ data: {} });
+    const other = await prisma.user.create({ data: {} });
+    const issue = (id: string) => passkeyDatabaseScope.run(customer, () => createSession({id}, {}));
+    const first = await issue(user.id);
+    const family = await customer.sessionFamily.findFirstOrThrow({where:{userId:user.id}});
+    await issue(user.id);
+    await issue(user.id);
+    await issue(other.id);
+    const foreign = await customer.sessionFamily.findFirstOrThrow({where:{userId:other.id}});
+    await passkeyDatabaseScope.run(staff, async () => {
+      const owner = await createEnrolledAdmin("owner@example.invalid","OWNER");
+      const client = as(app,owner.sessionToken);
+      const url = "/api/users/"+user.id+"/sessions";
+      let reads = 0;
+      staff.$on("query", e => { if (e.query.startsWith("SELECT")) reads++; });
+      const page = async (limit: number) => {
+        reads = 0;
+        const response = await client.get(url+"?section=active&limit="+limit);
+        expect(response.statusCode,response.body).toBe(200);
+        return { reads, ...response.json() };
+      };
+      const small = await page(1);
+      expect(small.sessionCounts).toEqual({active:3,history:0});
+      const expired = Array.from({length:50}, (_,i) => ({id:randomUUID(),userId:user.id,createdAt:new Date(1),
+        expiresAt:new Date(2),revokedAt:i%2 ? new Date(3) : null}));
+      await customer.sessionFamily.createMany({data:expired});
+      const large = await page(100);
+      await customer.sessionFamily.update({where:{id:expired[0]!.id},data:{lastSeenAt:new Date("2032-01-01T00:00:00Z")}});
+      const detail = (await client.get("/api/users/"+user.id)).json();
+      expect(detail.lastActivityAt).toBe("2032-01-01T00:00:00.000Z");
+      expect(detail.lastSessionAt).toBe(large.items[0].createdAt);
+      expect(large.reads).toBeGreaterThan(0);
+      expect(large.reads).toBe(small.reads);
+      console.log("04B customer sessions SELECTs including prehandler", small.reads,large.reads);
+      expect(large.sessionCounts).toEqual({active:3,history:50});
+      expect(large.items).toHaveLength(3);
+      expect((await client.get(url+"?section=history&cursor="+small.nextCursor)).statusCode).toBe(400);
+      const hist = (await client.get(url+"?section=history&limit=100")).json();
+      for (const state of ["REVOKED","EXPIRED"]) expect(hist.items.filter((r:{state:string})=>r.state===state)).toHaveLength(25);
+      const current = await staff.adminSession.findFirstOrThrow({where:{userId:owner.userId}});
+      await staff.adminSession.createMany({data:[...expired.slice(0,48), ...[1,2].map(()=>({
+        expiresAt:current.expiresAt,revokedAt:null }))].map((r,i)=>({userId:owner.userId,tokenHash:randomUUID(),
+          createdAt:new Date(+current.createdAt+1000),expiresAt:current.expiresAt,
+          idleExpiresAt:i<48 ? new Date(1) : current.idleExpiresAt,revokedAt:r.revokedAt}))});
+      const path = "/api/auth/sessions?section=active&limit=1";
+      const a = (await client.get(path)).json();
+      const b = (await client.get(path+"&cursor="+a.nextCursor)).json();
+      expect(a.sessionCounts).toEqual({active:3,history:48});
+      for (const part of [a,b]) expect(part.items).toMatchObject([{id:current.id,current:true},{current:false}]);
+      expect(a.items[1].id).not.toBe(b.items[1].id);
+      const revoke = (sessionId:string) => client.command("user.session.revoke",user.id,user.updatedAt.toISOString(),{sessionId});
+      expect((await revoke(foreign.id)).statusCode).toBe(404);
+      const [response] = await Promise.all([revoke(family.id),
+        passkeyDatabaseScope.run(customer,()=>rotateSession(first.refreshToken,{})).catch(error=>{
+          expect(error).toMatchObject({code:"INVALID_SESSION"});
+        })]);
+      expect(response.statusCode,response.body).toBe(200);
+      expect(await customer.session.count({where:{familyId:family.id,revokedAt:null}})).toBe(0);
+      expect((await page(10)).sessionCounts).toEqual({active:2,history:51});
+      expect(await customer.sessionFamily.count({where:{id:foreign.id,revokedAt:null}})).toBe(1);
+    });
+  } finally { await app.close(); }
+});
+
+it("serializes CUSTOMER assertion and enrollment with admin recovery across restricted connections", async () => {
+  env.ADMIN_2FA_POLICY = "required";
+  const admin = await buildTestAdminApp();
+  const app = await buildApp();
+  try {
+    bind(admin, staff);
+    const actor = await passkeyDatabaseScope.run(staff, () => createEnrolledAdmin("lead@example.invalid","OWNER"));
+    const email = "race@example.invalid";
+    const user = await prisma.user.create({ data: {email, identities:{create:{
+      provider:"EMAIL",providerId:email,passwordHash:await hashPassword(PASSWORD),
+    }}}});
+    const origin = env.WEB_ORIGIN;
+    const session = await passkeyDatabaseScope.run(customer,()=>createSession(user,{}));
+    const own = {vpn_at:session.accessToken};
+    const post = (path:string,payload:object,cookies:Record<string,string>) =>
+      inject(customer,app,{method:"POST",url:"/api/auth/"+path,payload,cookies,headers:{origin}});
+    const enrollment = async () => {
+      const proof = await post("oauth/reauth",{method:"EMAIL",target:"EMAIL",purpose:"PASSKEY_ENROLL",password:PASSWORD},own);
+      const start = await post("passkeys/register/options",{confirmationId:proof.json().confirmationId},own);
+      const {flowId,options} = start.json();
+      const device = authenticator(options.rp.id,options.user.id);
+      const cookie = start.cookies[0]!;
+      return { device, finish:()=>post("passkeys/register/finish",{flowId,label:"Race fixture",
+        response:device.register(options.challenge,origin)},{...own,[cookie.name]:cookie.value}) };
+    };
+    const first = await enrollment();
+    expect((await first.finish()).statusCode).toBe(200);
+    const second = await enrollment();
+    const start = await post("passkeys/login/options",{},{});
+    const {flowId,options} = start.json();
+    const cookie = start.cookies[0]!;
+    const [login,register,revoke] = await Promise.all([
+      post("passkeys/login/finish",{flowId,response:first.device.authenticate(options.challenge,origin)},{[cookie.name]:cookie.value}),
+      second.finish(),
+      passkeyDatabaseScope.run(staff,()=>as(admin,actor.sessionToken).command("user.passkeys.revoke",user.id,user.updatedAt.toISOString(),{})),
+    ]);
+    expect(revoke.statusCode,revoke.body).toBe(200);
+    expect([200,401]).toContain(login.statusCode);
+    expect([200,401]).toContain(register.statusCode);
+    expect(await customer.sessionFamily.count({where:{userId:user.id,revokedAt:null}})).toBe(0);
+    expect(await customer.passkeyCredential.count({where:{userId:user.id,revokedAt:null}})).toBe(0);
+  } finally { await app.close(); await admin.close(); }
 });

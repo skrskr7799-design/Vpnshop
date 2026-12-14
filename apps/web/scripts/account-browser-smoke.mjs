@@ -8,7 +8,7 @@ import { verifyMobileCommandDeck } from "../../../scripts/smoke-mobile-sidebar.m
 import { captureAtelierNavigation } from "../../../scripts/atelier-fast-browser.mjs";
 import { verifyComposerMotion } from "../../../scripts/smoke-composer-motion.mjs";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
@@ -1317,6 +1317,8 @@ try {
           await until(`Boolean(document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=" + ${JSON.stringify(prefix)} + "]"))`);
           await evaluate(`document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=" + ${JSON.stringify(prefix)} + "]").click()`);
           await until(text(screen.id === "passkey-security" ? "Добавить ключ" : "Почта и пароль"));
+          if (screen.id === "security-methods") assert.equal(await evaluate(
+            '[...document.querySelectorAll("button")].some(b=>/^(Установить|Изменить) пароль$/.test(b.textContent.trim()))'),false);
           return;
         }
         if (screen.id === "connection-actions-open") {
@@ -1376,6 +1378,11 @@ try {
         { id: "profile-no-email", path: "/account/security", ready: "Не добавлена", profileVariant: "no-email" },
         { id: "profile-no-name", path: "/account/security?purchaseName=1", ready: "Сохранить имя", profileVariant: "no-name" },
       ] });
+    if (process.env.MZT_VISUAL_DIR && process.env.MZT_CAPTURE_SCREENSHOTS !== "false") {
+      const images = (await readdir(process.env.MZT_VISUAL_DIR, {recursive:true})).filter(name=>/^web\/security-\d+[.]png$/.test(name));
+      for (const width of [390,1440]) assert.ok(images.includes("web/security-"+width+".png"));
+      console.log("04B client PNG files:",images.length,images.sort().join(" "));
+    }
   }
   }
 } finally {

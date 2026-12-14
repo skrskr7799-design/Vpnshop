@@ -6,6 +6,7 @@ const routine = new Set([
 const withoutReason = new Set([
   "staff.password.reset", "staff.self.password.change", "staff.sessions.revoke", "staff.session.revoke",
   "staff.passkey.revoke", "staff.passkeys.revoke", "staff.invite.revoke",
+  "user.session.revoke", "user.sessions.revoke", "user.passkey.revoke", "user.passkeys.revoke",
   "staff.create", "staff.invite", "user.password.set", "user.password.send_reset",
 ]);
 

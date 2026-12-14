@@ -79,7 +79,7 @@ export function RegisterPage({ initialEmail = "", onBack }: { initialEmail?: str
         <PasswordField
           label="Пароль"
           autoComplete="new-password"
-          hint="Не короче 10 символов"
+          hint="Не короче 12 символов"
           error={errors.password?.message}
           {...register("password")}
         />

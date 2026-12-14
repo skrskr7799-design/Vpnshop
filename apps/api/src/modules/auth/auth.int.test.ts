@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { FastifyBaseLogger } from "fastify";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "../../lib/prisma";
@@ -361,4 +361,17 @@ it("recovers a retired customer credential through the permanent reset flow", as
   await expect(login({ email, password: PASSWORD }, ctx)).resolves.toMatchObject({ user: { id: user.id } });
   expect(await prisma.authIdentity.findUnique({ where: { userId_provider: { userId: user.id, provider: "EMAIL" } } }))
     .toMatchObject({ passwordRecoveryRequired: false });
+});
+
+it("preserves existing short EMAIL logins but requires verified ownership for SET_PASSWORD", async () => {
+  const email = "existing@example.invalid";
+  const password = "old-pass-10";
+  const user = await prisma.user.create({ data: { email, manualActivatedAt: new Date(), identities: { create: {
+    provider:"EMAIL", providerId:email, passwordHash:await hashPassword(password),
+  } } } });
+  const session = await login({email,password},ctx);
+  const claims = (await verifyAccessToken(session.accessToken))!;
+  expect(claims.userId).toBe(user.id);
+  await expect(setEmailPassword(claims,randomUUID(),PASSWORD)).rejects.toMatchObject({code:"EMAIL_NOT_VERIFIED"});
+  expect((await login({email,password},ctx)).user.emailVerified).toBe(false);
 });

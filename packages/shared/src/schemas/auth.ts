@@ -8,14 +8,14 @@ export const emailField = z
   .toLowerCase()
   .pipe(z.email().max(254));
 
-const newPassword = z.string().min(10).max(128);
+export const customerPasswordSchema = z.string().min(12).max(128);
 const token = z.string().min(20).max(200);
 
-export const registerSchema = z.object({ email: emailField, password: newPassword, name: mztNameSchema });
+export const registerSchema = z.object({ email: emailField, password: customerPasswordSchema, name: mztNameSchema });
 export const loginSchema = z.object({ email: emailField, password: z.string().min(1).max(128) });
 export const verifyEmailSchema = z.object({ token });
 export const forgotPasswordSchema = z.object({ email: emailField });
-export const resetPasswordSchema = z.object({ token, password: newPassword });
+export const resetPasswordSchema = z.object({ token, password: customerPasswordSchema });
 
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;

@@ -46,7 +46,7 @@ export function as(app: FastifyInstance, sessionToken: string) {
   const headers = { origin: env.ADMIN_ORIGIN };
   const cookies = { vpn_admin: sessionToken };
   return {
-    command: async (operation: string, targetId: string, version: string | number, command: object, options?: { key?: string; expired?: boolean; reason?: string }) => {
+    command: async (operation: string, targetId: string, version: string | number, command: object, options?: { key?: string; expired?: boolean; omitReason?: boolean; reason?: string }) => {
       const payload = await prepareCommand(sessionToken, operation, targetId, version, command, options);
       return app.inject({ method: "POST", url: `/api/commands/${operation}/${encodeURIComponent(targetId)}`, cookies,
         headers: { ...headers, "idempotency-key": options?.key ?? randomUUID() }, payload });
@@ -62,12 +62,12 @@ export function as(app: FastifyInstance, sessionToken: string) {
 // Domain regression tests seed a short-lived proof so they can execute several
 // commercial commands in one TOTP period. Separate protocol tests use the HTTP step-up.
 export async function prepareCommand(sessionToken: string, operation: string, targetId: string,
-  expectedVersion: string | number, data: object, options: { expired?: boolean; reason?: string } = {}) {
+  expectedVersion: string | number, data: object, options: { expired?: boolean; omitReason?: boolean; reason?: string } = {}) {
   const session = await prisma.adminSession.findUniqueOrThrow({ where: { tokenHash: sha256(sessionToken) },
     select: { id: true, user: { select: { staffCredential: true } } } });
   const entries: Commands = { ...staffCommands, ...storeCommands, ...audienceCommands, ...panelAccessCommands(), ...supportCommands };
   const entry = entries[operation]!;
-  const reason = options.reason ?? "Integration test command";
+  const reason = options.omitReason ? undefined : options.reason ?? "Integration test command";
   const body = { expectedVersion: String(expectedVersion), reason, command: entry.parse(data) };
   const proof = await prisma.adminConfirmation.create({ data: {
     sessionId: session.id, expiresAt: new Date(Date.now() + (options.expired ? -1000 : 60_000)),

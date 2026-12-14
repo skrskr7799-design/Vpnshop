@@ -1,4 +1,4 @@
-import { sessionClient, sessionNetwork } from "../auth/session-presentation";
+import { liveSessions, sessionPage } from "./session-page";
 import type { Prisma } from "@prisma/client";
 import { staffUsernameSchema } from "@vpn/shared";
 import { env } from "../../config/env";
@@ -25,9 +25,6 @@ const temporaryPassword = z.string().min(12).max(128);
 const emailAddress = z.email().max(254).transform(value => value.toLowerCase());
 const idParams = z.object({ id: z.uuid() });
 const staffRoles = role.options;
-const safeSession = {
-  id: true, userAgent: true, createdAt: true, lastSeenAt: true, expiresAt: true, idleExpiresAt: true, revokedAt: true,
-} as const;
 async function staffTarget({ db, targetId, expectedVersion }: CommandContext) {
   const owner = await lockIdentityOwner(db, targetId);
   const credential = await db.staffCredential.findUnique({ where: { userId: targetId } });
@@ -53,7 +50,6 @@ async function guardStaffChange(ctx: CommandContext, target: Awaited<ReturnType<
   if (target.credential.deactivatedAt) throw new AppError(409, "STAFF_DEACTIVATED");
 }
 
-const liveSessions = (now: Date) => ({ revokedAt: null, expiresAt: { gt: now }, idleExpiresAt: { gt: now } });
 
 async function transition(ctx: CommandContext, status: "ARCHIVED" | "DEACTIVATED" | "ACTIVE", password?: string) {
   const { owner, credential } = await staffTarget(ctx);
@@ -358,26 +354,14 @@ export const staffRoutes: FastifyPluginAsync = async app => {
     if (!row) throw new AppError(404, "NOT_FOUND");
     return { ...staffDto(row), updatedAt: row.updatedAt, enrolledAt: row.totp?.confirmedAt ?? null, resets: await resetStates(prisma, row.staffResets, new Date(), adminOf(req).userId) };
   });
-  async function sessionPage(userId: string, current: string, { limit, cursor }: z.infer<typeof keysetQuery>) {
-    const scope = "staff-sessions:" + userId;
-    const rows = await prisma.adminSession.findMany({
-      where: { userId, ...keysetWhere(scope, cursor) }, orderBy: newestFirst, take: limit + 1, select: { ...safeSession, ip: true },
-    });
-    const now = new Date();
-    return keysetPage(scope, rows, limit, ({ ip, ...row }) => {
-      const state = row.revokedAt ? "REVOKED" : row.expiresAt <= now || row.idleExpiresAt <= now ? "EXPIRED" : "ACTIVE";
-      return { ...row, current: row.id === current, state, client: sessionClient(row.userAgent),
-        network: sessionNetwork(state === "ACTIVE" ? ip : null, "login") };
-    });
-  }
   app.get("/auth/sessions", { preHandler: requireAdmin() }, req => {
     const actor = adminOf(req);
-    return sessionPage(actor.userId, actor.sessionId, keysetQuery.parse(req.query));
+    return sessionPage(actor.userId, "STAFF", req.query, actor.sessionId);
   });
-  app.get("/staff/:id/sessions", { preHandler: requireAdmin("staff:read") }, async req => {
+  app.get("/staff/:id/sessions", { preHandler: requireAdmin("staff:read") }, req => {
     const { id } = idParams.parse(req.params);
-    if (!await prisma.staffCredential.findUnique({ where: { userId: id }, select: { userId: true } })) throw new AppError(404, "NOT_FOUND");
-    return sessionPage(id, adminOf(req).sessionId, keysetQuery.parse(req.query));
+    const actor = adminOf(req);
+    return sessionPage(id, "STAFF", req.query, actor.userId === id ? actor.sessionId : undefined);
   });
   app.post("/auth/sessions/revoke-others", { preHandler: requireAdmin() }, async (req, reply) => {
     const caller = adminOf(req);

@@ -1,4 +1,5 @@
 import {
+  customerPasswordSchema,
   emailField,
   mztNameSchema,
   forgotPasswordSchema,
@@ -76,7 +77,7 @@ export async function authRoutes(app: FastifyInstance, { panel }: { panel?: Assi
   });
 
   app.post("/email/password", { ...limit(8, "1 hour"), preHandler: authenticate }, async (req, reply) => {
-    const { confirmationId, password } = z.strictObject({ confirmationId: z.uuid(), password: z.string().min(12).max(128) }).parse(req.body);
+    const { confirmationId, password } = z.strictObject({ confirmationId: z.uuid(), password: customerPasswordSchema }).parse(req.body);
     await setEmailPassword(req.auth!, confirmationId, password);
     clearAuthCookies(reply);
     return reply.code(204).send();

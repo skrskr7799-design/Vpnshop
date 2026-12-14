@@ -151,6 +151,10 @@ GRANT SELECT ON mzt_operational_metrics TO mzt_monitor;
 
 -- Browser ceremonies and keys remain isolated across the public/admin DB roles.
 GRANT EXECUTE ON FUNCTION mzt_revoke_customer_passkeys(text) TO mzt_public, mzt_admin;
+REVOKE EXECUTE ON FUNCTION public.mzt_customer_passkey_metadata(text,text,integer,timestamp,text),
+  public.mzt_revoke_customer_passkey(text,text,text) FROM PUBLIC,mzt_public,mzt_worker,mzt_billing,mzt_notifications,mzt_backup,mzt_monitor;
+GRANT EXECUTE ON FUNCTION public.mzt_customer_passkey_metadata(text,text,integer,timestamp,text),
+  public.mzt_revoke_customer_passkey(text,text,text) TO mzt_admin;
 GRANT SELECT, INSERT, UPDATE ON "PasskeyCredential" TO mzt_public, mzt_admin;
 GRANT SELECT, INSERT, DELETE ON "PasskeyChallenge" TO mzt_public, mzt_admin;
 ALTER TABLE "PasskeyCredential" ENABLE ROW LEVEL SECURITY;

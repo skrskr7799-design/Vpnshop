@@ -214,9 +214,12 @@ const server = createServer(async (req, res) => {
     if (!admin) return json({ error: { code: "FORBIDDEN" } }, 403);
     return json(pages([{ id:"customer-notice-fixture", title:"Сервисное сообщение", body:"Проверка доставки уведомления.", marketing:false, createdAt:now, readAt:null }]));
   }
+  if (path === "/api/users/id-customer/passkeys") return admin
+    ? json(pages([{id:"key-customer",label:"Ключ клиента",createdAt:now,lastUsedAt:null}]))
+    : json({ error:{code:"FORBIDDEN"} },403);
   if (path === "/api/users/id-customer/sessions") {
     if (!admin) return json({ error: { code: "FORBIDDEN" } }, 403);
-    return json(pages([{ ...session, current:false, network:null }, expiredSession]));
+    return json({...pages([{ ...session, current:false, network:null }, expiredSession]),sessionCounts:{active:1,history:1}});
   }
   if (path === "/api/orders") return json(pages([order]));
   if (path === "/api/orders/order-1") return json(order);
@@ -234,7 +237,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/staff/staff-001/passkeys") return json(pages([{id:"key-04",label:"Ключ оператора",createdAt:now,lastUsedAt:null}]));
   if (path === "/api/staff/retired") return json({...staff,id:"retired",status:"DEACTIVATED"});
   if (path === "/api/staff/staff-001") return json(staff);
-  if (path === "/api/staff/staff-001/sessions" || path === "/api/auth/sessions") return json(pages([session, expiredSession]));
+  if (path === "/api/staff/staff-001/sessions" || path === "/api/auth/sessions") return json({...pages([{ ...session, current:path === "/api/auth/sessions" }, expiredSession]),sessionCounts:{active:1,history:1}});
   if (path === "/api/auth/staff-passkeys") { staffKeyReads++; return json({ items: [{ id: "fixture-staff-key", label: "Ключ сотрудника", createdAt: now, lastUsedAt: null }] }); }
   if (path === "/api/audit") return json(pages([historical]));
   if (path === "/api/audit/audit-fixture-001") return json(historical);
@@ -1720,6 +1723,20 @@ try {
           await visibleControl("input[name=temporaryPassword]");
           return;
         }
+        if(screen.id==="customer-password"){
+          await click("Установить новый пароль");
+          await visibleControl("input[name=password]");
+          assert.equal(await evaluate('document.querySelector(".admin-customer-credentials input[name=password]").minLength'),12);
+          return;
+        }
+        if(screen.id==="customer-key-confirm" || screen.id==="customer-keys-confirm" || screen.id==="customer-session-confirm"){
+          if(screen.id==="customer-session-confirm") await evaluate('document.querySelector(".admin-session-detail > summary").click()');
+          await click(screen.id==="customer-session-confirm" ? "Завершить сеанс · session-" :
+            screen.id==="customer-key-confirm" ? "Отозвать ключ · Ключ клиента · key-cust" : "Отозвать все ключи клиента");
+          await click("Проверить изменения");
+          await visibleControl("dialog[open] input[name=password]");
+          return;
+        }
         if(screen.id==="staff-archive-confirm"){
           await click("Переместить в архив");
           await fill("reason","Проверка архивирования");
@@ -1854,6 +1871,11 @@ try {
         { id: "user-devices-ready", path: "/users/id-customer", ready: "Профиль", afterLoad: true },
         { id: "user-periods", listActions: ["Обновить список"], path: "/users/id-customer/periods", ready: order.id },
         { id: "user-notices", listActions: ["Обновить список"], path: "/users/id-customer/notices", ready: "Сервисное сообщение" },
+        { id: "customer-password", path: "/users/id-customer#security", ready: "Управление доступом", afterLoad:true, captureSelector:".admin-customer-credentials" },
+        { id: "customer-session-confirm", path: "/users/id-customer/sessions", ready: "Safari · iOS", afterLoad:true, captureSelector:"dialog[open]" },
+        { id: "customer-key-confirm", path: "/users/id-customer/passkeys", ready: "Ключ клиента", afterLoad:true, captureSelector:"dialog[open]" },
+        { id: "customer-keys-confirm", path: "/users/id-customer/passkeys", ready: "Ключ клиента", afterLoad:true, captureSelector:"dialog[open]" },
+        { id: "customer-keys", listActions: ["Обновить список"], path: "/users/id-customer/passkeys", ready: "Ключ клиента" },
         { id: "user-sessions", listActions: ["Обновить список"], path: "/users/id-customer/sessions", ready: "Safari · iOS" },
         { id: "subscriptions", listActions: ["Фильтры","Обновить список","Все поля"], path: "/subscriptions", ready: customer.email, afterLoad: true },
         { id: "registry-filters", path: "/subscriptions", ready: "Всего по фильтрам", afterLoad: true },
@@ -1958,6 +1980,7 @@ try {
       { path:"/users/registrations", api:"/api/users/registrations", permission:"users:write", actions:[R] },
       { path:"/users/id-customer/periods", api:"/api/users/id-customer/periods", permission:"users:read", actions:[R] },
       { path:"/users/id-customer/notices", api:"/api/users/id-customer/notices", permission:"users:write", actions:[R] },
+      { path:"/users/id-customer/passkeys", api:"/api/users/id-customer/passkeys", permission:"users:write", actions:[R] },
       { path:"/users/id-customer/sessions", api:"/api/users/id-customer/sessions", permission:"users:write", actions:[R] },
       { path:"/orders", api:"/api/orders", permission:"orders:read", actions:[S,F,R,D] },
       { path:"/orders/order-1/finance", api:"/api/orders/order-1/finance", permission:"finance:read", actions:[F,R,D] },
@@ -1980,7 +2003,7 @@ try {
       { path:"/operations/inventory/inventory-completed", api:"/api/operations/inventory/inventory-completed/findings", permission:"jobs:write", actions:[R,D] },
       { path:"/operations/panel-access", api:"/api/operations/panel-access", permission:"access:write", actions:[F,R,D] },
     ];
-    assert.equal(roleScreens.length,25);
+    assert.equal(roleScreens.length,26);
     const roleEvidence = [];
     const roleViewport = width => send("Emulation.setDeviceMetricsOverride", {width,height:900,deviceScaleFactor:1,mobile:width<820});
     async function roleVisit(path) {
@@ -2295,6 +2318,11 @@ try {
   if (!process.argv.includes("--atelier-fast") && process.env.MZT_VISUAL_DIR && process.env.MZT_CAPTURE_SCREENSHOTS !== "false") {
     const files = await readdir(process.env.MZT_VISUAL_DIR, { recursive: true });
     const images = files.filter(file => file.endsWith(".png"));
+    const securityScreens = ["security","staff-sessions","user-sessions","customer-password","customer-keys","customer-key-confirm","customer-keys-confirm","customer-session-confirm"];
+    const securityImages = images.filter(file=>securityScreens.some(name=>file.startsWith("admin/"+name+"-") && /^\d+[.]png$/.test(file.slice(name.length+7))));
+    console.log("04B admin PNG files:",securityImages.length,securityImages.sort().join(" "));
+    for (const name of securityScreens) for (const width of [390,1440])
+      assert.ok(securityImages.includes(join("admin",name+"-"+width+".png")));
     const staffImages = images.filter(file => file.startsWith("admin/staff-"));
     console.log("Staff PNG files:",staffImages.length,staffImages.sort().join(" "));
     for (const name of ["archive","restore","archive-confirm","password","invites","keys","resets","details","sessions","create-form"])

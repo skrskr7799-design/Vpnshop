@@ -82,6 +82,14 @@ async function revokeFamilies(db: Db, userId: string, match: Prisma.SessionFamil
   await db.identityProof.deleteMany({ where: { familyId: { in: ids } } });
 }
 
+// Caller holds the identity owner lock throughout the command.
+export async function revokeOwnedFamily(db: Db, userId: string, id: string) {
+  if (!await db.sessionFamily.findFirst({ where: { userId, id }, select: { id: true } })) {
+    throw new AppError(404, "NOT_FOUND");
+  }
+  await revokeFamilies(db, userId, { id });
+}
+
 export async function revokeSessionFamily(refreshToken: string): Promise<void> {
   const token = await prisma.session.findUnique({ where: { tokenHash: sha256(refreshToken) } });
   if (token?.liveFamilyId) await revokeDevice(token.userId, token.liveFamilyId);
@@ -120,9 +128,9 @@ export async function revokeCustomerRecoveryAccess(userId: string, db: Db): Prom
 }
 
 // The indexed familyId lookup selects at most one live token per visible family.
-export async function sessionIps(userId: string, familyIds: string[], now: Date) {
+export async function sessionIps(userId: string, familyIds: string[], now: Date, db: Db = prisma) {
   if (!familyIds.length) return new Map<string, string | null>();
-  const rows = await prisma.$queryRaw<{ id: string; ip: string | null }[]>`
+  const rows = await db.$queryRaw<{ id: string; ip: string | null }[]>`
     SELECT f.id, token.ip
     FROM jsonb_array_elements_text(${JSON.stringify(familyIds)}::jsonb) AS requested(id)
     JOIN "SessionFamily" AS f ON f.id = requested.id

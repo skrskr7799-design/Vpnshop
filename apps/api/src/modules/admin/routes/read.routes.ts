@@ -2,15 +2,15 @@ import { activationPolicy } from "../../auth/registration-policy";
 import { initialOffer } from "../initial-grant";
 import { registryQuery, subscriptionRegistry } from "../subscription-registry";
 import { termType, unlimitedPreset } from "../../subscriptions/term";
-import { sessionClient, sessionNetwork } from "../../auth/session-presentation";
-import { sessionIps } from "../../auth/session.service";
+import { sessionPage } from "../session-page";
 import { periodEnd } from "../../subscriptions/store";
 import { Prisma, type JobStatus } from "@prisma/client";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { emailAvailable, env } from "../../../config/env";
 import { AppError } from "../../../lib/errors";
-import { keysetPage, keysetQuery, keysetWhere, newestFirst } from "../../../lib/keyset";
+import { customerManagementRp } from "../../passkeys/passkey-config";
+import { keysetBoundary, keysetPage, keysetQuery, keysetWhere, newestFirst } from "../../../lib/keyset";
 import { prisma } from "../../../lib/prisma";
 import { subscriptionOverview } from "../../account/projections";
 import { dbNow } from "../../commerce/offers";
@@ -226,8 +226,8 @@ export const adminReadRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = 
     const summary = await subscriptionOverview(userId, panel);
     const overview = summary.subscription;
     const currentPeriod = overview?.currentPeriod;
-    const seen = staff ? await prisma.sessionFamily.findFirst({ where: { userId },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { createdAt: true } }) : null;
+    const seen = staff ? await prisma.sessionFamily.aggregate({ where: { userId },
+      _max: { createdAt: true, lastSeenAt: true } }) : null;
     const password = row.identities.find(identity => identity.provider === "EMAIL" && (!!identity.passwordHash || identity.passwordRecoveryRequired));
     return { ...publicUser(row, staff),
       identities: row.identities.map(({ provider, verifiedAt }) => ({ provider, verifiedAt })), counts: row._count,
@@ -236,7 +236,7 @@ export const adminReadRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = 
         emailResetEligible: row.status === "ACTIVE" && !!row.emailVerifiedAt && !row.emailLoginDisabled && password?.providerId === row.email } }),
       ...(currentPeriod?.kind === "ADMIN" && { administrativePeriod: true }),
       right: overview?.rightStatus ?? "EMPTY",
-      ...(staff && { lastSessionAt: seen?.createdAt ?? null }),
+      ...(staff && { lastSessionAt: seen?._max.createdAt ?? null, lastActivityAt: seen?._max.lastSeenAt ?? null }),
       coverage: overview && { termType: overview.termType, endsAt: overview.coverageEndsAt, delivery: overview.delivery.status,
         periodName: currentPeriod?.snapshot?.name ?? null, deviceLimit: currentPeriod?.deviceLimit ?? null },
       ...(!subscription && can(adminOf(req).role, "subscription:initial") && { initialOffer: await initialOffer(prisma, userId, panel) }),
@@ -276,22 +276,25 @@ export const adminReadRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = 
     if (!await prisma.user.findFirst({ where: { id: userId, role: "USER" }, select: { id: true } })) throw missing();
     return listCustomerNotices(userId, keysetQuery.parse(req.query), "staff");
   });
-  app.get("/users/:id/sessions", { preHandler: requireAdmin("users:write") }, async req => {
+  app.get("/users/:id/passkeys", { preHandler: requireAdmin("users:write") }, async req => {
     const userId = params.parse(req.params).id;
     const { limit, cursor } = keysetQuery.parse(req.query);
     if (!await prisma.user.findFirst({ where: { id: userId, role: "USER" }, select: { id: true } })) throw missing();
-    const scope = "admin-customer-sessions:" + userId;
-    const rows = await prisma.sessionFamily.findMany({ where: { userId, ...keysetWhere(scope, cursor) },
-      select: { id: true, createdAt: true, lastSeenAt: true, expiresAt: true, revokedAt: true, userAgent: true, loginMethod: true, passkeyLogin: true },
-      orderBy: newestFirst, take: limit + 1 });
-    const now = new Date();
-    const page = keysetPage(scope, rows, limit, ({ expiresAt, revokedAt, passkeyLogin, ...row }) =>
-      ({ ...row, loginMethod: passkeyLogin ? "PASSKEY" : row.loginMethod, expiresAt, revokedAt, state: revokedAt ? "REVOKED" : expiresAt <= now ? "EXPIRED" : "ACTIVE" }));
-    const ips = await sessionIps(userId, page.items.filter(row => row.state === "ACTIVE").map(row => row.id), now);
-    return { ...page, items: page.items.map(row => ({ ...row,
-      client: sessionClient(row.userAgent), network: sessionNetwork(ips.get(row.id), "session_issue_or_refresh"),
-    })) };
+    const rpId = customerManagementRp(env);
+    if (!rpId) {
+      if (cursor) throw new AppError(400, "INVALID_CURSOR");
+      return { enabled: false, items: [], nextCursor: null };
+    }
+    const scope = JSON.stringify(["customer-keys", userId, "CUSTOMER", rpId]);
+    const bound = keysetBoundary(scope, cursor);
+    const keys = await prisma.$queryRaw<{ id: string; label: string; createdAt: Date; lastUsedAt: Date | null }[]>`
+      SELECT id, label, "createdAt", "lastUsedAt" FROM public.mzt_customer_passkey_metadata(
+        ${userId}, ${rpId}, ${limit + 1}::integer, ${bound?.createdAt ?? null}::timestamp, ${bound?.id ?? null}::text)
+      ORDER BY "createdAt" DESC, id DESC`;
+    return { enabled: true, ...keysetPage(scope, keys, limit, row => row) };
   });
+  app.get("/users/:id/sessions", { preHandler: requireAdmin("users:write") }, req =>
+    sessionPage(params.parse(req.params).id, "CUSTOMER", req.query));
   app.get("/users/:id/periods", { preHandler: requireAdmin("users:read") }, async req => {
     const userId = params.parse(req.params).id;
     const { cursor, limit } = keysetQuery.parse(req.query);

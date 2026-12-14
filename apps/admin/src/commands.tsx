@@ -34,8 +34,9 @@ export function Action({ title, operation, permission, target, version, fields =
 }) {
   const allowed = useCan(permission);
   const policy = adminCommandPolicy(operation, payload);
-  const optionalReason = !policy.reason && policy.stepUp && operation.startsWith("staff.") &&
-    !["staff.create","staff.invite","staff.self.password.change"].includes(operation);
+  const optionalReason = !policy.reason && policy.stepUp && (
+    operation.startsWith("staff.") && !["staff.create","staff.invite","staff.self.password.change"].includes(operation) ||
+    ["user.password.set","user.sessions.revoke","user.session.revoke","user.passkey.revoke","user.passkeys.revoke"].includes(operation));
   const presentation = commandPresentation(operation, payload);
   const needsCode = useSession()?.security?.requiresTotp ?? true;
   const cache = useQueryClient();

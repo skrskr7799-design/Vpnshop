@@ -170,6 +170,27 @@ it("cancels a mismatched request and preserves the original self-registration pa
     .toBe("ACCOUNT_BLOCKED");
 });
 
+it.each(["OWNER","ADMIN"] as const)("assigns a permanent password without SMTP or email ownership as %s", async role => {
+  const actor = await createEnrolledAdmin("operator@example.invalid",role);
+  const email = "manual@example.invalid";
+  const user = await prisma.user.create({data:{email,manualActivatedAt:new Date(),
+    identities:{create:{provider:"EMAIL",providerId:email,passwordRecoveryRequired:true}}}});
+  const version = user.updatedAt.toISOString();
+  const previous = env.MAIL_TRANSPORT_ENABLED;
+  try {
+    env.MAIL_TRANSPORT_ENABLED = "false";
+    expect((await direct(actor.sessionToken,"user.password.set",user.id,version,{password:"x".repeat(11)})).statusCode).toBe(400);
+    const result = await as(adminApp,actor.sessionToken).command("user.password.set",user.id,version,
+      {password:permanent},{omitReason:true});
+    expect(result.statusCode,result.body).toBe(200);
+    expect((await publicPost("login",{email,password:permanent})).statusCode).toBe(200);
+    expect(await prisma.user.findUniqueOrThrow({where:{id:user.id},include:{identities:true}})).toMatchObject({
+      emailVerifiedAt:null,manualActivatedAt:user.manualActivatedAt,status:"ACTIVE",activationRequired:false,
+      identities:[{passwordRecoveryRequired:false,verifiedAt:null}],
+    });
+  } finally { env.MAIL_TRANSPORT_ENABLED = previous; }
+});
+
 it("requires step-up for a permanent password change and invalidates customer sessions and reset proofs", async () => {
   const admin = await createEnrolledAdmin("operator@example.invalid");
   const support = await createEnrolledAdmin("support@example.invalid", "SUPPORT");

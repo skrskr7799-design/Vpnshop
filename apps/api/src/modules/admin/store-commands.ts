@@ -4,7 +4,7 @@ import { adoptionScope } from "../fulfillment/adoption-policy";
 import { wakePublication } from "../../lib/wake";
 import { activationPolicy, lockRegistrationPolicy, lockRegistrationPolicyChange, registrationSettings } from "../auth/registration-policy";
 import { Prisma } from "@prisma/client";
-import { createPlanSchema, emailField, supportText, updatePlanSchema } from "@vpn/shared";
+import { customerPasswordSchema, createPlanSchema, emailField, supportText, updatePlanSchema } from "@vpn/shared";
 import { z } from "zod";
 import { emailAvailable, env } from "../../config/env";
 import { isUniqueViolation } from "../../lib/db-errors";
@@ -13,7 +13,8 @@ import { consumeMailBudget, createEmailAccount, emailInUse, invalidatePasswordRe
 import { hashPassword } from "../auth/password";
 import { sha256 } from "../../lib/crypto";
 import { VERIFY_TTL_MS } from "../auth/auth.constants";
-import { lockIdentityOwner, revokeAllUserSessions, revokeCustomerRecoveryAccess } from "../auth/session.service";
+import { customerManagementRp } from "../passkeys/passkey-config";
+import { revokeOwnedFamily, lockIdentityOwner, revokeAllUserSessions, revokeCustomerRecoveryAccess } from "../auth/session.service";
 import { dbNow, lockPlanForEdit, offerTerms, publishPlanTerms, withdrawOffer } from "../commerce/offers";
 import type { AssignmentPanel } from "../remnawave/remnawave.assignment";
 import { enqueuePanelAccess, panelAccessInput, recheckPanelAccess } from "../fulfillment/panel-access-actions";
@@ -69,6 +70,31 @@ async function refundSource(ctx: CommandContext, captureId: string) {
 function refundDto(row: { id: string; amountMinor: bigint; currency: string; expiresAt: Date; approvedAt: Date | null }) {
   return { refundId: row.id, amountMinor: row.amountMinor.toString(), currency: row.currency, expiresAt: row.expiresAt.toISOString(),
     status: row.approvedAt ? "APPROVED_WAITING_PROVIDER" : "AWAITING_APPROVAL" };
+}
+
+async function revokeAccess(ctx: CommandContext, target: { sessionId: string } | { keyId: string } | "keys" | "sessions") {
+  const user = await lockIdentityOwner(ctx.db, versionTarget(ctx));
+  if (!user || user.role !== "USER") throw new AppError(404, "NOT_FOUND");
+  expectVersion(ctx.expectedVersion, user.updatedAt);
+  if (target === "keys") {
+    await revokeCustomerRecoveryAccess(user.id, ctx.db);
+  } else if (target === "sessions") {
+    await revokeAllUserSessions(user.id, ctx.db);
+  } else if ("sessionId" in target) {
+    await revokeOwnedFamily(ctx.db, user.id, target.sessionId);
+  } else {
+    const rpId = customerManagementRp(env);
+    if (!rpId) throw new AppError(404, "PASSKEY_DISABLED");
+    const [result] = await ctx.db.$queryRaw<{ revoked: boolean }[]>
+      `SELECT public.mzt_revoke_customer_passkey(${user.id}, ${target.keyId}, ${rpId}) AS revoked`;
+    if (!result?.revoked) throw new AppError(404, "NOT_FOUND");
+    await revokeAllUserSessions(user.id, ctx.db);
+  }
+  const { updatedAt } = await ctx.db.user.update({
+    where: { id: user.id }, data: { updatedAt: new Date(Math.max(+ctx.now, +user.updatedAt + 1)) },
+  });
+  return { id: user.id, version: updatedAt.toISOString(), sessionsRevoked: true,
+    ...(typeof target === "object" ? target : {}) };
 }
 
 async function customerPassword(ctx: CommandContext) {
@@ -230,7 +256,7 @@ export const storeCommands = {
     if (!cancelled.count) throw new AppError(409, "VERSION_CONFLICT");
     return { id: pending.id, cancelled: true };
   }),
-  "user.password.set": command("users:write", z.strictObject({ password: z.string().min(10).max(128) }), async (ctx, input) => {
+  "user.password.set": command("users:write", z.strictObject({ password: customerPasswordSchema }), async (ctx, input) => {
     const { owner, credential } = await customerPassword(ctx);
     await ctx.db.authIdentity.update({ where: { id: credential.id },
       data: { passwordHash: await hashPassword(input.password), passwordRecoveryRequired: false }, select: { id: true } });
@@ -371,16 +397,10 @@ export const storeCommands = {
     const notice = await ctx.db.customerNotice.create({ data: { userId: user.id, ...input }, select: { id: true } });
     return { id: notice.id, userId: user.id, kind: "SERVICE" };
   }),
-  "user.sessions.revoke": command("users:write", empty, async ctx => {
-    const user = await lockIdentityOwner(ctx.db, versionTarget(ctx));
-    if (!user || user.role !== "USER") throw new AppError(404, "NOT_FOUND");
-    expectVersion(ctx.expectedVersion, user.updatedAt);
-    await revokeAllUserSessions(user.id, ctx.db);
-    const { updatedAt } = await ctx.db.user.update({
-      where: { id: user.id }, data: { updatedAt: new Date(Math.max(+ctx.now, +user.updatedAt + 1)) },
-    });
-    return { id: user.id, version: updatedAt.toISOString(), sessionsRevoked: true };
-  }),
+  "user.sessions.revoke": command("users:write", empty, ctx => revokeAccess(ctx, "sessions")),
+  "user.session.revoke": command("users:write", z.strictObject({ sessionId: id }), (ctx, input) => revokeAccess(ctx, input)),
+  "user.passkeys.revoke": command("users:write", empty, ctx => revokeAccess(ctx, "keys")),
+  "user.passkey.revoke": command("users:write", z.strictObject({ keyId: id }), (ctx, input) => revokeAccess(ctx, input)),
   "user.subscription_link_policy": command("access:write", z.strictObject({
     policy: z.enum(["INHERIT", "ALLOW", "DENY"]),
   }), async (ctx, input) => {

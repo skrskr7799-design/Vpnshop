@@ -28,3 +28,13 @@ it("validates the permanent MZT name without rewriting its case", async () => {
     expect(mztNameSchema.safeParse(name).success).toBe(false);
   }
 });
+
+it("requires twelve characters for new customer passwords without changing legacy login", () => {
+  for (const length of [10,11,12]) {
+    const password = "x".repeat(length);
+    const input = {email:"customer@example.org",password};
+    expect(loginSchema.safeParse(input).success).toBe(true);
+    expect(registerSchema.safeParse({...input,name:"Roman"}).success).toBe(length === 12);
+    expect(resetPasswordSchema.safeParse({password,token:"a".repeat(32)}).success).toBe(length === 12);
+  }
+});
