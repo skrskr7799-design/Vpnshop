@@ -1366,7 +1366,7 @@ try {
       const buttons=[...rail.querySelectorAll("button")],selected=buttons[${index}];
       return buttons.length===3 && buttons.filter(b=>b.getAttribute("aria-pressed")==="true").length===1 &&
         selected.getAttribute("aria-pressed")==="true" && selected===document.activeElement &&
-        buttons.every(b=>b.getBoundingClientRect().height>=44) &&
+        buttons.every(b=>{const r=b.getBoundingClientRect();return r.width>=44&&r.height>=44;}) &&
         getComputedStyle(selected).backgroundColor!==getComputedStyle(buttons.find(b=>b!==selected)).backgroundColor &&
         buttons[1].textContent.includes("1") && buttons[2].textContent.includes("1") &&
         document.querySelector(".mz-security-dock .admin-list-toolbar .mz-data-list-count strong")?.textContent===${JSON.stringify(String(rows))};
