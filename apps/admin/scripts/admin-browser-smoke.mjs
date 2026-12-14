@@ -541,6 +541,16 @@ try {
       (!document.querySelector("dialog[open]") || node.closest("dialog[open]") === [...document.querySelectorAll("dialog[open]")].at(-1)))`;
     await until(`(() => { const control = ${target}; if (!control) return false; control.click(); return true; })()`);
   }
+  async function openSignInMethods() {
+    await until(`(() => {const b=document.querySelector('.mz-security-dock .mz-command-dock-trigger[aria-label^="Способы входа"]');if(!b?.checkVisibility())return false;if(b.getAttribute("aria-expanded")!=="true"){if(b.disabled)return false;b.click();}return true;})()`);
+    await until('document.querySelector(".admin-sign-in-methods")?.checkVisibility()');
+  }
+  async function openStaffKeys() {
+    await openSignInMethods();
+    await until('Boolean(document.querySelector(".admin-sign-in-keys > summary")?.checkVisibility())');
+    await evaluate('(()=>{const d=document.querySelector(".admin-sign-in-keys");if(!d.open)d.querySelector("summary").click()})()');
+    await until('document.querySelector(".admin-passkey-panel")?.checkVisibility()');
+  }
   const clickTicket = () => until(`(() => {
     const link = [document.getElementById(${JSON.stringify("compact-row-" + ticket.id)}), document.getElementById(${JSON.stringify("row-" + ticket.id)})].find(node => node?.checkVisibility());
     if (!link) return false;
@@ -1374,15 +1384,38 @@ try {
     await fit();
   }
   await click("Завершить остальные сессии");
+  await openSignInMethods();
+  const beforePassword = {commands:commandCalls,stepUps};
+  assert.ok(await evaluate(`(() => {const d=document.querySelector(".admin-sign-in-methods .command");return d.classList.contains("mz-disclosure--group") && !d.open && !d.hasAttribute("data-danger") && d.querySelector("summary .mz-disclosure-description")?.textContent==="Управление учётными данными";})()`));
+  await evaluate('document.querySelector(".admin-sign-in-methods .command > summary").click()');
+  await until('document.querySelector(".admin-self-password [name=newPassword]")?.checkVisibility()');
+  await fill("newPassword",fixtureReplacement); await fill("confirmation",fixtureReplacement);
+  await click("Проверить изменения");
+  await until('Boolean(document.querySelector("dialog[open].admin-self-password-confirm [name=password]"))');
+  assert.ok(await evaluate(`(() => {
+    const d=document.querySelector("dialog[open].admin-self-password-confirm"),b=d.querySelector("button[type=submit]");
+    const style=getComputedStyle(b);
+    const probe=document.createElement("span");probe.style.color="var(--mz-text)";probe.style.backgroundColor="var(--mz-surface)";d.append(probe);
+    const neutral=getComputedStyle(probe), color=neutral.color, background=neutral.backgroundColor;probe.remove();
+    return d.classList.contains("mz-confirmation--critical") && b.classList.contains("mz-button--danger") && b.classList.contains("mz-action-contour") &&
+      style.color===color && style.backgroundColor===background &&
+      b.getBoundingClientRect().height>=44 && d.innerText.includes("Потребуется повторный вход") &&
+      !d.textContent.includes(${JSON.stringify(fixtureReplacement)}) && !!d.querySelector('[name=code]') &&
+      [...document.querySelectorAll(".mz-security-dock .mz-command-dock-trigger")].every(x=>x.disabled);
+  })()`));
+  await click("Отмена");
+  await until('!document.querySelector("dialog[open].admin-self-password-confirm") && !document.querySelector(".mz-security-dock .mz-command-dock-trigger").disabled');
+  assert.deepEqual({commands:commandCalls,stepUps},beforePassword,"Opening and cancelling password review must not authorize or execute");
+  await evaluate('document.querySelector(".admin-sign-in-methods .command > summary").click()');
+  await until('!document.querySelector(".admin-sign-in-methods .command").open && !document.querySelector(".admin-self-password [name=newPassword]").value');
   await evaluate('document.querySelector(".mz-security-dock .mz-command-dock-trigger:has(svg[data-kind$=fa])").click()');
   await until(text("Политика: Обязательна"));
   await until('document.querySelector(".admin-security-state .mz-semantic-status[data-tone=success] .mz-semantic-status__label")?.textContent === "Подключён"');
   assert.equal(await evaluate('document.querySelectorAll(".mz-security-dock .mz-command-dock-panel:not([hidden])").length'),1);
-  await until('Boolean(document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Ключи]"))');
-  await evaluate('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Ключи]").click()');
+  await openStaffKeys();
   await until(text("Ключ сотрудника"));
   assert.equal(await evaluate('document.querySelector(".admin-passkey-panel .mz-data-list-count").textContent'),"1 ключ");
-  await until('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Ключи]").getAttribute("aria-label").includes("1 ключ")');
+  await until('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=\"Способы входа\"]").getAttribute("aria-label").includes("1 ключ") && document.querySelector(".admin-sign-in-keys .mz-disclosure-description").textContent.includes("1 ключ")');
   await until(`(() => { const rail = document.querySelector('.admin-passkey-panel [aria-label="Управление ключами доступа"]'); const row = document.querySelector('.admin-passkey-record'); return rail?.dataset.appearance === 'unified' && rail.querySelectorAll('button').length === 2 && !!row?.querySelector('.mz-record-card[data-density=compact] svg[data-kind=passkey]') && row.querySelectorAll('.mz-record-fact').length === 2; })()`);
   assert.ok(await evaluate(`[...document.querySelectorAll('.admin-passkey-panel .mz-action-rail button')].every(b => { const r = b.getBoundingClientRect(); return r.width >= 44 && r.height >= 44; })`), "Passkey list and per-key capsules retain 44px targets");
   const beforeKeyRefresh = staffKeyReads;
@@ -1752,7 +1785,8 @@ try {
           return;
         }
         if(screen.id==="staff-password"){
-          await click("Изменить пароль");
+          await openSignInMethods();
+          await evaluate('document.querySelector(".admin-sign-in-methods .command > summary").click()');
           await visibleControl("input[name=confirmation]");
           return;
         }
@@ -1811,8 +1845,7 @@ try {
           return;
         }
         if (screen.id === "security-keys") {
-          await until('Boolean(document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Ключи]"))');
-          await evaluate('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Ключи]").click()');
+          await openStaffKeys();
           await until(text("Ключ сотрудника"));
           return;
         }
@@ -1941,7 +1974,7 @@ try {
         { id: "staff-archive", path: "/staff?status=ARCHIVED", ready: "В архиве" },
         { id: "staff-restore", path: "/staff/retired", ready: "Восстановить сотрудника", afterLoad:true },
         { id: "staff-archive-confirm", path: "/staff/retired", ready: "Переместить в архив", afterLoad:true, captureSelector:"dialog[open]" },
-        { id: "staff-password", path: "/security", ready: "Изменить пароль", afterLoad:true },
+        { id: "staff-password", path: "/security", ready: "Способы входа", afterLoad:true },
         { id: "staff-invites", listActions: ["Обновить список"], path: "/staff/invitations", ready: "new@example.invalid" },
         { id: "staff-keys", listActions: ["Обновить список"], path: "/staff/staff-001/passkeys", ready: "Ключ оператора" },
         { id: "staff-resets", listActions: ["Обновить список"], path: "/staff/staff-001/resets", ready: "CASE-04" },
@@ -2136,8 +2169,7 @@ try {
       assert.equal(await evaluate('document.querySelectorAll(".mz-command-dock-trigger").length'),allowed("support:write")?4:1);
       await roleViewport(390);
       await roleVisit("/security");
-      await until('Boolean(document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Ключи]"))');
-      await evaluate('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Ключи]").click()');
+      await openStaffKeys();
       await until(text("Ключ сотрудника"));
       await assertRail("Управление ключами доступа",["Обновить ключи доступа","Добавить ключ"]);
       roleEvidence.push({role:currentRole,independentSurfaces:true,keyboard:true});
@@ -2366,6 +2398,7 @@ try {
       assert.ok(await evaluate('!document.querySelector("dialog[open] [name=password]").value && !document.querySelector("dialog[open] [name=code]").value'));
       await send("Emulation.setDeviceMetricsOverride", {width,height:880,deviceScaleFactor:1,mobile:true});
     }
+    assert.ok(await evaluate('Boolean(document.querySelector("dialog[open].admin-initial-grant-confirm button.mz-button--attention.mz-action-contour[type=submit] .mz-living-action-icon"))'),"Initial grant preserves attention impact with Contour");
     await grantShot("confirmation-" + width);
     await fill("password", fixtureSignInPassword);
     await fill("code", "123456");
