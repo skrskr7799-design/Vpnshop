@@ -54,6 +54,7 @@ let longOrderRecord = false;
 const longOrderName = "MZT Corporate International Extended Subscription";
 let registeredDevices = 1;
 let holdInitialDevices = false;
+let failRegisteredDevices = false;
 let managementCalls=0, managementKey, managementBody, managementAction, failManagementRead=false;
 let holdManagementResponse;
 let accessRequests = 0;
@@ -244,6 +245,7 @@ const server = createServer(async (req, res) => {
   }
   if (path === "/api/me/subscription/devices") {
     for (let i = 0; holdInitialDevices && i < 200; i++) await delay(50);
+    if (failRegisteredDevices) return json({ error: { code: "UNAVAILABLE" } }, 503);
     return json({ total: registeredDevices, limit: 3, items: registeredDevices ? [{ selector: "a".repeat(64), platform: "Android", model: "Synthetic device", registeredAt: now, updatedAt: now }] : [] });
   }
   if (path === "/api/me/subscription/renewal") return json({ estimatedEndAt: later });
@@ -1169,17 +1171,41 @@ try {
     await fit();
   }
   subscriptionState = "UNLIMITED";
-  for (const width of [360, 1440]) {
-    await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
+  const savedRegisteredDevices = registeredDevices;
+  try {
+    for (const width of [360, 1440]) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
+      for (const route of ["/account", "/account/subscription"]) {
+        registeredDevices = width === 360 ? 0 : 3;
+        holdInitialDevices = true;
+        await send("Page.navigate", { url: origin + route });
+        await until(text("Бессрочно"));
+        await until(text("Лимит устройств: 3"));
+        holdInitialDevices = false;
+        await until(text("Зарегистрировано устройств: " + registeredDevices + " из 3"));
+        await fit();
+        assert.ok(await evaluate(`(() => {
+          const hero = document.querySelector(".mzt-subscription-summary");
+          const icon = hero.querySelector('.mz-chronograph__reading svg[data-local-atelier="infinity-regular"]');
+          return !!icon && icon.getAttribute("viewBox") === "0 0 24 24" && icon.getAttribute("stroke-width") === "1.5" &&
+            icon.closest('[aria-hidden="true"]') && icon.getBoundingClientRect().width > 0 &&
+            !hero.innerText.includes("дн.") && !!hero.querySelector(".mz-orbit-ring") &&
+            !hero.querySelector(".mz-chronograph circle, a[href*=renewal]") &&
+            !!hero.querySelector(".mzt-hero-devices .mz-tooltip") &&
+            !!hero.querySelector('a[href="/account/connect"]');
+        })()`));
+      }
+    }
+    failRegisteredDevices = true;
     await send("Page.navigate", { url: origin + "/account/subscription" });
     await until(text("Бессрочно"));
+    await until(text("Лимит устройств: 3"));
     await fit();
-    assert.ok(await evaluate(`(() => {
-      const hero = document.querySelector(".mzt-subscription-summary");
-      return hero.innerText.includes("∞") && !hero.innerText.includes("дн.") &&
-        !!hero.querySelector(".mz-orbit-ring") && !hero.querySelector(".mz-chronograph circle, a[href*=renewal]") &&
-        !!hero.querySelector('a[href="/account/connect"]');
-    })()`));
+    assert.ok(await evaluate('!document.querySelector(".mzt-hero-devices__label").textContent.includes("Зарегистрировано устройств")'));
+  } finally {
+    registeredDevices = savedRegisteredDevices;
+    holdInitialDevices = false;
+    failRegisteredDevices = false;
   }
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   subscriptionState = "ACTIVE";
