@@ -10,6 +10,7 @@ import { LabyrinthBackground } from "./maze";
 import "./passkey-login.css";
 import "./disclosure-row.css";
 import "./list-controls.css";
+import "./action-contour.css";
 export { Icon, type IconName } from "./icons";
 export { FormFeedback } from "./form-feedback";
 export { ConversationWorkspace, useCompactConversationWorkspace } from "./conversation-workspace";
@@ -24,9 +25,10 @@ type Tone = "neutral" | "success" | "warning" | "danger" | "info" | "accent";
 export function buttonClass(kind: ActionVariant = "primary", block = false) {
   return ["mz-button", "mz-button--" + kind, block && "mz-button--block"].filter(Boolean).join(" ");
 }
-export function Button({ variant = "primary", block, loading, disabled, type = "button", className = "", children, ...props }:
-  ComponentPropsWithRef<"button"> & { variant?: ActionVariant; block?: boolean; loading?: boolean }) {
-  return <button {...props} type={type} className={buttonClass(variant, block) + " " + className}
+export function Button({ variant = "primary", appearance, block, loading, disabled, type = "button", className = "", children, ...props }:
+  ComponentPropsWithRef<"button"> & { variant?: ActionVariant; appearance?: "contour"; block?: boolean; loading?: boolean }) {
+  const contour = appearance === "contour" && (variant === "attention" || variant === "danger");
+  return <button {...props} type={type} className={buttonClass(variant, block) + " " + (contour ? "mz-action-contour " : "") + className}
     disabled={disabled || loading} aria-busy={loading || undefined}>
     {loading && <span className="mz-spinner" aria-hidden="true" />}{children}
   </button>;
@@ -39,11 +41,12 @@ export function PasskeyLoginButton({ disabled, loading, onClick }: { disabled?: 
   </Button>;
 }
 /** Keeps the existing Button submit/disabled/loading behavior. Reserves both label sizes in CSS. */
-export function LivingActionButton({ label, workingLabel = "Выполняем…", working = false, className = "", ...props }:
-  Omit<ComponentPropsWithRef<"button">, "children" | "aria-label"> & { label: string; workingLabel?: string; working?: boolean; variant?: ActionVariant; block?: boolean }) {
+export function LivingActionButton({ label, workingLabel = "Выполняем…", working = false, className = "", icon, ...props }:
+  Omit<ComponentPropsWithRef<"button">, "children" | "aria-label"> & { label: string; workingLabel?: string; working?: boolean; variant?: ActionVariant; appearance?: "contour"; block?: boolean; icon?: IconName | ComponentType<{ size?: number }> }) {
   const visible = working ? workingLabel : label;
   return <Button {...props} className={"mz-living-action " + className} loading={working} aria-label={visible}
     data-execution-phase={working?"working":"ready"} data-ready-label={label} data-working-label={workingLabel}>
+    {icon && !working && <span className="mz-living-action-icon" aria-hidden="true"><ActionGlyph icon={icon} size={16}/></span>}
     <span className="mz-living-action-label">{visible}</span>
   </Button>;
 }
