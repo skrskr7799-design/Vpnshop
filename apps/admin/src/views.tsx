@@ -41,7 +41,8 @@ import { reviewedReason } from "./diagnostic-presentation";
 import { useCan, useSession } from "./session";
 
 export type Row = Record<string, unknown> & { id: string };
-export type Page = { unlimitedCount?: number; items: Row[]; nextCursor: string | null };
+type SubscriptionCounts = Record<"total" | "ACTIVE" | "EXPIRED" | "HELD" | "SCHEDULED" | "REVIEW" | "UNLIMITED", number>;
+export type Page = { counts?: SubscriptionCounts; unlimitedCount?: number; items: Row[]; nextCursor: string | null };
 export function useAdmin<T>(path: string, polling?: number) {
   const session = useSession();
   return useQuery({ queryKey: ["admin", session?.user.id, path], queryFn: ({ signal }) => api<T>(path, { signal }),
@@ -59,7 +60,8 @@ const labels: Record<string, string> = {
   registrationEnabled: "Новые регистрации", emailRegistrationEnabled: "Регистрация по email", telegramRegistrationEnabled: "Регистрация через Telegram", googleRegistrationEnabled: "Регистрация через Google",
   fulfillmentLagWarnSeconds: "Порог задержки выдачи (сек)", paymentLagWarnSeconds: "Порог задержки платежа (сек)", disposition: "Результат проверки", policy: "Политика",
   adminCommandId: "Административное начисление · команда", manual: "Ручная проверка",
-  nextCheckAt: "Следующая проверка", termType: "Тип срока", nextBoundaryAt: "Следующее изменение периода",
+  subscriptionFacts: "Сведения", currentPeriod: "Текущий период", nextPeriod: "Следующий период", periods: "Периоды",
+  observationFresh: "Актуальное подтверждение", nextCheckAt: "Следующая проверка", termType: "Тип срока", nextBoundaryAt: "Следующее изменение периода",
   entityId: "ID объекта", commandId: "ID команды", panelBinding: "Привязка к панели",
   binding: "Привязка к панели", canChange: "Изменения на панели разрешены", holds: "Удержания доступа",
   legacy: "Унаследованная неподтверждённая подписка", legacyUnverified: "Унаследованная неподтверждённая подписка",
@@ -188,7 +190,7 @@ export function FactComparison({ prior, next, appearance = "table" }: { prior: R
 const compactColumns: Record<string, string[]> = {
   "/users": ["email", "status", "activation"], "/orders": ["id", "orderPrice", "status", "delivery", "createdAt"],
   "/payments/transactions": ["amountMinor", "kind", "allocation", "id", "providerTime"], "/payments/attempts": ["id", "status", "orderId", "amount", "updatedAt", "nextCheckAt"],
-  "/subscriptions": ["userId", "termType", "nextBoundaryAt", "panelBinding"], "/support/cases": ["subject", "customer", "status", "updatedAt", "unread"],
+  "/subscriptions": ["customer", "right", "delivery", "termType", "deviceLimit"], "/support/cases": ["subject", "customer", "status", "updatedAt", "unread"],
   "/audit": ["action", "actorId", "createdAt"],
   "/plans": ["name", "deviceLimit", "isActive"], "/staff": ["username", "role", "status", "activeSessions"],
   "/payments/cases": ["id", "kind", "status", "nextCheckAt"], "/jobs": ["status", "nextAttemptAt", "reasonCode", "id"],
@@ -257,6 +259,27 @@ function CustomerIdentity({ row }: { row: Row }) {
   const name = typeof row.mztName === "string" && row.mztName.trim() ? row.mztName : null;
   return <Identity name={name ?? (typeof row.email === "string" ? row.email : null)} contact={name ? fieldText("email", row.email, "/users") : undefined} />;
 }
+function SubscriptionFacts({ row }: { row: Row }) {
+  return <Disclosure variant="compact" label={"№ " + shortReference(row.id)}>
+    <RecordReference label="ID подписки" value={row.id} compact copy/>
+    <RecordReference label="ID клиента" value={String(row.userId)} compact copy/>
+    <Facts data={row} keys={["endsAt", "currentPeriod", "nextPeriod", "nextBoundaryAt", "panelBinding",
+      "observationFresh", "revision", "legacyUnverified", "_count", "createdAt"]}
+      fieldLabels={{ endsAt: "Техническая дата окончания" }}/>
+  </Disclosure>;
+}
+
+function SubscriptionTotals({ counts }: { counts: SubscriptionCounts }) {
+  return <section className="mz-actions admin-meta" aria-label="Счётчики подписок">
+    <strong>Всего по фильтрам · {adminNumber(counts.total)}</strong>
+    {(["ACTIVE", "EXPIRED", "HELD", "SCHEDULED"] as const).map(code =>
+      <span key={code}>{contextualCaption("/subscriptions", "right", code)} · {adminNumber(counts[code])}</span>)}
+    <span>Выдача · {contextualCaption("/subscriptions", "delivery", "REVIEW")} · {adminNumber(counts.REVIEW)}</span>
+    <span>Бессрочных подписок · {adminNumber(counts.UNLIMITED)}</span>
+    <span>Показатели права, выдачи и срока пересекаются.</span>
+  </section>;
+}
+
 export function Table({ rows, columns, destination, compactUsers, priority, emptyTitle, filtered = false, paginated = false, emptyConfirmed = false, support = false, orderList = false, statusSource, allColumns, recordCards = false }: {
   rows: Row[]; columns: string[]; destination?: (row: Row) => string; compactUsers?: boolean; priority?: string[];
   emptyTitle?: string; filtered?: boolean; paginated?: boolean; emptyConfirmed?: boolean; support?: boolean; orderList?: boolean; statusSource?: string; allColumns?: boolean; recordCards?: boolean;
@@ -290,9 +313,14 @@ export function Table({ rows, columns, destination, compactUsers, priority, empt
       const numeric = money !== null || Boolean(orderPrice) || (typeof value === "number" && !isKey && !isRecordTimeField(key));
       return <td key={key} data-column={key} data-numeric={numeric || undefined} data-label={money !== null ? "Сумма" : label(key)}
         data-priority={!priority || index === 0 || priority.includes(key) || undefined}
-        data-wide={isKey || key === "reasonCode" || key === "allocation" || key === "createdAt" && compactUsers || undefined}>
+        data-wide={isKey || key === "subscriptionFacts" || key === "reasonCode" || key === "allocation" || key === "createdAt" && compactUsers || undefined}>
         {index === 0 && destination
-          ? <Link id={"row-" + row.id} state={{ returnTo, focusRow: row.id }} to={destination(row)}>{compactUsers ? <CustomerIdentity row={row} /> : statusSource === "/staff" && key === "username" ? <Identity name={typeof row.username === "string" ? row.username : null} /> : support && key === "subject" ? <SupportTicketIdentity ticket={row} /> : orderList && key === "id" ? <span className="admin-order-identity"><strong>{orderSnapshot?.name || "Заказ"}</strong><small className="admin-meta" title={row.id}>№ {shortReference(row.id)}</small></span> : key === "id" ? <span className="admin-key-link" title={row.id}><CodeDisplay>{row.id}</CodeDisplay></span> : fieldText(key, value, statusSource)}</Link>
+          ? <Link id={"row-" + row.id} state={{ returnTo, focusRow: row.id }} to={destination(row)}>{statusSource === "/subscriptions" ?
+            <Identity className="admin-subscription-customer" name={typeof row.customer === "string" ? row.customer : null}
+              contact={<span title={String(row.userId)}>№ {shortReference(String(row.userId))}</span>}/> : compactUsers ? <CustomerIdentity row={row} /> : statusSource === "/staff" && key === "username" ? <Identity name={typeof row.username === "string" ? row.username : null} /> : support && key === "subject" ? <SupportTicketIdentity ticket={row} /> : orderList && key === "id" ? <span className="admin-order-identity"><strong>{orderSnapshot?.name || "Заказ"}</strong><small className="admin-meta" title={row.id}>№ {shortReference(row.id)}</small></span> : key === "id" ? <span className="admin-key-link" title={row.id}><CodeDisplay>{row.id}</CodeDisplay></span> : fieldText(key, value, statusSource)}</Link>
+          : statusSource === "/subscriptions" && key === "subscriptionFacts" ? <SubscriptionFacts row={row}/>
+          : statusSource === "/subscriptions" && key === "termType" ? <>{valueText(value)}
+            {value === "FINITE" && <div className="admin-meta">{adminTime(row.endsAt, "audit")}</div>}</>
           : key === "isActive" && typeof value === "boolean" ? <StatusView presentation={lookupStatus(offerSale, value ? "ACTIVE" : "INACTIVE", "admin")} mode="compact" />
           : support && key === "customer" ? <TicketCustomer ticket={row}/>
           : support && key === "unread" ? <TicketUnread value={value}/>
@@ -429,7 +457,7 @@ export function List({ title, path, columns, filters = [], destination, children
   return <div className="admin-list-layout">{!hideHeading && (nested ? <h2>{title}</h2> : <PageHeader title={title} />)}{children}
     {actionCount > 0 && <div className="admin-list-toolbar">
       <div className="admin-list-toolbar-label">{data && !denied && <><span className="mz-data-list-count">{adminNumber(data.items.length)} на странице</span>
-        {path === "/subscriptions" && data.unlimitedCount !== undefined && <span className="admin-meta">Бессрочных подписок · {adminNumber(data.unlimitedCount)}</span>}{search && <span className="admin-meta">Результаты поиска</span>}</>}</div>
+        {path === "/subscriptions" && !data.counts && data.unlimitedCount !== undefined && <span className="admin-meta">Бессрочных подписок · {adminNumber(data.unlimitedCount)}</span>}{search && <span className="admin-meta">Результаты поиска</span>}</>}</div>
       <ActionRail label="Управление списком" appearance={actionCount > 1 ? "unified" : "individual"}>
         {canSearch && <IconButton icon={SearchIcon} label="Поиск записи" title="Поиск записи" type="button" aria-expanded={panel === "search"} aria-controls={panelId + "-search"} disabled={creationActive} data-selected={Boolean(search) || undefined} onClick={() => togglePanel("search")} />}
         {filters.length > 0 && <IconButton icon={FilterIcon} label={activeFilters ? "Фильтры · применены" : "Фильтры"} title={activeFilters ? "Фильтры · применены" : "Фильтры"} type="button" aria-expanded={panel === "filters"} aria-controls={panelId + "-filters"} disabled={creationActive} data-selected={activeFilters || undefined} onClick={() => togglePanel("filters")} />}
@@ -457,6 +485,7 @@ export function List({ title, path, columns, filters = [], destination, children
       </p>}
       {filterForm}
     </div>}
+    {path === "/subscriptions" && data?.counts && !denied && <SubscriptionTotals counts={data.counts}/>}
     {(!search || denied) && <RequestState state={query} layout="records" label="Загружаем список…" retryInToolbar={canRefresh} />}
     {data && (data.items.length > 0 || emptyConfirmed) && <section className="admin-list-results" aria-label={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"}>
       {actionCount === 0 ? <DataListHeader title={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"} count={data.items.length} formatCount={adminNumber}/> : null}
@@ -733,7 +762,8 @@ export function Detail({ title, path, children, hideTitle = false }: {
 }) {
   const { id } = useParams();
   const state = useLocation().state as { returnTo?: string; focusRow?: string } | null;
-  const fallback = path === "/support/cases" ? "/support" : path;
+  const registry = path === "/users" && (state?.returnTo === "/subscriptions" || state?.returnTo?.startsWith("/subscriptions?"));
+  const fallback = registry ? "/subscriptions" : path === "/support/cases" ? "/support" : path;
   const back = state?.returnTo && (state.returnTo === fallback || state.returnTo.startsWith(fallback + "?")) ? state.returnTo : fallback;
   const query = useAdmin<Row>(path + "/" + encodeURIComponent(id ?? ""));
   return <><Breadcrumbs><Link to={back} state={{ focusRow: state?.focusRow }}><ArrowLeftIcon size={16} />К списку</Link></Breadcrumbs>

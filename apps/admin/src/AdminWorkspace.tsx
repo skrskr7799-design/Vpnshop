@@ -19,6 +19,7 @@ import { lookupStatus } from "@vpn/ui/status/core";
 import { supportStatus as ticketStates, supportPriority as ticketPriorities } from "@vpn/ui/status/registry/support";
 import { userStatus, staffStatus } from "@vpn/ui/status/registry/accounts";
 import { accountActivation } from "@vpn/ui/status/registry/activation";
+import { deliveryStatus } from "@vpn/ui/status/registry/access";
 import { subscriptionRight } from "@vpn/ui/status/registry/subscriptions";
 import { panelInventory } from "@vpn/ui/status/registry/inventory";
 import { NotificationCenter } from "./NotificationCenter";
@@ -304,7 +305,7 @@ function CustomerDetails({ row }: { row: Row }) {
   const canSeeFinance = useCan("finance:read");
   const canSeeJobs = useCan("jobs:read");
   const canSeeSupport = useCan("support:read");
-  const coverage = row.coverage as { termType?: string; endsAt?: string | null; deviceLimit?: number | null } | null;
+  const coverage = row.coverage as { delivery?: string; termType?: string; endsAt?: string | null; deviceLimit?: number | null } | null;
   const ends = parseDisplayInstant(coverage?.endsAt);
   const days = coverage?.termType === "UNLIMITED" || ends === null ? null : Math.max(0, Math.ceil((ends - Date.now()) / 86_400_000));
   const counts = row.counts as { orders?: number } | undefined;
@@ -321,6 +322,7 @@ function CustomerDetails({ row }: { row: Row }) {
         {typeof row.status === "string" && <span className="admin-meta">Аккаунт · <StatusView presentation={lookupStatus(userStatus, row.status, "admin")} /></span>}
         {typeof row.activation === "string" && <span className="admin-meta">Активация · <StatusView presentation={lookupStatus(accountActivation, row.activation, "admin")} /></span>}
         {typeof row.right === "string" && <span className="admin-meta">Подписка · <StatusView presentation={lookupStatus(subscriptionRight, row.right, "admin")} /></span>}
+        {coverage && <span className="admin-meta">Выдача · <StatusView presentation={lookupStatus(deliveryStatus, coverage.delivery, "admin")} /></span>}
       </div>
       {coverage && <div className="customer-summary__coverage">
         {coverage.termType === "UNLIMITED" && <span><strong>∞</strong> Бессрочно</span>}
@@ -686,9 +688,10 @@ export default function AdminWorkspace() {
         </>}</Detail>
       </Permit>} />
       <Route path="subscriptions" element={<List title="Подписки" path="/subscriptions"
-        columns={["userId", "termType", "endsAt", "nextBoundaryAt", "panelBinding", "_count", "revision", "id", "legacyUnverified", "createdAt"]}
-        filters={[["userId", "ID пользователя"], ["term", "Тип срока", ["FINITE", "UNLIMITED"]]]}
-        destination={row => "/users/" + row.userId} />} />
+        columns={["customer", "right", "delivery", "termType", "deviceLimit", "subscriptionFacts"]}
+        filters={[["userId", "ID пользователя"], ["right", "Право", ["ACTIVE", "EXPIRED", "HELD", "SCHEDULED"]],
+          ["delivery", "Выдача", ["REVIEW"]], ["term", "Тип срока", ["FINITE", "UNLIMITED"]]]}
+        destination={row => "/users/" + row.userId + "#subscription"} />} />
       <Route path="jobs" element={<List title="Выдача подписок" path="/jobs" columns={jobColumns} filters={jobFilters}
         destination={row => "/jobs/" + row.id} />} />
       <Route path="jobs/:id" element={<Detail title="Задача выдачи" path="/jobs">{row => <>

@@ -1,6 +1,8 @@
 import { currentEnd, termType } from "../subscriptions/term";
 import { periodEnd } from "../subscriptions/store";
-import { Prisma } from "@prisma/client";
+import { legacyOwnerMatches } from "../fulfillment/legacy-binding";
+import type { PanelContacts } from "../remnawave/remnawave.client";
+import { Prisma, type JobStatus, type PanelBinding } from "@prisma/client";
 import type { OwnerOrderSummary, OwnerPayment, OwnerPeriod, OwnerSubscription } from "@vpn/shared";
 import { stagingPanelSettings } from "../../config/staging-panel";
 import { prisma } from "../../lib/prisma";
@@ -21,6 +23,28 @@ const periodDto = (grant: PeriodRow): OwnerPeriod => ({
   adjustments: grant.adjustment ? [{ id: grant.adjustment.id, effectiveAt: grant.adjustment.effectiveAt.toISOString(), kind: grant.adjustment.reason }] : [],
 });
 
+type Right = NonNullable<OwnerSubscription["subscription"]>["rightStatus"];
+
+// The binding confirmation is written after read-back. Never probe the panel from a projection.
+export async function subscriptionDelivery(db: Prisma.TransactionClient, panel: AssignmentPanel | undefined, now: Date,
+  sub: { userId: string; revision: number; panelBinding: PanelBinding | null }, right: Right, currentId: string | null,
+  assignment: { enabled: boolean; grantId: string | null; job: { status: JobStatus } | null } | null,
+  contacts?: ReadonlyMap<string, PanelContacts>) {
+  const binding = sub.panelBinding;
+  const observedAt = binding?.confirmedAt ?? null;
+  const job = assignment?.job?.status;
+  const observationFresh = !!panel && !!binding?.remoteUserId && binding.panelInstance === panel.instance &&
+    binding.origin === panel.origin && !!observedAt && observedAt <= now &&
+    +now - +observedAt <= 2 * (panel.syncIntervalMs ?? driftIntervalMs) &&
+    binding.confirmedRevision === sub.revision && job === "CONFIRMED" &&
+    (!binding.legacyCreatedAt || await legacyOwnerMatches(db, sub.userId, binding, undefined, contacts));
+  const status = right === "LEGACY_REVIEW" || job === "NEEDS_REVIEW" ? "REVIEW"
+    : right === "HELD" ? "HELD" : right === "EXPIRED" ? "EXPIRED" : right === "SCHEDULED" ? "SCHEDULED"
+    : right === "EMPTY" ? "NOT_REQUESTED"
+    : right === "ACTIVE" && observationFresh && assignment?.enabled && currentId && assignment.grantId === currentId ? "READY" : "WAITING";
+  return { status, observedAt: observedAt?.toISOString() ?? null, observationFresh } as const;
+}
+
 export async function subscriptionOverview(userId: string, panel?: AssignmentPanel): Promise<OwnerSubscription> {
   return prisma.$transaction(async db => {
     const now = await dbNow(db);
@@ -40,20 +64,13 @@ export async function subscriptionOverview(userId: string, panel?: AssignmentPan
     const assignment = await db.desiredAssignment.findUnique({ where: { subscriptionId_revision: {
       subscriptionId: sub.id, revision: sub.revision,
     } }, include: { job: true } });
-    const observedAt = sub.panelBinding?.confirmedAt ?? null;
-    const observationFresh = !!panel && sub.panelBinding?.panelInstance === panel.instance &&
-      sub.panelBinding.origin === panel.origin && !!observedAt && +now - +observedAt <= 2 * (panel.syncIntervalMs ?? driftIntervalMs) &&
-      sub.panelBinding?.confirmedRevision === sub.revision && assignment?.job?.status === "CONFIRMED";
     const rightStatus = sub.legacyUnverified ? "LEGACY_REVIEW" : sub.holds.length || sub.panelBinding?.blockedReason ? "HELD"
       : active ? "ACTIVE" : remaining.length ? "SCHEDULED" : tail ? "EXPIRED" : "EMPTY";
-    const delivery = rightStatus === "LEGACY_REVIEW" || assignment?.job?.status === "NEEDS_REVIEW" ? "REVIEW"
-      : rightStatus === "HELD" ? "HELD" : rightStatus === "EXPIRED" ? "EXPIRED" : rightStatus === "SCHEDULED" ? "SCHEDULED"
-      : rightStatus === "EMPTY" ? "NOT_REQUESTED"
-      : observationFresh && assignment?.enabled && assignment.grantId === active?.id ? "READY" : "WAITING";
+    const delivery = await subscriptionDelivery(db, panel, now, sub, rightStatus, active?.id ?? null, assignment);
     return { serverTime, subscription: { id: sub.id, rightStatus, linkAllowed: await subscriptionLinkAllowed(db, userId), currentPeriod: active && { ...periodDto(active), deviceLimit: sub.adminDeviceLimit ?? active.deviceLimit },
       termType: termType(end), coverageEndsAt: end?.toISOString() ?? null, paidThroughAt: last ? boundary(last).toISOString() : null,
       nextBoundaryAt: sub.nextBoundaryAt?.toISOString() ?? null, delivery: {
-        status: delivery, observedAt: observedAt?.toISOString() ?? null, observationFresh,
+        ...delivery,
         reasonCode: sub.panelBinding?.blockedReason ?? assignment?.job?.lastError ?? null,
       },
     } };

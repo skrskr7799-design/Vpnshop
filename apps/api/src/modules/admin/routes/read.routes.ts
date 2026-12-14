@@ -1,6 +1,7 @@
 import { activationPolicy } from "../../auth/registration-policy";
 import { initialOffer } from "../initial-grant";
-import { coverage, termType, unlimitedPreset, unlimitedSince } from "../../subscriptions/term";
+import { registryQuery, subscriptionRegistry } from "../subscription-registry";
+import { termType, unlimitedPreset } from "../../subscriptions/term";
 import { sessionClient, sessionNetwork } from "../../auth/session-presentation";
 import { sessionIps } from "../../auth/session.service";
 import { periodEnd } from "../../subscriptions/store";
@@ -9,7 +10,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { emailAvailable, env } from "../../../config/env";
 import { AppError } from "../../../lib/errors";
-import { keysetBoundary, keysetPage, keysetQuery, keysetWhere, newestFirst } from "../../../lib/keyset";
+import { keysetPage, keysetQuery, keysetWhere, newestFirst } from "../../../lib/keyset";
 import { prisma } from "../../../lib/prisma";
 import { subscriptionOverview } from "../../account/projections";
 import { dbNow } from "../../commerce/offers";
@@ -222,7 +223,7 @@ export const adminReadRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = 
     if (!row) throw missing();
     const staff = can(adminOf(req).role, "users:write");
     const { subscription } = row;
-    const summary = await subscriptionOverview(userId);
+    const summary = await subscriptionOverview(userId, panel);
     const overview = summary.subscription;
     const currentPeriod = overview?.currentPeriod;
     const seen = staff ? await prisma.sessionFamily.findFirst({ where: { userId },
@@ -301,35 +302,9 @@ export const adminReadRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = 
     return keysetPage(scope, rows, limit, row => ({ ...row, termType: termType(periodEnd(row)), effectiveEndAt: periodEnd(row) }));
   });
   app.get("/subscriptions", { preHandler: requireAdmin("users:read") }, async req => {
-    const { cursor, limit, userId, term } = keysetQuery.extend({
-      userId: id.optional(), term: z.enum(["UNLIMITED", "FINITE"]).optional(),
-    }).parse(req.query);
-    const scope = pageScope("admin-subscriptions", { userId, term });
-    const key = keysetBoundary(scope, cursor);
-    return prisma.$transaction(async db => {
-      const now = await dbNow(db);
-      const page = await db.$queryRaw<{ id: string | null; endsAt: Date | null; unlimited: number }[]>`
-        WITH terms AS (
-          SELECT *, "endsAt" >= ${unlimitedSince()} AS unlimited FROM (${coverage(now, userId)}) c
-        ), visible AS (SELECT id, "endsAt" FROM terms
-            WHERE ${term ? Prisma.sql`unlimited = ${term === "UNLIMITED"}` : Prisma.sql`TRUE`}
-            ${key ? Prisma.sql`AND ("createdAt", id) < (${key.createdAt}, ${key.id})` : Prisma.empty}
-            ORDER BY "createdAt" DESC, id DESC LIMIT ${limit + 1})
-        SELECT visible.*, totals.unlimited FROM
-          (SELECT count(*) FILTER (WHERE unlimited)::int AS unlimited FROM terms) totals
-          LEFT JOIN visible ON true`;
-      const ends = new Map(page.map(row => [row.id, row.endsAt]));
-      const rows = await db.subscription.findMany({
-        where: { id: { in: page.flatMap(row => row.id ? [row.id] : []) } },
-        select: { id: true, userId: true, revision: true, createdAt: true, legacyUnverified: true, nextBoundaryAt: true,
-          panelBinding: { select: { confirmedAt: true, confirmedRevision: true, blockedReason: true } },
-          _count: { select: { holds: { where: { releasedAt: null } }, periods: true } },
-        }, orderBy: newestFirst,
-      });
-      return { ...keysetPage(scope, rows, limit, row => ({
-        ...row, termType: termType(ends.get(row.id)), endsAt: ends.get(row.id),
-      })), unlimitedCount: page[0]!.unlimited };
-    }, { isolationLevel: "RepeatableRead" });
+    const input = registryQuery.parse(req.query);
+    return prisma.$transaction(async db => subscriptionRegistry(db, await dbNow(db), panel, input, mask),
+      { isolationLevel: "RepeatableRead" });
   });
 
   app.get("/orders", { preHandler: requireAdmin("orders:read") }, async req => {

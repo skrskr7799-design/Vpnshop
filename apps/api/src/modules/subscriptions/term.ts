@@ -19,20 +19,26 @@ export function unlimitedPreset(now: Date) {
   return end.getUTCMonth() === now.getUTCMonth() ? end.toISOString() : null;
 }
 
+// SQL equivalent of periodEnd for PeriodGrant g and its optional Adjustment a.
+export const effectiveGrantEnd = Prisma.sql`LEAST(g."endAt", g."adminEndAt", a."effectiveAt")`;
+
 // PostgreSQL timestamps store UTC. range_agg coalesces touching [start,end) intervals;
 // only the component containing the reference instant is current. Mirrors periodEnd.
 export function coverage(now: Date, userId?: string) {
+  // A list groups the remaining grants once. A single owner keeps the indexed
+  // correlated lookup so checkout and detail never aggregate unrelated periods.
+  const ranges = Prisma.sql`
+    SELECT g."subscriptionId", range_agg(tsrange(g."startAt", ${effectiveGrantEnd}, '[)')) AS spans
+    FROM "PeriodGrant" g LEFT JOIN "Adjustment" a ON a."grantId" = g.id
+    WHERE g."endAt" > ${now} AND ${effectiveGrantEnd} > GREATEST(g."startAt", ${now})
+      ${userId ? Prisma.sql`AND g."subscriptionId" = s.id` : Prisma.empty}
+    GROUP BY g."subscriptionId"`;
   return Prisma.sql`
-    SELECT s.id, s."userId", s."createdAt", upper(r.span) AS "endsAt"
+    SELECT s.id, s."userId", s."createdAt", s."legacyUnverified", s.revision,
+      upper(r.span) AS "endsAt", m.spans IS NOT NULL AS "hasRemaining"
     FROM "Subscription" s
-    LEFT JOIN LATERAL (
-      SELECT span FROM unnest((
-        SELECT range_agg(tsrange(g."startAt", LEAST(g."endAt", g."adminEndAt", a."effectiveAt"), '[)'))
-        FROM "PeriodGrant" g LEFT JOIN "Adjustment" a ON a."grantId" = g.id
-        WHERE g."subscriptionId" = s.id AND g."endAt" > ${now}
-          AND LEAST(g."endAt", g."adminEndAt", a."effectiveAt") > GREATEST(g."startAt", ${now})
-      )) AS span WHERE span @> ${now}::timestamp
-    ) r ON true
+    LEFT JOIN LATERAL (${ranges}) m ON m."subscriptionId" = s.id
+    LEFT JOIN LATERAL unnest(m.spans) AS r(span) ON r.span @> ${now}::timestamp
     ${userId ? Prisma.sql`WHERE s."userId" = ${userId}` : Prisma.empty}`;
 }
 

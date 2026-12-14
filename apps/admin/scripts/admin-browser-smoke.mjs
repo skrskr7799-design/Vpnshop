@@ -50,6 +50,7 @@ let panelDevicesReady = false;
 let panelAccessReadStatus = 200, panelDeviceReadStatus = 200, planVersionReadStatus = 200;
 let holdPanelAccessRead = false;
 let customerPortalFixture = false;
+let registryCustomer = false;
 let supportPaginationFixture = false;
 let refundVisualFixture = false;
 // Granted for the subscription Portal scenario; explicitly revoked for the audience isolation scenario.
@@ -233,9 +234,20 @@ const server = createServer(async (req, res) => {
   if (path === "/api/auth/staff-passkeys") { staffKeyReads++; return json({ items: [{ id: "fixture-staff-key", label: "Ключ сотрудника", createdAt: now, lastUsedAt: null }] }); }
   if (path === "/api/audit") return json(pages([historical]));
   if (path === "/api/audit/audit-fixture-001") return json(historical);
-  if (path === "/api/subscriptions") return json({ ...pages([{ id: "subscription-fixture-001", userId: customer.id, revision: 3,
-    termType: "UNLIMITED", endsAt: "2101-01-02T01:00:00.000Z", panelBinding: null, _count: { periods: 1 },
-    nextBoundaryAt: "2101-01-02T01:00:00.000Z" }]), unlimitedCount: 1 });
+  if (path === "/api/subscriptions") {
+    const distant = "2101-01-02T01:00:00.000Z";
+    const current = { id: "cc936e84-5d6d-44a2-b783-257a666c10e1", userId: customer.id, customer: customer.email,
+      right: "ACTIVE", delivery: "REVIEW", revision: 3, termType: "UNLIMITED", endsAt: distant, deviceLimit: 7,
+      panelBinding: null, _count: { periods: 1 }, nextBoundaryAt: distant, currentPeriod: { startAt: now, effectiveEndAt: distant } };
+    const finite = { ...current, id: "bf6dca71-c42e-4cda-8c7f-ff2a415be71d", userId: "930ae09b-1190-4206-8c35-fd74cb29cf74",
+      customer: "MZT_Test", delivery: "READY", deviceLimit: 3, termType: "FINITE", endsAt: new Date(Date.parse(now)+86400000).toISOString(),
+      nextBoundaryAt: new Date(Date.parse(now)+86400000).toISOString(),
+      currentPeriod: { startAt: now, effectiveEndAt: new Date(Date.parse(now)+86400000).toISOString() } };
+    const items = [current, finite].filter(row => ["right", "delivery", "term"].every(key =>
+      !searchParams.has(key) || searchParams.get(key) === row[key === "term" ? "termType" : key]));
+    return json({ ...pages(items), unlimitedCount: 1, counts: { total: items.length, ACTIVE: items.length, EXPIRED: 0, HELD: 0,
+      SCHEDULED: 0, REVIEW: Number(items.includes(current)), UNLIMITED: Number(items.includes(current)) } });
+  }
   if (path === "/api/config") return json({ version: 1, product: { brandName: "Компания «Магазин связи»" } });
   if (path === "/api/operations/status") serviceReads++;
   if (path === "/api/operations/status" && diagnosticFixture) return json({ asOf: now,
@@ -279,7 +291,8 @@ const server = createServer(async (req, res) => {
   if (initialOffer && path === "/api/users/id-customer") return json({ ...customer, activation: "ACTIVE", right: "EMPTY",
     initialOffer, subscription: null, version: now, identities: [] });
   if (path === "/api/users/id-customer") return json({ ...customer, right: customerRight,
-    coverage: customerRight === "EMPTY" ? null : { endsAt: new Date(Date.parse(now) + 20 * 86_400_000).toISOString(), deviceLimit: 5, delivery: "READY" },
+    coverage: customerRight === "EMPTY" ? null : registryCustomer ?
+      { endsAt: "2101-01-02T01:00:00.000Z", termType: "UNLIMITED", deviceLimit: 7, delivery: "REVIEW" } : { endsAt: new Date(Date.parse(now) + 20 * 86_400_000).toISOString(), deviceLimit: 5, delivery: "READY" },
     subscription: customerPortalFixture ? { id: "fixture-subscription", revision: 2, canChange: true, legacy: false, nextBoundaryAt: now, binding: { username: "fixture-user", panelInstance: "fixture-panel", remoteUserId: "remote-fixture", confirmedAt: now, confirmedRevision: 2, blockedReason: null, disabledByShop: false }, holds: [] } : capturingScreens ? { id: "fixture-subscription", revision: 2, binding: { confirmedAt: now, confirmedRevision: 2 }, holds: [] } : null, version: now,
     ...(customerPortalFixture && { subscriptionLinkPolicy: "INHERIT" }),
     identities: [{ provider: "EMAIL" }, { provider: "TELEGRAM" }],
@@ -1664,6 +1677,7 @@ try {
         panelDisabled=screen.id!=="dashboard"&&screen.id!=="operations-unavailable";
         customerRight=screen.id==="user-subscription-empty"?"EMPTY":"ACTIVE";
         panelDevicesReady=["user-devices-ready","user-devices-stale","user-devices-denied"].includes(screen.id);
+        registryCustomer=screen.id==="registry-customer";
         customerPortalFixture=screen.id==="user-subscription";
         supportPaginationFixture=screen.id.startsWith("support-page-");
         refundVisualFixture=screen.id==="refund-form";
@@ -1761,6 +1775,27 @@ try {
           }
           return;
         }
+        if (screen.id === "registry-filters") {
+          await until(`(() => {const b=document.querySelector('button[aria-label="Фильтры"]');if(!b)return false;b.click();return true;})()`);
+          for(const [key,value] of [["right","ACTIVE"],["delivery","REVIEW"],["term","UNLIMITED"]]) await fill(key,value);
+          return;
+        }
+        if (screen.id === "registry-customer") {
+          await until(text("Периоды доступа"));
+          await until(text("Бессрочно"));
+          await until(text("Проверка"));
+          return;
+        }
+        if (screen.id === "subscriptions") {
+          assert.ok(await evaluate(`(() => {const table=document.querySelector(".admin-list-results");
+            const cells=k=>[...table.querySelectorAll('td[data-column="'+k+'"]')].map(c=>c.innerText);
+            return cells("right").every(s=>s.includes("Активна")) && cells("delivery")[0].includes("Проверка")
+              && cells("delivery")[1].includes("Готово") && cells("termType")[0].includes("Бессрочно")
+              && !table.innerText.includes("2101") && cells("deviceLimit")[0]==="7"
+              && table.querySelector("a").hash==="#subscription";
+          })()`),"Independent right, delivery, effective limit and term facts");
+          return;
+        }
         if (screen.id === "offer-history") {
           await until(text("Будущая публикация"));
           await click("История запланированных публикаций");
@@ -1797,7 +1832,9 @@ try {
         { id: "user-periods", listActions: ["Обновить список"], path: "/users/id-customer/periods", ready: order.id },
         { id: "user-notices", listActions: ["Обновить список"], path: "/users/id-customer/notices", ready: "Сервисное сообщение" },
         { id: "user-sessions", listActions: ["Обновить список"], path: "/users/id-customer/sessions", ready: "Safari · iOS" },
-        { id: "subscriptions", listActions: ["Фильтры","Обновить список","Все поля"], path: "/subscriptions", ready: customer.id },
+        { id: "subscriptions", listActions: ["Фильтры","Обновить список","Все поля"], path: "/subscriptions", ready: customer.email, afterLoad: true },
+        { id: "registry-filters", path: "/subscriptions", ready: "Всего по фильтрам", afterLoad: true },
+        { id: "registry-customer", path: "/users/id-customer#subscription", ready: "Периоды доступа", afterLoad: true },
         { id: "orders", listActions: ["Поиск записи","Фильтры","Обновить список","Все поля"], path: "/orders", ready: order.id },
         { id: "order-details", path: "/orders/order-1", ready: "От оплаты до подключения" },
         { id: "order-finance", listActions: ["Фильтры","Обновить список","Все поля"], path: "/orders/order-1/finance", ready: movement.id },
@@ -2066,6 +2103,27 @@ try {
     customerPortalFixture=false;
     panelDevicesReady=false;
     console.log("MZT RF-03C: plan return/focus, stale command draft, device loading/error/denial/recovery passed");
+    // Registry filters are server parameters. Returning from the subscription tab preserves them.
+    registryCustomer=true;
+    await send("Page.navigate",{url:origin+"/subscriptions"});
+    await until(text("Всего по фильтрам · 2"));
+    await until(`(() => {const b=document.querySelector('button[aria-label="Фильтры"]');if(!b)return false;b.click();return true;})()`);
+    for (const [field,value] of [["right","ACTIVE"],["delivery","REVIEW"],["term","UNLIMITED"]]) await fill(field,value);
+    await click("Применить фильтры");
+    await until(text("Всего по фильтрам · 1"));
+    await until('document.querySelectorAll(".admin-list-results tbody tr").length===1');
+    if (await evaluate('innerWidth<820')) await evaluate(`document.querySelector('button[aria-label="Все поля"]').click()`);
+    await until(`(() => {const b=document.querySelector('td[data-column=subscriptionFacts] summary');if(!b?.checkVisibility())return false;b.click();return true;})()`);
+    await until(text("Техническая дата окончания"));
+    await until(text("2101"));
+    await fit();
+    const registryLink = "row-cc936e84-5d6d-44a2-b783-257a666c10e1";
+    await evaluate(`document.getElementById("${registryLink}").click()`);
+    await until('location.hash==="#subscription" && document.querySelector(".customer-summary")?.innerText.includes("Бессрочно")');
+    await click("К списку");
+    await until(`location.pathname==="/subscriptions" && location.search.includes("term=UNLIMITED") && document.activeElement.id==="${registryLink}"`);
+    registryCustomer=false;
+    console.log("Registry: combined filters, row count, subscription navigation and return focus passed");
     supportPaginationFixture=true;
     await roleVisit("/support?forUserId=id-customer");
     await clickTicket();
@@ -2204,6 +2262,10 @@ try {
   if (!process.argv.includes("--atelier-fast") && process.env.MZT_VISUAL_DIR && process.env.MZT_CAPTURE_SCREENSHOTS !== "false") {
     const files = await readdir(process.env.MZT_VISUAL_DIR, { recursive: true });
     const images = files.filter(file => file.endsWith(".png"));
+    const registry = images.filter(file => /^admin\/(subscriptions|registry-filters|registry-customer|user-subscription)-[0-9]+[.]png$/.test(file));
+    console.log("Registry PNG files:", registry.length, registry.sort().join(" "));
+    for (const name of ["subscriptions","registry-filters","registry-customer","user-subscription"])
+      for (const width of [390,1440]) assert.ok(registry.includes(join("admin",name+"-"+width+".png")));
     const tariffs = images.filter(file => file.startsWith(join("admin", "offer-"))).sort();
     console.log("Visual evidence PNG files:", images.length, "Tariff screenshots:", tariffs.length, tariffs.join(" "));
     for (const screen of ["versions", "editor", "history", "schedule", "confirmation"]) {

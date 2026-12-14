@@ -1,3 +1,4 @@
+import { subscriptionRegistry } from "../admin/subscription-registry";
 import { checkout } from "../commerce/orders";
 import { publishPlanTerms } from "../commerce/offers";
 import { subscriptionOverview } from "../account/projections";
@@ -1620,6 +1621,12 @@ it("imports mixed finite and unlimited Legacy profiles once with the original da
     expect(await prisma.subscription.findUnique({ where: { userId: id }, include: { panelBinding: true } }))
       .toMatchObject({ adoptedSquads: remote.squads, panelBinding: { username: remote.username, remoteUserId: BigInt(remote.id) } });
   }
+  const list = () => prisma.$transaction(async db =>
+    subscriptionRegistry(db, await dbNow(db), panel, { limit: 25 }, () => null));
+  expect((await list()).items.filter(r => r.delivery === "READY")).toHaveLength(3);
+  await prisma.authIdentity.updateMany({ where: { userId: user.id, provider: "TELEGRAM" }, data: { verifiedAt: null } });
+  expect((await list()).items.filter(r => r.delivery === "READY")).toHaveLength(2);
+  expect((await subscriptionOverview(user.id, panel)).subscription?.delivery.status).toBe("WAITING");
   expect(await prisma.periodGrant.count()).toBe(3);
   expect(await prisma.paymentTransaction.count()).toBe(0);
   expect(mutations()).toEqual([0, 0, 0, 0, 0, 0, 0]);
@@ -1857,8 +1864,65 @@ it("initial grant persists and projects under production mzt_admin grants withou
       }, { term: "FINITE", manual: true, durationMonths: 1, deviceLimit: 2 });
       expect(receipt.status).toBe("WAITING_EXTERNAL");
       expect(await db.periodGrant.findUnique({ where: { adminCommandId: commandId } })).toMatchObject({ serial: 1 });
+      const registry = await subscriptionRegistry(db, await dbNow(db), panel, { limit: 1, userId: customer.id }, () => null);
+      expect(registry.items).toMatchObject([{ right: "ACTIVE", delivery: "WAITING", deviceLimit: 2 }]);
       throw rollback;
     });
   } catch (error) { if (error !== rollback) throw error; }
   finally { await staff.$disconnect(); }
+});
+
+it("projects the same local delivery evidence in registry, admin detail and owner API without panel reads", async () => {
+  await (await booking()).capture();
+  await tick();
+  const panel = fixture.panel;
+  const before = [panel.findUser.mock.calls.length, panel.readBack.mock.calls.length];
+  const actor = await createEnrolledAdmin("registry@example.invalid");
+  const adminApp = await buildAdminApp({ panel: { getMetadata: async () => ({ version: "3.4.11" }) }, assignmentPanel: panel, logger: false });
+  const api = as(adminApp, actor.sessionToken);
+  const app = await buildApp({ panel });
+  const { accessToken } = await createSession(user, {});
+  const b = await binding();
+  const job = await jobFor();
+  async function verify(status: string) {
+    const own = await app.inject({ url: "/api/me/subscription", cookies: { vpn_at: accessToken } });
+    expect(own.statusCode, own.body).toBe(200);
+    const sub = own.json().subscription;
+    expect(sub.delivery.status).toBe(status);
+    const detail = (await api.get("/api/users/" + user.id)).json();
+    const list = (await api.get("/api/subscriptions?userId=" + user.id)).json();
+    expect(detail.coverage.delivery).toBe(status);
+    expect(list.items[0]).toMatchObject({ right: sub.rightStatus, delivery: status,
+      observationFresh: sub.delivery.observationFresh, deviceLimit: sub.currentPeriod?.deviceLimit ?? null });
+    expect(list.counts.REVIEW).toBe(Number(status === "REVIEW"));
+  }
+  try {
+    await verify("READY");
+    expect((await subscriptionOverview(user.id)).subscription?.delivery.status).toBe("WAITING");
+    const original = { instance: panel.instance, origin: panel.origin, syncIntervalMs: (panel as AssignmentPanel).syncIntervalMs };
+    for (const change of [{ instance: "other" }, { origin: "https://other.invalid" }, { syncIntervalMs: 1 }]) {
+      Object.assign(panel, change);
+      await verify("WAITING");
+      Object.assign(panel, original);
+    }
+    for (const status of ["PENDING", "FAILED", "NEEDS_REVIEW", "CONFIRMED"] as const) {
+      await prisma.fulfillmentJob.update({ where: { id: job.id }, data: { status } });
+      await verify(status === "CONFIRMED" ? "READY" : status === "NEEDS_REVIEW" ? "REVIEW" : "WAITING");
+    }
+    // A new confirmed job alone cannot replace the binding's confirmation or the active grant.
+    const previous = await prisma.desiredAssignment.findUniqueOrThrow({ where: { id: job.assignmentId! } });
+    const revision = previous.revision + 1;
+    const next = await prisma.periodGrant.create({ data: { subscriptionId: b.subscriptionId, serial: 2, deviceLimit: 5,
+      startAt: previous.expiresAt!, endAt: new Date(+previous.expiresAt! + 86400000), createdAt: new Date(),
+      calendarVersion: 1, adminCommandId: randomUUID() } });
+    await prisma.subscription.update({ where: { id: b.subscriptionId }, data: { revision } });
+    const desired = await prisma.desiredAssignment.create({ data: { ...previous, id: randomUUID(), revision, grantId: next.id } });
+    await prisma.fulfillmentJob.create({ data: { assignmentId: desired.id, status: "CONFIRMED" } });
+    await verify("WAITING");
+    await prisma.panelBinding.update({ where: { subscriptionId: b.subscriptionId }, data: { confirmedRevision: revision } });
+    await verify("WAITING");
+    await placeStaffHold(user.id, admin.id, "registry", "ADMIN", "fixture");
+    await verify("HELD");
+    expect([panel.findUser.mock.calls.length, panel.readBack.mock.calls.length]).toEqual(before);
+  } finally { await adminApp.close(); await app.close(); }
 });

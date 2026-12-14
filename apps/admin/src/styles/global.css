@@ -293,6 +293,9 @@
 @media (min-width: 820px) {
   .sidebar .admin-nav { scrollbar-width: thin; scrollbar-color: var(--mz-line) transparent; }
   .table-scroll--records .mz-table-scroll { max-block-size: min(68vh, 680px); }
+  .table-scroll--records td:has(.admin-subscription-customer) { min-width: 14rem; }
+  .table-scroll--records td[data-column="subscriptionFacts"] { min-width: 12rem; }
+  .table-scroll--records td[data-column="subscriptionFacts"]:has(details[open]) { min-width: 22rem; }
   .table-scroll--records thead th { position: sticky; inset-block-start: 0; z-index: 1; }
 }
 

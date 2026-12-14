@@ -10,6 +10,8 @@ describe("admin status source", () => {
   it("does not confuse fulfillment job delivery with owner delivery", () => {
     expect(contextualStatus("/orders", "delivery", "VERIFY_PENDING")?.label).toBe("Сверка");
     expect(contextualStatus("/orders", "delivery", "READY")?.known).toBe(false);
+    expect(contextualStatus("/subscriptions", "delivery", "READY")?.label).toBe("Готово");
+    expect(contextualStatus("/subscriptions", "right", "READY")?.known).toBe(false);
     expect(contextualStatus("user-coverage", "delivery", "READY")?.label).toBe("Готово");
     expect(nestedStatusSource("/orders", "attempts")).toBe("order-attempts");
     expect(contextualStatus("order-attempts", "status", "UNKNOWN")?.tone).toBe("attention");

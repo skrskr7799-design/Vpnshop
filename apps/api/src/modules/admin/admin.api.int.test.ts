@@ -577,3 +577,56 @@ it("filters unlimited coverage before pagination and reuses effective dates for 
   expect(expiring.map(row => row.id).sort()).toEqual(ids.slice(2).sort());
   expect(await prisma.user.count({ where: await members(prisma, "EXPIRING", new Date("2100-05-31Z"), { limit: 10 }) })).toBe(0);
 });
+
+it("filters the subscription snapshot by overlapping dimensions and keeps current limits separate from history", async () => {
+  const path = "/api/subscriptions";
+  expect((await app.inject({ url: path })).statusCode).toBe(401);
+  const now = new Date();
+  const start = new Date(+now - 86400000), later = new Date(+now + 86400000);
+  const far = new Date("2101-01-01T00:00:00Z");
+  const owners = [];
+  for (let i = 0; i < 7; i++) {
+    const owner = await createUser();
+    if (i === 2) await prisma.user.update({ where: { id: owner.id }, data: { status: "BLOCKED", email: null } });
+    owners.push(owner);
+    const sub = await prisma.subscription.create({ data: { userId: owner.id, legacyUnverified: i === 5,
+      createdAt: now, adminDeviceLimit: 7 } });
+    if (i >= 5) continue;
+    const base = { subscriptionId: sub.id, createdAt: now, calendarVersion: 1, deviceLimit: 3 };
+    await prisma.periodGrant.create({ data: { ...base, startAt: i === 3 ? later : start, endAt: i === 2 ? now : far,
+      serial: 1, adminCommandId: randomUUID(), adminEndAt: i === 4 ? later : null } });
+    if (i === 1) await prisma.serviceHold.create({ data: { subscriptionId: sub.id, source: "fixture",
+      kind: "ADMIN", reason: "test", createdAt: now, createdBy: admin.userId } });
+  }
+  const page = (await supportApi.get(path + "?limit=1")).json();
+  expect(page.counts).toEqual({ total: 7, ACTIVE: 2, EXPIRED: 1, SCHEDULED: 1, HELD: 1, REVIEW: 1, UNLIMITED: 2 });
+  const ids = new Set<string>();
+  let current = page;
+  for (let i = 0; i < 7; i++) {
+    expect(current.counts).toEqual(page.counts);
+    ids.add(current.items[0].id);
+    if (!current.nextCursor) break;
+    current = (await supportApi.get(path + "?limit=1&cursor=" + current.nextCursor)).json();
+  }
+  expect(ids.size).toBe(7);
+  expect(current.nextCursor).toBeNull();
+  expect((await api.get(path + "?right=ACTIVE&cursor=" + page.nextCursor)).statusCode).toBe(400);
+  for (const [filter, index, right] of [
+    ["right=ACTIVE&term=UNLIMITED", 0, "ACTIVE"], ["right=HELD", 1, "HELD"],
+    ["right=EXPIRED", 2, "EXPIRED"], ["right=SCHEDULED", 3, "SCHEDULED"],
+    ["term=FINITE", 4, "ACTIVE"], ["delivery=REVIEW", 5, "LEGACY_REVIEW"], ["userId=" + owners[6]!.id, 6, "EMPTY"],
+  ] as const) {
+    const result = await supportApi.get(path + "?" + filter);
+    expect(result.statusCode, result.body).toBe(200);
+    expect(result.json().counts.total).toBe(1);
+    const row = result.json().items[0];
+    expect(row).toMatchObject({ userId: owners[index]!.id, right, deviceLimit: [0,1,4].includes(index) ? 7 : null });
+    expect(row.delivery).not.toBe("READY");
+    if (index === 2) expect(row.customer).toBeNull();
+    if (index === 3) expect(row).toMatchObject({ termType: null, currentPeriod: null, nextPeriod: { startAt: later.toISOString() } });
+    if (index === 4) expect(row.endsAt).toBe(later.toISOString());
+    if (owners[index]!.email) expect(result.body).not.toContain(owners[index]!.email);
+  }
+  expect((await api.get(path + "?right=EXPIRED&term=UNLIMITED")).json()).toMatchObject({ items: [], counts: { total: 0 } });
+  expect(await prisma.periodGrant.count({ where: { deviceLimit: 3 } })).toBe(5);
+});

@@ -25,6 +25,7 @@ import { auditOutcome } from "@vpn/ui/status/registry/audit";
  * The generic diagnostic renderer remains separate until each source is classified.
  */
 const contexts: Readonly<Record<string, Readonly<Record<string, StatusRegistry>>>> = {
+  "/subscriptions": { right: subscriptionRight, delivery: deliveryStatus },
   "/users": { status: userStatus, activation: accountActivation, right: subscriptionRight, subscriptionLinkPolicy: linkPolicy, emailVerified: emailState },
   "/users/registrations": { state: registrationState },
   "/orders": { status: orderStatus, delivery: { ...fulfillmentJob, NOT_REQUESTED: deliveryStatus.NOT_REQUESTED } },
