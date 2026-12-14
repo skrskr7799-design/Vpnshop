@@ -44,24 +44,37 @@ function SubscriptionSummary(props: Parameters<typeof SubscriptionHero>[0]) {
   const deviceCount = unlimitedReady && devices.isSuccess ? devices.data.total : undefined;
   if (sub?.termType !== "UNLIMITED") return <SubscriptionHero {...props} />;
   const delivery = displayDelivery(sub);
-  const support = sub.rightStatus === "HELD" || sub.rightStatus === "LEGACY_REVIEW" || delivery === "REVIEW";
-  const connect = props.onSubscription || delivery === "READY" && sub.linkAllowed !== false;
+  const held = sub.rightStatus === "HELD" || delivery === "HELD";
+  const review = sub.rightStatus === "LEGACY_REVIEW" || delivery === "REVIEW";
+  const waiting = sub.rightStatus === "ACTIVE" &&
+    (delivery === "WAITING" || delivery === "NOT_REQUESTED" || delivery === "SCHEDULED");
+  const deliveryOrder = waiting ? sub.currentPeriod?.orderId : null;
+  const linkDisabled = unlimitedReady && sub.linkAllowed === false;
+  const primary = held || review ? { path: "/account/support", label: "Написать в поддержку" }
+    : deliveryOrder ? { path: "/account/orders/" + deliveryOrder, label: "Открыть заказ" }
+    : unlimitedReady && !linkDisabled ? { path: "/account/connect", label: deviceCount === 0 ? "Подключить устройство" : "Перейти к подключению" }
+    : props.onSubscription ? null : { path: "/account/subscription", label: "Управлять подпиской" };
+  const detail = held ? "Обратитесь в поддержку для уточнения причины приостановки."
+    : review ? "Подключение требует проверки. Обратитесь в поддержку."
+    : linkDisabled ? "Подписка действует, но получение ссылки ограничено."
+    : unlimitedReady ? "Платное продление не требуется."
+    : deliveryOrder ? "Подписка оформлена. Подготавливаем данные для подключения."
+    : sub.rightStatus === "SCHEDULED" ? "Данные для подключения станут доступны после начала подписки и подготовки подключения."
+    : sub.rightStatus === "EXPIRED" ? "Срок доступа истёк."
+    : "Данные для подключения пока не готовы.";
   return <Card className="mzt-subscription-summary" geometry="cipher-duo" geometrySize="panel">
     <div className="mzt-subscription-summary__detail">
-      <StatusView presentation={subscriptionHeroStatus(sub.rightStatus, delivery, false)} />
+      <StatusView presentation={linkDisabled ? subscriptionConnectionStatus(sub.rightStatus, delivery, sub.linkAllowed) : subscriptionHeroStatus(sub.rightStatus, delivery, false)} />
       <h2>Бессрочная подписка</h2>
-      <p className="mz-muted">{support ? "Обратитесь в поддержку для проверки доступа."
-        : delivery === "READY" ? "Платное продление не требуется." : "Доступ к VPN пока не подтверждён."}</p>
+      <p className="mz-muted">{detail}</p>
       {sub.currentPeriod && <div className="mzt-hero-devices"><MonitorIcon size={18} />
         <span className="mzt-hero-devices__label">{deviceCount === undefined ? `Лимит устройств: ${sub.currentPeriod.deviceLimit}`
           : `Зарегистрировано устройств: ${deviceCount} из ${devices.data?.limit ?? sub.currentPeriod.deviceLimit}`}</span>
         <InfoTip label="Как учитываются устройства" text="Здесь показаны регистрации устройств. Количество подключений к VPN может отличаться." />
       </div>}
-      <div className="mz-actions mzt-subscription-summary__actions">
-        <Link className={buttonClass()} to={support ? "/account/support" : connect ? "/account/connect" : "/account/subscription"}>
-          {support ? "Написать в поддержку" : connect ? "Перейти к подключению" : "Управлять подпиской"}
-        </Link>
-      </div>
+      {primary && <div className="mz-actions mzt-subscription-summary__actions">
+        <Link className={buttonClass()} to={primary.path}>{primary.label}</Link>
+      </div>}
     </div>
     <div className="mzt-hero-clock">
       <SubscriptionChronograph days={null} warning={false} />
