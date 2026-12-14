@@ -1,7 +1,7 @@
 import { EventLogEntry, TimelineEntry } from "./events";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ActionPortal, IconButton, Card, Dialog, SignatureScene, SupportHeader, SecuritySymbol, securityCount, CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, NotificationCount, PlatformSelector, SectionCapsule, BrandMark, Button, LivingActionButton, LivingActionStatus, ConfirmDialog, ConfirmationBridge, ImpactPreview, FinancialImpact, SecurePanel, SecureConfirmationDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, ActionRail, DataListHeader, EventLog, Feedback, QuietSignal, Toast, ObservationStatus, MetricCard } from "./index";
+import { ActionPortal, IconButton, Card, Dialog, SignatureScene, SupportHeader, SecuritySymbol, securityCount, CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, NotificationCount, PlatformSelector, SectionCapsule, BrandMark, Button, LivingActionButton, LivingActionStatus, ConfirmDialog, ConfirmationBridge, ImpactPreview, FinancialImpact, SecurePanel, SecureConfirmationDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, ActionRail, DataListCount, DataListHeader, FilterSwitch, EventLog, Feedback, QuietSignal, Toast, ObservationStatus, MetricCard } from "./index";
 
 describe("MZT UI semantics", () => {
   it("renders only real notification counts, preserving unknown and capped states", () => {
@@ -116,11 +116,29 @@ describe("MZT UI semantics", () => {
   it("keeps collection counts scoped and renders accessible compact event rows", () => {
     const html = renderToStaticMarkup(<><DataListHeader title="События" count={2} />
       <EventLog><EventLogEntry title="Вход" actor="operator" timeLabel="12:00" dateTime="2026-12-03T12:00:00Z"><span>Сведения</span></EventLogEntry></EventLog></>);
-    expect(html).toContain("2 на странице");
+    expect(html).toContain('<span class="mz-data-list-count"><strong>2</strong> на странице</span>');
     expect(html).toContain('aria-label="Журнал действий"');
     expect(html).toContain("<strong>operator</strong>");
     expect(html).toContain('class="mz-event-meta"');
     expect(html).toContain("2026-12-03T12:00:00Z");
+  });
+  it("keeps the shared page counter exact and does not invent unknown counts", () => {
+    expect(renderToStaticMarkup(<DataListCount count={0}/>)).toBe('<span class="mz-data-list-count"><strong>0</strong> на странице</span>');
+    expect(renderToStaticMarkup(<DataListCount count={1234} formatCount={value => value === 1234 ? "1 234" : "unexpected"}/>)).toContain('<strong>1 234</strong> на странице');
+    for (const count of [NaN, Infinity, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(renderToStaticMarkup(<DataListCount count={count} formatCount={() => "unexpected"}/>)).toBe('<span class="mz-data-list-count"><strong>—</strong> на странице</span>');
+    }
+  });
+  it("renders one selected session filter and preserves known zero versus unknown counts", () => {
+    const html = renderToStaticMarkup(<FilterSwitch label="Выбор сеансов" value="active" onChange={() => {}}
+      items={[{value:"all",label:"Все"},{value:"active",label:"Активные",count:"0"},{value:"history",label:"История"}]}/>);
+    expect(html).toContain('role="group" aria-label="Выбор сеансов"');
+    expect(html).toContain('data-layout="selection"');
+    expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
+    expect(html.match(/aria-pressed="false"/g)).toHaveLength(2);
+    expect(html.match(/type="button"/g)).toHaveLength(3);
+    expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*>Активные<span class="mz-data-list-count"> · 0<\/span><\/button>/);
+    expect(html).toMatch(/<button[^>]*aria-pressed="false"[^>]*>История<\/button>/);
   });
   it("uses a polite status for unconfirmed feedback and an alert for failure", () => {
     expect(renderToStaticMarkup(<Feedback tone="warning">Ожидаем</Feedback>)).toContain('role="status"');
