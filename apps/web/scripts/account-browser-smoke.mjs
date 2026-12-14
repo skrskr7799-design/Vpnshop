@@ -1254,8 +1254,54 @@ try {
       }
     }
     assert.equal(accessRequests, accessBefore, "Hero navigation must not request private access material");
+    unlimitedScenario = null;
+    const checkoutBefore = checkoutKeys.length;
+    for (const width of [320, 390, 768, 1440]) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 820 });
+      await send("Page.navigate", { url: origin + "/account/plans" + (width === 390 ? "?renewal=1" : "") });
+      await until(text("У вас бессрочная подписка"));
+      await fit();
+      assert.ok(await evaluate(`(() => {
+        const state = document.querySelector('.mzt-unlimited-plans .mz-empty[data-empty-kind="quiet"]');
+        const art = state?.querySelector('.mz-empty-custom-art');
+        const glyph = art?.querySelector('svg[data-local-atelier="infinity-regular"]');
+        const link = state?.querySelector('a[href="/account/subscription"]');
+        if (!state || !art || !glyph || !link) return false;
+        const r = state.getBoundingClientRect(), a = art.getBoundingClientRect(), b = link.getBoundingClientRect();
+        return art.getAttribute("aria-hidden") === "true" && glyph.getBoundingClientRect().width > 0 &&
+          !!art.querySelector(".mz-chronograph .mz-orbit-ring") && !art.querySelector(".mz-chronograph circle") &&
+          !state.querySelector(".mz-empty-art") && !state.querySelector('[role="alert"], [role="status"]') &&
+          !document.querySelector(".mzt-offer, .mzt-checkout-dialog[open]") &&
+          state.innerText.includes("Дополнительное продление не требуется.") &&
+          link.textContent.trim() === "Моя подписка" && b.height >= 44 &&
+          Math.abs(a.left + a.width / 2 - r.left - r.width / 2) < 2 &&
+          b.left >= r.left && b.right <= r.right;
+      })()`), "Signature reuses the original clock and shared quiet state at " + width);
+      await evaluate('document.querySelector(".mzt-unlimited-plans a").focus()');
+      assert.ok(await evaluate('document.activeElement === document.querySelector(".mzt-unlimited-plans a")'));
+    }
+    await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await fit();
+    await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+    await click("Моя подписка");
+    await until('location.pathname === "/account/subscription"');
+    await until(text("Без необходимости продления."));
+    slowOverview = true;
+    await send("Page.navigate", { url: origin + "/account/plans" });
+    await until(text("Проверяем подписку…"));
+    assert.ok(await evaluate('!document.querySelector(".mzt-unlimited-plans, .mzt-offer")'), "Unconfirmed entitlement is not an empty state or a purchase offer");
+    slowOverview = false;
+    await until(text("У вас бессрочная подписка"));
+    subscriptionState = "ERROR";
+    await send("Page.navigate", { url: origin + "/account/plans" });
+    await until('Boolean(document.querySelector(".mz-quiet-signal[role=alert]"))');
+    assert.ok(await evaluate('!document.querySelector(".mzt-unlimited-plans, .mzt-offer")'), "Failed overview cannot claim unlimited");
+    assert.equal(checkoutKeys.length, checkoutBefore, "Signature and direct renewal route must not initiate a checkout");
+    subscriptionState = "UNLIMITED";
+    console.log("MZT Signature: shared quiet state, original clock, four widths, direct renewal, loading and error");
   } finally {
     unlimitedScenario = null;
+    slowOverview = false;
     registeredDevices = savedRegisteredDevices;
     holdInitialDevices = false;
     failRegisteredDevices = false;
@@ -1432,6 +1478,8 @@ try {
         { id: "not-found", path: "/page-not-found", ready: "Страница не найдена", guest: true },
         { id: "dashboard", path: "/account", ready: "Показать ссылку и QR", measure: true },
         { id: "subscription-unlimited", path: "/account/subscription", ready: "Бессрочно", subscription: "UNLIMITED" },
+        { id: "dashboard-unlimited", path: "/account", ready: "Зарегистрировано устройств: 1 из 3", subscription: "UNLIMITED" },
+        { id: "plans-unlimited", path: "/account/plans", ready: "У вас бессрочная подписка", subscription: "UNLIMITED" },
         { id: "subscription-empty", path: "/account", ready: "Нет подписки", subscription: "EMPTY" },
         { id: "subscription-first-device", path: "/account", ready: "Подключить устройство", devices: 0 },
         { id: "subscription-expiring", path: "/account", ready: "Подписка скоро истечёт", subscription: "EXPIRING" },
