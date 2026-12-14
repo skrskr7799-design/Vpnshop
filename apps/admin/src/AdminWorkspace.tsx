@@ -1,6 +1,6 @@
 import { ReadListToolbar, readDenied } from "./ReadListToolbar";
 import { MobileCommandDeck } from "@vpn/ui/mobile-command-deck";
-import { DashboardIcon, UsersIcon, ReceiptIcon, WalletIcon, SubscriptionIcon, TagIcon, HeadsetIcon, UsersGroupIcon, ServerIcon, QueueIcon, LogListIcon, UserCogIcon, SessionIcon, SearchIcon, LogOutIcon, ClockIcon, MonitorIcon, ShieldIcon, MessageCircleIcon, HistoryIcon, ArrowRightIcon, ArrowLeftIcon, TerminalSquareIcon, UserPlusIcon } from "@vpn/ui/atelier";
+import { DashboardIcon, UsersIcon, ReceiptIcon, WalletIcon, SubscriptionIcon, TagIcon, HeadsetIcon, UsersGroupIcon, ServerIcon, QueueIcon, LogListIcon, UserCogIcon, SessionIcon, SearchIcon, LogOutIcon, ClockIcon, MonitorIcon, ShieldIcon, MessageCircleIcon, HistoryIcon, ArrowRightIcon, ArrowLeftIcon, TerminalSquareIcon, UserPlusIcon, FingerprintIcon } from "@vpn/ui/atelier";
 import type { ComponentType } from "react";
 import "@vpn/ui/mobile-command-deck/style.css";
 import { ProcessingProgress, processingFraction } from "@vpn/ui/progress";
@@ -27,7 +27,7 @@ import { StaffPasskeys, useStaffPasskeyData } from "./StaffPasskeys";
 import { EmptyState as SemanticEmptyState } from "@vpn/ui/empty";
 import "@vpn/ui/empty/style.css";
 import { useProductBrand } from "./config";
-import { CommandDock, SecuritySymbol, DataListCount, securityCount, SupportChoice, type CommandDockItem, Badge, BrandMark, Button, Disclosure, CodeDisplay, Dialog, EmptyState, InfoTip, Input, LabyrinthBackground, useMobileKeyboard, PageHeader, SignatureScene, Tabs, Timeline, buttonClass } from "@vpn/ui";
+import { CommandDock, SecuritySymbol, DataListCount, securityCount, SupportChoice, type CommandDockItem, Badge, BrandMark, Button, Disclosure, CodeDisplay, Dialog, EmptyState, InfoTip, Input, LabyrinthBackground, useMobileKeyboard, PageHeader, QuietSignal, SignatureScene, Tabs, Timeline, buttonClass } from "@vpn/ui";
 import { supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -462,6 +462,7 @@ function StaffList() {
 }
 function OwnSessions() {
   const [securityOpen, setSecurityOpen] = useState<string | null>("sessions");
+  const [passwordActive, setPasswordActive] = useState(false);
   const passkeys = useStaffPasskeyData();
   const keyCount = passkeys.keys.isSuccess ? passkeys.keys.data.items.length : undefined;
   const [issue, setIssue] = useState<ErrorSignalPresentation | null>(null);
@@ -500,13 +501,31 @@ function OwnSessions() {
   return <><PageHeader title="Безопасность и сессии"/>
     <section className="mz-card panel">
     {issue && <ErrorSignal presentation={issue} appearance="edge" />}
-    <Action title="Изменить пароль" operation="staff.self.password.change" permission="security:self"
-      target={me.user.id} version={me.security.version} after={() => window.location.reload()}
-      context="После изменения пароля войдите снова. Ключи доступа и второй фактор сохранятся."
-      fields={[{ name: "newPassword", type: "password", label: "Новый пароль" },
-        { name: "confirmation", type: "password", label: "Повторите новый пароль" }]} />
-    <CommandDock embedded className="mz-security-dock" label="Безопасность сотрудника" openId={securityOpen} onOpenChange={setSecurityOpen} lockedOpen={setup || codes.length ? "totp" : undefined} items={[
-      ...(passkeys.available ? [{ id:"passkeys", label:"Ключи доступа", value: passkeys.keys.isError ? "Нет данных" : keyCount === undefined ? "Загрузка" : securityCount(keyCount, ["ключ","ключа","ключей"]), icon:<SecuritySymbol kind="passkey" state={keyCount === undefined ? "unknown" : keyCount ? "connected" : "empty"}/>, content:<StaffPasskeys embedded/> }] : []),
+    <CommandDock embedded className="mz-security-dock" label="Безопасность сотрудника" openId={securityOpen} onOpenChange={setSecurityOpen} lockedOpen={setup || codes.length ? "totp" : passwordActive ? "methods" : undefined} items={[
+      { id:"methods", label:"Способы входа", value:passkeys.available && keyCount !== undefined ? "Пароль · " + securityCount(keyCount, ["ключ","ключа","ключей"]) : "Пароль", icon:<SecuritySymbol kind="methods"/>, content:<section className="mz-security-content admin-sign-in-methods">
+        <Action title="Изменить пароль" operation="staff.self.password.change" permission="security:self"
+          target={me.user.id} version={me.security.version} after={() => window.location.reload()}
+          context={me.user.username} retainWhileActive onActivityChange={setPasswordActive}
+          triggerPresentation={{variant:"group",description:"Управление учётными данными"}} confirmationAppearance="contour"
+          formPresentation={{
+            className:"admin-self-password", confirmLabel:"Подтвердить изменение пароля",
+            afterReason:() => <QuietSignal tone="attention" title="Потребуется повторный вход">Ключи доступа и второй фактор сохранятся.</QuietSignal>,
+            review:facts => <>
+              <RecordFacts items={[{key:"account",label:"Учётная запись",value:facts.context ?? facts.targetId},{key:"change",label:"Изменение",value:"Новый пароль"}]}/>
+              <QuietSignal tone="attention" title="Потребуется повторный вход">Ключи доступа и второй фактор сохранятся.</QuietSignal>
+              <Disclosure variant="compact" label="Технические сведения"><RecordFacts density="compact" items={[
+                {key:"target",label:"Идентификатор",value:<CodeDisplay>{facts.targetId}</CodeDisplay>,wide:true},
+                {key:"version",label:"Версия",value:facts.expectedVersion},
+              ]}/></Disclosure>
+            </>,
+          }}
+          fields={[{ name: "newPassword", type: "password", label: "Новый пароль" },
+            { name: "confirmation", type: "password", label: "Повторите новый пароль" }]} />
+        {passkeys.available && <Disclosure variant="group" className="admin-sign-in-keys" icon={FingerprintIcon} label="Ключи доступа"
+          description={passkeys.keys.isError ? "Нет данных" : keyCount === undefined ? "Загрузка" : securityCount(keyCount, ["ключ","ключа","ключей"])}>
+          <StaffPasskeys embedded/>
+        </Disclosure>}
+      </section> },
       { id:"totp", label:"2FA", value: me.security.policy === "disabled" ? "Отключена" : me.security.enrolled ? "Подключена" : "Не подключена", icon:<SecuritySymbol kind="2fa" state={me.security.policy === "disabled" ? "empty" : me.security.enrolled ? "connected" : me.security.policy === "required" ? "attention" : "empty"}/>, content:<section className="mz-security-content"><h2 className="mz-visually-hidden">Двухфакторная аутентификация</h2>
       <div className="admin-security-state"><p>Политика: {policies[me.security.policy]}</p>
         <StatusView presentation={secondFactorPresentation(me.security.enrolled)} /></div>
