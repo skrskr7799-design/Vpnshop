@@ -29,22 +29,22 @@
 .admin-list-layout > .admin-manual-registration { margin-block-start: var(--mz-space-2); }
 .admin-list-layout > .admin-customer-list-nav { margin-block-end: var(--mz-space-1); }
 .admin-main h1 { font-size: clamp(1.625rem, 1.25rem + 1vw, 2rem); letter-spacing: -.04em; }
-.admin-main h2, .panel h2 { font-size: 1.12rem; }
+:is(.admin-main,.panel) h2 { font-size: 1.12rem; }
 .admin-main h3 { font-size: .98rem; }
-.admin-main p, .panel p { max-width: 76ch; }
-.admin-main label:not(.mz-check), .login label:not(.mz-check) { display: grid; gap: .35rem; min-width: 0; font-size: .88rem; color: var(--mz-secondary); }
-.admin-main .mz-field:focus-within > label, .login .mz-field:focus-within > label,
+:is(.admin-main,.panel) p { max-width: 76ch; }
+:is(.admin-main,.login) label:not(.mz-check) { display: grid; gap: .35rem; min-width: 0; font-size: .88rem; color: var(--mz-secondary); }
+:is(.admin-main,.login) .mz-field:focus-within > label,
 .admin-main label:has(> .mz-control:focus, > .mz-password > .mz-control:focus),
 .login label:has(> .mz-control:focus, > .mz-password > .mz-control:focus, > .mz-input-icon > .mz-control:focus) { color: var(--mz-violet); }
-.admin-main form, .login form { display: grid; gap: .9rem; min-width: 0; }
+:is(.admin-main,.login) form { display: grid; gap: .9rem; min-width: 0; }
 .admin-main :is(input,select,textarea,button):not([class^="mz-"]):not([type="checkbox"]):not([type="radio"]), .login :is(input,button):not([class^="mz-"]):not([type="checkbox"]):not([type="radio"]) {
   min-height: 44px; max-width: 100%; border: 1px solid var(--mz-control-border); border-radius: var(--mz-radius);
   background: var(--mz-raised); padding: .52rem .72rem; min-width: 0;
 }
 .admin-main :is(input,select,textarea):not([class^="mz-"]):not([type="checkbox"]):not([type="radio"]), .login input:not([class^="mz-"]):not([type="checkbox"]):not([type="radio"]) { width: 100%; font-size: 1rem; }
-.admin-main button:not([class^="mz-"]), .login button:not([class^="mz-"]) { cursor: pointer; background: var(--mz-selected); line-height: 1.25; }
-.admin-main button:not([class^="mz-"]):hover, .login button:not([class^="mz-"]):hover { background: var(--mz-hover); }
-.admin-main button:disabled, .login button:disabled { color: var(--muted); cursor: default; }
+:is(.admin-main,.login) button:not([class^="mz-"]) { cursor: pointer; background: var(--mz-selected); line-height: 1.25; }
+:is(.admin-main,.login) button:not([class^="mz-"]):hover { background: var(--mz-hover); }
+:is(.admin-main,.login) button:disabled { color: var(--muted); cursor: default; }
 .actions, .admin-main .filters { display: flex; align-items: end; flex-wrap: wrap; gap: .6rem; }
 .actions a { display: inline-flex; align-items: center; min-height: 44px; }
 .admin-main .filters { padding: .8rem 1rem; border: 1px solid var(--mz-line); background: var(--mz-rail); border-radius: var(--mzt-geometry-card); }
@@ -73,10 +73,9 @@
 .facts { display: grid; gap: .35rem; margin-block: .6rem; font-size: .9rem; }
 .facts > div { display: grid; grid-template-columns: minmax(6rem,1fr) minmax(0,2fr); gap: .55rem; padding-block: .24rem; }
 .panel > .facts > div + div { border-block-start: 1px solid var(--mz-line); padding-block-start: .52rem; }
-.facts dd > .facts { padding-inline-start: .6rem; border-inline-start: 1px solid var(--mz-line); }
+.facts dd > .facts { padding-inline-start: .6rem; border-inline-start: 1px solid var(--mz-line); margin-block: 0; }
 .facts dt { color: var(--muted); }
 .facts dd { min-width: 0; }
-.facts dd > .facts { margin-block: 0; }
 .facts ul { margin: 0; padding-left: 1rem; }
 .login { min-height: 100dvh; display: grid; place-content: center; grid-template-columns: minmax(0, 29rem); padding: 1rem; }
 .login .panel { display: grid; gap: 1.1rem; padding: clamp(1.2rem, 4vw, 2.35rem); }
