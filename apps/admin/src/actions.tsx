@@ -1,4 +1,4 @@
-import { EditIcon, RefreshIcon, MonitorIcon, CalendarMinusIcon, KeyIcon, ArrowRightIcon, UserPlusIcon, UsersIcon, AlertTriangleIcon, UserIcon, KeyRoundIcon, ShieldIcon, ClockIcon } from "@vpn/ui/atelier";
+import { EditIcon, RefreshIcon, MonitorIcon, CalendarMinusIcon, KeyIcon, ArrowRightIcon, UserPlusIcon, UsersIcon, AlertTriangleIcon, UserIcon, KeyRoundIcon, ShieldIcon, ClockIcon, CheckIcon, MoreHorizontalIcon } from "@vpn/ui/atelier";
 import { DeviceRecord, RecordList, RecordFacts, deviceRecordIcon, shortReference } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
 import { adminTime, adminNumber } from "./format-presentation";
@@ -254,15 +254,20 @@ function subscriptionChangeContext(row: Row) {
 }
 
 type InitialOffer = { version: string; manual: boolean; preset: string | null };
+type GrantMode = "months" | "date" | "preset" | "unlimited";
+const initialGrantWarning = "Нет подтверждённого Telegram или email. Без этих контактов можно создать второй профиль.";
+const initialGrantManualProof = "Я проверил клиента и панель вручную. Существующий профиль мне неизвестен. Риск дублирования принимаю.";
 
 function InitialGrant({ row, offer }: { row: Row; offer: InitialOffer }) {
-  const [mode, setMode] = useState("months");
+  const [mode, setMode] = useState<GrantMode>("months");
+  const [manualConfirmed, setManualConfirmed] = useState(false);
   const preset = mode === "preset" && offer.preset;
   const term = mode === "months" || mode === "date" ? "FINITE" : "UNLIMITED";
-  const warning = "Нет подтверждённого Telegram или email. Без этих контактов можно создать второй профиль. Проверьте клиента и панель вручную.";
+  const customer = String(row.mztName ?? row.email ?? row.id);
+  const chooseMode = (next: GrantMode) => { setMode(next); setManualConfirmed(false); };
   return <Action title="Выдать подписку" operation="subscription.initial" permission="subscription:initial"
     target={row.id} version={offer.version} priority="primary" retainWhileActive
-    context={String(row.mztName ?? row.email ?? row.id) + " · Бесплатная выдача. " + (offer.manual ? warning : "Профиль проверит Worker до выдачи.")}
+    context={customer} submitDisabled={offer.manual && !manualConfirmed}
     payload={{ term, manual: false, ...(preset ? { expiresAt: preset } : {}) }}
     fields={[
       { name: "term", label: "Срок", options: [{ value: "FINITE", label: "Срочная" }, { value: "UNLIMITED", label: "Бессрочная" }] },
@@ -270,24 +275,81 @@ function InitialGrant({ row, offer }: { row: Row; offer: InitialOffer }) {
       { name: "expiresAt", label: "Окончание", type: "datetime-local" },
       { name: "deviceLimit", label: "Лимит устройств", type: "number" },
       { name: "manual", label: "Ручная проверка без подтверждённых контактов", type: "checkbox" },
-    ]} renderFields={pending => <>
-      <p className="admin-meta">Аккаунт активен. Подписка и известные привязки не найдены. Выдача бесплатная. Подключение станет доступно после проверки панели.</p>
-      {offer.manual ? <Feedback tone="attention">{warning}</Feedback> :
-        <p className="admin-meta">Есть подтверждённый контакт. Перед созданием профиля магазин проверит совпадения в панели.</p>}
-      <FormField label="Срок">{control => <Select {...control} value={mode} disabled={pending} onChange={event => setMode(event.target.value)}>
-        <option value="months">Срочная · продолжительность</option>
-        <option value="date">Срочная · точная дата</option>
-        {offer.preset && <option value="preset">Бессрочная · по текущему дню</option>}
-        <option value="unlimited">Бессрочная · точная дата</option>
-      </Select>}</FormField>
-      {mode === "months" ? <FormField label="Продолжительность">{control => <Select {...control} name="durationMonths" disabled={pending}>
-        {offerDurations.map(months => <option key={months} value={months}>{months} мес.</option>)}
-      </Select>}</FormField> : preset ? <p>Техническое окончание · {adminTime(preset, "audit")}</p> :
-        <FormField label="Дата окончания" hint="Местное время. Тип срока сервер проверит по UTC.">{control =>
-          <Input {...control} type="datetime-local" name="expiresAt" required disabled={pending}/>}</FormField>}
-      <FormField label="Лимит устройств">{control =>
-        <Input {...control} name="deviceLimit" type="number" min={1} max={2147483647} required disabled={pending}/>}</FormField>
-      {offer.manual && <Checkbox name="manual" required disabled={pending}>Я проверил клиента вручную. Существующий профиль мне неизвестен. Риск дублирования принимаю.</Checkbox>}
+    ]}
+    formPresentation={{
+      className: "admin-initial-grant", reasonLabel: "Основание выдачи", prepareLabel: "Проверить параметры",
+      confirmationTitle: "Подтверждение выдачи", confirmLabel: "Подтвердить выдачу",
+      onChange: event => {
+        if (!(event.target instanceof HTMLInputElement && event.target.name === "manual")) setManualConfirmed(false);
+      },
+      afterReason: pending => <>
+        {offer.manual ? <section className="admin-grant-manual" aria-label="Ручная проверка">
+          <Feedback tone="attention"><strong>Требуется ручная проверка</strong><p>{initialGrantWarning}</p>
+            <p>Проверьте клиента и панель вручную перед выдачей.</p></Feedback>
+          <Checkbox name="manual" required disabled={pending} checked={manualConfirmed}
+            onChange={event => setManualConfirmed(event.target.checked)}>{initialGrantManualProof}</Checkbox>
+        </section> : <p className="admin-grant-note admin-meta"><ShieldIcon size={18}/>Перед созданием профиля магазин проверит совпадения в панели.</p>}
+        <div className="admin-grant-footer"><div><span className="admin-meta">Стоимость выдачи</span><strong>Бесплатно</strong></div>
+          <p className="admin-meta">Подключение станет доступно после подтверждения панели.</p></div>
+      </>,
+      review: facts => <>
+        <section className="admin-grant-review-card">
+          <span className="admin-meta">Получатель</span><h3>{facts.context ?? facts.targetId}</h3>
+          <RecordFacts divided items={[
+            {key:"term",label:"Срок подписки",value:facts.command.term === "UNLIMITED" ? "Бессрочно" : typeof facts.command.durationMonths === "number" ? adminNumber(facts.command.durationMonths) + " мес." : adminTime(facts.command.expiresAt, "audit")},
+            {key:"devices",label:"Лимит устройств",value:typeof facts.command.deviceLimit === "number" ? adminNumber(facts.command.deviceLimit) : "—",numeric:true},
+            {key:"source",label:"Источник",value:"Административный"},
+            {key:"cost",label:"Стоимость",value:"Бесплатно"},
+            {key:"verification",label:"Проверка",value:facts.command.manual === true ? "Ручная" : "По подтверждённому контакту"},
+            {key:"reason",label:"Основание выдачи",value:facts.reason ?? "—",wide:true},
+          ]}/>
+        </section>
+        {facts.command.manual === true && <Feedback tone="attention"><strong>Ручная проверка</strong><p>{initialGrantWarning}</p><p>{initialGrantManualProof}</p></Feedback>}
+        <p className="admin-grant-note admin-meta"><ClockIcon size={18}/>После подтверждения будет запущена проверка и выдача доступа. Подключение не считается готовым до подтверждения панели.</p>
+        <Disclosure label="Технические сведения" icon={MoreHorizontalIcon}>
+          <RecordFacts density="compact" items={[
+            {key:"target",label:"Идентификатор клиента",value:<CodeDisplay>{facts.targetId}</CodeDisplay>,wide:true},
+            {key:"version",label:"Версия проверенных параметров",value:<CodeDisplay>{facts.expectedVersion}</CodeDisplay>,wide:true},
+            ...(typeof facts.command.expiresAt === "string" ? [{key:"end",label:facts.command.term === "UNLIMITED" ? "Техническое окончание" : "Точная дата окончания",value:adminTime(facts.command.expiresAt,"audit"),wide:true}] : []),
+          ]}/>
+        </Disclosure>
+      </>,
+    }}
+    renderFields={pending => <>
+      <section className="admin-grant-customer">
+        <div className="admin-grant-customer-heading"><UserIcon size={24}/><div><span className="admin-meta">Клиент</span><h3>{customer}</h3></div>
+          <span className="admin-meta">Аккаунт активен</span></div>
+        <RecordFacts density="compact" items={[
+          {key:"subscription",label:"Существующая подписка",value:"Отсутствует"},
+          {key:"binding",label:"Известная привязка",value:"Не найдена"},
+          {key:"contact",label:"Подтверждённый контакт",value:offer.manual ? "Отсутствует" : "Есть"},
+        ]}/>
+      </section>
+      <section className="admin-grant-parameters" aria-label="Параметры подписки">
+        <h3>Параметры подписки</h3>
+        <fieldset className="mz-command-choices admin-grant-choice"><legend>Тип срока</legend>
+          {(["FINITE","UNLIMITED"] as const).map(value => <label key={value} className="mz-command-choice">
+            <input type="radio" name="grantTermChoice" value={value} checked={term === value} disabled={pending}
+              onChange={() => chooseMode(value === "FINITE" ? "months" : offer.preset ? "preset" : "unlimited")}/>
+            <span>{value === "FINITE" ? "Срочная" : "Бессрочная"}</span><CheckIcon size={16}/>
+          </label>)}
+        </fieldset>
+        <FormField label="Способ задания срока">{control => <Select {...control} name="grantMode" value={mode} disabled={pending} onChange={event => chooseMode(event.target.value as GrantMode)}>
+          {term === "FINITE" ? <><option value="months">Длительность</option><option value="date">Точная дата</option></> :
+            <>{offer.preset && <option value="preset">По текущему дню</option>}<option value="unlimited">Точная дата</option></>}
+        </Select>}</FormField>
+        {mode === "months" ? <fieldset className="mz-command-choices admin-grant-choice admin-grant-durations"><legend>Продолжительность</legend>
+          {offerDurations.map((months,index) => <label key={months} className="mz-command-choice">
+            <input type="radio" name="durationMonths" value={months} defaultChecked={index === 0} required disabled={pending}/>
+            <span>{months} мес.</span><CheckIcon size={16}/>
+          </label>)}
+        </fieldset> : preset ? <div className="admin-grant-preset"><strong>Бессрочный доступ</strong>
+          <p className="admin-meta">Дополнительное продление не требуется.</p><p className="admin-meta">Техническое окончание · {adminTime(preset, "audit")}</p></div> :
+          <FormField key={mode} label="Дата окончания" hint={term === "UNLIMITED" ? "Местное время. Год окончания — 2099 или позднее по UTC." : "Местное время. Тип срока сервер проверит по UTC."}>{control =>
+            <Input {...control} type="datetime-local" name="expiresAt" required disabled={pending}/>}</FormField>}
+        <div className="admin-grant-limit"><FormField label="Лимит устройств">{control =>
+          <PrecisionInput {...control} name="deviceLimit" type="number" unit="устройств" leadingIcon={MonitorIcon} min={1} max={2147483647} required disabled={pending}/>}</FormField></div>
+      </section>
     </>}/>;
 }
 
