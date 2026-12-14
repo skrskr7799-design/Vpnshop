@@ -51,14 +51,18 @@ export function EmptyIllustration({ kind }: { kind: EmptyKind }) {
 }
 
 /** Opt-in semantics: the caller supplies a known state, never inferred from a missing response. */
-export function EmptyState({ title, children, icon, kind, density = "regular" }: {
+export function EmptyState({ title, children, icon, kind, density = "regular", illustration }: {
   title: string; children?: ReactNode; icon?: IconName | ComponentType<{ size?: number }>; kind?: EmptyKind; density?: EmptyDensity;
+  /** Optional decorative content for regular opt-in states only; no interactive controls. */
+  illustration?: ReactNode;
 }) {
   const Glyph = icon ?? (kind ? compactGlyphs[kind] : InboxIcon);
   const compactGlyph = typeof Glyph === "string" ? <Icon name={Glyph} size={22}/> : <Glyph size={22}/>;
   if (!kind) return <Card className="mz-empty mz-state"><span className="mz-state-icon">{compactGlyph}</span><div className="mz-state-copy"><h2>{title}</h2>{children}</div></Card>;
   return <Card className="mz-empty mz-state" geometrySize={density === "compact" ? "dense" : "card"} data-empty-kind={kind} data-empty-density={density}>
-    {density === "regular" ? <EmptyIllustration kind={kind} /> :
+    {density === "regular" ? (illustration != null
+      ? <div className="mz-empty-custom-art" aria-hidden="true">{illustration}</div>
+      : <EmptyIllustration kind={kind} />) :
       <span className="mz-state-icon" aria-hidden="true">{compactGlyph}</span>}
     <div className="mz-state-copy"><h2>{title}</h2>{children}</div>
   </Card>;
