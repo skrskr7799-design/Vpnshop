@@ -627,8 +627,11 @@ export function ErrorState({ message, retry }: { message: string; retry?: () => 
     {retry && <Button variant="secondary" onClick={() => void retry()}><RefreshIcon size={16} />Обновить</Button>}</div></div>;
 }
 /** Count describes only the loaded page, never a fabricated global total. */
+export function DataListCount({ count, formatCount }: { count: number; formatCount?: (value: number) => string }) {
+  return <span className="mz-data-list-count"><strong>{Number.isSafeInteger(count) && count >= 0 ? formatCount ? formatCount(count) : count.toLocaleString("ru-RU") : "—"}</strong> на странице</span>;
+}
 export function DataListHeader({ title, count, children, formatCount }: { title: string; count: number; children?: ReactNode; formatCount?: (value: number) => string }) {
-  return <div className="mz-data-list-header"><h2>{title}</h2><span className="mz-data-list-count">{formatCount ? formatCount(count) : Number.isSafeInteger(count) && count >= 0 ? count.toLocaleString("ru-RU") : "—"} на странице</span>{children}</div>;
+  return <div className="mz-data-list-header"><h2>{title}</h2><DataListCount count={count} formatCount={formatCount}/>{children}</div>;
 }
 export function EventLog({ children }: { children: ReactNode }) {
   return <ol className="mz-event-log" aria-label="Журнал действий">{children}</ol>;
@@ -788,8 +791,18 @@ export function ConversationMessage({ author, sender, outgoing, dateTime, timeLa
     <div className="mz-message-meta"><strong>{sender}</strong><time dateTime={dateTime}>{timeLabel}</time></div>
     <p className="mz-message-text">{text}</p></li>;
 }
-export function ActionRail({ label, children, appearance = "individual", layout }: { label: string; children: ReactNode; appearance?: ActionCluster; layout?: "disclosures" }) {
+export function ActionRail({ label, children, appearance = "individual", layout }: { label: string; children: ReactNode; appearance?: ActionCluster; layout?: "disclosures" | "selection" }) {
   return <div role="group" aria-label={label} className="mz-action-rail" data-appearance={appearance} data-layout={layout}>{children}</div>;
+}
+/** Mutually exclusive list filters, not navigation tabs or command actions. */
+export function FilterSwitch({ label, items, value, onChange }: {
+  label: string; items: readonly { value: string; label: string; count?: string }[]; value: string; onChange: (value: string) => void;
+}) {
+  return <ActionRail label={label} appearance="unified" layout="selection">
+    {items.map(item => <Button key={item.value} variant="quiet" aria-pressed={value === item.value} onClick={() => { if (value !== item.value) onChange(item.value); }}>
+      {item.label}{item.count !== undefined && <span className="mz-data-list-count"> · {item.count}</span>}
+    </Button>)}
+  </ActionRail>;
 }
 export function CodeDisplay({ children }: { children: ReactNode }) {
   return <code className="mz-code">{children}</code>;
