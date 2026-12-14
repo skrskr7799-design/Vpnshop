@@ -1415,7 +1415,7 @@ try {
   await openStaffKeys();
   await until(text("Ключ сотрудника"));
   assert.equal(await evaluate('document.querySelector(".admin-passkey-panel .mz-data-list-count").textContent'),"1 ключ");
-  await until('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=\"Способы входа\"]").getAttribute("aria-label").includes("1 ключ") && document.querySelector(".admin-sign-in-keys .mz-disclosure-description").textContent.includes("1 ключ")');
+  await until(`document.querySelector('.mz-security-dock .mz-command-dock-trigger[aria-label^="Способы входа"]').getAttribute("aria-label").includes("1 ключ") && document.querySelector(".admin-sign-in-keys .mz-disclosure-description").textContent.includes("1 ключ")`);
   await until(`(() => { const rail = document.querySelector('.admin-passkey-panel [aria-label="Управление ключами доступа"]'); const row = document.querySelector('.admin-passkey-record'); return rail?.dataset.appearance === 'unified' && rail.querySelectorAll('button').length === 2 && !!row?.querySelector('.mz-record-card[data-density=compact] svg[data-kind=passkey]') && row.querySelectorAll('.mz-record-fact').length === 2; })()`);
   assert.ok(await evaluate(`[...document.querySelectorAll('.admin-passkey-panel .mz-action-rail button')].every(b => { const r = b.getBoundingClientRect(); return r.width >= 44 && r.height >= 44; })`), "Passkey list and per-key capsules retain 44px targets");
   const beforeKeyRefresh = staffKeyReads;
