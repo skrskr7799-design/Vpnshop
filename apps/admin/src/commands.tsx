@@ -35,9 +35,10 @@ type ActionFormPresentation = {
   review?: (facts: Readonly<{ targetId: string; expectedVersion: string; command: Readonly<Command>; reason?: string; context?: string }>) => ReactNode;
 };
 export type Result = CommandReceipt;
-export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, financialFacts, after, context, inlineReply = false, embedded = false, renderFields, onActivityChange, retainWhileActive = false, priority, triggerLabel, iconOnly = false, submitDisabled = false, readUnavailable = false, formPresentation }: {
+export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, financialFacts, after, context, inlineReply = false, embedded = false, renderFields, onActivityChange, retainWhileActive = false, priority, triggerLabel, iconOnly = false, submitDisabled = false, readUnavailable = false, formPresentation, triggerPresentation, confirmationAppearance }: {
   title: string; operation: string; permission: string; target: string | ((body: Command) => string);
   version: string | number; fields?: Field[]; payload?: Command; baseline?: (command: Command) => Record<string, unknown> | undefined; financialFacts?: { amountMinor: unknown; currency: unknown }; after?: (response: Result, command: Command) => unknown; context?: string; inlineReply?: boolean; embedded?: boolean; renderFields?: (pending: boolean) => ReactNode; onActivityChange?: (active: boolean) => void; retainWhileActive?: boolean; priority?: "primary" | "secondary"; triggerLabel?: string; iconOnly?: boolean; submitDisabled?: boolean; readUnavailable?: boolean; formPresentation?: ActionFormPresentation;
+  triggerPresentation?: { variant: "group"; description: string }; confirmationAppearance?: "contour";
 }) {
   const allowed = useCan(permission);
   const policy = adminCommandPolicy(operation, payload);
@@ -45,6 +46,8 @@ export function Action({ title, operation, permission, target, version, fields =
     operation.startsWith("staff.") && !["staff.create","staff.invite","staff.self.password.change"].includes(operation) ||
     ["user.password.set","user.sessions.revoke","user.session.revoke","user.passkey.revoke","user.passkeys.revoke"].includes(operation));
   const presentation = commandPresentation(operation, payload);
+  // Group opens a protected form; never neutralize an immediate execution or icon-only action.
+  const groupTrigger = policy.stepUp && !iconOnly ? triggerPresentation : undefined;
   const needsCode = useSession()?.security?.requiresTotp ?? true;
   const cache = useQueryClient();
   const [localPreview, setPreview] = useState<Preview>();
@@ -300,14 +303,18 @@ export function Action({ title, operation, permission, target, version, fields =
             <DialogActions>
               <Button variant="secondary" disabled={pending} onClick={closePreview}>Отмена</Button>
               {readUnavailable && <p className="admin-meta" role="status">Обновите сведения перед новой операцией.</p>}
-              <LivingActionButton disabled={readUnavailable} variant={actionVariant("primary", confirmationImpact)} type="submit" working={pending} label={formPresentation?.confirmLabel ?? "Подтвердить и выполнить"} />
+              <LivingActionButton disabled={readUnavailable} variant={actionVariant("primary", confirmationImpact)} appearance={confirmationAppearance}
+                 icon={confirmationAppearance === "contour" && confirmationImpact !== "ordinary" ? commandGlyph(operation, preview.command) : undefined}
+                 type="submit" working={pending} label={formPresentation?.confirmLabel ?? "Подтвердить и выполнить"} />
             </DialogActions>
           </form>}
       </>}
     </SecureConfirmationDialog>
   </>;
   return inlineReply ? <section className="command admin-support-composer" aria-label="Ответ клиенту">{content}</section> : embedded ? <section className="command mz-command-embedded" aria-label={title}>{content}</section> :
-    <Disclosure className="command" variant="action" label={title} {...presentation} icon={commandGlyph(operation, payload)} priority={priority} triggerLabel={triggerLabel} iconOnly={iconOnly} open={entry ? true : undefined} lockedOpen={retainWhileActive && active} onToggle={event => { if (!event.currentTarget.open) {
+    <Disclosure className="command" variant={groupTrigger?.variant ?? "action"} label={title} {...presentation}
+      danger={groupTrigger ? false : presentation.danger} impact={groupTrigger ? undefined : presentation.impact} description={groupTrigger?.description}
+      icon={commandGlyph(operation, payload)} priority={groupTrigger ? undefined : priority} triggerLabel={triggerLabel} iconOnly={iconOnly} open={entry ? true : undefined} lockedOpen={retainWhileActive && active} onToggle={event => { if (!event.currentTarget.open) {
       for (const input of event.currentTarget.querySelectorAll<HTMLInputElement>('input[autocomplete="new-password"]')) input.value = "";
       setResult(undefined); if (store && typeof target==="string" && store.getSnapshot().get(target)?.operation===tracked) store.dismiss(target); } }}>{content}</Disclosure>;
 }
