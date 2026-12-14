@@ -7,7 +7,7 @@ import { lookupStatus } from "@vpn/ui/status/core";
 import { panelAccessStatus } from "@vpn/ui/status/registry/access";
 import { permissionPresentation } from "./status-presentation";
 import { MZT_RESERVED_NAMES } from "@vpn/shared";
-import { currentOffers, offerCurrencies, offerCurrency, offerDuration, offerDurations, offerMajorInput, offerMinorInput, publicationGroups, type OfferCurrency } from "./operational-presentation";
+import { publicationComparison, offerCurrencies, offerCurrency, offerDuration, offerDurations, offerMajorInput, offerMinorInput, publicationGroups, type OfferCurrency } from "./operational-presentation";
 import { useMemo, useState, type ComponentType } from "react";
 import type { OwnerDevices, PanelAccessManagement } from "@vpn/shared";
 import { ActionPortal, ActionRail, Button, Checkbox, Feedback, CodeDisplay, Disclosure, FormField, Input, PrecisionInput, Select, Tabs, type CommandDockItem } from "@vpn/ui";
@@ -65,7 +65,7 @@ export function PlanCreate(options: CreateActionOptions = {}) {
       </div>
     </div>} />;
 }
-function OfferEditorFields({ plan, offers, pending, scheduled = false }: { plan: Row; offers: Row[]; pending: boolean; scheduled?: boolean }) {
+function useOfferEditor(plan: Row, offers: Row[], scheduled: boolean) {
   const initial = offers[0];
   const [selected, setSelected] = useState(initial?.id ?? "new");
   const [name, setName] = useState(String(initial?.name ?? plan.name ?? ""));
@@ -87,7 +87,15 @@ function OfferEditorFields({ plan, offers, pending, scheduled = false }: { plan:
   const editing = selected !== "new";
   const selectedOffer = offers.find(row => row.id === selected);
   const selectedMissing = editing && (!selectedOffer || !offerDurations.includes(Number(selectedOffer.durationMonths)) || !offerCurrencies.some(code => code === selectedOffer.currency));
-  return <div className="admin-offer-editor">
+  const comparison = publicationComparison(offers, {
+    name: name.trim(), durationMonths: duration, currency, amountMinor: minor, deviceLimit: Number(limit),
+  });
+  const unchanged = !scheduled && comparison?.unchanged === true;
+  const renderFields = (pending: boolean) => <div className="admin-offer-editor">
+    {unchanged && <p role="status" className="admin-meta">Изменений нет. Эти условия уже опубликованы.</p>}
+    {!comparison && <p className="admin-meta">Нет подтверждённых условий для сравнения за этот период в выбранной валюте.</p>}
+    {comparison?.prior && !unchanged && offers.some(row => row.currency === currency && row.durationMonths === duration && row.priceActive === false) &&
+      <p className="admin-meta">Публикация снова включит эту цену.</p>}
     {selectedMissing && <p className="admin-meta" role="status">Условия выбранного предложения недоступны для редактирования. Выберите другое предложение.</p>}
     {offers.length > 0 || editing ? <FormField label="Предложение">{control =>
       <Select {...control} value={selected} disabled={pending} onChange={event => selectOffer(event.target.value)}>
@@ -116,15 +124,35 @@ function OfferEditorFields({ plan, offers, pending, scheduled = false }: { plan:
     {!editing && offers.length > 0 && <p className="admin-meta">Совпадающие период и валюта обновят условия существующего предложения.</p>}
     {scheduled && <FormField label="Дата и время">{control => <Input {...control} name="dueAt" type="datetime-local" required disabled={pending}/>}</FormField>}
   </div>;
+  return { renderFields, unchanged };
 }
 
-export function PlanActions({ plan, versions, publications, section, readUnavailable = false }: { plan: Row; versions: Row[]; publications: Row[]; section: "publication" | "schedule" | "management"; readUnavailable?: boolean }) {
+function PublicationHistory({ id }: { id: string }) {
+  const [cursor, setCursor] = useState<string>();
+  const query = useAdmin<Page>("/plans/" + encodeURIComponent(id) + "/publications" +
+    (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));
+  const page = query.data;
+  return <>
+    <RequestState state={query} label="Загружаем историю расписания…" retryInToolbar={Boolean(page) && !readDenied(query)} />
+    {page && !readDenied(query) && <>
+      <ReadListToolbar label="Управление историей расписания" state={query} refreshLabel="Обновить историю расписания"
+        firstLabel="К началу истории расписания" nextLabel="Следующая страница расписания"
+        onFirst={cursor ? () => setCursor(undefined) : undefined}
+        onNext={page.nextCursor ? () => setCursor(page.nextCursor!) : undefined} />
+      <Table recordCards statusSource="/plans/publications" rows={page.items} paginated={Boolean(cursor)}
+        emptyConfirmed={!query.isError && !query.isPending} columns={["name", "status", "dueAt", "finishedAt", "amountMinor", "durationMonths"]}/>
+    </>}
+  </>;
+}
+
+export function PlanActions({ plan, offers, publications, section, readUnavailable = false }: { plan: Row; offers: Row[]; publications: Row[]; section: "publication" | "schedule" | "management"; readUnavailable?: boolean }) {
   const allowed = useCan("plans:write");
   const {entry:recovery}=usePublicationRecovery(allowed ? plan.id : undefined);
   const publication=recovery?.operation==="plan.publish" ? recovery : undefined;
   const schedule=recovery?.operation==="plan.schedule" ? recovery : undefined;
   const version = String(plan.revision);
-  const offers = currentOffers(versions);
+  const editor = useOfferEditor(plan, offers, section === "schedule");
+  const [historyOpen, setHistoryOpen] = useState(false);
   const groups = publicationGroups(publications);
   const pending = groups.pending[0];
   const fields = [
@@ -134,13 +162,11 @@ export function PlanActions({ plan, versions, publications, section, readUnavail
     { name: "amountMinor", label: "Стоимость", type: "number" as const },
     { name: "deviceLimit", label: "Лимит устройств", type: "number" as const },
   ];
-  const baseline = (body: Record<string, unknown>) => {
-    const offer = offers.find(row => row.currency === body.currency && Number(row.durationMonths) === Number(body.durationMonths));
-    return offer && { name: offer.name, durationMonths: offer.durationMonths, amountMinor: offer.amount, currency: offer.currency, deviceLimit: offer.deviceLimit };
-  };
+  const baseline = (body: Record<string, unknown>) => publicationComparison(offers, body)?.prior;
   if (section === "publication") return allowed ? <ActionRail label="Основные действия тарифа" appearance="hybrid" layout="disclosures">
     {plan.isActive || publication && publication.phase!=="acknowledged" ? <Action readUnavailable={readUnavailable} key={plan.id} priority="primary" retainWhileActive triggerLabel={offers.length ? "Изменить условия" : "Опубликовать предложение"} title={offers.length ? "Изменить условия предложения" : "Опубликовать предложение"} operation="plan.publish" permission="plans:write" target={plan.id} version={version}
-      baseline={baseline} fields={fields} renderFields={working => <OfferEditorFields plan={plan} offers={offers} pending={working}/>}/>
+      baseline={baseline} fields={fields} renderFields={editor.renderFields} submitDisabled={editor.unchanged}
+      context={pending ? plan.id + " · После публикации ожидающее расписание устареет." : undefined}/>
       : <Action readUnavailable={readUnavailable} priority="primary" retainWhileActive title="Активировать тариф для новых публикаций" operation="plan.update" permission="plans:write"
         target={plan.id} version={version} payload={{ isActive: true }} />}
     <Action readUnavailable={readUnavailable} key={"draft-"+plan.id} retainWhileActive iconOnly title="Обновить черновик тарифа" operation="plan.update" permission="plans:write"
@@ -150,13 +176,15 @@ export function PlanActions({ plan, versions, publications, section, readUnavail
   if (section === "schedule") return <section className="mz-card panel admin-plan-schedule">
     <h2>Расписание публикаций</h2>
     {groups.pending.length ? <Table recordCards statusSource="/plans/publications" rows={groups.pending} columns={["name", "status", "dueAt", "amountMinor", "durationMonths"]} />
-      : <p className="admin-meta">{publications.length >= 10 ? "В последних записях нет ожидающих публикаций." : "Нет запланированных публикаций."}</p>}
+      : <p className="admin-meta">Нет запланированных публикаций.</p>}
     {(Boolean(plan.isActive) && !pending || schedule && schedule.phase!=="acknowledged") && <Action readUnavailable={readUnavailable} key={"schedule-"+plan.id} retainWhileActive title="Запланировать изменение" operation="plan.schedule" permission="plans:write"
       target={plan.id} version={version} fields={[...fields, { name: "dueAt", label: "Дата и время", type: "datetime-local" }]}
-      renderFields={working => <><p className="admin-meta">Время устройства. Если тариф изменится, запланированная версия не заменит новые условия.</p><OfferEditorFields plan={plan} offers={offers} pending={working} scheduled/></>} />}
+      renderFields={working => <><p className="admin-meta">Время устройства. Если тариф изменится, запланированная версия не заменит новые условия.</p>{editor.renderFields(working)}</>} />}
     {pending && <Action readUnavailable={readUnavailable} retainWhileActive title="Отменить запланированную публикацию" operation="plan.cancel_schedule" permission="plans:write"
       target={plan.id} version={version} payload={{ publicationId: pending.id }} context={String(pending.name)} />}
-    {groups.history.length > 0 && <Disclosure label="История запланированных публикаций"><Table recordCards statusSource="/plans/publications" rows={groups.history} columns={["name", "status", "dueAt", "finishedAt", "amountMinor", "durationMonths"]}/></Disclosure>}
+    <Disclosure label="История запланированных публикаций" onToggle={event => setHistoryOpen(event.currentTarget.open)}>
+      {historyOpen && <PublicationHistory id={plan.id}/>}
+    </Disclosure>
   </section>;
   return allowed && (offers.length > 0 || Boolean(plan.isActive)) ? <section className="mz-card panel">
     <h2>Управление продажами</h2>

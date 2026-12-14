@@ -28,9 +28,9 @@ type Envelope = {
 };
 type Preview = Omit<Envelope, "confirmationId"> & { targetId: string };
 export type Result = CommandReceipt;
-export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, financialFacts, after, context, inlineReply = false, embedded = false, renderFields, onActivityChange, retainWhileActive = false, priority, triggerLabel, iconOnly = false, readUnavailable = false }: {
+export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, financialFacts, after, context, inlineReply = false, embedded = false, renderFields, onActivityChange, retainWhileActive = false, priority, triggerLabel, iconOnly = false, submitDisabled = false, readUnavailable = false }: {
   title: string; operation: string; permission: string; target: string | ((body: Command) => string);
-  version: string | number; fields?: Field[]; payload?: Command; baseline?: (command: Command) => Record<string, unknown> | undefined; financialFacts?: { amountMinor: unknown; currency: unknown }; after?: (response: Result, command: Command) => unknown; context?: string; inlineReply?: boolean; embedded?: boolean; renderFields?: (pending: boolean) => ReactNode; onActivityChange?: (active: boolean) => void; retainWhileActive?: boolean; priority?: "primary" | "secondary"; triggerLabel?: string; iconOnly?: boolean; readUnavailable?: boolean;
+  version: string | number; fields?: Field[]; payload?: Command; baseline?: (command: Command) => Record<string, unknown> | undefined; financialFacts?: { amountMinor: unknown; currency: unknown }; after?: (response: Result, command: Command) => unknown; context?: string; inlineReply?: boolean; embedded?: boolean; renderFields?: (pending: boolean) => ReactNode; onActivityChange?: (active: boolean) => void; retainWhileActive?: boolean; priority?: "primary" | "secondary"; triggerLabel?: string; iconOnly?: boolean; submitDisabled?: boolean; readUnavailable?: boolean;
 }) {
   const allowed = useCan(permission);
   const policy = adminCommandPolicy(operation, payload);
@@ -80,6 +80,7 @@ export function Action({ title, operation, permission, target, version, fields =
   function prepare(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (sending.current || getSaved() || isBlocked() || readUnavailableRef.current) return;
+    if (submitDisabled) return;
     if (store && typeof target==="string") store.dismiss(target);
     const values = new FormData(event.currentTarget);
     const command = { ...payload };
@@ -241,7 +242,7 @@ export function Action({ title, operation, permission, target, version, fields =
       {policy.reason && <FormField label="Причина изменения" hint="Укажите причину для журнала действий.">{control =>
         <Textarea {...control} name="reason" minLength={5} maxLength={500} rows={2} required />}</FormField>}
       {readUnavailable && <p className="admin-meta" role="status">Обновите сведения перед новой операцией.</p>}
-      {!inlineReply && <LivingActionButton disabled={readUnavailable} type="submit" variant={presentation.danger && !policy.stepUp ? "danger" : "secondary"} working={pending} label={policy.stepUp ? "Проверить изменения" : title}/>}
+      {!inlineReply && <LivingActionButton disabled={readUnavailable || submitDisabled} type="submit" variant={presentation.danger && !policy.stepUp ? "danger" : "secondary"} working={pending} label={policy.stepUp ? "Проверить изменения" : title}/>}
     </form>}
     <SecureConfirmationDialog open={previewOpen} onClose={closePreview} title={title} busy={pending} className="command-confirm"
       headerIcon={commandGlyph(operation, preview?.command ?? payload)} impact={confirmationImpact}>
@@ -254,6 +255,7 @@ export function Action({ title, operation, permission, target, version, fields =
           {operation==="refund.request"?"Будет создано намерение возврата, требующее одобрения другим сотрудником.":"Одобрение резервирует сумму, но не означает возврат средств клиенту."}
           {" "}Исполнение платёжным провайдером закрыто до приёмки интеграции.
         </FinancialImpact>}
+        {operation === "plan.publish" && !prior && <p className="admin-meta">Актуальные условия для сравнения не подтверждены.</p>}
         {prior ? <><FactComparison prior={prior} next={visibleCommand} appearance={operation==="plan.publish"?"delta":"table"} />
           {preview.reason && <Facts data={{ reason: preview.reason }} />}</> :
           <section><h3>Изменения</h3><Facts data={{ ...visibleCommand, ...(preview.reason && { reason: preview.reason }) }} fieldLabels={Object.fromEntries(fields.map(field => [field.name, field.label]))} optionLabels={Object.fromEntries(fields.filter(field => field.options).map(field => [field.name, Object.fromEntries(field.options!.map(option => typeof option === "string" ? [option, optionCaption(option)] : [option.value, option.label]))]))} /></section>}

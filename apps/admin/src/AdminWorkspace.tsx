@@ -697,7 +697,7 @@ export default function AdminWorkspace() {
           operation="job.requeue" permission="jobs:write" target={row.id} version={String(row.revision)} />}
       </>}</Detail>} />
       <Route path="plans" element={<PlansList />} />
-      <Route path="plans/:id" element={<PlanDetail actions={(plan, versions, publications, section, readUnavailable) => <PlanActions plan={plan} versions={versions} publications={publications} section={section} readUnavailable={readUnavailable} />} />} />
+      <Route path="plans/:id" element={<PlanDetail actions={(plan, offers, publications, section, readUnavailable) => <PlanActions key={section + plan.id} plan={plan} offers={offers} publications={publications} section={section} readUnavailable={readUnavailable} />} />} />
       <Route path="support" element={<SupportQueue />}>
         <Route path=":id" element={<SupportDetail command={(ticket, _refresh, history) => <SupportActions key={ticket.id} ticket={ticket} history={history} />} />} />
       </Route>

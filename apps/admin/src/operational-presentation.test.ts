@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { currentOffers, offerMajorInput, offerMinorInput, publicationGroups, sessionGroups, offerDurations, offerDuration, offerCurrencies } from "./operational-presentation";
+import { publicationComparison, currentOffers, offerMajorInput, offerMinorInput, publicationGroups, sessionGroups, offerDurations, offerDuration, offerCurrencies } from "./operational-presentation";
 
 describe("operational presentation", () => {
   it("converts major units exactly with currency-specific precision", () => {
@@ -32,4 +32,18 @@ describe("operational presentation", () => {
     expect(sessionGroups(rows)).toEqual({ current: [rows[1]], active: [rows[0]], history: [rows[2], rows[3]], unknown: [rows[4]] });
     expect(sessionGroups([])).toEqual({ current: [], active: [], history: [], unknown: [] });
   });
+});
+
+it("suppresses only a proven identical live publication for the draft's own period and currency", () => {
+  const draft = { name: "Pro", deviceLimit: 3, currency: "USD", durationMonths: 6, amountMinor: 599 };
+  const live = { name: "Pro", deviceLimit: 3, currency: "USD", durationMonths: 6, amount: 599,
+    withdrawnAt: null, priceActive: true, catalogAvailable: true };
+  const other = [{ ...live, currency: "RUB" }, { ...live, durationMonths: 1 }];
+  expect(publicationComparison([...other, live], draft)).toEqual({ prior: draft, unchanged: true });
+  for (const change of [{ name: "Plus" }, { deviceLimit: 5 }, { amountMinor: 600 }])
+    expect(publicationComparison([live], { ...draft, ...change })?.unchanged).toBe(false);
+  for (const row of [{ ...live, priceActive: false }, { ...live, catalogAvailable: false }, { ...live, priceActive: undefined }])
+    expect(publicationComparison([row], draft)?.unchanged).toBe(false);
+  for (const rows of [[], other, [live, live], [{ ...live, withdrawnAt: "yesterday" }], [{ ...live, amount: undefined }]])
+    expect(publicationComparison(rows, draft)).toBeUndefined();
 });

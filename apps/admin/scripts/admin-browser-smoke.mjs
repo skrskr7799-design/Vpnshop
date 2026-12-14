@@ -7,7 +7,7 @@ import { verifyMobileCommandDeck } from "../../../scripts/smoke-mobile-sidebar.m
 import { captureAtelierNavigation } from "../../../scripts/atelier-fast-browser.mjs";
 import { verifyComposerMotion } from "../../../scripts/smoke-composer-motion.mjs";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
@@ -89,6 +89,7 @@ let campaignCursorFetches = 0;
 let campaignFirstFetches = 0;
 let serviceReads = 0;
 let versionReads = 0;
+let pendingSchedule = false;
 let registrationReads = 0;
 let holdRegistrationRead = false;
 let staffKeyReads = 0;
@@ -293,11 +294,22 @@ const server = createServer(async (req, res) => {
   if (path === "/api/plans/fixture-plan/versions") {
     versionReads++;
     if(planVersionReadStatus!==200)return json({error:{code:planVersionReadStatus===403?"FORBIDDEN":"INTERNAL"}},planVersionReadStatus);
+    const current = { id: "offer-002", version: 2, name: plan.name, amount: 11000, currency: "RUB", deviceLimit: 5,
+      durationMonths: 1, publishedAt: now, withdrawnAt: null, priceActive: true, catalogAvailable: true };
+    const usd = { ...current, id: "offer-usd", durationMonths: 3, currency: "USD", amount: 599 };
+    return json({ plan, currentOffers: [current, usd], ...pages([
+      { id: "offer-001", version: 1, name: plan.name, amount: 9000, currency: "RUB", deviceLimit: 3, durationMonths: 1, withdrawnAt: now },
+      current,
+    ]), publications: pendingSchedule ? [{ id: "pending", status: "SCHEDULED", dueAt: new Date(Date.now()+3600000).toISOString(),
+      name: "Будущая публикация", amountMinor: 13000, currency: "RUB", durationMonths: 1 }] : [] });
   }
-  if (path === "/api/plans/fixture-plan/versions") return json({ plan, ...pages(process.env.MZT_VISUAL_DIR ? [
-    { id: "offer-001", version: 1, name: plan.name, amount: 9000, currency: "RUB", deviceLimit: 3, durationMonths: 1, withdrawnAt: now },
-    { id: "offer-002", version: 2, name: plan.name, amount: 11000, currency: "RUB", deviceLimit: 5, durationMonths: 1, publishedAt: now, withdrawnAt: null },
-  ] : []), publications: [{ id: "publication-fixture", status: "CANCELED", dueAt: now, finishedAt: now, name: "Архивная публикация", amountMinor: 12000, currency: "RUB", durationMonths: 1 }] });
+  if (path === "/api/plans/fixture-plan/publications") {
+    const archived = { id: "publication-fixture", status: "CANCELED", dueAt: now, finishedAt: now,
+      name: "Архивная публикация", amountMinor: 12000, currency: "RUB", durationMonths: 1 };
+    return json(searchParams.get("cursor") === "older" ?
+      pages([{ ...archived, id: "older", status: "SUPERSEDED", name: "Предыдущая публикация" }]) :
+      { items: [archived], nextCursor: "older" });
+  }
   if (path === "/api/support/assignees") return json({ items: [{ id: staff.id, username: staff.username }] });
   if (path === "/api/support/cases") return json(pages([{ ...ticket, customer: "Roman", customerIdentities: ["Email · " + customer.email, "Google подключён"] }]));
   if (path === "/api/support/cases/case-1" && supportPaginationFixture) {
@@ -1100,6 +1112,15 @@ try {
   await until(text("Архивная публикация"));
   assert.ok(await evaluate(`(() => { const table = [...document.querySelectorAll('.admin-compact-records')].find(node => node.textContent.includes('Архивная публикация')); return !!table && table.querySelector('td[data-column=status] .mz-semantic-status__label')?.textContent === 'Отменён' && ['name','status','dueAt','finishedAt','amountMinor','durationMonths'].every(key => table.querySelector('td[data-column="'+key+'"]')?.checkVisibility()); })()`), "Scheduled publication history uses shared records without losing actual fields or status");
   await fit();
+  const historyAction = label => until(`(() => {const b=document.querySelector('button[aria-label="'+${JSON.stringify(label)}+'"]');if(!b||b.disabled)return false;b.click();return true;})()`);
+  await historyAction("Следующая страница расписания");
+  await until(text("Предыдущая публикация"));
+  assert.equal(await evaluate(text("Архивная публикация")), false);
+  await historyAction("Обновить историю расписания");
+  await historyAction("К началу истории расписания");
+  await until(text("Архивная публикация"));
+  assert.equal(await evaluate(text("Предыдущая публикация")), false);
+  assert.ok(await evaluate('document.querySelectorAll(".admin-plan-offer").length === 2'));
   assert.ok(await evaluate('(() => {const rail=document.querySelector(".mz-action-rail[data-layout=disclosures]"); return rail?.dataset.appearance==="hybrid" && rail.querySelectorAll("details.command").length===2 && rail.querySelector("[data-priority=primary]").querySelector("summary").textContent.trim()==="Изменить условия";})()'));
   const draftTrigger = '.mz-action-rail[data-layout=disclosures] details[data-icon-only=true] > summary';
   assert.ok(await evaluate(`(() => {const e=document.querySelector(${JSON.stringify(draftTrigger)});return e?.getAttribute("aria-label")==="Обновить черновик тарифа" && e.textContent.trim()==="" && e.getBoundingClientRect().width>=44 && e.getBoundingClientRect().height>=44;})()`));
@@ -1108,6 +1129,8 @@ try {
   assert.ok(await evaluate('(() => {const rail=document.querySelector(".mz-action-rail[data-layout=disclosures]"),draft=rail.querySelector("[data-icon-only=true]"); return draft.getBoundingClientRect().width >= rail.getBoundingClientRect().width-2;})()'));
   await evaluate(`document.querySelector(${JSON.stringify(draftTrigger)}).click()`);
   await click("Изменить условия");
+  await until(text("Изменений нет."));
+  assert.ok(await evaluate('document.querySelector(".admin-offer-editor").closest("form").querySelector("button[type=submit]").disabled'));
   const precisionCentered = (name, expectedUnit) => evaluate(`(() => {
     const input=[...document.querySelectorAll('input[name="'+${JSON.stringify(name)}+'"]')].find(e=>e.checkVisibility()), host=input?.closest('.mz-precision-input');
     const unit=host?.querySelector('.mz-precision-unit'), icon=host?.querySelector('.mz-precision-icon');
@@ -1636,6 +1659,7 @@ try {
     console.log("MZT Admin Action Matrix: zero pending and real singleton read passed");
     await visualQa({ site: "admin", dist, send, evaluate, until, origin,
       prepare: screen => {
+        pendingSchedule = screen.id === "offer-history";
         signedIn=!screen.guest; role=screen.role??"OWNER";
         panelDisabled=screen.id!=="dashboard"&&screen.id!=="operations-unavailable";
         customerRight=screen.id==="user-subscription-empty"?"EMPTY":"ACTIVE";
@@ -1737,6 +1761,17 @@ try {
           }
           return;
         }
+        if (screen.id === "offer-history") {
+          await until(text("Будущая публикация"));
+          await click("История запланированных публикаций");
+          await until(text("Архивная публикация"));
+          return;
+        }
+        if (screen.id === "offer-editor") {
+          await click("Изменить условия");
+          await until(text("Изменений нет."));
+          return;
+        }
         if (screen.id === "offer-schedule") {
           await click("Запланировать изменение");
           await until("Boolean(document.querySelector('input[type=datetime-local]'))");
@@ -1775,7 +1810,9 @@ try {
         { id: "fulfillment-details", path: "/jobs/job-pending", ready: job.id },
         { id: "plans", listActions: ["Фильтры","Обновить список","Все поля","Создание тарифа"], path: "/plans", ready: plan.name },
         { id: "offer-versions", path: "/plans/fixture-plan", ready: "offer-002" },
-        { id: "offer-schedule", path: "/plans/fixture-plan", ready: "Расписание публикаций", afterLoad: true },
+        { id: "offer-editor", path: "/plans/fixture-plan", ready: "offer-002", afterLoad: true, captureSelector: ".admin-offer-editor" },
+        { id: "offer-history", path: "/plans/fixture-plan", ready: "Расписание публикаций", afterLoad: true, captureSelector: ".admin-plan-schedule" },
+        { id: "offer-schedule", path: "/plans/fixture-plan", ready: "Расписание публикаций", afterLoad: true, captureSelector: ".admin-plan-schedule .admin-offer-editor" },
         { id: "offer-confirmation", path: "/plans/fixture-plan", ready: "offer-002", afterLoad: true },
         { id: "support", listActions: ["Фильтры","Обновить список","Все поля"], path: "/support", ready: ticket.subject },
         { id: "support-thread", path: "/support/case-1", ready: "Переписка" },
@@ -2163,6 +2200,15 @@ try {
   await until(text(relax));
   assert.equal(allowActivationWithoutReference, false);
   console.log("Registration activation: strict default, OWNER toggle, ADMIN confirmation and strict restoration passed");
+  }
+  if (!process.argv.includes("--atelier-fast") && process.env.MZT_VISUAL_DIR && process.env.MZT_CAPTURE_SCREENSHOTS !== "false") {
+    const files = await readdir(process.env.MZT_VISUAL_DIR, { recursive: true });
+    const images = files.filter(file => file.endsWith(".png"));
+    const tariffs = images.filter(file => file.startsWith(join("admin", "offer-"))).sort();
+    console.log("Visual evidence PNG files:", images.length, "Tariff screenshots:", tariffs.length, tariffs.join(" "));
+    for (const screen of ["versions", "editor", "history", "schedule", "confirmation"]) {
+      for (const width of [390, 1440]) assert.ok(tariffs.includes(join("admin", "offer-" + screen + "-" + width + ".png")));
+    }
   }
 } finally {
   chromium?.ws.close();

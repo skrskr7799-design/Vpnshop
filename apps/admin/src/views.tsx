@@ -739,39 +739,38 @@ export function Detail({ title, path, children, hideTitle = false }: {
   return <><Breadcrumbs><Link to={back} state={{ focusRow: state?.focusRow }}><ArrowLeftIcon size={16} />К списку</Link></Breadcrumbs>
     {!hideTitle && <PageHeader title={title} />}<RequestState state={query} layout="detail" label="Загружаем сведения…" />{query.data && !query.isError && children(query.data, query.refetch)}</>;
 }
-export function PlanDetail({ actions }: { actions?: (plan: Row, rows: Row[], publications: Row[], section: "publication" | "schedule" | "management", readUnavailable: boolean) => ReactNode }) {
+export function PlanDetail({ actions }: { actions?: (plan: Row, offers: Row[], publications: Row[], section: "publication" | "schedule" | "management", readUnavailable: boolean) => ReactNode }) {
   const { id } = useParams();
   const [params, setParams] = useSearchParams();
   const cursor = params.get("cursor");
   const state = useLocation().state as { returnTo?: string; focusRow?: string } | null;
   const back = state?.returnTo && (state.returnTo === "/plans" || state.returnTo.startsWith("/plans?")) ? state.returnTo : "/plans";
   const path = "/plans/" + encodeURIComponent(id ?? "") + "/versions";
-  const query = useAdmin<Page & { plan: Row; publications?: Row[] }>(path + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));
+  const query = useAdmin<Page & { plan: Row; currentOffers?: Row[]; publications?: Row[] }>(path + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));
   const data = query.data;
-  const current = currentOffers(data?.items ?? []);
-  const partial = Boolean(cursor || data?.nextCursor);
+  const current = currentOffers(data?.currentOffers ?? []);
   return <><Breadcrumbs><Link to={back} state={{ focusRow: state?.focusRow }}><ArrowLeftIcon size={16} />К тарифам</Link></Breadcrumbs>
     <PageHeader title="Управление тарифом" description="Действующие условия, расписание и история."/><RequestState state={query} layout="detail" label="Загружаем историю предложений…" retryInToolbar={Boolean(data) && !readDenied(query)} />{data && !readDenied(query) && <>
     {query.isError && <p className="mz-load-stale-list" role="status">Показаны последние доступные данные. Новые операции недоступны до обновления.</p>}
     <section className="mz-card panel admin-plan-overview" {...geometryAttributes("cipher-duo", "panel")}>
       <div className="admin-plan-heading"><div><p className="admin-meta">Тариф</p><h2>{String(data.plan.name ?? "—")}</h2></div>
         <span className="admin-meta">{data.plan.isActive === true ? "Публикация разрешена" : "Публикация отключена"}</span></div>
-      <h3>{current.length === 1 ? "Действующее предложение" : "Действующие предложения"}</h3>
+      <h3>{current.length === 1 ? "Опубликованное предложение" : "Опубликованные предложения"}</h3>
       {current.length ? <ul className="admin-plan-offers">{current.map(offer => {
         const amount = typeof offer.amount === "number" || typeof offer.amount === "string" ? offer.amount : "";
         const price = typeof offer.currency === "string" ? formatMinorAmount(amount, offer.currency, "symbol") : null;
         return <li key={offer.id} className="admin-plan-offer">
           <div className="admin-plan-offer-heading"><span>{String(offer.name ?? data.plan.name ?? "—")}</span>
-            {data.plan.isActive === true ? <StatusView presentation={lookupStatus(offerPublication, "PUBLISHED", "admin")} mode="compact"/> : <span className="admin-meta">Тариф выключен</span>}</div>
+            {offer.catalogAvailable === true ? <StatusView presentation={lookupStatus(offerPublication, "PUBLISHED", "admin")} mode="compact"/> : <span className="admin-meta">{!data.plan.isActive ? "Тариф выключен" : offer.priceActive === false ? "Цена отключена" : "Доступность неизвестна"}</span>}</div>
           <div className="admin-plan-price"><strong>{price ?? "—"}</strong><span className="admin-meta">/ {String(offer.durationMonths ?? "—")} мес.</span></div>
           <div className="admin-plan-offer-meta"><span><MonitorIcon size={16}/> {String(offer.deviceLimit ?? "—")} устройств</span><span>Версия {String(offer.version ?? "—")}</span></div>
         </li>;
-      })}</ul> : <p className="admin-meta">{partial ? "На этой странице нет действующих предложений." : "Действующих предложений пока нет."}</p>}
-      {partial && <p className="admin-meta">Показаны предложения из текущей страницы истории.</p>}
-      {actions?.(data.plan, data.items, data.publications ?? [], "publication", query.isError)}
+      })}</ul> : <p className="admin-meta">{data.currentOffers ? "Опубликованных предложений пока нет." : "Актуальные предложения неизвестны."}</p>}
+      <p className="admin-meta">В каталоге: {data.currentOffers ? adminNumber(current.filter(row => row.catalogAvailable === true).length) : "—"}. Возможность оплаты проверяется отдельно.</p>
+      {actions?.(data.plan, current, data.publications ?? [], "publication", query.isError)}
       <Disclosure label="Сведения о тарифе" icon={FileTextIcon}><Facts data={data.plan} keys={["code", "revision", "deviceLimit"]}/></Disclosure>
     </section>
-    {actions?.(data.plan, data.items, data.publications ?? [], "schedule", query.isError)}
+    {actions?.(data.plan, current, data.publications ?? [], "schedule", query.isError)}
     <section className="admin-plan-history" aria-label="История предложений">
       <h2>История предложений</h2>
       <ReadListToolbar label="Управление историей предложений" state={query} context={<span className="mz-data-list-count">{adminNumber(data.items.length)} на странице</span>}
@@ -779,7 +778,7 @@ export function PlanDetail({ actions }: { actions?: (plan: Row, rows: Row[], pub
         onNext={data.nextCursor ? () => setParams({ cursor: data.nextCursor! }, { state }) : undefined} />
       {(data.items.length > 0 || (!query.isError && !query.isPending)) && <Table recordCards rows={data.items} paginated={Boolean(cursor)} emptyConfirmed={!query.isError && !query.isPending} columns={["id", "version", "name", "amount", "deviceLimit", "durationMonths", "publishedAt", "withdrawnAt"]} />}
     </section>
-    {actions?.(data.plan, data.items, data.publications ?? [], "management", query.isError)}
+    {actions?.(data.plan, current, data.publications ?? [], "management", query.isError)}
   </>}</>;
 }
 

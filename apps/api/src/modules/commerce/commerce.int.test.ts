@@ -307,3 +307,62 @@ it("keeps canceled and stale schedules from replacing current offers", async () 
   expect(await prisma.offerPublication.findUnique({ where: { id: canceled } })).toMatchObject({ status: "CANCELED" });
   expect(await prisma.offerVersion.findUnique({ where: { id: previous.offerVersionId } })).not.toBeNull();
 });
+
+it("reads the complete editor snapshot across revisions independently of version history and catalog gates", async () => {
+  const path = "/api/plans/" + planId + "/versions?limit=1";
+  const read = async () => (await admin.get(path)).json();
+  expect((await read()).currentOffers).toEqual([]);
+  const first = await publish();
+  const usd = await publish(599, { durationMonths: 3, currency: "USD" });
+  const stars = await publish(95, { durationMonths: 6, currency: "XTR" });
+  const before = await read();
+  expect(before.items).toHaveLength(1);
+  expect(before.currentOffers).toMatchObject([
+    { id: first.offerVersionId, catalogAvailable: true, currency: "RUB" },
+    { id: usd.offerVersionId, catalogAvailable: true, currency: "USD" },
+    { id: stars.offerVersionId, catalogAvailable: true, currency: "XTR" },
+  ]);
+  await prisma.planPrice.update({ where: { id: usd.id }, data: { isActive: false } });
+  const page = (await admin.get(path + "&cursor=" + before.nextCursor)).json();
+  expect(page.currentOffers[1]).toMatchObject({ priceActive: false, catalogAvailable: false });
+  await retire(stars.offerVersionId);
+  expect((await read()).currentOffers).toHaveLength(2);
+  const revision = await planRevision();
+  const [snapshot, replacement] = await Promise.all([read(), publish(23000)]);
+  expect(snapshot.plan.revision).toBe(snapshot.currentOffers[0].id === replacement.offerVersionId ? revision + 1 : revision);
+  expect((await read()).currentOffers[0]).toMatchObject({ id: replacement.offerVersionId, amount: 23000 });
+  await admin.command("plan.update", planId, await planRevision(), { isActive: false });
+  expect((await read()).currentOffers).toMatchObject([{ priceActive: true, catalogAvailable: false }, { catalogAvailable: false }]);
+});
+
+it("keeps the pending schedule separate from signed terminal pages and supersedes even on version reuse", async () => {
+  const previous = await publish();
+  const pending = (await scheduleOffer(25000)).json().result.id;
+  const seed = await prisma.offerPublication.findUniqueOrThrow({ where: { id: pending } });
+  const createdAt = new Date();
+  await prisma.offerPublication.createMany({ data: Array.from({ length: 13 }, () => ({
+    ...seed, id: randomUUID(), status: "CANCELED" as const, createdAt, finishedAt: createdAt,
+  })) });
+  const base = "/api/plans/" + planId;
+  const path = base + "/publications?limit=10";
+  expect((await adminApp.inject({ url: path })).statusCode).toBe(401);
+  const support = as(adminApp, (await createEnrolledAdmin("reader@example.invalid", "SUPPORT")).sessionToken);
+  const first = (await support.get(path)).json();
+  expect(first.items).toHaveLength(10);
+  expect((await admin.get(path)).json()).toEqual(first);
+  expect((await admin.get(base + "/versions?cursor=" + first.nextCursor)).statusCode).toBe(400);
+  const next = (await admin.get(path + "&cursor=" + first.nextCursor)).json();
+  expect(next.nextCursor).toBeNull();
+  const ids = [...first.items, ...next.items].map(row => row.id);
+  expect(new Set(ids).size).toBe(13);
+  expect(ids).not.toContain(pending);
+  const editor = async () => (await admin.get(base + "/versions")).json();
+  expect((await editor()).publications).toMatchObject([{ id: pending, status: "SCHEDULED" }]);
+  expect(await publish()).toEqual(previous);
+  expect(await planRevision()).toBe(seed.planRevision + 1);
+  await prisma.offerPublication.update({ where: { id: pending }, data: { dueAt: new Date(0) } });
+  expect(await publishDueOffers()).toBe(1);
+  expect((await editor()).publications).toEqual([]);
+  expect((await admin.get(base + "/publications")).json().items)
+    .toContainEqual(expect.objectContaining({ id: pending, status: "SUPERSEDED" }));
+});
