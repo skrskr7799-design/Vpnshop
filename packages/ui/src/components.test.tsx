@@ -4,6 +4,23 @@ import { describe, expect, it } from "vitest";
 import { ActionPortal, IconButton, Card, Dialog, SignatureScene, SupportHeader, SecuritySymbol, securityCount, CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, NotificationCount, PlatformSelector, SectionCapsule, BrandMark, Button, LivingActionButton, LivingActionStatus, ConfirmDialog, ConfirmationBridge, ImpactPreview, FinancialImpact, SecurePanel, SecureConfirmationDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, ActionRail, DataListCount, DataListHeader, FilterSwitch, EventLog, Feedback, QuietSignal, Toast, ObservationStatus, MetricCard } from "./index";
 
 describe("MZT UI semantics", () => {
+  it("opts into Contour for semantic actions only and keeps the existing execution button", () => {
+    for (const variant of ["primary","secondary","quiet"] as const) {
+      expect(renderToStaticMarkup(<Button variant={variant} appearance="contour">Открыть</Button>)).toBe(renderToStaticMarkup(<Button variant={variant}>Открыть</Button>));
+    }
+    for (const variant of ["attention","danger"] as const) {
+      expect(renderToStaticMarkup(<Button variant={variant}>Действие</Button>)).not.toContain("mz-action-contour");
+      const ready = renderToStaticMarkup(<LivingActionButton variant={variant} appearance="contour" icon="shield" label="Подтвердить" type="submit"/>);
+      expect(ready).toContain("mz-button--"+variant);
+      expect(ready).toContain("mz-action-contour");
+      expect(ready).toContain('class="mz-living-action-icon" aria-hidden="true"');
+      expect(ready).toContain('type="submit"');
+      const busy = renderToStaticMarkup(<LivingActionButton variant={variant} appearance="contour" icon="shield" label="Подтвердить" working/>);
+      expect(busy).toContain('disabled=""');
+      expect(busy).not.toContain('class="mz-living-action-icon"');
+      expect(busy).toContain('class="mz-spinner"');
+    }
+  });
   it("renders only real notification counts, preserving unknown and capped states", () => {
     expect(renderToStaticMarkup(<NotificationCount count={0} />)).toBe("");
     expect(renderToStaticMarkup(<NotificationCount count={undefined} />)).toBe("");
