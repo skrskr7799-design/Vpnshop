@@ -50,11 +50,13 @@ let failLogout = true;
 let slowLogout = false;
 let logoutRequests = 0;
 let subscriptionState = "ACTIVE";
+let unlimitedScenario = null;
 let longOrderRecord = false;
 const longOrderName = "MZT Corporate International Extended Subscription";
 let registeredDevices = 1;
 let holdInitialDevices = false;
 let failRegisteredDevices = false;
+let deviceRequests = 0;
 let managementCalls=0, managementKey, managementBody, managementAction, failManagementRead=false;
 let holdManagementResponse;
 let accessRequests = 0;
@@ -244,6 +246,7 @@ const server = createServer(async (req, res) => {
     return json({enabled:true,linkAllowed:true,remaining:2,version:now,actions:managementAction?[managementAction]:[]});
   }
   if (path === "/api/me/subscription/devices") {
+    deviceRequests++;
     for (let i = 0; holdInitialDevices && i < 200; i++) await delay(50);
     if (failRegisteredDevices) return json({ error: { code: "UNAVAILABLE" } }, 503);
     return json({ total: registeredDevices, limit: 3, items: registeredDevices ? [{ selector: "a".repeat(64), platform: "Android", model: "Synthetic device", registeredAt: now, updatedAt: now }] : [] });
@@ -253,12 +256,16 @@ const server = createServer(async (req, res) => {
     for (let i = 0; slowOverview && i < 200; i++) await delay(50);
     if (subscriptionState === "ERROR") return json({ error: { code: "INTERNAL" } }, 503);
     const unlimited = subscriptionState === "UNLIMITED";
+    const scenario = unlimited ? unlimitedScenario : null;
     const active = unlimited || ["ACTIVE", "EXPIRING", "WAITING"].includes(subscriptionState);
     const end = unlimited ? "2101-01-02T01:00:00.000Z" : subscriptionState === "EXPIRING" ? soon : later;
     return json({ serverTime: now, subscription: subscriptionState === "EMPTY" ? null : {
-      rightStatus: active ? "ACTIVE" : subscriptionState, currentPeriod: active ? { ...period, endAt: end, effectiveEndAt: end } : null,
+      rightStatus: scenario?.rightStatus ?? (active ? "ACTIVE" : subscriptionState),
+      currentPeriod: active ? { ...period, endAt: end, effectiveEndAt: end, ...scenario?.period } : null,
       termType: unlimited ? "UNLIMITED" : active ? "FINITE" : null, coverageEndsAt: active ? end : null, paidThroughAt: later,
-      delivery: { status: subscriptionState === "WAITING" ? "WAITING" : active ? "READY" : "EXPIRED", observedAt: now, observationFresh: active },
+      ...(scenario?.linkAllowed !== undefined && { linkAllowed: scenario.linkAllowed }),
+      delivery: { status: scenario?.delivery ?? (subscriptionState === "WAITING" ? "WAITING" : active ? "READY" : "EXPIRED"),
+        observedAt: now, observationFresh: scenario?.fresh ?? active },
     } });
   }
   if (path === "/api/me/subscription/periods") return json(page([period]));
@@ -1183,6 +1190,7 @@ try {
         await until(text("Лимит устройств: 3"));
         holdInitialDevices = false;
         await until(text("Зарегистрировано устройств: " + registeredDevices + " из 3"));
+        await until(`document.querySelector('.mzt-subscription-summary__actions a')?.textContent.trim() === ${JSON.stringify(registeredDevices === 0 ? "Подключить устройство" : "Перейти к подключению")}`);
         await fit();
         assert.ok(await evaluate(`(() => {
           const hero = document.querySelector(".mzt-subscription-summary");
@@ -1202,7 +1210,52 @@ try {
     await until(text("Лимит устройств: 3"));
     await fit();
     assert.ok(await evaluate('!document.querySelector(".mzt-hero-devices__label").textContent.includes("Зарегистрировано устройств")'));
+    assert.equal(await evaluate('document.querySelector(".mzt-subscription-summary__actions a").textContent.trim()'), "Перейти к подключению");
+    failRegisteredDevices = false;
+    // The same unlimited entitlement can have different delivery facts. Never infer access from its term.
+    const cases = [
+      ["waiting order", { delivery: "WAITING", period: { orderId: order.id } }, "/account/orders/" + order.id, "Открыть заказ"],
+      ["stale observation", { delivery: "READY", fresh: false, period: { orderId: order.id } }, "/account/orders/" + order.id, "Открыть заказ"],
+      ["manual grant", { delivery: "WAITING", period: { kind: "ADMIN", orderId: null } }, null, null],
+      ["panel grant", { delivery: "WAITING", period: { kind: "PANEL", orderId: null } }, null, null],
+      ["held", { rightStatus: "HELD", delivery: "HELD", period: { orderId: order.id } }, "/account/support", "Написать в поддержку"],
+      ["legacy review", { rightStatus: "LEGACY_REVIEW", delivery: "WAITING", period: { orderId: order.id } }, "/account/support", "Написать в поддержку"],
+      ["delivery review", { delivery: "REVIEW", period: { orderId: order.id } }, "/account/support", "Написать в поддержку"],
+      ["link denied", { delivery: "READY", linkAllowed: false }, null, null],
+      ["scheduled", { rightStatus: "SCHEDULED", delivery: "SCHEDULED", period: { orderId: order.id } }, null, null],
+      ["expired", { rightStatus: "EXPIRED", delivery: "EXPIRED", period: { orderId: order.id } }, null, null],
+      ["not requested", { delivery: "NOT_REQUESTED", period: { orderId: null } }, null, null],
+    ];
+    const accessBefore = accessRequests;
+    for (const [name, scenario, destination, label] of cases) {
+      unlimitedScenario = scenario;
+      for (const route of ["/account", "/account/subscription"]) {
+        const width = route === "/account" ? 360 : 1440;
+        const expectedPath = destination ?? (route === "/account" ? "/account/subscription" : null);
+        const expectedLabel = label ?? (route === "/account" ? "Управлять подпиской" : null);
+        const before = deviceRequests;
+        await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
+        await send("Page.navigate", { url: origin + route });
+        await until(text("Бессрочно"));
+        await until(`(() => {
+          const hero = document.querySelector(".mzt-subscription-summary");
+          if (!hero) return false;
+          const actions = [...hero.querySelectorAll(".mzt-subscription-summary__actions a")];
+          return ${expectedPath === null ? "actions.length === 0" : `actions.length === 1 && actions[0].getAttribute("href") === ${JSON.stringify(expectedPath)} && actions[0].textContent.trim() === ${JSON.stringify(expectedLabel)}`};
+        })()`);
+        await fit();
+        assert.ok(await evaluate('!document.querySelector(".mzt-subscription-summary a[href*=renewal], .mzt-subscription-summary a[href=\\\"/account/connect\\\"], .mzt-private, .mzt-qr")'), name + " must not expose access or renewal");
+        if (scenario.linkAllowed === false) {
+          await until(text("Ссылка отключена"));
+          assert.equal(await evaluate(text("Показать ссылку и QR")), false);
+        } else {
+          assert.equal(deviceRequests, before, name + " must not fetch device registrations");
+        }
+      }
+    }
+    assert.equal(accessRequests, accessBefore, "Hero navigation must not request private access material");
   } finally {
+    unlimitedScenario = null;
     registeredDevices = savedRegisteredDevices;
     holdInitialDevices = false;
     failRegisteredDevices = false;
