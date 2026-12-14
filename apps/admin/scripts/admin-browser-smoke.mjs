@@ -2226,6 +2226,22 @@ try {
     const image = await send("Page.captureScreenshot", { format: "png" });
     await writeFile(join(dir, name + ".png"), Buffer.from(image.data, "base64"));
   };
+  // Real hit-testing, not just document width: sticky navigation and dialog headers must
+  // not obscure focused controls. Resizing models reduced viewport space, not a real OS keyboard.
+  const reachGrantControl = async (selector, focus = false) => {
+    const expression = JSON.stringify(selector);
+    await until(`(() => {
+      const node = document.querySelector(${expression});
+      if (!node?.checkVisibility()) return false;
+      if (${focus}) node.focus({preventScroll:true});
+      node.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});
+      const r = node.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+      return r.width>0 && r.height>0 && r.left>=-1 && r.right<=innerWidth+1 &&
+        r.top>=-1 && r.bottom<=innerHeight+1 && (hit===node || node.contains(hit)) &&
+        (!${focus} || document.activeElement===node);
+    })()`);
+  };
   for (const [actor, width, manual] of [["ADMIN", 1440, false], ["SUPPORT", 360, true], ["OWNER", 1440, false], ["OWNER", 360, true]]) {
     role = actor;
     initialOffer = { version: "a".repeat(64), manual, preset: "2099-07-16T11:45:00.000Z" };
@@ -2236,6 +2252,7 @@ try {
       assert.equal(await evaluate(text("Выдать подписку")), false);
       continue;
     }
+    if (width === 360) await until('getComputedStyle(document.querySelector(".admin-customer .mz-section-capsule")).position==="sticky"');
     await click("Выдать подписку");
     await until(text("Проверить параметры"));
     await until('Boolean(document.querySelector(".admin-initial-grant .admin-grant-customer"))');
@@ -2255,6 +2272,19 @@ try {
     await fill("deviceLimit", "4");
     await fill("reason", "Проверил клиента и доступные сведения в панели");
     if (manual) await evaluate('document.querySelector(".admin-initial-grant [name=manual]").click()');
+    if (width === 360) {
+      for (const [w,h] of [[320,480],[390,620],[768,650]]) {
+        await send("Emulation.setDeviceMetricsOverride", {width:w,height:h,deviceScaleFactor:1,mobile:true});
+        await until('getComputedStyle(document.querySelector(".admin-customer .mz-section-capsule")).position==="static"');
+        await fit();
+        await reachGrantControl(".admin-initial-grant [name=grantMode]",true);
+        await reachGrantControl(".admin-initial-grant [name=deviceLimit]",true);
+        await reachGrantControl(".admin-initial-grant [name=reason]",true);
+        await reachGrantControl(".admin-initial-grant .mz-check");
+        await reachGrantControl(".admin-initial-grant button[type=submit]",true);
+      }
+      await send("Emulation.setDeviceMetricsOverride", {width,height:880,deviceScaleFactor:1,mobile:true});
+    }
     await evaluate('document.querySelector("[name=deviceLimit]").closest("details").scrollIntoView({block:"start",behavior:"instant"});window.scrollBy({top:-64,behavior:"instant"})');
     await fit();
     await grantShot("grant-" + width);
@@ -2272,6 +2302,32 @@ try {
         !!dialog.querySelector(".mz-secure-panel [name=code]") && dialog.querySelectorAll("form").length===1;
     })()`));
     if (manual) assert.ok(await evaluate('document.querySelector("dialog[open] .mz-secure-review").innerText.includes("Риск дублирования принимаю")'));
+    if (width === 360) {
+      const beforeProof = {commands:commandCalls,stepUps};
+      const scope = "dialog[open].admin-initial-grant-confirm ";
+      for (const [w,h] of [[320,480],[390,620],[360,400]]) {
+        await send("Emulation.setDeviceMetricsOverride", {width:w,height:h,deviceScaleFactor:1,mobile:true});
+        await until(`(() => {
+          const d=document.querySelector("dialog[open].admin-initial-grant-confirm");
+          const body=d.querySelector(".mz-dialog-body");
+          const r=d.getBoundingClientRect();
+          return r.top>=-1 && r.bottom<=innerHeight+1 && r.left>=-1 && r.right<=innerWidth+1 &&
+            body.scrollWidth<=body.clientWidth+1 && body.scrollHeight>body.clientHeight;
+        })()`);
+        await reachGrantControl(scope+"[name=password]",true);
+        await reachGrantControl(scope+"[name=code]",true);
+        await reachGrantControl(scope+".mz-dialog-actions button[type=submit]",true);
+        await reachGrantControl(scope+".mz-dialog-actions button[type=button]",true);
+      }
+      await click("Отмена");
+      await until('!document.querySelector("dialog[open].admin-initial-grant-confirm")');
+      assert.deepEqual({commands:commandCalls,stepUps},beforeProof,"Scrolling and cancellation must not authorize or submit a grant");
+      await reachGrantControl(".admin-initial-grant button[type=submit]",true);
+      await click("Проверить параметры");
+      await until('Boolean(document.querySelector("dialog[open].admin-initial-grant-confirm [name=password]"))');
+      assert.ok(await evaluate('!document.querySelector("dialog[open] [name=password]").value && !document.querySelector("dialog[open] [name=code]").value'));
+      await send("Emulation.setDeviceMetricsOverride", {width,height:880,deviceScaleFactor:1,mobile:true});
+    }
     await grantShot("confirmation-" + width);
     await fill("password", fixtureSignInPassword);
     await fill("code", "123456");
@@ -2279,6 +2335,7 @@ try {
     await until(text("Ожидаем подтверждения"));
   }
   console.log("OWNER Grant Workspace: role isolation, finite, unlimited, manual reset, readable frozen preview, secure proof and pending passed");
+  console.log("Grant mobile: 320/390/768 layout and short viewport modal hit targets, focus, cancellation, no command before proof");
   // Registration activation: switch both ways and review a specific claim under ADMIN.
   activationFixture = true;
   const visitActivation = async (actor, path, ready, width) => {
