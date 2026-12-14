@@ -1,0 +1,11 @@
+/* Opt-in semantic Contour, without changing protected original styles or legacy buttons. */
+.mz-button--attention.mz-action-contour {--mz-contour-tone:var(--mz-warning);--mz-contour-border:var(--mz-action-attention-border)}
+.mz-button--danger.mz-action-contour {--mz-contour-tone:var(--mz-danger);--mz-contour-border:var(--mz-action-critical-border)}
+.mz-button.mz-action-contour:not(:disabled) {background:var(--mz-surface);color:var(--mz-text);border-color:var(--mz-contour-border)}
+.mz-button.mz-action-contour:hover:not(:disabled) {background:var(--mz-hover);border-color:var(--mz-contour-tone)}
+.mz-action-contour:not(:disabled) svg {color:var(--mz-contour-tone)}
+.mz-living-action-icon {grid-area:1/1;display:grid;place-items:center}
+@media(forced-colors:active){
+  .mz-button.mz-action-contour:not(:disabled){background:ButtonFace;color:ButtonText;border-color:ButtonText}
+  .mz-action-contour:not(:disabled) svg{color:ButtonText}
+}
