@@ -1,7 +1,7 @@
 import { ClockIcon } from "@vpn/ui/atelier";
 import { adminTime, adminNumber } from "./format-presentation";
 import { audienceStatusSource } from "./status-presentation";
-import { Button, Card, FormField, PageHeader, Select, buttonClass } from "@vpn/ui";
+import { Button, Card, DataListCount, FormField, PageHeader, Select, buttonClass } from "@vpn/ui";
 import { useId, useState } from "react";
 import { ProcessingProgress } from "@vpn/ui/progress";
 import "@vpn/ui/progress/style.css";
@@ -59,7 +59,7 @@ function CampaignResults({ id }: { id: string }) {
   return <Card className="panel"><h2>Результаты рассылки</h2>
     <RequestState state={query} layout="compact-records" label="Получаем результаты рассылки…" retryInToolbar={!readDenied(query)} />
     {!readDenied(query) && <ReadListToolbar label="Управление результатами рассылки" state={query} refreshLabel="Обновить результаты рассылки"
-      context={query.data && <span className="mz-data-list-count">{adminNumber(query.data.items.length)} на странице</span>}
+      context={query.data && <DataListCount count={query.data.items.length} formatCount={adminNumber}/>}
       onFirst={after ? () => setAfter(undefined) : undefined} firstLabel="К началу списка"
       onNext={query.data?.next ? () => setAfter(query.data?.next ?? undefined) : undefined} nextLabel="Далее" />}
     {query.data && !readDenied(query) && <>
@@ -107,7 +107,7 @@ export function Audiences() {
     <RequestState state={segments} retryInToolbar={!readDenied(segments) && !segmentActive && !blocked} />
     <section inert={blocked} className="admin-audience-selection"><Card className="panel"><h2>Сохранённые сегменты</h2>
       <ReadListToolbar label="Управление сегментами" state={segments} refreshLabel="Обновить сегменты" disabled={segmentActive}
-        context={segmentRows && <span className="mz-data-list-count">{adminNumber(segmentRows.length)} на странице</span>}
+        context={segmentRows && <DataListCount count={segmentRows.length} formatCount={adminNumber}/>}
         onFirst={cursor ? () => { setCursor(undefined); reset(); } : undefined} firstLabel="К первой странице сегментов"
         onNext={segments.data?.nextCursor ? () => { setCursor(segments.data!.nextCursor!); reset(); } : undefined} nextLabel="Следующие сегменты"
         creation={canCreate ? { label: "Сохранить сегмент", expanded: creationOpen, controls: creationId, onToggle: () => setCreationOpen(value => !value) } : undefined} />
@@ -162,7 +162,7 @@ export function Audiences() {
     </Card>}
     {!readDenied(campaigns) && <Card className="panel"><h2>Последние рассылки</h2>
       <ReadListToolbar label="Управление списком рассылок" state={campaigns} refreshLabel="Обновить рассылки"
-        context={campaigns.data && <span className="mz-data-list-count">{adminNumber(campaigns.data.items.length)} на странице</span>} />
+        context={campaigns.data && <DataListCount count={campaigns.data.items.length} formatCount={adminNumber}/>} />
       <RequestState state={campaigns} label="Получаем список рассылок…" retryInToolbar />
       {campaigns.data && campaigns.data.items.length === 0 && !campaigns.isError && <p className="admin-meta">Рассылок пока нет.</p>}
       {(campaigns.data?.items.length ?? 0) > 0 && <FormField label="Кампания">{control => <Select {...control} value={campaign ?? ""} onChange={event => setCampaign(event.target.value || undefined)}>
