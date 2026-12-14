@@ -22,3 +22,23 @@
     align-items: center;
   }
 }
+
+/* Signature: local composition of the existing quiet state and original chronograph. */
+.mzt-unlimited-plans .mz-empty.mz-state[data-empty-density="regular"] {
+  justify-items: center;
+  align-content: center;
+  gap: var(--mz-space-3);
+  padding: clamp(20px, 5vw, 48px);
+}
+.mzt-unlimited-plans .mz-empty-custom-art {
+  width: min(100%, 176px);
+  min-width: 0;
+}
+.mzt-unlimited-plans .mz-state-copy {
+  justify-items: center;
+  text-align: center;
+}
+.mzt-unlimited-plans .mz-state-copy .mz-button {
+  margin-block-start: 8px;
+  max-width: 100%;
+}
