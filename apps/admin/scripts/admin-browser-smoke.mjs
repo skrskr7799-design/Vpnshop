@@ -97,6 +97,8 @@ let pendingSchedule = false;
 let registrationReads = 0;
 let holdRegistrationRead = false;
 let staffKeyReads = 0;
+let customerKeyMode = "normal";
+let managedSessionReadStatus = 200;
 let inventoryExpectedTotal = 251;
 const customer = { activation: "PENDING", emailVerified: false, id: "id-customer", email: "p•••@example.invalid", status: "ACTIVE", createdAt: now };
 const plan = { id: "fixture-plan", name: "MZT Standard", code: "standard", revision: 1, deviceLimit: 5, isActive: true };
@@ -217,10 +219,14 @@ const server = createServer(async (req, res) => {
     if (!admin) return json({ error: { code: "FORBIDDEN" } }, 403);
     return json(pages([{ id:"customer-notice-fixture", title:"Сервисное сообщение", body:"Проверка доставки уведомления.", marketing:false, createdAt:now, readAt:null }]));
   }
-  if (path === "/api/users/id-customer/passkeys") return admin
-    ? json(pages([{id:"key-customer",label:"Ключ клиента",createdAt:now,lastUsedAt:null}]))
-    : json({ error:{code:"FORBIDDEN"} },403);
+  if (path === "/api/users/id-customer/passkeys") {
+    if (!admin || customerKeyMode==="denied") return json({error:{code:"FORBIDDEN"}},403);
+    if (customerKeyMode==="stale") return json({error:{code:"UNAVAILABLE"}},503);
+    if (customerKeyMode==="empty" || customerKeyMode==="disabled") return json({...pages([]),enabled:customerKeyMode!=="disabled"});
+    return json(pages([{id:"key-customer",label:"Ключ клиента",createdAt:now,lastUsedAt:null},{id:"key-customer-2",label:"Резервный ключ клиента",createdAt:now,lastUsedAt:now}]));
+  }
   if (path === "/api/users/id-customer/sessions") {
+    if (managedSessionReadStatus!==200) return json({error:{code:managedSessionReadStatus===403?"FORBIDDEN":"UNAVAILABLE"}},managedSessionReadStatus);
     if (!admin) return json({ error: { code: "FORBIDDEN" } }, 403);
     const section=searchParams.get("section");
     return json({...pages([...(section!=="history"?[{...session,current:false,network:null}]:[]),...(section!=="active"?[expiredSession]:[])]),sessionCounts:{active:1,history:1}});
@@ -1807,7 +1813,7 @@ try {
         if(screen.id==="customer-key-confirm" || screen.id==="customer-keys-confirm" || screen.id==="customer-session-confirm"){
           if(screen.id==="customer-session-confirm") await evaluate('document.querySelector(".mz-session-detail > summary").click()');
           await click(screen.id==="customer-session-confirm" ? "Завершить сеанс · session-" :
-            screen.id==="customer-key-confirm" ? "Отозвать ключ · Ключ клиента · key-cust" : "Отозвать все ключи клиента");
+            screen.id==="customer-key-confirm" ? "Отозвать ключ" : "Отозвать все ключи клиента");
           await click("Проверить изменения");
           await visibleControl("dialog[open] input[name=password]");
           return;
@@ -2241,6 +2247,37 @@ try {
     customerPortalFixture=false;
     panelDevicesReady=false;
     console.log("MZT RF-03C: plan return/focus, stale command draft, device loading/error/denial/recovery passed");
+    // W03-03B: preserve cross-domain bulk revocation and prohibit stale item mutations.
+    const securityBefore={commands:commandCalls,stepUps};
+    await roleVisit("/users/id-customer/passkeys");
+    await until('document.querySelectorAll(".mz-record-list .mz-record-card").length===2');
+    assert.equal(await evaluate('document.querySelectorAll(".mz-record-action .command > summary").length'),2);
+    customerKeyMode="stale";
+    await clickRead("Обновить список");
+    await until('!!document.querySelector(".mz-load-stale-list")&&document.querySelectorAll(".mz-record-list .mz-record-card").length===2&&!document.querySelector(".command")');
+    customerKeyMode="denied";
+    await clickRead("Обновить список");
+    await until('!document.querySelector(".mz-record-list .mz-record-card")&&!document.querySelector(".command")');
+    customerKeyMode="empty";
+    await roleVisit("/users/id-customer/passkeys");
+    await until(text("Отозвать все ключи клиента"));
+    assert.equal(await evaluate('document.querySelectorAll(".mz-record-list .mz-record-card").length'),0);
+    customerKeyMode="disabled";
+    await clickRead("Обновить список");
+    await until(text("Просмотр ключей текущего домена недоступен."));
+    assert.ok(await evaluate('document.body.innerText.includes("Отозвать все ключи клиента")'));
+    customerKeyMode="normal";
+    await roleVisit("/users/id-customer/sessions");
+    await until('!!document.querySelector(".mz-session-record .command")');
+    managedSessionReadStatus=503;
+    await clickRead("Обновить список");
+    await until('!!document.querySelector(".mz-load-stale-list")&&!!document.querySelector(".mz-session-record")&&!document.querySelector(".mz-session-record .command")');
+    managedSessionReadStatus=403;
+    await clickRead("Обновить список");
+    await until('!document.querySelector(".mz-session-record")');
+    managedSessionReadStatus=200;
+    assert.deepEqual({commands:commandCalls,stepUps},securityBefore,"Read transitions must not request proof or execute commands");
+    console.log("W03-03B: managed key empty/disabled/stale/denied and session stale/denied checks passed");
     // Registry filters are server parameters. Returning from the subscription tab preserves them.
     registryCustomer=true;
     await send("Page.navigate",{url:origin+"/subscriptions"});

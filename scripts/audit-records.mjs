@@ -100,13 +100,18 @@ assert.ok(staffPasskeys.includes('<RecordCard density="compact"') && staffPasske
 assert.ok(workspace.includes('<ProcessingProgress label="Прогресс сверки"') && !workspace.includes('<progress aria-label="Прогресс сверки"'), "Inventory uses shared processing progress");
 assert.ok(admin.includes('recordCards={compactRecords}') && admin.includes('!["/users", "/staff", "/plans", "/support/cases", "/audit"].includes(path)'), "Ordinary List records use shared compact geometry without overriding specialized records");
 assert.ok(workspace.includes('priority={["code", "remoteUserId", "userId", "adoptionState"]}') && workspace.includes('className="admin-diagnostic-actions"'), "Inventory finding density retains protected action groups");
-for(const name of ["StaffInvitationRecords","ManagedStaffKeyRecords","StaffRecoveryRecords"]) {
+for(const name of ["StaffInvitationRecords","StaffRecoveryRecords","RegistrationRecords"]) {
   const start=workspace.indexOf("function "+name+"("),end=workspace.indexOf("\nfunction ",start+1);
   assert.ok(start>=0&&end>start,"Staff record adapter exists: "+name);
   const source=workspace.slice(start,end);
-  assert.ok(source.includes("<RecordList")&&source.includes("<RecordCard")&&source.includes("<Facts")&&source.includes('useCan("staff:write") && actionsAvailable'),"Staff record composition and action gate: "+name);
+  assert.ok(source.includes("<RecordList")&&source.includes("<RecordCard")&&source.includes("<Facts")&&source.includes(name==="RegistrationRecords"?'useCan("users:write") && actionsAvailable':'useCan("staff:write") && actionsAvailable'),"Staff record composition and action gate: "+name);
 }
 assert.ok(admin.includes("renderRows(data.items, !query.isError && !staleList && data.enabled !== false)"),"Custom list records receive read availability from List");
+const managedStart=workspace.indexOf("function ManagedKeyRecords("),managedEnd=workspace.indexOf("\nfunction ManagedStaffKeyRecords(",managedStart);
+const managed=workspace.slice(managedStart,managedEnd);
+assert.ok(managedStart>=0&&managedEnd>managedStart&&managed.includes("<RecordList")&&managed.includes("<RecordCard")&&managed.includes("<Facts")&&managed.includes('<SecuritySymbol kind="passkey"'),"Managed keys share one presentation");
+assert.equal([...workspace.matchAll(/<ManagedKeyRecords\b/g)].length,2,"Staff and customer key adapters reuse managed records");
+assert.equal([...workspace.matchAll(/<SessionCards rows=\{rows\} action=\{actionsAvailable \? row =>/g)].length,3,"Own, customer and staff session actions respect list read availability");
 console.log("MZT record guard: shared records, protected device command and five capsule source sections and admin Facts coverage verified");
 
 // Final MF-04 coverage inventory: lexical, not a semantic or dead-CSS proof.

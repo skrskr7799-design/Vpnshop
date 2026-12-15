@@ -19,7 +19,7 @@ import { lookupStatus } from "@vpn/ui/status/core";
 import { supportStatus as ticketStates, supportPriority as ticketPriorities } from "@vpn/ui/status/registry/support";
 import { userStatus, staffLifecycle as staffStatus } from "@vpn/ui/status/registry/accounts";
 import { staffInvitation, staffRecovery } from "@vpn/ui/status/registry/security";
-import { accountActivation } from "@vpn/ui/status/registry/activation";
+import { registrationState, accountActivation } from "@vpn/ui/status/registry/activation";
 import { deliveryStatus } from "@vpn/ui/status/registry/access";
 import { subscriptionRight } from "@vpn/ui/status/registry/subscriptions";
 import { panelInventory } from "@vpn/ui/status/registry/inventory";
@@ -472,23 +472,39 @@ function StaffInvitationRecords({ rows, actionsAvailable }: { rows: Row[]; actio
         operation="staff.invite.revoke" permission="staff:write" target={row.id} version={String(row.expiresAt)} context={String(row.email)}/> : undefined}/>
   </li>)}</RecordList>;
 }
+/** Shared presentation for staff and customer managed keys; caller owns authorization and command target. */
+function ManagedKeyRecords({ rows, action }: { rows: Row[]; action?: (row: Row) => ReactNode }) {
+  return <RecordList label="Ключи доступа">{rows.map(row => <li key={row.id}>
+    <RecordCard density="compact" reference={<span className="admin-passkey-symbol"><SecuritySymbol kind="passkey"/>Ключ доступа</span>}
+      title={typeof row.label === "string" ? row.label : "—"} body={<Facts data={row} keys={["createdAt","lastUsedAt","id"]}/>}
+      action={action?.(row)}/>
+  </li>)}</RecordList>;
+}
 function ManagedStaffKeyRecords({ rows, staff, actionsAvailable }: { rows: Row[]; staff: Row; actionsAvailable: boolean }) {
   const allowed = useCan("staff:write") && actionsAvailable;
   return <>
-    <RecordList label="Ключи доступа">{rows.map(row => <li key={row.id}>
-      <RecordCard density="compact" reference={<span className="admin-passkey-symbol"><SecuritySymbol kind="passkey"/>Ключ доступа</span>}
-        title={typeof row.label === "string" ? row.label : "—"}
-        body={<Facts data={row} keys={["createdAt","lastUsedAt","id"]}/>}
-        action={allowed ? <Action title={"Отозвать ключ · " + row.label + " · " + shortReference(row.id)} triggerLabel="Отозвать ключ"
-          operation="staff.passkey.revoke" payload={{ keyId:row.id }} permission="staff:write" version={String(staff.version)}
-          target={staff.id} context={String(staff.username)}/> : undefined}/>
-    </li>)}</RecordList>
+    <ManagedKeyRecords rows={rows} action={allowed ? row => <Action title={"Отозвать ключ · " + row.label + " · " + shortReference(row.id)} triggerLabel="Отозвать ключ"
+      operation="staff.passkey.revoke" payload={{ keyId:row.id }} permission="staff:write" version={String(staff.version)}
+      target={staff.id} context={String(staff.username)}/> : undefined}/>
     {allowed && rows.length > 0 && <section className="admin-list-results" aria-label="Действия со всеми ключами">
       <h2>Все ключи</h2>
       <Action title="Отозвать все ключи и завершить сеансы" operation="staff.passkeys.revoke" permission="staff:write"
         version={String(staff.version)} target={staff.id} context={String(staff.username)}/>
     </section>}
   </>;
+}
+function RegistrationRecords({ rows, actionsAvailable }: { rows: Row[]; actionsAvailable: boolean }) {
+  const allowed = useCan("users:write") && actionsAvailable;
+  return <RecordList label="Ожидающие регистрации">{rows.map(row => <li key={row.id}>
+    <RecordCard density="compact" reference="Заявка на регистрацию" title={typeof row.email === "string" ? row.email : "—"}
+      status={<StatusView presentation={lookupStatus(registrationState, row.state, "admin")} mode="compact"/>}
+      body={<Facts data={row} keys={["createdAt","expiresAt"]}/>}
+      details={allowed ? <>
+        {row.state === "AWAITING_REVIEW" && <RegistrationReview row={row}/>}
+        <Action title={`Отменить заявку ${row.email}`} operation="user.registration.cancel"
+          permission="users:write" target={row.id} version={String(row.version)}/>
+      </> : undefined}/>
+  </li>)}</RecordList>;
 }
 function StaffRecoveryRecords({ rows, staff, actionsAvailable }: { rows: Row[]; staff: Row; actionsAvailable: boolean }) {
   const allowed = useCan("staff:write") && actionsAvailable;
@@ -552,10 +568,10 @@ function OwnSessions() {
   const sessionSummary = useAdmin<Page>("/auth/sessions?" + sessionQuery(params));
   const activeCount = sessionSummary.isSuccess ? sessionSummary.data.sessionCounts?.active : undefined;
   const sessionList = <List title="Сеансы" nested hideHeading path="/auth/sessions"
-    columns={[]} renderRows={rows => <SessionCards rows={rows} action={row =>
+    columns={[]} renderRows={(rows, actionsAvailable) => <SessionCards rows={rows} action={actionsAvailable ? row =>
       <Button variant="danger" disabled={busy} onClick={() => void change("/auth/sessions/" + row.id, "DELETE")}>
-        <LogOutIcon size={16}/> {row.current ? "Завершить текущую сессию" : "Завершить сеанс"}</Button>}
-      otherAction={<Button variant="danger" disabled={busy} onClick={() => void change("/auth/sessions/revoke-others", "POST")}><LogOutIcon size={16}/>Завершить остальные сессии</Button>} />} />;
+        <LogOutIcon size={16}/> {row.current ? "Завершить текущую сессию" : "Завершить сеанс"}</Button> : undefined}
+      otherAction={actionsAvailable ? <Button variant="danger" disabled={busy} onClick={() => void change("/auth/sessions/revoke-others", "POST")}><LogOutIcon size={16}/>Завершить остальные сессии</Button> : undefined} />} />;
   return <><PageHeader title="Безопасность и сессии"/>
     <section className="mz-card panel">
     {issue && <ErrorSignal presentation={issue} appearance="edge" />}
@@ -726,11 +742,7 @@ export default function AdminWorkspace() {
       </Route>
       <Route path="users/registrations" element={<Permit permission="users:write">
         <List title="Ожидающие регистрации" path="/users/registrations" columns={["email", "state", "createdAt", "expiresAt"]}
-          actions={rows => rows.map(row => <section key={row.id}>
-            {row.state === "AWAITING_REVIEW" && <RegistrationReview row={row} />}
-            <Action title={`Отменить заявку ${row.email}`} operation="user.registration.cancel"
-              permission="users:write" target={row.id} version={String(row.version)} />
-          </section>)}>
+          renderRows={(rows, actionsAvailable) => <RegistrationRecords rows={rows} actionsAvailable={actionsAvailable}/>}>
           <CustomerListNavigation />
           <p className="admin-meta">Заявки ещё не являются активными аккаунтами.</p>
           <p>Проверьте личность клиента по доверенному каналу. Для подтверждения по номеру сверьте его с формой регистрации клиента. Не запрашивайте пароль.</p>
@@ -745,20 +757,23 @@ export default function AdminWorkspace() {
         </List>} /></Permit>} />
       <Route path="users/:id/sessions" element={<Permit permission="users:write">
         <Detail title="Сессии клиента" path="/users">{user => <List title="Сеансы" nested path={`/users/${user.id}/sessions`}
-          columns={[]} listTitle="Сеансы клиента" emptyTitle="Сеансов пока нет" renderRows={rows => <SessionCards rows={rows} action={row =>
+          columns={[]} listTitle="Сеансы клиента" emptyTitle="Сеансов пока нет" renderRows={(rows, actionsAvailable) => <SessionCards rows={rows} action={actionsAvailable ? row =>
             <Action title={"Завершить сеанс · " + shortReference(row.id)} operation="user.session.revoke" permission="users:write"
-              target={user.id} version={String(user.version)} payload={{ sessionId: row.id }} />} />}>
+              target={user.id} version={String(user.version)} payload={{ sessionId: row.id }} /> : undefined} />}>
           <Link className="mz-navigation-link" to={`/users/${user.id}`}><ArrowLeftIcon size={16}/>К карточке клиента</Link>
         </List>}</Detail></Permit>} />
       <Route path="users/:id/passkeys" element={<Permit permission="users:write">
         <Detail title="Ключи доступа клиента" path="/users">{user => <List title="Ключи текущего домена" nested path={`/users/${user.id}/passkeys`}
-          columns={["label","createdAt","lastUsedAt","id"]} actions={rows => <>
-            {rows.map(r => <Action key={r.id} title={"Отозвать ключ · " + r.label + " · " + shortReference(r.id)}
-              operation="user.passkey.revoke" payload={{ keyId:r.id }} permission="users:write" version={String(user.version)}
-              target={user.id} context={String(user.email ?? user.id)} />)}
+          columns={["label","createdAt","lastUsedAt","id"]} emptyTitle="Ключей текущего домена пока нет"
+          renderRows={(rows, actionsAvailable) => <ManagedKeyRecords rows={rows} action={actionsAvailable ? row =>
+            <Action title={"Отозвать ключ · " + row.label + " · " + shortReference(row.id)} triggerLabel="Отозвать ключ"
+              operation="user.passkey.revoke" payload={{ keyId:row.id }} permission="users:write" version={String(user.version)}
+              target={user.id} context={String(user.email ?? user.id)}/> : undefined}/>}
+          actions={() => <section className="admin-list-results" aria-label="Действия со всеми ключами">
+            <h2>Все ключи</h2>
             <Action title="Отозвать все ключи клиента" operation="user.passkeys.revoke" permission="users:write"
-              version={String(user.version)} target={user.id} context="Включая ключи прежних доменов. Все сеансы клиента завершатся." />
-          </>}>
+              version={String(user.version)} target={user.id} context="Включая ключи прежних доменов. Все сеансы клиента завершатся."/>
+          </section>}>
           <p>Отзыв любого ключа завершит все сеансы клиента. Массовый отзыв включает ключи прежних доменов.</p>
           <Link className="mz-navigation-link" to={`/users/${user.id}`}><ArrowLeftIcon size={16}/>К карточке клиента</Link>
         </List>}</Detail></Permit>} />
@@ -832,9 +847,9 @@ export default function AdminWorkspace() {
       </Permit>} />
       <Route path="staff/:id/sessions" element={<Permit permission="staff:read">
         <Detail title="Сессии сотрудника" path="/staff">{staff => <List title="Сеансы" nested path={`/staff/${staff.id}/sessions`}
-          columns={[]} listTitle="Сеансы сотрудника" emptyTitle="Сеансов пока нет" renderRows={rows => <SessionCards rows={rows} action={row =>
+          columns={[]} listTitle="Сеансы сотрудника" emptyTitle="Сеансов пока нет" renderRows={(rows, actionsAvailable) => <SessionCards rows={rows} action={actionsAvailable ? row =>
             <Action key={row.id} title={"Отозвать сеанс · " + shortReference(row.id)} operation="staff.session.revoke"
-              permission="staff:write" version={String(staff.version)} target={staff.id} payload={{ sessionId: row.id }} />} />} />}
+              permission="staff:write" version={String(staff.version)} target={staff.id} payload={{ sessionId: row.id }} /> : undefined} />} />}
         </Detail></Permit>} />
       <Route path="security" element={<OwnSessions />} />
       <Route path="segments" element={<Permit permission="users:write"><Audiences /></Permit>} />
