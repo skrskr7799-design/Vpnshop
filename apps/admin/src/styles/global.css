@@ -533,14 +533,6 @@
 
 /* P05-D: quiet audit ledger and compact device cards from server classifications. */
 .admin-audit-day { list-style: none; padding: 7px 2px 5px; font-size: .75rem; color: var(--mz-secondary); border-block-end: 1px solid var(--mz-line); }
-.admin-session-list { list-style:none; padding:0; margin:0; display:grid; gap:0; grid-template-columns:minmax(0,1fr); }
-.admin-session-card { min-inline-size:0; }
-.admin-session-icon { display:grid; place-items:center; width:40px; height:40px; border-radius:var(--mzt-geometry-dense); background:var(--mz-rail); color:var(--mz-violet); flex:none; }
-.admin-session-identity { display:grid; gap:var(--mz-space-1); min-inline-size:0; overflow-wrap:anywhere; }
-.admin-session-current { color:var(--mz-violet-hover); font-size:.8rem; }
-.admin-session-facts { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr)); gap:var(--mz-space-2); margin:0; }
-.admin-session-facts dt { color:var(--mz-secondary); font-size:.73rem; }
-.admin-session-facts dd { margin:3px 0 0; font-size:.83rem; overflow-wrap:anywhere; }
 .admin-security-state, .admin-staff-onboarding { display: flex; flex-wrap: wrap; gap: 10px; align-items: start; }
 .admin-staff-onboarding > * { flex: 1 1 15rem; min-width: 0; }
 
@@ -746,19 +738,11 @@
   .admin-topbar__identity .admin-notification-center { grid-column:3; grid-row:1; justify-self:end; }
 }
 
-/* OA-01: compact, expandable session records; one visual frame. */
+/* OA-01: session grouping and history; row presentation lives in shared records.css. */
 .admin-session-groups { display:grid; gap:var(--mz-space-3); min-inline-size:0; }
 .admin-session-groups > section { display:grid; gap:var(--mz-space-1); min-inline-size:0; }
 .admin-session-group-title { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:4px 8px; color:var(--mz-secondary); font-size:.78rem; font-weight:600; margin:0; }
 .admin-session-group-title > span { font-size:.72rem; font-weight:400; }
-.admin-session-card + .admin-session-card { border-block-start:1px solid var(--mz-line); }
-.admin-session-card[data-current] { background:var(--mz-raised); border-radius:var(--mzt-geometry-card); }
-.admin-session-heading { display:grid; grid-template-columns:auto minmax(0,1fr); gap:var(--mz-space-1) var(--mz-space-2); align-items:center; min-inline-size:0; }
-.admin-session-heading > .admin-session-icon { grid-row:1 / span 2; }
-.admin-session-heading > .admin-session-identity { grid-column:2; grid-row:1; }
-.admin-session-heading > .admin-session-status { grid-column:2; grid-row:2; min-inline-size:0; }
-.admin-session-body { display:grid; gap:var(--mz-space-2); padding:var(--mz-space-2); border-block-start:1px solid var(--mz-line); }
-.admin-session-body > .mz-button { justify-self:start; max-inline-size:100%; }
 .admin-session-history { border-block-start:1px solid var(--mz-line); padding-block-start:var(--mz-space-1); }
 .admin-session-history-copy { display:grid; gap:var(--mz-space-1); min-inline-size:0; }
 .admin-session-history-copy small { color:var(--mz-secondary); font-size:.75rem; font-weight:400; }

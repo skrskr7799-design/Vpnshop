@@ -132,3 +132,21 @@
 /* Do not reserve a phantom command or status column when none is supplied. */
 .mz-device-record:not([data-has-action]) { grid-template-columns: auto minmax(0,1fr); }
 .mz-record-head:not([data-has-status]) { grid-template-columns: minmax(0,1fr); }
+
+/* W02-05: shared login session records; the caller retains its native open policy. */
+.mz-session-record { display:grid; grid-template-columns:minmax(0,1fr); min-inline-size:0; background:var(--mz-rail); border:1px solid var(--mzt-record-outline); border-radius:var(--mzt-geometry-card); }
+.mz-session-record[data-current] { background:var(--mz-raised); }
+.mz-session-heading { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:var(--mz-space-2); min-inline-size:0; }
+.mz-session-icon { inline-size:40px; block-size:40px; }
+.mz-session-copy { display:grid; gap:var(--mz-space-1); min-inline-size:0; overflow-wrap:anywhere; }
+.mz-session-copy strong { font-weight:600; }
+.mz-session-current,.mz-session-status { min-inline-size:0; font-size:.78rem; }
+.mz-session-body { display:grid; gap:var(--mz-space-2); padding:var(--mz-space-2); border-block-start:1px solid var(--mz-line); min-inline-size:0; }
+.mz-session-facts { margin:0; gap:var(--mz-space-2); font-size:.8rem; }
+.mz-session-facts dd { text-align:end; }
+.mz-session-facts time { font-variant-numeric:tabular-nums; }
+.mz-session-body > .mz-button { min-inline-size:0; min-block-size:44px; justify-self:start; max-inline-size:100%; white-space:normal; overflow-wrap:anywhere; }
+@media(max-width:430px) {
+  .mz-session-facts .mz-record-fact:has(time) { grid-template-columns:minmax(0,1fr); gap:2px; }
+  .mz-session-facts .mz-record-fact:has(time) dd { text-align:start; }
+}

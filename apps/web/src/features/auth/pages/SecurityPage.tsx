@@ -1,5 +1,5 @@
-import { UserIcon, LockIcon, MailIcon, ShieldIcon, SlidersHorizontalIcon, SlidersVerticalIcon, MonitorIcon, SmartphoneIcon, LogOutIcon } from "@vpn/ui/atelier";
-import { Identity, RecordFacts, type RecordFact } from "@vpn/ui/records";
+import { UserIcon, LockIcon, MailIcon, ShieldIcon, SlidersHorizontalIcon, SlidersVerticalIcon, MonitorIcon, LogOutIcon } from "@vpn/ui/atelier";
+import { Identity, RecordList, SessionRecord, sessionRecordIdentity } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
 import "./security-layout.css";
 import { formatInstant } from "@vpn/shared/format/temporal";
@@ -29,14 +29,6 @@ type Device = {
 };
 const loginLabels = { EMAIL: "Почта и пароль", GOOGLE: "Google", TELEGRAM: "Telegram", PASSKEY: "Ключ доступа" };
 
-function deviceTitle(device: Device) {
-  switch (device.client?.deviceType) {
-    case "mobile": return "Мобильное устройство";
-    case "tablet": return "Планшет";
-    case "desktop": return "Компьютер";
-    default: return "Устройство";
-  }
-}
 function sessionDate(value: string) {
   return formatInstant(value, "audit") ?? "Нет данных";
 }
@@ -104,23 +96,20 @@ export function SecurityPage() {
       <p className="mz-muted">Входы в кабинет. На одном устройстве может быть несколько сеансов. Лимит устройств VPN учитывается отдельно.</p>
       <LoadState pending={devices.isPending} error={devices.error} retry={devices.refetch} />
       {!devices.isError && devices.data?.sessions.length === 0 && <EmptyState title="Активных сеансов нет" icon={MonitorIcon} />}
-      {!devices.isError && !!devices.data?.sessions.length && <ul className="mzt-session-list">{devices.data.sessions.map(device => <li className="mzt-device-card" key={device.id}>
-        <div className="mzt-device-heading">
-          <span className="mzt-profile-icon">{device.client?.deviceType === "mobile" || device.client?.deviceType === "tablet" ? <SmartphoneIcon size={22}/> : <MonitorIcon size={22}/>}</span>
-          <div><strong>{deviceTitle(device)}</strong>
-            <p className="mz-muted">{[device.client?.browser, device.client?.os].filter(Boolean).join(" · ") || "Браузер и система не определены"}</p>
-            {device.current && <Status registry={sessionContext} value="CURRENT" mode="compact"/>}
-          </div>
-        </div>
-        <RecordFacts density="compact" className="mzt-device-facts" items={[
-          ...(device.network?.prefix ? [{key:"network",label:device.network.source === "login" ? "Сеть при входе" : "Сеть сеанса",value:device.network.prefix}] : []),
-          ...(device.loginMethod ? [{key:"method",label:"Способ входа",value:loginLabels[device.loginMethod]}] : []),
-          ...(device.createdAt ? [{key:"created",label:"Вход",value:<time dateTime={device.createdAt}>{sessionDate(device.createdAt)}</time>}] : []),
-          {key:"seen",label:"Последняя активность",value:<time dateTime={device.lastSeenAt}>{sessionDate(device.lastSeenAt)}</time>},
-        ] satisfies readonly RecordFact[]}/>
-        <div className="mzt-device-action">{device.current ? <Button variant="quiet" onClick={() => logout.mutate()}><LogOutIcon size={16} />Выйти с этого устройства</Button> :
-          <Button variant="quiet" onClick={() => { setError(null); setTarget(device); }}><LogOutIcon size={16} />Завершить сеанс</Button>}</div>
-      </li>)}</ul>}
+      {!devices.isError && !!devices.data?.sessions.length && <RecordList label="Активные сеансы" className="mz-session-list">{devices.data.sessions.map(device => {
+        const identity = sessionRecordIdentity(device.client);
+        return <SessionRecord key={device.id} identity={identity} initiallyOpen
+          meta={identity.title !== identity.device ? identity.device : undefined}
+          current={device.current ? <Status registry={sessionContext} value="CURRENT" mode="compact"/> : undefined}
+          facts={[
+            ...(device.network?.prefix ? [{key:"network",label:device.network.source === "login" ? "Сеть при входе" : "Сеть сеанса",value:device.network.prefix}] : []),
+            ...(device.loginMethod ? [{key:"method",label:"Способ входа",value:loginLabels[device.loginMethod]}] : []),
+            ...(device.createdAt ? [{key:"created",label:"Вход",value:<time dateTime={device.createdAt}>{sessionDate(device.createdAt)}</time>}] : []),
+            {key:"seen",label:"Последняя активность",value:<time dateTime={device.lastSeenAt}>{sessionDate(device.lastSeenAt)}</time>},
+          ]}
+          action={device.current ? <Button variant="quiet" onClick={() => logout.mutate()}><LogOutIcon size={16} />Выйти с этого устройства</Button> :
+            <Button variant="quiet" onClick={() => { setError(null); setTarget(device); }}><LogOutIcon size={16} />Завершить сеанс</Button>}/>;
+      })}</RecordList>}
       {!devices.isError && (devices.data?.sessions.length ?? 0) > 1 && <Button variant="danger" onClick={() => { setError(null); setTarget("others"); }}><LogOutIcon size={16}/>Завершить остальные сеансы</Button>}
       <p className="mz-muted mzt-device-note">Тип устройства определяется приблизительно. Сеть показана в сокращённом виде по данным сеанса.</p>
     </section> },
@@ -140,7 +129,7 @@ export function SecurityPage() {
     <ConfirmDialog open={target !== null} appearance="cipher" impact="critical" headerIcon={LogOutIcon} headerContext="Безопасность аккаунта"
       title="Отозвать доступ" confirmLabel="Отозвать" busy={busy}
       onClose={() => { setTarget(null); setError(null); }} onConfirm={() => void revoke(target === "others" ? undefined : target?.id)}>
-      <p>{target === "others" ? "Остальные сеансы будут завершены." : target ? deviceTitle(target) : ""}</p>
+      <p>{target === "others" ? "Остальные сеансы будут завершены." : target ? sessionRecordIdentity(target.client).device : ""}</p>
       {error && <ErrorSignal presentation={error} appearance="edge" />}
     </ConfirmDialog>
   </>;

@@ -1351,26 +1351,27 @@ try {
   await until(text("Safari · iOS"));
   assert.equal(await evaluate(text("192.0.2.0/24")), false, "Network details are collapsed initially");
   assert.ok(await evaluate(text("Текущий сеанс")));
-  assert.ok(await evaluate(`(() => {const dock=document.querySelector(".mz-security-dock");return dock?.dataset.embedded==="true"&&getComputedStyle(dock).borderLeftWidth==="0px"&&!!document.querySelector(".admin-session-history:not([open])")&&!!document.querySelector(".admin-session-detail:not([open])");})()`),"Security dock uses one outer frame; history and details start collapsed");
-  await evaluate('document.querySelector(".admin-session-card[data-current] summary").click()');
+  assert.ok(await evaluate(`(() => {const dock=document.querySelector(".mz-security-dock");return dock?.dataset.embedded==="true"&&getComputedStyle(dock).borderLeftWidth==="0px"&&!!document.querySelector(".admin-session-history:not([open])")&&!!document.querySelector(".mz-session-detail:not([open])");})()`),"Security dock uses one outer frame; history and details start collapsed");
+  assert.ok(await evaluate('document.querySelector(".mz-session-record[data-current] .mz-record-avatar")?.getAttribute("aria-hidden")==="true" && !!document.querySelector(".mz-session-record[data-current] .mz-session-status")'),"Shared session header separates decorative glyph, current context and state");
+  await evaluate('document.querySelector(".mz-session-record[data-current] summary").click()');
   await until(text("192.0.2.0/24"));
-  assert.deepEqual(await evaluate(`(() => [...document.querySelectorAll(".admin-session-card")].map(card=>({
-    labels:[...card.querySelectorAll("dl.mz-record-facts.admin-session-facts > .mz-record-fact > dt")].map(n=>n.textContent),
-    current:card.querySelector(".admin-session-current .mz-semantic-status[data-tone=neutral] .mz-semantic-status__label")?.textContent??null,
+  assert.deepEqual(await evaluate(`(() => [...document.querySelectorAll(".mz-session-record")].map(card=>({
+    labels:[...card.querySelectorAll("dl.mz-record-facts.mz-session-facts > .mz-record-fact > dt")].map(n=>n.textContent),
+    current:card.querySelector(".mz-session-current .mz-semantic-status[data-tone=neutral] .mz-semantic-status__label")?.textContent??null,
     network:card.textContent.includes("192.0.2.0/24")
   })))()`),[
     {labels:["Последняя активность","Истекает","Сеть при входе"],current:"Текущий сеанс",network:true},
     {labels:["Последняя активность","Истекает"],current:null,network:false}
   ],"Shared session facts preserve current marker and active-only network disclosure");
   assert.equal(await evaluate(text("Raw fixture UA must not render")), false);
-  assert.equal(await evaluate('document.querySelectorAll(".admin-session-card .admin-session-body > button").length'), 1);
+  assert.equal(await evaluate('document.querySelectorAll(".mz-session-record .mz-session-body > button").length'), 1);
   await fit();
   assert.equal(await evaluate('[...document.querySelectorAll(".mz-security-dock .mz-command-dock-panel:not([hidden]) h2")].filter(h => h.textContent === "Сеансы").length'),0, "No duplicate session heading inside dock");
   // Shared filter controls remain distinct from the action toolbar and use global counts.
   const switchSelector = '.mz-security-dock .mz-action-rail[data-layout="selection"]';
   for (const [index,section,rows] of [[1,"active",1],[2,"history",2],[0,"all",2]]) {
     await evaluate(`document.querySelectorAll(${JSON.stringify(switchSelector+" button")})[${index}].focus();document.querySelectorAll(${JSON.stringify(switchSelector+" button")})[${index}].click()`);
-    await until(`new URLSearchParams(location.search).get("section")===${JSON.stringify(section)} && document.querySelectorAll(".admin-session-card").length===${rows}`);
+    await until(`new URLSearchParams(location.search).get("section")===${JSON.stringify(section)} && document.querySelectorAll(".mz-session-record").length===${rows}`);
     await until(`(() => {
       const rail=document.querySelector(${JSON.stringify(switchSelector)});
       const buttons=[...rail.querySelectorAll("button")],selected=buttons[${index}];
@@ -1803,7 +1804,7 @@ try {
           return;
         }
         if(screen.id==="customer-key-confirm" || screen.id==="customer-keys-confirm" || screen.id==="customer-session-confirm"){
-          if(screen.id==="customer-session-confirm") await evaluate('document.querySelector(".admin-session-detail > summary").click()');
+          if(screen.id==="customer-session-confirm") await evaluate('document.querySelector(".mz-session-detail > summary").click()');
           await click(screen.id==="customer-session-confirm" ? "Завершить сеанс · session-" :
             screen.id==="customer-key-confirm" ? "Отозвать ключ · Ключ клиента · key-cust" : "Отозвать все ключи клиента");
           await click("Проверить изменения");

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Identity, DeviceRecord, RecordReference, RecordCard, RecordList, RecordFacts, identityInitial, shortReference, deviceRecordIcon, type RecordDensity } from "./records";
+import { Identity, DeviceRecord, RecordReference, RecordCard, RecordList, RecordFacts, SessionRecord, sessionRecordIdentity, identityInitial, shortReference, deviceRecordIcon, type RecordDensity } from "./records";
 import { IconButton } from "./index";
 import { Icon } from "./icons";
 import { SmartphoneIcon, LaptopIcon, MonitorIcon } from "./atelier";
@@ -179,4 +179,38 @@ it.each([["Android",SmartphoneIcon],["iOS",SmartphoneIcon],["Windows",LaptopIcon
 it("preserves the original TV glyph including Android TV priority",()=>{
   expect(deviceRecordIcon("Android TV")).toBe("tv");
   expect(renderToStaticMarkup(<DeviceRecord name="TV" icon={deviceRecordIcon("Android TV")} registered="—"/>)).toContain(renderToStaticMarkup(<Icon name="tv" size={24}/>));
+});
+
+describe("MZT shared login session composition", () => {
+  it("uses only classified metadata and the same fallback for both apps", () => {
+    expect(sessionRecordIdentity({deviceType:"mobile",browser:"Safari",os:"iOS"})).toEqual({title:"Safari · iOS",device:"Мобильное устройство",icon:SmartphoneIcon});
+    expect(sessionRecordIdentity({deviceType:"desktop",browser:null,os:"Linux"}).icon).toBe(MonitorIcon);
+    expect(sessionRecordIdentity({deviceType:"unknown",browser:42,os:null}).title).toBe("Устройство не определено");
+    expect(sessionRecordIdentity().title).toBe("Устройство не определено");
+  });
+  it("shares native disclosure and facts without inventing status, action or network data", () => {
+    const html=renderToStaticMarkup(<RecordList label="Сеансы"><SessionRecord identity={sessionRecordIdentity()} facts={[{key:"seen",label:"Последняя активность",value:"—"}]}/></RecordList>);
+    expect(html).toContain('aria-label="Сеансы"');
+    expect(html).toContain("mz-session-record");
+    expect(html).toContain("mz-disclosure--row");
+    expect(html).toContain("mz-session-facts");
+    expect(html).not.toMatch(/<details[^>]* open=/);
+    expect(html).not.toContain("data-current");
+    expect(html).not.toContain("mz-session-status");
+    expect(html).not.toContain("<button");
+    expect(html).not.toContain("Сеть");
+  });
+  it("retains independent current context, explicit state, complete facts and caller action", () => {
+    const html=renderToStaticMarkup(<SessionRecord identity={sessionRecordIdentity({deviceType:"mobile",browser:"Safari",os:"iOS"})}
+      initiallyOpen meta="Мобильное устройство" current={<span>Текущий сеанс</span>} status={<span>Активен</span>}
+      facts={[{key:"network",label:"Сеть",value:"2001:db8:1234:5678::/64"}]}
+      details={<span>Технические сведения</span>} action={<button type="button">Завершить</button>}/>);
+    expect(html).toMatch(/<details[^>]* open=""/);
+    expect(html).toContain('data-current="true"');
+    expect(html).toContain("mz-session-current");
+    expect(html).toContain("mz-session-status");
+    expect(html).toContain("2001:db8:1234:5678::/64");
+    expect(html).toContain("Технические сведения");
+    expect(html).toContain('type="button">Завершить');
+  });
 });

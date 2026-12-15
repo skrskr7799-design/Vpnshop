@@ -1,7 +1,7 @@
 import { useState, type ReactNode, type ComponentType } from "react";
 import { Disclosure, IconButton, CodeDisplay } from "./index";
 import { Icon, type IconName } from "./icons";
-import { CopyIcon, SmartphoneIcon, LaptopIcon, MonitorIcon } from "./atelier";
+import { CopyIcon, SmartphoneIcon, LaptopIcon, MonitorIcon, SessionIcon } from "./atelier";
 import { geometryAttributes } from "./geometry/core";
 import { Status } from "./status/Status";
 import { deviceObservationStatus } from "./status/registry/access";
@@ -119,8 +119,8 @@ export function RecordCard({ reference, status, title, icon, meta, body, value, 
   </div>;
 }
 
-export function RecordList({ children }: { children: ReactNode }) {
-  return <ul className="mz-record-list" role="list">{children}</ul>;
+export function RecordList({ children, label, className = "" }: { children: ReactNode; label?: string; className?: string }) {
+  return <ul className={["mz-record-list", className].filter(Boolean).join(" ")} role="list" aria-label={label}>{children}</ul>;
 }
 
 export type RecordFact = Readonly<{
@@ -139,4 +139,39 @@ export function RecordFacts({ items, density = "balanced", className = "", divid
       <dd>{item.value ?? "—"}</dd>
     </div>)}
   </dl>;
+}
+
+/** Server-classified login metadata only. No user-agent parsing, device identity or VPN state inference. */
+export function sessionRecordIdentity(client?: { deviceType?: unknown; browser?: unknown; os?: unknown } | null) {
+  const type = client?.deviceType;
+  const device = type === "mobile" ? "Мобильное устройство" : type === "tablet" ? "Планшет" : type === "desktop" ? "Компьютер" : "Устройство не определено";
+  const title = [client?.browser, client?.os].filter(value => typeof value === "string" && value).join(" · ") || device;
+  const icon = type === "mobile" || type === "tablet" ? SmartphoneIcon : type === "desktop" ? MonitorIcon : SessionIcon;
+  return { title, device, icon };
+}
+
+/** Session composition of the existing Record, Facts and native Disclosure primitives.
+ * Caller supplies the verified context, facts and actions; this does not authorize or revoke anything. */
+export function SessionRecord({ identity, meta, current, status, facts, details, action, initiallyOpen = false }: {
+  identity: ReturnType<typeof sessionRecordIdentity>; meta?: ReactNode; current?: ReactNode; status?: ReactNode;
+  facts: readonly RecordFact[]; details?: ReactNode; action?: ReactNode; initiallyOpen?: boolean;
+}) {
+  const Glyph = identity.icon;
+  return <li className="mz-session-record" data-current={current != null || undefined}>
+    <Disclosure variant="row" className="mz-session-detail" label={identity.title} open={initiallyOpen || undefined}
+      summaryContent={<span className="mz-session-heading">
+        <span className="mz-record-avatar mz-session-icon" aria-hidden="true"><Glyph size={22}/></span>
+        <span className="mz-session-copy"><strong>{identity.title}</strong>
+          {meta != null && <span className="mz-record-secondary">{meta}</span>}
+          {current != null && <span className="mz-session-current">{current}</span>}
+          {status != null && <span className="mz-session-status">{status}</span>}
+        </span>
+      </span>}>
+      <div className="mz-session-body">
+        <RecordFacts density="compact" className="mz-session-facts" items={facts}/>
+        {details}
+        {action}
+      </div>
+    </Disclosure>
+  </li>;
 }

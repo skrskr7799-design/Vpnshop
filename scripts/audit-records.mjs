@@ -32,7 +32,7 @@ assert.ok(webSmoke.includes('document.querySelector("dl.mz-record-facts")'),"Pay
 assert.doesNotMatch(webSmoke, /await click\("Детали заказа"\)/, "Native disclosure must not use the button/link-only click helper");
 assert.ok(webSmoke.includes('.mz-record-details > details > summary') && webSmoke.includes('.mz-record-details > details[open]'), "Order facts smoke must exercise native disclosure");
 assert.ok(commerce.includes('<PageList<OwnerPeriod> path="/me/subscription/periods" records') && commerce.includes('registry={subscriptionPeriodContext}'),"Subscription period must use shared Record and semantic context");
-assert.ok(profile.includes('<RecordFacts density="compact" className="mzt-device-facts"') && profile.includes('registry={sessionContext}'),"Session facts and context must be shared");
+assert.ok(profile.includes("<SessionRecord") && profile.includes("sessionRecordIdentity(device.client)") && profile.includes("initiallyOpen") && profile.includes('registry={sessionContext}'),"Client session composition and current context must be shared");
 assert.doesNotMatch(support,/\.slice\(0, 8\)/,"Support references must use shared shortReference");
 assert.ok(support.includes("shortReference(ticket.id)"),"Support reference integration");
 assert.ok(commerce.includes('<RecordFacts density="balanced" items={[') && !commerce.includes('<dl className="mzt-detail"'),"Checkout must use shared Facts");
@@ -57,8 +57,10 @@ assert.ok(commandSource.includes('if (sending.current || getSaved() || isBlocked
   commandSource.includes('if (readUnavailableRef.current || !mounted.current || (scopeStore && isBlocked())) return;'),
   "Unavailable reads must block new commands and post-step-up dispatch without preventing identical-key recovery");
 assert.ok(workspace.includes('role={valueText(row.role)} status={<StatusView presentation={lookupStatus(staffStatus, row.status, "admin")}/>}') && workspace.includes('<StaffProfile row={row} />'),"Staff Identity must use actual role and semantic status");
-assert.ok(admin.includes('<RecordFacts density="compact" className="admin-session-facts"') && admin.includes('lookupStatus(sessionContext, "CURRENT", "admin")'),"Admin session context and facts must use shared primitives");
-assert.ok(admin.includes('state === "ACTIVE" && typeof network?.prefix === "string" && network.prefix ?') && admin.includes('state === "ACTIVE" && !row.revokedAt && action?.(row)'),"Session privacy and action availability must remain independent of presentation");
+assert.ok(admin.includes("<SessionRecord") && admin.includes("sessionRecordIdentity(client)") && admin.includes('lookupStatus(sessionContext, "CURRENT", "admin")') && admin.includes("lookupStatus(sessionState, state"),"Admin session context and state must use shared composition");
+assert.ok(records.includes("export function SessionRecord(") && records.includes('<Disclosure variant="row" className="mz-session-detail"') && records.includes('<RecordFacts density="compact" className="mz-session-facts" items={facts}/>'),"Shared session record must compose native Disclosure and RecordFacts");
+for(const [name,source] of [["client profile",profile],["admin records",admin]]) assert.doesNotMatch(source,/className="(?:mzt-device-card|admin-session-card|admin-session-heading|mzt-device-heading)"/,name+": no local session record markup");
+assert.ok(admin.includes('state === "ACTIVE" && typeof network?.prefix === "string" && network.prefix ?') && admin.includes('action={state === "ACTIVE" && !row.revokedAt ? action?.(row) : undefined}'),"Session privacy and action availability must remain independent of presentation");
 for(const [name,source] of [["workspace",workspace],["actions",actions],["views",admin]])assert.doesNotMatch(source,/\.slice\(0, 8\)/,name+" must use shared shortReference");
 assert.ok((workspace.match(/<RecordFacts density="balanced" className="admin-service-facts"/g)??[]).length===2,"Service configuration facts must use shared structure");
 assert.ok((actions.match(/<RecordFacts density="balanced" className="admin-settings-facts"/g)??[]).length===3,"Settings facts must use shared structure");

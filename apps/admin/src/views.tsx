@@ -1,6 +1,6 @@
-import { SubscriptionIcon, ReceiptIcon, BanknoteIcon, CardIcon, QueueIcon, SmartphoneIcon, MonitorIcon, SessionIcon, TicketIcon, TagIcon, ClipboardIcon, UserCogIcon, UserIcon, CalendarIcon, ClockIcon, ServerIcon, ActivityIcon, SearchIcon, ListIcon, UsersIcon, AlertTriangleIcon, PlusIcon, FileTextIcon } from "@vpn/ui/atelier";
+import { SubscriptionIcon, ReceiptIcon, BanknoteIcon, CardIcon, QueueIcon, MonitorIcon, TicketIcon, TagIcon, ClipboardIcon, UserCogIcon, UserIcon, CalendarIcon, ClockIcon, ServerIcon, ActivityIcon, SearchIcon, ListIcon, UsersIcon, AlertTriangleIcon, PlusIcon, FileTextIcon } from "@vpn/ui/atelier";
 import type { ComponentType } from "react";
-import { Identity, RecordReference, RecordFacts, RecordCard, RecordList, shortReference } from "@vpn/ui/records";
+import { Identity, RecordReference, RecordFacts, RecordCard, RecordList, SessionRecord, sessionRecordIdentity, shortReference } from "@vpn/ui/records";
 import { FilterIcon, CopyIcon, RefreshIcon, ArrowLeftIcon, ArrowRightIcon } from "@vpn/ui/atelier";
 import { currentOffers, sessionGroups } from "./operational-presentation";
 import "@vpn/ui/records/style.css";
@@ -525,34 +525,26 @@ export function SessionCards({ rows, action, otherAction }: { rows: Row[]; actio
   const session = (row: Row) => {
     const client = row.client as { deviceType?: unknown; browser?: unknown; os?: unknown } | null | undefined;
     const network = row.network as { prefix?: unknown; source?: unknown } | null | undefined;
-    const device = client?.deviceType === "mobile" ? "Телефон" : client?.deviceType === "tablet" ? "Планшет" : client?.deviceType === "desktop" ? "Компьютер" : "Устройство не определено";
-    const SessionGlyph = client?.deviceType === "mobile" || client?.deviceType === "tablet" ? SmartphoneIcon : client?.deviceType === "desktop" ? MonitorIcon : SessionIcon;
+    const identity = sessionRecordIdentity(client);
     const state = row.state === "ACTIVE" ? "ACTIVE" : row.state === "EXPIRED" ? "EXPIRED" : row.state === "REVOKED" ? "REVOKED" : "UNKNOWN";
-    const software = [client?.browser, client?.os].filter(value => typeof value === "string" && value).join(" · ");
-    return <li key={row.id} className="admin-session-card" data-current={row.current === true && state === "ACTIVE" || undefined}>
-      <Disclosure variant="row" className="admin-session-detail" label={software || device} summaryContent={<span className="admin-session-heading">
-          <span className="admin-session-icon"><SessionGlyph size={22}/></span>
-          <span className="admin-session-identity"><strong>{software || device}</strong>
-            {row.current === true && state === "ACTIVE" ? <span className="admin-session-current"><StatusView presentation={lookupStatus(sessionContext, "CURRENT", "admin")} mode="compact"/></span> : <span className="admin-meta">{device + " · " + adminTime(row.lastSeenAt, "compact")}</span>}</span>
-          <span className="admin-session-status"><StatusView presentation={lookupStatus(sessionState, state, "admin")} mode="compact"/></span>
-        </span>}>
-        <div className="admin-session-body">
-          <RecordFacts density="compact" className="admin-session-facts" items={[
-            {key:"seen",label:"Последняя активность",value:adminTime(row.lastSeenAt, "audit"),wide:true},
-            {key:"expires",label:"Истекает",value:adminTime(row.expiresAt, "audit"),wide:true},
-            ...(state === "ACTIVE" && typeof network?.prefix === "string" && network.prefix ? [{key:"network",label:network.source === "login" ? "Сеть при входе" : "Сеть при выдаче или обновлении сеанса",value:network.prefix,wide:true}] : []),
-            ...(row.loginMethod != null ? [{key:"method",label:"Способ входа",value:valueText(row.loginMethod),wide:true}] : []),
-          ]}/>
-          <Disclosure label="Технические сведения" icon={FileTextIcon}><Facts data={row} keys={["id", "createdAt", "revokedAt", "idleExpiresAt"].filter(key => Object.hasOwn(row, key))} /></Disclosure>
-          {state === "ACTIVE" && !row.revokedAt && action?.(row)}
-        </div>
-      </Disclosure>
-    </li>;
+    const current = row.current === true && state === "ACTIVE";
+    const meta = [identity.title !== identity.device ? identity.device : "", current ? "" : adminTime(row.lastSeenAt, "compact")].filter(Boolean).join(" · ");
+    return <SessionRecord key={row.id} identity={identity} meta={meta || undefined}
+      current={current ? <StatusView presentation={lookupStatus(sessionContext, "CURRENT", "admin")} mode="compact"/> : undefined}
+      status={<StatusView presentation={lookupStatus(sessionState, state, "admin")} mode="compact"/>}
+      facts={[
+        {key:"seen",label:"Последняя активность",value:adminTime(row.lastSeenAt, "audit")},
+        {key:"expires",label:"Истекает",value:adminTime(row.expiresAt, "audit")},
+        ...(state === "ACTIVE" && typeof network?.prefix === "string" && network.prefix ? [{key:"network",label:network.source === "login" ? "Сеть при входе" : "Сеть при выдаче или обновлении сеанса",value:network.prefix}] : []),
+        ...(row.loginMethod != null ? [{key:"method",label:"Способ входа",value:valueText(row.loginMethod)}] : []),
+      ]}
+      details={<Disclosure label="Технические сведения" icon={FileTextIcon}><Facts data={row} keys={["id", "createdAt", "revokedAt", "idleExpiresAt"].filter(key => Object.hasOwn(row, key))} /></Disclosure>}
+      action={state === "ACTIVE" && !row.revokedAt ? action?.(row) : undefined}/>;
   };
-  const list = (items: Row[], label: string) => <ul className="admin-session-list" aria-label={label}>{items.map(session)}</ul>;
+  const list = (items: Row[], label: string) => <RecordList label={label} className="mz-session-list">{items.map(session)}</RecordList>;
   return <div className="admin-session-groups">
     {groups.current.length > 0 && <section aria-label="Текущий сеанс"><h3 className="admin-session-group-title">Текущий сеанс</h3>{list(groups.current, "Текущий сеанс")}</section>}
-    {!historyOnly && <section aria-label="Другие активные сеансы"><h3 className="admin-session-group-title">{groups.current.length ? "Другие активные сеансы" : "Активные сеансы"} <span>{adminNumber(groups.active.length)} на странице</span></h3>
+    {!historyOnly && <section aria-label="Другие активные сеансы"><h3 className="admin-session-group-title">{groups.current.length ? "Другие активные сеансы" : "Активные сеансы"} <DataListCount count={groups.active.length} formatCount={adminNumber}/></h3>
       {groups.active.length ? list(groups.active, "Активные сеансы") : <p className="admin-meta">На этой странице других активных сеансов нет.</p>}
     </section>}
     {!historyOnly && otherAction}

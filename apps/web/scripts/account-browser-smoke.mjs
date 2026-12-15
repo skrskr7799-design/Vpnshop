@@ -632,12 +632,17 @@ try {
   assert.equal(await evaluate('document.querySelectorAll(".mz-security-dock .mz-command-dock-panel:not([hidden])").length'),1);
   await evaluate('document.querySelector(".mz-security-dock .mz-command-dock-trigger[aria-label^=Сеансы]").click()');
   await until(text("203.0.113.0/24"));
+  assert.ok(await evaluate('document.querySelector(".mz-session-record[data-current] details.mz-session-detail").open && !!document.querySelector(".mz-session-record .mz-session-current") && !document.querySelector(".mz-session-record .mz-session-status")'),"Client uses shared session composition with current context and no inferred state");
+  await evaluate('document.querySelector(".mz-session-record .mz-session-detail > summary").click()');
+  await until('!document.querySelector(".mz-session-record .mz-session-detail").open && !document.querySelector(".mz-session-facts").checkVisibility()');
+  await evaluate('document.querySelector(".mz-session-record .mz-session-detail > summary").click()');
+  await until(text("203.0.113.0/24"));
   for (const width of [320, 360, 390, 768, 1280, 1920]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 820 });
     await fit();
     await until(`(() => {
-      const card = document.querySelector(".mzt-session-list .mzt-device-card");
-      const facts = card?.querySelector("dl.mz-record-facts.mzt-device-facts");
+      const card = document.querySelector(".mz-session-list .mz-session-record");
+      const facts = card?.querySelector("dl.mz-record-facts.mz-session-facts");
       const prefix = facts?.querySelector("dd");
       if (!card || !facts || !prefix || facts.querySelectorAll(":scope > .mz-record-fact").length!==3) return false;
       if (card.querySelector(".mz-semantic-status[data-tone=neutral] .mz-semantic-status__label")?.textContent!=="Текущее устройство") return false;
@@ -657,7 +662,7 @@ try {
     await send("Emulation.setDeviceMetricsOverride", {width,height:844,deviceScaleFactor:1,mobile:width<820});
     await fit();
     await until(`(() => {
-      const host=document.querySelector(".mzt-security-panel"), dock=host?.querySelector(".mz-security-dock"), rail=dock?.querySelector(".mz-command-dock-rail"), panel=dock?.querySelector(".mz-command-dock-panel:not([hidden])"), card=panel?.querySelector(".mzt-device-card"), facts=card?.querySelector(".mzt-device-facts"), button=card?.querySelector(".mzt-device-action button");
+      const host=document.querySelector(".mzt-security-panel"), dock=host?.querySelector(".mz-security-dock"), rail=dock?.querySelector(".mz-command-dock-rail"), panel=dock?.querySelector(".mz-command-dock-panel:not([hidden])"), card=panel?.querySelector(".mz-session-record"), facts=card?.querySelector(".mz-session-facts"), button=card?.querySelector(".mz-session-body > button");
       if(!card||!facts||!button||!rail)return false;
       const r=card.getBoundingClientRect(), pr=panel.getBoundingClientRect(), br=button.getBoundingClientRect();
       const inside=(el,outer)=>{const b=el.getBoundingClientRect();return b.left>=outer.left-1&&b.right<=outer.right+1;};
@@ -667,7 +672,7 @@ try {
         inside(card,pr) && inside(button,r) && br.height>=44 &&
         facts.querySelectorAll(".mz-record-fact").length===4 &&
         facts.textContent.includes("Ключ доступа") &&
-        [...card.querySelectorAll(".mzt-device-heading strong,.mzt-device-heading p,.mz-record-fact dt,.mz-record-fact dd")].every(el=>inside(el,r)&&el.scrollWidth<=el.clientWidth+1);
+        [...card.querySelectorAll(".mz-session-copy strong,.mz-session-copy .mz-record-secondary,.mz-record-fact dt,.mz-record-fact dd")].every(el=>inside(el,r)&&el.scrollWidth<=el.clientWidth+1);
     })()`);
   }
   await send("Emulation.setDeviceMetricsOverride", {width:360,height:800,deviceScaleFactor:1,mobile:true});

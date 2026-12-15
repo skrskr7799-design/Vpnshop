@@ -378,17 +378,17 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         if (sessionScreen) {
           assert.ok(await evaluate(`(() => {
             const history=document.querySelector(".admin-session-history");
-            const rows=[...document.querySelectorAll(".admin-session-detail")];
-            const marker=document.querySelector(".admin-session-card[data-current] .admin-session-detail > summary");
+            const rows=[...document.querySelectorAll(".mz-session-detail")];
+            const marker=document.querySelector(".mz-session-record[data-current] .mz-session-detail > summary");
             const current=${screen.id==="security" ? "marker" : "!marker && rows[0]?.querySelector('summary')"};
             const closed=[history,...rows];
             return !!history&&rows.length===2&&closed.every(node=>!node.open)
               &&!!current&&current.checkVisibility()&&current.offsetHeight>=44&&current.offsetWidth>=44
               &&history.querySelector(":scope > summary").checkVisibility()
-              &&[...document.querySelectorAll(".admin-session-facts")].every(list=>!list.checkVisibility()||list.getBoundingClientRect().height===0);
+              &&[...document.querySelectorAll(".mz-session-facts")].every(list=>!list.checkVisibility()||list.getBoundingClientRect().height===0);
           })()`), `Collapsed session rows at ${width}px (${screen.id})`);
-          await evaluate('document.querySelectorAll(".admin-session-history,.admin-session-detail").forEach(node=>node.open=true)');
-          await until(`[...document.querySelectorAll(".admin-session-history,.admin-session-detail")].every(node =>
+          await evaluate('document.querySelectorAll(".admin-session-history,.mz-session-detail").forEach(node=>node.open=true)');
+          await until(`[...document.querySelectorAll(".admin-session-history,.mz-session-detail")].every(node =>
             node.open && !node.querySelector(":scope > .mz-disclosure-reveal").getAnimations().some(a=>a.playState==="running"||a.pending))`);
         }
         try {
@@ -417,10 +417,10 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
           assert.equal(facts.fullReference,"order-smoke",context);
         }
         if (sessionScreen) {
-        const sessions=await evaluate(`(() => [...document.querySelectorAll(".admin-session-card")].map(card=>{
-          const list=card.querySelector("dl.mz-record-facts.admin-session-facts");
+        const sessions=await evaluate(`(() => [...document.querySelectorAll(".mz-session-record")].map(card=>{
+          const list=card.querySelector("dl.mz-record-facts.mz-session-facts");
           return {labels:[...(list?.querySelectorAll(":scope > .mz-record-fact > dt")??[])].map(n=>n.textContent),
-            current:card.querySelector(".admin-session-current .mz-semantic-status[data-tone=neutral] .mz-semantic-status__label")?.textContent??null,
+            current:card.querySelector(".mz-session-current .mz-semantic-status[data-tone=neutral] .mz-semantic-status__label")?.textContent??null,
             network:card.textContent.includes("192.0.2.0/24"),raw:card.textContent.includes("Raw fixture UA must not render"),
             fits:!!list&&list.checkVisibility()&&list.getBoundingClientRect().width>0&&list.getBoundingClientRect().height>0&&list.scrollWidth<=list.clientWidth+1&&card.scrollWidth<=card.clientWidth+1};
         }))()`);
@@ -437,7 +437,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
           })()`), `Expanded session bounds and targets at ${width}px (${screen.id})`);
         }
         } finally {
-          if (sessionScreen) await evaluate('document.querySelectorAll(".admin-session-history,.admin-session-detail").forEach(node=>node.open=false)');
+          if (sessionScreen) await evaluate('document.querySelectorAll(".admin-session-history,.mz-session-detail").forEach(node=>node.open=false)');
         }
       }
       if (site === "web" && screen.id === "subscription") {

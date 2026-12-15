@@ -496,8 +496,8 @@ function OwnSessions() {
   const sessionList = <List title="Сеансы" nested hideHeading path="/auth/sessions"
     columns={[]} renderRows={rows => <SessionCards rows={rows} action={row =>
       <Button variant="danger" disabled={busy} onClick={() => void change("/auth/sessions/" + row.id, "DELETE")}>
-        {row.current ? "Завершить текущую сессию" : "Завершить сеанс"}</Button>}
-      otherAction={<Button variant="danger" disabled={busy} onClick={() => void change("/auth/sessions/revoke-others", "POST")}>Завершить остальные сессии</Button>} />} />;
+        <LogOutIcon size={16}/> {row.current ? "Завершить текущую сессию" : "Завершить сеанс"}</Button>}
+      otherAction={<Button variant="danger" disabled={busy} onClick={() => void change("/auth/sessions/revoke-others", "POST")}><LogOutIcon size={16}/>Завершить остальные сессии</Button>} />} />;
   return <><PageHeader title="Безопасность и сессии"/>
     <section className="mz-card panel">
     {issue && <ErrorSignal presentation={issue} appearance="edge" />}
