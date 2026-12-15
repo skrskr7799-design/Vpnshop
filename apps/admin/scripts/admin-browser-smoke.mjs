@@ -1539,11 +1539,12 @@ try {
   await until('Boolean(document.querySelector("td[data-column=allocation] details.admin-allocation-details"))');
   assert.ok(await evaluate(text("Нет распределения")));
   assert.equal(await evaluate('document.querySelector(".admin-allocation-details").open'), false);
-  await click("К заказу");
+  assert.equal(await evaluate('document.querySelector(".admin-allocation-details > summary").textContent.trim()'),"Распределение по заказу");
+  await click("Распределение по заказу");
   await until('document.querySelector(".admin-allocation-details").open');
   assert.ok(await evaluate('document.querySelector(".admin-allocation-details").innerText.includes("allocation-001") && document.querySelector(".admin-allocation-details").innerText.includes("order-1")'));
   await fit();
-  await click("К заказу");
+  await click("Распределение по заказу");
   await click("Попытки оплаты");
   await until(text(paymentAttempt.id));
   assert.ok(await evaluate('Boolean(document.querySelector("td[data-column=amount] .admin-money"))'));

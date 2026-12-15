@@ -52,6 +52,7 @@ let logoutRequests = 0;
 let subscriptionState = "ACTIVE";
 let unlimitedScenario = null;
 let longOrderRecord = false;
+let orderFinanceVisual = false;
 const longOrderName = "MZT Corporate International Extended Subscription";
 let registeredDevices = 1;
 let holdInitialDevices = false;
@@ -213,9 +214,9 @@ const server = createServer(async (req, res) => {
     return json({ orderId: order.id }, 201);
   }
   if (path === "/api/orders") return json(page(subscriptionState !== "EMPTY" && checkoutKeys.length > 1 ? [longOrderRecord ? {...order, moneyStatus:"PARTIAL_REFUND", snapshot:{...snapshot, name:longOrderName, price:{amountMinor:124999000,currency:"RUB"}}} : order] : []));
-  if (path === "/api/orders/order-smoke") return json(order);
-  if (path === "/api/orders/order-smoke/payments") return json(page([{ id: "attempt-local", status: "UNKNOWN",
-    updatedAt: now, confirmedCaptures: [] }]));
+  if (path === "/api/orders/order-smoke") return json(orderFinanceVisual ? {...order,moneyStatus:"PARTIAL_REFUND",refunds:[{id:"refund-web-1",amountMinor:1000,currency:"RUB",confirmedAt:now}]} : order);
+  if (path === "/api/orders/order-smoke/payments") return json(page([{ id: "attempt-local", status: orderFinanceVisual ? "SUCCEEDED" : "UNKNOWN",
+    updatedAt: now, confirmedCaptures: orderFinanceVisual ? [{id:"capture-web-1",amountMinor:10000,currency:"RUB",confirmedAt:now}] : [] }]));
   if (path === "/api/me/notices/preferences") {
     if (req.method === "POST") {
       const chunks = [];
@@ -1404,6 +1405,7 @@ try {
         subscriptionState = screen.subscription ?? "ACTIVE";
         registeredDevices = screen.devices ?? 1;
         longOrderRecord = screen.id === "orders-long";
+        orderFinanceVisual = screen.id === "order";
         if (screen.id === "support") ticket.unread = 1;
         if (screen.id === "notices" || screen.id === "notices-unread") noticeRead = screen.id === "notices";
       },

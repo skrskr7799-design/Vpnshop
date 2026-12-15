@@ -252,7 +252,7 @@ function AllocationCell({ value }: { value: unknown }) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return valueText(value);
   const data = value as Record<string, unknown>;
   return <Disclosure variant="compact" className="admin-source-diagnostic admin-allocation-details"
-    label={typeof data.orderId === "string" && data.orderId ? "К заказу" : "Сведения"}>
+    label={typeof data.orderId === "string" && data.orderId ? "Распределение по заказу" : "Сведения о распределении"}>
     <Facts data={data} />
   </Disclosure>;
 }
