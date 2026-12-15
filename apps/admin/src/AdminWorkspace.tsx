@@ -691,26 +691,57 @@ function Operations() {
   </>;
 }
 
+/** A measured scan fraction is not an adoption or resolution result. */
+function InventoryScanProgress({ row, showStatus = false }: { row: Row; showStatus?: boolean }) {
+  const checked = typeof row.offset === "number" && Number.isSafeInteger(row.offset) && row.offset >= 0 ? row.offset : null;
+  const total = typeof row.expectedTotal === "number" ? row.expectedTotal : typeof row.expectedTotal === "string" && row.expectedTotal.trim() ? Number(row.expectedTotal) : null;
+  const measured = processingFraction(checked, total) !== null;
+  return <ProcessingProgress label="Прогресс сверки" value={checked} total={total}
+    summary={<>Проверено {checked === null ? "—" : adminNumber(checked)}{measured && total !== null ? " из " + adminNumber(total) : ""}</>}
+    status={showStatus ? <StatusView presentation={lookupStatus(panelInventory, row.status, "admin")} mode="compact"/> : undefined}/>;
+}
+function InventoryRunRecords({ rows, actionsAvailable }: { rows: Row[]; actionsAvailable: boolean }) {
+  const allowed = useCan("bindings:write") && actionsAvailable;
+  return <RecordList label="История запусков сверки">{rows.map(row => {
+    const apply = row.adoptionAvailable === true;
+    const cancel = Number(row.adoptionQueued) > 0;
+    return <li key={row.id}>
+      <RecordCard density="compact" reference="Запуск сверки" title={"Сверка · " + shortReference(row.id)}
+        status={<StatusView presentation={lookupStatus(panelInventory, row.status, "admin")} mode="compact"/>}
+        body={<><InventoryScanProgress row={row}/>
+          <Facts data={row} keys={["matched","unbound","conflicts","adoptionQueued","createdAt"]}
+            fieldLabels={{matched:"Совпадения",unbound:"Без привязки",conflicts:"Конфликты",adoptionQueued:"В очереди применения"}}/>
+          <Link className={buttonClass("secondary")} to={`/operations/inventory/${row.id}`}>Посмотреть расхождения <ArrowRightIcon size={16}/></Link>
+        </>}
+        action={allowed && (apply || cancel) ? <ActionRail label={"Действия сверки · " + shortReference(row.id)} appearance="hybrid" layout="disclosures">
+          {apply && <Action title={"Применить подтверждаемые совпадения · " + shortReference(row.id)} triggerLabel="Применить совпадения"
+            operation="inventory.apply_candidates" permission="bindings:write" target={row.id} version={0}
+            context="Каждый профиль проверяется отдельно. Записи с конфликтом остаются на ручной сверке."/>}
+          {cancel && <Action title={"Остановить применение · " + shortReference(row.id)} triggerLabel="Остановить применение"
+            operation="inventory.cancel_adoption" permission="bindings:write" target={row.id} version={0}
+            context={`В очереди ${String(row.adoptionQueued)}. Уже принятые профили сохранятся.`}/>}
+        </ActionRail> : undefined}
+        details={<Disclosure label="Сведения о запуске"><Facts data={row} keys={["id","offset","expectedTotal","purchasePauseUntil","errorCode","finishedAt","failures"]}
+          fieldLabels={{offset:"Проверено",expectedTotal:"Ожидаемое количество",purchasePauseUntil:"Пауза покупок до",errorCode:"Код ошибки",finishedAt:"Завершён",failures:"Ошибки"}}/></Disclosure>}/>
+    </li>;
+  })}</RecordList>;
+}
 function Inventory() {
   const state = useAdmin<{ items: import("./views").Row[]; configured: boolean; pageSize: number; cadenceSeconds: number }>("/operations/inventory", 5_000);
   const health = useAdmin<OperationsStatus>("/operations/status", 30_000);
   const panelHealth = health.data?.services.find(source => source.key === "panel");
   const canStart = Boolean(state.data?.configured && !state.isError && !health.isError && panelHealth?.state === "FRESH" && panelHealth.reasonCode !== "PANEL_DISABLED");
   const current = readDenied(state) ? undefined : state.data?.items.find(row => ["QUEUED", "RUNNING"].includes(String(row.status)));
-  const checked = typeof current?.offset === "number" && Number.isSafeInteger(current.offset) && current.offset >= 0 ? current.offset : null;
-  const total = typeof current?.expectedTotal === "number" ? current.expectedTotal : typeof current?.expectedTotal === "string" && current.expectedTotal.trim() ? Number(current.expectedTotal) : null;
-  const measured = processingFraction(checked, total) !== null;
   return <><PageHeader title="Сверка с Remnawave" description="Чтение профилей и поиск расхождений в привязках. Применение изменений выполняется отдельно." />
     <RequestState state={state} label="Получаем состояние сверки…" />
     {state.data && !readDenied(state) && <section className="mz-card panel">
+      {state.isError && <p className="mz-load-stale-list" role="status">Показано последнее доступное состояние сверки. Обновите данные перед новой операцией.</p>}
       <div className="admin-panel-title"><h2>Текущий процесс</h2>
         <InfoTip label="Как считаются расхождения" text="Сверка сравнивает полученную страницу профилей с локальными привязками. Подтверждение контактов и конфликтов выполняется отдельно." />
       </div>
       <p className="admin-meta">До {state.data.pageSize} записей на запрос с паузой от {state.data.cadenceSeconds} с.</p>
       {current && <div className="admin-inventory-progress">
-        <ProcessingProgress label="Прогресс сверки" value={checked} total={total}
-          summary={<>Проверено {checked === null ? "—" : adminNumber(checked)}{measured && total !== null ? " из " + adminNumber(total) : ""}</>}
-          status={<StatusView presentation={lookupStatus(panelInventory, current.status, "admin")} mode="compact" />} />
+        <InventoryScanProgress row={current} showStatus/>
         <Facts data={current} keys={["matched", "unbound", "conflicts", "purchasePauseUntil"]} />
         <Link className={buttonClass("secondary")} to={`/operations/inventory/${current.id}`}>Посмотреть расхождения <ArrowRightIcon size={16}/></Link>
       </div>}
@@ -718,18 +749,10 @@ function Inventory() {
         !canStart && <p className="admin-meta">Новый запуск недоступен до успешной проверки Remnawave. История остаётся доступна.</p>}
       {canStart && !current && <Action title="Начать предварительную сверку" operation="inventory.start" target="panel" version={0} permission="jobs:write"
         fields={[{ name: "pauseNewPurchases", label: "Приостановить новые покупки и изменения подключения до 15 минут", type: "checkbox" }]} />}
-      {current && <Action title="Остановить сверку" operation="inventory.cancel" target={current.id} version={0} permission="jobs:write" />}
+      {current && <Action readUnavailable={state.isError} title="Остановить сверку" operation="inventory.cancel" target={current.id} version={0} permission="jobs:write" />}
     </section>}
-    <List title="История сверок" path="/operations/inventory" nested polling={5_000} listTitle="Запуски сверки" emptyTitle="Сверок пока нет" columns={["status", "offset", "expectedTotal", "matched", "unbound", "conflicts", "purchasePauseUntil", "errorCode", "createdAt"]}
-      destination={row => `/operations/inventory/${row.id}`}
-      actions={rows => rows.filter(row => row.adoptionAvailable === true || Number(row.adoptionQueued) > 0).map(row => <section key={row.id} className="admin-diagnostic-actions" aria-label={"Действия сверки · " + shortReference(row.id)}>
-        {row.adoptionAvailable === true && <Action title={"Применить подтверждаемые совпадения · " + shortReference(row.id)}
-          operation="inventory.apply_candidates" permission="bindings:write" target={row.id} version={0}
-          context="Каждый профиль проверяется отдельно. Записи с конфликтом остаются на ручной сверке." />}
-        {Number(row.adoptionQueued) > 0 && <Action title={"Остановить применение · " + shortReference(row.id)}
-          operation="inventory.cancel_adoption" permission="bindings:write" target={row.id} version={0}
-          context={`В очереди ${String(row.adoptionQueued)}. Уже принятые профили сохранятся.`} />}
-      </section>)} />
+    <List title="История сверок" path="/operations/inventory" nested polling={5_000} listTitle="Запуски сверки" emptyTitle="Сверок пока нет" columns={[]}
+      renderRows={(rows, actionsAvailable) => <InventoryRunRecords rows={rows} actionsAvailable={actionsAvailable}/>}/>
   </>;
 }
 

@@ -678,6 +678,16 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
           return !!card&&card.querySelector("h2")?.textContent.includes("10")&&card.querySelector(".mz-record-facts")?.textContent.includes("Подтверждён")&&!section.closest(".mzt-panel")&&!section.querySelector("button")&&card.scrollWidth<=card.clientWidth+1&&!!capture&&capture.textContent.includes("100");
         })()`),"Confirmed refunds are separate from payment controls and captures remain within their attempt at "+width+"px");
       }
+      if(site==="admin" && screen.id==="panel-inventory"){
+        assert.ok(await evaluate(`(() => {
+          const cards=[...document.querySelectorAll('[aria-label="История запусков сверки"] .mz-record-card')];
+          return cards.length===2&&cards.every((card,i)=>{
+            const p=card.querySelector("progress"),link=card.querySelector("a"),actions=[...card.querySelectorAll(".mz-record-action .command > summary")];
+            return p?.value===(i?251:50)&&p.max===251&&link?.getAttribute("href")===(i?"/operations/inventory/inventory-completed":"/operations/inventory/inventory-fixture")&&link.offsetHeight>=44&&
+              actions.length===(i?2:0)&&actions.every(a=>a.offsetHeight>=44&&a.offsetWidth>=44)&&card.scrollWidth<=card.clientWidth+1;
+          });
+        })()`),"Inventory history scan progress, exact navigation and row-local adoption controls at "+width+"px");
+      }
       metrics.responsive.push({ screen: screen.id, width });
       if (captureScreenshots && snapshotWidths.includes(width)) {
         if (screen.captureSelector) {

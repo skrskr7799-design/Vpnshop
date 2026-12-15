@@ -100,6 +100,7 @@ let staffKeyReads = 0;
 let customerKeyMode = "normal";
 let managedSessionReadStatus = 200;
 let inventoryExpectedTotal = 251;
+let inventoryReadStatus = 200;
 const customer = { activation: "PENDING", emailVerified: false, id: "id-customer", email: "p•••@example.invalid", status: "ACTIVE", createdAt: now };
 const plan = { id: "fixture-plan", name: "MZT Standard", code: "standard", revision: 1, deviceLimit: 5, isActive: true };
 const ticket = { id: "case-1", customer: customer.email, userId: customer.id, createdAt: now, subject: "Уточнение по выдаче доступа", category: "DELIVERY", orderId: "order-1", status: "OPEN",
@@ -291,6 +292,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/operations/settings" && admin) return json({ version: activationVersion, allowActivationWithoutReference, registrationEnabled: true,
     emailRegistrationEnabled: true, telegramRegistrationEnabled: false, googleRegistrationEnabled: false,
     subscriptionLinkAllowed: true, fulfillmentLagWarnSeconds: 900, paymentLagWarnSeconds: 900 });
+  if (path === "/api/operations/inventory" && inventoryReadStatus !== 200) return json({error:{code:inventoryReadStatus===403?"FORBIDDEN":"INTERNAL"}},inventoryReadStatus);
   if (path === "/api/operations/inventory") return json({ configured: true, pageSize: 50, cadenceSeconds: 10,
     ...pages([{ id: "inventory-fixture", status: "RUNNING", offset: 50, expectedTotal: inventoryExpectedTotal, matched: 48, unbound: 1, conflicts: 1, createdAt: now },
       { id: "inventory-completed", status: "COMPLETED", offset: 251, expectedTotal: 251, matched: 249, unbound: 1, conflicts: 1,
@@ -756,9 +758,27 @@ try {
   await until(`(() => { const b = document.querySelector('.admin-list-layout .admin-list-toolbar .admin-list-refresh'); if (!b || b.disabled) return false; b.click(); return true; })()`);
   await until(`(() => { const p = document.querySelector('.admin-inventory-progress .mz-processing-progress progress'); return p?.value === 50 && p.max === 251; })()`);
   console.log("MZT Inventory Progress: shared native progress and unknown total, real read and recovery passed");
-  await until('document.querySelectorAll(".admin-list-results .admin-compact-records tbody tr").length === 2');
-  assert.equal(await evaluate('document.querySelectorAll(".admin-diagnostic-actions").length'),1,"Only actionable inventory runs produce action groups");
-  assert.ok(await evaluate('document.querySelector(".admin-diagnostic-actions").innerText.includes("Применить подтверждаемые совпадения") && document.querySelector(".admin-diagnostic-actions").innerText.includes("Остановить применение")'));
+  await until('document.querySelectorAll(\'[aria-label="История запусков сверки"] .mz-record-card\').length === 2');
+  assert.ok(await evaluate(`(() => {
+    const cards=[...document.querySelectorAll('[aria-label="История запусков сверки"] .mz-record-card')];
+    return !cards[0].querySelector(".mz-record-action .command")&&cards[1].querySelectorAll(".mz-record-action .command > summary").length===2&&
+      cards[1].innerText.includes("В очереди применения")&&cards[1].querySelector('a[href="/operations/inventory/inventory-completed"]')&&cards[0].querySelector('a[href="/operations/inventory/inventory-fixture"]');
+  })()`),"Only the eligible run contains adoption commands and exact findings link");
+  const refreshInventory=()=>until(`(() => {const b=document.querySelector('.admin-list-layout .admin-list-toolbar .admin-list-refresh');if(!b||b.disabled)return false;b.click();return true;})()`);
+  const beforeInventory={commands:commandCalls,stepUps};
+  inventoryReadStatus=503;
+  await refreshInventory();
+  await until(`!!document.querySelector(".admin-list-results .mz-load-stale-list")&&document.querySelectorAll('[aria-label="История запусков сверки"] .mz-record-card').length===2&&!document.querySelector('[aria-label="История запусков сверки"] .mz-record-action .command')`);
+  await click("Остановить сверку");
+  assert.ok(await evaluate('document.querySelector("details.command[open] button[type=submit]")?.disabled'),"Stale scan cannot prepare a cancellation");
+  inventoryReadStatus=200;
+  await refreshInventory();
+  await until(`document.querySelectorAll('[aria-label="История запусков сверки"] .mz-record-action .command').length===2`);
+  inventoryReadStatus=403;
+  await refreshInventory();
+  await until(`!document.querySelector('[aria-label="История запусков сверки"]')&&!document.querySelector(".admin-inventory-progress")`);
+  inventoryReadStatus=200;
+  assert.deepEqual({commands:commandCalls,stepUps},beforeInventory,"Inventory read transitions do not execute commands or request proof");
   await send("Page.navigate", { url: origin + "/operations/inventory/inventory-completed" });
   await until('document.querySelectorAll(".admin-compact-records tbody tr").length === 2');
   assert.ok(await evaluate('document.querySelector(".admin-diagnostic-actions")?.innerText.includes("Принять профиль") && document.querySelectorAll(".admin-diagnostic-actions").length === 1 && !document.querySelector(".admin-compact-records td[data-column=adoptionCode]").checkVisibility()'));
@@ -2034,7 +2054,7 @@ try {
         { id: "segments", path: "/segments", ready: "Сохранённые сегменты" },
         { id: "operations", path: "/operations", ready: "Отключено" },
         { id: "operations-unavailable", path: "/operations", ready: "Недоступно" },
-        { id: "panel-inventory", listActions: ["Обновить список","Все поля"], path: "/operations/inventory", ready: "Проверено 50" },
+        { id: "panel-inventory", listActions: ["Обновить список"], path: "/operations/inventory", ready: "Проверено 50" },
         { id: "panel-adoption", listActions: ["Обновить список","Все поля"], path: "/operations/inventory/inventory-completed", ready: "Принять профиль" },
         { id: "panel-access-review", listActions: ["Фильтры","Обновить список","Все поля"], path: "/operations/panel-access", ready: "Перевыпуск ссылки", afterLoad: true },
         { id: "not-found", path: "/page-not-found", ready: "Страница не найдена" },
@@ -2118,7 +2138,7 @@ try {
       { path:"/staff/staff-001/resets", api:"/api/staff/staff-001/resets", permission:"staff:read", actions:[R] },
       { path:"/staff/staff-001/sessions", api:"/api/staff/staff-001/sessions", permission:"staff:read", actions:[R] },
       { path:"/security", api:"/api/auth/sessions", permission:"security:self", actions:[R] },
-      { path:"/operations/inventory", api:"/api/operations/inventory", permission:"jobs:write", actions:[R,D] },
+      { path:"/operations/inventory", api:"/api/operations/inventory", permission:"jobs:write", actions:[R] },
       { path:"/operations/inventory/inventory-completed", api:"/api/operations/inventory/inventory-completed/findings", permission:"jobs:write", actions:[R,D] },
       { path:"/operations/panel-access", api:"/api/operations/panel-access", permission:"access:write", actions:[F,R,D] },
     ];

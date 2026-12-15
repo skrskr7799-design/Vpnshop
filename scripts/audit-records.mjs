@@ -151,3 +151,8 @@ assert.ok(refundStart>=0&&refundEnd>refundStart&&refundRecords.includes("<Record
 // W04-03: one current offer presentation, individual action at its source and bulk separate.
 assert.ok(admin.includes("offerAction?.(data.plan, offer, query.isError)")&&workspace.includes("<PlanOfferAction plan={plan} offer={offer} readUnavailable={readUnavailable}/>"),"Current offer actions receive exact row and stale state");
 assert.ok(actions.includes('operation="plan.retire_offer" permission="plans:write" target={plan.id} version={String(plan.revision)} payload={{ offerId: offer.id }}')&&actions.includes('payload={{ publicationId: row.id }}')&&actions.includes("pending?.id === row.id"),"Retirement/cancellation preserve exact targets and pending eligibility");
+
+// W05-02: history is a presentation of scan facts, not a second adoption controller.
+const inventoryRecords=workspace.slice(workspace.indexOf("function InventoryRunRecords("),workspace.indexOf("\nfunction Inventory()",workspace.indexOf("function InventoryRunRecords(")));
+assert.ok(inventoryRecords.includes("<RecordList")&&inventoryRecords.includes("<RecordCard")&&inventoryRecords.includes("<InventoryScanProgress")&&inventoryRecords.includes('useCan("bindings:write") && actionsAvailable')&&inventoryRecords.includes('row.adoptionAvailable === true')&&inventoryRecords.includes('Number(row.adoptionQueued) > 0'),"Inventory records retain server eligibility and read gate");
+assert.ok(workspace.includes('renderRows={(rows, actionsAvailable) => <InventoryRunRecords')&&workspace.includes('readUnavailable={state.isError} title="Остановить сверку"'),"Inventory current and history respect read availability");

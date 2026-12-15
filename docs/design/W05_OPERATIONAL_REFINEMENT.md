@@ -1,0 +1,25 @@
+# Wave 05 — Operational Refinement
+
+## Baseline
+
+Wave 04 automated acceptance: [Toolchain CI 49509867579](https://github.com/skrskr7799-design/Vpnshop/actions/runs/49509867579) at 53d191681610ad86956e0fad5d9321c9327d6abb. [Visual artifact](https://github.com/skrskr7799-design/Vpnshop/actions/runs/49509867579/artifacts/16866611211) available. Manual visual inspection and physical Safari remain separate gates. Intermediate PNG collection off.
+
+## W05-01 — Source audit
+
+- Inventory current process already uses shared ProcessingProgress; do not add another progress primitive. The fraction measures scanned records, not accepted profiles. Unknown or invalid total remains indeterminate. Preserve page size/cadence, health/configuration prerequisites, 5-second polling, pause checkbox and the server-authorized cancellation.
+- History uses a table with detached adoption actions. GET supplies id, scan status, offset/expectedTotal, matched/unbound/conflicts, timestamps, error, failures, purchasePauseUntil, adoptionAvailable and adoptionQueued. Preserve these facts; latest eligible inventory and queue count are server decisions.
+- Findings use a table and detached preview/actions. W05-03 will move each preview/action to its exact finding, with explicit server-provided expiry/paid-right facts, no client computation or automatic approval. Preserve server approval token and recheck path.
+- Panel access history, service diagnostics, jobs and settings already use shared contextual Status/Facts and established actions. Audit in W05-04; keep appropriate tables and independent state dimensions.
+- API review: inventory.start/cancel use jobs:write; apply/cancel adoption and per-finding adoption use bindings:write. Server uses version 0, exact target ID and revalidation. Cancel adoption preserves accepted profiles. No authorization, polling, backend or contract changes.
+
+## Plan
+
+- W05-01 operational component audit (scoped audit complete).
+- W05-02 scan history and row-local adoption commands.
+- W05-03 findings and rights-preserving preview.
+- W05-04 diagnostic and operational action consistency.
+- W05-05 final acceptance and full visual evidence.
+
+## W05-02 candidate
+
+Reuse InventoryScanProgress adapter for current and historical rows, using existing ProcessingProgress and its strict measured fraction. Each history run uses RecordList/Card/Facts with contextual status, matched/unbound/conflicts, adoption queue count, creation time, exact findings link and technical details disclosure. Replace detached adoption groups with row-local ActionRail. No change to target IDs, version, original command titles, context, eligibility, confirmation or permissions. Current cancellation receives stale-read guard; cached rows stay visible on transient failure but history mutation controls are suppressed, denied rows hidden. Keep pagination and polling through List. The old all-fields toolbar is replaced by per-record technical details, not removed data. Findings table unchanged pending W05-03. Browser checks for measured/unknown total, exact association, stale/denied read paths and ten-width geometry; no intermediate PNG. CI pending. No main merge or release.
