@@ -142,3 +142,8 @@ const authCapsule=await read("apps/web/src/components/AuthPage/AuthModeCapsule.t
 let authHash=14695981039346656037n;
 for(let i=0;i<authCapsule.length;i++)authHash=BigInt.asUintN(64,(authHash^BigInt(authCapsule.charCodeAt(i)))*1099511628211n);
 assert.deepEqual({length:authCapsule.length,hash:authHash.toString(16)},{"length":1547,"hash":"af3a0106f617cf7d"},"Protected auth capsule source changed");
+
+// W04-02: refund approval belongs to an individual intent, retaining the protected command contract.
+const refundStart=actions.indexOf("function Refunds("), refundEnd=actions.indexOf("\nexport function Invite(",refundStart);
+const refundRecords=actions.slice(refundStart,refundEnd);
+assert.ok(refundStart>=0&&refundEnd>refundStart&&refundRecords.includes("<RecordList")&&refundRecords.includes("<RecordCard")&&refundRecords.includes("refund.initiatorId !== actor")&&refundRecords.includes("retainWhileActive onActivityChange={approvalActivity[refund.id]}")&&refundRecords.includes("payload={{ refundId: refund.id }}"),"Refund records keep exact target and approval recovery");

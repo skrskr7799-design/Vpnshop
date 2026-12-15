@@ -233,7 +233,12 @@ const server = createServer(async (req, res) => {
   }
   if (path === "/api/orders") return json(pages([order]));
   if (path === "/api/orders/order-1") return json(order);
-  if (path === "/api/orders/order-1/refunds") return json(pages([]));
+  if (path === "/api/orders/order-1/refunds") return json(pages(refundVisualFixture ? [
+    {id:"refund-001",amountMinor:"27000",currency:"RUB",expiresAt:now,status:"AWAITING_APPROVAL",initiatorId:"other"},
+    {id:"refund-002",amountMinor:"49000",currency:"RUB",expiresAt:now,status:"AWAITING_APPROVAL",initiatorId:role},
+    {id:"refund-003",amountMinor:"300",currency:"XTR",expiresAt:now,status:"EXPIRED",initiatorId:"other"},
+    {id:"refund-004",amountMinor:"1250",currency:"USD",expiresAt:now,status:"APPROVED_WAITING_PROVIDER",initiatorId:"other"},
+  ] : []));
   if (path === "/api/orders/order-1/finance") return json(pages(searchParams.get("kind") === "attempts" ? [paymentAttempt] : [movement]));
   if (path === "/api/payments/attempts") return json(pages([paymentAttempt]));
   if (path === "/api/payments/cases") return json(pages([paymentCase]));
@@ -1834,6 +1839,14 @@ try {
         }
         if(screen.id==="refund-form"){
           assert.ok(fullRolePermissions[role].includes("finance:refund"),"Refund visual fixture requires a server-authorized role");
+          await until('document.querySelectorAll(\'[aria-label="Намерения возврата"] .mz-record-card\').length===4');
+          assert.ok(await evaluate(`(() => {
+            const cards=[...document.querySelectorAll('[aria-label="Намерения возврата"] .mz-record-card')];
+            return cards.every((card,i)=>card.querySelector(".mz-record-facts")?.textContent.includes("refund-00"+(i+1))&&
+              card.querySelectorAll(".mz-record-action .command > summary").length===(i===0?1:0)) &&
+              cards[2].querySelector(".mz-record-status")?.textContent.includes("Истекло") &&
+              cards[3].querySelector(".mz-record-status")?.textContent.includes("Ждёт провайдера");
+          })()`),"Refund actions belong to the eligible intent, not the initiator, expired or approved records");
           await click("Зарезервировать возврат");
           await visibleControl("details[open] input[name=captureId]");
           return;

@@ -29,6 +29,7 @@ export const paymentAttemptStatus = {
 } as const satisfies StatusRegistry;
 
 export const refundApprovalStatus = {
+  EXPIRED: entry("Истекло", "Срок одобрения намерения возврата истёк.", "neutral", "hourglass"),
   AWAITING_APPROVAL: entry("Ждёт одобрения", "Заявка на возврат ожидает одобрения.", "attention", "clock"),
   APPROVED_WAITING_PROVIDER: entry("Ждёт провайдера", "Возврат одобрен; результат провайдера ещё не подтверждён.", "waiting", "clock"),
 } as const satisfies StatusRegistry;

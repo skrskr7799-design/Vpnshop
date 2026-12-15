@@ -1,9 +1,11 @@
 import { EditIcon, RefreshIcon, MonitorIcon, CalendarMinusIcon, KeyIcon, ArrowRightIcon, UserPlusIcon, UsersIcon, AlertTriangleIcon, UserIcon, KeyRoundIcon, ShieldIcon, ClockIcon, CheckIcon, MoreHorizontalIcon, SessionIcon, HistoryIcon, FingerprintIcon, LogListIcon } from "@vpn/ui/atelier";
-import { DeviceRecord, RecordList, RecordFacts, deviceRecordIcon, shortReference } from "@vpn/ui/records";
+import { DeviceRecord, RecordCard, RecordList, RecordFacts, deviceRecordIcon, shortReference } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
 import { adminTime, adminNumber } from "./format-presentation";
 import { StatusView } from "@vpn/ui/status";
 import { lookupStatus } from "@vpn/ui/status/core";
+import { refundApprovalStatus } from "@vpn/ui/status/registry/payments";
+import { financialPreviewAmount } from "./impact-presentation";
 import { panelAccessStatus } from "@vpn/ui/status/registry/access";
 import { permissionPresentation } from "./status-presentation";
 import { MZT_RESERVED_NAMES } from "@vpn/shared";
@@ -17,7 +19,7 @@ import { Link } from "react-router";
 import { Action } from "./commands";
 import { usePublicationRecovery } from "./publication-recovery";
 import { useCan, useSession } from "./session";
-import { RequestState, Table, useAdmin, type Page, type Row } from "./views";
+import { Facts, RequestState, Table, useAdmin, type Page, type Row } from "./views";
 import { ReadListToolbar, readDenied } from "./ReadListToolbar";
 import { EmptyState as SemanticEmptyState } from "@vpn/ui/empty";
 
@@ -452,10 +454,15 @@ function Refunds({ row }: { row: Row }) {
     <RequestState state={query} retryInToolbar={Boolean(query.data) && !readDenied(query) && !requestActive && activeApprovals.length === 0} />
     {query.data && !readDenied(query) && <ReadListToolbar label="Управление намерениями возврата" state={query} refreshLabel="Обновить намерения возврата"
       disabled={requestActive || activeApprovals.length > 0} context={<DataListCount count={query.data.items.length} formatCount={adminNumber}/>} />}
-    {query.data && !readDenied(query) && (query.data.items.length > 0 || (!query.isError && !query.isPending)) && <Table recordCards statusSource="refund-intent" rows={query.data.items} emptyConfirmed={!query.isError && !query.isPending} columns={["id", "status", "amountMinor", "currency", "expiresAt"]} />}
-    {!readDenied(query) && query.data?.items.filter(refund => refund.status === "AWAITING_APPROVAL" && refund.initiatorId !== actor).map(refund =>
-      <Action key={refund.id} readUnavailable={query.isError} retainWhileActive onActivityChange={approvalActivity[refund.id]} title={"Одобрить возврат · " + shortReference(refund.id)} operation="refund.approve"
-        permission="finance:refund" target={row.id} version={version} payload={{ refundId: refund.id }} financialFacts={{amountMinor:refund.amountMinor,currency:refund.currency}} />)}
+    {query.data && !readDenied(query) && (query.data.items.length > 0 || (!query.isError && !query.isPending)) &&
+      (query.data.items.length ? <RecordList label="Намерения возврата">{query.data.items.map(refund => <li key={refund.id}>
+        <RecordCard density="compact" reference="Намерение возврата" title={financialPreviewAmount(refund.amountMinor, refund.currency) ?? "Сумма неизвестна"}
+          status={<StatusView presentation={lookupStatus(refundApprovalStatus, refund.status, "admin")} mode="compact"/>}
+          body={<Facts data={refund} keys={["id","currency","expiresAt"]}/>}
+          action={refund.status === "AWAITING_APPROVAL" && refund.initiatorId !== actor ?
+            <Action readUnavailable={query.isError} retainWhileActive onActivityChange={approvalActivity[refund.id]} title={"Одобрить возврат · " + shortReference(refund.id)} triggerLabel="Одобрить возврат" operation="refund.approve"
+              permission="finance:refund" target={row.id} version={version} payload={{ refundId: refund.id }} financialFacts={{amountMinor:refund.amountMinor,currency:refund.currency}} /> : undefined}/>
+      </li>)}</RecordList> : <SemanticEmptyState kind="quiet" title="Намерений возврата пока нет"/>)}
     <Action readUnavailable={query.isPending || query.isError} retainWhileActive onActivityChange={setRequestActive} title="Зарезервировать возврат" operation="refund.request" permission="finance:refund" target={row.id} version={version}
       fields={[{ name: "captureId", label: "ID подтверждённого поступления" }, { name: "amountMinor", label: "Сумма в минимальных единицах" },
         { name: "currency", label: "Валюта", options: ["RUB", "USD", "XTR"] }]} />

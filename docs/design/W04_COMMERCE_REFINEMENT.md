@@ -1,0 +1,35 @@
+# Wave 04 — Commerce Refinement
+
+## Baseline
+
+Wave 03 automatic acceptance: [Toolchain CI 49481511612](https://github.com/skrskr7799-design/Vpnshop/actions/runs/49481511612) at 671ac36c667c0ea1b70b0eca0762f42ab9b37aa2. [Full visual artifact](https://github.com/skrskr7799-design/Vpnshop/actions/runs/49481511612/artifacts/16853820191) is available; manual inspection and physical Safari remain separate gates. Intermediate PNG collection remains off by owner request.
+
+## W04-01 — Source audit and scope
+
+Reviewed admin order detail, finance navigation, order finance, payment transactions, attempts, cases, refund intents, current offers, publication schedule/history, and client commerce composition. Existing Foundation first.
+
+| Surface | Finding / decision |
+| --- | --- |
+| Order detail | Shared Facts and Timeline, separate payment/period/delivery evidence. Preserve these distinctions; review composition in W04-04. |
+| Payment movements and attempts | Shared adaptive Table, contextual status, money formatting, allocation details. Keep ledger and attempt tables distinct. Never imply an attempt is confirmed money. |
+| Payment cases | Detail Facts and one contextual Action. No detached row approval here. |
+| Refund intents | Table plus detached approval commands; actual GET returns EXPIRED but refundApprovalStatus lacked it. Reuse shared RecordCard/List/Facts, contextual status and exact existing financial preview. |
+| Current offers | Existing overview displays prices/status/device limits; individual retire operations detached in management. Audit currentOffers and publication recovery before moving them; retain bulk action separately. |
+| Publication schedule/history | Table + cancellation, retained publication recovery. Review action association, preserve editor/history and scheduling semantics. |
+| Client orders, plans and subscriptions | Already use shared RecordCard/Facts and distinct execution/entitlement states. No blanket replacement. |
+
+Server review: refund.request reserves against the confirmed capture; refund.approve rejects the initiator, expired/already approved intent and insufficient refundable balance. Approval is not provider execution. GET refunds exposes exact amount/currency, initiator, approval and expiry status. No UI inference of financial settlement.
+
+## Plan
+
+- W04-01: source audit and constraints (complete for scoped surfaces).
+- W04-02: refund intent record-local actions, registry coverage and financial proof/negative paths.
+- W04-03: tariff offers and publication-related action hierarchy; preserve recovery and protected editor.
+- W04-04: cross-screen financial consistency; keep appropriate tables, inspect details and role boundaries.
+- W04-05: full acceptance, unchanged entry budgets, source guards, API/DB and responsive matrix, full PNG only at final acceptance.
+
+## W04-02 candidate
+
+Refunds now use RecordList/RecordCard/Facts with an amount title from existing financialPreviewAmount (unknown never becomes zero), full ID, currency, expiry, and centralized refundApprovalStatus including EXPIRED. Individual approval belongs only to eligible record; existing action title, refundId, order version, financialFacts, retainWhileActive, activity callbacks, permission and stale-read protection retained. Reservation remains a separate order-level action. No provider execution, API, backend, policy, dependency, protected CSS or budget changes. Existing first-page read scope remains unchanged; pagination of refund intents is a separate follow-up if needed.
+
+Expanded synthetic browser fixture includes other-initiated, self-initiated, expired and approved-awaiting-provider records and asserts exact card association and status. Existing reserve form and role checks remain. CI pending; no PNG collection. No main merge or release.
