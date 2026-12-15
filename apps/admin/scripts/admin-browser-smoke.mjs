@@ -101,6 +101,9 @@ let customerKeyMode = "normal";
 let managedSessionReadStatus = 200;
 let inventoryExpectedTotal = 251;
 let inventoryReadStatus = 200;
+let findingReadStatus = 200;
+let findingApproval = "a".repeat(64);
+const findingPreview = {panelExpiresAt:"2027-01-01T00:00:00.000Z",paidEndsAt:"2027-02-01T00:00:00.000Z",localEndAt:"2027-02-02T00:00:00.000Z",resultEndsAt:"2027-02-02T00:00:00.000Z",deviceLimit:5};
 const customer = { activation: "PENDING", emailVerified: false, id: "id-customer", email: "p•••@example.invalid", status: "ACTIVE", createdAt: now };
 const plan = { id: "fixture-plan", name: "MZT Standard", code: "standard", revision: 1, deviceLimit: 5, isActive: true };
 const ticket = { id: "case-1", customer: customer.email, userId: customer.id, createdAt: now, subject: "Уточнение по выдаче доступа", category: "DELIVERY", orderId: "order-1", status: "OPEN",
@@ -297,10 +300,17 @@ const server = createServer(async (req, res) => {
     ...pages([{ id: "inventory-fixture", status: "RUNNING", offset: 50, expectedTotal: inventoryExpectedTotal, matched: 48, unbound: 1, conflicts: 1, createdAt: now },
       { id: "inventory-completed", status: "COMPLETED", offset: 251, expectedTotal: 251, matched: 249, unbound: 1, conflicts: 1,
         createdAt: now, adoptionAvailable: true, adoptionQueued: 1 }]) });
+  if (path === "/api/operations/inventory/inventory-completed/findings" && findingReadStatus !== 200) return json({error:{code:findingReadStatus===403?"FORBIDDEN":"INTERNAL"}},findingReadStatus);
   if (path === "/api/operations/inventory/inventory-completed/findings") return json(pages([
     { id: "profile-finding", userId: customer.id, remoteUserId: "771", code: "PANEL_CONTACT_CANDIDATE", adoptionState: null, adoptionAvailable: true, createdAt: now },
     { id: "profile-adopted", userId: "customer-fixture-2", remoteUserId: "772", code: "PANEL_CONTACT_CANDIDATE", adoptionState: "ADOPTED",
       adoptionCode: "PANEL_PROFILE_ADOPTED", adoptionAvailable: false, createdAt: now },
+    { id:"finding-conflict-confirm", userId:customer.id,remoteUserId:"773",code:"PANEL_CONTACT_LOCAL_SUBSCRIPTION",adoptionState:"REVIEW",adoptionCode:"PANEL_ADOPTION_CONFIRM_REQUIRED",adoptionAvailable:true,createdAt:now,
+      adoptionPreview:{...findingPreview,approval:findingApproval,resolvable:true}},
+    { id:"finding-conflict-blocked", userId:"customer-fixture-3",remoteUserId:"774",code:"PANEL_CONTACT_LOCAL_SUBSCRIPTION",adoptionState:"REVIEW",adoptionCode:"PANEL_ADOPTION_LOCAL_RIGHTS",adoptionAvailable:true,createdAt:now,
+      adoptionPreview:{...findingPreview,approval:"c".repeat(64),resolvable:false}},
+    { id:"finding-invalid",userId:"customer-fixture-4",remoteUserId:"775",code:"PANEL_CONTACT_LOCAL_SUBSCRIPTION",adoptionState:"REVIEW",adoptionAvailable:true,createdAt:now,
+      adoptionPreview:{...findingPreview,approval:"invalid",resolvable:true}},
   ]));
   if (path === "/api/operations/panel-access") return json(pages([
     { id: "panel-action-fixture", kind: "ROTATE", status: "REVIEW", userId: customer.id, updatedAt: now },
@@ -541,8 +551,8 @@ try {
     if (response.exceptionDetails) throw new Error(response.exceptionDetails.exception?.description);
     return response.result.value;
   };
-  async function until(expression) {
-    for (let i = 0; i < 100; i++) {
+  async function until(expression, attempts = 100) {
+    for (let i = 0; i < attempts; i++) {
       if (await evaluate(expression)) return;
       await delay(50);
     }
@@ -780,14 +790,35 @@ try {
   inventoryReadStatus=200;
   assert.deepEqual({commands:commandCalls,stepUps},beforeInventory,"Inventory read transitions do not execute commands or request proof");
   await send("Page.navigate", { url: origin + "/operations/inventory/inventory-completed" });
-  await until('document.querySelectorAll(".admin-compact-records tbody tr").length === 2');
-  assert.ok(await evaluate('document.querySelector(".admin-diagnostic-actions")?.innerText.includes("Принять профиль") && document.querySelectorAll(".admin-diagnostic-actions").length === 1 && !document.querySelector(".admin-compact-records td[data-column=adoptionCode]").checkVisibility()'));
-  await evaluate(`document.querySelector('.admin-list-toolbar button[aria-label="Все поля"]').click()`);
-  await until('document.querySelector(".admin-compact-records td[data-column=adoptionCode]").checkVisibility()');
-  assert.ok(await evaluate('document.querySelector(".admin-compact-records td[data-column=createdAt]").checkVisibility()'));
-  await fit();
-  await evaluate(`document.querySelector('.admin-list-toolbar button[aria-label="Краткий вид"]').click()`);
-  await until('!document.querySelector(".admin-compact-records td[data-column=adoptionCode]").checkVisibility()');
+  await until('document.querySelectorAll(\'[aria-label="Записи расхождений"] .mz-record-card\').length === 5');
+  assert.ok(await evaluate(`(() => {
+    const cards=[...document.querySelectorAll('[aria-label="Записи расхождений"] .mz-record-card')];
+    return cards.every((c,i)=>c.querySelector("h2")?.textContent==="Профиль · "+(771+i)&&c.querySelectorAll(".mz-record-action .command > summary").length===[1,0,2,1,1][i])&&
+      cards[2].querySelector(".mz-impact-preview")?.textContent.includes("Предлагаемая версия")&&cards[2].textContent.includes("Конец оплаченных периодов")&&
+      cards[3].textContent.includes("Принятие недоступно")&&cards[4].textContent.includes("Предварительные данные недоступны")&&!document.body.textContent.includes("a".repeat(64));
+  })()`),"Findings retain exact identities, preview status, and server-authorized action association");
+  const beforeFinding={commands:commandCalls,stepUps};
+  await click("Подтвердить принятие с сохранением прав");
+  await fill("reason","Проверка сохранения оплаченных прав");
+  await click("Проверить изменения");
+  await until('Boolean(document.querySelector("dialog[open] input[name=password]")?.checkVisibility())');
+  assert.ok(await evaluate(`(() => {const d=document.querySelector("dialog[open]"),r=d?.querySelector('[aria-label="Проверка изменений"]');
+    return !!r&&r.textContent.includes("finding-conflict-confirm")&&r.textContent.includes("Конец оплаченных периодов")&&!!r.querySelector(".mz-impact-preview")&&!r.textContent.includes("a".repeat(64))&&!!d.querySelector("input[name=password]")?.required&&!!d.querySelector("input[name=code]")?.required;
+  })()`),"Protected adoption review shows exact finding, rights and mandatory proof, never the approval token");
+  findingApproval="b".repeat(64);
+  await until('!document.querySelector("dialog[open]")',240);
+  await until('document.querySelectorAll(\'[aria-label="Записи расхождений"] .mz-record-action .command > summary\').length===5');
+  findingReadStatus=503;
+  await refreshInventory();
+  await until(`!!document.querySelector(".admin-list-results .mz-load-stale-list")&&document.querySelectorAll('[aria-label="Записи расхождений"] .mz-record-card').length===5&&!document.querySelector('[aria-label="Записи расхождений"] .mz-record-action .command')`);
+  findingReadStatus=200;
+  await refreshInventory();
+  await until('document.querySelectorAll(\'[aria-label="Записи расхождений"] .mz-record-action .command > summary\').length===5');
+  findingReadStatus=403;
+  await refreshInventory();
+  await until('!document.querySelector(\'[aria-label="Записи расхождений"]\')');
+  findingReadStatus=200;
+  assert.deepEqual({commands:commandCalls,stepUps},beforeFinding,"Preview changes and read transitions do not execute or request proof");
   await click("Все запуски");
   await until('location.pathname === "/operations/inventory"');
   await send("Page.navigate", { url: origin + "/operations/panel-access" });
@@ -2055,7 +2086,7 @@ try {
         { id: "operations", path: "/operations", ready: "Отключено" },
         { id: "operations-unavailable", path: "/operations", ready: "Недоступно" },
         { id: "panel-inventory", listActions: ["Обновить список"], path: "/operations/inventory", ready: "Проверено 50" },
-        { id: "panel-adoption", listActions: ["Обновить список","Все поля"], path: "/operations/inventory/inventory-completed", ready: "Принять профиль" },
+        { id: "panel-adoption", listActions: ["Обновить список"], path: "/operations/inventory/inventory-completed", ready: "Принять профиль" },
         { id: "panel-access-review", listActions: ["Фильтры","Обновить список","Все поля"], path: "/operations/panel-access", ready: "Перевыпуск ссылки", afterLoad: true },
         { id: "not-found", path: "/page-not-found", ready: "Страница не найдена" },
         // RF-03D nested visual states
@@ -2139,7 +2170,7 @@ try {
       { path:"/staff/staff-001/sessions", api:"/api/staff/staff-001/sessions", permission:"staff:read", actions:[R] },
       { path:"/security", api:"/api/auth/sessions", permission:"security:self", actions:[R] },
       { path:"/operations/inventory", api:"/api/operations/inventory", permission:"jobs:write", actions:[R] },
-      { path:"/operations/inventory/inventory-completed", api:"/api/operations/inventory/inventory-completed/findings", permission:"jobs:write", actions:[R,D] },
+      { path:"/operations/inventory/inventory-completed", api:"/api/operations/inventory/inventory-completed/findings", permission:"jobs:write", actions:[R] },
       { path:"/operations/panel-access", api:"/api/operations/panel-access", permission:"access:write", actions:[F,R,D] },
     ];
     assert.equal(roleScreens.length,26);
@@ -2200,6 +2231,9 @@ try {
           await send("Input.dispatchKeyEvent",{type:"keyDown",key:" ",code:"Space",windowsVirtualKeyCode:32});
           await send("Input.dispatchKeyEvent",{type:"keyUp",key:" ",code:"Space",windowsVirtualKeyCode:32});
           await until('document.querySelector(".admin-users-filter").hidden');
+        }
+        if(screen.path==="/operations/inventory/inventory-completed"){
+          assert.equal(await evaluate('document.querySelectorAll(\'[aria-label="Записи расхождений"] .mz-record-action .command\').length'),allowed("bindings:write")?5:0,currentRole+" finding commands respect bindings permission");
         }
         if(screen.path==="/orders"){
           const kinds=await evaluate('[...document.querySelectorAll(".admin-record-search select[name=kind] option")].map(e=>e.value)');

@@ -22,13 +22,14 @@ import { staffInvitation, staffRecovery } from "@vpn/ui/status/registry/security
 import { registrationState, accountActivation } from "@vpn/ui/status/registry/activation";
 import { deliveryStatus } from "@vpn/ui/status/registry/access";
 import { subscriptionRight } from "@vpn/ui/status/registry/subscriptions";
-import { panelInventory } from "@vpn/ui/status/registry/inventory";
+import { panelInventory, panelAdoption } from "@vpn/ui/status/registry/inventory";
+import { adoptionPreview, type AdoptionPreview } from "./operations-presentation";
 import { NotificationCenter } from "./NotificationCenter";
 import { StaffPasskeys, useStaffPasskeyData } from "./StaffPasskeys";
 import { EmptyState as SemanticEmptyState } from "@vpn/ui/empty";
 import "@vpn/ui/empty/style.css";
 import { useProductBrand } from "./config";
-import { ActionRail, CommandDock, SecuritySymbol, DataListCount, securityCount, SupportChoice, type CommandDockItem, Badge, BrandMark, Button, Disclosure, CodeDisplay, Dialog, EmptyState, InfoTip, Input, LabyrinthBackground, useMobileKeyboard, PageHeader, QuietSignal, SignatureScene, Tabs, Timeline, buttonClass } from "@vpn/ui";
+import { ActionRail, CommandDock, SecuritySymbol, DataListCount, securityCount, SupportChoice, type CommandDockItem, Badge, BrandMark, Button, Disclosure, CodeDisplay, Dialog, EmptyState, InfoTip, Input, LabyrinthBackground, useMobileKeyboard, PageHeader, QuietSignal, ImpactPreview, SignatureScene, Tabs, Timeline, buttonClass } from "@vpn/ui";
 import { supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -726,6 +727,51 @@ function InventoryRunRecords({ rows, actionsAvailable }: { rows: Row[]; actionsA
     </li>;
   })}</RecordList>;
 }
+/** Show the server's proposed dates without inferring a change to the entitlement. */
+function AdoptionImpact({ preview }: { preview: AdoptionPreview }) {
+  return <section aria-label="Предварительный результат принятия">
+    <h3>Предварительный результат принятия</h3>
+    <p className="admin-meta">Срок на панели → предполагаемый итог. Это не подтверждение выдачи или принятия профиля.</p>
+    <ImpactPreview appearance="flow" rows={[{key:"expiry",label:"Срок профиля",prior:adminTime(preview.panelExpiresAt),next:adminTime(preview.resultEndsAt),
+      state:preview.panelExpiresAt === preview.resultEndsAt ? "unchanged" : "changed"}]}/>
+    <Facts data={preview} keys={["paidEndsAt","localEndAt","deviceLimit"]}
+      fieldLabels={{paidEndsAt:"Конец оплаченных периодов",localEndAt:"Локальный срок",deviceLimit:"Лимит устройств"}}/>
+    {preview.resolvable ? <QuietSignal tone="info" title="Предварительно возможно принятие">При подтверждении локальные оплаченные периоды сохранятся. Worker повторно проверит условия.</QuietSignal> :
+      <QuietSignal tone="attention" title="Принятие недоступно">Предварительный результат не разрешает подтверждение. Требуется повторная сверка.</QuietSignal>}
+  </section>;
+}
+function InventoryFindingRecords({ rows, actionsAvailable }: { rows: Row[]; actionsAvailable: boolean }) {
+  const allowed = useCan("bindings:write") && actionsAvailable;
+  return <RecordList label="Записи расхождений">{rows.map(row => {
+    const preview = adoptionPreview(row.adoptionPreview);
+    const eligible = allowed && row.adoptionAvailable === true;
+    const recheck = row.code === "PANEL_CONTACT_LOCAL_SUBSCRIPTION" || Boolean(row.adoptionPreview);
+    const title = recheck ? "Перепроверить конфликт" : "Принять профиль";
+    return <li key={row.id}>
+      <RecordCard density="compact" reference="Расхождение панели" title={"Профиль · " + String(row.remoteUserId ?? "—")}
+        status={row.adoptionState == null ? <span className="mz-muted">Принятие не запрошено</span> : <StatusView presentation={lookupStatus(panelAdoption,row.adoptionState,"admin")} mode="compact"/>}
+        body={<><Facts data={row} keys={["code","remoteUserId","userId"]}
+          fieldLabels={{code:"Вид расхождения",remoteUserId:"ID профиля панели",userId:"ID клиента"}}/>
+          {preview && <AdoptionImpact preview={preview}/>}
+          {row.adoptionPreview != null && !preview && <QuietSignal tone="attention" title="Предварительные данные недоступны">Перепроверьте конфликт перед подтверждением.</QuietSignal>}
+        </>}
+        action={eligible ? <ActionRail label={"Действия расхождения · " + shortReference(row.id)} appearance="hybrid" layout="disclosures">
+          <Action title={title + " · " + shortReference(row.id)} triggerLabel={title}
+            operation="inventory.adopt_candidate" permission="bindings:write" target={row.id} version={0}
+            context="Worker заново сверит подтверждённые контакты и уникальность."/>
+          {preview?.resolvable === true && <Action key={preview.approval} title="Подтвердить принятие с сохранением прав"
+            operation="inventory.adopt_candidate" permission="bindings:write" target={row.id} version={0} payload={{ approval: preview.approval }}
+            context="Локальные оплаченные периоды сохранятся. При необходимости срок профиля будет увеличен."
+            formPresentation={{className:"admin-adoption-confirmation",review:({targetId,expectedVersion,reason}) => <>
+              <Facts data={{id:targetId,version:expectedVersion,...(reason && {reason})}} fieldLabels={{id:"ID расхождения"}}/>
+              <AdoptionImpact preview={preview}/>
+            </>}}/>}
+        </ActionRail> : undefined}
+        details={<Disclosure label="Сведения о расхождении"><Facts data={row} keys={["id","adoptionCode","createdAt"]}
+          fieldLabels={{adoptionCode:"Результат проверки"}}/></Disclosure>}/>
+    </li>;
+  })}</RecordList>;
+}
 function Inventory() {
   const state = useAdmin<{ items: import("./views").Row[]; configured: boolean; pageSize: number; cadenceSeconds: number }>("/operations/inventory", 5_000);
   const health = useAdmin<OperationsStatus>("/operations/status", 30_000);
@@ -879,21 +925,8 @@ export default function AdminWorkspace() {
       <Route path="operations" element={<Operations />} />
       <Route path="operations/inventory" element={<Permit permission="jobs:write"><Inventory /></Permit>} />
       <Route path="operations/inventory/:id" element={<Permit permission="jobs:write"><ForId render={id =>
-        <List title="Расхождения панели" path={`/operations/inventory/${id}/findings`} polling={5_000} columns={["code", "remoteUserId", "userId", "adoptionState", "adoptionCode", "createdAt"]} priority={["code", "remoteUserId", "userId", "adoptionState"]}
-          actions={rows => rows.filter(row => row.adoptionAvailable === true).map(row => {
-            const preview = row.adoptionPreview as { approval: string; resolvable: boolean; panelExpiresAt: string;
-              paidEndsAt: string | null; localEndAt: string | null; resultEndsAt: string; deviceLimit: number } | null;
-            return <section key={row.id} className="admin-diagnostic-actions" aria-label={"Действия расхождения · " + shortReference(row.id)}>
-              {preview && <Facts data={{ panelExpiresAt: preview.panelExpiresAt, paidEndsAt: preview.paidEndsAt,
-                localEndAt: preview.localEndAt, resultEndsAt: preview.resultEndsAt, deviceLimit: preview.deviceLimit }} />}
-              <Action title={(row.code === "PANEL_CONTACT_LOCAL_SUBSCRIPTION" || preview ? "Перепроверить конфликт" : "Принять профиль") + " · " + shortReference(row.id)}
-                operation="inventory.adopt_candidate" permission="bindings:write" target={row.id} version={0}
-                context="Worker заново сверит подтверждённые контакты и уникальность." />
-              {preview?.resolvable && <Action title="Подтвердить принятие с сохранением прав" operation="inventory.adopt_candidate"
-                permission="bindings:write" target={row.id} version={0} payload={{ approval: preview.approval }}
-                context="Локальные оплаченные периоды сохранятся. При необходимости срок профиля будет увеличен." />}
-            </section>;
-          })}>
+        <List title="Расхождения панели" path={`/operations/inventory/${id}/findings`} polling={5_000} columns={[]} listTitle="Расхождения панели" emptyTitle="Расхождений пока нет"
+          renderRows={(rows, actionsAvailable) => <InventoryFindingRecords rows={rows} actionsAvailable={actionsAvailable}/>}>
           <Link className="mz-navigation-link" to="/operations/inventory"><ArrowLeftIcon size={16}/>Все запуски</Link>
         </List>} /></Permit>} />
       <Route path="operations/panel-access" element={<Permit permission="access:write">

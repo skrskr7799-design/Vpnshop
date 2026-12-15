@@ -1,3 +1,4 @@
+import { parseDisplayInstant } from "@vpn/shared/format/temporal";
 import { formatInteger } from "@vpn/shared/format/number";
 import { formatDuration } from "@vpn/shared/format/duration";
 
@@ -7,4 +8,21 @@ export function describeWarningSeconds(value: unknown): string {
   const hours = Math.floor(value / 3600), minutes = Math.floor(value % 3600 / 60), seconds = value % 60;
   const parts = [hours ? formatDuration(hours, "hour", "compact") : null, minutes ? formatDuration(minutes, "minute", "compact") : null, seconds ? formatDuration(seconds, "second", "compact") : null].filter(Boolean);
   return parts.join(" ") + " · " + formatInteger(value) + "\u00a0сек";
+}
+
+/** Reviewed read projection only. Never compute the resulting rights or approval locally. */
+export type AdoptionPreview = {
+  approval: string; resolvable: boolean; panelExpiresAt: string;
+  paidEndsAt: string | null; localEndAt: string | null; resultEndsAt: string; deviceLimit: number;
+};
+export function adoptionPreview(value: unknown): AdoptionPreview | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const row = value as Record<string, unknown>;
+  const instant = (v: unknown): v is string => typeof v === "string" && parseDisplayInstant(v) !== null;
+  if (typeof row.approval !== "string" || !/^[a-f0-9]{64}$/.test(row.approval) || typeof row.resolvable !== "boolean" ||
+      !instant(row.panelExpiresAt) || !instant(row.resultEndsAt) ||
+      (row.paidEndsAt !== null && !instant(row.paidEndsAt)) || (row.localEndAt !== null && !instant(row.localEndAt)) ||
+      typeof row.deviceLimit !== "number" || !Number.isSafeInteger(row.deviceLimit) || row.deviceLimit <= 0) return null;
+  return {approval:row.approval,resolvable:row.resolvable,panelExpiresAt:row.panelExpiresAt,
+    paidEndsAt:row.paidEndsAt,localEndAt:row.localEndAt,resultEndsAt:row.resultEndsAt,deviceLimit:row.deviceLimit};
 }

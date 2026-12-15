@@ -688,6 +688,15 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
           });
         })()`),"Inventory history scan progress, exact navigation and row-local adoption controls at "+width+"px");
       }
+      if(site==="admin" && screen.id==="panel-adoption"){
+        assert.ok(await evaluate(`(() => {
+          const cards=[...document.querySelectorAll('[aria-label="Записи расхождений"] .mz-record-card')];
+          return cards.length===5&&cards.every((card,i)=>{
+            const actions=[...card.querySelectorAll(".mz-record-action .command > summary")];
+            return card.querySelector("h2")?.textContent==="Профиль · "+(771+i)&&actions.length===[1,0,2,1,1][i]&&actions.every(a=>a.offsetHeight>=44&&a.offsetWidth>=44)&&card.scrollWidth<=card.clientWidth+1;
+          })&&!!cards[2].querySelector(".mz-impact-preview")&&cards[3].textContent.includes("Принятие недоступно")&&!document.body.textContent.includes("b".repeat(64));
+        })()`),"Finding preview, exact identity and eligible record actions at "+width+"px");
+      }
       metrics.responsive.push({ screen: screen.id, width });
       if (captureScreenshots && snapshotWidths.includes(width)) {
         if (screen.captureSelector) {
