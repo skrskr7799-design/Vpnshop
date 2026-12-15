@@ -762,13 +762,13 @@ try {
   assert.ok(await evaluate(`(() => {
     const cards=[...document.querySelectorAll('[aria-label="История запусков сверки"] .mz-record-card')];
     return !cards[0].querySelector(".mz-record-action .command")&&cards[1].querySelectorAll(".mz-record-action .command > summary").length===2&&
-      cards[1].innerText.includes("В очереди применения")&&cards[1].querySelector('a[href="/operations/inventory/inventory-completed"]')&&cards[0].querySelector('a[href="/operations/inventory/inventory-fixture"]');
+      cards[1].innerText.includes("В очереди применения")&&!!cards[1].querySelector('a[href="/operations/inventory/inventory-completed"]')&&!!cards[0].querySelector('a[href="/operations/inventory/inventory-fixture"]');
   })()`),"Only the eligible run contains adoption commands and exact findings link");
   const refreshInventory=()=>until(`(() => {const b=document.querySelector('.admin-list-layout .admin-list-toolbar .admin-list-refresh');if(!b||b.disabled)return false;b.click();return true;})()`);
   const beforeInventory={commands:commandCalls,stepUps};
   inventoryReadStatus=503;
   await refreshInventory();
-  await until(`!!document.querySelector(".admin-list-results .mz-load-stale-list")&&document.querySelectorAll('[aria-label="История запусков сверки"] .mz-record-card').length===2&&!document.querySelector('[aria-label="История запусков сверки"] .mz-record-action .command')`);
+  await until(`!!document.querySelector(".admin-inventory-progress")&&!!document.querySelector(".admin-inventory-progress").closest("section").querySelector(".mz-load-stale-list")&&!!document.querySelector(".admin-list-results .mz-load-stale-list")&&document.querySelectorAll('[aria-label="История запусков сверки"] .mz-record-card').length===2&&!document.querySelector('[aria-label="История запусков сверки"] .mz-record-action .command')`);
   await click("Остановить сверку");
   assert.ok(await evaluate('document.querySelector("details.command[open] button[type=submit]")?.disabled'),"Stale scan cannot prepare a cancellation");
   inventoryReadStatus=200;
