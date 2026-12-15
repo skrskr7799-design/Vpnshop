@@ -61,7 +61,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
   await send("Page.enable");
   await send("Page.addScriptToEvaluateOnNewDocument", { source: monitor });
   const captureScreenshots = process.env.MZT_CAPTURE_SCREENSHOTS !== "false";
-  const metrics = { responsive: [], listActions: [], performance: [], assets: {}, accessibility: {}, screenshots: { enabled: captureScreenshots, count: 0, supplemental: [] } };
+  const metrics = { responsive: [], listActions: [], performance: [], assets: {}, accessibility: {}, screenshots: { enabled: captureScreenshots, count: 0, supplemental: [], expandedSessions: [] } };
   console.log(`${site}: screenshot capture ${captureScreenshots ? "enabled" : "disabled (all responsive and performance checks retained)"}`);
   const viewport = (width, height = 900) => send("Emulation.setDeviceMetricsOverride", {
     width, height, deviceScaleFactor: 1, mobile: width < 768,
@@ -371,10 +371,10 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         assert.equal(record.price, screen.id==="orders-long"?"1 249 990,00 ₽":"100,00 ₽", context);
         assert.equal(record.state, screen.id==="orders-long"?"Частичный возврат":"Ждёт оплаты", context);
       }
-      if ((site === "web" && ["order","orders-long","subscription","security"].includes(screen.id)) || (site === "admin" && ["user-details","staff-details","staff-sessions","security","operations","operations-unavailable"].includes(screen.id))) {
+      if ((site === "web" && ["order","orders-long","subscription","security"].includes(screen.id)) || (site === "admin" && ["user-details","staff-details","staff-sessions","user-sessions","security","operations","operations-unavailable"].includes(screen.id))) {
         // Session rows intentionally hide their facts until expanded. Verify both states,
         // then restore the collapsed layout before capturing its visual evidence.
-        const sessionScreen = site === "admin" && ["staff-sessions","security"].includes(screen.id);
+        const sessionScreen = site === "admin" && ["staff-sessions","user-sessions","security"].includes(screen.id);
         if (sessionScreen) {
           assert.ok(await evaluate(`(() => {
             const history=document.querySelector(".admin-session-history");
@@ -425,7 +425,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
             fits:!!list&&list.checkVisibility()&&list.getBoundingClientRect().width>0&&list.getBoundingClientRect().height>0&&list.scrollWidth<=list.clientWidth+1&&card.scrollWidth<=card.clientWidth+1};
         }))()`);
         assert.deepEqual(sessions,[
-          {labels:["Последняя активность","Истекает","Сеть при входе"],current:screen.id==="security"?"Текущий сеанс":null,network:true,raw:false,fits:true},
+          {labels:["Последняя активность","Истекает",...(screen.id==="user-sessions"?[]:["Сеть при входе"])],current:screen.id==="security"?"Текущий сеанс":null,network:screen.id!=="user-sessions",raw:false,fits:true},
           {labels:["Последняя активность","Истекает"],current:null,network:false,raw:false,fits:true}
         ],`MZT admin session facts at ${width}px (${screen.id}): ${JSON.stringify(sessions)}`);
         }
@@ -435,6 +435,26 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
             const controls=[...document.querySelectorAll(".admin-session-groups summary,.admin-session-groups button")].filter(node=>node.checkVisibility());
             return document.documentElement.scrollWidth<=innerWidth&&controls.length>=3&&controls.every(node=>node.offsetHeight>=44&&node.offsetWidth>=44);
           })()`), `Expanded session bounds and targets at ${width}px (${screen.id})`);
+          if (captureScreenshots && [390,1440].includes(width)) {
+            await evaluate('document.querySelector(".mz-session-record").scrollIntoView({block:"start",inline:"nearest",behavior:"instant"});window.scrollBy(0,-64)');
+            await delay(200);
+            const image = await send("Page.captureScreenshot", {format:"png"});
+            const file = `${screen.id}-${width}-expanded.png`;
+            await writeFile(join(output,file), Buffer.from(image.data,"base64"));
+            metrics.screenshots.expandedSessions.push({screen:screen.id,width,file});
+            await evaluate("window.scrollTo(0,0)");
+          }
+        }
+        if (site === "web" && screen.id === "security") {
+          assert.ok(await evaluate(`(() => {
+            const rows=[...document.querySelectorAll(".mz-session-record")];
+            return rows.length>0 && rows.every(row=>{
+              const details=row.querySelector(".mz-session-detail"),facts=row.querySelector(".mz-session-facts"),button=row.querySelector(".mz-session-body > button");
+              return details?.open && facts?.checkVisibility() && button?.checkVisibility() && button.offsetWidth>=44 && button.offsetHeight>=44 &&
+                !!row.querySelector(".mz-record-avatar[aria-hidden=true]") && !row.querySelector(".mz-session-status") &&
+                !row.textContent.includes("RAW_USER_AGENT_FIXTURE") && row.scrollWidth<=row.clientWidth+1;
+            }) && rows.filter(row=>row.hasAttribute("data-current")).length===1;
+          })()`), `Client session record and current context at ${width}px`);
         }
         } finally {
           if (sessionScreen) await evaluate('document.querySelectorAll(".admin-session-history,.mz-session-detail").forEach(node=>node.open=false)');
@@ -726,6 +746,11 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
   }
   assert.equal(metrics.screenshots.count, captureScreenshots ? screens.length * snapshotWidths.length : 0, "Screenshot mode evidence count");
   assert.equal(metrics.screenshots.supplemental.length,captureScreenshots?screens.filter(s=>s.captureEnd).length*3:0,"Supplemental form-end evidence count");
+  assert.equal(metrics.screenshots.expandedSessions.length,captureScreenshots && site==="admin"?6:0,"Expanded administrative session evidence count");
+  if(metrics.screenshots.expandedSessions.length){
+    await writeFile(join(output,"SESSION-EXPANDED.md"),"# Expanded session records\n\n"+metrics.screenshots.expandedSessions.map(x=>`- [${x.screen} · ${x.width}px](${x.file})`).join("\n")+"\n");
+    console.log(site+": "+metrics.screenshots.expandedSessions.length+" expanded session screenshots");
+  }
   if(metrics.screenshots.supplemental.length){
     await writeFile(join(output,"FORM-ENDS.md"),"# Supplemental form ends\n\n"+metrics.screenshots.supplemental.map(x=>`- [${x.screen} · ${x.width}px](${x.file})`).join("\n")+"\n");
     console.log(site+": "+metrics.screenshots.supplemental.length+" supplemental form-end screenshots");
