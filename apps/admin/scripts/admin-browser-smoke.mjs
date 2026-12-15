@@ -1989,9 +1989,9 @@ try {
         { id: "staff", listActions: ["Фильтры","Обновить список","Все поля","Добавление сотрудника"], path: "/staff", ready: staff.username },
         { id: "staff-archive", path: "/staff?status=ARCHIVED", ready: "В архиве" },
         { id: "staff-restore", path: "/staff/retired", ready: "Восстановить сотрудника", afterLoad:true },
-        { id: "staff-archive-confirm", path: "/staff/retired", ready: "Переместить в архив", afterLoad:true, captureSelector:"dialog[open]" },
-        { id: "staff-restore-confirm", path: "/staff/retired", ready: "Восстановить сотрудника", afterLoad:true, captureSelector:"dialog[open]" },
-        { id: "staff-unarchive-confirm", path: "/staff/archived", ready: "Вернуть из архива без доступа", afterLoad:true, captureSelector:"dialog[open]" },
+        { id: "staff-archive-confirm", path: "/staff/retired", ready: "Переместить в архив", afterLoad:true, captureSelector:"dialog[open]", captureEnd:true },
+        { id: "staff-restore-confirm", path: "/staff/retired", ready: "Восстановить сотрудника", afterLoad:true, captureSelector:"dialog[open]", captureEnd:true },
+        { id: "staff-unarchive-confirm", path: "/staff/archived", ready: "Вернуть из архива без доступа", afterLoad:true, captureSelector:"dialog[open]", captureEnd:true },
         { id: "staff-password", path: "/security", ready: "Способы входа", afterLoad:true },
         { id: "staff-invites", listActions: ["Обновить список"], path: "/staff/invitations", ready: "new@example.invalid" },
         { id: "staff-keys", listActions: ["Обновить список"], path: "/staff/staff-001/passkeys", ready: "Ключ оператора" },
@@ -2580,8 +2580,11 @@ try {
       assert.ok(securityImages.includes(join("admin",name+"-"+width+".png")));
     const staffImages = images.filter(file => file.startsWith("admin/staff-"));
     console.log("Staff PNG files:",staffImages.length,staffImages.sort().join(" "));
-    for (const name of ["archive","restore","archive-confirm","password","invites","keys","resets","details","sessions","create-form"])
+    for (const name of ["archive","restore","archive-confirm","restore-confirm","unarchive-confirm","password","invites","keys","resets","details","sessions","create-form"])
       for (const width of [390,1440]) assert.ok(staffImages.includes(join("admin","staff-"+name+"-"+width+".png")));
+    for (const name of ["archive-confirm","restore-confirm","unarchive-confirm"])
+      for (const width of [320,390,1440]) assert.ok(staffImages.includes(join("admin","staff-"+name+"-"+width+"-end.png")),"Staff lifecycle proof/footer evidence: "+name+" at "+width);
+    for (const width of [390,1440]) assert.ok(images.includes(join("admin","user-registrations-"+width+".png")),"Registration record visual evidence at "+width);
     const registry = images.filter(file => /^admin\/(subscriptions|registry-filters|registry-customer|user-subscription)-[0-9]+[.]png$/.test(file));
     console.log("Registry PNG files:", registry.length, registry.sort().join(" "));
     for (const name of ["subscriptions","registry-filters","registry-customer","user-subscription"])
