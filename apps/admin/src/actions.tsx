@@ -207,6 +207,7 @@ function PanelAccessActions({ row }: { row: Row }) {
   const query = useAdmin<PanelAccessManagement>(`/users/${row.id}/panel-access`, 5_000);
   const data = readDenied(query) ? undefined : query.data;
   const current = data?.actions.find(action => ["QUEUED", "DISPATCHED", "REVIEW"].includes(action.status));
+  const observedAction = current ?? data?.actions[0];
   const context = String(row.email ?? row.id);
   const unavailable = query.isError;
   return <section className="mz-card panel admin-panel-access">
@@ -217,9 +218,13 @@ function PanelAccessActions({ row }: { row: Row }) {
     {data && !data.enabled && <SemanticEmptyState kind="restricted" density="compact" title="Управление подключением недоступно"/>}
     {data?.enabled && <>
       <p>У клиента осталось перевыпусков {data.remaining} из 2.</p>
-      {data.actions[0] && <div role="status"><StatusView presentation={lookupStatus(panelAccessStatus, data.actions[0].status, "admin")} mode="detailed" /></div>}
-      {current?.status === "REVIEW" && <Action readUnavailable={unavailable} title="Повторить проверку результата" operation="user.panel_access.recheck"
-        permission="access:write" target={row.id} version={data.version} payload={{ actionId: current.id }} context={context} />}
+      {observedAction && <RecordCard density="compact" reference={current ? "Текущая операция подключения" : "Последняя операция подключения"}
+        title={"Операция · " + shortReference(observedAction.id)}
+        status={<StatusView presentation={lookupStatus(panelAccessStatus, observedAction.status, "admin")} mode="detailed"/>}
+        body={<Facts data={observedAction} keys={["id","kind","createdAt","updatedAt"]}/>}
+        action={current?.status === "REVIEW" ? <Action key={current.id} readUnavailable={unavailable} title="Повторить проверку результата" operation="user.panel_access.recheck"
+          permission="access:write" target={row.id} version={data.version} payload={{ actionId: current.id }} context={context}/> : undefined}/>}
+
       {!current && <Action readUnavailable={unavailable} title="Принудительно перевыпустить ссылку" operation="user.panel_access.request" permission="access:write"
         target={row.id} version={data.version} payload={{ kind: "ROTATE" }} context={context} />}
       {data.remaining < 2 && <Action readUnavailable={unavailable} title="Восстановить лимит перевыпусков" operation="user.panel_access.reset_budget"

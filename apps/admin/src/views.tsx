@@ -37,7 +37,7 @@ import { api, adminError, ApiError } from "./api";
 import { ErrorSignal } from "@vpn/ui/error-signal";
 import type { ErrorPresentation } from "@vpn/shared/errors/core";
 import { reasonDescription, filterCaption, isLiteralField } from "./language-presentation";
-import { reviewedReason } from "./diagnostic-presentation";
+import { reviewedReason, serviceDiagnosticFacts } from "./diagnostic-presentation";
 import { useCan, useSession } from "./session";
 
 export type Row = Record<string, unknown> & { id: string };
@@ -633,14 +633,16 @@ function DashboardMetric({ title, icon, source, field, detailField, severity, ze
   </MetricCard>;
 }
 
-function DashboardSource({ title, source, icon, paired = false }: { title: string; source?: MetricSource; icon: IconName | ComponentType<{ size?: number }>; paired?: boolean }) {
+function DashboardSource({ title, source, icon, paired = false, serviceKey }: { title: string; source?: MetricSource; icon: IconName | ComponentType<{ size?: number }>; paired?: boolean; serviceKey?: string }) {
+  const data = serviceKey === undefined ? source?.data : serviceDiagnosticFacts(serviceKey, source?.data);
+  const hasData = data != null && (serviceKey === undefined || Object.keys(data as Record<string, unknown>).length > 0);
   return <section className="admin-dashboard-source" data-paired={paired || undefined}>
     <h3>{typeof icon === "string" ? <Icon name={icon} size={17} /> : (()=>{const Glyph=icon;return <Glyph size={17}/>;})()}{title}</h3>
     {source ? <><Freshness source={source} />
-      {source.data !== null && source.state !== "UNAVAILABLE" && <div className="admin-density-source-data">
-        {source.data && typeof source.data === "object" && !Array.isArray(source.data)
-          ? <Facts data={source.data as Record<string, unknown>} />
-          : valueText(source.data)}
+      {hasData && source.state !== "UNAVAILABLE" && <div className="admin-density-source-data">
+        {data && typeof data === "object" && !Array.isArray(data)
+          ? <Facts data={data as Record<string, unknown>} fieldLabels={serviceKey === undefined ? undefined : {version:"Версия панели",ready:"Готовность обработчика"}} />
+          : valueText(data)}
       </div>}
       </> : <p className="admin-meta admin-density-source-data">Нет данных</p>}
   </section>;
@@ -649,7 +651,7 @@ function DashboardSource({ title, source, icon, paired = false }: { title: strin
 function DashboardServices({ dashboard }: { dashboard: DashboardData }) {
   const status = useAdmin<{ asOf: string; services: (MetricSource & { key: string })[] }>("/operations/status", 30_000);
   // The dashboard and service endpoints can be observed at different times.
-  const sources = status.data?.services ?? [
+  const sources = readDenied(status) ? [] : status.data?.services ?? [
     ...(dashboard.panel ? [{ ...dashboard.panel, key: "panel" }] : []),
     ...(dashboard.worker ? [{ ...dashboard.worker, key: "worker" }] : []),
   ];
@@ -658,7 +660,7 @@ function DashboardServices({ dashboard }: { dashboard: DashboardData }) {
       <Link className="admin-inline-link" to="/operations" aria-label="Все сервисы"><ArrowRightIcon size={17}/></Link></div>
     {status.isError && <RequestState state={status} />}
     {!sources.length && !status.isError && <RequestState state={status} />}
-    {sources.map(source => <DashboardSource key={source.key} title={sourceTitle[source.key] ?? source.key} icon={source.key === "panel" ? ServerIcon : source.key === "worker" ? QueueIcon : ActivityIcon}
+    {sources.map(source => <DashboardSource key={source.key} title={sourceTitle[source.key] ?? "Другой сервис"} serviceKey={source.key} icon={source.key === "panel" ? ServerIcon : source.key === "worker" ? QueueIcon : ActivityIcon}
       source={status.isError && source.state === "FRESH" ? { ...source, state: "STALE" } : source} />)}
     {status.data && !status.isPending && !status.isError && !sources.length && <SemanticEmptyState kind="observation" density="compact" title="Наблюдений пока нет." />}
   </Card>;

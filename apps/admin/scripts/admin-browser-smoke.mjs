@@ -61,6 +61,9 @@ let subscriptionAdjustmentGranted = true;
 let panelDisabled = false;
 let emptyObservations = false;
 let diagnosticFixture = false;
+let serviceReadStatus = 200;
+let jobCurrentRevision = 3;
+let accessMixedFixture = false;
 let failedExactSearch = false;
 let holdUsersRefresh = false;
 let usersRefreshStatus = 200;
@@ -249,7 +252,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/payments/cases/case-payment-001") return json(paymentCase);
   if (path === "/api/payments/transactions") return json(pages([movement, unsettledMovement]));
   if (path === "/api/jobs") return json(pages([job]));
-  if (path === "/api/jobs/job-pending") return json(job);
+  if (path === "/api/jobs/job-pending") return json({...job,currentRevision:jobCurrentRevision});
   if (path === "/api/staff") return json(pages([searchParams.get("status")==="ARCHIVED" ? {...staff,status:"ARCHIVED"} : staff]));
   if (path === "/api/staff/invitations") return json(pages([{id:"invite-04",email:"new@example.invalid",role:"SUPPORT",status:"ACTIVE",expiresAt:now},{id:"invite-05",email:"used@example.invalid",role:"ADMIN",status:"CONSUMED",expiresAt:now}]));
   if (path === "/api/staff/staff-001/resets") return json(pages([{id:"reset-04",caseId:"CASE-04",actorId:"other",canApprove:true,status:"PENDING",expiresAt:now},{id:"reset-05",caseId:"CASE-05",actorId:"other",canApprove:false,status:"CANCELED",expiresAt:now}]));
@@ -280,6 +283,7 @@ const server = createServer(async (req, res) => {
   }
   if (path === "/api/config") return json({ version: 1, product: { brandName: "Компания «Магазин связи»" } });
   if (path === "/api/operations/status") serviceReads++;
+  if (path === "/api/operations/status" && serviceReadStatus !== 200) return json({error:{code:serviceReadStatus===403?"FORBIDDEN":"INTERNAL"}},serviceReadStatus);
   if (path === "/api/operations/status" && diagnosticFixture) return json({ asOf: now,
     product: { registration: false, payments: false, support: true, maintenance: false, remnawave: "CONFIGURED_UNVERIFIED", runtimeConfigVersion: 17, privateToken: "MZT_DIAG_SECRET_FIXTURE" },
     services: [
@@ -321,7 +325,7 @@ const server = createServer(async (req, res) => {
   }
   if (path === "/api/users/id-customer/panel-devices" && panelDeviceReadStatus!==200) return json({error:{code:panelDeviceReadStatus===403?"FORBIDDEN":"INTERNAL"}},panelDeviceReadStatus);
   if (path === "/api/users/id-customer/panel-access") return json({ enabled: true, linkAllowed: true, remaining: 1, version: now,
-    actions: panelDevicesReady ? [] : [{ id: "panel-action-fixture", kind: "ROTATE", status: "REVIEW", createdAt: now, updatedAt: now }] });
+    actions: panelDevicesReady ? [] : [...(accessMixedFixture ? [{id:"panel-completed-fixture",kind:"UNLINK_ONE",status:"CONFIRMED",createdAt:now,updatedAt:now}] : []), { id: "panel-action-fixture", kind: "ROTATE", status: "REVIEW", createdAt: now, updatedAt: now }] });
   if (path === "/api/users/id-customer/panel-devices") return json({total:2,limit:5,items:[
     {selector:"a".repeat(64),model:"Synthetic Android",platform:"Android",registeredAt:now,updatedAt:now},
     {selector:null,model:null,platform:"Windows",registeredAt:now,updatedAt:now},
@@ -755,8 +759,37 @@ try {
     assert.ok(await evaluate('(() => { const nodes = [...document.querySelectorAll(".admin-service-section details.admin-source-diagnostic[open]")]; return nodes.length >= 3 && nodes.every(node => { const r = node.getBoundingClientRect(); return r.width > 0 && r.left >= -1 && r.right <= innerWidth + 1; }); })()'), "Open diagnostic disclosures fit " + width);
   }
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
+  await send("Page.navigate", {url:origin+"/"});
+  await until('Boolean(document.querySelector(".admin-density-services .admin-density-source-data")?.textContent.includes("2.7.4"))');
+  assert.ok(await evaluate('!document.documentElement.outerHTML.includes("MZT_DIAG_SECRET_FIXTURE")'),"Dashboard service diagnostics use the same allowlist");
+  // Use in-app navigation to keep the cached observation in the query client.
+  await evaluate('document.querySelector(".admin-density-services a[aria-label=\\\"Все сервисы\\\"]").click()');
+  await until('location.pathname==="/operations"&&Boolean(document.querySelector(".admin-service-grid [data-observation=STALE]"))');
+  serviceReadStatus=403;
+  await evaluate('document.querySelector(".mz-deck-bar a[href=\\\"/\\\"]").click()');
+  await until('location.pathname==="/"&&Boolean(document.querySelector(".admin-density-services .mz-error-state"))&&!document.querySelector(".admin-density-services .admin-dashboard-source")');
+  assert.ok(await evaluate('!document.querySelector(".admin-density-services").textContent.includes("2.7.4")'),"Denied service read hides cached and fallback observations");
+  serviceReadStatus=200;
+  await until(`(() => {const b=document.querySelector(".admin-density-services .mz-error-state button");if(!b||b.disabled)return false;b.click();return true;})()`);
+  await until('Boolean(document.querySelector(".admin-density-services .admin-density-source-data")?.textContent.includes("2.7.4"))');
   diagnosticFixture = false;
-  console.log("MZT Diagnostics: reviewed codes, typed facts, hidden DOM redaction, observation time and five widths");
+  console.log("MZT Diagnostics: reviewed codes, typed facts, hidden DOM redaction, observation time and five widths; dashboard denial/recovery");
+
+  await send("Page.navigate", {url:origin+"/jobs/job-pending"});
+  await until('Boolean(document.querySelector(".mz-record-card .mz-record-action .command > summary"))');
+  assert.ok(await evaluate('document.querySelector(".mz-record-card").textContent.includes("job-pending")&&document.querySelector(".mz-record-card .mz-record-action .command > summary").textContent.trim()==="Запросить повторную проверку"'),"Job recheck belongs to exact current revision record");
+  jobCurrentRevision=4;
+  await send("Page.navigate", {url:origin+"/jobs/job-pending"});
+  await until('Boolean(document.querySelector(".mz-record-card .mz-record-facts"))&&!document.querySelector(".mz-record-card .mz-record-action .command")');
+  jobCurrentRevision=3;
+  await fit();
+
+  accessMixedFixture=true;
+  await send("Page.navigate", {url:origin+"/users/id-customer#devices"});
+  await until('Boolean(document.querySelector(".admin-panel-access .mz-record-card .mz-record-action .command > summary"))');
+  assert.ok(await evaluate(`(() => {const card=document.querySelector(".admin-panel-access .mz-record-card");return card.textContent.includes("panel-action-fixture")&&!card.textContent.includes("panel-completed-fixture")&&card.querySelector(".mz-record-action .command > summary").textContent.trim()==="Повторить проверку результата";})()`),"Current panel operation is displayed rather than an unrelated latest result");
+  await fit();
+  accessMixedFixture=false;
   await send("Page.navigate", { url: origin + "/operations/inventory" });
   await until(`(() => { const p = document.querySelector('.admin-inventory-progress .mz-processing-progress progress'); return p?.value === 50 && p.max === 251; })()`);
   assert.ok(await evaluate(`document.querySelector('.admin-inventory-progress .mz-processing-progress').innerText.includes('Проверено 50 из 251')`));

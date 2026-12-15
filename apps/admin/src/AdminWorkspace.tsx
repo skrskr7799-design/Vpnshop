@@ -21,6 +21,7 @@ import { userStatus, staffLifecycle as staffStatus } from "@vpn/ui/status/regist
 import { staffInvitation, staffRecovery } from "@vpn/ui/status/registry/security";
 import { registrationState, accountActivation } from "@vpn/ui/status/registry/activation";
 import { deliveryStatus } from "@vpn/ui/status/registry/access";
+import { fulfillmentJob } from "@vpn/ui/status/registry/jobs";
 import { subscriptionRight } from "@vpn/ui/status/registry/subscriptions";
 import { panelInventory, panelAdoption } from "@vpn/ui/status/registry/inventory";
 import { adoptionPreview, type AdoptionPreview } from "./operations-presentation";
@@ -877,11 +878,13 @@ export default function AdminWorkspace() {
         destination={row => "/users/" + row.userId + "#subscription"} />} />
       <Route path="jobs" element={<List title="Выдача подписок" path="/jobs" columns={jobColumns} filters={jobFilters}
         destination={row => "/jobs/" + row.id} />} />
-      <Route path="jobs/:id" element={<Detail title="Задача выдачи" path="/jobs">{row => <>
-        <section className="mz-card panel"><Facts statusSource="/jobs" data={row} /></section>
-        {row.revision !== null && row.currentRevision === row.revision && <Action title="Запросить повторную проверку"
-          operation="job.requeue" permission="jobs:write" target={row.id} version={String(row.revision)} />}
-      </>}</Detail>} />
+      <Route path="jobs/:id" element={<Detail title="Задача выдачи" path="/jobs">{row =>
+        <RecordCard density="balanced" reference="Задача выдачи" title={"Задача · " + shortReference(row.id)}
+          status={<StatusView presentation={lookupStatus(fulfillmentJob,row.status,"admin")} mode="compact"/>}
+          body={<Facts statusSource="/jobs" data={row} keys={Object.keys(row).filter(key=>key!=="status")}/>}
+          action={row.revision !== null && row.currentRevision === row.revision ? <Action title="Запросить повторную проверку"
+            operation="job.requeue" permission="jobs:write" target={row.id} version={String(row.revision)}/> : undefined}/>
+      }</Detail>} />
       <Route path="plans" element={<PlansList />} />
       <Route path="plans/:id" element={<PlanDetail offerAction={(plan, offer, readUnavailable) => <PlanOfferAction plan={plan} offer={offer} readUnavailable={readUnavailable}/>} actions={(plan, offers, publications, section, readUnavailable) => <PlanActions key={section + plan.id} plan={plan} offers={offers} publications={publications} section={section} readUnavailable={readUnavailable} />} />} />
       <Route path="support" element={<SupportQueue />}>
