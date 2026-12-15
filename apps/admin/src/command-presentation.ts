@@ -101,6 +101,15 @@ const disruptive = new Set([
   "staff.session.revoke",
   "segment.archive"
 ]);
+/** Reviewed server lifecycle effects; this is explanatory copy, not an eligibility or policy check. */
+export function staffLifecycleReview(operation: string): { next: "ARCHIVED" | "DEACTIVATED" | "ACTIVE"; description: string } | undefined {
+  switch (operation) {
+    case "staff.archive": return { next:"ARCHIVED", description:"Учётная запись переместится в архив. Доступ останется закрытым." };
+    case "staff.unarchive": return { next:"DEACTIVATED", description:"Сотрудник вернётся в список деактивированных. Доступ останется закрытым." };
+    case "staff.restore": return { next:"ACTIVE", description:"Сотрудник получит возможность войти с новым временным паролем на 24 часа. Прежние сеансы не восстановятся." };
+    default: return undefined;
+  }
+}
 export function commandPresentation(operation: string, payload: Readonly<Record<string, unknown>> = {}): { icon: IconName; danger: boolean; impact?: ActionImpact } {
   if (operation === "settings.registration_activation" || operation === "user.registration.activate" && "activationPolicyVersion" in payload)
     return { icon: operation === "settings.registration_activation" ? "shield" : "check", danger: false, impact: "attention" };

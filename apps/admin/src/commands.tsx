@@ -11,7 +11,7 @@ import { api } from "./api";
 import { commandFailure, parseCommandReceipt, type CommandReceipt } from "./command-recovery";
 import { useCan, useSession } from "./session";
 import { FactComparison, Facts, optionCaption, valueText } from "./views";
-import { commandPresentation, commandGlyph } from "./command-presentation";
+import { commandPresentation, commandGlyph, staffLifecycleReview } from "./command-presentation";
 import { MoreHorizontalIcon } from "@vpn/ui/atelier";
 import { financialPreviewAmount } from "./impact-presentation";
 import { usePublicationRecovery } from "./publication-recovery";
@@ -46,6 +46,7 @@ export function Action({ title, operation, permission, target, version, fields =
     operation.startsWith("staff.") && !["staff.create","staff.invite","staff.self.password.change"].includes(operation) ||
     ["user.password.set","user.sessions.revoke","user.session.revoke","user.passkey.revoke","user.passkeys.revoke"].includes(operation));
   const presentation = commandPresentation(operation, payload);
+  const lifecycle = staffLifecycleReview(operation);
   // Group opens a protected form; never neutralize an immediate execution or icon-only action.
   const groupTrigger = policy.stepUp && !iconOnly ? triggerPresentation : undefined;
   const needsCode = useSession()?.security?.requiresTotp ?? true;
@@ -243,6 +244,7 @@ export function Action({ title, operation, permission, target, version, fields =
       <LivingActionButton variant="secondary" working={pending} disabled={retryBlocked && !policy.stepUp} onClick={() => policy.stepUp ? setPreviewOpen(true) : void execute()}
         label={policy.stepUp ? "Вернуться к попытке" : "Повторить тот же запрос"}/>
     </div> : <form onSubmit={prepare} className={formPresentation?.className} onChange={formPresentation?.onChange}>
+      {lifecycle && <p className="admin-meta">{lifecycle.description}</p>}
       {inlineReply && <MessageComposer name="publicReply" value={replyDraft} onChange={setReplyDraft}
         label="Ответ клиенту" hint="Сообщение увидит клиент." sendLabel={title} pending={pending} />}
       {renderFields ? renderFields(pending) : fields.filter(field => !inlineReply || field.name !== "publicReply").map(field => field.type === "checkbox" ? (field.booleanControl === "switch"
@@ -284,7 +286,12 @@ export function Action({ title, operation, permission, target, version, fields =
           {" "}Исполнение платёжным провайдером закрыто до приёмки интеграции.
         </FinancialImpact>}
         {operation === "plan.publish" && !prior && <p className="admin-meta">Актуальные условия для сравнения не подтверждены.</p>}
-        {prior ? <><FactComparison prior={prior} next={visibleCommand} appearance={operation==="plan.publish"?"delta":"table"} />
+        {lifecycle ? <section aria-label="Результат операции">
+          <h3>После операции</h3>
+          <Facts data={{status:lifecycle.next, ...(preview.reason && {reason:preview.reason})}} statusSource="/staff" fieldLabels={{status:"Состояние сотрудника"}}/>
+          <p className="admin-meta">{lifecycle.description}</p>
+          <p className="admin-meta">Действующие приглашения, выданные сотрудником, и незавершённые связанные заявки на сброс TOTP будут закрыты. Назначение сотрудника на открытые обращения будет снято.</p>
+        </section> : prior ? <><FactComparison prior={prior} next={visibleCommand} appearance={operation==="plan.publish"?"delta":"table"} />
           {preview.reason && <Facts data={{ reason: preview.reason }} />}</> :
           <section><h3>Изменения</h3><Facts data={{ ...visibleCommand, ...(preview.reason && { reason: preview.reason }) }} fieldLabels={Object.fromEntries(fields.map(field => [field.name, field.label]))} optionLabels={Object.fromEntries(fields.filter(field => field.options).map(field => [field.name, Object.fromEntries(field.options!.map(option => typeof option === "string" ? [option, optionCaption(option)] : [option.value, option.label]))]))} /></section>}
           </>}

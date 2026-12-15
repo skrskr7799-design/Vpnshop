@@ -636,6 +636,25 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
       if(site==="admin" && screen.id==="staff-resets"){
         assert.ok(await evaluate(`(() => {const rail=document.querySelector('.mz-action-rail[data-layout="disclosures"]');const rows=[...rail.querySelectorAll(":scope > details > summary")];const a=rows[0]?.getBoundingClientRect(),b=rows[1]?.getBoundingClientRect();return rows.length===2&&rows.every(e=>e.offsetHeight>=44&&e.offsetWidth>=44)&&(b.top-a.bottom>=7||b.left-a.right>=7);})()`),"TOTP actions retain a visible gap at "+width+"px");
       }
+      if(site==="admin" && ["staff-keys","staff-invites","staff-resets","staff-restore"].includes(screen.id)){
+        assert.ok(await evaluate(`(() => {
+          const rows=[...document.querySelectorAll('.mz-disclosure--action:is([data-action-variant="attention"],[data-action-variant="danger"]):not([data-icon-only="true"])')].filter(e=>e.querySelector("summary")?.checkVisibility());
+          return rows.length>0&&rows.every(row=>{
+            const trigger=row.querySelector(":scope > summary"),glyph=trigger.querySelector(".mz-disclosure-icon");
+            const probe=document.createElement("span");row.append(probe);
+            const danger=row.dataset.actionVariant==="danger";
+            probe.style.color="var(--mz-text)";probe.style.backgroundColor=trigger.matches(":hover")?"var(--mz-hover)":"var(--mz-surface)";
+            probe.style.borderTopColor=trigger.matches(":hover")?(danger?"var(--mz-danger)":"var(--mz-warning)"):(danger?"var(--mz-action-critical-border)":"var(--mz-action-attention-border)");
+            const a=getComputedStyle(trigger),p=getComputedStyle(probe);
+            const ok=row.classList.contains("mz-action-contour")&&a.color===p.color&&a.backgroundColor===p.backgroundColor&&a.borderTopColor===p.borderTopColor&&trigger.offsetHeight>=44;
+            probe.style.color=danger?"var(--mz-danger)":"var(--mz-warning)";
+            const iconOK=!!glyph&&getComputedStyle(glyph).color===getComputedStyle(probe).color;probe.remove();return ok&&iconOK;
+          });
+        })()`),"Full semantic disclosures use neutral Contour at "+width+"px ("+screen.id+")");
+      }
+      if(site==="admin" && ["staff-archive-confirm","staff-restore-confirm","staff-unarchive-confirm"].includes(screen.id)){
+        assert.ok(await evaluate(`(() => {const d=document.querySelector("dialog[open]"),r=d?.querySelector('[aria-label="Результат операции"]'),p=d?.querySelector("input[name=password]"),c=d?.querySelector("input[name=code]"),b=d?.querySelector('button[type="submit"]');return !!r&&!!p?.required&&!!c?.required&&!!b&&b.offsetHeight>=44&&d.scrollWidth<=d.clientWidth+1&&!r.querySelector("input");})()`),"Staff lifecycle review and proof at "+width+"px");
+      }
       metrics.responsive.push({ screen: screen.id, width });
       if (captureScreenshots && snapshotWidths.includes(width)) {
         if (screen.captureSelector) {

@@ -1,11 +1,17 @@
 /* Default semantic Contour for full actions; compact icon controls keep their own appearance. */
-.mz-button--attention.mz-action-contour {--mz-contour-tone:var(--mz-warning);--mz-contour-border:var(--mz-action-attention-border)}
-.mz-button--danger.mz-action-contour {--mz-contour-tone:var(--mz-danger);--mz-contour-border:var(--mz-action-critical-border)}
+:is(.mz-button--attention,.mz-disclosure--action[data-action-variant="attention"]).mz-action-contour {--mz-contour-tone:var(--mz-warning);--mz-contour-border:var(--mz-action-attention-border)}
+:is(.mz-button--danger,.mz-disclosure--action[data-action-variant="danger"]).mz-action-contour {--mz-contour-tone:var(--mz-danger);--mz-contour-border:var(--mz-action-critical-border)}
 .mz-button.mz-action-contour:not(:disabled) {background:var(--mz-surface);color:var(--mz-text);border-color:var(--mz-contour-border)}
 .mz-button.mz-action-contour:hover:not(:disabled) {background:var(--mz-hover);border-color:var(--mz-contour-tone)}
-.mz-action-contour:not(:disabled) svg {color:var(--mz-contour-tone)}
+.mz-button.mz-action-contour:not(:disabled) svg {color:var(--mz-contour-tone)}
+.mz-disclosure--action.mz-action-contour[data-action-variant] > .mz-disclosure-trigger {background:var(--mz-surface);color:var(--mz-text);border-color:var(--mz-contour-border)}
+.mz-disclosure--action.mz-action-contour[data-action-variant] > .mz-disclosure-trigger:hover {background:var(--mz-hover);border-color:var(--mz-contour-tone)}
+.mz-disclosure--action.mz-action-contour[data-action-variant] > .mz-disclosure-trigger > .mz-disclosure-icon {color:var(--mz-contour-tone)}
 .mz-living-action-icon {grid-area:1/1;display:grid;place-items:center}
 @media(forced-colors:active){
   .mz-button.mz-action-contour:not(:disabled){background:ButtonFace;color:ButtonText;border-color:ButtonText}
-  .mz-action-contour:not(:disabled) svg{color:ButtonText}
+  .mz-button.mz-action-contour:not(:disabled) svg{color:ButtonText}
+  .mz-disclosure--action.mz-action-contour[data-action-variant] > .mz-disclosure-trigger {background:ButtonFace;color:ButtonText;border-color:ButtonText}
+  .mz-disclosure--action.mz-action-contour[data-action-variant] > .mz-disclosure-trigger:hover {background:ButtonFace;border-color:Highlight}
+  .mz-disclosure--action.mz-action-contour[data-action-variant] > .mz-disclosure-trigger > .mz-disclosure-icon {color:ButtonText}
 }

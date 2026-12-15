@@ -19,7 +19,7 @@ async function scan(dir) {
     const path=relative(root,absolute).replaceAll("\\","/");
     const source=await readFile(absolute,"utf8");
     files++;
-    assert.doesNotMatch(source, /\bconfirmationAppearance\b|\bappearance=["\x27]contour["\x27]|\bmz-action-contour\b/, path + ": semantic Contour is the shared Button default, not a local opt-in");
+    assert.doesNotMatch(source, /\bconfirmationAppearance\b|\bappearance=["\x27]contour["\x27]|\bmz-action-contour\b/, path + ": semantic Contour is a shared Button/Disclosure default, not a local opt-in");
     const count=[...source.matchAll(/<button\b/g)].length;
     if(count) raw.set(path,count);
     buttons += [...source.matchAll(/<(?:Button|IconButton|LivingActionButton)\b/g)].length;
@@ -66,3 +66,7 @@ for(const name of await readdir(join(root,"apps/admin/src"))){
   assert.equal([...source.matchAll(/<Button\b[^>]*\bvariant="quiet"/g)].length,quietExceptions.get(name)??0,"Review literal quiet button variants in "+name);
   assert.doesNotMatch(source,/buttonClass\("quiet"\)/,"Standalone quiet action links need explicit review: "+name);
 }
+
+const sharedUI=await readFile(join(root,"packages/ui/src/index.tsx"),"utf8");
+const contourCSS=await readFile(join(root,"packages/ui/src/action-contour.css"),"utf8");
+assert.ok(sharedUI.includes("!compactIcon && actionAppearance !== undefined && isSemanticAction(actionAppearance)") && contourCSS.includes(".mz-disclosure--action.mz-action-contour[data-action-variant] > .mz-disclosure-trigger"),"Semantic Disclosure Contour stays centralized and excludes compact triggers");

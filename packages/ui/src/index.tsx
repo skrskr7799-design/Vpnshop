@@ -76,7 +76,9 @@ export function Disclosure({ label, icon, variant = "info", danger = false, desc
   DetailsHTMLAttributes<HTMLDetailsElement> & { label: string; icon?: IconName | ComponentType<{ size?: number }>; variant?: "info" | "action" | "menu" | "compact" | "group" | "row"; summaryContent?: ReactNode; danger?: boolean; description?: string; lockedOpen?: boolean; priority?: "primary" | "secondary"; impact?: ActionImpact; iconOnly?: boolean; triggerLabel?: string }) {
   const compactIcon = variant === "action" && iconOnly && Boolean(icon);
   const actionAppearance = variant === "action" ? actionVariant(priority ?? "secondary", danger ? "critical" : impact) : undefined;
-  return <details {...props} className={`mz-disclosure mz-disclosure--${variant} ${className}`} data-danger={danger || actionAppearance === "danger" || undefined}
+  const contour = !compactIcon && actionAppearance !== undefined && isSemanticAction(actionAppearance);
+  const glyph = icon ?? (contour ? AlertTriangleIcon : undefined);
+  return <details {...props} className={`mz-disclosure mz-disclosure--${variant} ${contour ? "mz-action-contour " : ""}${className}`} data-danger={danger || actionAppearance === "danger" || undefined}
     data-priority={priority} data-action-variant={actionAppearance} data-icon-only={compactIcon || undefined} data-locked={lockedOpen || undefined} onToggle={event => {
       if (event.target !== event.currentTarget) return;
       if (lockedOpen && !event.currentTarget.open) { event.currentTarget.open = true; return; }
@@ -85,7 +87,7 @@ export function Disclosure({ label, icon, variant = "info", danger = false, desc
     <summary className="mz-disclosure-trigger" aria-label={variant === "menu" || compactIcon || (variant === "row" && summaryContent == null) ? label : undefined} title={compactIcon ? label : undefined}
       aria-disabled={lockedOpen || undefined} onClick={event => { if (lockedOpen) event.preventDefault(); }}>
       {variant === "row" && summaryContent != null ? <span className="mz-disclosure-row-content">{summaryContent}</span> : <>
-      {(icon || variant === "menu") && <span className="mz-disclosure-icon">{variant === "menu" && (icon === undefined || icon === "more") ? <MoreHorizontalIcon size={18} /> : <ActionGlyph icon={icon ?? "more"} size={variant === "group" ? 22 : 18} />}</span>}
+      {(glyph || variant === "menu") && <span className="mz-disclosure-icon">{variant === "menu" && (icon === undefined || icon === "more") ? <MoreHorizontalIcon size={18} /> : <ActionGlyph icon={glyph ?? "more"} size={variant === "group" ? 22 : 18} />}</span>}
       {variant === "group" ? <span className="mz-disclosure-group-copy"><span className="mz-disclosure-label">{label}</span>
         {description && <span className="mz-disclosure-description">{description}</span>}</span>
         : variant !== "menu" && !compactIcon && <span className="mz-disclosure-label">{triggerLabel ?? label}</span>}

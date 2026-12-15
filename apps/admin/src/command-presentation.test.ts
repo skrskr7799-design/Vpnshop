@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commandPresentation } from "./command-presentation";
+import { commandPresentation, staffLifecycleReview } from "./command-presentation";
 describe("administrative command presentation", () => {
   it.each([
     ["inventory.cancel", {}, "stop", true],
@@ -20,4 +20,16 @@ describe("administrative command presentation", () => {
 it("distinguishes a request for second approval from an immediate disruptive reset", () => {
   expect(commandPresentation("staff.totp.request")).toEqual({icon:"shield",danger:false,impact:"attention"});
   expect(commandPresentation("staff.totp.reset")).toEqual({icon:"shield",danger:true});
+});
+
+it("describes the three distinct staff lifecycle outcomes without changing command impact", () => {
+  expect(staffLifecycleReview("staff.archive")?.next).toBe("ARCHIVED");
+  expect(staffLifecycleReview("staff.unarchive")?.next).toBe("DEACTIVATED");
+  expect(staffLifecycleReview("staff.restore")?.next).toBe("ACTIVE");
+  expect(staffLifecycleReview("staff.unarchive")?.description).toContain("Доступ останется закрытым");
+  expect(staffLifecycleReview("staff.restore")?.description).toContain("24 часа");
+  expect(staffLifecycleReview("staff.status")).toBeUndefined();
+  expect(commandPresentation("staff.archive").danger).toBe(true);
+  expect(commandPresentation("staff.restore").danger).toBe(true);
+  expect(commandPresentation("staff.unarchive").danger).toBe(false);
 });

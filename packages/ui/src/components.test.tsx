@@ -26,6 +26,23 @@ describe("MZT UI semantics", () => {
       expect(busy).toContain('class="mz-spinner"');
     }
   });
+  it("applies Contour to full semantic disclosures without changing native or compact controls", () => {
+    for (const impact of ["attention","critical"] as const) {
+      const html=renderToStaticMarkup(<Disclosure variant="action" label="Операция" impact={impact} lockedOpen><input name="proof"/></Disclosure>);
+      expect(html).toContain("mz-action-contour");
+      expect(html).toContain('data-action-variant="'+(impact==="critical"?"danger":"attention")+'"');
+      expect(html).toContain('class="mz-disclosure-icon"');
+      expect(html).toContain('data-locked="true"');
+      expect(html).toContain("<summary");
+      expect(html).toContain('name="proof"');
+      const compact=renderToStaticMarkup(<Disclosure variant="action" impact={impact} icon="shield" iconOnly label="Операция"/>);
+      expect(compact).toContain('data-icon-only="true"');
+      expect(compact).not.toContain("mz-action-contour");
+      for(const variant of ["info","group","row","compact","menu"] as const)
+        expect(renderToStaticMarkup(<Disclosure variant={variant} impact={impact} label="Сведения"/>)).not.toContain("mz-action-contour");
+    }
+    expect(renderToStaticMarkup(<Disclosure variant="action" label="Открыть"/>)).not.toContain("mz-action-contour");
+  });
   it("renders only real notification counts, preserving unknown and capped states", () => {
     expect(renderToStaticMarkup(<NotificationCount count={0} />)).toBe("");
     expect(renderToStaticMarkup(<NotificationCount count={undefined} />)).toBe("");

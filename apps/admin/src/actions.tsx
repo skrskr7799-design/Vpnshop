@@ -532,13 +532,18 @@ export function StaffActions({ row }: { row: Row }) {
         <Link className="mz-navigation-link" to={`/staff/${row.id}/resets`}><ShieldIcon size={20}/><span>Заявки на сброс TOTP</span><ArrowRightIcon size={16}/></Link>
       </div>
     </nav>
-    {allowed && row.id !== current && row.status === "DEACTIVATED" && <>
+    {allowed && row.id !== current && row.status === "DEACTIVATED" && <section className="admin-list-results" aria-label="Управление деактивированной учётной записью">
+      <h2>Управление учётной записью</h2>
+      <p className="admin-meta">Доступ закрыт. Можно переместить сотрудника в архив или восстановить доступ с новым временным паролем.</p>
       <Action {...identity} title="Переместить в архив" operation="staff.archive" />
       <Action {...identity} title="Восстановить сотрудника" operation="staff.restore"
         fields={[{ name: "temporaryPassword", label: "Новый временный пароль (24 часа)", type: "password" }]} />
-    </>}
-    {allowed && row.id !== current && row.status === "ARCHIVED" &&
-      <Action {...identity} title="Вернуть из архива без доступа" operation="staff.unarchive" />}
+    </section>}
+    {allowed && row.id !== current && row.status === "ARCHIVED" && <section className="admin-list-results" aria-label="Управление архивной учётной записью">
+      <h2>Управление архивом</h2>
+      <p className="admin-meta">Возврат из архива не восстанавливает доступ. Сотрудник останется деактивированным.</p>
+      <Action {...identity} title="Вернуть из архива без доступа" operation="staff.unarchive" />
+    </section>}
     {allowed && mutable && <Disclosure variant="group" label="Учётная запись" description="Профиль и роль" icon={UserIcon} lockedOpen={locked("profile","role")}>
       <Action {...identity} title="Изменить профиль сотрудника и завершить сессии" operation="staff.profile" onActivityChange={activity.profile}
         fields={[

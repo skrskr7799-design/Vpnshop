@@ -240,6 +240,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/staff/staff-001/resets") return json(pages([{id:"reset-04",caseId:"CASE-04",actorId:"other",canApprove:true,status:"PENDING",expiresAt:now},{id:"reset-05",caseId:"CASE-05",actorId:"other",canApprove:false,status:"CANCELED",expiresAt:now}]));
   if (path === "/api/staff/staff-001/passkeys") return json(pages([{id:"key-04",label:"Ключ оператора",createdAt:now,lastUsedAt:null},{id:"key-05",label:"Резервный ключ",createdAt:now,lastUsedAt:now}]));
   if (path === "/api/staff/retired") return json({...staff,id:"retired",status:"DEACTIVATED"});
+  if (path === "/api/staff/archived") return json({...staff,id:"archived",status:"ARCHIVED"});
   if (path === "/api/staff/staff-001") return json(staff);
   if (path === "/api/staff/staff-001/sessions" || path === "/api/auth/sessions") {
     const section=searchParams.get("section"),current=path==="/api/auth/sessions";
@@ -1811,11 +1812,18 @@ try {
           await visibleControl("dialog[open] input[name=password]");
           return;
         }
-        if(screen.id==="staff-archive-confirm"){
-          await click("Переместить в архив");
-          await fill("reason","Проверка архивирования");
+        if(["staff-archive-confirm","staff-restore-confirm","staff-unarchive-confirm"].includes(screen.id)){
+          const archived=screen.id==="staff-unarchive-confirm", restoring=screen.id==="staff-restore-confirm";
+          const before={commands:commandCalls,stepUps};
+          if(archived) assert.ok(await evaluate(`!document.querySelector('section[aria-label="Управление деактивированной учётной записью"]') && !document.querySelector("input[name=temporaryPassword]")`),"Archived account cannot restore access directly");
+          await click(archived?"Вернуть из архива без доступа":restoring?"Восстановить сотрудника":"Переместить в архив");
+          if(restoring) await fill("temporaryPassword",fixtureTemporary);
+          await fill("reason","Проверка жизненного цикла сотрудника");
           await click("Проверить изменения");
           await visibleControl("dialog[open] input[name=password]");
+          const next=archived?"Деактивирован":restoring?"Активен":"В архиве";
+          assert.ok(await evaluate(`(() => {const d=document.querySelector("dialog[open]"),r=d.querySelector('[aria-label="Результат операции"]');return r?.innerText.includes(${JSON.stringify(next)})&&!r.innerText.includes(${JSON.stringify(fixtureTemporary)})&&!!d.querySelector("input[name=code]")&&!!d.querySelector(".mz-secure-panel");})()`),"Lifecycle confirmation previews outcome and never exposes the temporary password");
+          assert.deepEqual({commands:commandCalls,stepUps},before,"Preview does not execute or request proof");
           return;
         }
         if(screen.id==="refund-form"){
@@ -1976,6 +1984,8 @@ try {
         { id: "staff-archive", path: "/staff?status=ARCHIVED", ready: "В архиве" },
         { id: "staff-restore", path: "/staff/retired", ready: "Восстановить сотрудника", afterLoad:true },
         { id: "staff-archive-confirm", path: "/staff/retired", ready: "Переместить в архив", afterLoad:true, captureSelector:"dialog[open]" },
+        { id: "staff-restore-confirm", path: "/staff/retired", ready: "Восстановить сотрудника", afterLoad:true, captureSelector:"dialog[open]" },
+        { id: "staff-unarchive-confirm", path: "/staff/archived", ready: "Вернуть из архива без доступа", afterLoad:true, captureSelector:"dialog[open]" },
         { id: "staff-password", path: "/security", ready: "Способы входа", afterLoad:true },
         { id: "staff-invites", listActions: ["Обновить список"], path: "/staff/invitations", ready: "new@example.invalid" },
         { id: "staff-keys", listActions: ["Обновить список"], path: "/staff/staff-001/passkeys", ready: "Ключ оператора" },
