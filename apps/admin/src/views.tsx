@@ -779,7 +779,7 @@ export function Detail({ title, path, children, hideTitle = false }: {
   return <><Breadcrumbs><Link to={back} state={{ focusRow: state?.focusRow }}><ArrowLeftIcon size={16} />К списку</Link></Breadcrumbs>
     {!hideTitle && <PageHeader title={title} />}<RequestState state={query} layout="detail" label="Загружаем сведения…" />{query.data && !query.isError && children(query.data, query.refetch)}</>;
 }
-export function PlanDetail({ actions }: { actions?: (plan: Row, offers: Row[], publications: Row[], section: "publication" | "schedule" | "management", readUnavailable: boolean) => ReactNode }) {
+export function PlanDetail({ actions, offerAction }: { actions?: (plan: Row, offers: Row[], publications: Row[], section: "publication" | "schedule" | "management", readUnavailable: boolean) => ReactNode; offerAction?: (plan: Row, offer: Row, readUnavailable: boolean) => ReactNode }) {
   const { id } = useParams();
   const [params, setParams] = useSearchParams();
   const cursor = params.get("cursor");
@@ -804,6 +804,7 @@ export function PlanDetail({ actions }: { actions?: (plan: Row, offers: Row[], p
             {offer.catalogAvailable === true ? <StatusView presentation={lookupStatus(offerPublication, "PUBLISHED", "admin")} mode="compact"/> : <span className="admin-meta">{!data.plan.isActive ? "Тариф выключен" : offer.priceActive === false ? "Цена отключена" : "Доступность неизвестна"}</span>}</div>
           <div className="admin-plan-price"><strong>{price ?? "—"}</strong><span className="admin-meta">/ {String(offer.durationMonths ?? "—")} мес.</span></div>
           <div className="admin-plan-offer-meta"><span><MonitorIcon size={16}/> {String(offer.deviceLimit ?? "—")} устройств</span><span>Версия {String(offer.version ?? "—")}</span></div>
+          {offerAction?.(data.plan, offer, query.isError)}
         </li>;
       })}</ul> : <p className="admin-meta">{data.currentOffers ? "Опубликованных предложений пока нет." : "Актуальные предложения неизвестны."}</p>}
       <p className="admin-meta">В каталоге: {data.currentOffers ? adminNumber(current.filter(row => row.catalogAvailable === true).length) : "—"}. Возможность оплаты проверяется отдельно.</p>

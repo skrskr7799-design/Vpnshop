@@ -147,3 +147,7 @@ assert.deepEqual({length:authCapsule.length,hash:authHash.toString(16)},{"length
 const refundStart=actions.indexOf("function Refunds("), refundEnd=actions.indexOf("\nexport function Invite(",refundStart);
 const refundRecords=actions.slice(refundStart,refundEnd);
 assert.ok(refundStart>=0&&refundEnd>refundStart&&refundRecords.includes("<RecordList")&&refundRecords.includes("<RecordCard")&&refundRecords.includes("refund.initiatorId !== actor")&&refundRecords.includes("retainWhileActive onActivityChange={approvalActivity[refund.id]}")&&refundRecords.includes("payload={{ refundId: refund.id }}"),"Refund records keep exact target and approval recovery");
+
+// W04-03: one current offer presentation, individual action at its source and bulk separate.
+assert.ok(admin.includes("offerAction?.(data.plan, offer, query.isError)")&&workspace.includes("<PlanOfferAction plan={plan} offer={offer} readUnavailable={readUnavailable}/>"),"Current offer actions receive exact row and stale state");
+assert.ok(actions.includes('operation="plan.retire_offer" permission="plans:write" target={plan.id} version={String(plan.revision)} payload={{ offerId: offer.id }}')&&actions.includes('payload={{ publicationId: row.id }}')&&actions.includes("pending?.id === row.id"),"Retirement/cancellation preserve exact targets and pending eligibility");

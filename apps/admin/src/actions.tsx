@@ -4,6 +4,7 @@ import "@vpn/ui/records/style.css";
 import { adminTime, adminNumber } from "./format-presentation";
 import { StatusView } from "@vpn/ui/status";
 import { lookupStatus } from "@vpn/ui/status/core";
+import { offerPublication } from "@vpn/ui/status/registry/offers";
 import { refundApprovalStatus } from "@vpn/ui/status/registry/payments";
 import { financialPreviewAmount } from "./impact-presentation";
 import { panelAccessStatus } from "@vpn/ui/status/registry/access";
@@ -147,6 +148,10 @@ function PublicationHistory({ id }: { id: string }) {
   </>;
 }
 
+export function PlanOfferAction({ plan, offer, readUnavailable }: { plan: Row; offer: Row; readUnavailable: boolean }) {
+  return <Action readUnavailable={readUnavailable} retainWhileActive title={`Снять предложение · ${offer.currency} · ${offer.durationMonths} мес.`}
+    operation="plan.retire_offer" permission="plans:write" target={plan.id} version={String(plan.revision)} payload={{ offerId: offer.id }} />;
+}
 export function PlanActions({ plan, offers, publications, section, readUnavailable = false }: { plan: Row; offers: Row[]; publications: Row[]; section: "publication" | "schedule" | "management"; readUnavailable?: boolean }) {
   const allowed = useCan("plans:write");
   const {entry:recovery}=usePublicationRecovery(allowed ? plan.id : undefined);
@@ -177,22 +182,24 @@ export function PlanActions({ plan, offers, publications, section, readUnavailab
   </ActionRail> : null;
   if (section === "schedule") return <section className="mz-card panel admin-plan-schedule">
     <h2>Расписание публикаций</h2>
-    {groups.pending.length ? <Table recordCards statusSource="/plans/publications" rows={groups.pending} columns={["name", "status", "dueAt", "amountMinor", "durationMonths"]} />
+    {groups.pending.length ? <RecordList label="Запланированные публикации">{groups.pending.map(row => <li key={row.id}>
+      <RecordCard density="compact" reference="Запланированная публикация" title={String(row.name ?? "—")}
+        status={<StatusView presentation={lookupStatus(offerPublication, row.status, "admin")} mode="compact"/>}
+        body={<Facts data={row} keys={["dueAt","amountMinor","durationMonths"]}/>}
+        action={pending?.id === row.id ? <Action readUnavailable={readUnavailable} retainWhileActive title="Отменить запланированную публикацию" operation="plan.cancel_schedule" permission="plans:write"
+          target={plan.id} version={version} payload={{ publicationId: row.id }} context={String(row.name)}/> : undefined}/>
+    </li>)}</RecordList>
       : <p className="admin-meta">Нет запланированных публикаций.</p>}
     {(Boolean(plan.isActive) && !pending || schedule && schedule.phase!=="acknowledged") && <Action readUnavailable={readUnavailable} key={"schedule-"+plan.id} retainWhileActive title="Запланировать изменение" operation="plan.schedule" permission="plans:write"
       target={plan.id} version={version} fields={[...fields, { name: "dueAt", label: "Дата и время", type: "datetime-local" }]}
       renderFields={working => <><p className="admin-meta">Время устройства. Если тариф изменится, запланированная версия не заменит новые условия.</p>{editor.renderFields(working)}</>} />}
-    {pending && <Action readUnavailable={readUnavailable} retainWhileActive title="Отменить запланированную публикацию" operation="plan.cancel_schedule" permission="plans:write"
-      target={plan.id} version={version} payload={{ publicationId: pending.id }} context={String(pending.name)} />}
     <Disclosure label="История запланированных публикаций" onToggle={event => setHistoryOpen(event.currentTarget.open)}>
       {historyOpen && <PublicationHistory id={plan.id}/>}
     </Disclosure>
   </section>;
-  return allowed && (offers.length > 0 || Boolean(plan.isActive)) ? <section className="mz-card panel">
+  return allowed && Boolean(plan.isActive) ? <section className="mz-card panel admin-list-results" aria-label="Управление всеми предложениями">
     <h2>Управление продажами</h2>
-    {offers.map(row => <Action readUnavailable={readUnavailable} retainWhileActive key={row.id} title={`Снять предложение · ${row.currency} · ${row.durationMonths} мес.`}
-      operation="plan.retire_offer" permission="plans:write" target={plan.id} version={version} payload={{ offerId: row.id }} />)}
-    {Boolean(plan.isActive) && <Action readUnavailable={readUnavailable} retainWhileActive title="Снять все предложения тарифа" operation="plan.retire" permission="plans:write" target={plan.id} version={version} />}
+    <Action readUnavailable={readUnavailable} retainWhileActive title="Снять все предложения тарифа" operation="plan.retire" permission="plans:write" target={plan.id} version={version} />
   </section> : null;
 }
 function PanelAccessActions({ row }: { row: Row }) {

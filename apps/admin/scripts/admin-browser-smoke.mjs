@@ -2174,6 +2174,8 @@ try {
       await roleVisit("/plans/fixture-plan");
       await until(text("offer-002"));
       await assertRail("Управление историей предложений",["Обновить данные"]);
+      assert.equal(await evaluate('document.querySelectorAll(".admin-plan-offers > li > details.command").length'),allowed("plans:write")?2:0,"Offer retirement respects role");
+      assert.equal(await evaluate('Boolean(document.querySelector(\'[aria-label="Управление всеми предложениями"]\'))'),allowed("plans:write"),"Bulk retirement respects role");
       assert.equal(await evaluate('Boolean(document.querySelector(".mz-action-rail[aria-label=\\"Основные действия тарифа\\"]"))'),allowed("plans:write"));
       await roleVisit("/operations");
       await until(text("Состояние сервисов"));

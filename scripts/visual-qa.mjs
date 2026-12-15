@@ -658,6 +658,20 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
       if(site==="admin" && ["staff-archive-confirm","staff-restore-confirm","staff-unarchive-confirm"].includes(screen.id)){
         assert.ok(await evaluate(`(() => {const d=document.querySelector("dialog[open]"),r=d?.querySelector('[aria-label="Результат операции"]'),p=d?.querySelector("input[name=password]"),c=d?.querySelector("input[name=code]"),b=d?.querySelector('button[type="submit"]');return !!r&&!!p?.required&&!!c?.required&&!!b&&b.offsetHeight>=44&&d.scrollWidth<=d.clientWidth+1&&!r.querySelector("input");})()`),"Staff lifecycle review and proof at "+width+"px");
       }
+      if(site==="admin" && ["offer-versions","offer-history"].includes(screen.id)){
+        assert.ok(await evaluate(`(() => {
+          const offers=[...document.querySelectorAll(".admin-plan-offers > li")],bulk=document.querySelector('[aria-label="Управление всеми предложениями"]');
+          const titles=["Снять предложение · RUB · 1 мес.","Снять предложение · USD · 3 мес."];
+          return offers.length===2&&offers.every((offer,i)=>{
+            const controls=[...offer.querySelectorAll(":scope > details.command > summary")];
+            return controls.length===1&&controls[0].textContent.trim()===titles[i]&&controls[0].offsetHeight>=44&&controls[0].offsetWidth>=44&&offer.scrollWidth<=offer.clientWidth+1;
+          })&&!!bulk&&!bulk.closest(".admin-plan-offers")&&bulk.querySelector(".command > summary")?.textContent.trim()==="Снять все предложения тарифа";
+        })()`),"Retirement controls stay with individual terms; bulk remains separate at "+width+"px");
+        if(screen.id==="offer-history") assert.ok(await evaluate(`(() => {
+          const card=document.querySelector('[aria-label="Запланированные публикации"] .mz-record-card'),action=card?.querySelector(".mz-record-action .command > summary");
+          return card?.querySelector("h2")?.textContent==="Будущая публикация"&&action?.textContent.trim()==="Отменить запланированную публикацию"&&action.offsetHeight>=44&&card.scrollWidth<=card.clientWidth+1;
+        })()`),"Scheduled cancellation stays inside its record at "+width+"px");
+      }
       metrics.responsive.push({ screen: screen.id, width });
       if (captureScreenshots && snapshotWidths.includes(width)) {
         if (screen.captureSelector) {

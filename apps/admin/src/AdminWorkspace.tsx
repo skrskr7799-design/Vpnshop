@@ -36,7 +36,7 @@ import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigat
 import { Audiences } from "./Audiences";
 import { Action } from "./commands";
 import { PublicationRecoveryProvider, PublicationRecoveryNotice, recoveryScope, usePublicationRecoveryStore } from "./publication-recovery";
-import { RegistrationReview, AccessActions, CustomerCredentials, Invite, OrderActions, PlanActions, PlanCreate, Settings, StaffActions, StaffCreate, UserCreate } from "./actions";
+import { RegistrationReview, AccessActions, CustomerCredentials, Invite, OrderActions, PlanActions, PlanOfferAction, PlanCreate, Settings, StaffActions, StaffCreate, UserCreate } from "./actions";
 import { api, ApiError, adminError } from "./api";
 import { ErrorSignal, type ErrorSignalPresentation } from "@vpn/ui/error-signal";
 import { Session, useCan, useSession, type Principal } from "./session";
@@ -814,7 +814,7 @@ export default function AdminWorkspace() {
           operation="job.requeue" permission="jobs:write" target={row.id} version={String(row.revision)} />}
       </>}</Detail>} />
       <Route path="plans" element={<PlansList />} />
-      <Route path="plans/:id" element={<PlanDetail actions={(plan, offers, publications, section, readUnavailable) => <PlanActions key={section + plan.id} plan={plan} offers={offers} publications={publications} section={section} readUnavailable={readUnavailable} />} />} />
+      <Route path="plans/:id" element={<PlanDetail offerAction={(plan, offer, readUnavailable) => <PlanOfferAction plan={plan} offer={offer} readUnavailable={readUnavailable}/>} actions={(plan, offers, publications, section, readUnavailable) => <PlanActions key={section + plan.id} plan={plan} offers={offers} publications={publications} section={section} readUnavailable={readUnavailable} />} />} />
       <Route path="support" element={<SupportQueue />}>
         <Route path=":id" element={<SupportDetail command={(ticket, _refresh, history) => <SupportActions key={ticket.id} ticket={ticket} history={history} />} />} />
       </Route>
