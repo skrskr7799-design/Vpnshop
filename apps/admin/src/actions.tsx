@@ -1,4 +1,4 @@
-import { EditIcon, RefreshIcon, MonitorIcon, CalendarMinusIcon, KeyIcon, ArrowRightIcon, UserPlusIcon, UsersIcon, AlertTriangleIcon, UserIcon, KeyRoundIcon, ShieldIcon, ClockIcon, CheckIcon, MoreHorizontalIcon } from "@vpn/ui/atelier";
+import { EditIcon, RefreshIcon, MonitorIcon, CalendarMinusIcon, KeyIcon, ArrowRightIcon, UserPlusIcon, UsersIcon, AlertTriangleIcon, UserIcon, KeyRoundIcon, ShieldIcon, ClockIcon, CheckIcon, MoreHorizontalIcon, SessionIcon, HistoryIcon, FingerprintIcon, LogListIcon } from "@vpn/ui/atelier";
 import { DeviceRecord, RecordList, RecordFacts, deviceRecordIcon, shortReference } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
 import { adminTime, adminNumber } from "./format-presentation";
@@ -520,14 +520,18 @@ export function StaffActions({ row }: { row: Row }) {
   }])), []);
   const locked = (...ids: string[]) => ids.some(id => activeIds.includes(id));
   return <>
-    <div className="actions" aria-label="Связанные разделы сотрудника"><Link className="mz-navigation-link" to={`/staff/${row.id}/sessions`}>Сессии сотрудника <ArrowRightIcon size={16}/></Link>
-      {audit && <>
-        <Link className="mz-navigation-link" to={`/audit?actorId=${row.id}`}>Действия сотрудника <ArrowRightIcon size={16}/></Link>
-        <Link className="mz-navigation-link" to={`/audit?entityId=${row.id}`}>История учётной записи <ArrowRightIcon size={16}/></Link>
-      </>}
-      <Link className="mz-navigation-link" to={`/staff/${row.id}/passkeys`}>Ключи сотрудника <ArrowRightIcon size={16}/></Link>
-      <Link className="mz-navigation-link" to={`/staff/${row.id}/resets`}>Заявки на сброс TOTP <ArrowRightIcon size={16}/></Link>
-    </div>
+    <nav className="admin-related-navigation" aria-label="Связанные разделы сотрудника">
+      <h2>Разделы сотрудника</h2>
+      <div className="admin-related-navigation-links">
+        <Link className="mz-navigation-link" to={`/staff/${row.id}/sessions`}><SessionIcon size={20}/><span>Сеансы сотрудника</span><ArrowRightIcon size={16}/></Link>
+        {audit && <>
+          <Link className="mz-navigation-link" to={`/audit?actorId=${row.id}`}><LogListIcon size={20}/><span>Действия сотрудника</span><ArrowRightIcon size={16}/></Link>
+          <Link className="mz-navigation-link" to={`/audit?entityId=${row.id}`}><HistoryIcon size={20}/><span>История учётной записи</span><ArrowRightIcon size={16}/></Link>
+        </>}
+        <Link className="mz-navigation-link" to={`/staff/${row.id}/passkeys`}><FingerprintIcon size={20}/><span>Ключи сотрудника</span><ArrowRightIcon size={16}/></Link>
+        <Link className="mz-navigation-link" to={`/staff/${row.id}/resets`}><ShieldIcon size={20}/><span>Заявки на сброс TOTP</span><ArrowRightIcon size={16}/></Link>
+      </div>
+    </nav>
     {allowed && row.id !== current && row.status === "DEACTIVATED" && <>
       <Action {...identity} title="Переместить в архив" operation="staff.archive" />
       <Action {...identity} title="Восстановить сотрудника" operation="staff.restore"

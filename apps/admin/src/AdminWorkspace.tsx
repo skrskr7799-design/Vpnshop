@@ -27,7 +27,7 @@ import { StaffPasskeys, useStaffPasskeyData } from "./StaffPasskeys";
 import { EmptyState as SemanticEmptyState } from "@vpn/ui/empty";
 import "@vpn/ui/empty/style.css";
 import { useProductBrand } from "./config";
-import { CommandDock, SecuritySymbol, DataListCount, securityCount, SupportChoice, type CommandDockItem, Badge, BrandMark, Button, Disclosure, CodeDisplay, Dialog, EmptyState, InfoTip, Input, LabyrinthBackground, useMobileKeyboard, PageHeader, QuietSignal, SignatureScene, Tabs, Timeline, buttonClass } from "@vpn/ui";
+import { ActionRail, CommandDock, SecuritySymbol, DataListCount, securityCount, SupportChoice, type CommandDockItem, Badge, BrandMark, Button, Disclosure, CodeDisplay, Dialog, EmptyState, InfoTip, Input, LabyrinthBackground, useMobileKeyboard, PageHeader, QuietSignal, SignatureScene, Tabs, Timeline, buttonClass } from "@vpn/ui";
 import { supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -451,13 +451,26 @@ function PlansList() {
     filters={[["active", "В продаже", ["true", "false"]]]} destination={row => "/plans/" + row.id}
     creation={allowed ? {label:"Создание тарифа", render:onActivityChange => <section className="admin-manual-registration"><h2>Создание тарифа</h2><PlanCreate embedded onActivityChange={onActivityChange}/></section>} : undefined} />;
 }
+function StaffNavigation() {
+  const { pathname } = useLocation();
+  const [params] = useSearchParams();
+  const archive = pathname === "/staff" && params.get("status") === "ARCHIVED";
+  return <nav className="admin-customer-list-nav" aria-label="Разделы сотрудников">
+    <Link to="/staff" aria-current={pathname === "/staff" && !archive ? "page" : undefined}>Сотрудники</Link>
+    <Link to="/staff?status=ARCHIVED" aria-current={archive ? "page" : undefined}>Архив</Link>
+    <Link to="/staff/invitations" aria-current={pathname === "/staff/invitations" ? "page" : undefined}>Приглашения</Link>
+  </nav>;
+}
 function StaffList() {
   const allowed = useCan("staff:write");
-  return <List title="Сотрудники" path="/staff"
+  const [params] = useSearchParams();
+  const archive = params.get("status") === "ARCHIVED";
+  return <List title={archive ? "Архив сотрудников" : "Сотрудники"} path="/staff"
+    listTitle={archive ? "Архив сотрудников" : "Сотрудники"} emptyTitle={archive ? "В архиве пока нет сотрудников" : undefined}
     columns={["username", "role", "status", "activeSessions", "displayName", "enrollmentState", "createdAt", "lastLoginAt"]}
     filters={[["q", "Имя пользователя"], ["role", "Роль", ["OWNER", "ADMIN", "SUPPORT"]], ["status", "Статус", ["ACTIVE", "BLOCKED", "DEACTIVATED", "ARCHIVED"]]]}
     destination={row => "/staff/" + row.id} creation={allowed ? {label:"Добавление сотрудника", icon:UserPlusIcon, render:onActivityChange => <StaffOnboarding onActivityChange={onActivityChange}/>} : undefined}>
-    <Link className="mz-navigation-link" to="/staff/invitations">История приглашений</Link>
+    <StaffNavigation/>
   </List>;
 }
 function OwnSessions() {
@@ -762,7 +775,7 @@ export default function AdminWorkspace() {
         <List title="Приглашения сотрудников" path="/staff/invitations" columns={["email","role","status","expiresAt","id"]}
           actions={rows => rows.filter(r => r.status === "ACTIVE").map(r =>
             <Action key={r.id} title={"Отозвать приглашение · " + r.email} operation="staff.invite.revoke" permission="staff:write"
-              target={r.id} version={String(r.expiresAt)} context={String(r.email)} />)} />
+              target={r.id} version={String(r.expiresAt)} context={String(r.email)} />)}><StaffNavigation/></List>
       </Permit>} />
       <Route path="staff/:id/passkeys" element={<Permit permission="staff:read">
         <Detail title="Ключи сотрудника" path="/staff">{staff => <List title="Ключи доступа" nested path={`/staff/${staff.id}/passkeys`}
@@ -776,12 +789,12 @@ export default function AdminWorkspace() {
       <Route path="staff/:id/resets" element={<Permit permission="staff:read">
         <Detail title="Восстановление TOTP" path="/staff">{staff => <List title="Заявки на сброс TOTP" nested path={`/staff/${staff.id}/resets`}
           columns={["caseId","status","expiresAt","actorId","approvedBy","id"]} actions={rows => rows.map(r =>
-            <div key={r.id}>{r.canApprove === true && <Action title={"Одобрить сброс TOTP · " + r.caseId}
+            <ActionRail key={r.id} label={"Действия по заявке · " + r.caseId} appearance="hybrid" layout="disclosures">{r.canApprove === true && <Action title={"Одобрить сброс TOTP · " + r.caseId}
               operation="staff.totp.approve" payload={{ requestId:r.id }} permission="staff:write" version={String(staff.version)}
               target={staff.id} context={String(staff.username)} />}
               {r.status === "PENDING" && <Action title={"Отменить заявку · " + r.caseId} operation="staff.totp.cancel"
                 payload={{ requestId:r.id }} permission="staff:write" version={String(staff.version)} target={staff.id}
-                context={String(staff.username)} />}</div>)} />}</Detail>
+                context={String(staff.username)} />}</ActionRail>)} />}</Detail>
       </Permit>} />
       <Route path="staff/:id/sessions" element={<Permit permission="staff:read">
         <Detail title="Сессии сотрудника" path="/staff">{staff => <List title="Сеансы" nested path={`/staff/${staff.id}/sessions`}

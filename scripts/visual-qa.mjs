@@ -611,6 +611,17 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         for(const label of ["Изменения на панели разрешены","Привязка к панели","Удержания доступа","Привязка подтверждена","Подтверждённая ревизия"])assert.ok(labels.includes(label),"Missing subscription label: "+label);
         for(const label of ["canChange","binding","holds","confirmedAt","confirmedRevision"])assert.ok(!labels.includes(label),"Raw subscription field: "+label);
       }
+      if(site==="admin" && ["staff","staff-archive","staff-invites"].includes(screen.id)){
+        const expected=screen.id==="staff-archive"?"/staff?status=ARCHIVED":screen.id==="staff-invites"?"/staff/invitations":"/staff";
+        assert.ok(await evaluate(`(() => {const n=document.querySelector('[aria-label="Разделы сотрудников"]');const a=[...n.querySelectorAll("a")];return a.length===3&&a.filter(e=>e.getAttribute("aria-current")==="page").length===1&&n.querySelector('[aria-current="page"]').getAttribute("href")===${JSON.stringify(expected)}&&a.every(e=>e.offsetHeight>=44&&e.offsetWidth>=44&&e.scrollWidth<=e.clientWidth+1);})()`),"Staff navigation active context at "+width+"px");
+        if(screen.id==="staff-archive")assert.ok(await evaluate('document.querySelector("main h1")?.textContent==="Архив сотрудников"'),"Explicit archive heading");
+      }
+      if(site==="admin" && screen.id==="staff-details"){
+        assert.ok(await evaluate(`(() => {const nav=document.querySelector('nav[aria-label="Связанные разделы сотрудника"]');const links=[...nav.querySelectorAll("a")];return links.length===5&&links.every(a=>a.offsetHeight>=44&&a.offsetWidth>=44&&a.querySelectorAll("svg").length===2&&a.scrollWidth<=a.clientWidth+1)&&!nav.querySelector("button,summary");})()`),"Staff related route bounds and native link semantics at "+width+"px");
+      }
+      if(site==="admin" && screen.id==="staff-resets"){
+        assert.ok(await evaluate(`(() => {const rail=document.querySelector('.mz-action-rail[data-layout="disclosures"]');const rows=[...rail.querySelectorAll(":scope > details > summary")];const a=rows[0]?.getBoundingClientRect(),b=rows[1]?.getBoundingClientRect();return rows.length===2&&rows.every(e=>e.offsetHeight>=44&&e.offsetWidth>=44)&&(b.top-a.bottom>=7||b.left-a.right>=7);})()`),"TOTP actions retain a visible gap at "+width+"px");
+      }
       metrics.responsive.push({ screen: screen.id, width });
       if (captureScreenshots && snapshotWidths.includes(width)) {
         if (screen.captureSelector) {

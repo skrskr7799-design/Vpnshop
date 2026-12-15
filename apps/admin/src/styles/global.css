@@ -803,3 +803,13 @@
   .admin-grant-durations .mz-command-choice > svg { width:12px; }
   .admin-initial-grant > .mz-living-action { width:100%; }
 }
+
+/* W03-02A: related routes are navigation, not disclosure or command actions. */
+.admin-related-navigation { display:grid; gap:var(--mz-space-2); min-width:0; }
+.admin-related-navigation h2 { font-size:.85rem; font-weight:600; color:var(--mz-secondary); margin:0; }
+.admin-related-navigation-links { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap:var(--mz-space-1) var(--mz-space-2); min-width:0; }
+.admin-related-navigation-links > .mz-navigation-link { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:var(--mz-space-2); min-height:48px; padding:var(--mz-space-2); color:var(--mz-text); border-block-end:1px solid var(--mz-line); }
+.admin-related-navigation-links > .mz-navigation-link > svg { color:var(--mz-violet); }
+.admin-related-navigation-links > .mz-navigation-link > svg:last-child { color:var(--mz-secondary); }
+.admin-related-navigation-links > .mz-navigation-link > span { min-width:0; overflow-wrap:anywhere; }
+.admin-related-navigation-links > .mz-navigation-link:hover { color:var(--mz-violet-hover); background:var(--mz-hover); border-radius:var(--mzt-geometry-dense); }
