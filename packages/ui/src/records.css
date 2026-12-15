@@ -82,6 +82,7 @@
 .mz-record-value { font-size: 1.1rem; font-weight: 650; font-variant-numeric: tabular-nums; }
 .mz-record-action { display: flex; justify-content: end; align-items: center; }
 .mz-record-action > :is(a,button) { min-block-size: 44px; min-inline-size: 44px; max-inline-size: 100%; overflow-wrap: anywhere; }
+.mz-record-action > :is(.mz-disclosure,.mz-action-rail[data-layout="disclosures"]) { flex:1 1 100%; min-inline-size:0; max-inline-size:100%; }
 .mz-record-details { display: grid; gap: var(--mz-space-2); }
 .mz-record-details > * { min-inline-size: 0; }
 @media (max-width: 360px) {

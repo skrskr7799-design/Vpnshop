@@ -236,9 +236,9 @@ const server = createServer(async (req, res) => {
   if (path === "/api/jobs") return json(pages([job]));
   if (path === "/api/jobs/job-pending") return json(job);
   if (path === "/api/staff") return json(pages([searchParams.get("status")==="ARCHIVED" ? {...staff,status:"ARCHIVED"} : staff]));
-  if (path === "/api/staff/invitations") return json(pages([{id:"invite-04",email:"new@example.invalid",role:"SUPPORT",status:"ACTIVE",expiresAt:now}]));
-  if (path === "/api/staff/staff-001/resets") return json(pages([{id:"reset-04",caseId:"CASE-04",actorId:"other",canApprove:true,status:"PENDING",expiresAt:now}]));
-  if (path === "/api/staff/staff-001/passkeys") return json(pages([{id:"key-04",label:"Ключ оператора",createdAt:now,lastUsedAt:null}]));
+  if (path === "/api/staff/invitations") return json(pages([{id:"invite-04",email:"new@example.invalid",role:"SUPPORT",status:"ACTIVE",expiresAt:now},{id:"invite-05",email:"used@example.invalid",role:"ADMIN",status:"CONSUMED",expiresAt:now}]));
+  if (path === "/api/staff/staff-001/resets") return json(pages([{id:"reset-04",caseId:"CASE-04",actorId:"other",canApprove:true,status:"PENDING",expiresAt:now},{id:"reset-05",caseId:"CASE-05",actorId:"other",canApprove:false,status:"CANCELED",expiresAt:now}]));
+  if (path === "/api/staff/staff-001/passkeys") return json(pages([{id:"key-04",label:"Ключ оператора",createdAt:now,lastUsedAt:null},{id:"key-05",label:"Резервный ключ",createdAt:now,lastUsedAt:now}]));
   if (path === "/api/staff/retired") return json({...staff,id:"retired",status:"DEACTIVATED"});
   if (path === "/api/staff/staff-001") return json(staff);
   if (path === "/api/staff/staff-001/sessions" || path === "/api/auth/sessions") {

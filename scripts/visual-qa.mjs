@@ -619,6 +619,20 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
       if(site==="admin" && screen.id==="staff-details"){
         assert.ok(await evaluate(`(() => {const nav=document.querySelector('nav[aria-label="Связанные разделы сотрудника"]');const links=[...nav.querySelectorAll("a")];return links.length===5&&links.every(a=>a.offsetHeight>=44&&a.offsetWidth>=44&&a.querySelectorAll("svg").length===2&&a.scrollWidth<=a.clientWidth+1)&&!nav.querySelector("button,summary");})()`),"Staff related route bounds and native link semantics at "+width+"px");
       }
+      if(site==="admin" && ["staff-keys","staff-invites","staff-resets"].includes(screen.id)){
+        const expected=screen.id==="staff-keys"?["key-04","key-05"]:screen.id==="staff-invites"?["invite-04","invite-05"]:["reset-04","reset-05"];
+        assert.ok(await evaluate(`(() => {
+          const host=document.querySelector(".admin-list-results .mz-record-list");
+          const cards=[...host.querySelectorAll(":scope > li > .mz-record-card")];
+          const ids=${JSON.stringify(expected)};
+          const counts=${JSON.stringify(screen.id==="staff-keys"?[1,1]:screen.id==="staff-invites"?[1,0]:[2,0])};
+          return cards.length===ids.length && cards.every((card,i)=>{
+            const facts=card.querySelector(".mz-record-facts"),controls=[...card.querySelectorAll(".mz-record-action .command > summary")];
+            return facts?.textContent.includes(ids[i])&&card.scrollWidth<=card.clientWidth+1&&controls.length===counts[i]&&controls.every(e=>e.offsetHeight>=44&&e.offsetWidth>=44);
+          }) && !host.querySelector("table");
+        })()`),"Staff records retain exact identity and eligible row actions at "+width+"px");
+        if(screen.id==="staff-keys") assert.ok(await evaluate(`(() => {const bulk=document.querySelector('[aria-label="Действия со всеми ключами"]');return !!bulk&&!bulk.closest(".mz-record-list")&&bulk.querySelector(".command > summary")?.textContent.trim()==="Отозвать все ключи и завершить сеансы";})()`),"Bulk key action stays outside individual records");
+      }
       if(site==="admin" && screen.id==="staff-resets"){
         assert.ok(await evaluate(`(() => {const rail=document.querySelector('.mz-action-rail[data-layout="disclosures"]');const rows=[...rail.querySelectorAll(":scope > details > summary")];const a=rows[0]?.getBoundingClientRect(),b=rows[1]?.getBoundingClientRect();return rows.length===2&&rows.every(e=>e.offsetHeight>=44&&e.offsetWidth>=44)&&(b.top-a.bottom>=7||b.left-a.right>=7);})()`),"TOTP actions retain a visible gap at "+width+"px");
       }

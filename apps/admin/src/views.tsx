@@ -379,7 +379,7 @@ export function sessionQuery(params: URLSearchParams) {
 
 export function List({ title, path, columns, filters = [], destination, children, actions, nested = false, hideHeading = false, polling, footer, listTitle, emptyTitle, priority, renderRows, creation }: {
   title: string; path: string; columns: string[]; filters?: Filter[]; destination?: (row: Row) => string;
-  children?: ReactNode; actions?: (rows: Row[]) => ReactNode; nested?: boolean; hideHeading?: boolean; polling?: number; footer?: ReactNode; listTitle?: string; emptyTitle?: string; priority?: string[]; renderRows?: (rows: Row[]) => ReactNode;
+  children?: ReactNode; actions?: (rows: Row[]) => ReactNode; nested?: boolean; hideHeading?: boolean; polling?: number; footer?: ReactNode; listTitle?: string; emptyTitle?: string; priority?: string[]; renderRows?: (rows: Row[], actionsAvailable: boolean) => ReactNode;
   creation?: { label: string; icon?: IconName | ComponentType<{ size?: number }>; render: (onActivityChange: (active: boolean) => void) => ReactNode };
 }) {
   const [params, setParams] = useSearchParams();
@@ -505,7 +505,7 @@ export function List({ title, path, columns, filters = [], destination, children
       {actionCount === 0 ? <DataListHeader title={search ? "Результаты поиска" : listTitle ?? listTitles[path] ?? "Список"} count={data.items.length} formatCount={adminNumber}/> : null}
       {staleList && <p className="mz-load-stale-list" role="status">Показаны последние доступные данные.</p>}
       {data.enabled === false && path.endsWith("/passkeys") ? <p>Просмотр ключей текущего домена недоступен.</p> :
-        renderRows && data.items.length ? renderRows(data.items) : path === "/audit" && data.items.length ? <AuditEvents rows={data.items} /> :
+        renderRows && data.items.length ? renderRows(data.items, !query.isError && !staleList && data.enabled !== false) : path === "/audit" && data.items.length ? <AuditEvents rows={data.items} /> :
         <Table recordCards={compactRecords} statusSource={path} rows={data.items} columns={columns} destination={destination} compactUsers={path === "/users"}
           allColumns={allColumns} priority={resolvedPriority} emptyTitle={emptyTitle ?? listEmptyTitles[path]} support={path === "/support/cases"} orderList={path === "/orders"}
           filtered={Boolean(search) || filters.some(([field]) => Boolean(params.get(field)))} paginated={!search && params.has("cursor")} emptyConfirmed={emptyConfirmed} />}

@@ -100,6 +100,13 @@ assert.ok(staffPasskeys.includes('<RecordCard density="compact"') && staffPasske
 assert.ok(workspace.includes('<ProcessingProgress label="Прогресс сверки"') && !workspace.includes('<progress aria-label="Прогресс сверки"'), "Inventory uses shared processing progress");
 assert.ok(admin.includes('recordCards={compactRecords}') && admin.includes('!["/users", "/staff", "/plans", "/support/cases", "/audit"].includes(path)'), "Ordinary List records use shared compact geometry without overriding specialized records");
 assert.ok(workspace.includes('priority={["code", "remoteUserId", "userId", "adoptionState"]}') && workspace.includes('className="admin-diagnostic-actions"'), "Inventory finding density retains protected action groups");
+for(const name of ["StaffInvitationRecords","ManagedStaffKeyRecords","StaffRecoveryRecords"]) {
+  const start=workspace.indexOf("function "+name+"("),end=workspace.indexOf("\nfunction ",start+1);
+  assert.ok(start>=0&&end>start,"Staff record adapter exists: "+name);
+  const source=workspace.slice(start,end);
+  assert.ok(source.includes("<RecordList")&&source.includes("<RecordCard")&&source.includes("<Facts")&&source.includes('useCan("staff:write") && actionsAvailable'),"Staff record composition and action gate: "+name);
+}
+assert.ok(admin.includes("renderRows(data.items, !query.isError && !staleList && data.enabled !== false)"),"Custom list records receive read availability from List");
 console.log("MZT record guard: shared records, protected device command and five capsule source sections and admin Facts coverage verified");
 
 // Final MF-04 coverage inventory: lexical, not a semantic or dead-CSS proof.

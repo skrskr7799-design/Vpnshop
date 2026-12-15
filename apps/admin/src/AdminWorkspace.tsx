@@ -7,7 +7,7 @@ import { ProcessingProgress, processingFraction } from "@vpn/ui/progress";
 import "@vpn/ui/progress/style.css";
 import { WorkspaceOpening } from "./WorkspaceOpening";
 import { productDiagnosticFacts, serviceDiagnosticFacts } from "./diagnostic-presentation";
-import { Identity, RecordFacts, RecordList, shortReference } from "@vpn/ui/records";
+import { Identity, RecordCard, RecordFacts, RecordList, shortReference } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
 import { adminTime, adminNumber, adminTimeContext } from "./format-presentation";
 import { parseDisplayInstant } from "@vpn/shared/format/temporal";
@@ -18,6 +18,7 @@ import { StatusSymbol } from "@vpn/ui/status/symbols";
 import { lookupStatus } from "@vpn/ui/status/core";
 import { supportStatus as ticketStates, supportPriority as ticketPriorities } from "@vpn/ui/status/registry/support";
 import { userStatus, staffLifecycle as staffStatus } from "@vpn/ui/status/registry/accounts";
+import { staffInvitation, staffRecovery } from "@vpn/ui/status/registry/security";
 import { accountActivation } from "@vpn/ui/status/registry/activation";
 import { deliveryStatus } from "@vpn/ui/status/registry/access";
 import { subscriptionRight } from "@vpn/ui/status/registry/subscriptions";
@@ -461,6 +462,50 @@ function StaffNavigation() {
     <Link to="/staff/invitations" aria-current={pathname === "/staff/invitations" ? "page" : undefined}>Приглашения</Link>
   </nav>;
 }
+function StaffInvitationRecords({ rows, actionsAvailable }: { rows: Row[]; actionsAvailable: boolean }) {
+  const allowed = useCan("staff:write") && actionsAvailable;
+  return <RecordList label="Приглашения сотрудников">{rows.map(row => <li key={row.id}>
+    <RecordCard density="compact" reference="Приглашение" title={typeof row.email === "string" ? row.email : "—"}
+      status={<StatusView presentation={lookupStatus(staffInvitation, row.status, "admin")} mode="compact"/>}
+      body={<Facts data={row} keys={["role","expiresAt","id"]}/>}
+      action={allowed && row.status === "ACTIVE" ? <Action title={"Отозвать приглашение · " + row.email} triggerLabel="Отозвать приглашение"
+        operation="staff.invite.revoke" permission="staff:write" target={row.id} version={String(row.expiresAt)} context={String(row.email)}/> : undefined}/>
+  </li>)}</RecordList>;
+}
+function ManagedStaffKeyRecords({ rows, staff, actionsAvailable }: { rows: Row[]; staff: Row; actionsAvailable: boolean }) {
+  const allowed = useCan("staff:write") && actionsAvailable;
+  return <>
+    <RecordList label="Ключи доступа">{rows.map(row => <li key={row.id}>
+      <RecordCard density="compact" reference={<span className="admin-passkey-symbol"><SecuritySymbol kind="passkey"/>Ключ доступа</span>}
+        title={typeof row.label === "string" ? row.label : "—"}
+        body={<Facts data={row} keys={["createdAt","lastUsedAt","id"]}/>}
+        action={allowed ? <Action title={"Отозвать ключ · " + row.label + " · " + shortReference(row.id)} triggerLabel="Отозвать ключ"
+          operation="staff.passkey.revoke" payload={{ keyId:row.id }} permission="staff:write" version={String(staff.version)}
+          target={staff.id} context={String(staff.username)}/> : undefined}/>
+    </li>)}</RecordList>
+    {allowed && rows.length > 0 && <section className="admin-list-results" aria-label="Действия со всеми ключами">
+      <h2>Все ключи</h2>
+      <Action title="Отозвать все ключи и завершить сеансы" operation="staff.passkeys.revoke" permission="staff:write"
+        version={String(staff.version)} target={staff.id} context={String(staff.username)}/>
+    </section>}
+  </>;
+}
+function StaffRecoveryRecords({ rows, staff, actionsAvailable }: { rows: Row[]; staff: Row; actionsAvailable: boolean }) {
+  const allowed = useCan("staff:write") && actionsAvailable;
+  return <RecordList label="Заявки на сброс TOTP">{rows.map(row => <li key={row.id}>
+    <RecordCard density="compact" reference="Дело восстановления" title={typeof row.caseId === "string" ? row.caseId : "—"}
+      status={<StatusView presentation={lookupStatus(staffRecovery, row.status, "admin")} mode="compact"/>}
+      body={<Facts data={row} keys={["expiresAt","actorId","approvedBy","id"]}/>}
+      action={allowed && (row.canApprove === true || row.status === "PENDING") ? <ActionRail label={"Действия по заявке · " + row.caseId} appearance="hybrid" layout="disclosures">
+        {row.canApprove === true && <Action title={"Одобрить сброс TOTP · " + row.caseId} triggerLabel="Одобрить сброс TOTP"
+          operation="staff.totp.approve" payload={{ requestId:row.id }} permission="staff:write" version={String(staff.version)}
+          target={staff.id} context={String(staff.username)}/>}
+        {row.status === "PENDING" && <Action title={"Отменить заявку · " + row.caseId} triggerLabel="Отменить заявку"
+          operation="staff.totp.cancel" payload={{ requestId:row.id }} permission="staff:write" version={String(staff.version)}
+          target={staff.id} context={String(staff.username)}/>}
+      </ActionRail> : undefined}/>
+  </li>)}</RecordList>;
+}
 function StaffList() {
   const allowed = useCan("staff:write");
   const [params] = useSearchParams();
@@ -773,28 +818,17 @@ export default function AdminWorkspace() {
       </>}</Detail></Permit>} />
       <Route path="staff/invitations" element={<Permit permission="staff:read">
         <List title="Приглашения сотрудников" path="/staff/invitations" columns={["email","role","status","expiresAt","id"]}
-          actions={rows => rows.filter(r => r.status === "ACTIVE").map(r =>
-            <Action key={r.id} title={"Отозвать приглашение · " + r.email} operation="staff.invite.revoke" permission="staff:write"
-              target={r.id} version={String(r.expiresAt)} context={String(r.email)} />)}><StaffNavigation/></List>
+          emptyTitle="Приглашений пока нет" renderRows={(rows, actionsAvailable) => <StaffInvitationRecords rows={rows} actionsAvailable={actionsAvailable}/>}><StaffNavigation/></List>
       </Permit>} />
       <Route path="staff/:id/passkeys" element={<Permit permission="staff:read">
         <Detail title="Ключи сотрудника" path="/staff">{staff => <List title="Ключи доступа" nested path={`/staff/${staff.id}/passkeys`}
-          columns={["label","createdAt","lastUsedAt","id"]} actions={rows => rows.length ? <>
-            {rows.map(r => <Action key={r.id} title={"Отозвать ключ · " + r.label + " · " + shortReference(r.id)}
-              operation="staff.passkey.revoke" payload={{ keyId:r.id }} permission="staff:write" version={String(staff.version)}
-              target={staff.id} context={String(staff.username)} />)}
-            <Action title="Отозвать все ключи и завершить сеансы" operation="staff.passkeys.revoke" permission="staff:write"
-              version={String(staff.version)} target={staff.id} context={String(staff.username)} /></> : null} />}</Detail>
+          columns={["label","createdAt","lastUsedAt","id"]} emptyTitle="Ключей доступа пока нет"
+          renderRows={(rows, actionsAvailable) => <ManagedStaffKeyRecords rows={rows} staff={staff} actionsAvailable={actionsAvailable}/>}/>}</Detail>
       </Permit>} />
       <Route path="staff/:id/resets" element={<Permit permission="staff:read">
         <Detail title="Восстановление TOTP" path="/staff">{staff => <List title="Заявки на сброс TOTP" nested path={`/staff/${staff.id}/resets`}
-          columns={["caseId","status","expiresAt","actorId","approvedBy","id"]} actions={rows => rows.map(r =>
-            <ActionRail key={r.id} label={"Действия по заявке · " + r.caseId} appearance="hybrid" layout="disclosures">{r.canApprove === true && <Action title={"Одобрить сброс TOTP · " + r.caseId}
-              operation="staff.totp.approve" payload={{ requestId:r.id }} permission="staff:write" version={String(staff.version)}
-              target={staff.id} context={String(staff.username)} />}
-              {r.status === "PENDING" && <Action title={"Отменить заявку · " + r.caseId} operation="staff.totp.cancel"
-                payload={{ requestId:r.id }} permission="staff:write" version={String(staff.version)} target={staff.id}
-                context={String(staff.username)} />}</ActionRail>)} />}</Detail>
+          columns={["caseId","status","expiresAt","actorId","approvedBy","id"]} emptyTitle="Заявок на сброс TOTP пока нет"
+          renderRows={(rows, actionsAvailable) => <StaffRecoveryRecords rows={rows} staff={staff} actionsAvailable={actionsAvailable}/>}/>}</Detail>
       </Permit>} />
       <Route path="staff/:id/sessions" element={<Permit permission="staff:read">
         <Detail title="Сессии сотрудника" path="/staff">{staff => <List title="Сеансы" nested path={`/staff/${staff.id}/sessions`}
