@@ -24,12 +24,20 @@ import { audienceDelivery, noticeReadState } from "./registry/notifications";
 import { audienceResult } from "./registry/audiences";
 import { auditOutcome } from "./registry/audit";
 const registries = { staffEnrollment, identityUsability, metricAttention, panelAdoption, supportStatus, supportPriority, orderStatus, orderState, paymentStatus, paymentAttemptStatus, refundApprovalStatus, financeCaseStatus, moneyStatus, subscriptionRight, subscriptionWarning, deliveryStatus, panelAccessStatus, connectionState, linkPolicy, userStatus, staffStatus, registrationState, accountActivation, sessionState, emailState, credentialState, offerPublication, offerSale, fulfillmentJob, observationState, integrationConfig, featureAvailability, panelInventory, audienceDelivery, noticeReadState, audienceResult, auditOutcome };
+// The original lab is a frozen historical artifact. Only explicitly reviewed
+// post-baseline additions are excluded from its parity check, never from runtime coverage.
+const postBaselineEntries = new Set(["refundApprovalStatus:EXPIRED"]);
+const historicalRegistries = Object.fromEntries(Object.entries(registries).map(([name, registry]) => [
+  name, Object.fromEntries(Object.entries(registry).filter(([code]) => !postBaselineEntries.has(name + ":" + code))),
+]));
 const lab = readFileSync(new URL("../../../../docs/design/MZT_Status_Lab.html", import.meta.url), "utf8");
 describe("MZT Status Lab", () => {
   it("contains every historical registry entry and identical original SVG geometry", () => {
     const rows = [...lab.matchAll(/<div class="registry-row" data-registry="([^"]+)" data-code="([^"]+)" data-symbol="([^"]+)">([\s\S]*?)(?=<div class="registry-row"|<\/details>)/g)];
-    expect(rows).toHaveLength(Object.values(registries).reduce((n, registry) => n + Object.keys(registry).length, 0));
-    for (const [name, registry] of Object.entries(registries)) for (const [code, entry] of Object.entries(registry)) {
+    expect(rows).toHaveLength(159);
+    expect(rows).toHaveLength(Object.values(historicalRegistries).reduce((n, registry) => n + Object.keys(registry).length, 0));
+    expect(new Set(rows.map(row => row[1] + ":" + row[2])).size).toBe(rows.length);
+    for (const [name, registry] of Object.entries(historicalRegistries)) for (const [code, entry] of Object.entries(registry)) {
       const row = rows.find(item => item[1] === name && item[2] === code);
       expect(row?.[3]).toBe(entry.symbol);
       expect(row?.[4]).toContain(entry.customer.label);
@@ -81,6 +89,13 @@ it("renders a self-contained Atelier comparison lab from the current runtime", (
   expect(html).not.toMatch(/<script\b|\son\w+=|(?:src|href)="https?:\/\//i);
   expect(html).toContain('data-code="CURRENT"');
   expect(html).toContain('data-code="REGISTERED"');
+  for (const key of postBaselineEntries) {
+    const [name, code] = key.split(":");
+    expect(registries[name]?.[code]).toBeTruthy();
+    expect(html).toContain('data-registry="' + name + '" data-code="' + code + '"');
+  }
+  expect(refundApprovalStatus.EXPIRED).toMatchObject({ tone:"neutral", symbol:"hourglass", customer:{label:"Истекло"} });
+  expect(lab).not.toContain('data-registry="refundApprovalStatus" data-code="EXPIRED"');
   for (const variant of ["check","x","alert"]) expect(html).toContain(renderToStaticMarkup(icon("shield",20,variant)));
   const output=process.env.MZT_ATELIER_STATUS_LAB;
   if(output){mkdirSync(dirname(output),{recursive:true});writeFileSync(output,html,"utf8");}
