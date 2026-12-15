@@ -266,7 +266,7 @@ function InitialGrant({ row, offer }: { row: Row; offer: InitialOffer }) {
   const customer = String(row.mztName ?? row.email ?? row.id);
   const chooseMode = (next: GrantMode) => { setMode(next); setManualConfirmed(false); };
   return <Action title="Выдать подписку" operation="subscription.initial" permission="subscription:initial"
-    target={row.id} version={offer.version} priority="primary" retainWhileActive confirmationAppearance="contour"
+    target={row.id} version={offer.version} priority="primary" retainWhileActive
     context={customer} submitDisabled={offer.manual && !manualConfirmed}
     payload={{ term, manual: false, ...(preset ? { expiresAt: preset } : {}) }}
     fields={[

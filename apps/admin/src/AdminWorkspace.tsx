@@ -506,7 +506,7 @@ function OwnSessions() {
         <Action title="Изменить пароль" operation="staff.self.password.change" permission="security:self"
           target={me.user.id} version={me.security.version} after={() => window.location.reload()}
           context={me.user.username} retainWhileActive onActivityChange={setPasswordActive}
-          triggerPresentation={{variant:"group",description:"Управление учётными данными"}} confirmationAppearance="contour"
+          triggerPresentation={{variant:"group",description:"Управление учётными данными"}}
           formPresentation={{
             className:"admin-self-password", confirmLabel:"Подтвердить изменение пароля",
             afterReason:() => <QuietSignal tone="attention" title="Потребуется повторный вход">Ключи доступа и второй фактор сохранятся.</QuietSignal>,

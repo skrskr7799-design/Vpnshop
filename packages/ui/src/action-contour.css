@@ -1,4 +1,4 @@
-/* Opt-in semantic Contour, without changing protected original styles or legacy buttons. */
+/* Default semantic Contour for full actions; compact icon controls keep their own appearance. */
 .mz-button--attention.mz-action-contour {--mz-contour-tone:var(--mz-warning);--mz-contour-border:var(--mz-action-attention-border)}
 .mz-button--danger.mz-action-contour {--mz-contour-tone:var(--mz-danger);--mz-contour-border:var(--mz-action-critical-border)}
 .mz-button.mz-action-contour:not(:disabled) {background:var(--mz-surface);color:var(--mz-text);border-color:var(--mz-contour-border)}

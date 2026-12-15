@@ -1,4 +1,4 @@
-import { PlusIcon, EditIcon } from "@vpn/ui/atelier";
+import { PlusIcon, EditIcon, FingerprintIcon } from "@vpn/ui/atelier";
 import { adminTime } from "./format-presentation";
 import { RecordCard, RecordList, RecordFacts } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
@@ -109,6 +109,7 @@ export function StaffPasskeys({ embedded = false }: { embedded?: boolean } = {})
         </SecurePanel>}
         {issue && <ErrorSignal presentation={issue} appearance="edge" />}
         <Button type="submit" variant={operation.kind === "remove" ? "danger" : undefined} loading={busy}>
+          {operation.kind === "remove" && !busy && <FingerprintIcon size={16}/>}
           {operation.kind === "remove" ? "Отозвать" : "Продолжить"}
         </Button>
       </form>}

@@ -19,6 +19,7 @@ async function scan(dir) {
     const path=relative(root,absolute).replaceAll("\\","/");
     const source=await readFile(absolute,"utf8");
     files++;
+    assert.doesNotMatch(source, /\bconfirmationAppearance\b|\bappearance=["\x27]contour["\x27]|\bmz-action-contour\b/, path + ": semantic Contour is the shared Button default, not a local opt-in");
     const count=[...source.matchAll(/<button\b/g)].length;
     if(count) raw.set(path,count);
     buttons += [...source.matchAll(/<(?:Button|IconButton|LivingActionButton)\b/g)].length;

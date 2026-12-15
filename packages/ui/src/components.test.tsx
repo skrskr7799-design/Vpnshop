@@ -4,18 +4,23 @@ import { describe, expect, it } from "vitest";
 import { ActionPortal, IconButton, Card, Dialog, SignatureScene, SupportHeader, SecuritySymbol, securityCount, CommandDock, SupportStatusSymbol, SupportPrioritySymbol, SupportChoice, NotificationCount, PlatformSelector, SectionCapsule, BrandMark, Button, LivingActionButton, LivingActionStatus, ConfirmDialog, ConfirmationBridge, ImpactPreview, FinancialImpact, SecurePanel, SecureConfirmationDialog, EmptyState, ErrorState, Skeleton, Disclosure, PageHeader, MobileNavigation, FormField, Input, LabyrinthBackground, BrandOpening, SubscriptionChronograph, StatusIndicator, statusTone, Badge, Checkbox, Switch, MessageComposer, Conversation, ConversationDay, ConversationMessage, Timeline, ActionRail, DataListCount, DataListHeader, FilterSwitch, EventLog, Feedback, QuietSignal, Toast, ObservationStatus, MetricCard } from "./index";
 
 describe("MZT UI semantics", () => {
-  it("opts into Contour for semantic actions only and keeps the existing execution button", () => {
+  it("defaults to Contour for full semantic actions and preserves compact and ordinary controls", () => {
     for (const variant of ["primary","secondary","quiet"] as const) {
-      expect(renderToStaticMarkup(<Button variant={variant} appearance="contour">Открыть</Button>)).toBe(renderToStaticMarkup(<Button variant={variant}>Открыть</Button>));
+      expect(renderToStaticMarkup(<Button variant={variant}>Открыть</Button>)).not.toContain("mz-action-contour");
+      expect(renderToStaticMarkup(<LivingActionButton variant={variant} label="Открыть"/>)).not.toContain("mz-living-action-icon");
     }
     for (const variant of ["attention","danger"] as const) {
-      expect(renderToStaticMarkup(<Button variant={variant}>Действие</Button>)).not.toContain("mz-action-contour");
-      const ready = renderToStaticMarkup(<LivingActionButton variant={variant} appearance="contour" icon="shield" label="Подтвердить" type="submit"/>);
+      expect(renderToStaticMarkup(<Button variant={variant}>Действие</Button>)).toContain("mz-action-contour");
+      const compact = renderToStaticMarkup(<IconButton variant={variant} icon="shield" label="Действие"/>);
+      expect(compact).toContain("mz-button--"+variant);
+      expect(compact).not.toContain("mz-action-contour");
+      expect(renderToStaticMarkup(<LivingActionButton variant={variant} label="Подтвердить"/>)).toContain("mz-living-action-icon");
+      const ready = renderToStaticMarkup(<LivingActionButton variant={variant} icon="shield" label="Подтвердить" type="submit"/>);
       expect(ready).toContain("mz-button--"+variant);
       expect(ready).toContain("mz-action-contour");
       expect(ready).toContain('class="mz-living-action-icon" aria-hidden="true"');
       expect(ready).toContain('type="submit"');
-      const busy = renderToStaticMarkup(<LivingActionButton variant={variant} appearance="contour" icon="shield" label="Подтвердить" working/>);
+      const busy = renderToStaticMarkup(<LivingActionButton variant={variant} icon="shield" label="Подтвердить" working/>);
       expect(busy).toContain('disabled=""');
       expect(busy).not.toContain('class="mz-living-action-icon"');
       expect(busy).toContain('class="mz-spinner"');
@@ -482,6 +487,7 @@ describe("MZT confirmation presentation", () => {
     const html=renderToStaticMarkup(<ConfirmDialog open title="Проверка" {...callbacks}>Описание</ConfirmDialog>);
     expect(html).toContain('data-mzt-geometry="cipher-duo"');
     expect(html).toContain("mz-button--danger");
+    expect(html).toContain("mz-action-contour");
     expect(html).not.toContain("mz-confirmation--quiet");
   });
   it("uses Quiet Focus with a safe initial focus target and ordinary primary action", () => {
@@ -498,6 +504,7 @@ describe("MZT confirmation presentation", () => {
     const html=renderToStaticMarkup(<ConfirmDialog open appearance="cipher" impact="attention" title="Отмена публикации" confirmDisabled {...callbacks}>Описание</ConfirmDialog>);
     expect(html).toContain('data-mzt-geometry="cipher-duo"');
     expect(html).toContain("mz-button--attention");
+    expect(html).toContain("mz-action-contour");
     expect(html).toContain('disabled=""');
   });
   it("keeps the bridge controlled, named and nonmodal; busy blocks both actions", () => {

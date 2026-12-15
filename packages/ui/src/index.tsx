@@ -22,13 +22,13 @@ export { LabyrinthBackground, SubscriptionChronograph } from "./maze";
 export { BrandMark, BrandOpening, playEntry } from "./brand";
 
 type Tone = "neutral" | "success" | "warning" | "danger" | "info" | "accent";
-export function buttonClass(kind: ActionVariant = "primary", block = false) {
-  return ["mz-button", "mz-button--" + kind, block && "mz-button--block"].filter(Boolean).join(" ");
+function isSemanticAction(kind: ActionVariant) { return kind === "attention" || kind === "danger"; }
+export function buttonClass(kind: ActionVariant = "primary", block = false, compact = false) {
+  return ["mz-button", "mz-button--" + kind, block && "mz-button--block", !compact && isSemanticAction(kind) && "mz-action-contour"].filter(Boolean).join(" ");
 }
-export function Button({ variant = "primary", appearance, block, loading, disabled, type = "button", className = "", children, ...props }:
-  ComponentPropsWithRef<"button"> & { variant?: ActionVariant; appearance?: "contour"; block?: boolean; loading?: boolean }) {
-  const contour = appearance === "contour" && (variant === "attention" || variant === "danger");
-  return <button {...props} type={type} className={buttonClass(variant, block) + " " + (contour ? "mz-action-contour " : "") + className}
+export function Button({ variant = "primary", compact = false, block, loading, disabled, type = "button", className = "", children, ...props }:
+  ComponentPropsWithRef<"button"> & { variant?: ActionVariant; compact?: boolean; block?: boolean; loading?: boolean }) {
+  return <button {...props} type={type} className={buttonClass(variant, block, compact) + " " + className}
     disabled={disabled || loading} aria-busy={loading || undefined}>
     {loading && <span className="mz-spinner" aria-hidden="true" />}{children}
   </button>;
@@ -42,11 +42,12 @@ export function PasskeyLoginButton({ disabled, loading, onClick }: { disabled?: 
 }
 /** Keeps the existing Button submit/disabled/loading behavior. Reserves both label sizes in CSS. */
 export function LivingActionButton({ label, workingLabel = "Выполняем…", working = false, className = "", icon, ...props }:
-  Omit<ComponentPropsWithRef<"button">, "children" | "aria-label"> & { label: string; workingLabel?: string; working?: boolean; variant?: ActionVariant; appearance?: "contour"; block?: boolean; icon?: IconName | ComponentType<{ size?: number }> }) {
+  Omit<ComponentPropsWithRef<"button">, "children" | "aria-label"> & { label: string; workingLabel?: string; working?: boolean; variant?: ActionVariant; block?: boolean; icon?: IconName | ComponentType<{ size?: number }> }) {
   const visible = working ? workingLabel : label;
+  const glyph = icon ?? (isSemanticAction(props.variant ?? "primary") ? AlertTriangleIcon : undefined);
   return <Button {...props} className={"mz-living-action " + className} loading={working} aria-label={visible}
     data-execution-phase={working?"working":"ready"} data-ready-label={label} data-working-label={workingLabel}>
-    {icon && !working && <span className="mz-living-action-icon" aria-hidden="true"><ActionGlyph icon={icon} size={16}/></span>}
+    {glyph && !working && <span className="mz-living-action-icon" aria-hidden="true"><ActionGlyph icon={glyph} size={16}/></span>}
     <span className="mz-living-action-label">{visible}</span>
   </Button>;
 }
@@ -65,7 +66,7 @@ export function LivingActionStatus({ state, appearance = "edge" }: { state: Exec
   </div>;
 }
 export function IconButton({ icon: Glyph, label, variant = "quiet", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName | ComponentType<{ size?: number }>; label: string; variant?: ActionVariant }) {
-  return <Button variant={variant} {...props} className={"mz-icon-button " + (props.className ?? "")} aria-label={label}>{typeof Glyph==="string"?<Icon name={Glyph} />:<Glyph size={20} />}</Button>;
+  return <Button variant={variant} {...props} compact className={"mz-icon-button " + (props.className ?? "")} aria-label={label}>{typeof Glyph==="string"?<Icon name={Glyph} />:<Glyph size={20} />}</Button>;
 }
 /** Native disclosure preserves keyboard, toggle and expanded state semantics. */
 function ActionGlyph({ icon: Glyph, size }: { icon: IconName | ComponentType<{ size?: number }>; size: number }) {

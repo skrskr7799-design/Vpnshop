@@ -1,4 +1,4 @@
-import { CalendarRepeatIcon, KeyIcon, LinkIcon, QrCodeIcon, MonitorIcon, ArrowRightIcon, ChevronDownIcon } from "@vpn/ui/atelier";
+import { AlertTriangleIcon, CalendarRepeatIcon, KeyIcon, LinkIcon, QrCodeIcon, MonitorIcon, ArrowRightIcon, ChevronDownIcon } from "@vpn/ui/atelier";
 import { ConnectionSymbol } from "./connection-symbol";
 import { ErrorSignal } from "@vpn/ui/error-signal";
 import { DeviceRecord, deviceRecordIcon } from "@vpn/ui/records";
@@ -253,7 +253,7 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
         </div>}
         {!devices.isPending && !devices.isError && devices.data.items.length === 0 && <EmptyState kind="quiet" density="compact" icon={MonitorIcon} title={devices.data.total === 0 ? "Зарегистрированных устройств пока нет." : "В полученном списке нет записей."} />}
         {access.data?.enabled && devices.data.total > 0 && <Button variant="danger" disabled={blocked}
-          onClick={() => choose("UNLINK_ALL", "Отвязать все устройства")}>Отвязать все устройства</Button>}
+          onClick={() => choose("UNLINK_ALL", "Отвязать все устройства")}><AlertTriangleIcon size={16}/>Отвязать все устройства</Button>}
         <ul className="mzt-device-list">{devices.data.items.map((item, index) => <li key={item.selector ?? item.registeredAt + index}>
           <DeviceRecord name={item.model || item.platform || "Модель не указана"} icon={deviceRecordIcon(item.platform)}
             platform={item.model ? item.platform : null} registered={date(item.registeredAt)} updated={date(item.updatedAt)}

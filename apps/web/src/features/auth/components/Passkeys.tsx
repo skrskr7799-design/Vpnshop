@@ -120,7 +120,7 @@ export function Passkeys({ embedded = false }: { embedded?: boolean } = {}) {
         </SecurePanel>}
         {error && <ErrorSignal presentation={error} appearance="edge" />}
         <Button type="submit" loading={busy} disabled={!!purpose && !proof && !methods.length}
-          variant={operation.kind === "remove" ? "danger" : undefined}>{operation.kind === "remove" ? "Отозвать" : "Продолжить"}</Button>
+          variant={operation.kind === "remove" ? "danger" : undefined}>{operation.kind === "remove" && !busy && <FingerprintIcon size={16}/>} {operation.kind === "remove" ? "Отозвать" : "Продолжить"}</Button>
       </form>}
     </Dialog>
   </Surface>;

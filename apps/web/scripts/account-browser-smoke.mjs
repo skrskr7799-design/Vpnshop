@@ -741,10 +741,12 @@ try {
   await click("Показать устройства");
   await until(text("Synthetic device"));
   await click("Перевыпустить ссылку");
-  await until('Boolean(document.querySelector("dialog[open].mz-confirmation--cipher.mz-confirmation--critical .mz-button--danger"))');
+  await until('Boolean(document.querySelector("dialog[open].mz-confirmation--cipher.mz-confirmation--critical .mz-button--danger.mz-action-contour"))');
+  assert.ok(await evaluate(`(() => { const d=document.querySelector("dialog[open]"),b=d.querySelector(".mz-button--danger"),probe=document.createElement("span"); probe.style.color="var(--mz-text)"; probe.style.backgroundColor="var(--mz-surface)"; d.append(probe); const s=getComputedStyle(b),p=getComputedStyle(probe),ok=s.color===p.color&&s.backgroundColor===p.backgroundColor&&!!b.querySelector(".mz-living-action-icon")&&b.getBoundingClientRect().height>=44; probe.remove(); return ok; })()`),"Client critical confirmation uses neutral Contour and retains its semantic icon");
   assert.ok(await evaluate('document.querySelector("dialog[open]").innerText.includes("Доступно перевыпусков: 2 из 2") && document.querySelector("dialog[open]").dataset.mztGeometry==="cipher-duo"'));
   await click("Отмена");
   await until('!document.querySelector("dialog[open]")');
+  assert.ok(await evaluate(`(() => { const b=[...document.querySelectorAll("button.mz-button--danger")].find(e=>e.textContent.trim()==="Отвязать все устройства"); return !!b?.classList.contains("mz-action-contour") && !!b.querySelector("svg"); })()`),"Full bulk device action inherits Contour");
   await click("Отвязать все устройства");
   await until('Boolean(document.querySelector("dialog[open].mz-confirmation--critical"))');
   assert.ok(await evaluate('document.querySelector("dialog[open]").innerText.includes("Все зарегистрированные устройства")'));

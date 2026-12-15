@@ -1428,6 +1428,7 @@ try {
   await until('!document.querySelector("dialog[open]")');
   await evaluate(`document.querySelector('.admin-passkey-record button[aria-label="Отозвать"]').click()`);
   await until('Boolean(document.querySelector("dialog[open] input[name=password]") && document.querySelector("dialog[open] input[name=code]"))');
+  assert.ok(await evaluate(`(() => { const b=document.querySelector("dialog[open] button[type=submit].mz-button--danger"); return !!b?.classList.contains("mz-action-contour") && !!b.querySelector("svg") && b.getBoundingClientRect().height>=44; })()`),"Passkey revocation inherits semantic Contour");
   await evaluate('document.querySelector("dialog[open]").dispatchEvent(new Event("cancel", {cancelable:true}))');
   await until('!document.querySelector("dialog[open]")');
   await evaluate(`document.querySelector('.admin-passkey-panel button[aria-label="Добавить ключ"]').click()`);

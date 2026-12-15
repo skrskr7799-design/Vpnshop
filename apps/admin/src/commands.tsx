@@ -35,10 +35,10 @@ type ActionFormPresentation = {
   review?: (facts: Readonly<{ targetId: string; expectedVersion: string; command: Readonly<Command>; reason?: string; context?: string }>) => ReactNode;
 };
 export type Result = CommandReceipt;
-export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, financialFacts, after, context, inlineReply = false, embedded = false, renderFields, onActivityChange, retainWhileActive = false, priority, triggerLabel, iconOnly = false, submitDisabled = false, readUnavailable = false, formPresentation, triggerPresentation, confirmationAppearance }: {
+export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, financialFacts, after, context, inlineReply = false, embedded = false, renderFields, onActivityChange, retainWhileActive = false, priority, triggerLabel, iconOnly = false, submitDisabled = false, readUnavailable = false, formPresentation, triggerPresentation }: {
   title: string; operation: string; permission: string; target: string | ((body: Command) => string);
   version: string | number; fields?: Field[]; payload?: Command; baseline?: (command: Command) => Record<string, unknown> | undefined; financialFacts?: { amountMinor: unknown; currency: unknown }; after?: (response: Result, command: Command) => unknown; context?: string; inlineReply?: boolean; embedded?: boolean; renderFields?: (pending: boolean) => ReactNode; onActivityChange?: (active: boolean) => void; retainWhileActive?: boolean; priority?: "primary" | "secondary"; triggerLabel?: string; iconOnly?: boolean; submitDisabled?: boolean; readUnavailable?: boolean; formPresentation?: ActionFormPresentation;
-  triggerPresentation?: { variant: "group"; description: string }; confirmationAppearance?: "contour";
+  triggerPresentation?: { variant: "group"; description: string };
 }) {
   const allowed = useCan(permission);
   const policy = adminCommandPolicy(operation, payload);
@@ -303,8 +303,8 @@ export function Action({ title, operation, permission, target, version, fields =
             <DialogActions>
               <Button variant="secondary" disabled={pending} onClick={closePreview}>Отмена</Button>
               {readUnavailable && <p className="admin-meta" role="status">Обновите сведения перед новой операцией.</p>}
-              <LivingActionButton disabled={readUnavailable} variant={actionVariant("primary", confirmationImpact)} appearance={confirmationAppearance}
-                 icon={confirmationAppearance === "contour" && confirmationImpact !== "ordinary" ? commandGlyph(operation, preview.command) : undefined}
+              <LivingActionButton disabled={readUnavailable} variant={actionVariant("primary", confirmationImpact)}
+                 icon={confirmationImpact !== "ordinary" ? commandGlyph(operation, preview.command) : undefined}
                  type="submit" working={pending} label={formPresentation?.confirmLabel ?? "Подтвердить и выполнить"} />
             </DialogActions>
           </form>}

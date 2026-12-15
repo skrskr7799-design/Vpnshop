@@ -121,7 +121,7 @@ export function SecurityPage() {
         <div className="mzt-device-action">{device.current ? <Button variant="quiet" onClick={() => logout.mutate()}><LogOutIcon size={16} />Выйти с этого устройства</Button> :
           <Button variant="quiet" onClick={() => { setError(null); setTarget(device); }}><LogOutIcon size={16} />Завершить сеанс</Button>}</div>
       </li>)}</ul>}
-      {!devices.isError && (devices.data?.sessions.length ?? 0) > 1 && <Button variant="danger" onClick={() => { setError(null); setTarget("others"); }}>Завершить остальные сеансы</Button>}
+      {!devices.isError && (devices.data?.sessions.length ?? 0) > 1 && <Button variant="danger" onClick={() => { setError(null); setTarget("others"); }}><LogOutIcon size={16}/>Завершить остальные сеансы</Button>}
       <p className="mz-muted mzt-device-note">Тип устройства определяется приблизительно. Сеть показана в сокращённом виде по данным сеанса.</p>
     </section> },
       ]}/>
