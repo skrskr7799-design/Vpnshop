@@ -784,12 +784,14 @@ try {
   jobCurrentRevision=3;
   await fit();
 
+  customerPortalFixture=true;
   accessMixedFixture=true;
   await send("Page.navigate", {url:origin+"/users/id-customer#devices"});
   await until('Boolean(document.querySelector(".admin-panel-access .mz-record-card .mz-record-action .command > summary"))');
   assert.ok(await evaluate(`(() => {const card=document.querySelector(".admin-panel-access .mz-record-card");return card.textContent.includes("panel-action-fixture")&&!card.textContent.includes("panel-completed-fixture")&&card.querySelector(".mz-record-action .command > summary").textContent.trim()==="Повторить проверку результата";})()`),"Current panel operation is displayed rather than an unrelated latest result");
   await fit();
   accessMixedFixture=false;
+  customerPortalFixture=false;
   await send("Page.navigate", { url: origin + "/operations/inventory" });
   await until(`(() => { const p = document.querySelector('.admin-inventory-progress .mz-processing-progress progress'); return p?.value === 50 && p.max === 251; })()`);
   assert.ok(await evaluate(`document.querySelector('.admin-inventory-progress .mz-processing-progress').innerText.includes('Проверено 50 из 251')`));
