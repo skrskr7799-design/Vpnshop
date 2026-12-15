@@ -1405,7 +1405,7 @@ try {
         subscriptionState = screen.subscription ?? "ACTIVE";
         registeredDevices = screen.devices ?? 1;
         longOrderRecord = screen.id === "orders-long";
-        orderFinanceVisual = screen.id === "order";
+        orderFinanceVisual = ["order","order-refunds"].includes(screen.id);
         if (screen.id === "support") ticket.unread = 1;
         if (screen.id === "notices" || screen.id === "notices-unread") noticeRead = screen.id === "notices";
       },
@@ -1500,6 +1500,7 @@ try {
         { id: "checkout", path: "/account/plans", ready: offer.name, afterLoad: true },
         { id: "checkout-multi", path: "/account/plans", ready: "MZT · 3 месяца", afterLoad: true },
         { id: "order", path: "/account/orders/order-smoke", ready: "Попытки оплаты" },
+        { id: "order-refunds", path: "/account/orders/order-smoke", ready: "Подтверждённые возвраты", captureSelector:'[aria-label="Подтверждённые возвраты"]' },
         { id: "orders", path: "/account/orders", ready: offer.name },
         { id: "orders-long", path: "/account/orders", ready: longOrderName, afterLoad: true },
         { id: "subscription", path: "/account/subscription", ready: "Состояние подписки", afterLoad: true },
@@ -1517,6 +1518,9 @@ try {
     if (process.env.MZT_VISUAL_DIR && process.env.MZT_CAPTURE_SCREENSHOTS !== "false") {
       const images = (await readdir(process.env.MZT_VISUAL_DIR, {recursive:true})).filter(name=>/^web\/security-\d+[.]png$/.test(name));
       for (const width of [390,1440]) assert.ok(images.includes("web/security-"+width+".png"));
+      const commerceImages = await readdir(process.env.MZT_VISUAL_DIR, {recursive:true});
+      for(const name of ["order","order-refunds","orders","checkout-multi"])
+        for(const width of [320,390,1440]) assert.ok(commerceImages.includes("web/"+name+"-"+width+".png"),"Client commerce evidence: "+name+" at "+width);
       console.log("04B client PNG files:",images.length,images.sort().join(" "));
     }
   }

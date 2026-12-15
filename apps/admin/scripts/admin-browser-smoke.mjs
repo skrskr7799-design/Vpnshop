@@ -1775,7 +1775,7 @@ try {
         registryCustomer=screen.id==="registry-customer";
         customerPortalFixture=screen.id==="user-subscription";
         supportPaginationFixture=screen.id.startsWith("support-page-");
-        refundVisualFixture=screen.id==="refund-form";
+        refundVisualFixture=["refund-form","refund-records","refund-approval-confirm"].includes(screen.id);
         panelDeviceReadStatus=200;
       },
       afterLoad: async screen => {
@@ -1838,7 +1838,7 @@ try {
           assert.deepEqual({commands:commandCalls,stepUps},before,"Preview does not execute or request proof");
           return;
         }
-        if(screen.id==="refund-form"){
+        if(["refund-form","refund-records","refund-approval-confirm"].includes(screen.id)){
           assert.ok(fullRolePermissions[role].includes("finance:refund"),"Refund visual fixture requires a server-authorized role");
           await until('document.querySelectorAll(\'[aria-label="Намерения возврата"] .mz-record-card\').length===4');
           assert.ok(await evaluate(`(() => {
@@ -1848,6 +1848,20 @@ try {
               cards[2].querySelector(".mz-record-status")?.textContent.includes("Истекло") &&
               cards[3].querySelector(".mz-record-status")?.textContent.includes("Ждёт провайдера");
           })()`),"Refund actions belong to the eligible intent, not the initiator, expired or approved records");
+          if(screen.id==="refund-records") return;
+          if(screen.id==="refund-approval-confirm"){
+            const before={commands:commandCalls,stepUps};
+            await click("Одобрить возврат");
+            await fill("reason","Проверка одобрения возврата");
+            await click("Проверить изменения");
+            await visibleControl("dialog[open] input[name=password]");
+            assert.ok(await evaluate(`(() => {
+              const d=document.querySelector("dialog[open]"),r=d?.querySelector('[aria-label="Проверка изменений"]');
+              return !!r&&r.innerText.includes("refund-001")&&r.innerText.includes("270,00")&&r.innerText.includes("не означает возврат средств клиенту")&&!!d.querySelector("input[name=password]")?.required&&!!d.querySelector("input[name=code]")?.required;
+            })()`),"Refund approval preview preserves exact intent, amount, provider distinction and proof");
+            assert.deepEqual({commands:commandCalls,stepUps},before,"Refund review does not execute or request proof");
+            return;
+          }
           await click("Зарезервировать возврат");
           await visibleControl("details[open] input[name=captureId]");
           return;
@@ -2039,6 +2053,8 @@ try {
         {"id":"plan-create-form","path":"/plans","ready":"MZT Standard","creationLabel":"Создание тарифа","openAction":null,"control":".admin-plan-draft input[name=deviceLimit]","afterLoad":true,"captureEnd":true,"captureSelector":".admin-list-creation:not([hidden])"},
         {"id":"staff-create-form","path":"/staff","ready":staff.username,"creationLabel":"Добавление сотрудника","openAction":"Создать сотрудника","control":".admin-list-creation input[name=username]","afterLoad":true,"captureEnd":true,"captureSelector":".admin-list-creation:not([hidden])"},
         {"id":"refund-form","path":"/orders/order-1","ready":"Намерения возврата","afterLoad":true,"captureEnd":true,"captureSelector":"details[open].command"},
+        {id:"refund-records",path:"/orders/order-1",ready:"Намерения возврата",afterLoad:true,captureSelector:'[aria-label="Намерения возврата"]'},
+        {id:"refund-approval-confirm",path:"/orders/order-1",ready:"Намерения возврата",afterLoad:true,captureSelector:"dialog[open]",captureEnd:true},
         {"id":"support-page-first","path":"/support/case-1","ready":"Сообщение страницы 3","pageNumber":3,"afterLoad":true,"captureSelector":".admin-support-conversation"},
         {"id":"support-page-middle","path":"/support/case-1?cursor=middle&historyCursor=middle","ready":"Сообщение страницы 2","pageNumber":2,"afterLoad":true,"captureSelector":".mz-command-dock-panel:not([hidden])"},
         {"id":"support-page-last","path":"/support/case-1?cursor=oldest&historyCursor=oldest","ready":"Сообщение страницы 1","pageNumber":1,"afterLoad":true,"captureSelector":".mz-command-dock-panel:not([hidden])"},
@@ -2605,6 +2621,10 @@ try {
     console.log("Registry PNG files:", registry.length, registry.sort().join(" "));
     for (const name of ["subscriptions","registry-filters","registry-customer","user-subscription"])
       for (const width of [390,1440]) assert.ok(registry.includes(join("admin",name+"-"+width+".png")));
+    for(const name of ["refund-records","refund-form","refund-approval-confirm","order-finance","order-finance-attempts","payment-attempts"])
+      for(const width of [320,390,1440]) assert.ok(images.includes(join("admin",name+"-"+width+".png")),"Commerce visual evidence: "+name+" at "+width);
+    for(const name of ["refund-form","refund-approval-confirm"])
+      for(const width of [320,390,1440]) assert.ok(images.includes(join("admin",name+"-"+width+"-end.png")),"Refund form footer evidence: "+name+" at "+width);
     const tariffs = images.filter(file => file.startsWith(join("admin", "offer-"))).sort();
     console.log("Visual evidence PNG files:", images.length, "Tariff screenshots:", tariffs.length, tariffs.join(" "));
     for (const screen of ["versions", "editor", "history", "schedule", "confirmation"]) {
