@@ -839,10 +839,17 @@ try {
   // action disclosures. The same primary link remains visible before and after.
   const runDetails='document.querySelector(\'[aria-label="История запусков сверки"] .mz-record-card .mz-record-expand\')';
   assert.ok(await evaluate(`(()=>{const d=${runDetails},s=d?.querySelector("summary"),c=d?.closest(".mz-record-card");return Boolean(d&&!d.open&&s?.checkVisibility()&&s.getBoundingClientRect().height>=44&&getComputedStyle(s).borderTopWidth==="0px"&&c.querySelector("a[href='/operations/inventory/inventory-fixture']")?.checkVisibility());})()`),"Closed inventory record keeps its direct link");
-  await evaluate(`(${runDetails}).querySelector("summary").focus()`);
-  await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Enter",code:"Enter",windowsVirtualKeyCode:13});
+  assert.ok(await evaluate(`(()=>{const s=(${runDetails}).querySelector("summary");s.focus();return document.activeElement===s;})()`),"Native inventory summary receives keyboard focus");
+  // CDP does not synthesize Enter's character event without text. Native
+  // summary activation requires it; keyDown/keyUp alone are insufficient.
+  await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,text:"\r",unmodifiedText:"\r"});
   await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13});
-  await until(`(()=>{const d=${runDetails};return Boolean(d?.open&&d.querySelector(".mz-record-facts")?.checkVisibility()&&!d.getAnimations({subtree:true}).some(a=>a.playState==="running"||a.pending));})()`);
+  try {
+    await until(`(()=>{const d=${runDetails},f=d?.querySelector(".mz-record-facts");return Boolean(d?.open&&f?.checkVisibility()&&f.getBoundingClientRect().height>0&&!d.getAnimations({subtree:true}).some(a=>a.playState==="running"||a.pending));})()`);
+  } catch (error) {
+    console.error("FE-03A native disclosure diagnostics",await evaluate(`(()=>{const d=${runDetails},s=d?.querySelector("summary"),f=d?.querySelector(".mz-record-facts");return {open:d?.open,focused:document.activeElement===s,visible:f?.checkVisibility(),height:f?.getBoundingClientRect().height,animations:d?.getAnimations({subtree:true}).map(a=>({state:a.playState,pending:a.pending}))};})()`));
+    throw error;
+  }
   assert.ok(await evaluate(`(()=>{const d=${runDetails};return d.innerText.includes("inventory-fixture")&&d.closest(".mz-record-card").querySelector("a[href='/operations/inventory/inventory-fixture']").checkVisibility();})()`),"Expanded facts preserve exact record identity and action");
   await evaluate(`(${runDetails}).querySelector("summary").click()`);
   await until(`(()=>{const d=${runDetails};return Boolean(d&&!d.open&&!d.querySelector(".mz-record-facts")?.checkVisibility());})()`);
