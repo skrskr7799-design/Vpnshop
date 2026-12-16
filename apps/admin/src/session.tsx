@@ -1,4 +1,5 @@
 import { UserIcon } from "@vpn/ui/atelier";
+import "@vpn/ui/genesis-focus/style.css";
 import { BrandMark, Button, CodeDisplay, FormField, Input, PasswordInput, passkeysSupported, BrandOpening, playEntry, SignatureScene, PasskeyLoginButton } from "@vpn/ui";
 import { passkeyPresentation } from "@vpn/ui/passkey-error";
 import { ErrorSignal, type ErrorSignalPresentation } from "@vpn/ui/error-signal";

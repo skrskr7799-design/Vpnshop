@@ -1,0 +1,26 @@
+/* FE-04 — Claude lab №109: one moving Royal accent in the existing field border.
+   Native input, no wrapper, no extra geometry or script. Invalid and semantic
+   feedback always take priority; ordinary workspace controls are not opted in. */
+@property --mz-genesis-focus-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+@keyframes mz-genesis-focus-turn {
+  from { --mz-genesis-focus-angle: 0deg; }
+  to { --mz-genesis-focus-angle: 360deg; }
+}
+@supports (background: conic-gradient(from 0deg, transparent, white)) {
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    :root:not([data-mzt-reduce-motion]) .mz-signature-panel :is(.auth-form, .admin-signin form)
+      .mz-control:focus:not(:disabled, [readonly], [aria-invalid="true"], :user-invalid, .mz-living-input[data-field-state] > .mz-control, [inert] *) {
+      --mz-genesis-focus-angle: 0deg;
+      border-color: transparent;
+      background-image: linear-gradient(var(--mz-focus-surface), var(--mz-focus-surface)),
+        conic-gradient(from var(--mz-genesis-focus-angle), var(--mz-control-border) 0% 55%, var(--mz-violet) 80%, var(--mz-control-border) 100%);
+      background-origin: border-box;
+      background-clip: padding-box, border-box;
+      animation: mz-genesis-focus-turn 3s linear 1;
+    }
+  }
+}

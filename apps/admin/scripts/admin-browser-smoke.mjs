@@ -683,7 +683,16 @@ try {
   assert.ok(await evaluate("document.querySelector('[name=username]').validity.valueMissing"), "Native validation still blocks an empty login");
   await until("!document.querySelector('[name=username]').classList.contains('mz-form-shake')");
   holdDashboard = true;
+  await until('Boolean(document.querySelector(".admin-signin input[name=username]"))');
+  await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"no-preference"}]});
+  await evaluate('document.querySelector(".admin-signin input[name=username]").focus()');
+  await until('getComputedStyle(document.querySelector(".admin-signin input[name=username]")).animationName==="mz-genesis-focus-turn"');
+  await evaluate('document.querySelector(".admin-signin input[name=password]").focus()');
+  await until('getComputedStyle(document.querySelector(".admin-signin input[name=password]")).animationName==="mz-genesis-focus-turn"&&getComputedStyle(document.querySelector(".admin-signin input[name=username]")).animationName==="none"');
+  await evaluate('document.querySelector(".admin-signin .mz-password-toggle").focus()');
+  await until('getComputedStyle(document.querySelector(".admin-signin input[name=password]")).animationName==="none"');
   await login("admin@example.invalid");
+  console.log("FE-04 Genesis Focus: shared admin username/password border and native password toggle focus");
   await until('Boolean(document.querySelector("[data-load-layout=metrics]"))');
   for (const width of [320, 360, 390, 768, 1280]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 820 });

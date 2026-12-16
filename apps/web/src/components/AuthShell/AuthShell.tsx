@@ -1,4 +1,5 @@
 import { BrandMark, SignatureScene } from "@vpn/ui";
+import "@vpn/ui/genesis-focus/style.css";
 import { Link, Outlet, useLocation } from "react-router";
 
 export function AuthShell() {
