@@ -95,14 +95,11 @@ export function LoginPage() {
     setStage("register");
   };
 
-  const emailFirst = readEntryMethod() === "email";
-  const providers = !logoutPending && stage === "email" &&
-    <OAuthButtons returnTo={returnTo === "/account" ? undefined : returnTo} placement={emailFirst ? "below" : "above"} />;
+  const recentPasskey = readEntryMethod() === "passkey" && passkeysSupported();
   return (
     <>{opening && <BrandOpening />}<div className="mz-entry-content" inert={opening}>
     <AuthPage title="Войти в кабинет" modeControl={<AuthModeCapsule mode="login" onSwitch={openRegistration}
       disabled={availability?.registration === false || login.isPending || passkey.isPending || opening} slide={capsuleSlide} />}>
-      {!emailFirst && providers}
       <form className="auth-form auth-form--signin" noValidate onSubmit={event => {
         event.preventDefault();
         if (login.isPending || passkey.isPending || logoutPending) return;
@@ -152,12 +149,12 @@ export function LoginPage() {
           {stage === "email" ? "Продолжить" : "Войти"} <ArrowRightIcon size={17} />
         </Button>
       </form>
-      {passkeysEnabled && <PasskeyLoginButton loading={passkey.isPending}
-        disabled={login.isPending || !passkeysSupported()} onClick={() => passkey.mutate(undefined, { onError: () => setOpening(false) })}/>}
+      <OAuthButtons quick showProviders={stage === "email"} returnTo={returnTo === "/account" ? undefined : returnTo}
+        passkey={passkeysEnabled ? <PasskeyLoginButton loading={passkey.isPending} recent={recentPasskey}
+          disabled={login.isPending || !passkeysSupported()} onClick={() => passkey.mutate(undefined, { onError: () => setOpening(false) })}/> : undefined}/>
 
       {passkeysEnabled && !passkeysSupported() && <p className="mz-muted">Браузер не поддерживает вход с ключом доступа.</p>}
       {passkey.isError && <Suspense fallback={<p role="status">Загрузка подробностей…</p>}><PasskeyIssue error={passkey.error} /></Suspense>}
-      {emailFirst && providers}
       {availability?.maintenance && <p><Link to="/maintenance">Техническое обслуживание</Link></p>}
       {availability?.registration === false && <p>Регистрация временно закрыта.</p>}
     </AuthPage></div></>

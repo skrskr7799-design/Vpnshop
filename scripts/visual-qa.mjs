@@ -158,7 +158,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
             details.querySelectorAll("summary").length === 1;
         })()`), `Admin PP-04 summary fits at ${width}px (${screen.id})`);
       }
-      if (site === "web" && ["login", "passkey-login", "register", "oauth-login", "login-registration-closed"].includes(screen.id)) {
+      if (site === "web" && (["login", "passkey-login", "register", "oauth-login", "login-registration-closed"].includes(screen.id) || screen.id.startsWith("login-quick-"))) {
         assert.ok(await evaluate(`(() => {
           const capsule = document.querySelector(".auth-mode");
           const items = [...(capsule?.querySelectorAll(".auth-mode__item") ?? [])];
@@ -176,11 +176,21 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
           const buttons=[...document.querySelectorAll("button.mz-passkey-login")].filter(b=>b.checkVisibility());
           if(buttons.length!==1)return false;
           const b=buttons[0],r=b.getBoundingClientRect(),p=b.parentElement.getBoundingClientRect(),svg=b.querySelector("svg");
-          return b.type==="button" && b.getAttribute("aria-label")==="Войти с ключом доступа" && b.title===b.getAttribute("aria-label") &&
+          return b.type==="button" && b.getAttribute("aria-label")==="Войти с ключом доступа" && b.title===b.getAttribute("aria-label")+(b.hasAttribute("data-last-method")?" · Последний вход":"") &&
             b.textContent.trim()==="" && !!svg && svg.getAttribute("width")==="26" && svg.getAttribute("aria-hidden")==="true" &&
-            r.width>=56 && r.width<=64 && r.height>=48 && Math.abs((r.left+r.right)-(p.left+p.right))<=4 &&
+            r.width>=${site === "web" ? 54 : 56} && r.width<=64 && r.height>=48 && Math.abs((r.left+r.right)-(p.left+p.right))<=4 &&
             b.scrollWidth<=b.clientWidth+1 && r.left>=p.left-1 && r.right<=p.right+1;
         })()`), `${site} shared icon-only passkey sign-in at ${width}px`);
+      }
+      if (site === "web" && screen.id.startsWith("login-quick-")) {
+        assert.ok(await evaluate(`(() => {
+          const rail=document.querySelector(".oauth--quick .mz-action-rail"),buttons=[...rail.querySelectorAll(":scope > .mz-button")];
+          const a=buttons[0]?.getBoundingClientRect(),b=buttons[1]?.getBoundingClientRect(),p=rail.getBoundingClientRect();
+          return buttons.length===2&&buttons[0].matches("button.mz-passkey-login")&&buttons[1].getAttribute("aria-label")==="Войти через Telegram"&&
+            buttons.every(x=>x.offsetWidth===54&&x.offsetHeight===54&&x.textContent.trim()===""&&x.checkVisibility()&&!x.hasAttribute("aria-pressed"))&&
+            Math.abs(a.top-b.top)<1&&b.left-a.right>=8&&a.left>=p.left-1&&b.right<=p.right+1&&
+            Math.abs(a.left+b.right-p.left-p.right)<3&&rail.getBoundingClientRect().top>=document.querySelector(".auth-form--signin").getBoundingClientRect().bottom;
+        })()`),"Stable quick-entry geometry at "+width+"px ("+screen.id+")");
       }
       if (site === "web" && screen.path === "/account/connect") {
         assert.ok(await evaluate(`(() => {

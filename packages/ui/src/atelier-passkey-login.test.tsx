@@ -13,6 +13,15 @@ describe("Shared compact Passkey sign-in",()=>{
     expect(html).not.toContain('>Войти с ключом доступа<');
     expect(html).not.toContain('disabled=""');
   });
+  it("marks remembered context without changing the action name or adding visible text",()=>{
+    const html=renderToStaticMarkup(<PasskeyLoginButton recent onClick={vi.fn()}/>);
+    expect(html).toContain('data-last-method="true"');
+    expect(html).toContain('aria-description="Последний вход"');
+    expect(html).toContain('title="Войти с ключом доступа · Последний вход"');
+    expect(html).toContain('aria-label="Войти с ключом доступа"');
+    expect(html).not.toContain('aria-pressed');
+    expect(html).not.toContain('>Последний вход<');
+  });
   it("keeps a disabled unsupported action inaccessible to activation",()=>{
     const html=renderToStaticMarkup(<PasskeyLoginButton disabled onClick={vi.fn()}/>);
     expect(html).toContain('disabled=""');

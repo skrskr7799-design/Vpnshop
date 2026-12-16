@@ -34,8 +34,10 @@ export function Button({ variant = "primary", compact = false, block, loading, d
   </button>;
 }
 /** Shared icon-only alternate sign-in action. The caller owns capability and authentication. */
-export function PasskeyLoginButton({ disabled, loading, onClick }: { disabled?: boolean; loading?: boolean; onClick: () => void }) {
-  return <Button type="button" variant="secondary" className="mz-passkey-login" aria-label="Войти с ключом доступа" title="Войти с ключом доступа"
+export function PasskeyLoginButton({ disabled, loading, onClick, recent = false }: { disabled?: boolean; loading?: boolean; onClick: () => void; recent?: boolean }) {
+  return <Button type="button" variant="secondary" className="mz-passkey-login" aria-label="Войти с ключом доступа"
+    data-last-method={recent || undefined} aria-description={recent ? "Последний вход" : undefined}
+    title={"Войти с ключом доступа" + (recent ? " · Последний вход" : "")}
     disabled={disabled} loading={loading} onClick={onClick}>
     {!loading && <FingerprintIcon size={26}/>}
   </Button>;

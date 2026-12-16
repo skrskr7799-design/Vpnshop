@@ -33,7 +33,7 @@ export function useConfirmedLogin<Input>(onEntry: () => Promise<void>, authentic
       // The session may have been revoked or replaced in another tab during the transition.
       const current = await fetchMe();
       if (!current || current.sessionId !== sessionId) throw new ApiError(401, "LOGIN_SESSION_UNCONFIRMED");
-      if (current.loginMethod === "email") rememberEntryMethod("email");
+      if (current.loginMethod === "email" || current.loginMethod === "passkey") rememberEntryMethod(current.loginMethod);
       return current;
     },
     onSuccess: user => {

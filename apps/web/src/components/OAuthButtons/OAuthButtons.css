@@ -33,3 +33,18 @@
 .oauth__buttons > a { min-height: 48px; justify-content: flex-start; gap: .75rem; }
 .oauth__buttons > a[data-last-method] { --mz-outline: var(--mz-violet); }
 .oauth__recent { margin-inline-start: auto; color: var(--mz-secondary); font-size: .75rem; }
+
+/* CWA-03B: existing secondary controls, fixed quick-entry geometry and remembered context. */
+.oauth--quick { gap: .75rem; }
+.oauth--quick .mz-action-rail { justify-content: center; gap: 12px; }
+.oauth--quick .mz-action-rail > .mz-button {
+  inline-size: 54px; block-size: 54px; min-inline-size: 54px; min-block-size: 54px;
+  flex: none; padding: 0; justify-content: center;
+}
+.oauth--quick .oauth__icon { inline-size: 26px; block-size: 26px; }
+.oauth--quick .mz-action-rail > .mz-button[data-last-method]:not(:disabled) {
+  background: var(--mz-selected); border-color: var(--mz-violet);
+}
+@media (forced-colors: active) {
+  .oauth--quick .mz-action-rail > .mz-button[data-last-method]:not(:disabled) { border-color: Highlight; border-style: double; }
+}

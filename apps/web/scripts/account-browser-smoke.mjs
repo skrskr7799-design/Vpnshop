@@ -66,6 +66,7 @@ let longSessionFacts = false;
 let otherSessionFixture = false;
 let holdOpeningSession = false;
 let oauthEnabled = false;
+let telegramOnly = false;
 let mailEnabled = true;
 let productState;
 let verifiedReads = 0;
@@ -141,7 +142,7 @@ const server = createServer(async (req, res) => {
     return json({ user, sessionId });
   }
   if (path === "/api/auth/refresh") return json({ error: { code: "INVALID_SESSION" } }, 401);
-  if (path === "/api/auth/oauth/providers") return json({ providers: { google: oauthEnabled, telegram: oauthEnabled }, emailAvailable: mailEnabled });
+  if (path === "/api/auth/oauth/providers") return json({ providers: { google: oauthEnabled && !telegramOnly, telegram: oauthEnabled }, emailAvailable: mailEnabled });
   if (path === "/api/auth/register") {
     registrationRequests++;
     req.resume();
@@ -1026,7 +1027,36 @@ try {
   assert.ok(await evaluate("location.search === '' && Boolean(document.querySelector('[role=alert]'))"));
   assert.ok(await evaluate('document.querySelector(".mz-signature-scene.auth-oauth-return") && getComputedStyle(document.querySelector(".mz-signature-scene")).alignContent === "start"'), "Callback anchor survives consuming the error parameter");
   assert.ok(await evaluate("[...document.querySelectorAll('.oauth__buttons a')].every(a => a.origin === location.origin && a.pathname.endsWith('/start'))"));
+  passkeysEnabled = true;
+  telegramOnly = true;
+  const quickNames=["Войти с ключом доступа","Войти через Telegram"];
+  for(const method of [null,"email","telegram","passkey","google","invalid"]){
+    await evaluate(method===null?"localStorage.removeItem('mzt.last-sign-in-method')":`localStorage.setItem('mzt.last-sign-in-method',${JSON.stringify(method)})`);
+    await send("Page.navigate",{url:origin+"/login"});
+    await until('document.querySelectorAll(".oauth--quick .mz-action-rail > .mz-button").length===2');
+    for(const width of [320,390,1440]){
+      await send("Emulation.setDeviceMetricsOverride",{width,height:844,deviceScaleFactor:1,mobile:width<820});
+      await fit();
+      const state=await evaluate(`(() => {const rail=document.querySelector(".oauth--quick .mz-action-rail"),buttons=[...rail.querySelectorAll(":scope > .mz-button")];return {
+        names:buttons.map(b=>b.getAttribute("aria-label")),recent:buttons.filter(b=>b.hasAttribute("data-last-method")).map(b=>b.getAttribute("aria-label")),
+        valid:buttons.every(b=>b.offsetWidth===54&&b.offsetHeight===54&&b.textContent.trim()===""&&b.getAttribute("title")?.startsWith(b.getAttribute("aria-label"))&&!b.hasAttribute("aria-pressed")),
+        below:rail.getBoundingClientRect().top>=document.querySelector(".auth-form--signin").getBoundingClientRect().bottom,
+        centered:Math.abs((buttons[0].getBoundingClientRect().left+buttons.at(-1).getBoundingClientRect().right)-(rail.getBoundingClientRect().left+rail.getBoundingClientRect().right))<3
+      };})()`);
+      assert.deepEqual(state.names,quickNames);
+      assert.deepEqual(state.recent,method==="telegram"?[quickNames[1]]:method==="passkey"?[quickNames[0]]:[]);
+      assert.ok(state.valid&&state.below&&state.centered,"Fixed icon-only quick entry at "+width+" for "+method);
+    }
+  }
+  telegramOnly=false;
+  await evaluate("localStorage.setItem('mzt.last-sign-in-method','google')");
+  await send("Page.navigate",{url:origin+"/login"});
+  await until('document.querySelectorAll(".oauth--quick .mz-action-rail > .mz-button").length===3');
+  assert.deepEqual(await evaluate('[...document.querySelectorAll(".oauth--quick .mz-action-rail > .mz-button")].map(b=>b.getAttribute("aria-label"))'),[...quickNames,"Войти через Google"]);
+  assert.equal(await evaluate('document.querySelector(".oauth--quick [data-last-method]")?.getAttribute("aria-label")'),"Войти через Google");
+  passkeysEnabled=false;
   oauthEnabled = false;
+  await send("Emulation.setDeviceMetricsOverride",{width:360,height:800,deviceScaleFactor:1,mobile:true});
   await send("Page.navigate", { url: origin + "/register" });
   await until(authModeIs("register"));
   await click("Вход");
@@ -1410,6 +1440,7 @@ try {
   await until(`(() => { const b=document.querySelector('button.mz-passkey-login[aria-label="Войти с ключом доступа"]');if(!b?.checkVisibility()||b.disabled||b.closest("[inert]"))return false;b.click();return true;})()`);
   await until("location.pathname === '/account'");
   assert.equal(loginMethod, "passkey");
+  assert.equal(await evaluate("localStorage.getItem('mzt.last-sign-in-method')"),"passkey","Only the confirmed discoverable sign-in records Passkey");
   await send("WebAuthn.removeVirtualAuthenticator", { authenticatorId });
   passkeysEnabled = false;
   loginMethod = "email";
@@ -1419,11 +1450,13 @@ try {
       ...history.filter(entry => entry.text !== payload)];
     ticket.status = "WAITING_CUSTOMER";
     await visualQa({ site: "web", dist, send, evaluate, until, origin,
-      prepare: screen => {
+      prepare: async screen => {
+        if (screen.quickMethod !== undefined) await evaluate(screen.quickMethod === null ? "localStorage.removeItem('mzt.last-sign-in-method')" : `localStorage.setItem('mzt.last-sign-in-method',${JSON.stringify(screen.quickMethod)})`);
         signedIn = !screen.guest;
         profileVariant = screen.profileVariant ?? "default";
         passkeysEnabled = Boolean(screen.passkeys);
         oauthEnabled = Boolean(screen.oauth);
+        telegramOnly = Boolean(screen.telegramOnly);
         mailEnabled = !screen.noMail;
         productState = screen.product;
         subscriptionState = screen.subscription ?? "ACTIVE";
@@ -1434,6 +1467,12 @@ try {
         if (screen.id === "notices" || screen.id === "notices-unread") noticeRead = screen.id === "notices";
       },
       afterLoad: async screen => {
+        if (screen.id.startsWith("login-quick-")) {
+          await until('document.querySelectorAll(".oauth--quick .mz-action-rail > .mz-button").length===2');
+          const expected=screen.quickMethod === "telegram" ? "Войти через Telegram" : screen.quickMethod === "passkey" ? "Войти с ключом доступа" : null;
+          assert.equal(await evaluate('document.querySelector(".oauth--quick [data-last-method]")?.getAttribute("aria-label")??null'),expected);
+          return;
+        }
         if (screen.id === "passkey-login") {
           await until('Boolean(document.querySelector("button.mz-passkey-login")?.checkVisibility())');
           return;
@@ -1495,6 +1534,9 @@ try {
       screens: [
         { id: "login", path: "/login", ready: "Войти в кабинет", guest: true, measure: true },
         { id: "passkey-login", path: "/login", ready: "Вход", guest: true, passkeys: true, afterLoad: true },
+        { id: "login-quick-first", path: "/login", ready: "Быстрый вход", guest: true, passkeys: true, oauth: true, telegramOnly: true, quickMethod: null, afterLoad: true },
+        { id: "login-quick-telegram", path: "/login", ready: "Быстрый вход", guest: true, passkeys: true, oauth: true, telegramOnly: true, quickMethod: "telegram", afterLoad: true },
+        { id: "login-quick-passkey", path: "/login", ready: "Быстрый вход", guest: true, passkeys: true, oauth: true, telegramOnly: true, quickMethod: "passkey", afterLoad: true },
         { id: "passkey-security", path: "/account/security", ready: "Ключи доступа", passkeys: true, afterLoad: true },
         { id: "security-methods", path: "/account/security", ready: "Способы входа", afterLoad: true },
         { id: "maintenance", path: "/maintenance", ready: "Техническое обслуживание", guest: true, product: "maintenance" },
@@ -1507,7 +1549,7 @@ try {
         { id: "activation-pending", path: "/activation", ready: "ручной активации", guest: true, noMail: true },
         { id: "verify-email", path: "/verify-email#token=" + emailToken, ready: "Почта подтверждена", guest: true },
         { id: "reset-password", path: "/reset-password#token=" + emailToken, ready: "Сохранить пароль", guest: true },
-        { id: "oauth-login", path: "/login?error=OAUTH_DENIED", ready: "Google", guest: true, oauth: true, measure: true, afterLoad: true },
+        { id: "oauth-login", path: "/login?error=OAUTH_DENIED", ready: "Быстрый вход", guest: true, oauth: true, measure: true, afterLoad: true },
         { id: "not-found", path: "/page-not-found", ready: "Страница не найдена", guest: true },
         { id: "dashboard", path: "/account", ready: "Показать ссылку и QR", measure: true },
         { id: "subscription-unlimited", path: "/account/subscription", ready: "Бессрочно", subscription: "UNLIMITED" },
@@ -1543,6 +1585,8 @@ try {
       const images = (await readdir(process.env.MZT_VISUAL_DIR, {recursive:true})).filter(name=>/^web\/security-\d+[.]png$/.test(name));
       for (const width of [390,1440]) assert.ok(images.includes("web/security-"+width+".png"));
       const commerceImages = await readdir(process.env.MZT_VISUAL_DIR, {recursive:true});
+      for(const name of ["login-quick-first","login-quick-telegram","login-quick-passkey"])
+        for(const width of [320,390,1440]) assert.ok(commerceImages.includes("web/"+name+"-"+width+".png"),"Quick-entry visual evidence: "+name+" at "+width);
       for(const name of ["order","order-refunds","orders","checkout-multi"])
         for(const width of [320,390,1440]) assert.ok(commerceImages.includes("web/"+name+"-"+width+".png"),"Client commerce evidence: "+name+" at "+width);
       console.log("04B client PNG files:",images.length,images.sort().join(" "));

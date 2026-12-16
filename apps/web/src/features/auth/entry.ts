@@ -3,14 +3,14 @@ import type { OAuthProviderId } from "@vpn/shared";
 
 export const loginMutationKey = ["auth", "login"] as const;
 export const oauthMethodParam = "signed-in-with";
-type EntryMethod = OAuthProviderId | "email";
+type EntryMethod = OAuthProviderId | "email" | "passkey";
 const storageKey = "mzt.last-sign-in-method";
 let lastMethod: EntryMethod | undefined;
 
 export function readEntryMethod(): EntryMethod | undefined {
   try {
     const value = localStorage.getItem(storageKey);
-    if (value === "email" || value === "google" || value === "telegram") return value;
+    if (value === "email" || value === "google" || value === "telegram" || value === "passkey") return value;
   } catch { /* Browser storage is optional. */ }
   return lastMethod;
 }
