@@ -121,7 +121,9 @@ export async function verifyMobileCommandDeck({send,evaluate,until,rail,main}){
     await until('Boolean(document.querySelector(".mz-deck-bar")?.checkVisibility())');
     await settled();
     checkForma(await formaState(),false,width);
-    await evaluate('window.__deckMorph=document.querySelector(".mz-deck-morph")');
+    // CDP Runtime.evaluate returns by value: keep the DOM identity in the page,
+    // but return a primitive instead of attempting to serialize the SVG node.
+    assert.equal(await evaluate('(()=>{window.__deckMorph=document.querySelector(".mz-deck-morph");return Boolean(window.__deckMorph);})()'),true);
     await checkMorph(false);
     const before=await evaluate('(()=>{const r=document.querySelector(".mz-deck-bar").getBoundingClientRect();return {top:r.top,bottom:r.bottom,left:r.left,right:r.right};})()');
     await startFrames();

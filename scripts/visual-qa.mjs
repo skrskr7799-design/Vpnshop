@@ -107,6 +107,9 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
       await viewport(width, width < 768 ? 844 : screen.id === "login" ? 810 : 920);
       await visit(screen);
       await evaluate("window.scrollTo(0,0)");
+      // Measure final modal placement, not the transient translation/scale of
+      // the entrance animation. Keep all exact geometry assertions below.
+      await until('([...document.querySelectorAll("dialog[open]")].every(d=>!d.getAnimations().some(a=>a.playState==="running"||a.pending)))');
       const geometry = await evaluate(`({
         viewport: innerWidth, root: document.documentElement.scrollWidth,
         overflow: [...document.querySelectorAll("main, main *, header, header *")].filter(x => x.checkVisibility() && x.getBoundingClientRect().right > document.documentElement.clientWidth + 1 && !x.closest(".mz-table-scroll")).slice(0, 10).map(x => ({ tag: x.tagName, class: String(x.className).slice(0, 100), right: Math.round(x.getBoundingClientRect().right) })),
@@ -326,7 +329,10 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         assert.ok(geometry.workspace.separation >= 24, `${site} ${screen.id} rail separation`);
         if (site === "web") assert.ok(geometry.workspace.work <= 960, `${site} ${screen.id} work area width`);
       }
-      assert.ok(geometry.modal, `${site} ${screen.id} dialog placement at ${width}px`);
+      if (!geometry.modal) {
+        const modalEvidence = await evaluate('(()=>{const d=document.querySelector("dialog[open]:not(.mz-drawer)");if(!d)return null;const r=d.getBoundingClientRect(),s=getComputedStyle(d);return {className:d.className,viewport:[innerWidth,innerHeight],rect:{top:r.top,bottom:r.bottom,left:r.left,right:r.right},radii:[s.borderTopLeftRadius,s.borderBottomLeftRadius],transform:s.transform,animations:d.getAnimations().map(a=>({state:a.playState,pending:a.pending}))};})()');
+        assert.fail(`${site} ${screen.id} dialog placement at ${width}px: ${JSON.stringify(modalEvidence)}`);
+      }
       assert.deepEqual(geometry.unlabeled, [], `${site} ${screen.id} field labels`);
       assert.deepEqual(geometry.narrow, [], `${site} ${screen.id} control targets`);
       if (site === "admin" && screen.listActions) {
