@@ -1,0 +1,34 @@
+# Cross-wave consistency audit — Visual Refinement
+
+## CWA-01 — Baseline and first source review (2026-12-16)
+
+All five waves have automated acceptance; do not equate this with owner visual acceptance. Wave 05 final evidence: [CI 49681676082](https://github.com/skrskr7799-design/Vpnshop/actions/runs/49681676082), [visual artifact 16947634358](https://github.com/skrskr7799-design/Vpnshop/actions/runs/49681676082/artifacts/16947634358), exact SHA c750778c5d4f5f06bb18b3bb7e2127d838ac54ab. Metrics and limitations in W05_OPERATIONAL_REFINEMENT.md.
+
+### Diff boundary
+
+The actual five-wave visual interval starts after 390772b578102fbb771c846e91d0007617c3143c (customer key administration and session/history technical checkpoint): 61 commits ahead, 0 behind, 38 changed files at the accepted SHA. Comparison shows frontend, tests, docs and scripts only; no apps/api, Prisma, lockfile, deployment or workflow changes in this interval. Shared frontend budgets were deliberately centralized and the approved admin CSS ceiling is 28672 bytes (28 KiB); other ceilings remain unchanged. Full branch against main 5d4f2e75d7e6fb9660138f23518cd1f311e3be6c: 77 ahead / 0 behind, 145 files, including earlier server changes and five migrations. Release acceptance must account for that larger diff. Do not infer mixed-version compatibility or live panel/payment acceptance from frontend checks.
+
+### Source-reviewed cross-wave contracts
+
+| Area | Checked source and conclusion |
+| --- | --- |
+| Action hierarchy | audit-actions.mjs enforces shared Button/Disclosure Contour, excludes compact triggers, explicitly reviews native auth navigation exceptions, literal quiet admin controls and List action coverage. Do not duplicate the shared primitives or equate ordinary navigation and protected actions. |
+| Record structure | records.tsx exposes common identity, exact reference, content, facts, action and details slots; density changes spacing. audit-records.mjs preserves approved original slices and only two protected local support dl sites. AdminWorkspace.tsx and actions.tsx use record-local commands for managed keys, staff invitations/recovery, refunds, offers, inventory and findings. Bulk actions remain separately scoped. |
+| Session semantics | views.tsx SessionCards and client SecurityPage.tsx reuse SessionRecord. Admin groups distinguish active/current/history/unknown, active-only network details, and read availability; client describes cabinet login sessions separately from VPN device limits and hides actions on failed reads. Expanded client vs collapsed admin and role-specific network context are intentional. |
+| Status and facts | admin and client status-presentation.ts use contextual registries rather than raw cross-domain status inference. Preserve entitlement, delivery, payment, configuration, observations and command outcome distinctions. diagnostic-presentation.ts allowlists worker readiness and bounded panel version; DashboardServices denies cached/fallback observations on explicit denial. |
+| Read safety | List passes actionsAvailable only on usable non-stale reads; inventory and managed-record adapters check it together with permission. Detail hides its children on error, while PlanDetail/panel access/refunds use guarded retained data. Action uses a live readUnavailable ref before preparation, dispatch and after step-up; saved replays remain governed by existing recovery. Do not globally replace these deliberately distinct recovery modes. |
+| Scope and confirmation | InventoryFindingRecords binds exact row id and approval token, remounts review on token change, and renders only reviewed dates/rights; PanelAccessActions displays current before latest operation; job Detail binds recheck to revision; Refunds binds individual intent to exact refundId and uses server status. Proof and server revalidation are not presentation concerns to simplify away. |
+
+### Findings / next pass
+
+- CWA-F01 (review): RegistrationRecords supplies cancellation and registration review through RecordCard details rather than the explicit action zone used by other staff/operational cards. Inspect the full registration review composition and rendered hierarchy before moving anything; this is a source-level difference, not an established layout defect.
+- CWA-F02 (review): client individual session exit/revoke controls use quiet buttons whereas destructive bulk uses danger, and admin uses protected Action. Inspect visual prominence and owner-approved semantics before changing; do not equate self-service logout with administrative revocation or add proof requirements.
+- CWA-F03 (known deferred): refund intent listing remains first-page only; separate API/pagination scope, not a cosmetic normalization.
+- CWA-F04 (review): job revision guard is row.revision !== null && row.currentRevision === row.revision. Check actual server projection and malformed/unknown-revision coverage before considering stronger fail-closed presentation. No proven production failure claimed.
+- No new blocking defect established in this first source slice. Lexical guards are not semantic proof, and the 862 PNG files have not been individually viewed. GitHub connector confirms artifact metadata and logs but does not deliver the binary ZIP here. Physical Safari, owner live review and external integrations remain open.
+
+### Remaining audit plan
+
+CWA-02: inspect cross-screen action hierarchy, registration and security record composition, including CWA-F01/F02; verify actual server/fixture revision shape for F04. Only correct demonstrated inconsistencies in small passes, using existing Foundation and negative-path tests. CWA-03: cross-screen state/format/empty/loading/diagnostics and geometry review, including protected original and shared status checks; identify remaining differences rather than blanket-normalizing. CWA-04: final evidence and release-boundary report after any corrections; full PNG only at final acceptance. Actual PNG/physical Safari and owner acceptance are independent gates. No main merge, publication or deployment without owner approval.
+
+CWA-01 is a documentation-only checkpoint; CI for this documentation commit is pending. Existing accepted evidence refers to the exact W05 candidate, not this new commit.
