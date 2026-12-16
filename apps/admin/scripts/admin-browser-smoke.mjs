@@ -1855,11 +1855,14 @@ try {
       prepare: screen => {
         pendingSchedule = screen.id === "offer-history";
         signedIn=!screen.guest; role=screen.role??"OWNER";
-        panelDisabled=screen.id!=="dashboard"&&screen.id!=="operations-unavailable";
+        diagnosticFixture=["operations-diagnostics","dashboard-diagnostics"].includes(screen.id);
+        accessMixedFixture=screen.id==="user-connection-review";
+        jobCurrentRevision=screen.id==="fulfillment-obsolete"?4:3;
+        panelDisabled=!["dashboard","operations-unavailable","user-connection-review"].includes(screen.id)&&!diagnosticFixture;
         customerRight=screen.id==="user-subscription-empty"?"EMPTY":"ACTIVE";
         panelDevicesReady=["user-devices-ready","user-devices-stale","user-devices-denied"].includes(screen.id);
         registryCustomer=screen.id==="registry-customer";
-        customerPortalFixture=screen.id==="user-subscription";
+        customerPortalFixture=["user-subscription","user-connection-review"].includes(screen.id);
         supportPaginationFixture=screen.id.startsWith("support-page-");
         refundVisualFixture=["refund-form","refund-records","refund-approval-confirm"].includes(screen.id);
         panelDeviceReadStatus=200;
@@ -1870,6 +1873,39 @@ try {
           return;
         }
         const visibleControl=selector=>until("Boolean(document.querySelector("+JSON.stringify(selector)+")?.checkVisibility())");
+        if(screen.id==="operations-diagnostics"){
+          await until('document.querySelectorAll(".admin-service-grid details.admin-source-diagnostic").length>=2');
+          await evaluate('[...document.querySelectorAll(".admin-service-grid details.admin-source-diagnostic, .admin-service-section details.admin-source-diagnostic")].forEach(node=>{node.open=true;})');
+          await until(text("2.7.4"));
+          assert.ok(await evaluate('document.querySelector(".admin-service-grid").innerText.includes("PANEL_PROBE_FAILED")&&document.querySelector(".admin-service-grid").innerText.includes("Причина не распознана")&&!document.documentElement.outerHTML.includes("MZT_DIAG_SECRET_FIXTURE")'));
+          return;
+        }
+        if(screen.id==="dashboard-diagnostics"){
+          await until('Boolean(document.querySelector(".admin-density-services .admin-density-source-data")?.textContent.includes("2.7.4"))');
+          assert.ok(await evaluate('!document.documentElement.outerHTML.includes("MZT_DIAG_SECRET_FIXTURE")'));
+          return;
+        }
+        if(screen.id==="user-connection-review"){
+          await visibleControl(".admin-panel-access .mz-record-card .mz-record-action .command > summary");
+          assert.ok(await evaluate(`(() => {const card=document.querySelector(".admin-panel-access .mz-record-card");return card.textContent.includes("panel-action-fixture")&&!card.textContent.includes("panel-completed-fixture")&&card.querySelector(".mz-record-action .command > summary").textContent.trim()==="Повторить проверку результата";})()`),"Visual connection review retains exact active operation");
+          return;
+        }
+        if(screen.id==="fulfillment-obsolete"){
+          await until('Boolean(document.querySelector(".mz-record-card .mz-record-facts"))&&!document.querySelector(".mz-record-card .mz-record-action .command")');
+          assert.ok(await evaluate('document.querySelector(".mz-record-card").textContent.includes("job-pending")'));
+          return;
+        }
+        if(screen.id==="panel-adoption-confirm"){
+          await until('document.querySelectorAll(\'[aria-label="Записи расхождений"] .mz-record-card\').length===5');
+          const before={commands:commandCalls,stepUps};
+          await click("Подтвердить принятие с сохранением прав");
+          await fill("reason","Проверка сохранения оплаченных прав");
+          await click("Проверить изменения");
+          await visibleControl("dialog[open] input[name=password]");
+          assert.ok(await evaluate(`(() => {const d=document.querySelector("dialog[open]"),r=d?.querySelector('[aria-label="Проверка изменений"]');return !!r&&r.textContent.includes("finding-conflict-confirm")&&r.textContent.includes("Конец оплаченных периодов")&&!!r.querySelector(".mz-impact-preview")&&!document.documentElement.outerHTML.includes("b".repeat(64))&&!!d.querySelector("input[name=password]")?.required&&!!d.querySelector("input[name=code]")?.required;})()`),"Adoption evidence preserves exact finding, paid rights, mandatory proof and token redaction");
+          assert.deepEqual({commands:commandCalls,stepUps},before,"Adoption preview does not execute or request proof");
+          return;
+        }
         if(screen.settingsTab){
           const label=JSON.stringify(screen.settingsTab);
           await until("(() => {const b=[...document.querySelectorAll('.admin-settings button')].find(e=>e.checkVisibility()&&(e.getAttribute('aria-label')==="+label+"||e.getAttribute('role')==='tab'&&e.textContent.trim()==="+label+"));if(!b)return false;b.click();return true;})()");
@@ -2122,6 +2158,11 @@ try {
         { id: "operations-unavailable", path: "/operations", ready: "Недоступно" },
         { id: "panel-inventory", listActions: ["Обновить список"], path: "/operations/inventory", ready: "Проверено 50" },
         { id: "panel-adoption", listActions: ["Обновить список"], path: "/operations/inventory/inventory-completed", ready: "Принять профиль" },
+        { id: "panel-adoption-confirm", path: "/operations/inventory/inventory-completed", ready: "Принять профиль", afterLoad: true, captureSelector: "dialog[open]", captureEnd: true },
+        { id: "operations-diagnostics", path: "/operations", ready: "Состояние фоновых процессов", afterLoad: true, captureSelector: ".admin-service-grid" },
+        { id: "dashboard-diagnostics", path: "/", ready: "Админ-панель MZT", afterLoad: true, captureSelector: ".admin-density-services" },
+        { id: "user-connection-review", path: "/users/id-customer#devices", ready: "Ссылка и устройства", afterLoad: true, captureSelector: ".admin-panel-access .mz-record-card" },
+        { id: "fulfillment-obsolete", path: "/jobs/job-pending", ready: job.id, afterLoad: true, captureSelector: ".mz-record-card" },
         { id: "panel-access-review", listActions: ["Фильтры","Обновить список","Все поля"], path: "/operations/panel-access", ready: "Перевыпуск ссылки", afterLoad: true },
         { id: "not-found", path: "/page-not-found", ready: "Страница не найдена" },
         // RF-03D nested visual states
@@ -2151,6 +2192,9 @@ try {
     supportPaginationFixture=false;
     customerPortalFixture=false;
     refundVisualFixture=false;
+    diagnosticFixture=false;
+    accessMixedFixture=false;
+    jobCurrentRevision=3;
     await send("Page.navigate", { url: origin + "/audit" });
     await until('Boolean(document.querySelector(".mz-event-log .mz-event-title a"))');
     assert.ok(await evaluate('document.querySelector(".mz-event-actor strong").textContent.includes("team-operator")'));
@@ -2714,6 +2758,9 @@ try {
       for(const width of [320,390,1440]) assert.ok(images.includes(join("admin",name+"-"+width+".png")),"Commerce visual evidence: "+name+" at "+width);
     for(const name of ["refund-form","refund-approval-confirm"])
       for(const width of [320,390,1440]) assert.ok(images.includes(join("admin",name+"-"+width+"-end.png")),"Refund form footer evidence: "+name+" at "+width);
+    for(const name of ["panel-inventory","panel-adoption","panel-adoption-confirm","operations-diagnostics","dashboard-diagnostics","user-connection-review","fulfillment-details","fulfillment-obsolete"])
+      for(const width of [320,390,1440]) assert.ok(images.includes(join("admin",name+"-"+width+".png")),"Operational visual evidence: "+name+" at "+width);
+    for(const width of [320,390,1440]) assert.ok(images.includes(join("admin","panel-adoption-confirm-"+width+"-end.png")),"Adoption proof/footer evidence at "+width);
     const tariffs = images.filter(file => file.startsWith(join("admin", "offer-"))).sort();
     console.log("Visual evidence PNG files:", images.length, "Tariff screenshots:", tariffs.length, tariffs.join(" "));
     for (const screen of ["versions", "editor", "history", "schedule", "confirmation"]) {
