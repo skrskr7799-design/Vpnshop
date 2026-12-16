@@ -23,33 +23,46 @@ export function LivingMetric({ value, format }: { value: number; format: (value:
     const final = format(value);
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     const motionAllowed = () => !reduced.matches && !document.documentElement.hasAttribute("data-mzt-reduce-motion") && document.visibilityState === "visible" && !window.matchMedia("(forced-colors: active)").matches;
+    const paint = (text: string) => {
+      // Assigning the same textContent still replaces the DOM text node.
+      if (node.textContent !== text) node.textContent = text;
+    };
     const rect = node.getBoundingClientRect();
-    node.textContent = final;
+    paint(final);
     if (from === value || !metricCount(from) || !metricCount(value) || !motionAllowed() ||
       rect.bottom <= 0 || rect.top >= window.innerHeight || rect.right <= 0 || rect.left >= window.innerWidth) return;
     let frame = 0;
+    let active = true;
     const start = performance.now();
     const duration = 280;
-    node.textContent = format(from);
-    const finish = () => {
-      cancelAnimationFrame(frame);
-      node.textContent = final;
-    };
+    paint(format(from));
     const visibility = () => { if (document.visibilityState !== "visible") finish(); };
+    const stop = () => {
+      if (!active) return;
+      active = false;
+      cancelAnimationFrame(frame);
+      document.removeEventListener("visibilitychange", visibility);
+      reduced.removeEventListener("change", finish);
+    };
+    const finish = () => {
+      if (!active) return;
+      stop();
+      paint(final);
+    };
     const step = (now: number) => {
+      if (!active) return;
       if (!motionAllowed()) { finish(); return; }
       const progress = Math.min(1, Math.max(0, (now - start) / duration));
-      node.textContent = format(interpolateMetric(from, value, progress));
-      if (progress < 1) frame = requestAnimationFrame(step);
+      if (progress >= 1) { finish(); return; }
+      paint(format(interpolateMetric(from, value, progress)));
+      frame = requestAnimationFrame(step);
     };
     document.addEventListener("visibilitychange", visibility);
     reduced.addEventListener("change", finish);
     frame = requestAnimationFrame(step);
-    return () => {
-      finish();
-      document.removeEventListener("visibilitychange", visibility);
-      reduced.removeEventListener("change", finish);
-    };
+    // On a new committed value, its own layout effect paints the new result.
+    // Do not write a stale final value during cleanup or after unmount.
+    return stop;
   }, [value, format]);
   return <span className="mz-living-metric" data-metric-value={value}>
     <span className="mz-visually-hidden mz-metric-actual">{format(value)}</span>

@@ -766,10 +766,15 @@ try {
   assert.ok(await evaluate('window.__metricValues.some(n=>n>18&&n<33)&&window.__metricValues.every(n=>n>=18&&n<=33)&&window.__metricNode.isConnected'),"Living Metrics moves between real counts in the retained card");
   await evaluate('window.__metricValues=[]');
   await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
+  await until('matchMedia("(prefers-reduced-motion: reduce)").matches');
+  // Even if rounding reached 33 before the previous cycle ended, stopping
+  // that cycle must not replace an already correct DOM text node.
+  assert.deepEqual(await evaluate('window.__metricValues'),[],"Stopping a settled count must not rewrite the same value");
   dashboardNewCount=12;
   await refreshDashboard();
   await until(`document.querySelector('${kpi} .mz-metric-actual')?.textContent==="12"&&document.querySelector('${kpi} .mz-metric-animated')?.textContent==="12"`);
-  assert.ok(await evaluate('window.__metricValues.every(n=>n===12)'),"Reduced motion shows exact new count without interpolation");
+  const reducedMetricValues = await evaluate('window.__metricValues');
+  assert.ok(reducedMetricValues.length > 0 && reducedMetricValues.every(n=>n===12),"Reduced motion shows exact new count without interpolation: "+JSON.stringify(reducedMetricValues));
   dashboardUsersState="STALE";
   await refreshDashboard();
   await until(`document.querySelector('${kpi} .mz-metric-value')?.textContent==="—"&&!document.querySelector('${kpi} .mz-living-metric')`);
