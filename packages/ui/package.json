@@ -15,6 +15,8 @@
     "./local-motion": "./src/local-motion.tsx",
     "./opening": "./src/opening.tsx",
     "./opening/style.css": "./src/opening.css",
+    "./living-metrics": "./src/living-metrics.tsx",
+    "./living-metrics/style.css": "./src/living-metrics.css",
     "./status/core": "./src/status/core.ts",
     "./status/tokens": "./src/status/tokens.ts",
     "./status/registry/*": "./src/status/registry/*.ts",

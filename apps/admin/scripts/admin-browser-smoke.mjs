@@ -73,6 +73,9 @@ let holdUsersRefresh = false;
 let usersRefreshStatus = 200;
 let usersRefreshRequests = 0;
 let holdDashboard = false;
+let dashboardNewCount = 18;
+let dashboardUsersState = "FRESH";
+let dashboardRequests = 0;
 let holdAdminOpening = false;
 let commandCalls = 0;
 let draftCalls=0, draftKey, draftBody;
@@ -197,8 +200,9 @@ const server = createServer(async (req, res) => {
       security: { policy: "required", enrolled: true, requiresTotp: true, version: 3 }, permissions });
   }
   if (path === "/api/dashboard") {
+    dashboardRequests++;
     for (let i = 0; holdDashboard && i < 200; i++) await delay(50);
-    return json({ asOf: now, range: { from: "2026-11-01T00:00:00Z", to: "2026-12-01T00:00:00Z" }, users: block({ total: 1010, new: 18, ...(admin ? { paidInWindow: 3 } : {}) }), subscriptions: block({ active: 82, panelReady: 75 }), orders: block({ paid: 56 }),
+    return json({ asOf: now, range: { from: "2026-11-01T00:00:00Z", to: "2026-12-01T00:00:00Z" }, users: block({ total: 1010, new: dashboardNewCount, ...(admin ? { paidInWindow: 3 } : {}) }, dashboardUsersState), subscriptions: block({ active: 82, panelReady: 75 }), orders: block({ paid: 56 }),
     jobs: block({ overdue: 3, errors: 1 }), payments: block({ stuck: 1, awaiting: 2 }), support: block({ open: 2 }), panel: block(null, "UNAVAILABLE"),
     worker: block(null, "STALE"), alerts: [{ kind: "jobs", reasonCode: "JOBS_OVERDUE" }], ...(admin ? { finance: block([{ currency: "RUB", captured: "100" }]) } : {}) });
   }
@@ -732,6 +736,38 @@ try {
     return links.length === 2 && new URL(links[1].href).searchParams.get("paidInWindow") === "true" &&
       Math.abs(Number(links[1].querySelector("svg rect:last-child").getAttribute("width")) - 100/6) < .001;
   })()`), "Cohort chart uses real fixture values and keeps filtered navigation");
+
+  // Exercise the actual QueryClient reconnect read, without remounting the dashboard.
+  const kpi = ".admin-balance-kpis .mz-metric:first-child";
+  await until(`document.querySelector('${kpi} .mz-metric-actual')?.textContent==="18"`);
+  await evaluate(`document.querySelector('${kpi}').scrollIntoView({block:"center",behavior:"instant"})`);
+  await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"no-preference"}]});
+  await evaluate(`window.__metricValues=[];window.__metricNode=document.querySelector('${kpi} .mz-metric-animated');window.__metricObserver=new MutationObserver(()=>window.__metricValues.push(Number(window.__metricNode.textContent)));window.__metricObserver.observe(window.__metricNode,{childList:true,characterData:true,subtree:true})`);
+  const refreshDashboard = async () => {
+    const before = dashboardRequests;
+    await evaluate('window.dispatchEvent(new Event("offline"));window.dispatchEvent(new Event("online"))');
+    for (let i=0;i<100&&dashboardRequests===before;i++) await delay(50);
+    assert.ok(dashboardRequests>before,"Dashboard reconnect reached the real HTTP fixture");
+  };
+  dashboardNewCount=33;
+  await refreshDashboard();
+  await until(`document.querySelector('${kpi} .mz-metric-actual')?.textContent==="33"&&document.querySelector('${kpi} .mz-metric-animated')?.textContent==="33"`);
+  assert.ok(await evaluate('window.__metricValues.some(n=>n>18&&n<33)&&window.__metricValues.every(n=>n>=18&&n<=33)&&window.__metricNode.isConnected'),"Living Metrics moves between real counts in the retained card");
+  await evaluate('window.__metricValues=[]');
+  await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
+  dashboardNewCount=12;
+  await refreshDashboard();
+  await until(`document.querySelector('${kpi} .mz-metric-actual')?.textContent==="12"&&document.querySelector('${kpi} .mz-metric-animated')?.textContent==="12"`);
+  assert.ok(await evaluate('window.__metricValues.every(n=>n===12)'),"Reduced motion shows exact new count without interpolation");
+  dashboardUsersState="STALE";
+  await refreshDashboard();
+  await until(`document.querySelector('${kpi} .mz-metric-value')?.textContent==="—"&&!document.querySelector('${kpi} .mz-living-metric')`);
+  dashboardUsersState="FRESH"; dashboardNewCount=18;
+  await refreshDashboard();
+  await until(`document.querySelector('${kpi} .mz-metric-actual')?.textContent==="18"&&document.querySelector('${kpi} .mz-metric-animated')?.textContent==="18"`);
+  await evaluate('window.__metricObserver.disconnect();window.scrollTo(0,0)');
+  await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"no-preference"}]});
+  console.log("FE-03C Living Metrics: real reconnect reads, bounded count transition, reduced motion, stale and recovery");
 
   await evaluate("document.body.tabIndex = -1; document.body.focus()");
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });

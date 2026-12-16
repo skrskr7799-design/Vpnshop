@@ -11,6 +11,8 @@ import { adminDayKey, adminNumber, adminTime, isRecordTimeField } from "./format
 import { compareImpact, impactValueKind } from "./impact-presentation";
 import { geometryAttributes } from "@vpn/ui/geometry";
 import { conversionFraction } from "./dashboard-presentation";
+import { LivingMetric, metricCount } from "@vpn/ui/living-metrics";
+import "@vpn/ui/living-metrics/style.css";
 import { EventLogEntry, TimelineEntry } from "@vpn/ui/events";
 import { auditEventPresentation } from "./event-presentation";
 import { metricAttention } from "@vpn/ui/status/registry/services";
@@ -604,9 +606,9 @@ export function Freshness({ source }: { source: MetricSource }) {
   </div></div></div>;
 }
 
-function DashboardMetric({ title, icon, source, field, detailField, severity, zeroLabel, href, horizontal = false }: {
+function DashboardMetric({ title, icon, source, field, detailField, severity, zeroLabel, href, horizontal = false, livingScope }: {
   title: string; icon: IconName | ComponentType<{ size?: number }>; source?: MetricSource<Record<string, unknown>>; field: string; detailField?: string;
-  severity?: "warning" | "danger"; zeroLabel?: string; href?: string; horizontal?: boolean;
+  severity?: "warning" | "danger"; zeroLabel?: string; href?: string; horizontal?: boolean; livingScope?: string;
 }) {
   const value = source?.data?.[field];
   const fresh = source?.state === "FRESH";
@@ -625,7 +627,8 @@ function DashboardMetric({ title, icon, source, field, detailField, severity, ze
     </Link>
     {detail && <div className="admin-density-task-detail">{detail}</div>}
   </div>;
-  return <MetricCard label={title} icon={icon} value={shownValue}>
+  return <MetricCard label={title} icon={icon} value={livingScope && fresh && metricCount(value)
+    ? <LivingMetric key={livingScope} value={value} format={adminNumber} /> : shownValue}>
     {detail}
     {detailField && fresh && typeof source.data?.[detailField] === "number" &&
       <p className="admin-meta">{label(detailField)} {fieldText(detailField, source.data[detailField])}</p>}
@@ -712,6 +715,7 @@ export function Dashboard() {
   const canReadUsers = useCan("users:read");
   const data = query.data;
   const movements = finance ? data?.finance : undefined;
+  const livingScope = data?.range ? JSON.stringify([data.range.from, data.range.to]) : undefined;
   return <div className="admin-dashboard">
     <PageHeader title="Админ-панель MZT" description="Управление сервисом, пользователями и подписками." />
     <RequestState state={query} layout="metrics" label="Загружаем показатели…" metricLabels={["Новые клиенты", "Активные подписки", "Зачтённые заказы", ...(finance ? ["Движения по валюте"] : [])]} />
@@ -738,9 +742,9 @@ export function Dashboard() {
       </section>
       <h2>Показатели магазина</h2>
       <div className="admin-balance-kpis">
-        <DashboardMetric title="Новые клиенты" icon={UsersIcon} source={data.users} field="new" detailField="total" />
-        <DashboardMetric title="Активные подписки" icon={SubscriptionIcon} source={data.subscriptions} field="active" detailField="panelReady" />
-        <DashboardMetric title="Зачтённые заказы" icon={ReceiptIcon} source={data.orders} field="paid" />
+        <DashboardMetric title="Новые клиенты" icon={UsersIcon} source={data.users} field="new" detailField="total" livingScope={livingScope} />
+        <DashboardMetric title="Активные подписки" icon={SubscriptionIcon} source={data.subscriptions} field="active" detailField="panelReady" livingScope={livingScope} />
+        <DashboardMetric title="Зачтённые заказы" icon={ReceiptIcon} source={data.orders} field="paid" livingScope={livingScope} />
         {finance ? <MetricCard label="Движения по валюте" icon={BanknoteIcon} value={movements?.state === "FRESH" && movements.data?.length
           ? <div className="admin-currency-values">{movements.data.map(row => <p key={String(row.currency)}>
             {typeof row.captured === "string" ? currencyMovement(row.captured, String(row.currency)) : "—"}</p>)}</div> : "—"}>
