@@ -1402,6 +1402,9 @@ try {
   await evaluate('document.querySelector(".mz-switch input").click()');
   await until(`document.querySelector(".mz-switch input").checked === ${!switchInitially}`);
   await until(`document.documentElement.hasAttribute("data-mzt-reduce-motion") === ${!switchInitially}`);
+  if (!switchInitially) {
+    assert.ok(await evaluate('getComputedStyle(document.querySelector(".mz-switch-track"),"::before").transitionDuration.split(",").every(t=>parseFloat(t)<=.001)'),"Switch honors project reduced motion");
+  }
   await evaluate('document.querySelector(".mz-switch input").click()');
   await until(`document.documentElement.hasAttribute("data-mzt-reduce-motion") === ${switchInitially}`);
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });

@@ -86,7 +86,8 @@ const capsuleSections=[
   protectedSlice(actions,"  const categories: { value: string; label: string; icon: ComponentType<{ size?: number }> }[] = [",'      {category === "identity"'),
 ];
 // CWA-03E: owner-approved SectionCapsule overflow Dialog -> BottomSheet tags only.
-const capsuleExpected=[{"length":5799,"hash":"986c0f0758f12125"},{"length":614,"hash":"8e39aca9a6fe655d"},{"length":416,"hash":"1a54a7577bd7f844"},{"length":99,"hash":"ee45abb3c6417725"},{"length":639,"hash":"14d866af46e411b3"}];
+// FE-02: owner-approved full-width and touch preview/commit; other protected slices unchanged.
+const capsuleExpected=[{"length":9078,"hash":"1f5ae26d2c088eb7"},{"length":614,"hash":"8e39aca9a6fe655d"},{"length":416,"hash":"1a54a7577bd7f844"},{"length":99,"hash":"ee45abb3c6417725"},{"length":639,"hash":"14d866af46e411b3"}];
 for(const [i,source] of capsuleSections.entries()){
   assert.ok(source,"Protected capsule source missing");
   let hash=14695981039346656037n;

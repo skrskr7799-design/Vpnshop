@@ -946,6 +946,19 @@ try {
     await toggle();
     assert.deepEqual(await registrationState(name), [initial, initial]);
   }
+  // Real pointer press deforms the thumb without changing the native value.
+  const switchPoint=await evaluate('(()=>{const e=document.querySelector("input[name=registrationEnabled]");e.scrollIntoView({block:"center",behavior:"instant"});const r=e.getBoundingClientRect();const x=Math.round(r.left+r.width/2),y=Math.round(r.top+r.height/2);return {x,y,hit:document.elementFromPoint(x,y)===e};})()');
+  assert.ok(switchPoint.hit,"Switch pointer hits native checkbox");
+  const thumb=()=>evaluate('(()=>{const e=document.querySelector("input[name=registrationEnabled]"),s=getComputedStyle(e.nextElementSibling,"::before");return {width:s.width,start:s.insetInlineStart,checked:e.checked};})()');
+  for(const checked of [true,false]){
+    assert.equal((await thumb()).checked,checked);
+    await send("Input.dispatchMouseEvent",{type:"mousePressed",x:switchPoint.x,y:switchPoint.y,button:"left",clickCount:1});
+    await until('getComputedStyle(document.querySelector("input[name=registrationEnabled]").nextElementSibling,"::before").width==="28px"');
+    assert.deepEqual(await thumb(),{width:"28px",start:checked?"15px":"3px",checked});
+    await send("Input.dispatchMouseEvent",{type:"mouseReleased",x:switchPoint.x,y:switchPoint.y,button:"left",clickCount:1});
+    await until('getComputedStyle(document.querySelector("input[name=registrationEnabled]").nextElementSibling,"::before").width==="20px"');
+    assert.deepEqual(await registrationState("registrationEnabled"),[!checked,!checked]);
+  }
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   console.log("MZT registration switches: four native booleans, 48x28 tracks, 44px targets, saved summary and six responsive widths passed");
   for (const width of [320, 360, 390, 768]) {
@@ -960,6 +973,7 @@ try {
       return { radius: r.borderTopLeftRadius, shadow: r.boxShadow, railColor: r.backgroundColor,
         indicatorRadius: i.borderTopLeftRadius, indicatorColor: i.backgroundColor,
         indicatorHeight: indicator.getBoundingClientRect().height,
+        railWidth: rail.getBoundingClientRect().width, contentWidth: rail.parentElement.getBoundingClientRect().width,
         captionColor: getComputedStyle(caption).backgroundColor,
         buttons: [...rail.querySelectorAll("button")].map(b => {
           const s = getComputedStyle(b);
@@ -975,6 +989,7 @@ try {
     assert.equal(capsule.indicatorRadius, "14px", context);
     assert.equal(capsule.indicatorColor, "rgb(186, 160, 228)", context);
     assert.equal(capsule.indicatorHeight, 38, context);
+    assert.ok(Math.abs(capsule.railWidth-capsule.contentWidth)<=1,context+" full content width");
     assert.equal(capsule.captionColor, "rgba(0, 0, 0, 0)", context);
     assert.ok(capsule.buttons.every(b => b.className === "mz-section-capsule-button" &&
       b.height >= 46 && b.width >= 44 && b.border === "0px" && b.radius === "14px" &&
@@ -1140,6 +1155,44 @@ try {
     await until('document.querySelector(".mz-section-capsule-rail").checkVisibility()');
     assert.ok(await evaluate('(() => { const rail = document.querySelector(".mz-section-capsule-rail"); return rail.scrollWidth <= rail.clientWidth + 1 && [...rail.querySelectorAll("button")].every(b => b.getBoundingClientRect().width >= 44 && b.getBoundingClientRect().height >= 44); })()'));
   }
+  // Exercise the real touch path on the customer capsule. Preview never
+  // changes route, caption or pressed state until release. Cancellation rolls back.
+  await send("Emulation.setDeviceMetricsOverride",{width:390,height:800,deviceScaleFactor:1,mobile:true});
+  await evaluate('document.querySelector(".mz-section-capsule-rail").scrollIntoView({block:"center",behavior:"instant"})');
+  await until('(()=>{const r=document.querySelector(".mz-section-capsule-rail");return r?.checkVisibility()&&Math.abs(r.getBoundingClientRect().width-r.parentElement.getBoundingClientRect().width)<=1;})()');
+  const points=await evaluate('(()=>{const rail=document.querySelector(".mz-section-capsule-rail");return [...rail.querySelectorAll("button")].map(b=>{const r=b.getBoundingClientRect(),x=Math.round(r.left+r.width/2),y=Math.round(r.top+r.height/2);return {x,y,hit:b.contains(document.elementFromPoint(x,y))};});})()');
+  assert.ok(points.every(p=>p.hit),"All capsule touch targets are reachable");
+  const capState=()=>evaluate('(()=>{const r=document.querySelector(".mz-section-capsule-rail"),i=r.querySelector(".mz-section-capsule-indicator");return {hash:location.hash,caption:r.parentElement.querySelector(".mz-section-capsule-caption").textContent,pressed:[...r.querySelectorAll("[aria-pressed=true]")].map(b=>b.getAttribute("aria-label")),drag:r.dataset.dragging==="true",preview:r.querySelector("[data-preview=true]")?.getAttribute("aria-label")??null,x:i.getBoundingClientRect().left};})()');
+  const initialCap=await capState();
+  assert.equal(initialCap.caption,"Обзор");
+  await send("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1});
+  const touch=async(type,point)=>send("Input.dispatchTouchEvent",{type,touchPoints:point?[{x:point.x,y:point.y,id:0}]:[]});
+  try {
+    await touch("touchStart",points[0]);
+    await touch("touchMove",{x:points[0].x+Math.round((points[1].x-points[0].x)/2),y:points[0].y});
+    await until('document.querySelector(".mz-section-capsule-rail").dataset.dragging==="true"');
+    const midway=await capState();
+    assert.ok(midway.x>initialCap.x+5&&midway.x<initialCap.x+points[1].x-points[0].x,"Continuous intermediate indicator position");
+    assert.deepEqual([midway.hash,midway.caption,midway.pressed],[initialCap.hash,initialCap.caption,initialCap.pressed]);
+    await touch("touchMove",points[1]);
+    await until('document.querySelector(".mz-section-capsule-rail [data-preview=true]")?.getAttribute("aria-label")==="Подписка"');
+    await touch("touchCancel");
+    await until('!document.querySelector(".mz-section-capsule-rail").dataset.dragging');
+    assert.deepEqual((await capState()).pressed,initialCap.pressed);
+    assert.equal((await capState()).hash,initialCap.hash);
+    await until('!document.querySelector(".mz-section-capsule-indicator").getAnimations().some(a=>a.playState==="running"||a.pending)');
+    await touch("touchStart",points[0]);
+    await touch("touchMove",points[1]);
+    await until('document.querySelector(".mz-section-capsule-rail [data-preview=true]")?.getAttribute("aria-label")==="Подписка"');
+    assert.equal((await capState()).hash,initialCap.hash);
+    await touch("touchEnd");
+    await until('location.hash==="#subscription" && !document.querySelector(".mz-section-capsule-rail").dataset.dragging');
+    assert.deepEqual((await capState()).pressed,["Подписка"]);
+    assert.equal(await evaluate('Boolean(document.querySelector("dialog[open]"))'),false);
+  } finally { await send("Emulation.setTouchEmulationEnabled",{enabled:false}); }
+  await evaluate('document.querySelector(\'.mz-section-capsule-rail button[aria-label="Обзор"]\').click()');
+  await until('location.hash==="" && document.querySelector(".mz-section-capsule-caption").textContent==="Обзор"');
+  console.log("FE-02 capsule: full width, continuous touch preview, cancel, release-only commit");
   await evaluate('document.querySelector(".mz-section-capsule-rail > button").focus()');
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });

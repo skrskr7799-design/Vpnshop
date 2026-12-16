@@ -12,7 +12,7 @@ const protectedBlobs = {
   "packages/ui/src/assets/maze-v5-glints.svg": "4c02656f6c9a1fd05dc2625a40b89879c587b3e6",
   "packages/ui/src/assets/maze-v5.ts": "db267d0a0c93cd021c0d8b4bda3aed6e9ae6cea4",
   "packages/ui/src/maze.tsx": "d436f1fb4cb4fcffec063265ab3af3711200b02f",
-  "packages/ui/src/style.css": "8cb494fcbf64daf4772c5c5bf3765e4ab2c981f0",
+  "packages/ui/src/style.css": "32fd158fd035e0c4e9c23aa126dad30b04690608",
 };
 const baseline = "89e58c61fcd220af5cf8f2bcf947b08b2dbe0b27";
 for (const [path, expected] of Object.entries(protectedBlobs)) {

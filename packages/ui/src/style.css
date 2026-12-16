@@ -132,7 +132,7 @@ textarea.mz-control { resize: vertical; }
 .mz-switch-track::before {
   content: ""; position: absolute; inset-block-start: 3px; inset-inline-start: 3px;
   inline-size: 20px; block-size: 20px; border-radius: 50%;
-  background: var(--mz-secondary); transition: inset-inline-start var(--mz-fast) var(--mz-ease), background-color var(--mz-fast);
+  background: var(--mz-secondary); transition: inset-inline-start var(--mz-fast) var(--mz-ease), inline-size var(--mz-fast) var(--mz-ease), background-color var(--mz-fast);
 }
 .mz-switch-control > .mz-check-input:checked + .mz-switch-track {
   background: var(--mz-violet); border-color: var(--mz-violet);
@@ -140,6 +140,16 @@ textarea.mz-control { resize: vertical; }
 .mz-switch-control > .mz-check-input:checked + .mz-switch-track::before {
   inset-inline-start: 23px; background: var(--mz-on-violet);
 }
+/* FE-02: deformation stays inside the existing 48x28 track. Native state
+   changes on activation, not on the decorative press feedback. */
+.mz-switch:active .mz-check-input:not(:disabled) + .mz-switch-track::before { inline-size: 28px; }
+.mz-switch:active .mz-check-input:checked:not(:disabled) + .mz-switch-track::before { inset-inline-start: 15px; }
+@media (prefers-reduced-motion: reduce) {
+  .mz-switch:active .mz-check-input:not(:disabled) + .mz-switch-track::before { inline-size: 20px; }
+  .mz-switch:active .mz-check-input:checked:not(:disabled) + .mz-switch-track::before { inset-inline-start: 23px; }
+}
+[data-mzt-reduce-motion] .mz-switch:active .mz-check-input:not(:disabled) + .mz-switch-track::before { inline-size: 20px; }
+[data-mzt-reduce-motion] .mz-switch:active .mz-check-input:checked:not(:disabled) + .mz-switch-track::before { inset-inline-start: 23px; }
 .mz-switch-control > .mz-check-input:focus-visible + .mz-switch-track {
   outline: 2px solid var(--mz-focus); outline-offset: -3px;
 }
@@ -787,18 +797,22 @@ html:has(.mz-mobile-sidebar[open]) { overflow: hidden; }
 @media (max-width: 820px) {
   .mz-tabs.mz-tabs--desktop { display: none; }
   .mz-section-capsule { display: grid; justify-items: center; gap: 6px; margin-block: 12px 18px; position: sticky; inset-block-start: max(6px, env(safe-area-inset-top, 0px)); z-index: var(--mz-layer-sticky); min-width: 0; }
-  .mz-section-capsule-rail { position: relative; display: grid; isolation: isolate; padding: 4px; width: 100%; border-radius: var(--mz-soft-rail-radius); background: var(--mz-soft-rail); }
-  /* Translate the complete track, then inset the painted surface. This keeps the
+  .mz-section-capsule-rail { position: relative; display: grid; isolation: isolate; padding: 4px; width: 100%; min-width: 0; touch-action: pan-y pinch-zoom; border-radius: var(--mz-soft-rail-radius); background: var(--mz-soft-rail); }
+  /* Move the complete track, then inset the painted surface. This keeps the
      indicator aligned at every width, including when a track shrinks to 44px. */
-  .mz-section-capsule-indicator { position: absolute; inset-block: 8px; inset-inline-start: 4px; pointer-events: none; z-index: -1; transition: transform var(--mz-motion-slide) var(--mz-motion-ease); }
+  .mz-section-capsule-indicator { position: absolute; inset-block: 8px; inset-inline-start: 4px; pointer-events: none; z-index: -1; transition: inset-inline-start var(--mz-motion-slide) var(--mz-motion-ease); }
+  .mz-section-capsule-rail[data-dragging=true] .mz-section-capsule-indicator { transition: none; }
   .mz-section-capsule-indicator::before { content: ""; position: absolute; inset: 0 1px; border-radius: var(--mz-soft-active-radius); background: var(--mz-violet); }
   .mz-section-capsule-rail > button { position: relative; display: grid; place-items: center; min-width: 44px; min-height: 46px; padding: 0; border: 0; border-radius: var(--mz-soft-active-radius); background: transparent; color: var(--mz-secondary); cursor: pointer; appearance: none; -webkit-tap-highlight-color: transparent; transition: color 180ms ease, transform 140ms ease; }
   .mz-section-capsule-rail > button:is([aria-pressed="true"],[data-current="true"]) { color: var(--mz-on-violet); }
-  .mz-section-capsule-rail > button:active { transform: scale(.94); }
+  .mz-section-capsule-rail[data-dragging=true] > button { color: var(--mz-secondary); transform: none; }
+  .mz-section-capsule-rail[data-dragging=true] > button[data-preview=true] { color: var(--mz-on-violet); }
+  .mz-section-capsule-rail:not([data-dragging=true]) > button:active { transform: scale(.94); }
   .mz-section-capsule-rail > button:focus-visible { outline: none; box-shadow: none; }
   .mz-section-capsule-rail > button:focus-visible::after { content: ""; position: absolute; inset-block-end: 7px; inset-inline: 30%; height: 2px; border-radius: var(--mzt-geometry-marker); background: currentColor; pointer-events: none; }
   @media (forced-colors: active) {
     .mz-section-capsule-indicator { display: none; }
+    .mz-section-capsule-rail[data-dragging=true] > button[data-preview=true] { color: HighlightText; background: Highlight; }
     .mz-section-capsule-rail > button:is([aria-pressed="true"],[data-current="true"]) { border: 1px solid ButtonText; color: ButtonText; }
     .mz-section-capsule-rail > button:focus-visible { outline: 2px solid Highlight; outline-offset: -3px; }
   }

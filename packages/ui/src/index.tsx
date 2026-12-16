@@ -3,7 +3,7 @@ import type { StatusTone } from "./status/core";
 import { actionVariant, executionPresentation, type ExecutionState, type ActionVariant, type ActionCluster, type ActionImpact } from "./actions/core";
 export type { ActionVariant, ActionCluster, ExecutionState, ExecutionPhase } from "./actions/core";
 import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentPropsWithRef, type ComponentType, type HTMLAttributes,
-  type DetailsHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+  type DetailsHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type PointerEvent, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { Icon, type IconName } from "./icons";
 import { XIcon, ChevronDownIcon, MoreHorizontalIcon, CheckIcon, AlertTriangleIcon, EyeIcon, EyeOffIcon, InfoIcon, RefreshIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, CopyIcon, FingerprintIcon, ShieldLockIcon, TicketIcon, CircleCheckIcon, LoadingIcon, SearchIcon, CircleXIcon, InboxIcon, ClockIcon, BanknoteIcon } from "./atelier";
 import { LabyrinthBackground } from "./maze";
@@ -258,18 +258,81 @@ export function SectionCapsule({ label, items, value, onChange, panelId }: {
   const overflowSelected = more.some(item => item.value === value);
   const active = overflowSelected ? primary.length : primary.findIndex(item => item.value === value);
   const count = primary.length + Number(more.length > 0);
+  const gesture = useRef<{ id: number; x: number; y: number; dragging: boolean; value: string } | null>(null);
+  const suppressClick = useRef(false);
+  const [preview, setPreview] = useState<number | null>(null);
+  function cancelGesture() {
+    gesture.current = null;
+    setPreview(null);
+  }
   useEffect(() => {
     const desktop = window.matchMedia("(min-width: 821px)");
-    const close = () => { if (desktop.matches) setOpen(false); };
+    const close = () => { if (desktop.matches) { setOpen(false); cancelGesture(); } };
     desktop.addEventListener("change", close);
     return () => desktop.removeEventListener("change", close);
   }, []);
+  useEffect(() => { cancelGesture(); }, [value, count, open]);
+  // Continuous visual position, clamped to primary sections. Only a release
+  // inside a primary button commits a new section; More is an explicit tap.
+  function positionAt(event: PointerEvent<HTMLDivElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const slot = (rect.width - 8) / count;
+    const rtl = getComputedStyle(event.currentTarget).direction === "rtl";
+    const offset = rtl ? rect.right - event.clientX : event.clientX - rect.left;
+    return Math.min(primary.length - 1, Math.max(0, (offset - 4) / slot - .5));
+  }
+  function beginGesture(event: PointerEvent<HTMLDivElement>) {
+    if (!event.isPrimary || event.button !== 0) return;
+    suppressClick.current = false;
+    if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
+    if (open || primary.length < 2 || active < 0 || !(event.target instanceof Element) ||
+        !event.target.closest("button[aria-pressed]")) return;
+    gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, dragging: false, value };
+  }
+  function moveGesture(event: PointerEvent<HTMLDivElement>) {
+    const drag = gesture.current;
+    if (!drag || drag.id !== event.pointerId) return;
+    if (drag.value !== value) { cancelGesture(); return; }
+    if (!drag.dragging) {
+      const dx = Math.abs(event.clientX - drag.x), dy = Math.abs(event.clientY - drag.y);
+      if (dy >= 8 && dy >= dx) { cancelGesture(); return; }
+      if (dx < 8 || dx <= dy) return;
+      drag.dragging = true;
+      suppressClick.current = true;
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+    setPreview(positionAt(event));
+  }
+  function endGesture(event: PointerEvent<HTMLDivElement>) {
+    const drag = gesture.current;
+    if (!drag || drag.id !== event.pointerId) return;
+    cancelGesture();
+    if (!drag.dragging || drag.value !== value) return;
+    const hit = document.elementFromPoint(event.clientX, event.clientY)?.closest("button[aria-pressed]");
+    const buttons = [...event.currentTarget.querySelectorAll("button[aria-pressed]")];
+    const item = hit && event.currentTarget.contains(hit) ? primary[buttons.indexOf(hit as HTMLButtonElement)] : undefined;
+    if (item && item.value !== value) onChange(item.value);
+  }
+  const position = preview ?? active;
   return <div className="mz-section-capsule">
     <div role="group" aria-label={label} className="mz-section-capsule-rail"
-      style={{ gridTemplateColumns: "repeat(" + count + ", minmax(44px, 1fr))", maxWidth: (count * 49 + 8) + "px" }}>
-      {active >= 0 && <span className="mz-section-capsule-indicator" aria-hidden="true"
-        style={{ width: "calc((100% - 8px) / " + count + ")", transform: "translateX(" + active * 100 + "%)" }} />}
-      {primary.map(item => <button className="mz-section-capsule-button" type="button" key={item.value} aria-label={item.label}
+      data-dragging={preview !== null || undefined}
+      onPointerDown={beginGesture} onPointerMove={moveGesture} onPointerUp={endGesture}
+      onPointerCancel={cancelGesture} onLostPointerCapture={event => {
+        if (gesture.current?.id === event.pointerId) cancelGesture();
+      }}
+      onClickCapture={event => {
+        if (suppressClick.current && event.detail > 0) {
+          suppressClick.current = false;
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
+      style={{ gridTemplateColumns: "repeat(" + count + ", minmax(44px, 1fr))" }}>
+      {position >= 0 && <span className="mz-section-capsule-indicator" aria-hidden="true"
+        style={{ width: "calc((100% - 8px) / " + count + ")", insetInlineStart: "calc(4px + (100% - 8px) * " + position + " / " + count + ")" }} />}
+      {primary.map((item, index) => <button className="mz-section-capsule-button" type="button" key={item.value} aria-label={item.label}
+        data-preview={preview !== null && Math.round(preview) === index || undefined}
         aria-controls={panelId} aria-pressed={value === item.value} onClick={() => onChange(item.value)}>
         <CapsuleGlyph icon={item.icon ?? "grid"} size={21} /><span className="mz-section-capsule-sr">{item.label}</span>
       </button>)}

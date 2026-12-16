@@ -31,6 +31,16 @@ describe("Atelier section capsule",()=>{
     expect(selected).toContain(renderToStaticMarkup(<HistoryIcon size={21}/>));
     expect(selected).toContain('data-current="true"');
   });
+  it("uses the full available rail width and keeps overflow a separate native dialog action",()=>{
+    const html=renderToStaticMarkup(<SectionCapsule label="Разделы" items={items} value="devices" onChange={()=>{}} panelId="panel"/>);
+    expect(html).toContain("grid-template-columns:repeat(5, minmax(44px, 1fr))");
+    expect(html).not.toContain("max-width:");
+    expect(html).toContain("inset-inline-start:calc(4px + (100% - 8px) * 2 / 5)");
+    expect(html).not.toContain("data-dragging");
+    expect(html).not.toContain("data-preview");
+    expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
+    expect(html).toContain('aria-haspopup="dialog"');
+  });
   it("retains the legacy glyph path for unmigrated consumers",()=>{
     const html=renderToStaticMarkup(<SectionCapsule label="Разделы" items={[{value:"legacy",label:"Раздел",icon:"grid"}]} value="legacy" onChange={()=>{}} panelId="panel"/>);
     expect(html).toContain('aria-label="Раздел"');
