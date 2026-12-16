@@ -1,6 +1,6 @@
 import { ActionRail, Button, IconButton } from "@vpn/ui";
 import { RefreshIcon, ArrowLeftIcon, ArrowRightIcon, PlusIcon } from "@vpn/ui/atelier";
-import { LivingRefresh } from "@vpn/ui/loading";
+import { LocalLivingRefresh as LivingRefresh } from "@vpn/ui/local-motion";
 import "@vpn/ui/loading/style.css";
 import "./list-toolbar.css";
 import type { ReactNode } from "react";

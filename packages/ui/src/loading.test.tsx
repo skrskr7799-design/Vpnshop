@@ -10,16 +10,6 @@ describe("MZT loading system", () => {
     expect(html).toContain('aria-hidden="true"');
     expect(html).not.toContain("progressbar");
   });
-  it("opts into bounded local dots without changing the legacy trace or status semantics", () => {
-    const html = renderToStaticMarkup(<QuietLoad label="Проверяем срок…" motion="dots" />);
-    expect(html.match(/role="status"/g)).toHaveLength(1);
-    expect(html.match(/<circle\b/g)).toHaveLength(3);
-    expect(html).toContain('data-local-active="true"');
-    expect(html).toContain('aria-hidden="true"');
-    expect(html).toContain("Проверяем срок…");
-    expect(html).not.toMatch(/progressbar|aria-valuenow|mz-load-trace/);
-    expect(renderToStaticMarkup(<QuietLoad />)).toContain("mz-load-trace");
-  });
   it.each(["records","compact-records","catalog","detail","subscription","metrics"] as SkeletonLayout[])("renders %s without fake data or controls", layout => {
     const html = renderToStaticMarkup(<StructuralSkeleton layout={layout} label="Получаем сведения…" metricLabels={["Клиенты","Подписки"]} />);
     expect(html).toContain(`data-load-layout="${layout}"`);
@@ -39,10 +29,6 @@ describe("MZT loading system", () => {
     expect(idle).not.toContain("mz-refresh-current");
     expect(active).toContain("mz-refresh-current");
     expect(active.match(/role="status"/g)).toHaveLength(1);
-    expect(idle).toContain('data-local-active="false"');
-    expect(idle).not.toContain('data-local-active="true"');
-    expect(active.match(/data-local-active="true"/g)).toHaveLength(1);
-    expect(active.match(/data-local-active="false"/g)).toHaveLength(1);
   });
   it("renders only caller-authorized metric labels", () => {
     const html = renderToStaticMarkup(<StructuralSkeleton layout="metrics" metricLabels={["Клиенты","Подписки"]} />);

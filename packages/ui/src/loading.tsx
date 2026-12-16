@@ -9,20 +9,14 @@ function Trace() {
     <circle cx="21" cy="12" r="1.3" fill="currentColor" />
   </svg>;
 }
-/** A bounded local waiting cue, not a progress or completion indicator. */
-function LocalDots({ active = true }: { active?: boolean }) {
-  return <svg className="mz-local-dots" data-local-active={active} viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true" focusable="false">
-    <circle cx="4" cy="12" r="2.4" /><circle cx="12" cy="12" r="2.4" /><circle cx="20" cy="12" r="2.4" />
-  </svg>;
-}
-export function QuietLoad({ label = "Загрузка…", motion = "trace" }: { label?: string; motion?: "trace" | "dots" }) {
-  return <span className="mz-quiet-load" role="status">{motion === "dots" ? <LocalDots /> : <Trace />}{label}</span>;
+export function QuietLoad({ label = "Загрузка…" }: { label?: string }) {
+  return <span className="mz-quiet-load" role="status"><Trace />{label}</span>;
 }
 /** The caller supplies actual request state. Reserve space without announcing an inactive request. */
 export function LivingRefresh({ active, label = "Обновляем данные…" }: { active: boolean; label?: string }) {
   return <span className="mz-living-refresh" data-refresh-active={active} role="status">
-    <span className="mz-refresh-reserve" aria-hidden="true"><LocalDots active={false} />{label}</span>
-    {active && <span className="mz-refresh-current"><LocalDots />{label}</span>}
+    <span className="mz-refresh-reserve" aria-hidden="true"><Trace />{label}</span>
+    {active && <span className="mz-refresh-current"><Trace />{label}</span>}
   </span>;
 }
 type BarSize = "short" | "medium" | "long" | "value" | "button" | "icon" | "badge";

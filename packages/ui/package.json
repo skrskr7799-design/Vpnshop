@@ -12,6 +12,7 @@
     "./empty/style.css": "./src/empty-state.css",
     "./loading": "./src/loading.tsx",
     "./loading/style.css": "./src/loading.css",
+    "./local-motion": "./src/local-motion.tsx",
     "./status/core": "./src/status/core.ts",
     "./status/tokens": "./src/status/tokens.ts",
     "./status/registry/*": "./src/status/registry/*.ts",
