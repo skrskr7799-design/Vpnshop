@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ActionPortal, BottomSheet, Button, CommandDock, CopyField, Disclosure, FilterSwitch, IconButton, InfoTip, LivingInput, MessageComposer, Pagination, PasswordInput, Select } from "./index";
+import type { ComponentProps } from "react";
+import { ActionPortal, BottomSheet, Button, CommandDock, CopyField, Disclosure, FilterSwitch, IconButton, InfoTip, LivingActionButton, LivingInput, MessageComposer, Pagination, PasswordInput, Select } from "./index";
 import { RecordReference } from "./records";
 import { XIcon, ArrowLeftIcon, ArrowRightIcon, ChevronDownIcon, MoreHorizontalIcon, CopyIcon, CheckIcon, AlertTriangleIcon, ArrowUpIcon, InfoIcon, EyeIcon, FilterIcon } from "./atelier";
 
@@ -48,6 +49,29 @@ describe("Atelier system action slots",()=>{
     expect(html).toContain('data-layout="selection"');
     expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
     expect(html).not.toContain('role="tab"');
+  });
+  it("morphs only opted-in secondary actions and never invents completion",()=>{
+    const render=(props:Partial<ComponentProps<typeof LivingActionButton>>={})=>renderToStaticMarkup(<LivingActionButton label="Сохранить" variant="secondary" morph {...props}/>);
+    expect(render()).toContain('data-execution-phase="ready"');
+    expect(render()).toContain('class="mz-living-action-surface" aria-hidden="true"');
+    const busy=render({working:true,completion:{phase:"verified"}});
+    expect(busy).toContain('data-execution-phase="working"');
+    expect(busy).toContain('aria-busy="true"');
+    expect(busy).toContain('disabled=""');
+    const done=render({completion:{phase:"verified"},verifiedLabel:"Сохранено"});
+    expect(done).toContain('data-execution-phase="verified"');
+    expect(done).toContain('aria-label="Сохранено"');
+    expect(done).toContain('disabled=""');
+    expect(done).toContain(renderToStaticMarkup(<CheckIcon size={20}/>));
+    for(const completion of [{phase:"acknowledged"},{phase:"external-waiting"},{phase:"unknown"},{phase:"rejected"},{phase:"conflict"},{phase:"verified",refresh:"failed"}] as const) {
+      const html=render({completion});
+      expect(html).toContain('data-execution-phase="ready"');
+      expect(html).not.toContain('data-execution-phase="verified"');
+    }
+    for(const variant of ["primary","attention","danger","quiet"] as const) {
+      expect(render({variant,completion:{phase:"verified"}})).not.toContain("mz-living-action-surface");
+    }
+    expect(render({morph:false})).not.toContain("mz-living-action-surface");
   });
   it("retains pagination captions and direction",()=>{
     const html=renderToStaticMarkup(<Pagination onFirst={noop} onNext={noop}/>);

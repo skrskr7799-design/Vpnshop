@@ -42,14 +42,18 @@ export function PasskeyLoginButton({ disabled, loading, onClick, recent = false 
     {!loading && <FingerprintIcon size={26}/>}
   </Button>;
 }
-/** Keeps the existing Button submit/disabled/loading behavior. Reserves both label sizes in CSS. */
-export function LivingActionButton({ label, workingLabel = "Выполняем…", working = false, className = "", icon, ...props }:
-  Omit<ComponentPropsWithRef<"button">, "children" | "aria-label"> & { label: string; workingLabel?: string; working?: boolean; variant?: ActionVariant; block?: boolean; icon?: IconName | ComponentType<{ size?: number }> }) {
-  const visible = working ? workingLabel : label;
-  const glyph = icon ?? (isSemanticAction(props.variant ?? "primary") ? AlertTriangleIcon : undefined);
-  return <Button {...props} className={"mz-living-action " + className} loading={working} aria-label={visible}
-    data-execution-phase={working?"working":"ready"} data-ready-label={label} data-working-label={workingLabel}>
-    {glyph && !working && <span className="mz-living-action-icon" aria-hidden="true"><ActionGlyph icon={glyph} size={16}/></span>}
+/** Opt-in ordinary secondary morph; callers own exact evidence and the lifetime of completion.
+ * Native submit/loading behavior and the reserved outer slot stay unchanged. */
+export function LivingActionButton({ label, workingLabel = "Выполняем…", working = false, className = "", icon, morph = false, completion, verifiedLabel = "Готово", ...props }:
+  Omit<ComponentPropsWithRef<"button">, "children" | "aria-label"> & { label: string; workingLabel?: string; working?: boolean; variant?: ActionVariant; block?: boolean; icon?: IconName | ComponentType<{ size?: number }>; morph?: boolean; completion?: ExecutionState; verifiedLabel?: string }) {
+  const morphEnabled = morph && props.variant === "secondary";
+  const verified = morphEnabled && !working && completion?.phase === "verified" && completion.refresh !== "failed";
+  const visible = working ? workingLabel : verified ? verifiedLabel : label;
+  const glyph = verified ? CheckIcon : icon ?? (isSemanticAction(props.variant ?? "primary") ? AlertTriangleIcon : undefined);
+  return <Button {...props} className={"mz-living-action " + className} loading={working} disabled={props.disabled || verified} aria-label={visible}
+    data-morph={morphEnabled || undefined} data-execution-phase={working?"working":verified?"verified":"ready"} data-ready-label={label} data-working-label={workingLabel}>
+    {morphEnabled && <span className="mz-living-action-surface" aria-hidden="true"/>}
+    {glyph && !working && <span className="mz-living-action-icon" aria-hidden="true"><ActionGlyph icon={glyph} size={verified?20:16}/></span>}
     <span className="mz-living-action-label">{visible}</span>
   </Button>;
 }

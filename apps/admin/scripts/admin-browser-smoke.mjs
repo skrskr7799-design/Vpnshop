@@ -59,6 +59,7 @@ let supportPaginationFixture = false;
 let refundVisualFixture = false;
 // Granted for the subscription Portal scenario; explicitly revoked for the audience isolation scenario.
 let subscriptionAdjustmentGranted = true;
+let segmentSaveGate = Promise.resolve(), segmentCreateCalls = 0;
 let panelDisabled = false;
 let emptyObservations = false;
 let diagnosticFixture = false;
@@ -441,6 +442,16 @@ const server = createServer(async (req, res) => {
         if (grantAttempts.length === 1 && grantCase.outcome === "unknown") return json({error:{code:"UNAVAILABLE"}},503);
       }
       return receipt({ commandId: "initial-proof", result: { status: "WAITING_EXTERNAL" } });
+    }
+    if (operation === "segment.create") {
+      assert.equal(role, "OWNER");
+      assert.equal(decodeURIComponent(path.split("/")[4]), "new");
+      assert.equal(input.expectedVersion, "0");
+      assert.equal(input.confirmationId, undefined);
+      assert.ok(typeof input.command.name === "string" && input.command.name.startsWith("FE-01"));
+      segmentCreateCalls++;
+      await segmentSaveGate;
+      return receipt({commandId:"segment-saved-"+segmentCreateCalls,result:{id:"segment-created-"+segmentCreateCalls,revision:1}});
     }
     if (operation === "audience.preview") {
       assert.equal(role, "OWNER");
@@ -1581,6 +1592,44 @@ try {
   assert.equal(await evaluate('Boolean(document.querySelector("select option[value=COMPENSATE]"))'), false);
   assert.equal(await evaluate(text("Начислить дни")), false);
   assert.equal(await evaluate(text("Предпросмотр сообщения")), false);
+  // FE-01 real bundled form: native submit, actual receipt, stable outer geometry,
+  // verified state only for the same draft, and a user edit re-arms the action.
+  const segmentButton = 'document.querySelector(\'section[aria-label="Сохранить сегмент"] button[type="submit"]\')';
+  const segmentToggle = 'document.querySelector(\'.admin-audience-selection button[aria-label="Сохранить сегмент"][aria-expanded]\')';
+  await until(`(()=>{const b=${segmentToggle};if(!b?.checkVisibility())return false;if(b.getAttribute("aria-expanded")==="false")b.click();return true;})()`);
+  await until(`Boolean((${segmentButton})?.checkVisibility())`);
+  const editSegment = value => evaluate(`(()=>{const e=(${segmentButton}).form.elements.namedItem("name");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event("input",{bubbles:true}));return true;})()`);
+  const segmentGeometry = () => evaluate(`(()=>{const b=${segmentButton},s=b.querySelector(".mz-living-action-surface"),r=b.getBoundingClientRect();return {width:r.width,height:r.height,surface:s.getBoundingClientRect().width,radius:getComputedStyle(s).borderTopLeftRadius,phase:b.dataset.executionPhase,busy:b.getAttribute("aria-busy"),disabled:b.disabled,label:b.getAttribute("aria-label")};})()`);
+  await editSegment("FE-01 first");
+  const readySegment = await segmentGeometry();
+  assert.equal(readySegment.phase,"ready");
+  assert.equal(readySegment.radius,"14px");
+  assert.ok(readySegment.width>=44&&readySegment.height>=48&&Math.abs(readySegment.surface-readySegment.width)<=1);
+  let releaseSegmentSave;
+  segmentSaveGate = new Promise(resolve=>{releaseSegmentSave=resolve;});
+  try {
+    await submitRoutine("Сохранить сегмент");
+    await until(`(()=>{const b=${segmentButton},s=b?.querySelector(".mz-living-action-surface");return Boolean(b?.dataset.executionPhase==="working"&&s&&!s.getAnimations().some(a=>a.playState==="running"||a.pending));})()`);
+    const pendingSegment = await segmentGeometry();
+    assert.deepEqual([pendingSegment.width,pendingSegment.height],[readySegment.width,readySegment.height]);
+    assert.ok(pendingSegment.disabled&&pendingSegment.busy==="true"&&Math.abs(pendingSegment.surface-48)<=1);
+  } finally { releaseSegmentSave(); }
+  await until(`(${segmentButton})?.dataset.executionPhase==="verified"`);
+  const savedSegment = await segmentGeometry();
+  assert.deepEqual([savedSegment.width,savedSegment.height],[readySegment.width,readySegment.height]);
+  assert.ok(savedSegment.disabled&&savedSegment.busy===null&&savedSegment.label==="Сохранено");
+  assert.equal(segmentCreateCalls,1);
+  await editSegment("FE-01 second");
+  await until(`(${segmentButton})?.dataset.executionPhase==="ready"&&! (${segmentButton}).disabled`);
+  segmentSaveGate = new Promise(resolve=>{releaseSegmentSave=resolve;});
+  try {
+    await submitRoutine("Сохранить сегмент");
+    await until(`(${segmentButton})?.dataset.executionPhase==="working"`);
+    await editSegment("FE-01 edited in flight");
+  } finally { releaseSegmentSave(); }
+  await until(`(${segmentButton})?.dataset.executionPhase==="ready"&&! (${segmentButton}).disabled`);
+  assert.equal(segmentCreateCalls,2,"Edit during request must not paint the new draft as saved");
+  await until(`(()=>{const b=${segmentToggle};if(!b||b.disabled)return false;if(b.getAttribute("aria-expanded")==="true")b.click();return true;})()`);
   await evaluate(`(() => {
     const select = [...document.querySelectorAll("select")].find(node => [...node.options].some(option => option.value === "NOTICE"));
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(select, "NOTICE");

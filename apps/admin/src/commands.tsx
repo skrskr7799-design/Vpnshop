@@ -46,6 +46,11 @@ export function Action({ title, operation, permission, target, version, fields =
     operation.startsWith("staff.") && !["staff.create","staff.invite","staff.self.password.change"].includes(operation) ||
     ["user.password.set","user.sessions.revoke","user.session.revoke","user.passkey.revoke","user.passkeys.revoke"].includes(operation));
   const presentation = commandPresentation(operation, payload);
+  // FE-01 pilot: only the embedded ordinary segment creation form.
+  const segmentMorph = embedded && operation === "segment.create" && !policy.stepUp && !presentation.danger;
+  const segmentEditRevision = useRef(0);
+  const segmentPreparedRevision = useRef<number | null>(null);
+  const [segmentSaved, setSegmentSaved] = useState(false);
   const lifecycle = staffLifecycleReview(operation);
   // Group opens a protected form; never neutralize an immediate execution or icon-only action.
   const groupTrigger = policy.stepUp && !iconOnly ? triggerPresentation : undefined;
@@ -94,7 +99,7 @@ export function Action({ title, operation, permission, target, version, fields =
   function prepare(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (sending.current || getSaved() || isBlocked() || readUnavailableRef.current) return;
-    if (submitDisabled) return;
+    if (submitDisabled || (segmentMorph && segmentSaved)) return;
     if (store && typeof target==="string") store.dismiss(target);
     const values = new FormData(event.currentTarget);
     const command = { ...payload };
@@ -125,6 +130,10 @@ export function Action({ title, operation, permission, target, version, fields =
     setReview(policy.stepUp ? { prior:safeBefore ? structuredClone(safeBefore) : undefined, context,
       amount:operation==="refund.request" ? financialPreviewAmount(command.amountMinor,command.currency) :
         operation==="refund.approve" ? financialPreviewAmount(financialFacts?.amountMinor,financialFacts?.currency) : undefined } : undefined);
+    if (segmentMorph) {
+      segmentPreparedRevision.current = segmentEditRevision.current;
+      setSegmentSaved(false);
+    }
     setPreview(prepared);
     setResult(undefined);
     setError(null);
@@ -188,6 +197,14 @@ export function Action({ title, operation, permission, target, version, fields =
       // Still deliver the one-time response to the existing caller exactly once.
       try { await cache.invalidateQueries({ queryKey: ["admin"] }, { throwOnError: true }); }
       finally { await after?.(response, envelope.command); }
+      // Only a committed, domain-specific segment receipt and successful refresh
+      // for the unchanged submitted draft can produce the verified affordance.
+      if (segmentMorph && !replay && mounted.current &&
+          segmentPreparedRevision.current === segmentEditRevision.current &&
+          typeof response.result.id === "string" && response.result.id.trim().length > 0 &&
+          typeof response.result.revision === "number" && Number.isSafeInteger(response.result.revision) && response.result.revision >= 1) {
+        setSegmentSaved(true);
+      }
     } catch (cause) {
       if (acknowledged) {
         if (store && attempt && receiptId) store.markRefreshFailed(attempt.targetId,receiptId);
@@ -243,7 +260,11 @@ export function Action({ title, operation, permission, target, version, fields =
       {retryBlocked && <p className="admin-meta">Обнаружено несовпадение ключа запроса. Проверьте журнал действий; новый запрос не создаётся.</p>}
       <LivingActionButton variant="secondary" working={pending} disabled={retryBlocked && !policy.stepUp} onClick={() => policy.stepUp ? setPreviewOpen(true) : void execute()}
         label={policy.stepUp ? "Вернуться к попытке" : "Повторить тот же запрос"}/>
-    </div> : <form onSubmit={prepare} className={formPresentation?.className} onChange={formPresentation?.onChange}>
+    </div> : <form onSubmit={prepare} className={formPresentation?.className} onChange={segmentMorph ? event => {
+      segmentEditRevision.current++;
+      setSegmentSaved(false);
+      formPresentation?.onChange?.(event);
+    } : formPresentation?.onChange}>
       {lifecycle && <p className="admin-meta">{lifecycle.description}</p>}
       {inlineReply && <MessageComposer name="publicReply" value={replyDraft} onChange={setReplyDraft}
         label="Ответ клиенту" hint="Сообщение увидит клиент." sendLabel={title} pending={pending} />}
@@ -271,7 +292,8 @@ export function Action({ title, operation, permission, target, version, fields =
         <Textarea {...control} name="reason" minLength={5} maxLength={500} rows={2} required={policy.reason} />}</FormField>}
       {formPresentation?.afterReason?.(pending)}
       {readUnavailable && <p className="admin-meta" role="status">Обновите сведения перед новой операцией.</p>}
-      {!inlineReply && <LivingActionButton disabled={readUnavailable || submitDisabled} type="submit" variant={presentation.danger && !policy.stepUp ? "danger" : "secondary"} working={pending} label={policy.stepUp ? formPresentation?.prepareLabel ?? "Проверить изменения" : title}/>}
+      {!inlineReply && <LivingActionButton disabled={readUnavailable || submitDisabled} type="submit" variant={presentation.danger && !policy.stepUp ? "danger" : "secondary"} working={pending} morph={segmentMorph} completion={segmentMorph && segmentSaved && !error ? {phase:"verified"} : undefined}
+        verifiedLabel="Сохранено" label={policy.stepUp ? formPresentation?.prepareLabel ?? "Проверить изменения" : title}/>}
     </form>}
     <SecureConfirmationDialog open={previewOpen} onClose={closePreview} title={formPresentation?.confirmationTitle ?? title} busy={pending} className={["command-confirm", formPresentation && formPresentation.className + "-confirm"].filter(Boolean).join(" ")}
       headerIcon={commandGlyph(operation, preview?.command ?? payload)} impact={confirmationImpact}>
