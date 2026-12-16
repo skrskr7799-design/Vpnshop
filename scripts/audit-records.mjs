@@ -85,7 +85,8 @@ const capsuleSections=[
   workspace.split("\n").find(line=>line.includes('<Tabs capsule label="Разделы карточки пользователя"')),
   protectedSlice(actions,"  const categories: { value: string; label: string; icon: ComponentType<{ size?: number }> }[] = [",'      {category === "identity"'),
 ];
-const capsuleExpected=[{"length":5789,"hash":"810b9c56bd1f0e41"},{"length":614,"hash":"8e39aca9a6fe655d"},{"length":416,"hash":"1a54a7577bd7f844"},{"length":99,"hash":"ee45abb3c6417725"},{"length":639,"hash":"14d866af46e411b3"}];
+// CWA-03E: owner-approved SectionCapsule overflow Dialog -> BottomSheet tags only.
+const capsuleExpected=[{"length":5799,"hash":"986c0f0758f12125"},{"length":614,"hash":"8e39aca9a6fe655d"},{"length":416,"hash":"1a54a7577bd7f844"},{"length":99,"hash":"ee45abb3c6417725"},{"length":639,"hash":"14d866af46e411b3"}];
 for(const [i,source] of capsuleSections.entries()){
   assert.ok(source,"Protected capsule source missing");
   let hash=14695981039346656037n;
