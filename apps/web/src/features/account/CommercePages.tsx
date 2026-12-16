@@ -330,7 +330,8 @@ export function OrdersPage() {
       meta={<>{formatDuration(order.snapshot.durationMonths, "month", "compact") ?? "—"} · до {deviceCountText(order.snapshot.deviceLimit)}<br/>{date(order.createdAt)}</>}
       value={amount(order.snapshot.price.amountMinor, order.snapshot.price.currency)}
       action={<Link className="mzt-record-link" to={`/account/orders/${order.id}`} aria-label={"Подробнее о заказе "+titleOf(order.snapshot)}>Подробнее <ArrowRightIcon size={16}/></Link>}
-      details={<Disclosure className="mzt-disclosure" icon={ReceiptIcon} label="Детали заказа"><RecordReference value={order.id} label="Идентификатор заказа" copy/><OrderFacts order={order}/></Disclosure>}
+      detailsLabel="Детали заказа" detailsIcon={ReceiptIcon}
+      details={<><RecordReference value={order.id} label="Идентификатор заказа" copy/><OrderFacts order={order}/></>}
     />} /></>;
 }
 
@@ -450,10 +451,11 @@ export function SubscriptionPage() {
         icon={CalendarIcon} meta={<>{period.termType === "UNLIMITED" && "∞ Бессрочно · "}{date(period.startAt)} — {date(period.effectiveEndAt)}</>}
         value={deviceCountText(period.deviceLimit, false)}
         action={period.orderId ? <Link className="mzt-record-link" to={`/account/orders/${period.orderId}`}>Посмотреть заказ <ArrowRightIcon size={16}/></Link> : undefined}
-        details={<Disclosure className="mzt-disclosure" icon={CalendarIcon} label="Сведения о периоде">
+        detailsLabel="Сведения о периоде" detailsIcon={CalendarIcon}
+        details={<>
           <RecordReference value={period.id} label="Идентификатор периода" copy/>
           {period.adjustments.map(item => <p key={item.id}>Изменение срока с {date(item.effectiveAt)}</p>)}
-        </Disclosure>}
+        </>}
       />} />
   </>;
 }

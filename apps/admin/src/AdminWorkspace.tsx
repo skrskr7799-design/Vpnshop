@@ -725,8 +725,9 @@ function InventoryRunRecords({ rows, actionsAvailable }: { rows: Row[]; actionsA
             operation="inventory.cancel_adoption" permission="bindings:write" target={row.id} version={0}
             context={`В очереди ${String(row.adoptionQueued)}. Уже принятые профили сохранятся.`}/>}
         </ActionRail> : undefined}
-        details={<Disclosure label="Сведения о запуске"><Facts data={row} keys={["id","offset","expectedTotal","purchasePauseUntil","errorCode","finishedAt","failures"]}
-          fieldLabels={{offset:"Проверено",expectedTotal:"Ожидаемое количество",purchasePauseUntil:"Пауза покупок до",errorCode:"Код ошибки",finishedAt:"Завершён",failures:"Ошибки"}}/></Disclosure>}/>
+        detailsLabel="Сведения о запуске"
+        details={<Facts data={row} keys={["id","offset","expectedTotal","purchasePauseUntil","errorCode","finishedAt","failures"]}
+          fieldLabels={{offset:"Проверено",expectedTotal:"Ожидаемое количество",purchasePauseUntil:"Пауза покупок до",errorCode:"Код ошибки",finishedAt:"Завершён",failures:"Ошибки"}}/>}/>
     </li>;
   })}</RecordList>;
 }
@@ -770,8 +771,9 @@ function InventoryFindingRecords({ rows, actionsAvailable }: { rows: Row[]; acti
               <AdoptionImpact preview={preview}/>
             </>}}/>}
         </ActionRail> : undefined}
-        details={<Disclosure label="Сведения о расхождении"><Facts data={row} keys={["id","adoptionCode","createdAt"]}
-          fieldLabels={{adoptionCode:"Результат проверки"}}/></Disclosure>}/>
+        detailsLabel="Сведения о расхождении"
+        details={<Facts data={row} keys={["id","adoptionCode","createdAt"]}
+          fieldLabels={{adoptionCode:"Результат проверки"}}/>}/>
     </li>;
   })}</RecordList>;
 }

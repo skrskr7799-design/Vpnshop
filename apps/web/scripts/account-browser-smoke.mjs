@@ -1491,6 +1491,8 @@ try {
           return;
         }
         if (screen.id === "orders-long") {
+          // FE-03A: the existing native disclosure is an integrated record row.
+          assert.ok(await evaluate('(()=>{const d=document.querySelector(".mz-record-details > .mz-record-expand"),card=d?.closest(".mz-record-card"),s=d?.querySelector("summary");return Boolean(d&&!d.open&&s?.checkVisibility()&&s.getBoundingClientRect().height>=44&&getComputedStyle(s).borderTopWidth==="0px"&&card.querySelector(".mz-record-action a")?.checkVisibility()&&!d.querySelector(".mz-record-facts")?.checkVisibility());})()'),"Closed order details retain visible primary action and quiet row");
           // Disclosure is native details/summary, not a button or link.
           await until(`(() => {
             const trigger=document.querySelector(".mz-record-details > details > summary");

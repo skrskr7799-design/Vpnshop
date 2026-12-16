@@ -94,9 +94,11 @@ export type RecordDensity = "compact" | "balanced" | "detailed";
 
 /** The four approved zones. Domain labels, status, amounts, links and details
  * are supplied by the caller. Density changes spacing, not data visibility. */
-export function RecordCard({ reference, status, title, icon, meta, body, value, action, details, density = "balanced" }: {
+export function RecordCard({ reference, status, title, icon, meta, body, value, action, details, detailsLabel, detailsIcon, density = "balanced" }: {
   reference: ReactNode; status?: ReactNode; title: ReactNode; icon?: IconName | ComponentType<{ size?: number }>;
   meta?: ReactNode; body?: ReactNode; value?: ReactNode; action?: ReactNode; details?: ReactNode; density?: RecordDensity;
+  /** Optional native disclosure for supplementary facts only. No change to legacy details. */
+  detailsLabel?: string; detailsIcon?: IconName | ComponentType<{ size?: number }>;
 }) {
   return <div className="mz-record-card" data-density={density} {...geometryAttributes("rounded", density === "compact" ? "dense" : "card")}>
     <div className="mz-record-head" data-has-status={status != null || undefined}>
@@ -115,7 +117,9 @@ export function RecordCard({ reference, status, title, icon, meta, body, value, 
       {value != null && <div className="mz-record-value">{value}</div>}
       {action != null && <div className="mz-record-action">{action}</div>}
     </div>}
-    {details != null && <div className="mz-record-details">{details}</div>}
+    {details != null && <div className="mz-record-details">{detailsLabel
+      ? <Disclosure variant="row" className="mz-record-expand" label={detailsLabel} icon={detailsIcon}>{details}</Disclosure>
+      : details}</div>}
   </div>;
 }
 

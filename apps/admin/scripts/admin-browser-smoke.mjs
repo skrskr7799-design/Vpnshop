@@ -835,6 +835,18 @@ try {
     return !cards[0].querySelector(".mz-record-action .command")&&cards[1].querySelectorAll(".mz-record-action .command > summary").length===2&&
       cards[1].innerText.includes("В очереди применения")&&!!cards[1].querySelector('a[href="/operations/inventory/inventory-completed"]')&&!!cards[0].querySelector('a[href="/operations/inventory/inventory-fixture"]');
   })()`),"Only the eligible run contains adoption commands and exact findings link");
+  // FE-03A: supplementary facts expand independently of permission-bearing
+  // action disclosures. The same primary link remains visible before and after.
+  const runDetails='document.querySelector(\'[aria-label="История запусков сверки"] .mz-record-card .mz-record-expand\')';
+  assert.ok(await evaluate(`(()=>{const d=${runDetails},s=d?.querySelector("summary"),c=d?.closest(".mz-record-card");return Boolean(d&&!d.open&&s?.checkVisibility()&&s.getBoundingClientRect().height>=44&&getComputedStyle(s).borderTopWidth==="0px"&&c.querySelector("a[href='/operations/inventory/inventory-fixture']")?.checkVisibility());})()`),"Closed inventory record keeps its direct link");
+  await evaluate(`(${runDetails}).querySelector("summary").focus()`);
+  await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Enter",code:"Enter",windowsVirtualKeyCode:13});
+  await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13});
+  await until(`(()=>{const d=${runDetails};return Boolean(d?.open&&d.querySelector(".mz-record-facts")?.checkVisibility()&&!d.getAnimations({subtree:true}).some(a=>a.playState==="running"||a.pending));})()`);
+  assert.ok(await evaluate(`(()=>{const d=${runDetails};return d.innerText.includes("inventory-fixture")&&d.closest(".mz-record-card").querySelector("a[href='/operations/inventory/inventory-fixture']").checkVisibility();})()`),"Expanded facts preserve exact record identity and action");
+  await evaluate(`(${runDetails}).querySelector("summary").click()`);
+  await until(`(()=>{const d=${runDetails};return Boolean(d&&!d.open&&!d.querySelector(".mz-record-facts")?.checkVisibility());})()`);
+  console.log("FE-03A inventory record: native keyboard expansion, exact facts, independent action, collapse");
   const refreshInventory=()=>until(`(() => {const b=document.querySelector('.admin-list-layout .admin-list-toolbar .admin-list-refresh');if(!b||b.disabled)return false;b.click();return true;})()`);
   const beforeInventory={commands:commandCalls,stepUps};
   inventoryReadStatus=503;

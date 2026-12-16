@@ -152,3 +152,15 @@
   .mz-session-facts .mz-record-fact:has(time) { grid-template-columns:minmax(0,1fr); gap:2px; }
   .mz-session-facts .mz-record-fact:has(time) dd { text-align:start; }
 }
+
+/* FE-03A: secondary facts expand inside the original record. No nested panel,
+   no whole-card click target, no new action semantics. */
+.mz-record-details > .mz-record-expand { border-block-start:1px solid var(--mz-line); padding-block-start:var(--mz-space-1); }
+.mz-record-details > .mz-record-expand > .mz-disclosure-trigger { min-block-size:44px; color:var(--mz-secondary); font-size:.8rem; padding-inline:var(--mz-space-2); }
+.mz-record-details > .mz-record-expand[open] > .mz-disclosure-trigger { color:var(--mz-text); }
+.mz-record-details > .mz-record-expand > .mz-disclosure-reveal > .mz-disclosure-content { display:grid; gap:var(--mz-space-2); padding:var(--mz-space-2); }
+.mz-record-details > .mz-record-expand > .mz-disclosure-reveal > .mz-disclosure-content > :not(dialog) { margin-block-start:0; }
+@media (forced-colors:active) {
+  .mz-record-details > .mz-record-expand { border-block-start-color:ButtonText; }
+  .mz-record-details > .mz-record-expand > .mz-disclosure-trigger { color:ButtonText; }
+}

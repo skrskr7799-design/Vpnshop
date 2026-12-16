@@ -83,6 +83,20 @@ describe("MZT Record density and zones", () => {
       for(const content of ["№ aBcD0123","Частичный возврат","Long product name","12 месяцев","1 249 990,00 ₽","/orders/aBcD0123-full","Full reference"])expect(html).toContain(content);
     }
   });
+  it("adds a native closed details region only when explicitly labelled",()=>{
+    const html=renderToStaticMarkup(<RecordCard reference="№ 42" title="Заказ" status="Оплачен" value={0}
+      action={<a href="/orders/42">Подробнее</a>} detailsLabel="Детали заказа" detailsIcon="receipt"
+      details={<RecordFacts items={[{key:"id",label:"ID",value:"exact-id"}]}/>}/>);
+    expect(html).toContain('mz-disclosure--row');
+    expect(html).toContain('mz-record-expand');
+    expect(html).toContain('aria-label="Детали заказа"');
+    expect(html).not.toMatch(/<details[^>]* open=/);
+    expect(html.match(/<details\b/g)).toHaveLength(1);
+    expect(html.indexOf('href="/orders/42"')).toBeLessThan(html.indexOf("<details"));
+    expect(html).toContain("exact-id");
+    expect(renderToStaticMarkup(<RecordCard reference="№ 42" title="Заказ" detailsLabel="Детали"/>)).not.toContain("<details");
+    expect(renderToStaticMarkup(<RecordCard reference="№ 42" title="Заказ" details={<span>Открытые факты</span>}/>)).not.toContain("<details");
+  });
   it("does not invent missing status, price, link or details", () => {
     const html=renderToStaticMarkup(<RecordCard reference="—" title="Нет данных"/>);
     expect(html).not.toContain("mz-semantic-status");
