@@ -63,6 +63,7 @@ let holdManagementResponse;
 let accessRequests = 0;
 let slowOverview = false;
 let longSessionFacts = false;
+let otherSessionFixture = false;
 let holdOpeningSession = false;
 let oauthEnabled = false;
 let mailEnabled = true;
@@ -202,7 +203,9 @@ const server = createServer(async (req, res) => {
   }
   if (path === "/api/auth/sessions") return json({ sessions: [{ id: sessionId, device: "RAW_USER_AGENT_FIXTURE", current: true,
     createdAt: now, lastSeenAt: now, expiresAt: later, ...(longSessionFacts ? {loginMethod:"PASSKEY"} : {}), client: { deviceType: "mobile", browser: longSessionFacts ? "SyntheticBrowserWithAVeryLongNameWithoutSpaces" : "Safari", os: "iOS" },
-    network: { prefix: longSessionFacts ? "2001:db8:1234:5678::/64" : "203.0.113.0/24", source: "session_issue_or_refresh", approximateCity: null } }] });
+    network: { prefix: longSessionFacts ? "2001:db8:1234:5678::/64" : "203.0.113.0/24", source: "session_issue_or_refresh", approximateCity: null } },
+    ...(otherSessionFixture ? [{id:"cwa-other-session",current:false,createdAt:now,lastSeenAt:now,expiresAt:later,
+      client:{deviceType:"desktop",browser:"Firefox",os:"Linux"}}] : [])] });
   if (path === "/api/plans") {
     for (let i = 0; slowCatalog && i < 200; i++) await delay(50);
     if (failCatalog) return json({ error: { code: "INTERNAL" } }, 503);
@@ -676,6 +679,27 @@ try {
         [...card.querySelectorAll(".mz-session-copy strong,.mz-session-copy .mz-record-secondary,.mz-record-fact dt,.mz-record-fact dd")].every(el=>inside(el,r)&&el.scrollWidth<=el.clientWidth+1);
     })()`);
   }
+  otherSessionFixture = true;
+  await send("Page.navigate", {url: origin + "/account/security"});
+  await until(text("Firefox · Linux"));
+  for(const width of [320,390,1440]){
+    await send("Emulation.setDeviceMetricsOverride",{width,height:844,deviceScaleFactor:1,mobile:width<820});
+    await fit();
+    assert.ok(await evaluate(`(() => {
+      const current=document.querySelector(".mz-session-record[data-current] .mz-session-body > button");
+      const other=document.querySelector(".mz-session-record:not([data-current]) .mz-session-body > button");
+      return current?.classList.contains("mz-button--quiet")&&other?.classList.contains("mz-button--danger")&&other.classList.contains("mz-action-contour")&&
+        [current,other].every(b=>b.checkVisibility()&&b.offsetWidth>=44&&b.offsetHeight>=44&&b.getBoundingClientRect().right<=innerWidth+1);
+    })()`),"Own sign-out and remote revocation retain distinct semantic actions at "+width);
+  }
+  const revokeRequests=()=>requests.filter(url=>url.includes("/api/auth/sessions/cwa-other-session")||url.includes("/api/auth/sessions/revoke-others")).length;
+  const beforeRevoke=revokeRequests();
+  await click("Завершить сеанс");
+  await until('Boolean(document.querySelector("dialog[open]"))&&document.querySelector("dialog[open]").textContent.includes("Отозвать доступ")');
+  await click("Отмена");
+  await until('!document.querySelector("dialog[open]")');
+  assert.equal(revokeRequests(),beforeRevoke,"Opening and cancelling remote revocation never submits a request");
+  otherSessionFixture = false;
   await send("Emulation.setDeviceMetricsOverride", {width:360,height:800,deviceScaleFactor:1,mobile:true});
   longSessionFacts = false;
   await send("Page.navigate", {url: origin + "/account/security"});

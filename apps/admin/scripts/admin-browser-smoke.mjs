@@ -62,7 +62,9 @@ let panelDisabled = false;
 let emptyObservations = false;
 let diagnosticFixture = false;
 let serviceReadStatus = 200;
+let jobRevision = 3;
 let jobCurrentRevision = 3;
+let registrationMultipleClaims = false;
 let accessMixedFixture = false;
 let failedExactSearch = false;
 let holdUsersRefresh = false;
@@ -219,7 +221,7 @@ const server = createServer(async (req, res) => {
     registrationReads++;
     for (let i=0;holdRegistrationRead && i<200;i++) await delay(50);
     if (activationFixture && activationDone) return json(pages([]));
-    return json(pages([{ ...(activationFixture && allowActivationWithoutReference && { activationPolicyVersion: activationVersion, multipleClaims: false }),
+    return json(pages([{ ...(activationFixture && allowActivationWithoutReference && { activationPolicyVersion: activationVersion, multipleClaims: registrationMultipleClaims }),
       id:"registration-fixture", email:"pending@example.invalid", state:"AWAITING_REVIEW", createdAt:now, expiresAt:new Date(Date.parse(now)+86400000).toISOString(), version:now }]));
   }
   if (path === "/api/users/id-customer/notices") {
@@ -252,7 +254,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/payments/cases/case-payment-001") return json(paymentCase);
   if (path === "/api/payments/transactions") return json(pages([movement, unsettledMovement]));
   if (path === "/api/jobs") return json(pages([job]));
-  if (path === "/api/jobs/job-pending") return json({...job,currentRevision:jobCurrentRevision});
+  if (path === "/api/jobs/job-pending") return json({...job,revision:jobRevision,currentRevision:jobCurrentRevision});
   if (path === "/api/staff") return json(pages([searchParams.get("status")==="ARCHIVED" ? {...staff,status:"ARCHIVED"} : staff]));
   if (path === "/api/staff/invitations") return json(pages([{id:"invite-04",email:"new@example.invalid",role:"SUPPORT",status:"ACTIVE",expiresAt:now},{id:"invite-05",email:"used@example.invalid",role:"ADMIN",status:"CONSUMED",expiresAt:now}]));
   if (path === "/api/staff/staff-001/resets") return json(pages([{id:"reset-04",caseId:"CASE-04",actorId:"other",canApprove:true,status:"PENDING",expiresAt:now},{id:"reset-05",caseId:"CASE-05",actorId:"other",canApprove:false,status:"CANCELED",expiresAt:now}]));
@@ -781,7 +783,15 @@ try {
   jobCurrentRevision=4;
   await send("Page.navigate", {url:origin+"/jobs/job-pending"});
   await until('Boolean(document.querySelector(".mz-record-card .mz-record-facts"))&&!document.querySelector(".mz-record-card .mz-record-action .command")');
+  jobRevision=undefined;
+  jobCurrentRevision=undefined;
+  await send("Page.navigate", {url:origin+"/jobs/job-pending"});
+  await until('Boolean(document.querySelector(".mz-record-card .mz-record-facts"))&&!document.querySelector(".mz-record-card .mz-record-action .command")');
+  assert.ok(await evaluate('document.querySelector(".mz-record-card").textContent.includes("job-pending")'),"Missing revision evidence leaves the job record read-only");
+  jobRevision=3;
   jobCurrentRevision=3;
+  await send("Page.navigate", {url:origin+"/jobs/job-pending"});
+  await until('Boolean(document.querySelector(".mz-record-card .mz-record-action .command > summary"))');
   await fit();
 
   customerPortalFixture=true;
@@ -2709,13 +2719,20 @@ try {
   const without = "Без номера · pending@example.invalid";
   await visitActivation("ADMIN", "/users/registrations", "Подтвердить pending@example.invalid", 360);
   assert.equal(await evaluate(text(without)), false);
+  assert.equal(await evaluate('document.querySelectorAll(".mz-record-action .command > summary").length'),2,"Strict registration commands occupy the action zone");
   await visitActivation("OWNER", "/operations", relax, 1440);
   await click(relax);
   await confirmActivation();
   await until(text(restore));
   await visitActivation("ADMIN", "/operations?policy=admin", "Ручная активация по email", 360);
   assert.equal(await evaluate(text(restore)), false);
+  registrationMultipleClaims=true;
+  await visitActivation("ADMIN", "/users/registrations", "Есть несколько заявок на этот адрес", 360);
+  assert.equal(await evaluate(text(without)),false);
+  assert.ok(await evaluate('document.querySelector(".mz-record-body").textContent.includes("Есть несколько заявок")&&document.querySelectorAll(".mz-record-action .command > summary").length===2'),"Ambiguous registration retains warning and blocks reference-free activation");
+  registrationMultipleClaims=false;
   await visitActivation("ADMIN", "/users/registrations", without, 360);
+  assert.equal(await evaluate('document.querySelectorAll(".mz-record-action .command > summary").length'),3,"Allowed reference-free review stays with the same record");
   await click(without);
   await until(text("который задал её пароль"));
   assert.ok(await evaluate(`(() => {

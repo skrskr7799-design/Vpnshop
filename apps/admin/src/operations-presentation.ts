@@ -26,3 +26,8 @@ export function adoptionPreview(value: unknown): AdoptionPreview | null {
   return {approval:row.approval,resolvable:row.resolvable,panelExpiresAt:row.panelExpiresAt,
     paidEndsAt:row.paidEndsAt,localEndAt:row.localEndAt,resultEndsAt:row.resultEndsAt,deviceLimit:row.deviceLimit};
 }
+
+/** Read projection only: absent, malformed or obsolete revision evidence cannot authorize a recheck trigger. */
+export function canRecheckJobRevision(revision: unknown, currentRevision: unknown): boolean {
+  return typeof revision === "number" && Number.isSafeInteger(revision) && revision >= 0 && currentRevision === revision;
+}

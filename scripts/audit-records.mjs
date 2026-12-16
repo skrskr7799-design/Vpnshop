@@ -163,4 +163,8 @@ assert.ok(workspace.includes('renderRows={(rows, actionsAvailable) => <Inventory
 // W05-04: reuse the diagnostic allowlist and associate actions with the observed record.
 assert.ok(admin.includes('serviceDiagnosticFacts(serviceKey, source?.data)')&&admin.includes('const sources = readDenied(status) ? [] : status.data?.services')&&admin.includes('serviceKey={source.key}'),"Dashboard service observations share reviewed projection and deny gate");
 assert.ok(actions.includes('const observedAction = current ?? data?.actions[0]')&&actions.includes('data={observedAction}')&&actions.includes('payload={{ actionId: current.id }}'),"Panel access review represents the exact current operation");
-assert.ok(workspace.includes('lookupStatus(fulfillmentJob,row.status,"admin")')&&workspace.includes('row.revision !== null && row.currentRevision === row.revision')&&workspace.includes('operation="job.requeue" permission="jobs:write" target={row.id} version={String(row.revision)}'),"Job record preserves revision-bound recheck");
+assert.ok(workspace.includes('lookupStatus(fulfillmentJob,row.status,"admin")')&&workspace.includes('canRecheckJobRevision(row.revision, row.currentRevision)')&&workspace.includes('operation="job.requeue" permission="jobs:write" target={row.id} version={String(row.revision)}'),"Job record preserves revision-bound recheck");
+
+// CWA-02: preserve row-local registration commands and keep informational warning outside the action rail.
+const registrationRecords=workspace.slice(workspace.indexOf("function RegistrationRecords("),workspace.indexOf("\nfunction StaffRecoveryRecords("));
+assert.ok(registrationRecords.includes('action={allowed ? <ActionRail')&&registrationRecords.includes('operation="user.registration.cancel"')&&registrationRecords.includes('target={row.id} version={String(row.version)}')&&!registrationRecords.includes('details={allowed'),"Registration commands occupy the shared record action zone");

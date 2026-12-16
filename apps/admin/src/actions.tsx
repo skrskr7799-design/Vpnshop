@@ -597,8 +597,7 @@ export function RegistrationReview({ row }: { row: Row }) {
     <Action title={`Подтвердить ${row.email}`} operation="user.registration.activate" permission="users:write"
       target={row.id} context={String(row.email)} version={String(row.version)}
       fields={[{ name: "registrationReference", label: "Номер заявки, показанный клиенту при регистрации" }]} />
-    {typeof row.activationPolicyVersion === "number" && (row.multipleClaims !== false ?
-      <p className="admin-meta">Есть несколько заявок на этот адрес. Сверьте номер выбранной заявки с клиентом.</p> :
+    {typeof row.activationPolicyVersion === "number" && row.multipleClaims === false &&
       <Action key={row.activationPolicyVersion} title={`Без номера · ${row.email}`} operation="user.registration.activate"
         permission="users:write" target={row.id} context={target + ". " + warning} version={String(row.version)}
         payload={{ activationPolicyVersion: row.activationPolicyVersion }}
@@ -609,7 +608,7 @@ export function RegistrationReview({ row }: { row: Row }) {
           <Checkbox name="independentlyVerified" required disabled={pending}>
             Я проверил личность заявителя по независимому каналу и убедился, что это его заявка.
           </Checkbox>
-        </>} />)}
+        </>} />}
   </>;
 }
 

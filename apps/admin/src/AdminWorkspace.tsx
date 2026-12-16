@@ -24,7 +24,7 @@ import { deliveryStatus } from "@vpn/ui/status/registry/access";
 import { fulfillmentJob } from "@vpn/ui/status/registry/jobs";
 import { subscriptionRight } from "@vpn/ui/status/registry/subscriptions";
 import { panelInventory, panelAdoption } from "@vpn/ui/status/registry/inventory";
-import { adoptionPreview, type AdoptionPreview } from "./operations-presentation";
+import { adoptionPreview, canRecheckJobRevision, type AdoptionPreview } from "./operations-presentation";
 import { NotificationCenter } from "./NotificationCenter";
 import { StaffPasskeys, useStaffPasskeyData } from "./StaffPasskeys";
 import { EmptyState as SemanticEmptyState } from "@vpn/ui/empty";
@@ -500,12 +500,15 @@ function RegistrationRecords({ rows, actionsAvailable }: { rows: Row[]; actionsA
   return <RecordList label="Ожидающие регистрации">{rows.map(row => <li key={row.id}>
     <RecordCard density="compact" reference="Заявка на регистрацию" title={typeof row.email === "string" ? row.email : "—"}
       status={<StatusView presentation={lookupStatus(registrationState, row.state, "admin")} mode="compact"/>}
-      body={<Facts data={row} keys={["createdAt","expiresAt"]}/>}
-      details={allowed ? <>
+      body={<><Facts data={row} keys={["createdAt","expiresAt"]}/>
+        {allowed && row.state === "AWAITING_REVIEW" && typeof row.activationPolicyVersion === "number" && row.multipleClaims !== false &&
+          <p className="admin-meta">Есть несколько заявок на этот адрес. Сверьте номер выбранной заявки с клиентом.</p>}
+      </>}
+      action={allowed ? <ActionRail label={"Действия по заявке · " + row.email} appearance="hybrid" layout="disclosures">
         {row.state === "AWAITING_REVIEW" && <RegistrationReview row={row}/>}
         <Action title={`Отменить заявку ${row.email}`} operation="user.registration.cancel"
           permission="users:write" target={row.id} version={String(row.version)}/>
-      </> : undefined}/>
+      </ActionRail> : undefined}/>
   </li>)}</RecordList>;
 }
 function StaffRecoveryRecords({ rows, staff, actionsAvailable }: { rows: Row[]; staff: Row; actionsAvailable: boolean }) {
@@ -882,7 +885,7 @@ export default function AdminWorkspace() {
         <RecordCard density="balanced" reference="Задача выдачи" title={"Задача · " + shortReference(row.id)}
           status={<StatusView presentation={lookupStatus(fulfillmentJob,row.status,"admin")} mode="compact"/>}
           body={<Facts statusSource="/jobs" data={row} keys={Object.keys(row).filter(key=>key!=="status")}/>}
-          action={row.revision !== null && row.currentRevision === row.revision ? <Action title="Запросить повторную проверку"
+          action={canRecheckJobRevision(row.revision, row.currentRevision) ? <Action title="Запросить повторную проверку"
             operation="job.requeue" permission="jobs:write" target={row.id} version={String(row.revision)}/> : undefined}/>
       }</Detail>} />
       <Route path="plans" element={<PlansList />} />
