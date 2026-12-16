@@ -28,6 +28,20 @@ export async function focusGenesisField({ evaluate, until }, selector) {
       "Native focused field has the actual bounded Genesis animation");
   } catch(error) {
     console.error("FE-04 Genesis focus diagnostics",selector,await evaluate(state));
+    // Inspect the real bundled CSSOM, not just the authored selector.
+    console.error("FE-04 Genesis bundled stylesheet diagnostics",await evaluate(`(()=>{const e=${field},found=[];
+      function walk(rules,conditions,source){for(const r of rules){
+        if(r.selectorText&&r.cssText.includes("mz-genesis-focus")){let matches=false;try{matches=e?.matches(r.selectorText)??false;}catch{}found.push({source,selector:r.selectorText,matches,conditions,animation:r.style.animationName,background:r.style.backgroundImage});}
+        else if(r.cssRules&&r.constructor.name!=="CSSKeyframesRule"){
+          const condition=r.conditionText;let active=null;
+          if(r.constructor.name==="CSSMediaRule")active=matchMedia(condition).matches;
+          if(r.constructor.name==="CSSSupportsRule")active=CSS.supports(condition);
+          walk(r.cssRules,[...conditions,{type:r.constructor.name,condition,active}],source);
+        }
+      }}
+      const sheets=[...document.styleSheets].map(s=>{try{walk(s.cssRules,[],s.href);return {href:s.href,rules:s.cssRules.length};}catch{return {href:s.href,unreadable:true};}});
+      return {sheets,found,focus:e?.matches(":focus"),classes:e?.className,forcedNone:matchMedia("(forced-colors: none)").matches};
+    })()`));
     throw error;
   }
 }

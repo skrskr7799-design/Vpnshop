@@ -10,10 +10,12 @@
   from { --mz-genesis-focus-angle: 0deg; }
   to { --mz-genesis-focus-angle: 360deg; }
 }
-@supports (background: conic-gradient(from 0deg, transparent, white)) {
+/* Keep the feature query independent of the animated angle and the
+   simple native validity predicates independent of ancestor exclusions.
+   This also makes production CSSOM diagnostics unambiguous. */
+@supports (background-image: conic-gradient(red, blue)) {
   @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-    :root:not([data-mzt-reduce-motion]) .mz-signature-panel :is(.auth-form, .admin-signin form)
-      .mz-control:focus:not(:disabled, [readonly], [aria-invalid="true"], :user-invalid, .mz-living-input[data-field-state] > .mz-control, [inert] *) {
+    :root:not([data-mzt-reduce-motion]) .mz-signature-panel :is(.auth-form,.admin-signin form) .mz-control:focus:not(:disabled):not([readonly]):not([aria-invalid="true"]):not(:user-invalid) {
       --mz-genesis-focus-angle: 0deg;
       border-color: transparent;
       background-image: linear-gradient(var(--mz-focus-surface), var(--mz-focus-surface)),
@@ -21,6 +23,13 @@
       background-origin: border-box;
       background-clip: padding-box, border-box;
       animation: mz-genesis-focus-turn 3s linear 1;
+    }
+    /* Semantic feedback and inert ancestors win without a complex negated
+       selector list. The original static focus treatment remains intact. */
+    :root:not([data-mzt-reduce-motion]) .mz-signature-panel :is(.auth-form,.admin-signin form) :is(.mz-living-input[data-field-state],[inert]) .mz-control:focus:not(:disabled):not([readonly]):not([aria-invalid="true"]):not(:user-invalid) {
+      animation: none;
+      background-image: none;
+      border-color: var(--mz-control-border);
     }
   }
 }
