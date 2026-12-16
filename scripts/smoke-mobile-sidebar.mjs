@@ -93,9 +93,19 @@ export async function verifyMobileCommandDeck({send,evaluate,until,rail,main}){
     assert.ok(state.items.every(x=>x.name&&x.width>=44&&x.height===54&&x.radius==="19px"&&x.contained&&x.transition&&(x.featured?x.labelVisible&&x.fits:x.labelHidden)),"Forma icon/label geometry "+JSON.stringify(state));
     assert.ok(state.items.filter(x=>!x.featured).every(x=>active[0].width>x.width),"Featured item expands horizontally");
   };
+  const checkMorph=async(open)=>{
+    const state=await evaluate(`(()=>{const svg=document.querySelector(".mz-deck-morph"),arms=[...svg.querySelectorAll(".mz-deck-morph-arm")],center=svg.querySelector(".mz-deck-morph-center"),r=svg.getBoundingClientRect();return {same:svg===window.__deckMorph,hidden:svg.getAttribute("aria-hidden"),size:[r.width,r.height],paths:arms.map(p=>p.getAttribute("d")),lengths:arms.map(p=>p.getAttribute("pathLength")),stroke:getComputedStyle(svg).strokeWidth,center:Number(getComputedStyle(center).opacity),arms:arms.map(p=>{const s=getComputedStyle(p);return {dash:parseFloat(s.strokeDasharray),offset:parseFloat(s.strokeDashoffset),x:s.transform==="none"?0:new DOMMatrix(s.transform).m41};})};})()`);
+    assert.ok(state.same&&state.hidden==="true"&&state.size.every(n=>n===22)&&parseFloat(state.stroke)===1.5,"Persistent Atelier morph slot "+JSON.stringify(state));
+    assert.deepEqual(state.paths,["M6 6 18 18","M18 6 6 18"]);
+    assert.deepEqual(state.lengths,["100","100"]);
+    assert.equal(state.center,open?0:1);
+    state.arms.forEach((arm,i)=>{
+      assert.ok(Math.abs(arm.dash-(open?100:.06))<.01&&Math.abs(arm.offset-(open?0:-49.97))<.01&&Math.abs(arm.x-(open?0:i===0?-7:7))<.01,"Morph endpoints "+JSON.stringify(state));
+    });
+  };
   // Sample every rendered frame, including opening and closing, not merely final coordinates.
-  const startFrames=()=>evaluate(`(()=>{const d=document.querySelector(".mz-command-deck"),b=d.querySelector(".mz-deck-bar"),r=b.getBoundingClientRect(),base=[r.top,r.bottom,r.left,r.right];const run={active:true,frames:0,drift:0,maxHeight:0};window.__deckFrames=run;function sample(){const r=b.getBoundingClientRect();run.frames++;run.drift=Math.max(run.drift,...[r.top,r.bottom,r.left,r.right].map((v,i)=>Math.abs(v-base[i])));run.maxHeight=Math.max(run.maxHeight,d.getBoundingClientRect().height);if(run.active)requestAnimationFrame(sample);}sample();return true;})()`);
-  const finishFrames=()=>evaluate('(()=>{const run=window.__deckFrames;run.active=false;return {frames:run.frames,drift:run.drift,maxHeight:run.maxHeight};})()');
+  const startFrames=()=>evaluate(`(()=>{const d=document.querySelector(".mz-command-deck"),b=d.querySelector(".mz-deck-bar"),r=b.getBoundingClientRect(),base=[r.top,r.bottom,r.left,r.right];const arm=b.querySelector(".mz-deck-morph-arm");const run={active:true,frames:0,drift:0,maxHeight:0,morphIntermediate:0};window.__deckFrames=run;function sample(){const r=b.getBoundingClientRect();const dash=parseFloat(getComputedStyle(arm).strokeDasharray);if(dash>.1&&dash<99.9)run.morphIntermediate++;run.frames++;run.drift=Math.max(run.drift,...[r.top,r.bottom,r.left,r.right].map((v,i)=>Math.abs(v-base[i])));run.maxHeight=Math.max(run.maxHeight,d.getBoundingClientRect().height);if(run.active)requestAnimationFrame(sample);}sample();return true;})()`);
+  const finishFrames=()=>evaluate('(()=>{const run=window.__deckFrames;run.active=false;return {frames:run.frames,drift:run.drift,maxHeight:run.maxHeight,morphIntermediate:run.morphIntermediate};})()');
   const key=async(key,code=key,windowsVirtualKeyCode=key==="Escape"?27:9,modifiers=0)=>{
     await send("Input.dispatchKeyEvent",{type:"keyDown",key,code,windowsVirtualKeyCode,modifiers});
     await send("Input.dispatchKeyEvent",{type:"keyUp",key,code,windowsVirtualKeyCode,modifiers});
@@ -111,12 +121,15 @@ export async function verifyMobileCommandDeck({send,evaluate,until,rail,main}){
     await until('Boolean(document.querySelector(".mz-deck-bar")?.checkVisibility())');
     await settled();
     checkForma(await formaState(),false,width);
+    await evaluate('window.__deckMorph=document.querySelector(".mz-deck-morph")');
+    await checkMorph(false);
     const before=await evaluate('(()=>{const r=document.querySelector(".mz-deck-bar").getBoundingClientRect();return {top:r.top,bottom:r.bottom,left:r.left,right:r.right};})()');
     await startFrames();
     await open();
     await until('(()=>{const d=document.querySelector(".mz-command-deck"),s=d.querySelector(".mz-deck-scroll"),r=d.getBoundingClientRect();return r.height>120&&r.height<=innerHeight*.85+1&&s.clientHeight>0&&getComputedStyle(s).opacity==="1";})()');
     await settled();
     checkForma(await formaState(),true,width);
+    await checkMorph(true);
     const state=await evaluate('(()=>{const d=document.querySelector(".mz-command-deck"),b=d.querySelector(".mz-deck-bar").getBoundingClientRect(),r=d.getBoundingClientRect(),s=d.querySelector(".mz-deck-scroll");return {top:b.top,bottom:b.bottom,left:b.left,right:b.right,height:r.height,viewport:innerHeight,targets:[...d.querySelectorAll("a,button")].every(x=>x.offsetWidth>=44&&x.offsetHeight>=44),scroll:s.scrollHeight>=s.clientHeight,active:d.querySelectorAll("a[aria-current=page]").length,inert:Boolean(document.querySelector("main").closest("[inert]")),burger:Boolean(document.querySelector(".mz-mobile-menu"))};})()');
     for(const edge of ["top","bottom","left","right"])assert.ok(Math.abs(before[edge]-state[edge])<=1,"Deck base stays fixed at "+width+" "+edge+" "+JSON.stringify({before,state}));
     assert.ok(state.targets&&state.scroll&&state.inert&&!state.burger&&state.active===2,"Deck targets, active links and inert background at "+width+": "+JSON.stringify(state));
@@ -138,7 +151,9 @@ export async function verifyMobileCommandDeck({send,evaluate,until,rail,main}){
     await until('document.activeElement===document.querySelector(".mz-deck-more")&&document.querySelector(".mz-deck-clip").inert');
     await settled();
     checkForma(await formaState(),false,width);
+    await checkMorph(false);
     const frames=await finishFrames();
+    assert.ok(frames.morphIntermediate>0,"Real intermediate stroke geometry during deck motion "+JSON.stringify(frames));
     assert.ok(frames.frames>=2&&frames.drift<=1&&frames.maxHeight<=height*.85+1,"Deck frame-by-frame geometry at "+width+" "+JSON.stringify(frames));
     console.log("MZT deck geometry "+width+"x"+height+": "+JSON.stringify(frames));
   }
@@ -183,7 +198,7 @@ export async function verifyMobileCommandDeck({send,evaluate,until,rail,main}){
   assert.ok(await evaluate('document.activeElement.matches(":focus-visible")&&getComputedStyle(document.activeElement).outlineStyle!=="none"'),"Deck keyboard focus visible");
   await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
   assert.ok(await evaluate('parseFloat(getComputedStyle(document.querySelector(".mz-deck-clip")).transitionDuration)<=.001'));
-  assert.ok(await evaluate('[...document.querySelectorAll(".mz-deck-quick,.mz-deck-label")].every(e=>getComputedStyle(e).transitionDuration.split(",").every(t=>parseFloat(t)<=.001))'),"Forma width/label transitions respect reduced motion");
+  assert.ok(await evaluate('[...document.querySelectorAll(".mz-deck-quick,.mz-deck-label,.mz-deck-morph path")].every(e=>getComputedStyle(e).transitionDuration.split(",").every(t=>parseFloat(t)<=.001))'),"Forma width/label/morph transitions respect reduced motion");
   await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"no-preference"}]});
   console.log("MZT MobileCommandDeck: fixed base, short viewport scrolling/edge hints, 44px targets, active route, modal semantics, focus trap, Escape/backdrop/drag, desktop resize and reduced motion passed");
 }

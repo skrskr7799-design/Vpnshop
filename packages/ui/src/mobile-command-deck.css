@@ -45,11 +45,16 @@
   /* Current route remains semantic while More owns the expanded-menu visual state. */
   .mz-deck-quick[aria-current=page]:not([data-featured=true]) { color:var(--mz-violet-hover); }
   .mz-deck-tile:focus-visible,.mz-deck-quick:focus-visible,.mz-deck-grip:focus-visible { outline:2px solid var(--mz-focus); outline-offset:-3px; box-shadow:none; }
-  .mz-deck-morph { position:relative; inline-size:22px; block-size:22px; flex:none; }
-  .mz-deck-morph > span { position:absolute; inset:0; display:grid; place-items:center; transition:opacity 200ms,transform 250ms; }
-  .mz-deck-cross { opacity:0; transform:rotate(-45deg) scale(.8); }
-  .mz-command-deck[data-open=true] .mz-deck-dots { opacity:0; transform:rotate(45deg) scale(.8); }
-  .mz-command-deck[data-open=true] .mz-deck-cross { opacity:1; transform:none; }
+  /* CWA-03F: continuous Atelier dot-to-cross motion on one SVG.
+     pathLength=100 normalizes both diagonals; a short centered dash gives a
+     round dot without scaling the stroke. Transform moves its center to 5/19. */
+  .mz-deck-morph { inline-size:22px; block-size:22px; flex:none; }
+  .mz-deck-morph-arm { stroke-dasharray:.06 200; stroke-dashoffset:-49.97; transition:stroke-dasharray var(--mz-deck-duration) var(--mz-deck-ease),stroke-dashoffset var(--mz-deck-duration) var(--mz-deck-ease),transform var(--mz-deck-duration) var(--mz-deck-ease); }
+  .mz-deck-morph-arm--left { transform:translateX(-7px); }
+  .mz-deck-morph-arm--right { transform:translateX(7px); }
+  .mz-deck-morph-center { opacity:1; transition:opacity 160ms ease; }
+  .mz-command-deck[data-open=true] .mz-deck-morph-arm { stroke-dasharray:100 200; stroke-dashoffset:0; transform:none; }
+  .mz-command-deck[data-open=true] .mz-deck-morph-center { opacity:0; }
   html:has(.mz-command-deck-root[data-open=true]) { overflow:hidden; }
   /* 73px bar + 2px frame + 8px bottom inset + 7px breathing room. */
   html:has(.mz-command-deck-root) { --mz-mobile-nav-clearance:calc(90px + env(safe-area-inset-bottom,0px)); scroll-padding-bottom:var(--mz-mobile-nav-clearance); }

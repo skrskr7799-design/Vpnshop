@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { Icon } from "./icons";
-import { MoreHorizontalIcon, XIcon } from "./atelier";
 import { deckNavigation, type DeckGroup, type DeckLink, type DeckCloseReason } from "./mobile-command-deck-core";
 export type { DeckGroup, DeckLink, DeckCloseReason } from "./mobile-command-deck-core";
 
@@ -138,7 +137,13 @@ export function MobileCommandDeck({ label, context, groups, quickPaths, pathname
           aria-label={open?"Закрыть":"Ещё"} aria-description={!open&&nav.overflowActive?nav.active?.label:undefined}
           title={!open&&nav.overflowActive?nav.active?.label:undefined}
           onClick={()=>open?close("toggle"):onOpenChange(true,"toggle")}>
-          <span className="mz-deck-morph" aria-hidden="true"><span className="mz-deck-dots"><MoreHorizontalIcon size={22}/></span><span className="mz-deck-cross"><XIcon size={22}/></span></span>
+          {/* Atelier regular endpoints: more-horizontal (5/12/19, y=12), x (6/18 diagonals), stroke 1.5.
+              The same two diagonal paths grow from the outer dots; no icon replacement. */}
+          <svg className="mz-deck-morph" aria-hidden="true" focusable="false" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+            <path className="mz-deck-morph-arm mz-deck-morph-arm--left" d="M6 6 18 18" pathLength="100"/>
+            <path className="mz-deck-morph-center" d="M12 12H12.01"/>
+            <path className="mz-deck-morph-arm mz-deck-morph-arm--right" d="M18 6 6 18" pathLength="100"/>
+          </svg>
           <span className="mz-deck-label" aria-hidden="true">{open?"Закрыть":"Ещё"}</span>
         </button>
       </nav>

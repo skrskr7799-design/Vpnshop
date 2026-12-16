@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { deckNavigation, type DeckGroup } from "./mobile-command-deck-core";
 import { MobileCommandDeck } from "./mobile-command-deck";
-import { DashboardIcon, MoreHorizontalIcon, XIcon } from "./atelier";
+import { DashboardIcon } from "./atelier";
 
 const groups:DeckGroup[]=[
   {title:"Магазин",links:[{path:"/",label:"Обзор",icon:"grid"},{path:"/users",label:"Пользователи",quickLabel:"Клиенты",icon:"users"},{path:"/orders",label:"Заказы",icon:"receipt"}]},
@@ -49,9 +49,21 @@ describe("MobileCommandDeck V1",()=>{
     const html=renderToStaticMarkup(<MobileCommandDeck label="Кабинет" context="MZT / ACCOUNT" groups={named} quickPaths={["/account"]} pathname="/account" open onOpenChange={()=>{}} onNavigate={()=>{}}/>);
     expect(html).toContain(renderToStaticMarkup(<DashboardIcon size={19}/>));
     expect(html).toContain(renderToStaticMarkup(<DashboardIcon size={22}/>));
-    expect(html).toContain(renderToStaticMarkup(<MoreHorizontalIcon size={22}/>));
-    expect(html).toContain(renderToStaticMarkup(<XIcon size={22}/>));
+    expect(html).toContain('class="mz-deck-morph" aria-hidden="true" focusable="false" width="22" height="22" viewBox="0 0 24 24"');
+    expect(html).toContain('d="M6 6 18 18"');
+    expect(html).toContain('d="M18 6 6 18"');
     expect(html.match(/aria-current="page"/g)).toHaveLength(2);
+  });
+  it("keeps identical decorative morph geometry across closed and open states",()=>{
+    const glyph=(html:string)=>html.match(/<svg class="mz-deck-morph"[^>]*>[\s\S]*?<\/svg>/)?.[0];
+    const closed=glyph(markup(false)),open=glyph(markup(true));
+    expect(closed).toBeDefined();
+    expect(open).toBe(closed);
+    expect(closed).toContain('stroke-width="1.5"');
+    expect(closed).toContain('stroke-linecap="round"');
+    expect(closed).toContain('d="M12 12H12.01"');
+    expect(closed?.match(/pathLength="100"/g)).toHaveLength(2);
+    expect(closed).not.toContain("mz-deck-dots");
   });
   it("features exactly the active quick link when closed and More when open, keeping accessible names",()=>{
     const closed=markup(false);
