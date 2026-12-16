@@ -360,7 +360,7 @@
 
 /* PP-06 — identity and preference grouping; session cards retain their own geometry. */
 .mzt-account-identity .mzt-account-name { grid-template-columns:64px minmax(0,1fr) auto; align-items:center; gap:12px; }
-.mzt-account-identity .mzt-account-avatar { width:64px; height:64px; border-radius:var(--mz-soft-rail-radius); }
+.mzt-account-identity .mzt-account-avatar { width:64px; height:64px; border-radius:var(--mzt-geometry-avatar-large); }
 .mzt-account-name strong { font-size:clamp(1.2rem,1rem + .55vw,1.5rem); line-height:1.3; overflow-wrap:anywhere; }
 .mzt-account-name-lock .mz-icon-button { width:44px; min-width:44px; min-height:44px; color:var(--mz-secondary); }
 .mzt-account-name-lock .mz-icon-button:hover { color:var(--mz-violet); }

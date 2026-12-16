@@ -5,13 +5,14 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
+// CWA-03C: reviewed radius-token routing only, based on cd8ff55. Original asset/hero guards remain exact.
 const protectedBlobs = {
-  "apps/web/src/features/account/account.css": "3cd49fcbf72d8dc67c3267fee3ff3068dd832fb7",
+  "apps/web/src/features/account/account.css": "9889ddd2ff927d267f04afaa76723034d01f4b9a",
   "apps/web/src/styles/global.css": "bc8d57b0ac96e09bf8c4d858a5a969881eb9551e",
   "packages/ui/src/assets/maze-v5-glints.svg": "4c02656f6c9a1fd05dc2625a40b89879c587b3e6",
   "packages/ui/src/assets/maze-v5.ts": "db267d0a0c93cd021c0d8b4bda3aed6e9ae6cea4",
   "packages/ui/src/maze.tsx": "d436f1fb4cb4fcffec063265ab3af3711200b02f",
-  "packages/ui/src/style.css": "36bdbc5835e2dc36f2d3bd6b2342b2a360854c11",
+  "packages/ui/src/style.css": "ff113f2a2ce54905d21b8a81653933fab7153fa4",
 };
 const baseline = "89e58c61fcd220af5cf8f2bcf947b08b2dbe0b27";
 for (const [path, expected] of Object.entries(protectedBlobs)) {

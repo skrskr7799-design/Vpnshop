@@ -7,9 +7,8 @@
   .mz-command-deck-root[data-open=true] .mz-deck-veil { opacity:1; pointer-events:auto; -webkit-backdrop-filter:blur(3px); backdrop-filter:blur(3px); }
   .mz-command-deck { position:fixed; z-index:calc(var(--mz-layer-sticky) + 2); inset:auto max(8px,env(safe-area-inset-right,0px)) calc(8px + env(safe-area-inset-bottom,0px)) max(8px,env(safe-area-inset-left,0px));
     display:flex; flex-direction:column; max-block-size:var(--mz-deck-limit); min-inline-size:0;
-    overflow:hidden; isolation:isolate; border:1px solid var(--mzt-border-accent); border-radius:var(--mzt-geometry-sheet); background:var(--mz-soft-rail);
+    overflow:hidden; isolation:isolate; border:1px solid var(--mzt-border-accent); border-radius:var(--mzt-geometry-navigation-outer); background:var(--mz-soft-rail);
     transition:border-radius var(--mz-deck-duration) var(--mz-deck-ease); }
-  .mz-command-deck[data-open=true] { border-radius:var(--mzt-geometry-deck-expanded); }
   /* Animate only the expandable body. The bottom bar is never a flexible grid track. */
   .mz-deck-clip { position:relative; display:flex; flex-direction:column; min-block-size:0; min-inline-size:0; max-block-size:0; overflow:hidden; visibility:hidden; transition:max-block-size var(--mz-deck-duration) var(--mz-deck-ease),visibility 0s var(--mz-deck-duration); }
   .mz-command-deck[data-open=true] .mz-deck-clip { max-block-size:calc(var(--mz-deck-limit) - var(--mz-deck-bar-height) - 2px); visibility:visible; transition:max-block-size var(--mz-deck-duration) var(--mz-deck-ease),visibility 0s; }
@@ -36,7 +35,7 @@
   .mz-deck-profile { border-block-start:1px solid var(--mz-line); padding-block:12px 4px; min-inline-size:0; }
   .mz-deck-bar { flex:none; display:grid; grid-template-columns:repeat(var(--mz-deck-columns,4),minmax(0,1fr)); gap:4px; block-size:var(--mz-deck-bar-height); min-block-size:var(--mz-deck-bar-height); max-block-size:var(--mz-deck-bar-height); padding:4px; border-block-start:1px solid transparent; background:var(--mz-rail); }
   .mz-command-deck[data-open=true] .mz-deck-bar { border-block-start-color:var(--mz-line); }
-  .mz-deck-quick { min-inline-size:44px; min-block-size:53px; border:0; background:transparent; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; padding:4px 1px; border-radius:var(--mz-soft-active-radius); font-size:.7rem; line-height:1.15; text-align:center; color:var(--mz-secondary); text-decoration:none; cursor:pointer; transition:background-color 200ms,color 200ms; }
+  .mz-deck-quick { min-inline-size:44px; min-block-size:53px; border:0; background:transparent; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; padding:4px 1px; border-radius:var(--mzt-geometry-navigation-inner); font-size:.7rem; line-height:1.15; text-align:center; color:var(--mz-secondary); text-decoration:none; cursor:pointer; transition:background-color 200ms,color 200ms; }
   .mz-deck-quick > span:last-child { min-inline-size:0; max-inline-size:100%; overflow-wrap:anywhere; }
   .mz-deck-quick svg { flex:none; }
   .mz-deck-quick[aria-current=page],.mz-deck-more[aria-expanded=true],.mz-deck-more[data-current=true] { background:var(--mz-selected); color:var(--mz-on-selected); }
