@@ -1601,6 +1601,8 @@ try {
   const editSegment = value => evaluate(`(()=>{const e=(${segmentButton}).form.elements.namedItem("name");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event("input",{bubbles:true}));return true;})()`);
   const segmentGeometry = () => evaluate(`(()=>{const b=${segmentButton},s=b.querySelector(".mz-living-action-surface"),r=b.getBoundingClientRect();return {width:r.width,height:r.height,surface:s.getBoundingClientRect().width,radius:getComputedStyle(s).borderTopLeftRadius,phase:b.dataset.executionPhase,busy:b.getAttribute("aria-busy"),disabled:b.disabled,label:b.getAttribute("aria-label")};})()`);
   await editSegment("FE-01 first");
+  assert.equal(await evaluate(`(()=>{const b=${segmentButton};window.__fe01Button=b;window.__fe01Form=b.form;return b.form.checkValidity();})()`),true,"Pilot form is valid before submit");
+  const segmentIdentity = () => evaluate(`(()=>{const b=${segmentButton};return Boolean(b&&b===window.__fe01Button&&b.form===window.__fe01Form);})()`);
   const readySegment = await segmentGeometry();
   assert.equal(readySegment.phase,"ready");
   assert.equal(readySegment.radius,"14px");
@@ -1609,12 +1611,21 @@ try {
   segmentSaveGate = new Promise(resolve=>{releaseSegmentSave=resolve;});
   try {
     await submitRoutine("Сохранить сегмент");
-    await until(`(()=>{const b=${segmentButton},s=b?.querySelector(".mz-living-action-surface");return Boolean(b?.dataset.executionPhase==="working"&&s&&!s.getAnimations().some(a=>a.playState==="running"||a.pending));})()`);
+    try {
+      await until(`(()=>{const b=${segmentButton},s=b?.querySelector(".mz-living-action-surface");return Boolean(b?.dataset.executionPhase==="working"&&s&&!s.getAnimations().some(a=>a.playState==="running"||a.pending));})()`);
+    } catch (error) {
+      const evidence=await evaluate(`(()=>{const section=document.querySelector('section[aria-label="Сохранить сегмент"]');return {form:!!section?.querySelector("form"),buttons:[...section?.querySelectorAll("button")??[]].map(b=>({type:b.type,phase:b.dataset.executionPhase,disabled:b.disabled,label:b.getAttribute("aria-label")})),recovery:!!section?.querySelector(".mz-actions")};})()`);
+      throw new Error("FE-01 pending form missing: "+JSON.stringify({calls:segmentCreateCalls,...evidence}),{cause:error});
+    }
+    assert.equal(await segmentIdentity(),true,"Initial pending request must preserve original form and button DOM identity");
+    assert.equal(await evaluate(`(()=>{const b=${segmentButton};return b.form.elements.namedItem("name").value;})()`),"FE-01 first");
+    assert.equal(await evaluate(`(()=>{(${segmentButton}).form.requestSubmit();return true;})()`),true);
     const pendingSegment = await segmentGeometry();
     assert.deepEqual([pendingSegment.width,pendingSegment.height],[readySegment.width,readySegment.height]);
     assert.ok(pendingSegment.disabled&&pendingSegment.busy==="true"&&Math.abs(pendingSegment.surface-48)<=1);
   } finally { releaseSegmentSave(); }
   await until(`(${segmentButton})?.dataset.executionPhase==="verified"`);
+  assert.equal(await segmentIdentity(),true,"Verified completion must preserve original form and button");
   const savedSegment = await segmentGeometry();
   assert.deepEqual([savedSegment.width,savedSegment.height],[readySegment.width,readySegment.height]);
   assert.ok(savedSegment.disabled&&savedSegment.busy===null&&savedSegment.label==="Сохранено");
@@ -1625,9 +1636,12 @@ try {
   try {
     await submitRoutine("Сохранить сегмент");
     await until(`(${segmentButton})?.dataset.executionPhase==="working"`);
+    assert.equal(await segmentIdentity(),true,"Second initial request retains editable draft");
     await editSegment("FE-01 edited in flight");
   } finally { releaseSegmentSave(); }
   await until(`(${segmentButton})?.dataset.executionPhase==="ready"&&! (${segmentButton}).disabled`);
+  assert.equal(await segmentIdentity(),true);
+  assert.equal(await evaluate(`(${segmentButton}).form.elements.namedItem("name").value`),"FE-01 edited in flight");
   assert.equal(segmentCreateCalls,2,"Edit during request must not paint the new draft as saved");
   await until(`(()=>{const b=${segmentToggle};if(!b||b.disabled)return false;if(b.getAttribute("aria-expanded")==="true")b.click();return true;})()`);
   await evaluate(`(() => {

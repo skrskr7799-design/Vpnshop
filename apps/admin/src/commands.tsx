@@ -89,6 +89,10 @@ export function Action({ title, operation, permission, target, version, fields =
     return current && current.operation===tracked && current.phase!=="acknowledged" ? current.attempt : null;
   };
   const outstanding=Boolean(retained || saved.current);
+  // An in-flight first segment submission still owns the frozen envelope in
+  // saved.current. Keep its original form mounted until that attempt settles.
+  // A retained unknown result or replay must continue through recovery instead.
+  const segmentSubmitting = segmentMorph && pending && segmentPreparedRevision.current !== null;
   const active = pending || previewOpen || outstanding;
   useEffect(() => { onActivityChange?.(active); }, [active, onActivityChange]);
   useEffect(() => () => onActivityChange?.(false), [onActivityChange]);
@@ -219,6 +223,7 @@ export function Action({ title, operation, permission, target, version, fields =
         setError(failure.presentation);
       }
     } finally {
+      segmentPreparedRevision.current = null;
       sending.current = false;
       setPending(false);
     }
@@ -254,7 +259,7 @@ export function Action({ title, operation, permission, target, version, fields =
       </Disclosure>
     </section>}
     {!previewOpen && error && <ErrorSignal presentation={error} appearance="edge" />}
-    {blockedByOther ? <p className="admin-meta">Сначала проверьте результат другой операции с этим тарифом.</p> : !previewOpen && outstanding ? <div className="mz-actions">
+    {blockedByOther ? <p className="admin-meta">Сначала проверьте результат другой операции с этим тарифом.</p> : !previewOpen && outstanding && !segmentSubmitting ? <div className="mz-actions">
       <p className="admin-meta">Сервер пока не подтвердил исход команды.</p>
       {retained && !policy.stepUp && <Facts data={{...retained.envelope.command,expectedVersion:retained.envelope.expectedVersion}} />}
       {retryBlocked && <p className="admin-meta">Обнаружено несовпадение ключа запроса. Проверьте журнал действий; новый запрос не создаётся.</p>}
