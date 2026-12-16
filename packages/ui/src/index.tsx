@@ -319,7 +319,9 @@ export function SectionCapsule({ label, items, value, onChange, panelId }: {
       data-dragging={preview !== null || undefined}
       onPointerDown={beginGesture} onPointerMove={moveGesture} onPointerUp={endGesture}
       onPointerCancel={cancelGesture} onLostPointerCapture={event => {
-        if (gesture.current?.id === event.pointerId) cancelGesture();
+        // A touch initially has implicit capture on its button. Transferring
+        // capture to the rail emits a bubbling loss on that child, not on us.
+        if (event.target === event.currentTarget && gesture.current?.id === event.pointerId) cancelGesture();
       }}
       onClickCapture={event => {
         if (suppressClick.current && event.detail > 0) {
