@@ -14,6 +14,7 @@
     "./loading": "./src/loading.tsx",
     "./loading/style.css": "./src/loading.css",
     "./local-motion": "./src/local-motion.tsx",
+    "./loading/presentation": "./src/loading-presentation.tsx",
     "./opening": "./src/opening.tsx",
     "./opening/style.css": "./src/opening.css",
     "./living-metrics": "./src/living-metrics.tsx",

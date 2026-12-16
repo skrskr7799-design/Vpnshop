@@ -21,8 +21,8 @@ import { AccessRecoveryProvider, AccessRecoveryNotice } from "./access-recovery"
 import { ErrorSignal } from "@vpn/ui/error-signal";
 import { useLogout, useMe } from "../auth/queries";
 import "@vpn/ui/status/style.css";
-import { QuietLoad, StructuralSkeleton, type SkeletonLayout } from "@vpn/ui/loading";
-import { LocalQuietLoad } from "@vpn/ui/local-motion";
+import { StructuralSkeleton, type SkeletonLayout } from "@vpn/ui/loading";
+import { QuietLoad, type LoadingMotion } from "@vpn/ui/loading/presentation";
 import "@vpn/ui/loading/style.css";
 import "./account.css";
 import "./account-stability.css";
@@ -146,8 +146,8 @@ export function AccountShell() {
   </div>;
 }
 
-export function LoadState({ pending, error, retry, layout, label, motion }: { pending: boolean; error: unknown; retry: () => unknown; layout?: SkeletonLayout; label?: string; motion?: "trace" | "dots" }) {
-  if (pending) return layout ? <StructuralSkeleton layout={layout} label={label} /> : motion === "dots" ? <LocalQuietLoad label={label} /> : <QuietLoad label={label} />;
+export function LoadState({ pending, error, retry, layout, label, motion }: { pending: boolean; error: unknown; retry: () => unknown; layout?: SkeletonLayout; label?: string; motion?: LoadingMotion }) {
+  if (pending) return layout ? <StructuralSkeleton layout={layout} label={label} /> : <QuietLoad motion={motion} label={label} />;
   if (error) return <ErrorSignal presentation={accountError(error, "read")} appearance="block"><Button variant="secondary" onClick={() => void retry()}><RefreshIcon size={16} />Обновить</Button></ErrorSignal>;
   return null;
 }

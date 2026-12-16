@@ -1,6 +1,6 @@
 import { ActionRail, Button, IconButton } from "@vpn/ui";
 import { RefreshIcon, ArrowLeftIcon, ArrowRightIcon, PlusIcon } from "@vpn/ui/atelier";
-import { LocalLivingRefresh as LivingRefresh } from "@vpn/ui/local-motion";
+import { LivingRefresh } from "@vpn/ui/loading/presentation";
 import "@vpn/ui/loading/style.css";
 import "./list-toolbar.css";
 import type { ReactNode } from "react";
@@ -12,7 +12,7 @@ export function readDenied(state: { error: unknown }) {
 }
 export function ListRefreshButton({ state, label = "Обновить данные", disabled = false }: { state: ReadState; label?: string; disabled?: boolean }) {
   return <Button variant="quiet" className="mz-icon-button admin-list-refresh" type="button" aria-label={label} title={label} disabled={disabled || state.isFetching} onClick={() => void state.refetch()}>
-    <RefreshIcon size={20}/><LivingRefresh active={state.isFetching && !state.isPending && !state.isError}/>
+    <RefreshIcon size={20}/><LivingRefresh motion="dots" active={state.isFetching && !state.isPending && !state.isError}/>
   </Button>;
 }
 export function ReadListToolbar({ label, context, state, onFirst, onNext, firstLabel = "К началу", nextLabel = "Следующая страница", refreshLabel = "Обновить данные", creation, disabled = false }: {
