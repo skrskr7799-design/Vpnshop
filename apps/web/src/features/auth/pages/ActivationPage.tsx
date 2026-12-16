@@ -23,7 +23,7 @@ export function ActivationPage() {
 
   return <AuthPage title="Подтверждение аккаунта" lead="Войдите после подтверждения адреса или ручной активации оператором магазина.">
     {unavailable ? <p>Автоматические письма сейчас недоступны. Обратитесь к оператору для ручной активации.</p> :
-      <form className="auth-form" onSubmit={submit}>
+      <form className="auth-form" data-mzt-focus="genesis" onSubmit={submit}>
         {resend.isSuccess && <p role="status">Если аккаунт существует и адрес ожидает подтверждения, письмо поставлено в очередь.</p>}
         {resend.isError && <ErrorSignal presentation={entryError(resend.error, "activation")} appearance="edge" />}
         <Field label="Электронная почта" type="email" name="email" autoComplete="email" required />

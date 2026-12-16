@@ -104,7 +104,7 @@ export function Login({ invitation = false }: { invitation?: boolean }) {
       <p>Сохраните коды отдельно от пароля. Они показаны один раз.</p>
       <ul className="codes">{recoveryCodes.map(code => <li key={code}><CodeDisplay>{code}</CodeDisplay></li>)}</ul>
       <Button onClick={() => { setCodes([]); void entered().catch(error => setIssue(adminError(error, "authentication"))); }}>Коды сохранены</Button>
-    </> : <form onSubmit={event => void submit(event)} key={stage?.token ?? "login"}>
+    </> : <form data-mzt-focus="genesis" onSubmit={event => void submit(event)} key={stage?.token ?? "login"}>
       {invitation && <label>Код приглашения<Input name="token" required autoComplete="off" /></label>}
       {!stage && <label>Имя пользователя<span className="mz-input-icon"><UserIcon size={19} />
         <Input name="username" required minLength={3} maxLength={48} pattern={"[A-Za-z0-9][A-Za-z0-9._\\-]{2,47}"}

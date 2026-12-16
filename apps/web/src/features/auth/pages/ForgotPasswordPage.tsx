@@ -41,7 +41,7 @@ export function ForgotPasswordPage() {
 
   return (
     <AuthPage title="Сброс пароля" lead="Укажите email, и мы отправим ссылку для создания нового пароля.">
-      <form className="auth-form" noValidate onSubmit={handleSubmit((values) => forgot.mutate(values))}>
+      <form className="auth-form" data-mzt-focus="genesis" noValidate onSubmit={handleSubmit((values) => forgot.mutate(values))}>
         {forgot.isError && <ErrorSignal presentation={entryError(forgot.error, "forgot")} appearance="edge" />}
         <Field
           label="Электронная почта"

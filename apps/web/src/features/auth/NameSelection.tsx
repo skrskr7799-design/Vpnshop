@@ -56,7 +56,7 @@ export function NameSelection({ children }: { children?: ReactNode }) {
   const save = useMutation({ mutationFn: () => request<{ name: string }>("/auth/me/name", { method: "POST", body: { name } }),
     onSuccess: () => me.refetch(),
   });
-  return <form className="auth-form" onSubmit={event => { event.preventDefault(); if (!save.isPending) save.mutate(); }}>
+  return <form className="auth-form" data-mzt-focus="genesis" onSubmit={event => { event.preventDefault(); if (!save.isPending) save.mutate(); }}>
     <NameField value={name} onChange={setName} signedIn />
     {save.isError && <ErrorSignal presentation={securityError(save.error, "name")} />}
     <Button type="submit" loading={save.isPending} disabled={!mztNameSchema.safeParse(name).success}>Сохранить имя</Button>

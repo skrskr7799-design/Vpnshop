@@ -53,7 +53,7 @@ export function ResetPasswordPage() {
   return (
     <AuthPage title="Новый пароль">
       <form
-        className="auth-form"
+        className="auth-form" data-mzt-focus="genesis"
         noValidate
         onSubmit={handleSubmit(({ password }) => reset.mutate({ token, password }))}
       >

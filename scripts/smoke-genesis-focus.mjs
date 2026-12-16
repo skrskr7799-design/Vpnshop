@@ -16,7 +16,7 @@ export async function focusGenesisField({ send, evaluate, until }, selector) {
     projectReduced:document.documentElement.hasAttribute("data-mzt-reduce-motion"),
     systemReduced:matchMedia("(prefers-reduced-motion: reduce)").matches,forcedColors:matchMedia("(forced-colors: active)").matches,
     gradientSupport:CSS.supports("background","conic-gradient(from 0deg, transparent, white)"),
-    inScope:Boolean(e.closest(".mz-signature-panel")&&e.closest(".auth-form,.admin-signin form")),
+    inScope:Boolean(e.closest(".mz-signature-panel")&&e.closest('form[data-mzt-focus="genesis"]')),
     animation:s.animationName,duration:s.animationDuration,iterations:s.animationIterationCount,
     gradient:s.backgroundImage.includes("conic-gradient"),running:e.getAnimations().some(a=>a.playState==="running")
   };})()`;

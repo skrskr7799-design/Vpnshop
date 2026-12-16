@@ -33,12 +33,36 @@ implicitLabels.sort((a,b) => a.path.localeCompare(b.path) || a.line-b.line);
 for (const entry of ["apps/web/src/main.tsx","apps/admin/src/main.tsx"]) {
   const source = await readFile(join(root,entry),"utf8");
   assert.ok(source.includes('import "@vpn/ui/fields/style.css";'), entry+" must load shared field CSS");
+  assert.ok(source.includes('import "@vpn/ui/motion/style.css";'), entry+" must load shared motion contract");
   assert.ok(!source.includes("@vpn/ui/empty"), entry+" must not eagerly import rich Empty System");
   assert.ok(!source.includes("@vpn/ui/loading"), entry+" must not eagerly import structural Loading System");
 }
 const barrel = await readFile(join(root,"packages/ui/src/index.tsx"),"utf8");
 assert.ok(!barrel.includes('from "./empty-state"'), "Rich Empty System must remain outside the eager barrel");
 assert.ok(!barrel.includes('from "./loading"'), "Structural Loading System must remain outside the eager barrel");
+// FA-02: enforce FE token consumers and explicit form scope without changing protected sources.
+const motion = await readFile(join(root,"packages/ui/src/motion.css"),"utf8");
+const baseStyle = await readFile(join(root,"packages/ui/src/style.css"),"utf8");
+assert.match(motion,/--mz-motion-metrics:\s*var\(--mz-motion-slide\)/);
+assert.match(baseStyle,/--mz-motion-slide:\s*280ms/);
+for (const [file, rule] of [
+  ["loading.css", /animation:\s*mz-local-wait var\(--mz-motion-local-wait\) ease-in-out var\(--mz-motion-local-cycles\)/],
+  ["opening.css", /animation:\s*mz-opening-morph var\(--mz-motion-opening\) var\(--mz-motion-opening-ease\) var\(--mz-motion-opening-cycles\)/],
+  ["genesis-focus.css", /animation:\s*mz-genesis-focus-turn var\(--mz-motion-genesis\) linear var\(--mz-motion-genesis-cycles\)/],
+]) assert.match(await readFile(join(root,"packages/ui/src",file),"utf8"),rule);
+const genesis = await readFile(join(root,"packages/ui/src/genesis-focus.css"),"utf8");
+assert.ok(genesis.includes('form[data-mzt-focus="genesis"]'));
+assert.doesNotMatch(genesis,/\.auth-form|\.admin-signin/,"Shared focus CSS must not depend on app classes");
+const genesisForms = [];
+for (const {path} of files) {
+  if (!path.startsWith("apps/")) continue;
+  const source = await readFile(join(root,path),"utf8");
+  if (source.includes('data-mzt-focus="genesis"')) genesisForms.push(path);
+}
+assert.deepEqual(genesisForms.sort(), ["apps/admin/src/session.tsx","apps/web/src/features/auth/NameSelection.tsx","apps/web/src/features/auth/pages/ActivationPage.tsx","apps/web/src/features/auth/pages/ForgotPasswordPage.tsx","apps/web/src/features/auth/pages/LoginPage.tsx","apps/web/src/features/auth/pages/RegisterPage.tsx","apps/web/src/features/auth/pages/ResetPasswordPage.tsx"], "Genesis form opt-in scope requires deliberate review");
+const metrics = await readFile(join(root,"packages/ui/src/living-metrics.tsx"),"utf8");
+assert.ok(metrics.includes("metricMotionDuration(node)") && metrics.includes("motionPreference()"));
+console.log("FA-02 shared motion consumers and explicit Genesis scope verified");
 const totals = {};
 for (const {counts} of files) for (const [tag,count] of Object.entries(counts)) totals[tag] = (totals[tag] ?? 0) + count;
 const report = { scope: "literal JSX tags in non-test TS/TSX; raw and implicit sites are review inventory, not automatic defects", files: files.length, totals, sources: files, rawControls, implicitLabels };

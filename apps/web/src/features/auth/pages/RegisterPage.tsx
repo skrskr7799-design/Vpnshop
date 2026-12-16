@@ -60,7 +60,7 @@ export function RegisterPage({ initialEmail = "", onBack }: { initialEmail?: str
     <AuthPage title="Создать аккаунт" modeControl={<AuthModeCapsule mode="register" onSwitch={onBack}
       disabled={registration.isPending} slide={Boolean(onBack)} />}>
       {availability?.registrationMethods?.email !== false && <form
-        className="auth-form"
+        className="auth-form" data-mzt-focus="genesis"
         noValidate
         onSubmit={handleSubmit(({ email, password, name }) => registration.mutate({ email, password, name }))}
       >

@@ -100,7 +100,7 @@ export function LoginPage() {
     <>{opening && <BrandOpening />}<div className="mz-entry-content" inert={opening}>
     <AuthPage title="Войти в кабинет" modeControl={<AuthModeCapsule mode="login" onSwitch={openRegistration}
       disabled={availability?.registration === false || login.isPending || passkey.isPending || opening} slide={capsuleSlide} />}>
-      <form className="auth-form auth-form--signin" noValidate onSubmit={event => {
+      <form className="auth-form auth-form--signin" data-mzt-focus="genesis" noValidate onSubmit={event => {
         event.preventDefault();
         if (login.isPending || passkey.isPending || logoutPending) return;
         setAttempt(count => count + 1);

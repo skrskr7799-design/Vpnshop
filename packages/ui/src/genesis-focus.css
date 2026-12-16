@@ -1,5 +1,5 @@
 /* FE-04 — Claude lab №109: one moving Royal accent in the existing field border.
-   Native input, no wrapper, no extra geometry or script. Invalid and semantic
+   Native input, explicit form opt-in, no extra geometry or script. Invalid and semantic
    feedback always take priority; ordinary workspace controls are not opted in. */
 @property --mz-genesis-focus-angle {
   syntax: "<angle>";
@@ -15,7 +15,7 @@
    This also makes production CSSOM diagnostics unambiguous. */
 @supports (background-image: conic-gradient(red, blue)) {
   @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-    :root:not([data-mzt-reduce-motion]) .mz-signature-panel :is(.auth-form,.admin-signin form) .mz-control:focus:not(:disabled):not([readonly]):not([aria-invalid="true"]):not(:user-invalid) {
+    :root:not([data-mzt-reduce-motion]) .mz-signature-panel form[data-mzt-focus="genesis"] .mz-control:focus:not(:disabled):not([readonly]):not([aria-invalid="true"]):not(:user-invalid) {
       --mz-genesis-focus-angle: 0deg;
       border-color: transparent;
       background-image: linear-gradient(var(--mz-focus-surface), var(--mz-focus-surface)),
@@ -26,7 +26,7 @@
     }
     /* Semantic feedback and inert ancestors win without a complex negated
        selector list. The original static focus treatment remains intact. */
-    :root:not([data-mzt-reduce-motion]) .mz-signature-panel :is(.auth-form,.admin-signin form) :is(.mz-living-input[data-field-state],[inert]) .mz-control:focus:not(:disabled):not([readonly]):not([aria-invalid="true"]):not(:user-invalid) {
+    :root:not([data-mzt-reduce-motion]) .mz-signature-panel form[data-mzt-focus="genesis"] :is(.mz-living-input[data-field-state],[inert]) .mz-control:focus:not(:disabled):not([readonly]):not([aria-invalid="true"]):not(:user-invalid) {
       animation: none;
       background-image: none;
       border-color: var(--mz-control-border);
