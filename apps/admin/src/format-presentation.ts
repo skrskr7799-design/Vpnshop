@@ -7,7 +7,7 @@ const timeFields = new Set([
   "lastUsedAt", "leaseUntil", "nextAttemptAt", "expiresAt", "observedAt", "startAt", "endAt",
   "effectiveEndAt", "endsAt", "panelExpiresAt", "paidEndsAt", "localEndAt",
   "resultEndsAt", "purchasePauseUntil", "dueAt", "nextCheckAt", "nextBoundaryAt",
-  "lastSessionAt", "verifiedAt", "readAt", "lastLoginAt", "temporaryUntil",
+  "lastSessionAt", "lastActivityAt", "idleExpiresAt", "verifiedAt", "readAt", "lastLoginAt", "temporaryUntil",
   "blockedAt", "lastSeenAt", "revokedAt", "asOf", "queuedAt", "registeredAt",
   "confirmedAt", "snapshottedAt", "paidAt", "fulfilledAt", "effectiveAt", "releasedAt", "finishedAt",
 ]);

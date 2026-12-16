@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { productDiagnosticFacts, reviewedReason, serviceDiagnosticFacts } from "./diagnostic-presentation";
+import { productDiagnosticFacts, reviewedReason, serviceDiagnosticFacts, serviceObservationTitle } from "./diagnostic-presentation";
 
 describe("diagnostic display boundary", () => {
   it("keeps only reviewed reason codes, never arbitrary error strings or prototype keys", () => {
@@ -17,4 +17,10 @@ describe("diagnostic display boundary", () => {
     expect(productDiagnosticFacts({ registration:false, payments:true, support:"true", maintenance:false, smtp:"DISABLED", remnawave:"CONFIGURED_UNVERIFIED", platega:"OBLIGATIONS_WITHOUT_PROVIDER", google:"raw-secret", token:"secret", runtimeConfigVersion:0 })).toEqual({registration:false,payments:true,maintenance:false,remnawave:"CONFIGURED_UNVERIFIED",smtp:"DISABLED",platega:"OBLIGATIONS_WITHOUT_PROVIDER",runtimeConfigVersion:0});
     for (const data of [null, [], "secret", {runtimeConfigVersion:-1}, {runtimeConfigVersion:Infinity}]) expect(productDiagnosticFacts(data)).toEqual({});
   });
+});
+
+it("uses the same reviewed service names across observation surfaces", () => {
+  expect(serviceObservationTitle("panel")).toBe("Remnawave");
+  expect(serviceObservationTitle("worker")).toBe("Обработка подписок");
+  for (const key of ["unknown","constructor","toString","__proto__","payments","jobs",null,{}]) expect(serviceObservationTitle(key)).toBe("Другой сервис");
 });

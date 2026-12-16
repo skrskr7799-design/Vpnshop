@@ -37,7 +37,7 @@ import { api, adminError, ApiError } from "./api";
 import { ErrorSignal } from "@vpn/ui/error-signal";
 import type { ErrorPresentation } from "@vpn/shared/errors/core";
 import { reasonDescription, filterCaption, isLiteralField } from "./language-presentation";
-import { reviewedReason, serviceDiagnosticFacts } from "./diagnostic-presentation";
+import { reviewedReason, serviceDiagnosticFacts, serviceObservationTitle } from "./diagnostic-presentation";
 import { useCan, useSession } from "./session";
 
 export type Row = Record<string, unknown> & { id: string };
@@ -106,7 +106,7 @@ const labels: Record<string, string> = {
   blockedReason: "Причина блокировки", blockedAt: "Заблокировано", lease: "Захват задачи", job: "Задача", money: "Оплата",
   snapshot: "Условия заказа", allocation: "Распределение", period: "Период", observations: "Наблюдения",
   entitlement: "Право", owner: "Владелец", count: "Количество",
-  comparison: "Сверка", lastSeenAt: "Активность", userAgent: "Устройство", revokedAt: "Отозвана", current: "Текущая",
+  comparison: "Сверка", lastSeenAt: "Активность", idleExpiresAt: "Срок бездействия до", userAgent: "Устройство", revokedAt: "Отозвана", current: "Текущая",
 };
 const domainLabels: Record<string, string> = {
   UNLIMITED: "∞ Бессрочно", FINITE: "Срочная",
@@ -591,7 +591,6 @@ type DashboardData = {
   worker?: MetricSource;
   alerts: { kind: string; reasonCode: string }[];
 };
-const sourceTitle: Record<string, string> = { panel: "Remnawave", worker: "Обработка подписок", jobs: "Выдача", payments: "Платежи" };
 
 export function Freshness({ source }: { source: MetricSource }) {
   const code = reviewedReason(source.reasonCode);
@@ -660,7 +659,7 @@ function DashboardServices({ dashboard }: { dashboard: DashboardData }) {
       <Link className="admin-inline-link" to="/operations" aria-label="Все сервисы"><ArrowRightIcon size={17}/></Link></div>
     {status.isError && <RequestState state={status} />}
     {!sources.length && !status.isError && <RequestState state={status} />}
-    {sources.map(source => <DashboardSource key={source.key} title={sourceTitle[source.key] ?? "Другой сервис"} serviceKey={source.key} icon={source.key === "panel" ? ServerIcon : source.key === "worker" ? QueueIcon : ActivityIcon}
+    {sources.map(source => <DashboardSource key={source.key} title={serviceObservationTitle(source.key)} serviceKey={source.key} icon={source.key === "panel" ? ServerIcon : source.key === "worker" ? QueueIcon : ActivityIcon}
       source={status.isError && source.state === "FRESH" ? { ...source, state: "STALE" } : source} />)}
     {status.data && !status.isPending && !status.isError && !sources.length && <SemanticEmptyState kind="observation" density="compact" title="Наблюдений пока нет." />}
   </Card>;

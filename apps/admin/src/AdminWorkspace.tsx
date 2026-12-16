@@ -6,7 +6,7 @@ import "@vpn/ui/mobile-command-deck/style.css";
 import { ProcessingProgress, processingFraction } from "@vpn/ui/progress";
 import "@vpn/ui/progress/style.css";
 import { WorkspaceOpening } from "./WorkspaceOpening";
-import { productDiagnosticFacts, serviceDiagnosticFacts } from "./diagnostic-presentation";
+import { productDiagnosticFacts, serviceDiagnosticFacts, serviceObservationTitle } from "./diagnostic-presentation";
 import { Identity, RecordCard, RecordFacts, RecordList, shortReference } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
 import { adminTime, adminNumber, adminTimeContext } from "./format-presentation";
@@ -638,7 +638,6 @@ type ServiceStatus = {
   key: string; state: "FRESH" | "STALE" | "UNAVAILABLE"; observedAt: string | null; reasonCode: string | null;
   data: Record<string, unknown> | null;
 };
-const serviceTitle: Record<string, string> = { panel: "Remnawave", worker: "Обработка подписок" };
 
 type OperationsStatus = { asOf: string; services: ServiceStatus[]; product?: Record<string, unknown>; panelAccessReview?: number };
 const availabilityFields = [
@@ -666,7 +665,7 @@ function Operations() {
         <p className="admin-meta">Результаты проверок, а не настройки установки.</p>
         {!service.isError && !service.isPending && !snapshot.services.length && <SemanticEmptyState kind="observation" title="Наблюдений пока нет"><p className="admin-meta">Нет данных для оценки.</p></SemanticEmptyState>}
         <div className="admin-service-grid">{snapshot.services.map(source => { const facts = serviceDiagnosticFacts(source.key, source.data); return <section className="admin-service-item" key={source.key}>
-          <div className="dashboard-source-heading"><h3>{serviceTitle[source.key] ?? "Другой сервис"}</h3></div>
+          <div className="dashboard-source-heading"><h3>{serviceObservationTitle(source.key)}</h3></div>
           <Freshness source={service.isError && source.state === "FRESH" ? { ...source, state: "STALE" } : source} />
           {Object.keys(facts).length > 0 && <Disclosure variant="compact" className="admin-source-diagnostic" label="Данные проверки"><Facts data={facts} fieldLabels={{ version: "Версия панели", ready: "Готовность обработчика" }} /></Disclosure>}
         </section>; })}</div>

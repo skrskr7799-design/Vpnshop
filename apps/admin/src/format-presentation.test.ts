@@ -20,6 +20,8 @@ describe("admin format roles", () => {
     expect(isRecordTimeField("createdAt")).toBe(true);
     expect(isRecordTimeField("releasedAt")).toBe(true);
     expect(isRecordTimeField("confirmedAt")).toBe(true);
+    expect(isRecordTimeField("idleExpiresAt")).toBe(true);
+    expect(isRecordTimeField("lastActivityAt")).toBe(true);
     for (const key of ["id", "name", "subject", "message", "body", "code"]) expect(isRecordTimeField(key)).toBe(false);
     expect(adminTime(null)).toBe("—");
     expect(adminTime("2026-02-30T01:00:00Z")).toBe("—");

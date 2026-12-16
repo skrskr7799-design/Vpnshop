@@ -24,3 +24,8 @@ export function productDiagnosticFacts(data: unknown): Record<string, unknown> {
   if (typeof fields.runtimeConfigVersion === "number" && Number.isSafeInteger(fields.runtimeConfigVersion) && fields.runtimeConfigVersion >= 0) result.runtimeConfigVersion = fields.runtimeConfigVersion;
   return result;
 }
+
+/** Shared names for the service observation domain; do not display unreviewed provider keys. */
+export function serviceObservationTitle(key: unknown): string {
+  return key === "panel" ? "Remnawave" : key === "worker" ? "Обработка подписок" : "Другой сервис";
+}

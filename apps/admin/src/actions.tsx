@@ -247,7 +247,7 @@ function PanelDeviceActions({ row, version, blocked, parentUnavailable }: { row:
     {data && <ReadListToolbar label="Управление списком устройств" state={query} refreshLabel="Обновить устройства"
       context={<span className="mz-data-list-count">Зарегистрировано устройств: {adminNumber(data.total)}</span>}/>}
     {data && unavailable && <p className="mz-load-stale-list" role="status">Показаны последние доступные данные. Новые операции недоступны до обновления.</p>}
-    {data && !query.isError && !data.items.length && <SemanticEmptyState kind="quiet" density="compact" title="Устройств пока нет"/>}
+    {data && !query.isError && !data.items.length && <SemanticEmptyState kind="quiet" density="compact" icon={MonitorIcon} title={data.total === 0 ? "Зарегистрированных устройств пока нет." : "В полученном списке нет записей."}/>}
     {!blocked && Boolean(data?.total) && <Action readUnavailable={unavailable} title="Отвязать все устройства" operation="user.panel_access.request"
       permission="access:write" target={row.id} version={version} payload={{ kind: "UNLINK_ALL" }} context={context} />}
     {data && data.items.length > 0 && <RecordList>{data.items.map((device, index) => <li key={device.selector ?? device.registeredAt + index}>

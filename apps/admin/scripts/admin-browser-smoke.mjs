@@ -50,6 +50,7 @@ const roleMatrixReads = [];
 let capturingScreens = false;
 let customerRight = "ACTIVE";
 let panelDevicesReady = false;
+let emptyDeviceTotal = null;
 let panelAccessReadStatus = 200, panelDeviceReadStatus = 200, planVersionReadStatus = 200;
 let holdPanelAccessRead = false;
 let customerPortalFixture = false;
@@ -264,7 +265,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/staff/staff-001") return json(staff);
   if (path === "/api/staff/staff-001/sessions" || path === "/api/auth/sessions") {
     const section=searchParams.get("section"),current=path==="/api/auth/sessions";
-    return json({...pages([...(current||section!=="history"?[{...session,current}]:[]),...(section!=="active"?[expiredSession]:[])]),sessionCounts:{active:1,history:1}});
+    return json({...pages([...(current||section!=="history"?[{...session,current,idleExpiresAt:now}]:[]),...(section!=="active"?[{...expiredSession,idleExpiresAt:null}]:[])]),sessionCounts:{active:1,history:1}});
   }
   if (path === "/api/auth/staff-passkeys") { staffKeyReads++; return json({ items: [{ id: "fixture-staff-key", label: "Ключ сотрудника", createdAt: now, lastUsedAt: null }] }); }
   if (path === "/api/audit") return json(pages([historical]));
@@ -291,6 +292,7 @@ const server = createServer(async (req, res) => {
     services: [
       { key: "panel", state: "STALE", observedAt: now, reasonCode: "PANEL_PROBE_FAILED", data: { version: "2.7.4", token: "MZT_DIAG_SECRET_FIXTURE" } },
       { key: "worker", state: "UNAVAILABLE", observedAt: null, reasonCode: "MZT_DIAG_SECRET_FIXTURE", data: { ready: false, nested: { secret: "MZT_DIAG_SECRET_FIXTURE" } } },
+      { key: "constructor", state: "UNAVAILABLE", observedAt: null, reasonCode: null, data: null },
     ], alerts: [] });
   if (path === "/api/operations/status") return json({ asOf: now, ...(admin && { panelAccessReview: 1 }),
     product: { registration: true, payments: false, support: true, maintenance: false, remnawave: panelDisabled ? "DISABLED" : "CONFIGURED_UNVERIFIED", smtp: "DISABLED", telegram: "CONFIGURED_UNVERIFIED", google: "DISABLED", platega: "CONTRACT_BLOCKED" }, services: emptyObservations ? [] : [
@@ -328,6 +330,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/users/id-customer/panel-devices" && panelDeviceReadStatus!==200) return json({error:{code:panelDeviceReadStatus===403?"FORBIDDEN":"INTERNAL"}},panelDeviceReadStatus);
   if (path === "/api/users/id-customer/panel-access") return json({ enabled: true, linkAllowed: true, remaining: 1, version: now,
     actions: panelDevicesReady ? [] : [...(accessMixedFixture ? [{id:"panel-completed-fixture",kind:"UNLINK_ONE",status:"CONFIRMED",createdAt:now,updatedAt:now}] : []), { id: "panel-action-fixture", kind: "ROTATE", status: "REVIEW", createdAt: now, updatedAt: now }] });
+  if (path === "/api/users/id-customer/panel-devices" && emptyDeviceTotal !== null) return json({total:emptyDeviceTotal,limit:5,items:[]});
   if (path === "/api/users/id-customer/panel-devices") return json({total:2,limit:5,items:[
     {selector:"a".repeat(64),model:"Synthetic Android",platform:"Android",registeredAt:now,updatedAt:now},
     {selector:null,model:null,platform:"Windows",registeredAt:now,updatedAt:now},
@@ -751,6 +754,7 @@ try {
   for (let i=0; i<100 && serviceReads===beforeServiceRefresh; i++) await delay(50);
   assert.ok(serviceReads>beforeServiceRefresh,"Service toolbar issues a real read");
   assert.ok(await evaluate('!document.documentElement.outerHTML.includes("MZT_DIAG_SECRET_FIXTURE")'), "Unreviewed diagnostic values are absent even from hidden DOM");
+  assert.ok(await evaluate('[...document.querySelectorAll(".admin-service-grid h3")].some(h=>h.textContent==="Другой сервис")'),"Unknown service key has a neutral reviewed caption");
   await evaluate('[...document.querySelectorAll(".admin-service-grid details.admin-source-diagnostic, .admin-service-section details.admin-source-diagnostic")].forEach(node => { node.open = true; })');
   await until(text("2.7.4"));
   assert.ok(await evaluate('document.querySelector(".admin-service-grid").innerText.includes("Причина не распознана") && document.querySelector(".admin-service-grid").innerText.includes("PANEL_PROBE_FAILED") && document.querySelector(".admin-service-grid").innerText.includes("Готовность обработчика")'));
@@ -764,6 +768,7 @@ try {
   await send("Page.navigate", {url:origin+"/"});
   await until('Boolean(document.querySelector(".admin-density-services .admin-density-source-data")?.textContent.includes("2.7.4"))');
   assert.ok(await evaluate('!document.documentElement.outerHTML.includes("MZT_DIAG_SECRET_FIXTURE")'),"Dashboard service diagnostics use the same allowlist");
+  assert.ok(await evaluate('[...document.querySelectorAll(".admin-density-services h3")].some(h=>h.textContent==="Другой сервис")'),"Dashboard uses the same fallback for unreviewed service names");
   // Use in-app navigation to keep the cached observation in the query client.
   await evaluate('document.querySelector(".admin-density-services a[aria-label=\\\"Все сервисы\\\"]").click()');
   await until('location.pathname==="/operations"&&Boolean(document.querySelector(".admin-service-grid [data-observation=STALE]"))');
@@ -1472,6 +1477,10 @@ try {
     {labels:["Последняя активность","Истекает"],current:null,network:false}
   ],"Shared session facts preserve current marker and active-only network disclosure");
   assert.equal(await evaluate(text("Raw fixture UA must not render")), false);
+  await evaluate('document.querySelector(".mz-session-record[data-current] .mz-session-body details").open=true');
+  await until(text("Срок бездействия до"));
+  assert.ok(await evaluate(`(() => {const fact=[...document.querySelectorAll(".mz-session-record[data-current] .mz-session-body details .mz-record-fact")].find(e=>e.querySelector("dt")?.textContent==="Срок бездействия до");const value=fact?.querySelector("dd")?.textContent;return !!value&&value!=="—"&&value!==${JSON.stringify(now)};})()`),"Staff idle expiry uses the shared formatted record instant");
+  await evaluate('document.querySelector(".mz-session-record[data-current] .mz-session-body details").open=false');
   assert.equal(await evaluate('document.querySelectorAll(".mz-session-record .mz-session-body > button").length'), 1);
   await fit();
   assert.equal(await evaluate('[...document.querySelectorAll(".mz-security-dock .mz-command-dock-panel:not([hidden]) h2")].filter(h => h.textContent === "Сеансы").length'),0, "No duplicate session heading inside dock");
@@ -2412,6 +2421,16 @@ try {
     await until('document.querySelectorAll(".admin-panel-devices .mz-device-record").length===0&&!document.querySelector(".admin-panel-devices .mz-action-rail")');
     panelDeviceReadStatus=200;
     await click("Обновить");
+    await until('document.querySelectorAll(".admin-panel-devices .mz-device-record").length===2');
+    for(const [total,caption] of [[2,"В полученном списке нет записей."],[0,"Зарегистрированных устройств пока нет."]]){
+      emptyDeviceTotal=total;
+      await clickRead("Обновить устройства");
+      await until(text(caption));
+      assert.ok(await evaluate(`(() => {const p=document.querySelector(".admin-panel-devices");return !!p.querySelector(".mz-empty[data-empty-kind=quiet]")&&!p.querySelector(".mz-device-record")&&p.querySelector(".mz-data-list-count").textContent.trim()===${JSON.stringify("Зарегистрировано устройств: ")}+${total};})()`),"Empty device results preserve the authoritative total");
+      await fit();
+    }
+    emptyDeviceTotal=null;
+    await clickRead("Обновить устройства");
     await until('document.querySelectorAll(".admin-panel-devices .mz-device-record").length===2');
     panelAccessReadStatus=403;
     await clickRead("Обновить данные подключения");
