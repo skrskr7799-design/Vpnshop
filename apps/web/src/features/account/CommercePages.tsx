@@ -281,7 +281,7 @@ export function PlansPage() {
         ...(saving > 0 ? [{key:"saving",label:"Экономия против помесячной оплаты",value:amount(saving, choice.price.currency),numeric:true}] : []),
         {key:"devices",label:"Устройства",value:"До "+(formatInteger(choice.deviceLimit) ?? "—"),numeric:true},
       ]}/>
-        {renewal && !unlimited && <><LoadState pending={estimate.isPending} error={estimate.error} retry={estimate.refetch} />
+        {renewal && !unlimited && <><LoadState pending={estimate.isPending} error={estimate.error} retry={estimate.refetch} motion="dots" label="Рассчитываем срок продления…" />
           {estimate.data && !estimate.isError && <p>Предварительная дата окончания: {date(estimate.data.estimatedEndAt)}.
             Фактический срок определяется после подтверждения оплаты.</p>}</>}
         <p className="mzt-checkout-note"><ClockIcon size={16} /><span>Цена, срок и лимит сохранятся до даты, указанной в созданном заказе. Способ оплаты выбирается после создания. Списания пока не будет.</span></p>

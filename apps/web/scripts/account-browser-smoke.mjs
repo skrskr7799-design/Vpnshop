@@ -43,6 +43,7 @@ let slowNameCompleted = false;
 let emptyCatalog = false;
 let failCatalog = false;
 let slowCatalog = false;
+let holdRenewalPreview = false;
 let checkoutKeys = [];
 let history = [];
 let ticket;
@@ -256,7 +257,10 @@ const server = createServer(async (req, res) => {
     if (failRegisteredDevices) return json({ error: { code: "UNAVAILABLE" } }, 503);
     return json({ total: registeredDevices, limit: 3, items: registeredDevices ? [{ selector: "a".repeat(64), platform: "Android", model: "Synthetic device", registeredAt: now, updatedAt: now }] : [] });
   }
-  if (path === "/api/me/subscription/renewal") return json({ estimatedEndAt: later });
+  if (path === "/api/me/subscription/renewal") {
+    for (let i = 0; holdRenewalPreview && i < 200; i++) await delay(50);
+    return json({ estimatedEndAt: later });
+  }
   if (path === "/api/me/subscription") {
     for (let i = 0; slowOverview && i < 200; i++) await delay(50);
     if (subscriptionState === "ERROR") return json({ error: { code: "INTERNAL" } }, 503);
@@ -1195,9 +1199,21 @@ try {
   await send("Page.navigate", { url: origin + "/account/plans?renewal=1" });
   await until(text("Продление подписки"));
   await until(text(offer.name));
+  holdRenewalPreview = true;
+  const beforeRenewalPreview = checkoutKeys.length;
   await click("Выбрать");
+  await until('Boolean(document.querySelector("dialog[open] .mz-quiet-load .mz-local-dots[data-local-active=true]"))');
+  assert.ok(await evaluate(`(()=>{const load=document.querySelector("dialog[open] .mz-quiet-load"),dots=load.querySelector(".mz-local-dots"),button=[...document.querySelectorAll("dialog[open] button")].find(b=>b.textContent.trim()==="Создать заказ");return load.getAttribute("role")==="status"&&load.textContent.includes("Рассчитываем срок продления")&&dots.getAttribute("aria-hidden")==="true"&&dots.querySelectorAll("circle").length===3&&[...dots.querySelectorAll("circle")].every(c=>getComputedStyle(c).animationName==="mz-local-wait"&&getComputedStyle(c).animationIterationCount==="3")&&button?.disabled&&!document.querySelector("dialog[open] [role=progressbar]");})()`),"Local renewal cue follows a real pending read without enabling checkout or inventing progress");
+  await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
+  await until('[...document.querySelectorAll("dialog[open] .mz-local-dots circle")].length===3&&[...document.querySelectorAll("dialog[open] .mz-local-dots circle")].every(c=>getComputedStyle(c).animationName==="none")');
+  await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"no-preference"}]});
+  await until('[...document.querySelectorAll("dialog[open] .mz-local-dots circle")].length===3&&[...document.querySelectorAll("dialog[open] .mz-local-dots circle")].every(c=>getComputedStyle(c).animationName==="mz-local-wait")');
+  holdRenewalPreview = false;
   await until(text("Предварительная дата окончания"));
+  assert.ok(await evaluate('!document.querySelector("dialog[open] .mz-local-dots")'),"Real preview replaces local waiting cue");
+  assert.equal(checkoutKeys.length,beforeRenewalPreview,"Local loading never initiates checkout");
   await click("Отмена");
+  console.log("FE-03B renewal: bounded local motion, reduced motion, actual preview, no checkout");
   slowOverview = true;
   holdOpeningSession = true;
   await send("Page.navigate", { url: origin + "/account" });

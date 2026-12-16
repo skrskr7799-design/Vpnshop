@@ -59,3 +59,20 @@
   .mz-load-trace { color: CanvasText; }
   .mz-load-clock { color: GrayText; }
 }
+
+/* FE-03B — bounded, opacity-only local read cue; the label stays authoritative.
+   Match the previous trace box and never animate the hidden refresh reserve. */
+.mz-local-dots { flex:none; width:18px; height:18px; color:var(--mz-violet); }
+.mz-local-dots circle { opacity:.7; }
+.mz-local-dots[data-local-active="true"] circle { animation:mz-local-wait 840ms ease-in-out 3; }
+.mz-local-dots[data-local-active="true"] circle:nth-child(2) { animation-delay:var(--mz-fast); }
+.mz-local-dots[data-local-active="true"] circle:nth-child(3) { animation-delay:var(--mz-motion-slide); }
+@keyframes mz-local-wait { 0%,100% { opacity:.7; } 40% { opacity:1; } 75% { opacity:.3; } }
+:is(.mz-refresh-current,.mz-refresh-reserve) .mz-local-dots { width:16px; height:16px; color:currentColor; }
+@media (prefers-reduced-motion: reduce) { .mz-local-dots[data-local-active="true"] circle { animation:none; } }
+[data-mzt-reduce-motion] .mz-local-dots[data-local-active="true"] circle { animation:none; }
+@media (forced-colors: active) {
+  .mz-local-dots { color:CanvasText; }
+  .mz-local-dots circle { opacity:1; }
+  .mz-local-dots[data-local-active="true"] circle { animation:none; }
+}

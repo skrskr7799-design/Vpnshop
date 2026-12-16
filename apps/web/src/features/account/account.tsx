@@ -145,8 +145,8 @@ export function AccountShell() {
   </div>;
 }
 
-export function LoadState({ pending, error, retry, layout, label }: { pending: boolean; error: unknown; retry: () => unknown; layout?: SkeletonLayout; label?: string }) {
-  if (pending) return layout ? <StructuralSkeleton layout={layout} label={label} /> : <QuietLoad label={label} />;
+export function LoadState({ pending, error, retry, layout, label, motion }: { pending: boolean; error: unknown; retry: () => unknown; layout?: SkeletonLayout; label?: string; motion?: "trace" | "dots" }) {
+  if (pending) return layout ? <StructuralSkeleton layout={layout} label={label} /> : <QuietLoad label={label} motion={motion} />;
   if (error) return <ErrorSignal presentation={accountError(error, "read")} appearance="block"><Button variant="secondary" onClick={() => void retry()}><RefreshIcon size={16} />Обновить</Button></ErrorSignal>;
   return null;
 }

@@ -1129,10 +1129,16 @@ try {
   await until('Boolean(document.querySelector(".admin-list-toolbar [data-refresh-active=true]"))');
   assert.ok(await evaluate('document.querySelector(\' .admin-list-toolbar button[aria-label="Обновить список"]\'.trim()).disabled'), "Manual refresh prevents duplicate clicks while fetching");
   assert.ok(await evaluate('Boolean(document.getElementById("row-id-customer") && !document.querySelector("[data-load-layout=records]"))'), "Background read preserves rows instead of replacing with skeleton");
+  assert.ok(await evaluate(`(()=>{const slot=document.querySelector(".admin-list-toolbar .mz-living-refresh"),dots=slot.querySelector(".mz-refresh-current .mz-local-dots"),reserve=slot.querySelector(".mz-refresh-reserve .mz-local-dots");return slot.getAttribute("role")==="status"&&dots?.getAttribute("aria-hidden")==="true"&&dots.querySelectorAll("circle").length===3&&[...dots.querySelectorAll("circle")].every(c=>getComputedStyle(c).animationName==="mz-local-wait"&&getComputedStyle(c).animationIterationCount==="3")&&reserve?.dataset.localActive==="false"&&[...reserve.querySelectorAll("circle")].every(c=>getComputedStyle(c).animationName==="none");})()`),"Local refresh has bounded motion and an inert reserve");
   const activeGeometry = await readRefreshGeometry();
   for (const key of ["slot", "row"]) assert.ok(idleGeometry[key].every((value, i) => Math.abs(value - activeGeometry[key][i]) < 1), "Refresh does not move " + key + ": " + JSON.stringify({idleGeometry, activeGeometry}));
+  await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
+  await until('[...document.querySelectorAll(".admin-list-toolbar .mz-refresh-current .mz-local-dots circle")].length===3&&[...document.querySelectorAll(".admin-list-toolbar .mz-refresh-current .mz-local-dots circle")].every(c=>getComputedStyle(c).animationName==="none")');
+  await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"no-preference"}]});
+  await until('[...document.querySelectorAll(".admin-list-toolbar .mz-refresh-current .mz-local-dots circle")].length===3&&[...document.querySelectorAll(".admin-list-toolbar .mz-refresh-current .mz-local-dots circle")].every(c=>getComputedStyle(c).animationName==="mz-local-wait")');
   holdUsersRefresh = false;
   await until('Boolean(document.querySelector(".admin-list-toolbar [data-refresh-active=false]"))');
+  assert.ok(await evaluate('!document.querySelector(".admin-list-toolbar .mz-refresh-current .mz-local-dots")'),"Completed refresh removes active motion");
   assert.ok(usersRefreshRequests > refreshRequestStart, "Refresh reached the filtered users endpoint");
   usersRefreshStatus = 503;
   await refreshList();
