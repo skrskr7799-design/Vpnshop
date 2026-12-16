@@ -2,10 +2,15 @@ import assert from "node:assert/strict";
 
 // Real native focus, no synthetic animation state or override of validation.
 // A route's heading-focus effect can run after its form is first visible.
-export async function focusGenesisField({ evaluate, until }, selector) {
+export async function focusGenesisField({ send, evaluate, until }, selector) {
+  // Headless CDP can retain activeElement in an inactive document while
+  // :focus is false. Model the foreground page for these native focus checks.
+  await send("Page.bringToFront");
+  await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  await until("document.hasFocus()");
   const field = "document.querySelector(" + JSON.stringify(selector) + ")";
   const state = `(()=>{const e=${field};if(!e)return null;const s=getComputedStyle(e);return {
-    focused:document.activeElement===e,activeTag:document.activeElement?.tagName,activeName:document.activeElement?.getAttribute("name"),
+    focused:document.activeElement===e,cssFocus:e.matches(":focus"),documentFocused:document.hasFocus(),visibility:document.visibilityState,activeTag:document.activeElement?.tagName,activeName:document.activeElement?.getAttribute("name"),
     visible:e.checkVisibility(),inert:Boolean(e.closest("[inert]")),disabled:e.disabled,readonly:e.readOnly,
     invalid:e.getAttribute("aria-invalid"),userInvalid:e.matches(":user-invalid"),
     projectReduced:document.documentElement.hasAttribute("data-mzt-reduce-motion"),
@@ -17,14 +22,14 @@ export async function focusGenesisField({ evaluate, until }, selector) {
   };})()`;
   try {
     await until(`(()=>{const e=${field};if(!e?.checkVisibility()||e.disabled||e.closest("[inert]"))return false;
-      if(document.activeElement!==e)e.focus();return document.activeElement===e;})()`);
+      if(document.activeElement!==e||!e.matches(":focus"))e.focus();return document.hasFocus()&&document.activeElement===e&&e.matches(":focus");})()`);
     // Reacquire only real native focus if the pending route heading effect
     // has taken it back. Never change validity, motion settings or CSS.
     await until(`(()=>{const e=${field};if(!e?.checkVisibility()||e.disabled||e.closest("[inert]"))return false;
-      if(document.activeElement!==e)e.focus();
-      const s=getComputedStyle(e);return document.activeElement===e&&s.animationName==="mz-genesis-focus-turn"&&e.getAnimations().some(a=>a.playState==="running");})()`);
+      if(document.activeElement!==e||!e.matches(":focus"))e.focus();
+      const s=getComputedStyle(e);return document.hasFocus()&&document.activeElement===e&&e.matches(":focus")&&s.animationName==="mz-genesis-focus-turn"&&e.getAnimations().some(a=>a.playState==="running");})()`);
     const observed=await evaluate(state);
-    assert.ok(observed.focused&&observed.gradient&&observed.duration==="3s"&&observed.iterations==="1"&&observed.running,
+    assert.ok(observed.focused&&observed.cssFocus&&observed.documentFocused&&observed.gradient&&observed.duration==="3s"&&observed.iterations==="1"&&observed.running,
       "Native focused field has the actual bounded Genesis animation");
   } catch(error) {
     console.error("FE-04 Genesis focus diagnostics",selector,await evaluate(state));
@@ -44,4 +49,10 @@ export async function focusGenesisField({ evaluate, until }, selector) {
     })()`));
     throw error;
   }
+}
+
+// Restore ordinary browser focus handling for the rest of the smoke suite.
+export async function releaseGenesisFocus({ send }) {
+  await send("Emulation.setFocusEmulationEnabled", { enabled: false });
+  await send("Page.bringToFront");
 }
