@@ -1186,7 +1186,13 @@ try {
     await until('document.querySelector(".mz-section-capsule-rail [data-preview=true]")?.getAttribute("aria-label")==="Подписка"');
     assert.equal((await capState()).hash,initialCap.hash);
     await touch("touchEnd");
-    await until('location.hash==="#subscription" && !document.querySelector(".mz-section-capsule-rail").dataset.dragging');
+    // History can update before React Router commits the controlled tab/panel.
+    // Wait for the complete user-visible commit, not merely the URL mutation.
+    try {
+      await until('(()=>{const r=document.querySelector(".mz-section-capsule-rail"),panel=document.querySelector(".admin-customer [role=tabpanel]");return Boolean(location.hash==="#subscription"&&r&&!r.dataset.dragging&&!r.querySelector("[data-preview=true]")&&r.parentElement.querySelector(".mz-section-capsule-caption").textContent==="Подписка"&&r.querySelectorAll("[aria-pressed=true]").length===1&&r.querySelector("[aria-pressed=true]")?.getAttribute("aria-label")==="Подписка"&&panel?.querySelector(".mz-action-portal-trigger")?.checkVisibility());})()');
+    } catch (error) {
+      throw new Error("FE-02 release commit did not converge: "+JSON.stringify(await capState()),{cause:error});
+    }
     assert.deepEqual((await capState()).pressed,["Подписка"]);
     assert.equal(await evaluate('Boolean(document.querySelector("dialog[open]"))'),false);
   } finally { await send("Emulation.setTouchEmulationEnabled",{enabled:false}); }
