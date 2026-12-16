@@ -32,6 +32,7 @@
   --mzt-geometry-navigation-outer: 27px;
   --mzt-geometry-navigation-inner: 19px;
   --mzt-geometry-marker: 2px;
+  --mzt-geometry-opening-morph: 4px;
   --mzt-geometry-qr: .25rem;
   --mzt-geometry-pill: 999px;
 }

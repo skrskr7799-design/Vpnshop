@@ -1217,8 +1217,12 @@ try {
   slowOverview = true;
   holdOpeningSession = true;
   await send("Page.navigate", { url: origin + "/account" });
-  await until('Boolean(document.querySelector(".page-status[role=status] > .spinner"))');
-  assert.ok(await evaluate('(() => { const p=document.querySelector(".page-status"), r=p.querySelector(".spinner").getBoundingClientRect(); return Math.abs(r.left+r.width/2-innerWidth/2)<2 && Math.abs(r.top+r.height/2-innerHeight/2)<2 && !document.querySelector(".mz-skeleton.mz-state"); })()'), "Opening is centered, not a legacy corner loader");
+  await until('Boolean(document.querySelector(".page-status[role=status] > .mz-opening-morph"))');
+  assert.ok(await evaluate('(() => { const p=document.querySelector(".page-status"), r=p.querySelector(".mz-opening-morph").getBoundingClientRect(); return Math.abs(r.left+r.width/2-innerWidth/2)<2 && Math.abs(r.top+r.height/2-innerHeight/2)<2 && !document.querySelector(".mz-skeleton.mz-state"); })()'), "Opening is centered, not a legacy corner loader");
+  assert.ok(await evaluate('(()=>{const p=document.querySelector(".page-status"),slot=p.querySelector(".mz-opening-morph"),s=slot.querySelector(".mz-opening-morph-shape"),r=slot.getBoundingClientRect(),style=getComputedStyle(s);return slot.getAttribute("aria-hidden")==="true"&&p.getAttribute("aria-label")==="Загрузка"&&r.width===30&&r.height===30&&style.animationName==="mz-opening-morph"&&style.animationDuration==="1.8s"&&style.animationIterationCount==="2";})()'),"Opening uses the approved shared Morph without resizing its slot");
+  await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
+  await until('getComputedStyle(document.querySelector(".page-status .mz-opening-morph-shape")).animationName==="none"');
+  await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"no-preference"}]});
   holdOpeningSession = false;
   await until('Boolean(document.querySelector("main [data-load-layout=subscription] .mz-load-clock"))');
   assert.ok(await evaluate('!document.querySelector(".page-status") && !document.querySelector(".mz-skeleton.mz-state")'), "Shell replaces opening with contextual skeleton");

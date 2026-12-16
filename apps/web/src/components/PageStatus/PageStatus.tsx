@@ -1,6 +1,7 @@
 import { Button } from "../Button/Button";
 import { ErrorSignal } from "@vpn/ui/error-signal";
-import { Spinner } from "../Spinner/Spinner";
+import { OpeningMorph } from "@vpn/ui/opening";
+import "@vpn/ui/opening/style.css";
 import "./PageStatus.css";
 
 type PageStatusProps = { kind: "loading" } | { kind: "error"; onRetry: () => void };
@@ -10,7 +11,7 @@ export function PageStatus(props: PageStatusProps) {
   if (props.kind === "loading") {
     return (
       <div className="page-status" role="status" aria-label="Загрузка">
-        <Spinner />
+        <OpeningMorph />
       </div>
     );
   }

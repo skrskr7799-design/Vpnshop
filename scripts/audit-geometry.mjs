@@ -15,7 +15,7 @@ const radiusContract = {
   "cipher-card":"14px","cipher-dialog":"16px","cipher-panel":"16px",
   avatar:"12px","avatar-compact":"13px","avatar-large":"18px",
   cut:"20px",transition:"6px",stroke:"1px","cut-compact":"14px","transition-compact":"5px",
-  chat:"12px","chat-tail":"4px","private-chat":"15px","private-tail":"5px",marker:"2px",qr:".25rem",pill:"999px",
+  chat:"12px","chat-tail":"4px","private-chat":"15px","private-tail":"5px",marker:"2px","opening-morph":"4px",qr:".25rem",pill:"999px",
 };
 for (const [name,value] of Object.entries(radiusContract)) {
   assert.ok(geometry.includes("--mzt-geometry-"+name+": "+value+";"),"Geometry contract changed: "+name);

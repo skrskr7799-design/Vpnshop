@@ -740,8 +740,12 @@ try {
   emptyObservations = true;
   holdAdminOpening = true;
   await send("Page.navigate", { url: origin + "/" });
-  await until('Boolean(document.querySelector(".admin-workspace-opening[role=status] > .mz-spinner"))');
-  assert.ok(await evaluate('(() => { const r=document.querySelector(".admin-workspace-opening .mz-spinner").getBoundingClientRect(); return Math.abs(r.left+r.width/2-innerWidth/2)<2 && Math.abs(r.top+r.height/2-innerHeight/2)<2 && !document.querySelector(".mz-skeleton.mz-state"); })()'), "Admin root opening is centered without legacy loading card");
+  await until('Boolean(document.querySelector(".admin-workspace-opening[role=status] > .mz-opening-morph"))');
+  assert.ok(await evaluate('(() => { const r=document.querySelector(".admin-workspace-opening .mz-opening-morph").getBoundingClientRect(); return Math.abs(r.left+r.width/2-innerWidth/2)<2 && Math.abs(r.top+r.height/2-innerHeight/2)<2 && !document.querySelector(".mz-skeleton.mz-state"); })()'), "Admin root opening is centered without legacy loading card");
+  assert.ok(await evaluate('(()=>{const slot=document.querySelector(".admin-workspace-opening .mz-opening-morph"),s=slot.querySelector(".mz-opening-morph-shape"),r=slot.getBoundingClientRect(),style=getComputedStyle(s);return slot.getAttribute("aria-hidden")==="true"&&r.width===30&&r.height===30&&style.animationName==="mz-opening-morph"&&style.animationDuration==="1.8s"&&style.animationIterationCount==="2";})()'),"Admin uses the same approved shared opening silhouette");
+  await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
+  await until('getComputedStyle(document.querySelector(".admin-workspace-opening .mz-opening-morph-shape")).animationName==="none"');
+  await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"no-preference"}]});
   holdAdminOpening = false;
   await until('Boolean(document.querySelector(".admin-density-services [data-empty-kind=observation][data-empty-density=compact]"))');
   assert.ok(await evaluate('!document.querySelector(".admin-workspace-opening")'), "Workspace opening hands off to ready shell");
