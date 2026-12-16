@@ -1,0 +1,12 @@
+/* FA-02B — shared FE motion contract. Existing base tokens remain in style.css.
+   Durations are authored here once; JS reads the resolved metrics token. */
+:root {
+  --mz-motion-local-wait: 840ms;
+  --mz-motion-local-cycles: 3;
+  --mz-motion-opening: 1800ms;
+  --mz-motion-opening-cycles: 2;
+  --mz-motion-opening-ease: cubic-bezier(.3,1.35,.5,1);
+  --mz-motion-genesis: 3000ms;
+  --mz-motion-genesis-cycles: 1;
+  --mz-motion-metrics: var(--mz-motion-slide);
+}

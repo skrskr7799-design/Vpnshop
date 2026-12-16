@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
+import { metricMotionDuration, motionPreference } from "./motion-policy";
 
 export const metricCount = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
@@ -21,8 +22,7 @@ export function LivingMetric({ value, format }: { value: number; format: (value:
     const node = visual.current;
     if (!node) return;
     const final = format(value);
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const motionAllowed = () => !reduced.matches && !document.documentElement.hasAttribute("data-mzt-reduce-motion") && document.visibilityState === "visible" && !window.matchMedia("(forced-colors: active)").matches;
+    const { reduced, allowed: motionAllowed } = motionPreference();
     const paint = (text: string) => {
       // Assigning the same textContent still replaces the DOM text node.
       if (node.textContent !== text) node.textContent = text;
@@ -31,10 +31,11 @@ export function LivingMetric({ value, format }: { value: number; format: (value:
     paint(final);
     if (from === value || !metricCount(from) || !metricCount(value) || !motionAllowed() ||
       rect.bottom <= 0 || rect.top >= window.innerHeight || rect.right <= 0 || rect.left >= window.innerWidth) return;
+    const duration = metricMotionDuration(node);
+    if (!duration) return;
     let frame = 0;
     let active = true;
     const start = performance.now();
-    const duration = 280;
     paint(format(from));
     const visibility = () => { if (document.visibilityState !== "visible") finish(); };
     const stop = () => {

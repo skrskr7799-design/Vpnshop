@@ -1,4 +1,5 @@
 import "@vpn/ui/style.css";
+import "@vpn/ui/motion/style.css";
 import "@vpn/ui/fields/style.css";
 import "./styles/global.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

@@ -1,7 +1,7 @@
 /* FE-03B.1 — Claude lab №28, third loading specimen (.l3 / @keyframes mo).
    The outer slot never transforms; preserve the actual session/route lifecycle. */
 .mz-opening-morph { display:inline-grid; place-items:center; flex:none; inline-size:30px; block-size:30px; color:var(--mz-violet, #BAA0E4); }
-.mz-opening-morph-shape { display:block; inline-size:100%; block-size:100%; background:currentColor; border-radius:var(--mzt-geometry-opening-morph); animation:mz-opening-morph 1.8s cubic-bezier(.3,1.35,.5,1) 2; }
+.mz-opening-morph-shape { display:block; inline-size:100%; block-size:100%; background:currentColor; border-radius:var(--mzt-geometry-opening-morph); animation:mz-opening-morph var(--mz-motion-opening) var(--mz-motion-opening-ease) var(--mz-motion-opening-cycles); }
 @keyframes mz-opening-morph {
   0%,100% { border-radius:var(--mzt-geometry-opening-morph); transform:rotate(0); }
   50% { border-radius:50%; transform:rotate(180deg) scale(.7); }
