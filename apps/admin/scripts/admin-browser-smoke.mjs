@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { launchChromium } from "../../../scripts/smoke-chromium.mjs";
 import { serveAsset, visualQa } from "../../../scripts/visual-qa.mjs";
 import { verifyMobileCommandDeck } from "../../../scripts/smoke-mobile-sidebar.mjs";
+import { focusGenesisField } from "../../../scripts/smoke-genesis-focus.mjs";
 import { captureAtelierNavigation } from "../../../scripts/atelier-fast-browser.mjs";
 import { verifyComposerMotion } from "../../../scripts/smoke-composer-motion.mjs";
 import { once } from "node:events";
@@ -674,6 +675,12 @@ try {
   await send("Page.navigate", { url: origin });
   await until(text("Вход"));
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+  // Check pristine native controls before the existing invalid-submit test.
+  await focusGenesisField({ evaluate, until }, ".admin-signin input[name=username]");
+  await focusGenesisField({ evaluate, until }, ".admin-signin input[name=password]");
+  await until('getComputedStyle(document.querySelector(".admin-signin input[name=username]")).animationName==="none"');
+  await evaluate('document.querySelector(".admin-signin .mz-password-toggle").focus()');
+  await until('document.activeElement.classList.contains("mz-password-toggle")&&getComputedStyle(document.querySelector(".admin-signin input[name=password]")).animationName==="none"');
   await evaluate(`window.__mztFeedbackEvents = [];
     document.addEventListener("animationstart", event => {
       if (event.animationName === "mz-form-shake") window.__mztFeedbackEvents.push(event.target.getAttribute("name") || event.target.textContent);
@@ -682,15 +689,8 @@ try {
   await until("window.__mztFeedbackEvents.includes('username')");
   assert.ok(await evaluate("document.querySelector('[name=username]').validity.valueMissing"), "Native validation still blocks an empty login");
   await until("!document.querySelector('[name=username]').classList.contains('mz-form-shake')");
+  assert.ok(await evaluate('(()=>{const e=document.querySelector(".admin-signin input[name=username]"),s=getComputedStyle(e);return e.matches(":user-invalid")&&s.animationName!=="mz-genesis-focus-turn"&&!s.backgroundImage.includes("conic-gradient");})()'),"Native invalid username takes precedence over Genesis focus");
   holdDashboard = true;
-  await until('Boolean(document.querySelector(".admin-signin input[name=username]"))');
-  await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"no-preference"}]});
-  await evaluate('document.querySelector(".admin-signin input[name=username]").focus()');
-  await until('getComputedStyle(document.querySelector(".admin-signin input[name=username]")).animationName==="mz-genesis-focus-turn"');
-  await evaluate('document.querySelector(".admin-signin input[name=password]").focus()');
-  await until('getComputedStyle(document.querySelector(".admin-signin input[name=password]")).animationName==="mz-genesis-focus-turn"&&getComputedStyle(document.querySelector(".admin-signin input[name=username]")).animationName==="none"');
-  await evaluate('document.querySelector(".admin-signin .mz-password-toggle").focus()');
-  await until('getComputedStyle(document.querySelector(".admin-signin input[name=password]")).animationName==="none"');
   await login("admin@example.invalid");
   console.log("FE-04 Genesis Focus: shared admin username/password border and native password toggle focus");
   await until('Boolean(document.querySelector("[data-load-layout=metrics]"))');
