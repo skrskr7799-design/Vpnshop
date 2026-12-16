@@ -104,7 +104,9 @@ try {
     ['<span class="mz-tooltip"><span role="tooltip">Tip</span></span>',16],
     ['<div class="auth-mode"><button class="auth-mode__item">Login</button></div>',18],
     ['<button class="auth-mode__item">Segment</button>',14],
-    ['<div class="mz-dialog mz-section-capsule-sheet">Sheet</div>',26],
+    ['<div class="mz-dialog mz-bottom-sheet" data-mzt-geometry="rounded" data-mzt-geometry-size="dialog">Sheet</div>',26],
+    ['<div class="mz-tabs"><button aria-selected="true">Segment</button></div>',18],
+    ['<details class="mz-disclosure mz-disclosure--menu" open><summary class="mz-disclosure-trigger">Actions</summary><div class="mz-disclosure-reveal"><div class="mz-disclosure-content"><button class="mz-button">Refresh</button></div></div></details>',16],
     ['<div class="mz-dialog mz-drawer">Drawer</div>',0],
     ['<div class="mz-command-deck-root"><div class="mz-command-deck"><nav class="mz-deck-bar"><button class="mz-deck-quick">Nav</button></nav></div></div>',27],
   ];
@@ -122,11 +124,13 @@ try {
     assert.deepEqual(actual,fixtures.map(({expected})=>({radius:expected+"px",paintRadius:expected+"px",cut:"20px",transition:"6px",stroke:"1px"})),mode+" geometry roles");
     const extras=await evaluate(`(() => Array.from({length:${extra.length}},(_,i)=>{
       const host=document.getElementById("extra-"+i);
-      const e=host.querySelector('[role=tooltip],.mz-command-deck')||host.firstElementChild;
+      const e=host.querySelector('[role=tooltip],.mz-command-deck,.mz-disclosure--menu .mz-disclosure-content')||host.firstElementChild;
       return getComputedStyle(e).borderTopLeftRadius;
     }))()`);
     assert.deepEqual(extras,extra.map(([,expected])=>expected+"px"),mode+" shared controls");
     assert.equal(await evaluate('getComputedStyle(document.querySelector(".mz-deck-quick")).borderTopLeftRadius'),"19px");
+    assert.equal(await evaluate('getComputedStyle(document.querySelector(".mz-tabs button")).borderTopLeftRadius'),"14px");
+    assert.equal(await evaluate('getComputedStyle(document.querySelector(".mz-bottom-sheet")).borderBottomLeftRadius'),"0px");
     radiusEvidence.push({mode,roles:actual,controls:extras,navigationInner:"19px"});
   }
   if (output) await writeFile(join(output,"qa.json"),JSON.stringify({results,fallbackResults,forcedColorsFallback:true,radiusEvidence},null,2));

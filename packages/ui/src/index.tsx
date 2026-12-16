@@ -76,11 +76,33 @@ function ActionGlyph({ icon: Glyph, size }: { icon: IconName | ComponentType<{ s
 }
 export function Disclosure({ label, icon, variant = "info", danger = false, description, lockedOpen = false, priority, impact, iconOnly = false, triggerLabel, className = "", children, onToggle, summaryContent, ...props }:
   DetailsHTMLAttributes<HTMLDetailsElement> & { label: string; icon?: IconName | ComponentType<{ size?: number }>; variant?: "info" | "action" | "menu" | "compact" | "group" | "row"; summaryContent?: ReactNode; danger?: boolean; description?: string; lockedOpen?: boolean; priority?: "primary" | "secondary"; impact?: ActionImpact; iconOnly?: boolean; triggerLabel?: string }) {
+  const menuRef = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (variant !== "menu" || lockedOpen) return;
+    const dismissOutside = (event: Event) => {
+      const node = menuRef.current;
+      if (node?.open && event.target instanceof Node && !node.contains(event.target) && !document.querySelector("dialog[open]")) node.open = false;
+    };
+    document.addEventListener("pointerdown", dismissOutside);
+    document.addEventListener("focusin", dismissOutside);
+    return () => {
+      document.removeEventListener("pointerdown", dismissOutside);
+      document.removeEventListener("focusin", dismissOutside);
+    };
+  }, [variant, lockedOpen]);
   const compactIcon = variant === "action" && iconOnly && Boolean(icon);
   const actionAppearance = variant === "action" ? actionVariant(priority ?? "secondary", danger ? "critical" : impact) : undefined;
   const contour = !compactIcon && actionAppearance !== undefined && isSemanticAction(actionAppearance);
   const glyph = icon ?? (contour ? AlertTriangleIcon : undefined);
-  return <details {...props} className={`mz-disclosure mz-disclosure--${variant} ${contour ? "mz-action-contour " : ""}${className}`} data-danger={danger || actionAppearance === "danger" || undefined}
+  return <details {...props} ref={variant === "menu" ? menuRef : undefined} onKeyDown={event => {
+    props.onKeyDown?.(event);
+    if (variant !== "menu" || lockedOpen || event.defaultPrevented || event.key !== "Escape" || !event.currentTarget.open ||
+        (event.target instanceof Element && event.target.closest("dialog[open]"))) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.open = false;
+    event.currentTarget.querySelector<HTMLElement>("summary")?.focus({ preventScroll: true });
+  }} className={`mz-disclosure mz-disclosure--${variant} ${contour ? "mz-action-contour " : ""}${className}`} data-danger={danger || actionAppearance === "danger" || undefined}
     data-priority={priority} data-action-variant={actionAppearance} data-icon-only={compactIcon || undefined} data-locked={lockedOpen || undefined} onToggle={event => {
       if (event.target !== event.currentTarget) return;
       if (lockedOpen && !event.currentTarget.open) { event.currentTarget.open = true; return; }
@@ -105,8 +127,9 @@ export function Input({ className = "", ...props }: ComponentPropsWithRef<"input
 export function Textarea({ className = "", ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return <textarea {...props} className={"mz-control " + className} />;
 }
-export function Select({ className = "", ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select {...props} className={"mz-control " + className} />;
+/** Native select remains the form authority. Opt-in customizable picker paint where supported. */
+export function Select({ className = "", menu = false, ...props }: SelectHTMLAttributes<HTMLSelectElement> & { menu?: boolean }) {
+  return <select {...props} className={menu ? ["mz-control", "mz-select--menu", className].filter(Boolean).join(" ") : "mz-control " + className} />;
 }
 export type FieldFeedback = { state: "checking" | "confirmed" | "unavailable"; message: string };
 type FieldControlProps = { id: string; "aria-describedby"?: string; "aria-invalid"?: true };
@@ -252,13 +275,13 @@ export function SectionCapsule({ label, items, value, onChange, panelId }: {
       </button>}
     </div>
     <div className="mz-section-capsule-caption" aria-live="polite"><span key={value}>{selected?.label}</span></div>
-    {more.length > 0 && <Dialog open={open} title="Другие разделы" onClose={() => setOpen(false)} dismissOnBackdrop className="mz-section-capsule-sheet">
+    {more.length > 0 && <BottomSheet open={open} title="Другие разделы" onClose={() => setOpen(false)} dismissOnBackdrop className="mz-section-capsule-sheet">
       <div className="mz-section-capsule-options">{more.map(item => <button className="mz-section-capsule-option" type="button" key={item.value}
         aria-pressed={value === item.value} onClick={() => { onChange(item.value); setOpen(false); }}>
         <CapsuleGlyph icon={item.icon ?? "grid"} size={20} /><span>{item.label}</span>
         {value === item.value && <CheckIcon size={18} />}
       </button>)}</div>
-    </Dialog>}
+    </BottomSheet>}
   </div>;
 }
 export function statusTone(status: string): Tone {
@@ -427,6 +450,10 @@ export function Dialog({ open, title, onClose, children, busy, className = "", d
       </div> : <h2 id={id} tabIndex={focusTitle ? -1 : undefined}>{title}</h2>}
       <IconButton icon={XIcon} label="Закрыть" disabled={busy} onClick={onClose} /></header>{children}</div>}
   </dialog>;
+}
+/** Responsive ordinary sheet; native modal lifecycle, busy and dismissal policy are still Dialog's. */
+export function BottomSheet({ className = "", ...props }: Omit<DialogProps, "geometry">) {
+  return <Dialog {...props} geometry="rounded" className={["mz-bottom-sheet", className].filter(Boolean).join(" ")} />;
 }
 export function DialogActions({ children }: { children: ReactNode }) {
   return <div className="mz-actions mz-dialog-actions">{children}</div>;

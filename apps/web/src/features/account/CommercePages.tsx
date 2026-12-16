@@ -19,7 +19,7 @@ import { useProductConfig } from "../../config";
 import { EmptyState } from "@vpn/ui/empty";
 import "@vpn/ui/empty/style.css";
 import { ProductLinks } from "../../components/ProductLinks";
-import { Disclosure, Breadcrumbs, Button, Card, Dialog, InfoTip, PageHeader, Pagination,
+import { Disclosure, Breadcrumbs, Button, Card, BottomSheet, InfoTip, PageHeader, Pagination,
   SubscriptionChronograph, Timeline, LivingActionButton, LivingActionStatus, buttonClass, type IconName } from "@vpn/ui";
 import type { Offer, OwnerDevices, OwnerOrderDetail, OwnerOrderSummary, OwnerPayment, OwnerPeriod, OwnerSubscription, Page, PaymentChannel, RenewalPreview } from "@vpn/shared";
 import { useRef, useState, type ReactNode, type ComponentType } from "react";
@@ -272,7 +272,7 @@ export function PlansPage() {
         <Button variant="secondary" block disabled={Boolean(unresolved && unresolved.id!==offer.id)} onClick={() => { if(!unresolved)setError(null); setChoice(unresolved ?? offer); }}>Выбрать</Button>}
     </Panel>)}</div>}
     {unlimited && checkoutBlocked && !choice && <p className="mz-muted">Повтор запроса заблокирован. <Link to="/account/orders">Проверьте список заказов</Link> и обратитесь в поддержку.</p>}
-    <Dialog className="mzt-checkout-dialog" open={!!choice} title="Проверьте условия" busy={pending !== null} onClose={() => setChoice(undefined)}>
+    <BottomSheet className="mzt-checkout-dialog" open={!!choice} title="Проверьте условия" busy={pending !== null} onClose={() => setChoice(undefined)}>
       {choice && <><h3>{choice.name}</h3><RecordFacts density="balanced" items={[
         {key:"total",label:"Итого",value:<strong>{amount(choice.price.amountMinor, choice.price.currency)}</strong>,numeric:true},
         {key:"duration",label:"Срок",value:formatDuration(choice.durationMonths, "month", "compact") ?? "—"},
@@ -291,7 +291,7 @@ export function PlansPage() {
         {checkoutBlocked && <p className="mz-muted">Повтор запроса заблокирован. Проверьте список заказов и обратитесь в поддержку.</p>}
         <div className="mz-actions mzt-checkout-actions"><Button variant="quiet" disabled={!!pending} onClick={() => setChoice(undefined)}>Отмена</Button>
           <LivingActionButton working={!!pending} disabled={checkoutBlocked || salesClosed || (unlimited && !unresolved) || (renewal && !unlimited && (!estimate.data || estimate.isError))} onClick={() => void buy(choice)} label={unresolved?"Повторить тот же запрос":"Создать заказ"} /></div></>}
-    </Dialog>
+    </BottomSheet>
   </>;
 }
 

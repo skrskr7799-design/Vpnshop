@@ -1043,7 +1043,10 @@ try {
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   assert.ok(await evaluate('document.querySelector(".admin-list-panel[hidden] .admin-record-search") && document.querySelector(".admin-users-filter[hidden]") && [...document.querySelectorAll(".admin-list-toolbar .mz-icon-button")].every(b=>{const r=b.getBoundingClientRect();return r.width>=44&&r.height>=44;})'), "Collapsed capsule saves space with 44px controls");
   await evaluate('document.querySelector(".admin-list-toolbar button[aria-label=Фильтры]").click()');
+  await until('(()=>{const e=document.querySelector(".admin-users-filter select[name=status]");return Boolean(e?.checkVisibility()&&e.classList.contains("mz-select--menu"));})()');
+  assert.ok(await evaluate('(()=>{const e=document.querySelector(".admin-users-filter select[name=status]");return e.tagName==="SELECT"&&e.labels.length===1&&getComputedStyle(e).borderTopLeftRadius==="14px"&&(!(CSS.supports("appearance","base-select")&&CSS.supports("selector(select::picker(select))"))||getComputedStyle(e).appearance==="base-select");})()'),"Forma filter picker preserves native label/value and central control geometry");
   await fill("status", "ACTIVE");
+  assert.equal(await evaluate('new FormData(document.querySelector(".admin-users-filter form")).get("status")'),"ACTIVE");
   await click("Применить фильтры");
   await until("new URLSearchParams(location.search).get('status') === 'ACTIVE'");
   assert.equal(await evaluate(`Boolean(document.querySelector(".admin-users-filter[hidden]") && document.querySelector(".admin-list-toolbar button[data-selected=true][aria-expanded=false]"))`), true, "Applied filters stay marked after collapse");
@@ -1131,7 +1134,7 @@ try {
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
   assert.ok(await evaluate('(() => { const b = document.activeElement; return b.matches(".mz-section-capsule-rail > button:focus-visible") && getComputedStyle(b).outlineStyle === "none" && getComputedStyle(b, "::after").height === "2px"; })()'), "Capsule keyboard focus uses the internal marker");
   await click("Другие разделы");
-  await until('Boolean(document.querySelector(".mz-section-capsule-sheet[open]"))');
+  await until('(()=>{const d=document.querySelector(".mz-section-capsule-sheet.mz-bottom-sheet[open]");return Boolean(d&&!d.getAnimations().some(a=>a.playState==="running"||a.pending)&&Math.abs(d.getBoundingClientRect().bottom-innerHeight)<=1&&getComputedStyle(d).borderTopLeftRadius==="26px"&&getComputedStyle(d).borderBottomLeftRadius==="0px");})()');
   const journalGlyph = await evaluate('(()=>{const b=[...document.querySelectorAll(".mz-section-capsule-option")].find(b=>b.textContent.trim()==="Журнал"),s=b?.querySelector("svg");return s?{geometry:s.innerHTML,hidden:s.getAttribute("aria-hidden"),width:s.getAttribute("width"),height:s.getAttribute("height")}:null;})()');
   assert.ok(journalGlyph?.geometry&&journalGlyph.hidden==="true"&&journalGlyph.width==="20"&&journalGlyph.height==="20","Decorative journal option retains 20px slot");
   await click("Журнал");
@@ -1166,6 +1169,7 @@ try {
   await send("Emulation.setDeviceMetricsOverride", { width: 1024, height: 800, deviceScaleFactor: 1, mobile: false });
   await until('document.querySelector(".admin-customer .mz-tabs").checkVisibility()');
   assert.equal(await evaluate("document.querySelectorAll('[role=tablist] [role=tab]').length"), 7);
+  assert.ok(await evaluate('(()=>{const rail=document.querySelector(".admin-customer .mz-tabs");return getComputedStyle(rail).borderTopLeftRadius==="18px"&&[...rail.querySelectorAll("[role=tab]")].every(b=>b.offsetHeight>=44&&b.offsetWidth>=44&&getComputedStyle(b).borderTopLeftRadius==="14px");})()'),"Forma desktop segments use 18/14 geometry without changing tab semantics");
   await evaluate('document.querySelector("[role=tab][aria-selected=true]").focus()');
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "End", code: "End", windowsVirtualKeyCode: 35 });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "End", code: "End", windowsVirtualKeyCode: 35 });

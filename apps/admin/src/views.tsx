@@ -454,7 +454,7 @@ export function List({ title, path, columns, filters = [], destination, children
         const data = new FormData(event.currentTarget);
         setParams(Object.fromEntries(filters.flatMap(([key]) => data.get(key) ? [[key, String(data.get(key)).trim()]] : [])));
       }}>
-      {filters.map(([key, title, values]) => <FormField key={key} label={title}>{control => values ? <Select {...control} name={key} defaultValue={params.get(key) ?? ""}>
+      {filters.map(([key, title, values]) => <FormField key={key} label={title}>{control => values ? <Select menu {...control} name={key} defaultValue={params.get(key) ?? ""}>
         <option value="">Все</option>{values.map(option => {
           const value = typeof option === "string" ? option : option.value;
           const text = filterCaption(value, values, contextualCaption(path, key, value) ?? (Object.hasOwn(domainLabels, value) ? domainLabels[value] : undefined));
@@ -477,7 +477,7 @@ export function List({ title, path, columns, filters = [], destination, children
     </div>}
     {creation && <div id={panelId + "-create"} className="admin-list-panel admin-list-creation" hidden={panel !== "create"}>{creation.render(setCreationActive)}</div>}
     {canSearch && <div id={panelId + "-search"} className="admin-list-panel" hidden={panel !== "search"}><form className="filters admin-record-search" aria-label="Поиск записи" onSubmit={event => void find(event)}>
-      <FormField label="Искать по">{control => <Select {...control} name="kind"><option value="ORDER">{path === "/users" ? "ID клиента" : "ID заказа"}</option>
+      <FormField label="Искать по">{control => <Select menu {...control} name="kind"><option value="ORDER">{path === "/users" ? "ID клиента" : "ID заказа"}</option>
         {path === "/users" && <option value="EMAIL">Подтверждённая почта</option>}
         {path === "/orders" && finance && <><option value="MERCHANT_REFERENCE">Идентификатор платежа у продавца</option><option value="TRANSACTION">Ключ финансовой операции</option></>}
       </Select>}</FormField><FormField label="Точное совпадение">{control => <Input {...control} name="term" placeholder={path === "/users" ? "Полный ID или адрес почты" : "Полный идентификатор"} required />}</FormField><Button type="submit" loading={finding}>Найти</Button>

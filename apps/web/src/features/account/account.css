@@ -163,12 +163,7 @@
 
 .mzt-rail-exit { padding: .6rem 8px 0; border-block-start: 1px solid var(--mz-line); }
 .mzt-rail-exit p { font-size: .8125rem; color: var(--mz-secondary); }
-@media (max-width: 600px) {
-  .mz-dialog.mzt-checkout-dialog {
-    inset: auto 0 0; margin: 0; inline-size: 100%; max-inline-size: none;
-    padding-block-end: max(1rem, env(safe-area-inset-bottom));
-  }
-}
+/* Checkout uses the shared BottomSheet; its former page-local placement rules are retired. */
 
 .mzt-top__right { display: flex; align-items: center; justify-self: end; margin-inline-start: auto; gap: .55rem; min-width: 0; }
 .mzt-notice-link { position: relative; display: grid; place-items: center; width: 44px; height: 44px; flex: none; color: var(--mz-violet-hover); }
@@ -189,7 +184,6 @@
 #connect-guide { scroll-margin-top: 12px; }
 @media (max-width: 819px) {
 }
-@media (max-width: 600px) { dialog.mzt-checkout-dialog[open] { animation-duration: 280ms; } }
 
 .mzt-device-limit { display: flex; gap: 4px; max-width: 16rem; }
 .mzt-device-limit span { height: 5px; flex: 1; border-radius: var(--mzt-geometry-marker); background: var(--mz-line); }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ActionPortal, CommandDock, CopyField, Disclosure, IconButton, InfoTip, LivingInput, MessageComposer, Pagination, PasswordInput } from "./index";
+import { ActionPortal, BottomSheet, Button, CommandDock, CopyField, Disclosure, FilterSwitch, IconButton, InfoTip, LivingInput, MessageComposer, Pagination, PasswordInput, Select } from "./index";
 import { RecordReference } from "./records";
 import { XIcon, ArrowLeftIcon, ArrowRightIcon, ChevronDownIcon, MoreHorizontalIcon, CopyIcon, CheckIcon, AlertTriangleIcon, ArrowUpIcon, InfoIcon, EyeIcon, FilterIcon } from "./atelier";
 
@@ -21,6 +21,33 @@ describe("Atelier system action slots",()=>{
     const menu=renderToStaticMarkup(<Disclosure label="Действия" variant="menu" icon="more">Сведения</Disclosure>);
     expect(menu).toContain(renderToStaticMarkup(<MoreHorizontalIcon size={18}/>));
     expect(menu).toContain('aria-label="Действия"');
+  });
+  it("keeps value selection native and optional; action disclosure remains a separate surface",()=>{
+    const choice=renderToStaticMarkup(<Select menu name="kind" defaultValue="ORDER"><option value="ORDER">Заказ</option><option value="EMAIL">Почта</option></Select>);
+    expect(choice).toContain('<select');
+    expect(choice).toContain('name="kind"');
+    expect(choice).toContain('class="mz-control mz-select--menu"');
+    expect(choice).toMatch(/<option[^>]+value="ORDER"[^>]*selected=""/);
+    expect(renderToStaticMarkup(<Select name="ordinary"/>)).not.toContain("mz-select--menu");
+    const actions=renderToStaticMarkup(<Disclosure label="Действия" variant="menu" open><Button variant="secondary">Обновить</Button></Disclosure>);
+    expect(actions).toContain('<details');
+    expect(actions).toContain('<summary');
+    expect(actions).not.toContain('role="menu"');
+    expect(actions).toContain('type="button"');
+  });
+  it("reuses Dialog for the ordinary responsive sheet with a busy close guard",()=>{
+    const html=renderToStaticMarkup(<BottomSheet open title="Проверьте условия" busy onClose={noop}><p>Условия</p></BottomSheet>);
+    expect(html).toContain('<dialog');
+    expect(html).toContain('data-mzt-geometry="rounded"');
+    expect(html).toContain('class="mz-dialog mz-bottom-sheet"');
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toMatch(/<button[^>]+aria-label="Закрыть"[^>]+disabled=""/);
+  });
+  it("keeps filter selection separate from route tabs and form fields",()=>{
+    const html=renderToStaticMarkup(<FilterSwitch label="Период" items={[{value:"a",label:"Все"},{value:"b",label:"Активные"}]} value="b" onChange={noop}/>);
+    expect(html).toContain('data-layout="selection"');
+    expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
+    expect(html).not.toContain('role="tab"');
   });
   it("retains pagination captions and direction",()=>{
     const html=renderToStaticMarkup(<Pagination onFirst={noop} onNext={noop}/>);

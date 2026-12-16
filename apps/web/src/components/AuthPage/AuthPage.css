@@ -48,7 +48,7 @@
 /* PP-08: one quiet, two-position auth capsule. No extra scene or panel. */
 .auth-mode {
   position: relative; isolation: isolate; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px; padding: 4px; margin-block-end: 20px; border-radius: var(--mzt-geometry-auth-rail); background: var(--mz-focus-surface);
+  gap: 4px; padding: 4px; margin-block-end: 20px; border-radius: var(--mzt-geometry-auth-rail); background: var(--mz-soft-rail);
 }
 .auth-mode::before {
   content: ""; position: absolute; z-index: -1; inset-block: 4px; inset-inline-start: 4px;

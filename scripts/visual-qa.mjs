@@ -121,7 +121,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         modal: (() => {
           const dialog = document.querySelector("dialog[open]:not(.mz-drawer)");
           const rect = dialog?.getBoundingClientRect();
-          if (dialog?.classList.contains("mzt-checkout-dialog") && innerWidth <= 600) return Math.abs(rect.bottom - innerHeight) <= 8;
+          if (dialog?.classList.contains("mz-bottom-sheet") && innerWidth <= 820) return Math.abs(rect.bottom - innerHeight) <= 8 && getComputedStyle(dialog).borderTopLeftRadius === "26px" && getComputedStyle(dialog).borderBottomLeftRadius === "0px";
           if (dialog?.classList.contains("admin-notification-panel") && innerWidth >= 820) {
             const trigger = document.querySelector(".admin-notification-trigger button")?.getBoundingClientRect();
             return !!trigger && rect.left >= 8 && rect.bottom <= innerHeight - 8
