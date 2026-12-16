@@ -751,7 +751,10 @@ try {
   // Exercise the actual QueryClient reconnect read, without remounting the dashboard.
   const kpi = ".admin-balance-kpis .mz-metric:first-child";
   await until(`document.querySelector('${kpi} .mz-metric-actual')?.textContent==="18"`);
-  assert.equal(await evaluate(`getComputedStyle(document.querySelector('${kpi} .mz-metric-animated')).getPropertyValue("--mz-motion-metrics").trim()`),"280ms","Living Metrics resolves the shared slide duration");
+  // Production CSS may serialize 280ms as .28s. Compare the time, not its spelling.
+  const metricDuration = await evaluate(`getComputedStyle(document.querySelector('${kpi} .mz-metric-animated')).getPropertyValue("--mz-motion-metrics").trim()`);
+  assert.match(metricDuration, /^(?:\d+(?:\.\d+)?|\.\d+)(?:ms|s)$/, "Living Metrics resolves a concrete CSS time");
+  assert.equal(Number.parseFloat(metricDuration) * (metricDuration.endsWith("ms") ? 1 : 1000), 280, "Living Metrics resolves the shared slide duration in milliseconds");
   await evaluate(`document.querySelector('${kpi}').scrollIntoView({block:"center",behavior:"instant"})`);
   await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"no-preference"}]});
   await evaluate(`window.__metricValues=[];window.__metricNode=document.querySelector('${kpi} .mz-metric-animated');window.__metricObserver=new MutationObserver(()=>window.__metricValues.push(Number(window.__metricNode.textContent)));window.__metricObserver.observe(window.__metricNode,{childList:true,characterData:true,subtree:true})`);
