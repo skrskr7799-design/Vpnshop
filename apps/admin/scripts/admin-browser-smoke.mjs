@@ -673,7 +673,7 @@ try {
   for (const width of [320, 360, 390, 768, 1280]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 820 });
     await fit();
-    assert.ok(await evaluate(`(() => { const root = document.querySelector("[data-load-layout=metrics]"); const cards = [...root.querySelectorAll(".mz-load-metric")]; return cards.length === 4 && cards.every(card => { const r = card.getBoundingClientRect(); return r.width > 0 && r.left >= -1 && r.right <= innerWidth + 1 && getComputedStyle(card).borderTopLeftRadius === "14px"; }) && root.querySelectorAll("[role=status]").length === 1 && !root.querySelector("button,a,input"); })()`), "Admin metrics skeleton geometry at " + width);
+    assert.ok(await evaluate(`(() => { const root = document.querySelector("[data-load-layout=metrics]"); const cards = [...root.querySelectorAll(".mz-load-metric")]; return cards.length === 4 && cards.every(card => { const r = card.getBoundingClientRect(); return r.width > 0 && r.left >= -1 && r.right <= innerWidth + 1 && getComputedStyle(card).borderTopLeftRadius === "18px"; }) && root.querySelectorAll("[role=status]").length === 1 && !root.querySelector("button,a,input"); })()`), "Admin metrics skeleton geometry at " + width);
   }
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   holdDashboard = false;
@@ -737,7 +737,7 @@ try {
   for (const width of [320, 360, 390, 768, 1280]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 820 });
     await fit();
-    assert.ok(await evaluate('(() => { const state = document.querySelector(".admin-density-services [data-empty-kind=observation]"); const icon = state.querySelector(".mz-state-icon"); const a = icon.getBoundingClientRect(), r = state.getBoundingClientRect(); return a.width === 36 && a.height === 36 && a.left >= r.left && a.right <= r.right && getComputedStyle(state).borderTopLeftRadius === "8px"; })()'), "Compact Empty geometry at " + width);
+    assert.ok(await evaluate('(() => { const state = document.querySelector(".admin-density-services [data-empty-kind=observation]"); const icon = state.querySelector(".mz-state-icon"); const a = icon.getBoundingClientRect(), r = state.getBoundingClientRect(); return a.width === 36 && a.height === 36 && a.left >= r.left && a.right <= r.right && getComputedStyle(state).borderTopLeftRadius === "10px"; })()'), "Compact Empty geometry at " + width);
   }
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   await send("Page.navigate", { url: origin + "/operations" });
@@ -961,12 +961,12 @@ try {
     assert.equal(capsule.radius, "18px", context);
     assert.equal(capsule.shadow, "none", context);
     assert.equal(capsule.railColor, "rgb(33, 27, 43)", context);
-    assert.equal(capsule.indicatorRadius, "13px", context);
+    assert.equal(capsule.indicatorRadius, "14px", context);
     assert.equal(capsule.indicatorColor, "rgb(186, 160, 228)", context);
     assert.equal(capsule.indicatorHeight, 38, context);
     assert.equal(capsule.captionColor, "rgba(0, 0, 0, 0)", context);
     assert.ok(capsule.buttons.every(b => b.className === "mz-section-capsule-button" &&
-      b.height >= 46 && b.width >= 44 && b.border === "0px" && b.radius === "13px" &&
+      b.height >= 46 && b.width >= 44 && b.border === "0px" && b.radius === "14px" &&
       b.background === "rgba(0, 0, 0, 0)"), context);
     assert.equal(await evaluate('document.querySelector(".admin-settings .mz-tabs").checkVisibility()'), false);
   }
@@ -981,7 +981,7 @@ try {
     [["Выдача подписки","15\u00a0мин · 900\u00a0сек"],["Проверка платежа","15\u00a0мин · 900\u00a0сек"]],"Exact threshold facts retain original seconds and duration");
   await click("Изменить пороги");
   assert.ok(await evaluate('document.querySelector("input[name=fulfillmentLagWarnSeconds]").min === "30" && document.querySelector("input[name=paymentLagWarnSeconds]").max === "86400"'));
-  assert.ok(await evaluate(`["fulfillmentLagWarnSeconds","paymentLagWarnSeconds"].every(name => { const input = document.querySelector("input[name=" + name + "]"); const unit = input?.closest(".mz-precision-input")?.querySelector(".mz-precision-unit"); return Boolean(unit && unit.textContent === "сек" && input.type === "number" && input.value === "900" && input.getAttribute("aria-describedby").split(/\\s+/).includes(unit.id) && getComputedStyle(input).borderTopLeftRadius === "12px"); })`), "Threshold precision fields keep exact seconds, native values, linked units and central geometry");
+  assert.ok(await evaluate(`["fulfillmentLagWarnSeconds","paymentLagWarnSeconds"].every(name => { const input = document.querySelector("input[name=" + name + "]"); const unit = input?.closest(".mz-precision-input")?.querySelector(".mz-precision-unit"); return Boolean(unit && unit.textContent === "сек" && input.type === "number" && input.value === "900" && input.getAttribute("aria-describedby").split(/\\s+/).includes(unit.id) && getComputedStyle(input).borderTopLeftRadius === "14px"); })`), "Threshold precision fields keep exact seconds, native values, linked units and central geometry");
   const precisionWidths = [320, 360, 390, 768, 1280];
   for (const width of precisionWidths) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 820 });
@@ -1000,7 +1000,7 @@ try {
         centered: Math.abs((a.top+a.bottom-b.top-b.bottom)/2)<=1 && Math.abs((a.top+a.bottom-c.top-c.bottom)/2)<=1,
         visible: a.width > 0 && b.width > 0, value: input.value, type: input.type };
     })`);
-    assert.ok(result.every(r => r.height >= 44 && r.radius === "12px" && r.content > 0 && r.contained && r.centered && r.visible && r.value === "900" && r.type === "number"), "Precision at " + width + "px: " + JSON.stringify(result));
+    assert.ok(result.every(r => r.height >= 44 && r.radius === "14px" && r.content > 0 && r.contained && r.centered && r.visible && r.value === "900" && r.type === "number"), "Precision at " + width + "px: " + JSON.stringify(result));
   }
   console.log("MZT Precision Field: five responsive widths, native values and contained leading/trailing slots");
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
@@ -1060,7 +1060,7 @@ try {
   for (const width of [320, 360, 390, 768, 1280]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 820 });
     await fit();
-    assert.ok(await evaluate('(() => { const state = document.querySelector(".admin-list-results [data-empty-kind=search]"); const art = state.querySelector(".mz-empty-art"); const a = art.getBoundingClientRect(), r = state.getBoundingClientRect(); return a.width === 72 && a.height === 64 && a.left >= r.left && a.right <= r.right && getComputedStyle(state).borderTopLeftRadius === "14px"; })()'), "Search Empty geometry at " + width);
+    assert.ok(await evaluate('(() => { const state = document.querySelector(".admin-list-results [data-empty-kind=search]"); const art = state.querySelector(".mz-empty-art"); const a = art.getBoundingClientRect(), r = state.getBoundingClientRect(); return a.width === 72 && a.height === 64 && a.left >= r.left && a.right <= r.right && getComputedStyle(state).borderTopLeftRadius === "18px"; })()'), "Search Empty geometry at " + width);
   }
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   failedExactSearch = true;
@@ -1209,7 +1209,7 @@ try {
       !document.querySelector(".admin-list-creation:not([hidden])"));
   })()`), "Compact tariff record retains actual device limit and sale status without duplicate label or tiled cells");
   await until('(() => { const b = document.querySelector(".admin-list-toolbar button[aria-label=\\\"Создание тарифа\\\"]"); if (!b?.checkVisibility()) return false; b.click(); return true; })()');
-  assert.ok(await evaluate(`(() => { const input = document.querySelector(".admin-plan-draft input[name=deviceLimit]"); const wrapper = input?.closest(".mz-precision-input"); const unit = wrapper?.querySelector(".mz-precision-unit"); const hint = input?.getAttribute("aria-describedby")?.split(/\\s+/); return Boolean(unit && hint?.includes(unit.id) && input.labels.length === 1 && input.type === "number" && input.min === "1" && input.max === "100" && input.step === "1" && input.required && getComputedStyle(input).borderTopLeftRadius === "12px" && getComputedStyle(unit).position === "absolute"); })()`), "Plan creation uses native precision field and shared geometry");
+  assert.ok(await evaluate(`(() => { const input = document.querySelector(".admin-plan-draft input[name=deviceLimit]"); const wrapper = input?.closest(".mz-precision-input"); const unit = wrapper?.querySelector(".mz-precision-unit"); const hint = input?.getAttribute("aria-describedby")?.split(/\\s+/); return Boolean(unit && hint?.includes(unit.id) && input.labels.length === 1 && input.type === "number" && input.min === "1" && input.max === "100" && input.step === "1" && input.required && getComputedStyle(input).borderTopLeftRadius === "14px" && getComputedStyle(unit).position === "absolute"); })()`), "Plan creation uses native precision field and shared geometry");
   for (const width of [320,360,390,768,1280]) {
     await send("Emulation.setDeviceMetricsOverride", {width,height:800,deviceScaleFactor:1,mobile:width<820});
     await fit();

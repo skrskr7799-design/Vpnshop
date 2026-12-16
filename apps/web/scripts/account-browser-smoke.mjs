@@ -741,7 +741,7 @@ try {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 820 });
     await until('Boolean(document.querySelector(".mz-platform-selector")?.checkVisibility())');
     assert.ok(await evaluate('(() => { const rail = document.querySelector(".mz-platform-selector"), buttons = [...rail.querySelectorAll("button")]; return buttons.length === 6 && rail.scrollWidth <= rail.clientWidth + 1 && buttons.every(b => b.offsetWidth >= 44 && b.offsetHeight >= 44) && buttons[0].offsetTop === buttons[2].offsetTop && buttons[3].offsetTop > buttons[0].offsetTop; })()'));
-    assert.ok(await evaluate('(() => { const rail = document.querySelector(".mz-platform-selector"); return getComputedStyle(rail).borderTopLeftRadius === "18px" && getComputedStyle(rail.querySelector(".mz-platform-indicator")).borderTopLeftRadius === "13px" && [...rail.querySelectorAll("button")].every(b => getComputedStyle(b).borderTopLeftRadius === "13px" && getComputedStyle(b).borderTopWidth === "0px"); })()'), "Platform selector inherits Soft Geometry");
+    assert.ok(await evaluate('(() => { const rail = document.querySelector(".mz-platform-selector"); return getComputedStyle(rail).borderTopLeftRadius === "18px" && getComputedStyle(rail.querySelector(".mz-platform-indicator")).borderTopLeftRadius === "14px" && [...rail.querySelectorAll("button")].every(b => getComputedStyle(b).borderTopLeftRadius === "14px" && getComputedStyle(b).borderTopWidth === "0px"); })()'), "Platform selector inherits Soft Geometry");
   }
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   for (const [key, title, source] of platformCases) {
@@ -1100,7 +1100,7 @@ try {
   assert.ok(slowNameCompleted, "Delayed old response reached server completion");
   await delay(100);
   assert.ok(await evaluate('document.querySelector("input[name=mztName]").value === "Roman_With_24_Characters" && !document.querySelector("input[name=mztName]").hasAttribute("aria-invalid") && document.querySelector(".mz-living-input")?.dataset.fieldState === "confirmed"'), "Stale taken response cannot invalidate the latest available name");
-  assert.ok(await evaluate(`(() => { const input = document.querySelector("input[name=mztName]"); const field = input.closest(".mz-field"); return Boolean(field.querySelector("[id$='-hint']") && input.getAttribute("aria-describedby").split(/\\s+/).length === 2 && getComputedStyle(input).borderTopLeftRadius === "12px" && getComputedStyle(field.querySelector(".mz-living-input-indicator")).position === "absolute"); })()`), "Living Field preserves hint, native geometry and shared indicator");
+  assert.ok(await evaluate(`(() => { const input = document.querySelector("input[name=mztName]"); const field = input.closest(".mz-field"); return Boolean(field.querySelector("[id$='-hint']") && input.getAttribute("aria-describedby").split(/\\s+/).length === 2 && getComputedStyle(input).borderTopLeftRadius === "14px" && getComputedStyle(field.querySelector(".mz-living-input-indicator")).position === "absolute"); })()`), "Living Field preserves hint, native geometry and shared indicator");
   await fit();
   await fillAuth({ email: "synthetic@example.invalid", password, confirmPassword: "different-password" });
   await evaluate(`window.__mztFeedbackEvents = [];
@@ -1175,7 +1175,7 @@ try {
   for (const width of [320, 360, 390, 768, 1280]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 820 });
     await fit();
-    assert.ok(await evaluate(`(() => { const cards = [...document.querySelectorAll("[data-load-layout=catalog] .mz-load-offer")]; return cards.length === 3 && cards.every(card => { const r = card.getBoundingClientRect(), button = card.querySelector("[data-load-bar=button]").getBoundingClientRect(); return r.width > 0 && r.left >= -1 && r.right <= innerWidth + 1 && button.height === 44 && button.left >= r.left && button.right <= r.right && getComputedStyle(card).borderTopLeftRadius === "14px"; }); })()`), "Catalog skeleton fits " + width);
+    assert.ok(await evaluate(`(() => { const cards = [...document.querySelectorAll("[data-load-layout=catalog] .mz-load-offer")]; return cards.length === 3 && cards.every(card => { const r = card.getBoundingClientRect(), button = card.querySelector("[data-load-bar=button]").getBoundingClientRect(); return r.width > 0 && r.left >= -1 && r.right <= innerWidth + 1 && button.height === 44 && button.left >= r.left && button.right <= r.right && getComputedStyle(card).borderTopLeftRadius === "18px"; }); })()`), "Catalog skeleton fits " + width);
   }
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
@@ -1212,7 +1212,7 @@ try {
   for (const width of [320, 360, 390, 768, 1280]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 820 });
     await fit();
-    assert.ok(await evaluate(`(() => { const card = document.querySelector("[data-load-layout=subscription] .mz-load-subscription"), r = card.getBoundingClientRect(), clock = card.querySelector(".mz-load-clock").getBoundingClientRect(), line = card.querySelector(".mz-load-lines").getBoundingClientRect(); return Math.abs(clock.width - clock.height) < 1 && clock.width > 0 && clock.left >= r.left && clock.right <= r.right && line.left >= r.left && line.right <= r.right && getComputedStyle(card).borderTopLeftRadius === "14px"; })()`), "Subscription skeleton fits " + width);
+    assert.ok(await evaluate(`(() => { const card = document.querySelector("[data-load-layout=subscription] .mz-load-subscription"), r = card.getBoundingClientRect(), clock = card.querySelector(".mz-load-clock").getBoundingClientRect(), line = card.querySelector(".mz-load-lines").getBoundingClientRect(); return Math.abs(clock.width - clock.height) < 1 && clock.width > 0 && clock.left >= r.left && clock.right <= r.right && line.left >= r.left && line.right <= r.right && getComputedStyle(card).borderTopLeftRadius === "18px"; })()`), "Subscription skeleton fits " + width);
   }
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   slowOverview = false;
