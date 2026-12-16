@@ -53,6 +53,20 @@ describe("MobileCommandDeck V1",()=>{
     expect(html).toContain(renderToStaticMarkup(<XIcon size={22}/>));
     expect(html.match(/aria-current="page"/g)).toHaveLength(2);
   });
+  it("features exactly the active quick link when closed and More when open, keeping accessible names",()=>{
+    const closed=markup(false);
+    expect(closed.match(/data-featured="true"/g)).toHaveLength(1);
+    expect(closed).toMatch(/href="\/users" class="mz-deck-quick" aria-current="page" data-featured="true" aria-label="Клиенты"/);
+    expect(closed).toContain('class="mz-deck-label" aria-hidden="true">Клиенты</span>');
+    const expanded=markup(true);
+    expect(expanded.match(/data-featured="true"/g)).toHaveLength(1);
+    expect(expanded).toMatch(/class="mz-deck-quick mz-deck-more"[^>]+data-featured="true" aria-label="Закрыть"/);
+    expect(expanded).toMatch(/href="\/users" class="mz-deck-quick" aria-current="page" aria-label="Клиенты"/);
+    expect(markup(false,"/unknown")).not.toContain('data-featured="true"');
+    const overflow=markup(false,"/orders/123");
+    expect(overflow.match(/data-featured="true"/g)).toHaveLength(1);
+    expect(overflow).toMatch(/data-current="true" data-featured="true" aria-label="Ещё" aria-description="Заказы"/);
+  });
   it("marks overflow active without falsely marking a quick destination",()=>{
     const html=markup(false,"/orders/123");
     expect(html.match(/aria-current="page"/g)).toHaveLength(1);

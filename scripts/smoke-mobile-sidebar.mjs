@@ -75,7 +75,24 @@ export async function verifyMobileNavMotion({ evaluate, until, send }, href) {
 
 // RF-03N: used by the migrated shell; legacy client tests remain until its migration.
 export async function verifyMobileCommandDeck({send,evaluate,until,rail,main}){
-  const settled=()=>until('(()=>{const d=document.querySelector(".mz-command-deck"),c=d?.querySelector(".mz-deck-clip");return Boolean(c&& ![...d.getAnimations(),...c.getAnimations()].some(a=>a.playState==="running"||a.pending));})()');
+  const settled=()=>until('(()=>{const d=document.querySelector(".mz-command-deck"),c=d?.querySelector(".mz-deck-clip"),b=d?.querySelector(".mz-deck-bar");return Boolean(c&&b&& ![...d.getAnimations(),...c.getAnimations(),...b.getAnimations({subtree:true})].some(a=>a.playState==="running"||a.pending));})()');
+  const formaState=()=>evaluate(`(()=>{const d=document.querySelector(".mz-command-deck"),bar=d.querySelector(".mz-deck-bar"),r=d.getBoundingClientRect(),b=bar.getBoundingClientRect(),items=[...bar.children];return {
+    frame:r.width,centered:Math.abs(r.left+r.right-innerWidth)<=2,contained:r.left>=0&&r.right<=innerWidth,
+    outer:getComputedStyle(d).borderTopLeftRadius,barHeight:b.height,
+    items:items.map(x=>{const s=getComputedStyle(x),l=x.querySelector(".mz-deck-label"),ls=getComputedStyle(l),a=x.getBoundingClientRect();return {
+      name:x.getAttribute("aria-label"),featured:x.dataset.featured==="true",more:x.classList.contains("mz-deck-more"),width:a.width,height:a.height,
+      radius:s.borderTopLeftRadius,labelVisible:ls.opacity==="1"&&l.offsetWidth>0,labelHidden:ls.opacity==="0"&&l.offsetWidth===0,
+      fits:l.scrollWidth<=l.clientWidth+1,contained:a.left>=b.left&&a.right<=b.right,transition:s.transitionProperty.includes("flex-basis")
+    };})
+  };})()`);
+  const checkForma=(state,open,width)=>{
+    assert.ok(state.centered&&state.contained&&state.frame<width&&state.outer==="27px"&&state.barHeight===73,"Forma floating frame "+JSON.stringify(state));
+    const active=state.items.filter(x=>x.featured);
+    assert.equal(active.length,1,"Exactly one featured item");
+    assert.equal(active[0].more,open,"More owns the featured state only while menu is open in this scenario");
+    assert.ok(state.items.every(x=>x.name&&x.width>=44&&x.height===54&&x.radius==="19px"&&x.contained&&x.transition&&(x.featured?x.labelVisible&&x.fits:x.labelHidden)),"Forma icon/label geometry "+JSON.stringify(state));
+    assert.ok(state.items.filter(x=>!x.featured).every(x=>active[0].width>x.width),"Featured item expands horizontally");
+  };
   // Sample every rendered frame, including opening and closing, not merely final coordinates.
   const startFrames=()=>evaluate(`(()=>{const d=document.querySelector(".mz-command-deck"),b=d.querySelector(".mz-deck-bar"),r=b.getBoundingClientRect(),base=[r.top,r.bottom,r.left,r.right];const run={active:true,frames:0,drift:0,maxHeight:0};window.__deckFrames=run;function sample(){const r=b.getBoundingClientRect();run.frames++;run.drift=Math.max(run.drift,...[r.top,r.bottom,r.left,r.right].map((v,i)=>Math.abs(v-base[i])));run.maxHeight=Math.max(run.maxHeight,d.getBoundingClientRect().height);if(run.active)requestAnimationFrame(sample);}sample();return true;})()`);
   const finishFrames=()=>evaluate('(()=>{const run=window.__deckFrames;run.active=false;return {frames:run.frames,drift:run.drift,maxHeight:run.maxHeight};})()');
@@ -93,11 +110,13 @@ export async function verifyMobileCommandDeck({send,evaluate,until,rail,main}){
     await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:true});
     await until('Boolean(document.querySelector(".mz-deck-bar")?.checkVisibility())');
     await settled();
+    checkForma(await formaState(),false,width);
     const before=await evaluate('(()=>{const r=document.querySelector(".mz-deck-bar").getBoundingClientRect();return {top:r.top,bottom:r.bottom,left:r.left,right:r.right};})()');
     await startFrames();
     await open();
     await until('(()=>{const d=document.querySelector(".mz-command-deck"),s=d.querySelector(".mz-deck-scroll"),r=d.getBoundingClientRect();return r.height>120&&r.height<=innerHeight*.85+1&&s.clientHeight>0&&getComputedStyle(s).opacity==="1";})()');
     await settled();
+    checkForma(await formaState(),true,width);
     const state=await evaluate('(()=>{const d=document.querySelector(".mz-command-deck"),b=d.querySelector(".mz-deck-bar").getBoundingClientRect(),r=d.getBoundingClientRect(),s=d.querySelector(".mz-deck-scroll");return {top:b.top,bottom:b.bottom,left:b.left,right:b.right,height:r.height,viewport:innerHeight,targets:[...d.querySelectorAll("a,button")].every(x=>x.offsetWidth>=44&&x.offsetHeight>=44),scroll:s.scrollHeight>=s.clientHeight,active:d.querySelectorAll("a[aria-current=page]").length,inert:Boolean(document.querySelector("main").closest("[inert]")),burger:Boolean(document.querySelector(".mz-mobile-menu"))};})()');
     for(const edge of ["top","bottom","left","right"])assert.ok(Math.abs(before[edge]-state[edge])<=1,"Deck base stays fixed at "+width+" "+edge+" "+JSON.stringify({before,state}));
     assert.ok(state.targets&&state.scroll&&state.inert&&!state.burger&&state.active===2,"Deck targets, active links and inert background at "+width+": "+JSON.stringify(state));
@@ -118,6 +137,7 @@ export async function verifyMobileCommandDeck({send,evaluate,until,rail,main}){
     await closed();
     await until('document.activeElement===document.querySelector(".mz-deck-more")&&document.querySelector(".mz-deck-clip").inert');
     await settled();
+    checkForma(await formaState(),false,width);
     const frames=await finishFrames();
     assert.ok(frames.frames>=2&&frames.drift<=1&&frames.maxHeight<=height*.85+1,"Deck frame-by-frame geometry at "+width+" "+JSON.stringify(frames));
     console.log("MZT deck geometry "+width+"x"+height+": "+JSON.stringify(frames));
@@ -163,6 +183,7 @@ export async function verifyMobileCommandDeck({send,evaluate,until,rail,main}){
   assert.ok(await evaluate('document.activeElement.matches(":focus-visible")&&getComputedStyle(document.activeElement).outlineStyle!=="none"'),"Deck keyboard focus visible");
   await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
   assert.ok(await evaluate('parseFloat(getComputedStyle(document.querySelector(".mz-deck-clip")).transitionDuration)<=.001'));
+  assert.ok(await evaluate('[...document.querySelectorAll(".mz-deck-quick,.mz-deck-label")].every(e=>getComputedStyle(e).transitionDuration.split(",").every(t=>parseFloat(t)<=.001))'),"Forma width/label transitions respect reduced motion");
   await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"no-preference"}]});
   console.log("MZT MobileCommandDeck: fixed base, short viewport scrolling/edge hints, 44px targets, active route, modal semantics, focus trap, Escape/backdrop/drag, desktop resize and reduced motion passed");
 }

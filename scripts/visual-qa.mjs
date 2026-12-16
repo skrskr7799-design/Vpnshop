@@ -148,6 +148,13 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
           e.getAttribute("aria-controls") && document.getElementById(e.getAttribute("aria-controls")) && e.getAttribute("aria-label"));
       })()`), `${site} ${screen.id} portal target size and disclosure references at ${width}px`);
       assert.equal(geometry.headings, 1, `${site} ${screen.id} page heading`);
+      if (width < 820 && !screen.guest) {
+        await until(`(()=>{const bar=document.querySelector(".mz-deck-bar");return !bar?.checkVisibility()||!bar.getAnimations({subtree:true}).some(a=>a.playState==="running"||a.pending);})()`);
+        assert.ok(await evaluate(`(()=>{const bar=document.querySelector(".mz-deck-bar");if(!bar?.checkVisibility())return true;const d=bar.closest(".mz-command-deck"),r=d.getBoundingClientRect(),b=bar.getBoundingClientRect(),items=[...bar.children],more=bar.querySelector(".mz-deck-more"),active=bar.querySelector("a[aria-current=page]"),expected=d.dataset.open==="true"||more.dataset.current==="true"?more:active;
+          const featured=items.filter(x=>x.dataset.featured==="true");
+          return r.left>=0&&r.right<=innerWidth&&getComputedStyle(d).borderTopLeftRadius==="27px"&&featured.length===(expected?1:0)&&(!expected||featured[0]===expected)&&items.every(x=>{const a=x.getBoundingClientRect(),l=x.querySelector(".mz-deck-label"),s=getComputedStyle(l);return x.getAttribute("aria-label")&&a.width>=44&&a.height===54&&a.left>=b.left-.5&&a.right<=b.right+.5&&getComputedStyle(x).borderTopLeftRadius==="19px"&&(x===expected?s.opacity==="1"&&l.clientWidth>0:s.opacity==="0"&&l.clientWidth===0);});
+        })()`),`${site} ${screen.id} Forma route semantics and compact geometry at ${width}px`);
+      }
       if (site === "admin" && ["support-thread","support-details-open"].includes(screen.id)) {
         assert.ok(await evaluate(`(() => {
           const card = document.querySelector(".admin-support-summary");
