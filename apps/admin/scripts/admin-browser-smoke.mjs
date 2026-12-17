@@ -106,6 +106,7 @@ let serviceReads = 0;
 let versionReads = 0;
 let planHistoryPagination = false;
 let planHistoryCursorReads = 0;
+let planHistoryDeniedReads = 0;
 let pendingSchedule = false;
 let registrationReads = 0;
 let holdRegistrationRead = false;
@@ -362,7 +363,10 @@ const server = createServer(async (req, res) => {
   if (path === "/api/plans/fixture-plan/versions") {
     versionReads++;
     if (searchParams.get("cursor") === "offer-history-older") planHistoryCursorReads++;
-    if(planVersionReadStatus!==200)return json({error:{code:planVersionReadStatus===403?"FORBIDDEN":"INTERNAL"}},planVersionReadStatus);
+    if(planVersionReadStatus!==200){
+      if(planVersionReadStatus===403)planHistoryDeniedReads++;
+      return json({error:{code:planVersionReadStatus===403?"FORBIDDEN":"INTERNAL"}},planVersionReadStatus);
+    }
     const current = { id: "offer-002", version: 2, name: plan.name, amount: 11000, currency: "RUB", deviceLimit: 5,
       durationMonths: 1, publishedAt: now, withdrawnAt: null, priceActive: true, catalogAvailable: true };
     const usd = { ...current, id: "offer-usd", durationMonths: 3, currency: "USD", amount: 599 };
@@ -2848,11 +2852,19 @@ try {
     await fillOfferPrice("123,45");
     await until(offerPhase("dirty",true));
     assert.equal(await evaluate(unloadPrevented),true);
+    console.log("CX-01E query navigation Escape/focus, confirmed discard and exact preview reflow");
+    const beforeDeniedReads=planHistoryDeniedReads;
     planVersionReadStatus=403;
-    await clickRead("Обновить данные");
-    await until('!document.querySelector(".admin-plan-overview, [data-offer-card=preview]")&&document.body.innerText.includes("Недостаточно прав")');
+    const historyRefresh='[aria-label="Управление историей предложений"] button[aria-label="Обновить данные"]';
+    await until(`(()=>{const b=document.querySelector(${JSON.stringify(historyRefresh)});if(!b?.checkVisibility()||b.disabled)return false;b.click();return true;})()`);
+    // API read denial uses the shared ErrorSignal/FORBIDDEN registry, not
+    // the route-level Permit empty state ("Недостаточно прав").
+    await until('Boolean(document.querySelector("main .mz-error-state[role=alert][data-tone=neutral] .mz-quiet-signal-copy strong")?.textContent==="Действие недоступно"&&document.querySelector("main .mz-error-state[role=alert]").textContent.includes("У вашей роли нет разрешения на это действие."))');
+    assert.ok(planHistoryDeniedReads>beforeDeniedReads,"History refresh actually returned 403");
+    await until('!document.querySelector(".admin-plan-overview, [data-offer-card=preview]")');
     assert.equal(await evaluate(unloadPrevented),false,"Denied read removes protected draft and registration");
     assert.equal(await evaluate('Boolean(document.querySelector("dialog[open]"))'),false);
+    console.log("CX-01E actual history 403, protected draft and registry removed");
     planVersionReadStatus=200;
     planHistoryPagination=false;
     await roleVisit("/plans/fixture-plan");
