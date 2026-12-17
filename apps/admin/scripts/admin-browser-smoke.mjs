@@ -87,6 +87,7 @@ let audienceApplyCalls = 0;
 let audienceExportReads = 0, audienceExportStatus = 403;
 const audienceExportFixture = "customer_id\r\nb1a2c3d4-1111-4222-8333-444455556666\r\n";
 const audiencePreviewId = "fixture-preview";
+let audiencePreviewExpiresAt;
 let audienceEffect;
 let planCreateCalls = 0;
 let rejectedPlanKey;
@@ -366,7 +367,7 @@ const server = createServer(async (req, res) => {
     if(audienceExportStatus!==200)return json({error:{code:"FORBIDDEN"}},audienceExportStatus);
     return res.writeHead(200,{"Content-Type":"text/csv; charset=utf-8","Content-Disposition":"attachment; filename=audience.csv","Cache-Control":"private, no-store"}).end(audienceExportFixture);
   }
-  if (path === "/api/segments/preview/" + audiencePreviewId) return json({ recipients: [{ id: customer.id }], expiresAt: new Date(Date.now() + 900000).toISOString() });
+  if (path === "/api/segments/preview/" + audiencePreviewId) return json({ recipients: [{ id: customer.id }], expiresAt: audiencePreviewExpiresAt });
   if (path === "/api/plans") return json(pages([plan]));
   if (path === "/api/plans/fixture-plan/versions") {
     versionReads++;
@@ -481,6 +482,7 @@ const server = createServer(async (req, res) => {
       assert.equal(decodeURIComponent(path.split("/")[4]), "all");
       assert.deepEqual(input.command, { kind: "MARKETING", title: "Fixture notice", body: "Fixture message" });
       audienceEffect = input.command; audiencePreviewCalls++;
+      audiencePreviewExpiresAt = new Date(Date.now() + 900000).toISOString();
       return receipt({ commandId: "audience-preview-command", result: { id: audiencePreviewId, count: 1 } });
     }
     if (operation === "audience.apply") {
@@ -1960,8 +1962,27 @@ try {
   const csvLink=await evaluate(`(()=>{const a=document.querySelector(${JSON.stringify(exportRegion+" a[download]")});return {href:a.href,name:a.download};})()`);
   assert.equal(csvLink.name,"audience.csv");
   assert.ok(csvLink.href.startsWith("blob:"));
-  const csvResponse=await send("Runtime.evaluate",{expression:`fetch(${JSON.stringify(csvLink.href)}).then(r=>r.text())`,awaitPromise:true,returnByValue:true});
-  assert.equal(csvResponse.result.value,audienceExportFixture,"Download link contains the exact server CSV");
+  // Exercise the actual native download; fetching a blob URL is not equivalent
+  // and can be rejected by the production document's connect-src policy.
+  const csvDirectory=join(profile,"cx03a-download");
+  await mkdir(csvDirectory,{recursive:true});
+  const csvFile=join(csvDirectory,"audience.csv");
+  await send("Browser.setDownloadBehavior",{behavior:"allow",downloadPath:csvDirectory});
+  try {
+    await click("Скачать CSV");
+    let downloaded;
+    for(let i=0;i<200;i++){
+      downloaded=await readFile(csvFile).catch(error=>{if(error.code==="ENOENT")return undefined;throw error;});
+      if(downloaded?.equals(Buffer.from(audienceExportFixture,"utf8")))break;
+      await delay(50);
+    }
+    assert.ok(downloaded,"Chromium must create the actual audience.csv download");
+    assert.deepEqual(downloaded,Buffer.from(audienceExportFixture,"utf8"),"Downloaded file contains the exact server CSV bytes");
+  } finally {
+    await send("Browser.setDownloadBehavior",{behavior:"default"});
+    await rm(csvDirectory,{recursive:true,force:true});
+  }
+  assert.equal(audienceExportReads,2,"Native save does not reissue the audited export request");
   assert.equal(audienceApplyCalls,0);
   assert.equal(stepUps,beforeAudience);
   await fit();

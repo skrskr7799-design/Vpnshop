@@ -12,8 +12,14 @@ export function validAudienceCsv(text: string, expected: number): boolean {
 }
 export async function readAudienceCsv(response: Response, expected: number): Promise<Blob> {
   if (!response.ok) {
-    const fallback = ({401:"UNAUTHENTICATED",403:"FORBIDDEN",404:"NOT_FOUND",429:"RATE_LIMIT_EXCEEDED"} as Record<number,string>)[response.status] ?? "UNAVAILABLE";
-    throw new ApiError(response.status,fallback);
+    // Explicit reviewed codes also let the source audit verify every branch.
+    switch (response.status) {
+      case 401: throw new ApiError(401,"UNAUTHENTICATED");
+      case 403: throw new ApiError(403,"FORBIDDEN");
+      case 404: throw new ApiError(404,"NOT_FOUND");
+      case 429: throw new ApiError(429,"RATE_LIMIT_EXCEEDED");
+      default: throw new ApiError(response.status,"UNAVAILABLE");
+    }
   }
   if (response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "text/csv" ||
       !response.body || response.redirected) throw new Error("Invalid export response");
