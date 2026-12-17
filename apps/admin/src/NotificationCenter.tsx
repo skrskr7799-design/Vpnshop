@@ -2,7 +2,7 @@ import { adminTime, adminDayKey } from "./format-presentation";
 import { Status } from "@vpn/ui/status";
 import { supportPriority } from "@vpn/ui/status/registry/support";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Dialog, IconButton, NotificationCount } from "@vpn/ui";
+import { Button, Dialog, IconButton, NotificationCount, buttonClass } from "@vpn/ui";
 import { BellIcon } from "@vpn/ui/atelier";
 import { EmptyState } from "@vpn/ui/empty";
 import { StructuralSkeleton } from "@vpn/ui/loading";
@@ -16,6 +16,8 @@ import { ReadListToolbar, readDenied } from "./ReadListToolbar";
 import { ContextPocket, selectedContextRows } from "@vpn/ui/context-pocket";
 import "@vpn/ui/context-pocket/style.css";
 import "./notification-context.css";
+import { SwipeActions } from "@vpn/ui/swipe-actions";
+import "@vpn/ui/swipe-actions/style.css";
 
 type Entry = { id: string; kind: string; createdAt: string; reference: string; destination: string; priority?: string;
   observedAt?: string; freshness?: "FRESH" | "STALE"; };
@@ -44,6 +46,8 @@ function NotificationRows({ rows, today, canSelect, busy, mark, close }: {
   mark: (row: Entry) => void; close: () => void;
 }) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+  const [revealed, setRevealed] = useState<string>();
+  const firstChosen = useRef<HTMLInputElement>(null);
   const chosen = canSelect ? selectedContextRows(rows, selected).filter(row => row.reference) : [];
   function toggle(id: string) {
     if (!canSelect || busy) return;
@@ -54,8 +58,8 @@ function NotificationRows({ rows, today, canSelect, busy, mark, close }: {
     });
   }
   return <>
-    <ContextPocket count={chosen.length} onClear={() => setSelected(new Set())}>
-      {chosen.length === 1 && <Link className="mz-button mz-button--secondary" to={chosen[0].destination} onClick={close}>Открыть событие</Link>}
+    <ContextPocket count={chosen.length} onClear={() => { firstChosen.current?.focus({preventScroll:true}); setSelected(new Set()); }}>
+      {chosen.length === 1 && <Link className={buttonClass("secondary")} to={chosen[0].destination} onClick={close}>Открыть событие</Link>}
       <NotificationReferenceCopy key={JSON.stringify(chosen.map(row => [row.id,row.reference]))} rows={chosen} disabled={!!busy}/>
     </ContextPocket>
     {[true, false].map(currentDay => {
@@ -63,6 +67,10 @@ function NotificationRows({ rows, today, canSelect, busy, mark, close }: {
       return group.length > 0 && <section className="admin-notification-group" key={String(currentDay)}>
         <h3>{currentDay ? "Сегодня" : "Ранее"}</h3>
         <ul>{group.map(row => <li key={row.id} className="mz-notification-row">
+          <SwipeActions label={(labels[row.kind] ?? "Событие") + (row.reference ? " № " + row.reference : "")} expanded={revealed===row.id} onExpandedChange={next => setRevealed(next ? row.id : undefined)} disabled={!!busy}
+            action={<Button variant="secondary" loading={busy === row.id} disabled={!!busy} onClick={() => mark(row)}>
+              {row.destination.startsWith("/support/") ? "Прочитать до этого события" : "Прочитать"}
+            </Button>}>
           <div className="admin-notification-item">
             <BellIcon size={15} />
             <Link to={row.destination} onClick={close}>{labels[row.kind] ?? "Событие"}</Link>
@@ -73,14 +81,12 @@ function NotificationRows({ rows, today, canSelect, busy, mark, close }: {
               <time dateTime={row.observedAt ?? row.createdAt}>{adminTime(row.observedAt ?? row.createdAt, "compact")}</time>
             </span>
             {canSelect && row.reference && <label className="admin-notification-select">
-              <input type="checkbox" checked={selected.has(row.id)} disabled={!!busy} onChange={() => toggle(row.id)}
+              <input ref={chosen[0]?.id === row.id ? firstChosen : undefined} type="checkbox" checked={selected.has(row.id)} disabled={!!busy} onChange={() => toggle(row.id)}
                 aria-label={"Выбрать событие " + (labels[row.kind] ?? "Событие") + " № " + row.reference}/>
               Выбрать
             </label>}
           </div>
-          <Button variant="secondary" loading={busy === row.id} disabled={!!busy} onClick={() => mark(row)}>
-            {row.destination.startsWith("/support/") ? "Прочитать до этого события" : "Прочитать"}
-          </Button>
+          </SwipeActions>
         </li>)}</ul>
       </section>;
     })}

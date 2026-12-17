@@ -2190,7 +2190,51 @@ try {
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await until("document.activeElement === " + bell);
   await evaluate(bell + ".click()");
-  assert.ok(await evaluate(`(() => {const b=document.querySelector('.mz-notification-row button');return b?.classList.contains('mz-button--secondary')&&b.offsetHeight>=44&&getComputedStyle(b).borderLeftColor!=='rgba(0, 0, 0, 0)';})()`),"Notification acknowledgment is a visible secondary action");
+  await until('Boolean(document.querySelector(".mz-swipe-toggle")?.checkVisibility())');
+  const swipeRoot=".mz-notification-row .mz-swipe-actions";
+  const swipeState=expanded=>`document.querySelector('${swipeRoot}')?.dataset.expanded===${JSON.stringify(String(expanded))}`;
+  await until(swipeState(false));
+  for(const width of [390,1440,320]){
+    await send("Emulation.setDeviceMetricsOverride",{width,height:780,deviceScaleFactor:1,mobile:width<820});
+    await until(`(()=>{const b=document.querySelector(".mz-swipe-toggle"),a=document.querySelector(".mz-swipe-action button");return b?.checkVisibility()===${width<820}&&a?.checkVisibility({visibilityProperty:true})===${width>=820};})()`);
+    await fit();
+    assert.ok(await evaluate('(()=>{const e=document.querySelector(".mz-swipe-actions"),r=e.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1&&e.scrollWidth<=e.clientWidth+1;})()'),"Swipe row fits at "+width);
+  }
+  await until('!document.querySelector(".mz-swipe-action button")?.checkVisibility({visibilityProperty:true})');
+  // Real touch: cancel restores the row, release reveals but never acknowledges.
+  await send("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1});
+  try {
+    const point=await evaluate('(()=>{const e=document.querySelector(".mz-swipe-foreground .admin-meta");e.scrollIntoView({block:"center",behavior:"instant"});const r=e.getBoundingClientRect();const x=Math.round(r.right-12),y=Math.round(r.top+r.height/2);return {x,y,hit:e.contains(document.elementFromPoint(x,y))};})()');
+    assert.ok(point.hit,"Swipe starts on informational row content");
+    const touch=async(type,dx=0)=>send("Input.dispatchTouchEvent",{type,touchPoints:type==="touchEnd"||type==="touchCancel"?[]:[{x:point.x+dx,y:point.y,id:0}]});
+    await touch("touchStart");
+    await touch("touchMove",-20);
+    await touch("touchMove",-72);
+    await until('document.querySelector(".mz-swipe-foreground")?.dataset.dragging==="true"&&parseFloat(document.querySelector(".mz-swipe-foreground").style.getPropertyValue("--mz-swipe-offset"))<0');
+    assert.equal(await evaluate(swipeState(false)),true,"Drag preview is not a commit");
+    await touch("touchCancel");
+    await until(swipeState(false)+'&&!document.querySelector(".mz-swipe-foreground[data-dragging]")');
+    await until('Math.abs(new DOMMatrix(getComputedStyle(document.querySelector(".mz-swipe-foreground")).transform).m41)<1');
+    await touch("touchStart");
+    await touch("touchMove",-24);
+    await touch("touchMove",-100);
+    await touch("touchEnd");
+    await until(swipeState(true));
+    assert.equal(noticeReads,0,"Swipe is never a write");
+  } finally { await send("Emulation.setTouchEmulationEnabled",{enabled:false}); }
+  await until('Boolean(document.querySelector(".mz-swipe-action button")?.checkVisibility({visibilityProperty:true}))');
+  assert.ok(await evaluate(`(() => {const b=document.querySelector('.mz-swipe-action button');return b?.classList.contains('mz-button--secondary')&&b.offsetHeight>=44&&getComputedStyle(b).borderLeftColor!=='rgba(0, 0, 0, 0)';})()`),"Notification acknowledgment is a visible secondary action");
+  // Keyboard/non-gesture path: Escape only closes the pocket, Space reopens it.
+  await evaluate('document.querySelector(".mz-swipe-toggle").focus()');
+  await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+  await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+  await until(swipeState(false)+'&&Boolean(document.querySelector("dialog.admin-notification-panel[open]"))');
+  await send("Input.dispatchKeyEvent",{type:"keyDown",key:" ",code:"Space",text:" ",windowsVirtualKeyCode:32});
+  await send("Input.dispatchKeyEvent",{type:"keyUp",key:" ",code:"Space",windowsVirtualKeyCode:32});
+  await until(swipeState(true));
+  await fit();
+  assert.equal(noticeReads,0,"Opening the action via keyboard is never a write");
+  console.log("CX-02B touch reveal, cancellation, keyboard alternative and zero implicit writes");
   await click("Прочитать до этого события");
   await until(text("Непрочитанных событий нет"));
   await until('!document.querySelector(".admin-notification-badge") && !document.querySelector(".mz-notification-row")');

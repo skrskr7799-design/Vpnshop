@@ -2,4 +2,7 @@
   display:inline-flex; align-items:center; gap:6px; min-height:44px;
   color:var(--mz-secondary); cursor:pointer;
 }
-.admin-notification-select input { width:20px; height:20px; margin:0; flex:none; accent-color:var(--mz-accent); }
+.admin-notification-select input { width:20px; height:20px; margin:0; flex:none; accent-color:var(--mz-violet); }
+
+.admin-notification-group .mz-swipe-action .mz-button { width:100%; }
+.admin-notification-group .mz-swipe-foreground .admin-meta { overflow-wrap:anywhere; }

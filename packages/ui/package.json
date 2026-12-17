@@ -35,6 +35,8 @@
     "./forms": "./src/forms.ts",
     "./context-pocket": "./src/context-pocket.tsx",
     "./context-pocket/style.css": "./src/context-pocket.css",
+    "./swipe-actions": "./src/swipe-actions.tsx",
+    "./swipe-actions/style.css": "./src/swipe-actions.css",
     "./offers": "./src/offer-card.tsx",
     "./offers/style.css": "./src/offer-card.css",
     "./records": "./src/records.tsx",
