@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formDraftChanged, formLifecycle, type FormDraft } from "./forms";
+import { draftRevisionConflict, formDraftChanged, formLifecycle, type FormDraft } from "./forms";
 import type { ExecutionState } from "./actions/core";
 
 describe("CX-01A explicit draft comparison", () => {
@@ -35,5 +35,17 @@ describe("CX-01A form lifecycle presentation", () => {
     expect(formLifecycle({ dirty: true, execution: { phase: "acknowledged", refresh: "failed" } })).toMatchObject({
       "data-form-phase": "acknowledged", "data-form-refresh": "failed", "data-form-dirty": true,
     });
+  });
+});
+
+describe("CX-01B.1 draft revision", () => {
+  it.each([["1","1",false],["1","2",true],["2","1",true],["","1",true],["1","",true],["","",true]] as const)("compares %s with %s without rebasing", (baseline, observed, conflict) => {
+    expect(draftRevisionConflict(baseline, observed)).toBe(conflict);
+  });
+  it("includes reason and schedule date in explicit draft comparison", () => {
+    const baseline = { price:"100", reason:"", dueAt:"" };
+    expect(formDraftChanged(baseline,{...baseline,reason:"Обновление условий"})).toBe(true);
+    expect(formDraftChanged(baseline,{...baseline,dueAt:"2027-01-01T12:00"})).toBe(true);
+    expect(formDraftChanged(baseline,{...baseline})).toBe(false);
   });
 });

@@ -25,3 +25,9 @@ export function formLifecycle({ dirty, reviewing = false, unavailable = false, e
     "data-form-refresh": execution.refresh,
   } as const;
 }
+
+/** A draft keeps the revision it was explicitly opened/reloaded against.
+ * A newer observed revision is not permission to publish old draft values. */
+export function draftRevisionConflict(baselineRevision: string, observedRevision: string): boolean {
+  return !baselineRevision || !observedRevision || baselineRevision !== observedRevision;
+}

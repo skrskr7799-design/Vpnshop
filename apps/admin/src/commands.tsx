@@ -36,12 +36,14 @@ type ActionFormPresentation = {
   review?: (facts: Readonly<{ targetId: string; expectedVersion: string; command: Readonly<Command>; reason?: string; context?: string }>) => ReactNode;
 };
 export type Result = CommandReceipt;
-export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, financialFacts, after, context, inlineReply = false, embedded = false, renderFields, onActivityChange, retainWhileActive = false, priority, triggerLabel, iconOnly = false, submitDisabled = false, readUnavailable = false, formPresentation, triggerPresentation, draftDirty }: {
+export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, financialFacts, after, context, inlineReply = false, embedded = false, renderFields, onActivityChange, retainWhileActive = false, priority, triggerLabel, iconOnly = false, submitDisabled = false, readUnavailable = false, formPresentation, triggerPresentation, draftDirty, draftRevisionStale = false, draftReason }: {
   title: string; operation: string; permission: string; target: string | ((body: Command) => string);
   version: string | number; fields?: Field[]; payload?: Command; baseline?: (command: Command) => Record<string, unknown> | undefined; financialFacts?: { amountMinor: unknown; currency: unknown }; after?: (response: Result, command: Command) => unknown; context?: string; inlineReply?: boolean; embedded?: boolean; renderFields?: (pending: boolean) => ReactNode; onActivityChange?: (active: boolean) => void; retainWhileActive?: boolean; priority?: "primary" | "secondary"; triggerLabel?: string; iconOnly?: boolean; submitDisabled?: boolean; readUnavailable?: boolean; formPresentation?: ActionFormPresentation;
   triggerPresentation?: { variant: "group"; description: string };
   /** Optional explicit caller-owned draft evidence. Not a submit/retry guard. */
   draftDirty?: boolean;
+  draftRevisionStale?: boolean;
+  draftReason?: { value: string; onChange: (value: string) => void };
 }) {
   const allowed = useCan(permission);
   const policy = adminCommandPolicy(operation, payload);
@@ -84,7 +86,8 @@ export function Action({ title, operation, permission, target, version, fields =
   const saved = useRef<SavedCommand | null>(null);
   const mounted=useRef(false);
   const readUnavailableRef=useRef(readUnavailable);
-  useLayoutEffect(()=>{readUnavailableRef.current=readUnavailable;},[readUnavailable]);
+  const draftRevisionStaleRef=useRef(draftRevisionStale);
+  useLayoutEffect(()=>{readUnavailableRef.current=readUnavailable; draftRevisionStaleRef.current=draftRevisionStale;},[readUnavailable,draftRevisionStale]);
   useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
   const getSaved=()=>{
     if (!store || typeof target!=="string") return saved.current;
@@ -106,7 +109,7 @@ export function Action({ title, operation, permission, target, version, fields =
   function prepare(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (sending.current || getSaved() || isBlocked() || readUnavailableRef.current) return;
-    if (submitDisabled || (segmentMorph && segmentSaved)) return;
+    if (submitDisabled || draftRevisionStaleRef.current || (segmentMorph && segmentSaved)) return;
     if (store && typeof target==="string") store.dismiss(target);
     const values = new FormData(event.currentTarget);
     const command = { ...payload };
@@ -151,7 +154,7 @@ export function Action({ title, operation, permission, target, version, fields =
   }
   async function execute(prepared = preview, event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
-    if (!prepared || sending.current || retryBlocked || isBlocked() || (readUnavailableRef.current && !getSaved())) return;
+    if (!prepared || sending.current || retryBlocked || isBlocked() || ((readUnavailableRef.current || draftRevisionStaleRef.current) && !getSaved())) return;
     if (store && typeof target==="string" && store.getSnapshot().get(target)?.phase==="sending") return;
     sending.current = true;
     setPending(true);
@@ -170,7 +173,7 @@ export function Action({ title, operation, permission, target, version, fields =
           const { confirmationId } = await api<{ confirmationId: string }>("/auth/step-up", {
             method: "POST", body: { ...prepared, operation, permission, password: values.get("password"), ...(needsCode && { code: values.get("code") }) },
           });
-          if (readUnavailableRef.current || !mounted.current || (scopeStore && isBlocked())) return;
+          if (readUnavailableRef.current || draftRevisionStaleRef.current || !mounted.current || (scopeStore && isBlocked())) return;
           attempt = { targetId, key: crypto.randomUUID(), envelope: { ...envelope, confirmationId } };
         } else {
           attempt = { targetId, key: crypto.randomUUID(), envelope };
@@ -199,6 +202,9 @@ export function Action({ title, operation, permission, target, version, fields =
       setReview(undefined);
       setPreviewOpen(false);
       setResult(response);
+      // Clear only the submitted, non-secret reason; do not claim the terms
+      // are verified or overwrite a newer caller draft.
+      if (draftReason && draftReason.value.trim() === (envelope.reason ?? "")) draftReason.onChange("");
       if (inlineReply && response.result.replied === true) setReplyDraft("");
       // The committed receipt remains authoritative even if refreshing the UI fails.
       // Still deliver the one-time response to the existing caller exactly once.
@@ -251,7 +257,7 @@ export function Action({ title, operation, permission, target, version, fields =
   // never proof that current editor fields were saved or that a refresh succeeded.
   const execution: ExecutionState = pending ? {phase:"working"} :
     outstanding || error?.outcome === "unknown" ? {phase:"unknown"} :
-    conflict ? {phase:"conflict"} :
+    conflict || draftRevisionStale ? {phase:"conflict"} :
     result ? {phase:waiting ? "external-waiting" : "acknowledged",
       ...(error || entry?.phase === "acknowledged" && entry.refreshFailed ? {refresh:"failed" as const} : {})} :
     error?.outcome === "rejected" ? {phase:"rejected"} :
@@ -309,10 +315,11 @@ export function Action({ title, operation, permission, target, version, fields =
         }
       }}>Сгенерировать временный пароль</Button>}
       {(policy.reason || optionalReason) && <FormField label={formPresentation?.reasonLabel ?? (policy.reason ? "Причина изменения" : "Причина изменения (необязательно)")} hint="Укажите причину для журнала действий.">{control =>
-        <Textarea {...control} name="reason" minLength={5} maxLength={500} rows={2} required={policy.reason} />}</FormField>}
+        <Textarea {...control} name="reason" minLength={5} maxLength={500} rows={2} required={policy.reason}
+          {...(draftReason ? {value:draftReason.value, disabled:pending, onChange:(event: React.ChangeEvent<HTMLTextAreaElement>) => draftReason.onChange(event.target.value)} : {})} />}</FormField>}
       {formPresentation?.afterReason?.(pending)}
       {readUnavailable && <p className="admin-meta" role="status">Обновите сведения перед новой операцией.</p>}
-      {!inlineReply && <LivingActionButton disabled={readUnavailable || submitDisabled} type="submit" variant={presentation.danger && !policy.stepUp ? "danger" : "secondary"} working={pending} morph={segmentMorph} completion={segmentMorph && segmentSaved && !error ? {phase:"verified"} : undefined}
+      {!inlineReply && <LivingActionButton disabled={readUnavailable || submitDisabled || draftRevisionStale} type="submit" variant={presentation.danger && !policy.stepUp ? "danger" : "secondary"} working={pending} morph={segmentMorph} completion={segmentMorph && segmentSaved && !error ? {phase:"verified"} : undefined}
         verifiedLabel="Сохранено" label={policy.stepUp ? formPresentation?.prepareLabel ?? "Проверить изменения" : title}/>}
     </form>}
     <SecureConfirmationDialog open={previewOpen} onClose={closePreview} title={formPresentation?.confirmationTitle ?? title} busy={pending} className={["command-confirm", formPresentation && formPresentation.className + "-confirm"].filter(Boolean).join(" ")}
@@ -352,7 +359,8 @@ export function Action({ title, operation, permission, target, version, fields =
             <DialogActions>
               <Button variant="secondary" disabled={pending} onClick={closePreview}>Отмена</Button>
               {readUnavailable && <p className="admin-meta" role="status">Обновите сведения перед новой операцией.</p>}
-              <LivingActionButton disabled={readUnavailable} variant={actionVariant("primary", confirmationImpact)}
+              {draftRevisionStale && <p className="admin-meta" role="status">Ревизия изменилась. Вернитесь к редактору и загрузите актуальные условия.</p>}
+              <LivingActionButton disabled={readUnavailable || draftRevisionStale} variant={actionVariant("primary", confirmationImpact)}
                  icon={confirmationImpact !== "ordinary" ? commandGlyph(operation, preview.command) : undefined}
                  type="submit" working={pending} label={formPresentation?.confirmLabel ?? "Подтвердить и выполнить"} />
             </DialogActions>
