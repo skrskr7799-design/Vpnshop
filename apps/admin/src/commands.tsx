@@ -7,7 +7,7 @@ import { formLifecycle } from "@vpn/ui/forms";
 import { LivingActionButton, LivingActionStatus, FinancialImpact, SecurePanel, SecureConfirmationDialog, Disclosure, Button, Checkbox, CodeDisplay, DialogActions, Feedback, FormField, Input, MessageComposer, PasswordInput, PrecisionInput, Select, Switch, Textarea, type IconName } from "@vpn/ui";
 import { adminCommandPolicy } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type ComponentType } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ChangeEvent, type ReactNode, type ComponentType } from "react";
 import { api } from "./api";
 import { commandFailure, parseCommandReceipt, type CommandReceipt } from "./command-recovery";
 import { useCan, useSession } from "./session";
@@ -257,14 +257,16 @@ export function Action({ title, operation, permission, target, version, fields =
   // never proof that current editor fields were saved or that a refresh succeeded.
   const execution: ExecutionState = pending ? {phase:"working"} :
     outstanding || error?.outcome === "unknown" ? {phase:"unknown"} :
-    conflict || draftRevisionStale ? {phase:"conflict"} :
+    conflict ? {phase:"conflict"} :
     result ? {phase:waiting ? "external-waiting" : "acknowledged",
       ...(error || entry?.phase === "acknowledged" && entry.refreshFailed ? {refresh:"failed" as const} : {})} :
+    draftRevisionStale ? {phase:"conflict"} :
     error?.outcome === "rejected" ? {phase:"rejected"} :
     error ? {phase:"preflight-failed"} : {phase:"ready"};
-  const formAttributes = draftDirty === undefined ? {} : formLifecycle({
-    dirty:draftDirty, reviewing:previewOpen, unavailable:readUnavailable || blockedByOther, execution,
-  });
+  const formAttributes = draftDirty === undefined ? {} : {
+    ...formLifecycle({dirty:draftDirty, reviewing:previewOpen, unavailable:readUnavailable || blockedByOther, execution}),
+    "data-form-revision-conflict": draftRevisionStale || undefined,
+  };
   const resultSource = commandStatusSource(operation);
   const resultStatus = result && contextualStatus(resultSource, result.result.status != null ? "status" : "state", result.result.status ?? result.result.state);
   const content = <>
@@ -316,7 +318,7 @@ export function Action({ title, operation, permission, target, version, fields =
       }}>Сгенерировать временный пароль</Button>}
       {(policy.reason || optionalReason) && <FormField label={formPresentation?.reasonLabel ?? (policy.reason ? "Причина изменения" : "Причина изменения (необязательно)")} hint="Укажите причину для журнала действий.">{control =>
         <Textarea {...control} name="reason" minLength={5} maxLength={500} rows={2} required={policy.reason}
-          {...(draftReason ? {value:draftReason.value, disabled:pending, onChange:(event: React.ChangeEvent<HTMLTextAreaElement>) => draftReason.onChange(event.target.value)} : {})} />}</FormField>}
+          {...(draftReason ? {value:draftReason.value, disabled:pending, onChange:(event: ChangeEvent<HTMLTextAreaElement>) => draftReason.onChange(event.target.value)} : {})} />}</FormField>}
       {formPresentation?.afterReason?.(pending)}
       {readUnavailable && <p className="admin-meta" role="status">Обновите сведения перед новой операцией.</p>}
       {!inlineReply && <LivingActionButton disabled={readUnavailable || submitDisabled || draftRevisionStale} type="submit" variant={presentation.danger && !policy.stepUp ? "danger" : "secondary"} working={pending} morph={segmentMorph} completion={segmentMorph && segmentSaved && !error ? {phase:"verified"} : undefined}
