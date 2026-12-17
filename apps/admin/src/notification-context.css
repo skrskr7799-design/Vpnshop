@@ -1,0 +1,5 @@
+.admin-notification-select {
+  display:inline-flex; align-items:center; gap:6px; min-height:44px;
+  color:var(--mz-secondary); cursor:pointer;
+}
+.admin-notification-select input { width:20px; height:20px; margin:0; flex:none; accent-color:var(--mz-accent); }

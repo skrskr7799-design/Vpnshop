@@ -18,6 +18,7 @@ const dist = resolve(import.meta.dirname, "../dist");
 const profile = await mkdtemp(join(tmpdir(), "mzt-admin-smoke-"));
 const now = new Date().toISOString();
 let signedIn = false;
+let contextNoticeFixture = false;
 let activationFixture = false;
 let activationVersion = 1;
 let allowActivationWithoutReference = false;
@@ -165,7 +166,7 @@ const server = createServer(async (req, res) => {
   if (signedIn && path === "/api/notifications") return json({
     unreadCount: unreadNotices, supportAcceptingNew: true, nextCursor: null,
     items: unreadNotices ? [{ id: "fixture-ticket-event", kind: "CREATED", priority: "URGENT",
-      reference: "case-1", destination: "/support/case-1", createdAt: now }] : [],
+      reference: "case-1", destination: "/support/case-1", createdAt: now }, ...(contextNoticeFixture ? [{id:"fixture-context-event",kind:"CUSTOMER_REPLY",reference:"case-2",destination:"/support/case-2",createdAt:now}] : [])] : [],
   });
   if (signedIn && path === "/api/notifications/read") {
     assert.equal(input.id, "fixture-ticket-event");
@@ -2160,6 +2161,30 @@ try {
   for(let i=0;i<100 && notificationFetches===beforeNotificationRefresh;i++) await delay(50);
   assert.ok(notificationFetches>beforeNotificationRefresh, "Notification toolbar refresh is a real GET, not an acknowledgement");
   assert.equal(noticeReads, 0);
+  // CX-02A: selection reveals context without issuing a write.
+  contextNoticeFixture=true;
+  await until('Boolean(document.querySelector(".admin-notification-panel .admin-read-toolbar button:not(:disabled)"))');
+  await evaluate('document.querySelector(".admin-notification-panel .admin-read-toolbar button").click()');
+  await until('document.querySelectorAll(".admin-notification-select input").length===2');
+  assert.equal(await evaluate('Boolean(document.querySelector(".mz-context-pocket"))'),false);
+  await evaluate('document.querySelectorAll(".admin-notification-select input")[0].click()');
+  await until('document.querySelector(".mz-context-pocket [role=status]")?.textContent==="Выбрано: 1"');
+  assert.ok(await evaluate('Boolean(document.querySelector(".mz-context-pocket a[href=\\\"/support/case-1\\\"]"))'));
+  await evaluate('document.querySelectorAll(".admin-notification-select input")[1].click()');
+  await until('document.querySelector(".mz-context-pocket [role=status]")?.textContent==="Выбрано: 2"');
+  assert.equal(await evaluate('Boolean(document.querySelector(".mz-context-pocket a"))'),false);
+  await until(text("Копировать номера"));
+  await fit();
+  await click("Снять выбор");
+  await until('!document.querySelector(".mz-context-pocket")&&![...document.querySelectorAll(".admin-notification-select input")].some(e=>e.checked)');
+  await evaluate('document.querySelectorAll(".admin-notification-select input")[1].click()');
+  await until('Boolean(document.querySelector(".mz-context-pocket"))');
+  contextNoticeFixture=false;
+  await until('Boolean(document.querySelector(".admin-notification-panel .admin-read-toolbar button:not(:disabled)"))');
+  await evaluate('document.querySelector(".admin-notification-panel .admin-read-toolbar button").click()');
+  await until('document.querySelectorAll(".admin-notification-select input").length===1&&!document.querySelector(".mz-context-pocket")');
+  assert.equal(noticeReads,0,"Context selection and list changes never acknowledge notifications");
+  console.log("CX-02A context selection, available actions, clear and page membership");
   await fit();
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });

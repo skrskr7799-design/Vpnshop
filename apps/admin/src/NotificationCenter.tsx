@@ -13,6 +13,9 @@ import { ErrorSignal } from "@vpn/ui/error-signal";
 import { unknownError, type ErrorPresentation } from "@vpn/shared/errors/core";
 import { useSession } from "./session-context";
 import { ReadListToolbar, readDenied } from "./ReadListToolbar";
+import { ContextPocket, selectedContextRows } from "@vpn/ui/context-pocket";
+import "@vpn/ui/context-pocket/style.css";
+import "./notification-context.css";
 
 type Entry = { id: string; kind: string; createdAt: string; reference: string; destination: string; priority?: string;
   observedAt?: string; freshness?: "FRESH" | "STALE"; };
@@ -33,6 +36,68 @@ const labels: Record<string, string> = {
 
 const notificationPath = "/notifications";
 export const inNotificationCenter = (key: readonly unknown[]) => key[0] === "admin" && key[3] === "notifications";
+
+/** Selection is local to this exact visible page; permission, membership and
+ * stale-state changes remount it, and closing the native dialog disposes it. */
+function NotificationRows({ rows, today, canSelect, busy, mark, close }: {
+  rows: Entry[]; today: string | null; canSelect: boolean; busy?: string;
+  mark: (row: Entry) => void; close: () => void;
+}) {
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+  const chosen = canSelect ? selectedContextRows(rows, selected).filter(row => row.reference) : [];
+  function toggle(id: string) {
+    if (!canSelect || busy) return;
+    setSelected(previous => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }
+  return <>
+    <ContextPocket count={chosen.length} onClear={() => setSelected(new Set())}>
+      {chosen.length === 1 && <Link className="mz-button mz-button--secondary" to={chosen[0].destination} onClick={close}>Открыть событие</Link>}
+      <NotificationReferenceCopy key={JSON.stringify(chosen.map(row => [row.id,row.reference]))} rows={chosen} disabled={!!busy}/>
+    </ContextPocket>
+    {[true, false].map(currentDay => {
+      const group = rows.filter(row => (today !== null && adminDayKey(row.createdAt) === today) === currentDay);
+      return group.length > 0 && <section className="admin-notification-group" key={String(currentDay)}>
+        <h3>{currentDay ? "Сегодня" : "Ранее"}</h3>
+        <ul>{group.map(row => <li key={row.id} className="mz-notification-row">
+          <div className="admin-notification-item">
+            <BellIcon size={15} />
+            <Link to={row.destination} onClick={close}>{labels[row.kind] ?? "Событие"}</Link>
+            {row.priority === "URGENT" && <Status registry={supportPriority} value="URGENT" audience="admin" mode="compact" />}
+            <span className="admin-meta">
+              {row.reference && "№ " + row.reference + " · "}
+              {row.observedAt && (row.freshness === "STALE" ? "Последняя отметка worker · " : "Отметка worker · ")}
+              <time dateTime={row.observedAt ?? row.createdAt}>{adminTime(row.observedAt ?? row.createdAt, "compact")}</time>
+            </span>
+            {canSelect && row.reference && <label className="admin-notification-select">
+              <input type="checkbox" checked={selected.has(row.id)} disabled={!!busy} onChange={() => toggle(row.id)}
+                aria-label={"Выбрать событие " + (labels[row.kind] ?? "Событие") + " № " + row.reference}/>
+              Выбрать
+            </label>}
+          </div>
+          <Button variant="secondary" loading={busy === row.id} disabled={!!busy} onClick={() => mark(row)}>
+            {row.destination.startsWith("/support/") ? "Прочитать до этого события" : "Прочитать"}
+          </Button>
+        </li>)}</ul>
+      </section>;
+    })}
+  </>;
+}
+
+function NotificationReferenceCopy({ rows, disabled }: { rows: Entry[]; disabled: boolean }) {
+  const [feedback, setFeedback] = useState("");
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText([...new Set(rows.map(row => row.reference))].join("\n"));
+      setFeedback("Номера скопированы.");
+    } catch { setFeedback("Не удалось скопировать номера."); }
+  }
+  return <><Button variant="secondary" disabled={disabled} onClick={() => void copy()}>{rows.length === 1 ? "Копировать номер" : "Копировать номера"}</Button>
+    {feedback && <span role="status">{feedback}</span>}</>;
+}
 
 export function NotificationCenter() {
   const me = useSession();
@@ -112,27 +177,8 @@ export function NotificationCenter() {
       {issue && <ErrorSignal presentation={issue} appearance="edge" />}
       {page.data && !page.data.supportAcceptingNew && <p className="admin-meta">Приём новых обращений отключён. История поддержки доступна.</p>}
       {page.data && !page.isPending && !page.isError && !stale && !page.data.items.length && <EmptyState kind={cursor ? "search" : "quiet"} density="compact" title={cursor ? "На этой странице событий нет" : "Непрочитанных событий нет"} icon={BellIcon} />}
-      {[true, false].map(currentDay => {
-        const rows = page.data?.items.filter(row => (today !== null && adminDayKey(row.createdAt) === today) === currentDay) ?? [];
-        return rows.length > 0 && <section className="admin-notification-group" key={String(currentDay)}>
-          <h3>{currentDay ? "Сегодня" : "Ранее"}</h3>
-          <ul>{rows.map(row => <li key={row.id} className="mz-notification-row">
-            <div className="admin-notification-item">
-              <BellIcon size={15} />
-              <Link to={row.destination} onClick={close}>{labels[row.kind] ?? "Событие"}</Link>
-              {row.priority === "URGENT" && <Status registry={supportPriority} value="URGENT" audience="admin" mode="compact" />}
-              <span className="admin-meta">
-                {row.reference && "№ " + row.reference + " · "}
-                {row.observedAt && (row.freshness === "STALE" ? "Последняя отметка worker · " : "Отметка worker · ")}
-                <time dateTime={row.observedAt ?? row.createdAt}>{adminTime(row.observedAt ?? row.createdAt, "compact")}</time>
-              </span>
-            </div>
-            <Button variant="secondary" loading={busy === row.id} disabled={!!busy} onClick={() => void mark(row)}>
-              {row.destination.startsWith("/support/") ? "Прочитать до этого события" : "Прочитать"}
-            </Button>
-          </li>)}</ul>
-        </section>;
-      })}
+      {page.data && <NotificationRows key={JSON.stringify([scope,cursor,stale||page.isError,page.data.items.map(row => [row.id,row.reference,row.destination])])}
+        rows={page.data.items} today={today} canSelect={!stale&&!page.isError} busy={busy} mark={row => void mark(row)} close={close}/>} 
     </Dialog>
   </div>;
 }

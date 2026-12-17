@@ -1,0 +1,9 @@
+.mz-context-pocket {
+  display:grid; gap:8px; min-width:0; padding:12px;
+  border:1px solid var(--mz-line); background:var(--mz-surface);
+  border-radius:var(--mzt-geometry-card);
+}
+.mz-context-pocket-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px; }
+.mz-context-pocket .mz-action-rail { flex-wrap:wrap; min-width:0; }
+.mz-context-pocket .mz-button { min-height:44px; white-space:normal; }
+.mz-context-pocket .mz-button:focus-visible { outline-offset:2px; }
