@@ -924,6 +924,19 @@ try {
   await until('!document.querySelector(".admin-operation-center .mz-processing-progress")');
   assert.deepEqual({commands:commandCalls,stepUps},{commands:centerBefore.commands,stepUps:centerBefore.stepUps});
   console.log("CX-03A operation center real counters, unknown total, denied read and no implicit writes");
+  // CX-03B: explicitly watch one exact operation across SPA navigation.
+  assert.equal(await evaluate('Boolean(document.querySelector(".admin-operation-island"))'),false);
+  await until('(()=>{const b=document.querySelector(".admin-operation-center summary");if(!b?.checkVisibility())return false;b.click();return true;})()');
+  await until(`(()=>{const p=document.querySelector(${JSON.stringify(centerScan+" progress")});return p?.value===50&&p.max===251;})()`);
+  await click("Наблюдать сверку");
+  await until('document.querySelector(".admin-operation-island progress")?.value===50');
+  await evaluate('document.querySelector(".admin-operation-island a").click()');
+  await until('location.pathname==="/operations/inventory"&&document.querySelector(".admin-operation-island progress")?.value===50');
+  await fit();
+  await click("Закрыть наблюдение");
+  await until('!document.querySelector(".admin-operation-island")');
+  assert.deepEqual({commands:commandCalls,stepUps},{commands:centerBefore.commands,stepUps:centerBefore.stepUps});
+  console.log("CX-03B opt-in operation island persists across route, shares exact progress, no writes");
   await send("Page.navigate", { url: origin + "/operations/inventory" });
   await until(`(() => { const p = document.querySelector('.admin-inventory-progress .mz-processing-progress progress'); return p?.value === 50 && p.max === 251; })()`);
   assert.ok(await evaluate(`document.querySelector('.admin-inventory-progress .mz-processing-progress').innerText.includes('Проверено 50 из 251')`));

@@ -1,0 +1,7 @@
+.admin-operation-island {
+  display:grid; gap:10px; min-width:0; max-width:38rem; margin-block-end:16px;
+}
+.admin-operation-island-heading {display:flex; align-items:center; gap:8px; min-width:0;}
+.admin-operation-island-heading svg {flex:none; color:var(--mz-violet);}
+.admin-operation-island-heading h2 {font-size:1rem; margin:0; overflow-wrap:anywhere;}
+.admin-operation-island .admin-meta {margin:0;}

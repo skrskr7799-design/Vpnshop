@@ -5,6 +5,8 @@ import type { ComponentType } from "react";
 import "@vpn/ui/mobile-command-deck/style.css";
 import { InventoryScanProgress } from "./OperationProgress";
 import { OperationCenter } from "./OperationCenter";
+import { OperationWatchProvider, useOperationWatch } from "./operation-watch";
+import { OperationIsland } from "./OperationIsland";
 import { WorkspaceOpening } from "./WorkspaceOpening";
 import { productDiagnosticFacts, serviceDiagnosticFacts, serviceObservationTitle } from "./diagnostic-presentation";
 import { Identity, RecordCard, RecordFacts, RecordList, shortReference } from "@vpn/ui/records";
@@ -224,7 +226,7 @@ function Shell() {
   return hidden ? <SignatureScene brand={<BrandMark />}>
     <div className="admin-signin"><h1>Выход из панели</h1><p role="status">{error || "Выходим…"}</p>
       {error && <Button variant="secondary" onClick={() => void logout()}>Повторить выход</Button>}</div>
-  </SignatureScene> : <div className="shell">
+  </SignatureScene> : <OperationWatchProvider key={session.sessionId ?? session.security.version}><div className="shell">
     <LabyrinthBackground scene="admin" />
     <a className="skip" href="#main" inert={menu}>Перейти к содержимому</a>
     <aside className="sidebar mz-floating-rail" inert={menu} {...geometryAttributes("cipher-duo", "panel")}><div className="admin-brand"><Link to="/" className="mz-brand-home"><BrandMark variant="wordmark" /></Link><span className="admin-product-brand">Управление</span></div>{navigation()}{profile}</aside>
@@ -233,7 +235,7 @@ function Shell() {
       <span className="admin-topbar__context">{active}</span>
       <div className="admin-topbar__identity mz-mobile-tools">{session.permissions.includes("users:read") && <CustomerSearch />}<NotificationCenter /></div>
     </header>
-      <main id="main" className="admin-main" ref={main} tabIndex={-1}><PublicationRecoveryNotice /><DraftNavigationProvider><Outlet /></DraftNavigationProvider></main></div>
+      <main id="main" className="admin-main" ref={main} tabIndex={-1}><OperationIsland/><PublicationRecoveryNotice /><DraftNavigationProvider><Outlet /></DraftNavigationProvider></main></div>
     <MobileCommandDeck label="Разделы администрирования" context="MZT / ADMIN"
       groups={deckGroups} quickPaths={["/", "/users", "/operations"]} pathname={location.pathname}
       open={menu} onOpenChange={setMenu} onNavigate={navigateDeck}
@@ -242,7 +244,7 @@ function Shell() {
         <div className="admin-time-context"><ClockIcon size={15}/><span>Локальное время<br/>{timeContext.zone}{timeContext.offset ? ` · ${timeContext.offset}` : ""}</span></div>
         <Button variant="secondary" onClick={() => void logout()}><LogOutIcon size={16}/>Выйти</Button>
       </div>}/>
-  </div>;
+  </div></OperationWatchProvider>;
 }
 
 function Permit({ permission, children }: { permission: string; children: ReactNode }) {
@@ -770,7 +772,8 @@ function InventoryFindingRecords({ rows, actionsAvailable }: { rows: Row[]; acti
   })}</RecordList>;
 }
 function Inventory() {
-  const state = useAdmin<{ items: import("./views").Row[]; configured: boolean; pageSize: number; cadenceSeconds: number }>("/operations/inventory", 5_000);
+  const watch = useOperationWatch();
+  const state = useAdmin<{ items: import("./views").Row[]; configured: boolean; pageSize: number; cadenceSeconds: number }>("/operations/inventory", watch.ownsPolling && watch.target?.kind === "inventory" ? undefined : 5_000);
   const health = useAdmin<OperationsStatus>("/operations/status", 30_000);
   const panelHealth = health.data?.services.find(source => source.key === "panel");
   const canStart = Boolean(state.data?.configured && !state.isError && !health.isError && panelHealth?.state === "FRESH" && panelHealth.reasonCode !== "PANEL_DISABLED");

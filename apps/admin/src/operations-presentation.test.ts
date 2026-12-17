@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeWarningSeconds, adoptionPreview, canRecheckJobRevision, operationCount, inventoryScanCounts, campaignProcessingState } from "./operations-presentation";
+import { describeWarningSeconds, adoptionPreview, canRecheckJobRevision, operationCount, inventoryScanCounts, campaignProcessingState, operationWatchPath, watchedInventory, operationWatchInterval } from "./operations-presentation";
 describe("warning threshold presentation", () => {
   it.each([[900,"15 мин · 900 сек"],[901,"15 мин 1 с · 901 сек"],[3601,"1 ч 1 с · 3 601 сек"],[86400,"24 ч · 86 400 сек"],[30,"30 с · 30 сек"]])("preserves exact seconds %s", (value, expected) => {
     expect(describeWarningSeconds(value).replace(/\s/g," ")).toBe(expected);
@@ -51,5 +51,27 @@ describe("CX-03 operation evidence", () => {
     expect(campaignProcessingState(undefined)).toBe("Состояние неизвестно");
     expect(campaignProcessingState("bad")).toBe("Состояние неизвестно");
     expect(campaignProcessingState("2026-12-17T10:00:00.000Z")).toBe("Завершена");
+  });
+});
+
+describe("CX-03B explicit operation observation", () => {
+  const inventory = {kind:"inventory",id:"scan-1"} as const;
+  const campaign = {kind:"campaign",id:"campaign-1"} as const;
+  it("uses the exact existing source and selected record", () => {
+    expect(operationWatchPath(inventory)).toBe("/operations/inventory");
+    expect(operationWatchPath(campaign)).toBe("/segments/campaign/campaign-1");
+    expect(watchedInventory(inventory,{items:[{id:"scan-2",status:"COMPLETED"},{id:"scan-1",status:"RUNNING"}]})?.status).toBe("RUNNING");
+    expect(watchedInventory(inventory,{items:[{id:"scan-2",status:"COMPLETED"}]})).toBeUndefined();
+  });
+  it("polls only explicit permitted observations and stops on authoritative terminal state", () => {
+    expect(operationWatchInterval(null,undefined,false)).toBe(false);
+    expect(operationWatchInterval(inventory,undefined,true)).toBe(false);
+    expect(operationWatchInterval(inventory,{items:[{id:"scan-2",status:"COMPLETED"}]},false)).toBe(5000);
+    for (const status of ["COMPLETED","CANCELED","FAILED"]) {
+      expect(operationWatchInterval(inventory,{items:[{id:"scan-1",status}]},false)).toBe(false);
+    }
+    expect(operationWatchInterval(campaign,{total:5,processed:5,completedAt:null},false)).toBe(4000);
+    expect(operationWatchInterval(campaign,{total:5,processed:5,completedAt:"2026-12-17T10:00:00.000Z"},false)).toBe(false);
+    expect(operationWatchInterval(campaign,undefined,true)).toBe(false);
   });
 });

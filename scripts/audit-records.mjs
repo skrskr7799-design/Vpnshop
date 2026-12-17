@@ -119,8 +119,8 @@ assert.ok(admin.includes('id={"compact-row-" + ticket.id}') && admin.includes('d
 const staffPasskeys=await read("apps/admin/src/StaffPasskeys.tsx");
 assert.ok(staffPasskeys.includes('<RecordCard density="compact"') && staffPasskeys.includes('<RecordFacts density="compact"') && staffPasskeys.includes('<SecuritySymbol kind="passkey"'), "Staff passkey records use shared cards, facts and biometric symbol");
 // CX-03A: the existing progress projection moved into a shared admin adapter.
-const [operationProgress,operationCenter,audiences]=await Promise.all([
-  "apps/admin/src/OperationProgress.tsx","apps/admin/src/OperationCenter.tsx","apps/admin/src/Audiences.tsx"
+const [operationProgress,operationCenter,audiences,operationIsland]=await Promise.all([
+  "apps/admin/src/OperationProgress.tsx","apps/admin/src/OperationCenter.tsx","apps/admin/src/Audiences.tsx","apps/admin/src/OperationIsland.tsx"
 ].map(read));
 assert.ok(operationProgress.includes('import { ProcessingProgress, processingFraction } from "@vpn/ui/progress"') &&
   operationProgress.includes('<ProcessingProgress label="Прогресс сверки"') &&
@@ -134,7 +134,8 @@ assert.ok(operationCenter.includes('import { InventoryScanProgress, CampaignProc
   operationCenter.includes('<CampaignProcessingProgress row={query.data}/>') &&
   audiences.includes('import { CampaignProcessingProgress } from "./OperationProgress"') &&
   audiences.includes('<CampaignProcessingProgress row={query.data}/>'),"Operation center and original campaign results reuse the same projections");
-for(const [name,source] of [["workspace",workspace],["operation progress",operationProgress],["operation center",operationCenter],["audiences",audiences]]) {
+assert.ok(workspace.includes("<OperationIsland/>") && operationIsland.includes("<InventoryScanProgress row={row} showStatus/>") && operationIsland.includes("<CampaignProcessingProgress row={data}/>"),"Route-persistent island reuses the same operation projections");
+for(const [name,source] of [["workspace",workspace],["operation progress",operationProgress],["operation center",operationCenter],["audiences",audiences],["operation island",operationIsland]]) {
   assert.doesNotMatch(source,/<progress\b/,name+": no independent native progress implementation");
 }
 assert.ok(admin.includes('recordCards={compactRecords}') && admin.includes('!["/users", "/staff", "/plans", "/support/cases", "/audit"].includes(path)'), "Ordinary List records use shared compact geometry without overriding specialized records");

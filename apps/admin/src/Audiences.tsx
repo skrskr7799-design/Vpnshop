@@ -4,6 +4,7 @@ import { audienceStatusSource } from "./status-presentation";
 import { Button, Card, DataListCount, FormField, PageHeader, Select } from "@vpn/ui";
 import { useId, useState } from "react";
 import { CampaignProcessingProgress } from "./OperationProgress";
+import { useOperationWatch } from "./operation-watch";
 import { AudienceCsvExport } from "./AudienceCsvExport";
 import { ReadListToolbar, readDenied } from "./ReadListToolbar";
 import { Action, type Field } from "./commands";
@@ -54,9 +55,10 @@ function Confirmation({ preview, onResult, onActivityChange, active }: { preview
 }
 
 function CampaignResults({ id }: { id: string }) {
+  const watch = useOperationWatch();
   const [after, setAfter] = useState<string>();
   const query = useAdmin<{ items: Row[]; total: number; processed: number; completedAt: string | null; next: string | null }>(
-    "/segments/campaign/" + id + (after ? "?after=" + encodeURIComponent(after) : ""), 4000);
+    "/segments/campaign/" + id + (after ? "?after=" + encodeURIComponent(after) : ""), !after && watch.ownsPolling && watch.target?.kind==="campaign" && watch.target.id===id ? undefined : 4000);
   return <Card className="panel"><h2>Результаты рассылки</h2>
     <RequestState state={query} layout="compact-records" label="Получаем результаты рассылки…" retryInToolbar={!readDenied(query)} />
     {!readDenied(query) && <ReadListToolbar label="Управление результатами рассылки" state={query} refreshLabel="Обновить результаты рассылки"

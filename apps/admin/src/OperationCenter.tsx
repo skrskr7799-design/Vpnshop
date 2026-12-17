@@ -1,17 +1,19 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import { Card, Disclosure, FormField, Select, DataListCount, buttonClass } from "@vpn/ui";
+import { ActionRail, Button, Card, Disclosure, FormField, Select, DataListCount, buttonClass } from "@vpn/ui";
 import { RecordList, RecordCard, shortReference } from "@vpn/ui/records";
 import { InventoryScanProgress, CampaignProcessingProgress } from "./OperationProgress";
 import { adminTime, adminNumber } from "./format-presentation";
 import { useCan } from "./session-context";
 import { RequestState, useAdmin, type Row } from "./views";
 import { ReadListToolbar, readDenied } from "./ReadListToolbar";
+import { useOperationWatch } from "./operation-watch";
 
 /** Read-only sources reuse existing query keys and endpoint RBAC.
  * Mount only on explicit expansion. No shell polling, task queue or write commands. */
 function InventoryOperations() {
-  const query = useAdmin<{ items: Row[] }>("/operations/inventory",5000);
+  const watch = useOperationWatch();
+  const query = useAdmin<{ items: Row[] }>("/operations/inventory",watch.ownsPolling && watch.target?.kind==="inventory" ? undefined : 5000);
   const rows = readDenied(query) || query.isError ? undefined : query.data?.items;
   const active = rows?.filter(row => row.status === "QUEUED" || row.status === "RUNNING");
   return <section aria-label="Сверка в центре операций">
@@ -20,16 +22,19 @@ function InventoryOperations() {
     {active && (active.length ? <RecordList label="Текущие сверки">{active.map(row => <li key={row.id}>
       <RecordCard density="compact" reference="Запуск сверки" title={"Сверка · "+shortReference(row.id)}
         body={<InventoryScanProgress row={row} showStatus/>}
-        action={<Link to={"/operations/inventory/"+encodeURIComponent(row.id)} className={buttonClass("secondary")}>Посмотреть расхождения</Link>}/>
+        action={<ActionRail label="Действия наблюдения" appearance="individual"><Link to={"/operations/inventory/"+encodeURIComponent(row.id)} className={buttonClass("secondary")}>Посмотреть расхождения</Link>
+          <Button variant="secondary" disabled={watch.target?.kind==="inventory" && watch.target.id===row.id} onClick={() => watch.setTarget({kind:"inventory",id:row.id})}>Наблюдать сверку</Button></ActionRail>}/>
     </li>)}</RecordList> : <p className="admin-meta">В полученном списке нет активных сверок.</p>)}
     {!readDenied(query) && <Link to="/operations/inventory" className="mz-navigation-link">История сверок</Link>}
   </section>;
 }
 function CampaignObservation({ id }: { id: string }) {
-  const query = useAdmin<{ processed: number; total: number; completedAt: string | null }>("/segments/campaign/"+encodeURIComponent(id),4000);
+  const watch = useOperationWatch();
+  const query = useAdmin<{ processed: number; total: number; completedAt: string | null }>("/segments/campaign/"+encodeURIComponent(id),watch.ownsPolling && watch.target?.kind==="campaign" && watch.target.id===id ? undefined : 4000);
   return <>
     <RequestState state={query} layout="compact-records" label="Получаем состояние рассылки…"/>
-    {query.data && !query.isError && !readDenied(query) && <CampaignProcessingProgress row={query.data}/>}
+    {query.data && !query.isError && !readDenied(query) && <><CampaignProcessingProgress row={query.data}/>
+      <Button variant="secondary" disabled={watch.target?.kind==="campaign" && watch.target.id===id} onClick={() => watch.setTarget({kind:"campaign",id})}>Наблюдать рассылку</Button></>}
   </>;
 }
 function CampaignOperations() {

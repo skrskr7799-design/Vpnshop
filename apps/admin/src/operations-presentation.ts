@@ -44,3 +44,19 @@ export function campaignProcessingState(completedAt: unknown): string {
   return typeof completedAt === "string" && parseDisplayInstant(completedAt) !== null ? "Завершена" :
     completedAt === null ? "В обработке" : "Состояние неизвестно";
 }
+
+export type OperationTarget = { kind: "inventory" | "campaign"; id: string };
+export type OperationObservation = { items?: (Record<string, unknown> & {id:string})[]; processed?: number; total?: number; completedAt?: string | null };
+/** Reuse the source page's exact cache identity. Never substitute a different run. */
+export function operationWatchPath(target: OperationTarget) {
+  return target.kind === "inventory" ? "/operations/inventory" : "/segments/campaign/" + encodeURIComponent(target.id);
+}
+export function watchedInventory(target: OperationTarget, observation: OperationObservation | undefined) {
+  return target.kind === "inventory" ? observation?.items?.find(row => row.id === target.id) : undefined;
+}
+export function operationWatchInterval(target: OperationTarget | null, observation: OperationObservation | undefined, denied: boolean): number | false {
+  if (!target || denied) return false;
+  if (target.kind === "campaign") return campaignProcessingState(observation?.completedAt) === "Завершена" ? false : 4000;
+  const row = watchedInventory(target, observation);
+  return row && ["COMPLETED","CANCELED","FAILED"].includes(String(row.status)) ? false : 5000;
+}
