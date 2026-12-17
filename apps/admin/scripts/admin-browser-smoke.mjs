@@ -144,6 +144,7 @@ const staff = { username: "team-operator", id: "staff-001", email: "team@example
 const session = { id: "session-fixture-001", userAgent: "Raw fixture UA must not render", current: true, state: "ACTIVE", createdAt: now, lastSeenAt: now, expiresAt: now, revokedAt: null,
   client: { deviceType: "mobile", browser: "Safari", os: "iOS" }, network: { prefix: "192.0.2.0/24", source: "login", approximateCity: null } };
 const expiredSession = { ...session, id: "session-expired", current: false, state: "EXPIRED", client: null, network: { prefix: null, source: "login" } };
+let auditComparisonFixture=false;
 const historical = { id: "audit-fixture-001", action: "plan.publish", actorId: staff.id, actorUsername: staff.username, permission: "plans:write",
   entityId: plan.id, commandId: "local-audit-command", reason: "Локальная проверка", createdAt: now };
 const listCustomer = Array.from({ length: 1010 }, (_, index) => index === 0 ? customer : {
@@ -284,7 +285,7 @@ const server = createServer(async (req, res) => {
   }
   if (path === "/api/auth/staff-passkeys") { staffKeyReads++; return json({ items: [{ id: "fixture-staff-key", label: "Ключ сотрудника", createdAt: now, lastUsedAt: null }] }); }
   if (path === "/api/audit") return json(pages([historical]));
-  if (path === "/api/audit/audit-fixture-001") return json(historical);
+  if (path === "/api/audit/audit-fixture-001") return json(auditComparisonFixture ? {...historical,action:"staff.role",outcome:"SUCCEEDED",entityId:staff.id,delta:{userId:staff.id,before:"SUPPORT",after:"ADMIN",version:3}} : historical);
   if (path === "/api/subscriptions") {
     const distant = "2101-01-02T01:00:00.000Z";
     const current = { id: "cc936e84-5d6d-44a2-b783-257a666c10e1", userId: customer.id, customer: customer.email,
@@ -2741,6 +2742,14 @@ try {
 
     await click("Публикация тарифа");
     await until(text(historical.action));
+    assert.ok(await evaluate('document.querySelector(".admin-audit-comparison").textContent.includes("не зафиксированы")&&!document.querySelector(".admin-audit-comparison .mz-impact-preview")'));
+    auditComparisonFixture=true;
+    await send("Page.navigate",{url:origin+"/audit/audit-fixture-001"});
+    await until('Boolean(document.querySelector(".admin-audit-comparison .mz-impact-row[data-comparison-state=changed]"))');
+    assert.ok(await evaluate('(()=>{const e=document.querySelector(".admin-audit-comparison .mz-impact-values");return e.textContent.includes("До")&&e.textContent.includes("После")&&e.textContent.includes("Поддержка")&&e.textContent.includes("Администратор")&&!e.textContent.includes("Предлагаемое");})()'));
+    await fit();
+    auditComparisonFixture=false;
+    console.log("CX-05 historical audit comparison from recorded result, unavailable fallback");
     await send("Page.navigate", { url: origin + "/users?status=ACTIVE&cursor=1000" });
     await until(text("10 на странице"));
     assert.equal(await evaluate("document.querySelectorAll('.mz-table-scroll tbody tr').length"), 10);

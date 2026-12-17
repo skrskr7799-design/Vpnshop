@@ -604,22 +604,22 @@ export function SecureConfirmationDialog({ impact = "ordinary", className = "", 
 export type ImpactAppearance = "table" | "delta" | "split" | "flow";
 export type ImpactRow = { key: string; label: string; prior: ReactNode; next: ReactNode; state: "changed" | "unchanged" | "unknown"; delta?: string };
 /** Pure presentation: values are supplied by the caller, never inferred from UI. */
-export function ImpactPreview({ rows, appearance = "table" }: { rows: readonly ImpactRow[]; appearance?: ImpactAppearance }) {
+export function ImpactPreview({ rows, appearance = "table", historical = false }: { rows: readonly ImpactRow[]; appearance?: ImpactAppearance; historical?: boolean }) {
   const table = <table className="command-comparison mz-impact-table" role="table" aria-label="Сравнение версий">
     <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader" className="command-comparison-field">Параметр</th>
-      <th scope="col" role="columnheader">Текущая версия</th><th scope="col" role="columnheader">Новая версия</th></tr></thead>
+      <th scope="col" role="columnheader">{historical ? "До" : "Текущая версия"}</th><th scope="col" role="columnheader">{historical ? "После" : "Новая версия"}</th></tr></thead>
     <tbody role="rowgroup">{rows.map(row=><tr key={row.key} role="row" data-comparison-field={row.key}>
       <th scope="row" role="rowheader">{row.label}</th><td role="cell">{row.prior}</td><td role="cell">{row.next}</td>
     </tr>)}</tbody></table>;
   const differences=rows.filter(row=>row.state!=="unchanged");
   const unchanged=rows.length-differences.length;
-  return <section className="mz-impact-preview" data-appearance={appearance} aria-label="Предпросмотр изменений">
+  return <section className="mz-impact-preview" data-appearance={appearance} aria-label={historical ? "Зафиксированные изменения" : "Предпросмотр изменений"}>
     {appearance==="table" ? table : appearance==="delta" ? <>
       <div className="mz-impact-list">
         {differences.map(row=><div className="mz-impact-row" data-impact-field={row.key} data-comparison-state={row.state} key={row.key}>
           <div className="mz-impact-row-heading"><strong>{row.label}</strong>{row.delta && <span className="mz-impact-delta">{row.delta}</span>}</div>
-          <div className="mz-impact-values"><div><span>Текущее</span><div>{row.prior}</div></div>
-            <ArrowRightIcon size={18}/><div><span>Предлагаемое</span><div>{row.next}</div></div></div>
+          <div className="mz-impact-values"><div><span>{historical ? "До" : "Текущее"}</span><div>{row.prior}</div></div>
+            <ArrowRightIcon size={18}/><div><span>{historical ? "После" : "Предлагаемое"}</span><div>{row.next}</div></div></div>
           {row.state==="unknown" && <p className="mz-impact-note">Изменение нельзя точно сравнить.</p>}
         </div>)}
       </div>
@@ -628,7 +628,7 @@ export function ImpactPreview({ rows, appearance = "table" }: { rows: readonly I
     </> : <div className="mz-impact-versions">
       {(["prior","next"] as const).map((side,index)=><Fragment key={side}>
         {index===1 && <span className="mz-impact-flow-arrow"><ArrowRightIcon size={20}/></span>}
-        <section className="mz-impact-version" data-side={side}><h3>{side==="prior"?"Текущая версия":"Предлагаемая версия"}</h3>
+        <section className="mz-impact-version" data-side={side}><h3>{side==="prior"?(historical?"До":"Текущая версия"):(historical?"После":"Предлагаемая версия")}</h3>
           <dl>{rows.map(row=><div key={row.key}><dt>{row.label}</dt><dd>{row[side]}</dd></div>)}</dl></section>
       </Fragment>)}
     </div>}

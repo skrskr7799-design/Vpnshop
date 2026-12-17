@@ -15,6 +15,8 @@ import { LivingMetric, metricCount } from "@vpn/ui/living-metrics";
 import "@vpn/ui/living-metrics/style.css";
 import { EventLogEntry, TimelineEntry } from "@vpn/ui/events";
 import { auditEventPresentation } from "./event-presentation";
+import { recordedAuditChange } from "./support-audit-presentation";
+import "./support-audit.css";
 import { metricAttention } from "@vpn/ui/status/registry/services";
 import { observationPresentation } from "./status-presentation";
 import { StatusView } from "@vpn/ui/status";
@@ -344,6 +346,16 @@ const listEmptyTitles: Record<string, string> = {
 };
 // Only map known codes to descriptions supported by the event itself. Keep raw code in detail.
 // Audit action names and symbols are resolved together in event-presentation.ts.
+/** Historical result only. Keep the complete original audit facts beneath the comparison. */
+export function AuditRecordDetail({row}:{row:Row}) {
+  const change=recordedAuditChange(row);
+  return <section className="mz-card panel admin-audit-comparison">
+    <h2>Зафиксированные изменения</h2>
+    {change ? <ImpactPreview appearance="delta" historical rows={[{key:"recorded-change",...change}]}/> :
+      <p className="admin-meta">Сопоставимые значения до и после не зафиксированы в доступном результате. Ниже — исходные сведения записи.</p>}
+    <Facts statusSource="/audit" data={row}/>
+  </section>;
+}
 function AuditEvents({ rows }: { rows: Row[] }) {
   const location = useLocation();
   return <EventLog>{rows.map((row, index) => {
