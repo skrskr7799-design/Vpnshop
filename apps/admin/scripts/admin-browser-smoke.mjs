@@ -104,6 +104,8 @@ let campaignCursorFetches = 0;
 let campaignFirstFetches = 0;
 let serviceReads = 0;
 let versionReads = 0;
+let planHistoryPagination = false;
+let planHistoryCursorReads = 0;
 let pendingSchedule = false;
 let registrationReads = 0;
 let holdRegistrationRead = false;
@@ -359,6 +361,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/plans") return json(pages([plan]));
   if (path === "/api/plans/fixture-plan/versions") {
     versionReads++;
+    if (searchParams.get("cursor") === "offer-history-older") planHistoryCursorReads++;
     if(planVersionReadStatus!==200)return json({error:{code:planVersionReadStatus===403?"FORBIDDEN":"INTERNAL"}},planVersionReadStatus);
     const current = { id: "offer-002", version: 2, name: plan.name, amount: 11000, currency: "RUB", deviceLimit: 5,
       durationMonths: 1, publishedAt: now, withdrawnAt: null, priceActive: true, catalogAvailable: true };
@@ -366,7 +369,8 @@ const server = createServer(async (req, res) => {
     return json({ plan, currentOffers: [current, usd], ...pages([
       { id: "offer-001", version: 1, name: plan.name, amount: 9000, currency: "RUB", deviceLimit: 3, durationMonths: 1, withdrawnAt: now },
       current,
-    ]), publications: pendingSchedule ? [{ id: "pending", status: "SCHEDULED", dueAt: new Date(Date.now()+3600000).toISOString(),
+    ]), ...(planHistoryPagination && !searchParams.has("cursor") ? {nextCursor:"offer-history-older"} : {}),
+    publications: pendingSchedule ? [{ id: "pending", status: "SCHEDULED", dueAt: new Date(Date.now()+3600000).toISOString(),
       name: "Будущая публикация", amountMinor: 13000, currency: "RUB", durationMonths: 1 }] : [] });
   }
   if (path === "/api/plans/fixture-plan/publications") {
@@ -2781,6 +2785,68 @@ try {
     assert.equal(await evaluate(unloadPrevented),false,"Leaving disposes both draft registrations");
     assert.deepEqual({commandCalls,stepUps},beforeNavigation,"Navigation guard never submits commands");
     console.log("CX-01B.2 link/POP cancellation, dirty-only beforeunload and multi-draft discard");
+
+    // CX-01E: genuine history pagination goes through React Router, not a
+    // synthetic pushState. A cancelled transition must never fetch its page.
+    planHistoryPagination=true;
+    await roleVisit("/plans/fixture-plan");
+    await until(text("История предложений"));
+    await click("Изменить условия");
+    await fillOfferPrice("123,45");
+    await fill("reason","Черновик перед пагинацией");
+    await until(offerPhase("dirty",true));
+    const beforeIntegration={commandCalls,stepUps};
+    const beforeCursorReads=planHistoryCursorReads;
+    const nextOfferHistory='[aria-label="Управление историей предложений"] button[aria-label="Следующая страница"]';
+    await until(`Boolean(document.querySelector(${JSON.stringify(nextOfferHistory)})?.checkVisibility())`);
+    await evaluate(`(()=>{const b=document.querySelector(${JSON.stringify(nextOfferHistory)});b.focus();b.click();})()`);
+    await until(text("Покинуть страницу?"));
+    await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+    await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+    await until(`!document.querySelector("dialog[open]")&&location.search===""&&document.activeElement.matches(${JSON.stringify(nextOfferHistory)})`);
+    assert.equal(planHistoryCursorReads,beforeCursorReads,"Cancelled query navigation must not fetch its destination");
+    assert.equal((await previewFacts(offerForm)).price,"123,45 ₽");
+    assert.equal(await evaluate(`document.querySelector('${offerForm} textarea[name=reason]').value`),"Черновик перед пагинацией");
+    await evaluate(`document.querySelector(${JSON.stringify(nextOfferHistory)}).click()`);
+    await until(text("Покинуть страницу?"));
+    await click("Уйти без сохранения");
+    await until('location.search==="?cursor=offer-history-older"&&Boolean(document.querySelector(".admin-plan-overview"))&&!document.querySelector("dialog[open]")');
+    assert.ok(planHistoryCursorReads>beforeCursorReads,"Confirmed query navigation fetches the requested page");
+    await until(`document.querySelector('${offerForm} input[name=amountMajor]')?.value===${JSON.stringify(originalOfferPrice)}`);
+    assert.equal(await evaluate(unloadPrevented),false,"Confirmed query navigation discards local draft");
+    await evaluate(`(()=>{const e=document.querySelector('${offerForm}');if(!e.open)e.querySelector("summary").click();})()`);
+    await until(`document.querySelector('${offerForm} [data-offer-card=preview]')?.checkVisibility()`);
+    for(const width of [320,390,1440]){
+      await roleViewport(width);
+      await fit();
+      assert.ok(await evaluate(`(()=>{const card=document.querySelector('${offerForm} [data-offer-card=preview]');const button=card.querySelector("button"),r=card.getBoundingClientRect();return card.checkVisibility()&&r.left>=-1&&r.right<=innerWidth+1&&card.scrollWidth<=card.clientWidth+1&&button.disabled&&button.type==="button"&&button.offsetHeight>=44;})()`),"Preview card fits and stays noninteractive at "+width);
+    }
+    await roleViewport(390);
+    await fillOfferPrice("123,45");
+    await until(offerPhase("dirty",true));
+    assert.equal(await evaluate(unloadPrevented),true);
+    planVersionReadStatus=403;
+    await clickRead("Обновить данные");
+    await until('!document.querySelector(".admin-plan-overview, [data-offer-card=preview]")&&document.body.innerText.includes("Недостаточно прав")');
+    assert.equal(await evaluate(unloadPrevented),false,"Denied read removes protected draft and registration");
+    assert.equal(await evaluate('Boolean(document.querySelector("dialog[open]"))'),false);
+    planVersionReadStatus=200;
+    planHistoryPagination=false;
+    await roleVisit("/plans/fixture-plan");
+    await until(text("История предложений"));
+    await click("Изменить условия");
+    await until(offerPhase("pristine",false));
+    assert.equal((await previewFacts(offerForm)).price,"110,00 ₽","Restored permission cannot restore discarded local edits");
+    await fillOfferPrice("123,45");
+    await until(offerPhase("dirty",true));
+    await menu("Выйти");
+    await until('location.pathname==="/login"&&document.body.innerText.includes("Вход")&&!document.querySelector("[data-offer-card=preview],dialog[open]")');
+    assert.equal(signedIn,false,"Actual logout reaches server");
+    assert.equal(await evaluate(unloadPrevented),false,"Logout removes draft registry");
+    assert.deepEqual({commandCalls,stepUps},beforeIntegration,"Pagination, discarded draft, denied read and logout do not dispatch publication commands");
+    console.log("CX-01E query navigation Escape/focus, exact preview reflow, denied read disposal and actual logout");
+    // Subsequent independent role fixtures begin with a fresh signed-in document.
+    signedIn=true;
     customerPortalFixture=true;
     panelDevicesReady=true;
     holdPanelAccessRead=true;
