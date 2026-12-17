@@ -736,6 +736,39 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(self.live, self.original)
         self.assertIsNone(self.deployment.read_pending())
 
+    def test_panel_configure_route_and_secret_lifecycle(self):
+        for role in ("single", "core"):
+            cli.atomic(self.deployment.state / "role", (role + "\n").encode())
+            with patch.object(cli, "module", return_value=preflight):
+                editor = cli.ConfigurationEditor(self.deployment, self.release)
+            squad = "11111111-1111-4111-8111-111111111111"
+            answers = ["true", "primary", "http://panel:3000", "https://links.example.test", "", squad] + [""] * 7 + ["true"]
+            with patch.object(cli, "tty_read", side_effect=answers), patch.object(cli.getpass, "getpass",
+                    side_effect=["opaque-token", "opaque-key"]):
+                editor.panel()
+            self.assertEqual(editor.settings["REMNAWAVE_REVISION_MODE"], "production")
+            self.assertEqual(editor.settings["REMNAWAVE_TRUSTED_PROXY_HEADERS"], "true")
+            self.assertNotIn("opaque", str(editor.contents()))
+            with patch.object(cli, "manifest", return_value=({"EDGE_IMAGE": "fixture"}, {}, {})), \
+                 patch.object(preflight, "host_ownership", return_value=lambda value: value), patch.object(cli.os, "chown"):
+                editor.save_panel_files()
+                token = self.deployment.secrets / "remnawave_staging_token"
+                self.assertEqual(token.read_text(), "opaque-token\n")
+                self.assertEqual(token.stat().st_mode & 0o777, 0o400)
+                inode = token.stat().st_ino
+                editor.save_panel_files()
+                self.assertEqual(token.stat().st_ino, inode)
+                with patch.object(cli, "tty_read", side_effect=["", "", "https://panel.example.test"] + [""] * 11), \
+                     patch.object(cli.getpass, "getpass", side_effect=["replacement", ""]):
+                    editor.panel()
+                editor.save_panel_files()
+                self.assertEqual(token.read_text(), "replacement\n")
+            self.assertEqual(editor.settings["REMNAWAVE_BINDING_ORIGIN"], "http://panel:3000")
+            with patch.object(cli, "tty_read", return_value="false"):
+                editor.panel()
+            self.assertEqual(editor.settings["MZT_ENABLE_PANEL_EGRESS"], "0")
+            self.assertEqual(editor.settings["REMNAWAVE_REVISION_MODE"], "off")
+
     def test_configure_discard_keeps_both_draft_files_and_avoids_apply(self):
         before = self.deployment.draft_contents()
         cli.atomic(self.deployment.state / "role", b"single\n")

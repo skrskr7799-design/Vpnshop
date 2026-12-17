@@ -179,7 +179,7 @@ export async function requestRevisionCheck(job: RevisionJob) {
   });
 }
 
-export const bindingIdentityMatches = (binding: PanelBinding, user: PanelUser) =>
+export const bindingIdentityMatches = (binding: PanelBinding, user: Pick<PanelUser, "id" | "username" | "marker">) =>
   Number.isSafeInteger(user.id) && user.id > 0 && user.username === binding.username && user.marker === binding.marker &&
   (binding.remoteUserId === null || BigInt(user.id) === binding.remoteUserId);
 

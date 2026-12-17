@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { buildApp } from "../../app";
+import { stagingPanel } from "../../config/staging-panel";
+import { PANEL_USER } from "../remnawave/remnawave.fixtures";
 import { env } from "../../config/env";
 import { prisma } from "../../lib/prisma";
 import { resetDatabase } from "../../test/db";
@@ -642,7 +644,20 @@ it("atomically reserves two customer rotations and reconciles a lost response wi
     expect(rotate).toHaveBeenCalledTimes(1);
     expect((await app.inject({ ...base, url: management })).body).not.toContain(shortUuid);
     await dueAccess();
-    await processPanelAccess(panel);
+    // Reconcile the original target after switching the management route.
+    vi.stubEnv("REMNAWAVE_BINDING_ORIGIN", panel.origin);
+    vi.stubEnv("REMNAWAVE_STAGING_ORIGIN", "http://private:3100");
+    vi.stubEnv("REMNAWAVE_ACCESS_WRITES_ENABLED", "true");
+    const remote = fixture.current!;
+    const read = vi.fn(async (url: string) => Response.json({ response: String(url).endsWith("/metadata")
+      ? { version: "3.4.11" }
+      : { ...PANEL_USER, id: remote.id, username: remote.username, description: remote.marker, shortUuid } }));
+    vi.stubGlobal("fetch", read);
+    try {
+      await processPanelAccess(stagingPanel(1000)!.panel);
+      expect(read).toHaveBeenCalledTimes(3);
+      expect(await prisma.panelBinding.count()).toBe(1);
+    } finally { vi.unstubAllGlobals(); }
     expect(rotate).toHaveBeenCalledTimes(1);
     expect(await prisma.panelAccessAction.findUnique({ where: { id: a.json().id } })).toMatchObject({ status: "CONFIRMED" });
 
