@@ -3,8 +3,7 @@ import { adminTime, adminNumber } from "./format-presentation";
 import { audienceStatusSource } from "./status-presentation";
 import { Button, Card, DataListCount, FormField, PageHeader, Select, buttonClass } from "@vpn/ui";
 import { useId, useState } from "react";
-import { ProcessingProgress } from "@vpn/ui/progress";
-import "@vpn/ui/progress/style.css";
+import { CampaignProcessingProgress } from "./OperationProgress";
 import { ReadListToolbar, readDenied } from "./ReadListToolbar";
 import { Action, type Field } from "./commands";
 import { useCan } from "./session-context";
@@ -64,9 +63,7 @@ function CampaignResults({ id }: { id: string }) {
       onNext={query.data?.next ? () => setAfter(query.data?.next ?? undefined) : undefined} nextLabel="Далее" />}
     {query.data && !readDenied(query) && <>
       {query.isError && <p className="mz-load-stale-list" role="status">Показаны последние доступные данные.</p>}
-      <ProcessingProgress label="Обработка получателей" value={query.data.processed} total={query.data.total}
-        summary={adminNumber(query.data.processed) + " из " + adminNumber(query.data.total)}
-        status={query.data.completedAt ? "Завершена" : "В обработке"} />
+      <CampaignProcessingProgress row={query.data}/>
       <Table recordCards statusSource="audience-notice" rows={query.data.items} emptyConfirmed={!query.isPending && !query.isError} paginated={Boolean(after)} emptyTitle="Результатов обработки пока нет" columns={["id", "status"]} />
     </>}
   </Card>;

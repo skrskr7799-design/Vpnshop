@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeWarningSeconds, adoptionPreview, canRecheckJobRevision } from "./operations-presentation";
+import { describeWarningSeconds, adoptionPreview, canRecheckJobRevision, operationCount, inventoryScanCounts, campaignProcessingState } from "./operations-presentation";
 describe("warning threshold presentation", () => {
   it.each([[900,"15 мин · 900 сек"],[901,"15 мин 1 с · 901 сек"],[3601,"1 ч 1 с · 3 601 сек"],[86400,"24 ч · 86 400 сек"],[30,"30 с · 30 сек"]])("preserves exact seconds %s", (value, expected) => {
     expect(describeWarningSeconds(value).replace(/\s/g," ")).toBe(expected);
@@ -32,5 +32,24 @@ describe("revision-bound job recheck presentation", () => {
   });
   it.each([[3,4],[null,null],[undefined,undefined],[3,undefined],["3","3"],[3,"3"],[-1,-1],[1.5,1.5],[Infinity,Infinity],[NaN,NaN],[Number.MAX_SAFE_INTEGER+1,Number.MAX_SAFE_INTEGER+1]])("rejects absent, invalid or obsolete revision evidence %#", (revision, current) => {
     expect(canRecheckJobRevision(revision, current)).toBe(false);
+  });
+});
+
+describe("CX-03 operation evidence", () => {
+  it.each([null,undefined,-1,1.5,NaN,Infinity,"12",Number.MAX_SAFE_INTEGER+1])("rejects invalid count %#", value => {
+    expect(operationCount(value)).toBeNull();
+  });
+  it("accepts explicit zero and valid integer counts", () => {
+    expect(operationCount(0)).toBe(0);
+    expect(operationCount(50)).toBe(50);
+    expect(inventoryScanCounts(50,"251")).toEqual({value:50,total:251});
+    expect(inventoryScanCounts(50,null)).toEqual({value:50,total:null});
+    expect(inventoryScanCounts(50,"0xFF")).toEqual({value:50,total:null});
+  });
+  it("completion requires a real timestamp, not processed count", () => {
+    expect(campaignProcessingState(null)).toBe("В обработке");
+    expect(campaignProcessingState(undefined)).toBe("Состояние неизвестно");
+    expect(campaignProcessingState("bad")).toBe("Состояние неизвестно");
+    expect(campaignProcessingState("2026-12-17T10:00:00.000Z")).toBe("Завершена");
   });
 });

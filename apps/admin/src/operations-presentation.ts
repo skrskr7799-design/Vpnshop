@@ -31,3 +31,16 @@ export function adoptionPreview(value: unknown): AdoptionPreview | null {
 export function canRecheckJobRevision(revision: unknown, currentRevision: unknown): boolean {
   return typeof revision === "number" && Number.isSafeInteger(revision) && revision >= 0 && currentRevision === revision;
 }
+
+/** No count, elapsed time or successful completion is inferred from missing data. */
+export function operationCount(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+export function inventoryScanCounts(offset: unknown, expectedTotal: unknown) {
+  const total = typeof expectedTotal === "string" && /^\d+$/.test(expectedTotal.trim()) ? Number(expectedTotal) : expectedTotal;
+  return { value: operationCount(offset), total: operationCount(total) };
+}
+export function campaignProcessingState(completedAt: unknown): string {
+  return typeof completedAt === "string" && parseDisplayInstant(completedAt) !== null ? "Завершена" :
+    completedAt === null ? "В обработке" : "Состояние неизвестно";
+}

@@ -893,6 +893,28 @@ try {
   await fit();
   accessMixedFixture=false;
   customerPortalFixture=false;
+  // CX-03A reads only after expansion; reuse the real inventory/campaign endpoints.
+  await send("Page.navigate",{url:origin+"/operations"});
+  await until('Boolean(document.querySelector(".admin-operation-center summary")?.checkVisibility())');
+  assert.equal(await evaluate('Boolean(document.querySelector(".admin-operation-center .mz-processing-progress"))'),false);
+  const centerBefore={commands:commandCalls,stepUps,campaignFetches};
+  await click("Центр операций");
+  const centerScan='.admin-operation-center [aria-label="Сверка в центре операций"]';
+  const centerCampaign='.admin-operation-center [aria-label="Рассылки в центре операций"]';
+  await until(`(()=>{const p=document.querySelector(${JSON.stringify(centerScan+" progress")});return p?.value===50&&p.max===251;})()`);
+  await until(`(()=>{const p=document.querySelector(${JSON.stringify(centerCampaign+" progress")});return p?.value===128&&p.max===150;})()`);
+  assert.ok(campaignFetches>centerBefore.campaignFetches);
+  inventoryExpectedTotal=null;
+  await until(`(()=>{const p=document.querySelector(${JSON.stringify(centerScan+" .mz-processing-progress")});return p&&!p.querySelector("progress")&&p.textContent.includes("Доля обработки недоступна");})()`,240);
+  inventoryReadStatus=403;
+  await until(`!document.querySelector(${JSON.stringify(centerScan+" .mz-processing-progress")})&&Boolean(document.querySelector(${JSON.stringify(centerScan+" .mz-error-state")}) )`,240);
+  assert.equal(await evaluate('Boolean(document.querySelector(".admin-operation-center a[href^=\\\"/operations/inventory\\\"]"))'),false);
+  inventoryExpectedTotal=251;
+  inventoryReadStatus=200;
+  await click("Центр операций");
+  await until('!document.querySelector(".admin-operation-center .mz-processing-progress")');
+  assert.deepEqual({commands:commandCalls,stepUps},{commands:centerBefore.commands,stepUps:centerBefore.stepUps});
+  console.log("CX-03A operation center real counters, unknown total, denied read and no implicit writes");
   await send("Page.navigate", { url: origin + "/operations/inventory" });
   await until(`(() => { const p = document.querySelector('.admin-inventory-progress .mz-processing-progress progress'); return p?.value === 50 && p.max === 251; })()`);
   assert.ok(await evaluate(`document.querySelector('.admin-inventory-progress .mz-processing-progress').innerText.includes('Проверено 50 из 251')`));

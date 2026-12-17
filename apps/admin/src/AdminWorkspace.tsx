@@ -3,8 +3,8 @@ import { MobileCommandDeck } from "@vpn/ui/mobile-command-deck";
 import { DashboardIcon, UsersIcon, ReceiptIcon, WalletIcon, SubscriptionIcon, TagIcon, HeadsetIcon, UsersGroupIcon, ServerIcon, QueueIcon, LogListIcon, UserCogIcon, SessionIcon, SearchIcon, LogOutIcon, ClockIcon, MonitorIcon, ShieldIcon, MessageCircleIcon, HistoryIcon, ArrowRightIcon, ArrowLeftIcon, TerminalSquareIcon, UserPlusIcon, FingerprintIcon } from "@vpn/ui/atelier";
 import type { ComponentType } from "react";
 import "@vpn/ui/mobile-command-deck/style.css";
-import { ProcessingProgress, processingFraction } from "@vpn/ui/progress";
-import "@vpn/ui/progress/style.css";
+import { InventoryScanProgress } from "./OperationProgress";
+import { OperationCenter } from "./OperationCenter";
 import { WorkspaceOpening } from "./WorkspaceOpening";
 import { productDiagnosticFacts, serviceDiagnosticFacts, serviceObservationTitle } from "./diagnostic-presentation";
 import { Identity, RecordCard, RecordFacts, RecordList, shortReference } from "@vpn/ui/records";
@@ -661,7 +661,7 @@ function Operations() {
   const configuration = service.isError ? undefined : diagnosticProduct;
   return <><PageHeader title="Сервисы" description="Состояние фоновых процессов и внешних зависимостей." />
     <RequestState state={service} layout="compact-records" label="Получаем состояние сервисов…" retryInToolbar={Boolean(snapshot)} />
-    {snapshot && <><ReadListToolbar label="Управление наблюдениями сервисов" state={service} context={<p className="admin-meta"><time dateTime={snapshot.asOf}>Обновлено {adminTime(snapshot.asOf)}</time>{service.isError && " · Последние известные данные"}</p>} />
+    {snapshot && <><OperationCenter/><ReadListToolbar label="Управление наблюдениями сервисов" state={service} context={<p className="admin-meta"><time dateTime={snapshot.asOf}>Обновлено {adminTime(snapshot.asOf)}</time>{service.isError && " · Последние известные данные"}</p>} />
       <section className="mz-card panel admin-service-section"><h2>Состояние сервисов</h2>
         <p className="admin-meta">Результаты проверок, а не настройки установки.</p>
         {!service.isError && !service.isPending && !snapshot.services.length && <SemanticEmptyState kind="observation" title="Наблюдений пока нет"><p className="admin-meta">Нет данных для оценки.</p></SemanticEmptyState>}
@@ -696,15 +696,6 @@ function Operations() {
   </>;
 }
 
-/** A measured scan fraction is not an adoption or resolution result. */
-function InventoryScanProgress({ row, showStatus = false }: { row: Row; showStatus?: boolean }) {
-  const checked = typeof row.offset === "number" && Number.isSafeInteger(row.offset) && row.offset >= 0 ? row.offset : null;
-  const total = typeof row.expectedTotal === "number" ? row.expectedTotal : typeof row.expectedTotal === "string" && row.expectedTotal.trim() ? Number(row.expectedTotal) : null;
-  const measured = processingFraction(checked, total) !== null;
-  return <ProcessingProgress label="Прогресс сверки" value={checked} total={total}
-    summary={<>Проверено {checked === null ? "—" : adminNumber(checked)}{measured && total !== null ? " из " + adminNumber(total) : ""}</>}
-    status={showStatus ? <StatusView presentation={lookupStatus(panelInventory, row.status, "admin")} mode="compact"/> : undefined}/>;
-}
 function InventoryRunRecords({ rows, actionsAvailable }: { rows: Row[]; actionsAvailable: boolean }) {
   const allowed = useCan("bindings:write") && actionsAvailable;
   return <RecordList label="История запусков сверки">{rows.map(row => {
