@@ -2800,16 +2800,23 @@ try {
     const nextOfferHistory='[aria-label="Управление историей предложений"] button[aria-label="Следующая страница"]';
     const nextHistoryControl=`document.querySelector(${JSON.stringify(nextOfferHistory)})`;
     const nextHistoryReady=`(()=>{const b=${nextHistoryControl};return Boolean(b?.checkVisibility()&&!b.disabled&&!b.closest("[inert]")&&!document.querySelector("dialog[open]"));})()`;
-    const historyDialog='[...document.querySelectorAll("dialog[open] h2")].some(h=>h.textContent.trim()==="Покинуть страницу?")';
+    const historyDialog='Boolean(document.querySelector("dialog.admin-draft-navigation--blocked[open] h2")?.textContent.trim()==="Покинуть страницу?")';
+    const historyGuardIdle='Boolean(document.querySelector("dialog.admin-draft-navigation--unblocked:not([open])")&&!document.querySelector("dialog.admin-draft-navigation .mz-dialog-body"))';
     async function openHistoryGuard(label) {
       try {
         // Toolbar pagination is disabled while a read is in flight. Do not
         // issue a no-op click after focus restoration or retry a navigation.
         await until(nextHistoryReady);
-        await until(`(()=>{if(!(${nextHistoryReady}))return false;const b=${nextHistoryControl};b.focus();if(b.disabled)return false;b.click();return true;})()`);
+        await evaluate(`(()=>{const b=${nextHistoryControl};b.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});b.focus({preventScroll:true});})()`);
+        const pointExpression=`(()=>{const b=${nextHistoryControl};if(!(${nextHistoryReady}))return null;const r=b.getBoundingClientRect(),x=Math.round(r.left+r.width/2),y=Math.round(r.top+r.height/2);return b.contains(document.elementFromPoint(x,y))?{x,y}:null;})()`;
+        await until(`Boolean(${pointExpression})`);
+        const point=await evaluate(pointExpression);
+        assert.ok(point,"History pagination must be physically actionable");
+        await send("Input.dispatchMouseEvent",{type:"mousePressed",...point,button:"left",clickCount:1});
+        await send("Input.dispatchMouseEvent",{type:"mouseReleased",...point,button:"left",clickCount:1});
         await until(historyDialog);
       } catch (error) {
-        const state=await evaluate(`(()=>{const b=${nextHistoryControl},form=document.querySelector('${offerForm}');return {search:location.search,button:!!b,visible:b?.checkVisibility(),disabled:b?.disabled,focused:document.activeElement===b,dirty:form?.dataset.formDirty,phase:form?.dataset.formPhase,dialogs:[...document.querySelectorAll("dialog[open] h2")].map(h=>h.textContent),registered:${unloadPrevented}};})()`);
+        const state=await evaluate(`(()=>{const b=${nextHistoryControl},form=document.querySelector('${offerForm}');return {search:location.search,button:!!b,visible:b?.checkVisibility(),disabled:b?.disabled,focused:document.activeElement===b,dirty:form?.dataset.formDirty,phase:form?.dataset.formPhase,dialogs:[...document.querySelectorAll("dialog[open] h2")].map(h=>h.textContent),guard:document.querySelector("dialog.admin-draft-navigation")?.className,guardBody:!!document.querySelector("dialog.admin-draft-navigation .mz-dialog-body"),registered:${unloadPrevented}};})()`);
         throw new Error("CX-01E "+label+" pagination: "+JSON.stringify({state,cursorReads:planHistoryCursorReads,beforeCursorReads}),{cause:error});
       }
     }
@@ -2817,7 +2824,7 @@ try {
     await openHistoryGuard("initial");
     await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
     await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
-    await until(`!document.querySelector("dialog[open]")&&location.search===""&&document.activeElement.matches(${JSON.stringify(nextOfferHistory)})`);
+    await until(`(${historyGuardIdle})&&!document.querySelector("dialog[open]")&&location.search===""&&document.activeElement.matches(${JSON.stringify(nextOfferHistory)})`);
     assert.equal(planHistoryCursorReads,beforeCursorReads,"Cancelled query navigation must not fetch its destination");
     assert.equal((await previewFacts(offerForm)).price,"123,45 ₽");
     assert.equal(await evaluate(`document.querySelector('${offerForm} textarea[name=reason]').value`),"Черновик перед пагинацией");

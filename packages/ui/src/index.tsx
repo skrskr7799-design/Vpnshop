@@ -499,6 +499,15 @@ export function Dialog({ open, title, onClose, children, busy, className = "", d
   }, [open, focusTitle]);
   return <dialog ref={ref} {...geometryAttributes(geometry, "dialog")} className={"mz-dialog " + className} aria-labelledby={id} aria-busy={busy || undefined}
     onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}
+    onKeyDown={event => {
+      // Keep the native modal and the caller's controlled state in sync on
+      // Escape. Native cancel remains the fallback for platform close requests.
+      if (event.key !== "Escape" || event.defaultPrevented || !event.currentTarget.open ||
+          (event.target instanceof Element && event.target.closest("dialog") !== event.currentTarget)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!busy) onClose();
+    }}
     onPointerDown={event => {
       const bounds = event.currentTarget.getBoundingClientRect();
       outsideStart.current = dismissOnBackdrop && event.target === event.currentTarget &&

@@ -42,6 +42,7 @@ export function DraftNavigationProvider({ children }: { children: ReactNode }) {
   return <DraftNavigationContext.Provider value={register}>
     {children}
     <ConfirmDialog open={blocker.state === "blocked" && !leaving} title="Покинуть страницу?"
+      className={"admin-draft-navigation admin-draft-navigation--" + blocker.state}
       appearance="quiet" impact="attention" cancelLabel="Продолжить редактирование" confirmLabel="Уйти без сохранения"
       onClose={() => { if (blocker.state === "blocked") blocker.reset(); }}
       onConfirm={() => setLeaving(true)}>
