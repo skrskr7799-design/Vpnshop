@@ -2798,17 +2798,33 @@ try {
     const beforeIntegration={commandCalls,stepUps};
     const beforeCursorReads=planHistoryCursorReads;
     const nextOfferHistory='[aria-label="Управление историей предложений"] button[aria-label="Следующая страница"]';
-    await until(`Boolean(document.querySelector(${JSON.stringify(nextOfferHistory)})?.checkVisibility())`);
-    await evaluate(`(()=>{const b=document.querySelector(${JSON.stringify(nextOfferHistory)});b.focus();b.click();})()`);
-    await until(text("Покинуть страницу?"));
+    const nextHistoryControl=`document.querySelector(${JSON.stringify(nextOfferHistory)})`;
+    const nextHistoryReady=`(()=>{const b=${nextHistoryControl};return Boolean(b?.checkVisibility()&&!b.disabled&&!b.closest("[inert]")&&!document.querySelector("dialog[open]"));})()`;
+    const historyDialog='[...document.querySelectorAll("dialog[open] h2")].some(h=>h.textContent.trim()==="Покинуть страницу?")';
+    async function openHistoryGuard(label) {
+      try {
+        // Toolbar pagination is disabled while a read is in flight. Do not
+        // issue a no-op click after focus restoration or retry a navigation.
+        await until(nextHistoryReady);
+        await until(`(()=>{if(!(${nextHistoryReady}))return false;const b=${nextHistoryControl};b.focus();if(b.disabled)return false;b.click();return true;})()`);
+        await until(historyDialog);
+      } catch (error) {
+        const state=await evaluate(`(()=>{const b=${nextHistoryControl},form=document.querySelector('${offerForm}');return {search:location.search,button:!!b,visible:b?.checkVisibility(),disabled:b?.disabled,focused:document.activeElement===b,dirty:form?.dataset.formDirty,phase:form?.dataset.formPhase,dialogs:[...document.querySelectorAll("dialog[open] h2")].map(h=>h.textContent),registered:${unloadPrevented}};})()`);
+        throw new Error("CX-01E "+label+" pagination: "+JSON.stringify({state,cursorReads:planHistoryCursorReads,beforeCursorReads}),{cause:error});
+      }
+    }
+    assert.equal(await evaluate(unloadPrevented),true,"Dirty history draft registers before navigation");
+    await openHistoryGuard("initial");
     await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
     await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
     await until(`!document.querySelector("dialog[open]")&&location.search===""&&document.activeElement.matches(${JSON.stringify(nextOfferHistory)})`);
     assert.equal(planHistoryCursorReads,beforeCursorReads,"Cancelled query navigation must not fetch its destination");
     assert.equal((await previewFacts(offerForm)).price,"123,45 ₽");
     assert.equal(await evaluate(`document.querySelector('${offerForm} textarea[name=reason]').value`),"Черновик перед пагинацией");
-    await evaluate(`document.querySelector(${JSON.stringify(nextOfferHistory)}).click()`);
-    await until(text("Покинуть страницу?"));
+    assert.equal(await evaluate(unloadPrevented),true,"Escape retains dirty navigation registration");
+    await until(offerPhase("dirty",true));
+    await openHistoryGuard("after Escape");
+    assert.equal(planHistoryCursorReads,beforeCursorReads,"Repeated blocked navigation must not fetch its destination");
     await click("Уйти без сохранения");
     await until('location.search==="?cursor=offer-history-older"&&Boolean(document.querySelector(".admin-plan-overview"))&&!document.querySelector("dialog[open]")');
     assert.ok(planHistoryCursorReads>beforeCursorReads,"Confirmed query navigation fetches the requested page");
