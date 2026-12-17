@@ -2579,16 +2579,13 @@ class ConfigurationEditor:
         settings["REMNAWAVE_REVISION_MODE"] = (settings.get("MZT_DEPLOY_ENV") or "production") if active else "off"
         if not active:
             self.panel_files.clear()
-            for key in ("ACCESS_WRITES", "CONTACT_WRITES", "PROFILE_ADOPTION", "EXTENSION_IMPORT"):
-                settings["REMNAWAVE_" + key + "_ENABLED"] = "false"
-            settings["REMNAWAVE_TRUSTED_DISCOVERY_TAG"] = ""
             return
         instance = self.value("REMNAWAVE_STAGING_INSTANCE", "Stable panel ID (change for a different installation)")
         address = self.value("REMNAWAVE_STAGING_ORIGIN", "Management HTTP(S) origin")
         self.api.management_origin(address, "Management origin")
         settings["REMNAWAVE_BINDING_ORIGIN"] = original if previous == instance and original and original != address else ""
         if settings["REMNAWAVE_BINDING_ORIGIN"]:
-            safe_line("Route change", "Requires a confirmed VPNShop profile on the same installation.")
+            safe_line("Route change", "Existing bindings or pending operations require a confirmed profile on the same installation.")
         self.value("REMNAWAVE_STAGING_LINK_ORIGIN", "Subscription HTTPS origin")
         direct = address.startswith("http://")
         if direct:
@@ -2607,7 +2604,6 @@ class ConfigurationEditor:
         default = "true" if (self.deployment.secrets / "remnawave_staging_api_key").exists() else "false"
         if self.value("REMNAWAVE_USE_API_KEY", "Send X-Api-Key", default, choices) == "true":
             files.append("remnawave_staging_api_key")
-        pending = {}
         with warnings.catch_warnings():
             warnings.simplefilter("error", getpass.GetPassWarning)
             for name in files:
@@ -2615,13 +2611,16 @@ class ConfigurationEditor:
                     value = getpass.getpass(name + " (blank keeps file): ")
                 except (getpass.GetPassWarning, EOFError):
                     raise ReleaseError("A terminal with hidden input is required for panel credentials.") from None
+                if value == "/back":
+                    raise LeaveConfigurationSection()
+                if value in ("q", "/cancel"):
+                    raise CancelConfiguration()
                 if value:
                     data = (value + "\n").encode()
                     self.api.secret_format(name, "text", self.deployment.secrets / name, data)
-                    pending[name] = data
+                    self.panel_files[name] = data
         if len(files) == 1:
             self.panel_files.pop("remnawave_staging_api_key", None)
-        self.panel_files.update(pending)
 
     def save_panel_files(self):
         if not self.panel_files:
@@ -2695,11 +2694,11 @@ class ConfigurationEditor:
                 except LeaveConfigurationSection:
                     continue
                 if selection in menu:
-                    former = self.settings.copy(), self.resources.copy()
+                    former = self.settings.copy(), self.resources.copy(), self.panel_files.copy()
                     try:
                         menu[selection][1]()
                     except LeaveConfigurationSection:
-                        self.settings, self.resources = former
+                        self.settings, self.resources, self.panel_files = former
                         safe_line("Section", "Edits in this section discarded. Other sections are unchanged.")
                 elif selection == "s" or selection == "y" and can_apply:
                     demand(self.deployment.draft_contents() == self.initial_contents,
@@ -2721,6 +2720,7 @@ class ConfigurationEditor:
                 else:
                     safe_line("Input", "Choose a listed section or action.")
         except CancelConfiguration:
+            self.panel_files.clear()
             notify("Configuration editing discarded. The draft and running services were unchanged.", "33")
 
 

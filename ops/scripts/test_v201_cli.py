@@ -736,6 +736,31 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(self.live, self.original)
         self.assertIsNone(self.deployment.read_pending())
 
+    def test_panel_secret_back_reentry_and_cancel(self):
+        cli.atomic(self.deployment.state / "role", b"single\n")
+        cli.atomic(self.deployment.config, b"REMNAWAVE_ENABLED=true\nREMNAWAVE_STAGING_INSTANCE=primary\n"
+                   b"REMNAWAVE_STAGING_ORIGIN=https://panel.test\nREMNAWAVE_STAGING_LINK_ORIGIN=https://links.test\n"
+                   b"REMNAWAVE_STAGING_SQUADS=11111111-1111-4111-8111-111111111111\nREMNAWAVE_USE_API_KEY=true\n")
+        token = self.deployment.secrets / "remnawave_staging_token"
+        cli.atomic(token, b"original\n", 0o400)
+        section = ["w"] + [""] * 14
+        for menu, secrets, expected in (
+            (section + ["s"], ["discarded", "/back"], "original"),
+            (section + section + ["q"], ["prepared", "", "discarded", "/back"], "original"),
+            (section + section + ["s"], ["prepared", "", "discarded", "/back"], "prepared"),
+        ):
+            with patch.object(cli, "module", return_value=preflight), patch.object(cli, "ask") as ask, \
+                 patch.object(cli, "tty_read", side_effect=menu), patch.object(cli.getpass, "getpass", side_effect=secrets), \
+                 patch.object(cli, "manifest", return_value=({"EDGE_IMAGE": "fixture"}, {}, {})), \
+                 patch.object(preflight, "host_ownership", return_value=lambda value: value), patch.object(cli.os, "chown"):
+                inode = token.stat().st_ino
+                cli.ConfigurationEditor(self.deployment, self.release).run(draft_only=True)
+                self.assertEqual(token.read_text(), expected + "\n")
+                if expected == "original":
+                    ask.assert_not_called()
+                    self.assertEqual(inode, token.stat().st_ino)
+                self.assertFalse((self.deployment.secrets / "remnawave_staging_api_key").exists())
+
     def test_panel_configure_route_and_secret_lifecycle(self):
         for role in ("single", "core"):
             cli.atomic(self.deployment.state / "role", (role + "\n").encode())
@@ -764,10 +789,20 @@ class ConfigurationTests(unittest.TestCase):
                 editor.save_panel_files()
                 self.assertEqual(token.read_text(), "replacement\n")
             self.assertEqual(editor.settings["REMNAWAVE_BINDING_ORIGIN"], "http://panel:3000")
+            preferences = {"REMNAWAVE_TRUSTED_DISCOVERY_TAG": "SHOP", **{
+                "REMNAWAVE_" + key + "_ENABLED": "true" for key in
+                ("ACCESS_WRITES", "CONTACT_WRITES", "PROFILE_ADOPTION", "EXTENSION_IMPORT")}}
+            editor.settings.update(preferences)
             with patch.object(cli, "tty_read", return_value="false"):
                 editor.panel()
+            self.assertLessEqual(preferences.items(), editor.settings.items())
             self.assertEqual(editor.settings["MZT_ENABLE_PANEL_EGRESS"], "0")
             self.assertEqual(editor.settings["REMNAWAVE_REVISION_MODE"], "off")
+            with patch.object(cli, "tty_read", side_effect=["true"] + [""] * 13), patch.object(
+                    cli.getpass, "getpass", return_value=""):
+                editor.panel()
+            self.assertLessEqual(preferences.items(), editor.settings.items())
+            self.assertEqual(editor.settings["REMNAWAVE_REVISION_MODE"], "production")
 
     def test_configure_discard_keeps_both_draft_files_and_avoids_apply(self):
         before = self.deployment.draft_contents()

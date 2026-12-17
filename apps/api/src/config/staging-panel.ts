@@ -64,7 +64,30 @@ export function stagingPanel(timeoutMs: number) {
           marker: { not: "" } },
         orderBy: { subscriptionId: "asc" },
       });
-      if (!witness?.remoteUserId) throw new Error("PANEL_IDENTITY_UNVERIFIED");
+      if (!witness) {
+        // Access targets are fingerprinted and jobs have no installation column.
+        // Without a binding we cannot safely attribute outstanding work elsewhere.
+        const { Prisma } = await import("@prisma/client");
+        const instance = config.REMNAWAVE_STAGING_INSTANCE;
+        // Public API has status-only inventory access and never processes adoptions.
+        const inventory = process.env.MZT_PROCESS === "public"
+          ? Prisma.sql`SELECT 1 FROM "PanelInventory" WHERE status IN ('QUEUED', 'RUNNING')`
+          : Prisma.sql`SELECT 1 FROM "PanelInventory" i WHERE i."panelInstance" = ${instance}
+              AND (i.status IN ('QUEUED', 'RUNNING') OR EXISTS (
+                SELECT 1 FROM "PanelInventoryFinding" f WHERE f."inventoryId" = i.id
+                  AND f."adoptionState" IN ('QUEUED', 'REVIEW')))`;
+        const [state] = await prisma.$queryRaw<{ empty: boolean }[]>`
+          SELECT NOT (
+            EXISTS (SELECT 1 FROM "PanelBinding" WHERE "panelInstance" = ${instance})
+            OR EXISTS (SELECT 1 FROM "PanelAccessAction" WHERE status IN ('QUEUED', 'DISPATCHED', 'REVIEW'))
+            OR EXISTS (SELECT 1 FROM "FulfillmentJob" WHERE "assignmentId" IS NOT NULL
+              AND status IN ('PENDING', 'RUNNING', 'RETRY_WAIT', 'VERIFY_PENDING', 'NEEDS_REVIEW'))
+            OR EXISTS (${inventory})
+          ) AS empty`;
+        if (state?.empty) return;
+        throw new Error("PANEL_IDENTITY_UNVERIFIED");
+      }
+      if (!witness.remoteUserId) throw new Error("PANEL_IDENTITY_UNVERIFIED");
       const user = await new RemnawaveClient(transport).getUserById(Number(witness.remoteUserId));
       if (!user || !bindingIdentityMatches(witness, { ...user, marker: user.description ?? null })) {
         throw new Error("PANEL_IDENTITY_MISMATCH");

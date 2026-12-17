@@ -365,16 +365,19 @@ def design(role, raw, secrets, *, check_unmounted_oauth=True):
         v["REMNAWAVE_REVISION_MODE"] = "off"
         v["PANEL_MONITOR"] = "false"
     require(v.get("REMNAWAVE_REVISION_MODE", "off") == (v["MZT_DEPLOY_ENV"] if panel else "off"), "Use isolated staging mode for staging or explicit production mode for production")
-    require(not enabled(v, "REMNAWAVE_ACCESS_WRITES_ENABLED", "true", "false") or panel,
+    # An explicit pause retains validated operator preferences in the draft.
+    # Only the active panel overlay may expose them to containers.
+    configured = panel or explicit_panel == "false"
+    require(not enabled(v, "REMNAWAVE_ACCESS_WRITES_ENABLED", "true", "false") or configured,
             "Panel access writes require panel egress")
-    require(not enabled(v, "REMNAWAVE_CONTACT_WRITES_ENABLED", "true", "false") or panel,
+    require(not enabled(v, "REMNAWAVE_CONTACT_WRITES_ENABLED", "true", "false") or configured,
             "Panel contact writes require panel egress")
-    require(not enabled(v, "REMNAWAVE_EXTENSION_IMPORT_ENABLED", "true", "false") or panel,
+    require(not enabled(v, "REMNAWAVE_EXTENSION_IMPORT_ENABLED", "true", "false") or configured,
             "Panel extension import requires panel egress")
     tag = v.get("REMNAWAVE_TRUSTED_DISCOVERY_TAG")
-    require(not enabled(v, "REMNAWAVE_PROFILE_ADOPTION_ENABLED", "true", "false") or (panel and bool(tag)),
+    require(not enabled(v, "REMNAWAVE_PROFILE_ADOPTION_ENABLED", "true", "false") or (configured and bool(tag)),
             "Panel profile adoption requires panel egress and a trusted discovery tag")
-    require(not tag or (panel and re.fullmatch(r"[A-Z0-9_]{1,16}", tag)), "Trusted discovery tag requires panel egress and a valid tag")
+    require(not tag or (configured and re.fullmatch(r"[A-Z0-9_]{1,16}", tag)), "Trusted discovery tag requires panel egress and a valid tag")
     sync_cadence = v.get("REMNAWAVE_SYNC_INTERVAL_SECONDS", "60")
     require(re.fullmatch(r"[0-9]{1,4}", sync_cadence) and 60 <= int(sync_cadence) <= 3600, "Invalid panel sync interval")
     cadence = v.get("REMNAWAVE_INVENTORY_INTERVAL_SECONDS", "10")

@@ -542,6 +542,21 @@ class Deployment(unittest.TestCase):
         self.rejects("edge", CONFIG["edge", "private"] | {"REMNAWAVE_EXTENSION_IMPORT_ENABLED": "true"},
                      "unsupported or derived variables")
 
+    def test_explicit_panel_pause_retains_preferences_without_egress(self):
+        preferences = {"REMNAWAVE_TRUSTED_DISCOVERY_TAG": "SHOP", **{
+            "REMNAWAVE_" + key + "_ENABLED": "true" for key in
+            ("ACCESS_WRITES", "CONTACT_WRITES", "PROFILE_ADOPTION", "EXTENSION_IMPORT")}}
+        entries = CONFIG["single", "private"] | preferences | {"REMNAWAVE_ENABLED": "false"}
+        paused = self.render("single", entries)
+        self.assertNotIn("panel-egress", paused["networks"])
+        self.assertFalse(any(key.startswith("remnawave_") for key in paused["secrets"]))
+        for service in ("public-api", "admin-api", "worker"):
+            env = paused["services"][service]["environment"]
+            self.assertEqual(env["REMNAWAVE_ENABLED"], "false")
+            self.assertFalse(env.keys() & preferences.keys())
+        self.rejects("single", entries | {"REMNAWAVE_TRUSTED_DISCOVERY_TAG": "invalid!"}, "valid tag")
+        self.rejects("single", entries | {"REMNAWAVE_CONTACT_WRITES_ENABLED": "yes"}, "Invalid")
+
     def test_production_panel_transport(self):
         for role, address in (("single", "http://panel:3000"), ("core", "https://panel.example.test")):
             entries = CONFIG[role, "private"] | {
