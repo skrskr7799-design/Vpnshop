@@ -11,7 +11,7 @@ import { Link } from "react-router";
 import { api, adminError } from "./api";
 import { ErrorSignal } from "@vpn/ui/error-signal";
 import { unknownError, type ErrorPresentation } from "@vpn/shared/errors/core";
-import { useSession } from "./session";
+import { useSession } from "./session-context";
 import { ReadListToolbar, readDenied } from "./ReadListToolbar";
 
 type Entry = { id: string; kind: string; createdAt: string; reference: string; destination: string; priority?: string;

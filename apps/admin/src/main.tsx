@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
-import { FormFeedback } from "@vpn/ui";
+import { FormFeedback } from "@vpn/ui/form-feedback";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "@vpn/ui/style.css";

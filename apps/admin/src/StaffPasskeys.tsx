@@ -10,7 +10,7 @@ import { passkeyPresentation } from "@vpn/ui/passkey-error";
 import { ErrorSignal, type ErrorSignalPresentation } from "@vpn/ui/error-signal";
 import { useState, type FormEvent } from "react";
 import { api, adminError } from "./api";
-import { useSession } from "./session";
+import { useSession } from "./session-context";
 
 import { path, useStaffPasskeyCapability } from "./staff-passkeys";
 

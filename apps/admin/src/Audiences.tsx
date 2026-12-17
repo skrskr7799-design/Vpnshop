@@ -7,7 +7,7 @@ import { ProcessingProgress } from "@vpn/ui/progress";
 import "@vpn/ui/progress/style.css";
 import { ReadListToolbar, readDenied } from "./ReadListToolbar";
 import { Action, type Field } from "./commands";
-import { useCan } from "./session";
+import { useCan } from "./session-context";
 import { RequestState, Table, useAdmin, valueText, type Page, type Row } from "./views";
 
 const audiences = [

@@ -6,7 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { parseReconciliation } from "./command-recovery";
 import { PublicationRecoveryStore, emptyPublications, type PublicationEntry } from "./publication-recovery-store";
-import type { Principal } from "./session";
+import type { Principal } from "./session-context";
 
 const RecoveryContext=createContext<PublicationRecoveryStore | null>(null);
 const empty=()=>emptyPublications;

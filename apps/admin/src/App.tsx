@@ -2,14 +2,13 @@ import { WorkspaceOpening } from "./WorkspaceOpening";
 import { lazy, Suspense, useEffect } from "react";
 import { createBrowserRouter, RouterProvider } from "react-router";
 import { useProductBrand } from "./config";
-import { Login } from "./session";
-
+const Login = lazy(() => import("./session").then(module => ({default:module.Login})));
 const Workspace = lazy(() => import("./AdminWorkspace"));
 // A single data router enables supported POP/PUSH/REPLACE blocking.
 // Keep the existing lazy workspace and descendant route tree.
 const router = createBrowserRouter([
-  {path:"/login", element:<Login />},
-  {path:"/invitation", element:<Login invitation />},
+  {path:"/login", element:<Suspense fallback={<WorkspaceOpening />}><Login /></Suspense>},
+  {path:"/invitation", element:<Suspense fallback={<WorkspaceOpening />}><Login invitation /></Suspense>},
   {path:"*", element:<Suspense fallback={<WorkspaceOpening />}><Workspace /></Suspense>},
 ]);
 

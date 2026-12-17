@@ -20,7 +20,7 @@ import { describeWarningSeconds } from "./operations-presentation";
 import { Link } from "react-router";
 import { Action } from "./commands";
 import { usePublicationRecovery } from "./publication-recovery";
-import { useCan, useSession } from "./session";
+import { useCan, useSession } from "./session-context";
 import { Facts, RequestState, Table, useAdmin, type Page, type Row } from "./views";
 import { ReadListToolbar, readDenied } from "./ReadListToolbar";
 import { EmptyState as SemanticEmptyState } from "@vpn/ui/empty";

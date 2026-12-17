@@ -42,7 +42,7 @@ import { DraftNavigationProvider } from "./draft-navigation";
 import { RegistrationReview, AccessActions, CustomerCredentials, Invite, OrderActions, PlanActions, PlanOfferAction, PlanCreate, Settings, StaffActions, StaffCreate, UserCreate } from "./actions";
 import { api, ApiError, adminError } from "./api";
 import { ErrorSignal, type ErrorSignalPresentation } from "@vpn/ui/error-signal";
-import { Session, useCan, useSession, type Principal } from "./session";
+import { Session, useCan, useSession, type Principal } from "./session-context";
 import { Dashboard, Detail, Facts, jobColumns, jobFilters, List, orderColumns, orderFilters, PlanDetail,
   RequestState, SupportDetail, SupportTicketRecord, sessionQuery, SessionCards, Freshness, type Row, type Page, ticketColumns, ticketFilters, useAdmin, valueText } from "./views";
 

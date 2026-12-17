@@ -8,6 +8,7 @@
     "./passkey-error": "./src/passkey-error.ts",
     "./style.css": "./src/style.css",
     "./fields/style.css": "./src/fields.css",
+    "./form-feedback": "./src/form-feedback.tsx",
     "./motion/style.css": "./src/motion.css",
     "./genesis-focus/style.css": "./src/genesis-focus.css",
     "./empty": "./src/empty-state.tsx",

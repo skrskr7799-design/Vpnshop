@@ -40,7 +40,7 @@ import { ErrorSignal } from "@vpn/ui/error-signal";
 import type { ErrorPresentation } from "@vpn/shared/errors/core";
 import { reasonDescription, filterCaption, isLiteralField } from "./language-presentation";
 import { reviewedReason, serviceDiagnosticFacts, serviceObservationTitle } from "./diagnostic-presentation";
-import { useCan, useSession } from "./session";
+import { useCan, useSession } from "./session-context";
 
 export type Row = Record<string, unknown> & { id: string };
 type SubscriptionCounts = Record<"total" | "ACTIVE" | "EXPIRED" | "HELD" | "SCHEDULED" | "REVIEW" | "UNLIMITED", number>;

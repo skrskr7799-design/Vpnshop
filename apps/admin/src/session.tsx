@@ -3,21 +3,14 @@ import "@vpn/ui/genesis-focus/style.css";
 import { BrandMark, Button, CodeDisplay, FormField, Input, PasswordInput, passkeysSupported, BrandOpening, playEntry, SignatureScene, PasskeyLoginButton } from "@vpn/ui";
 import { passkeyPresentation } from "@vpn/ui/passkey-error";
 import { ErrorSignal, type ErrorSignalPresentation } from "@vpn/ui/error-signal";
-import { createContext, useContext, useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router";
 import { staffPasskeyLogin, useStaffPasskeyCapability } from "./staff-passkeys";
 import { api, adminError } from "./api";
 
-export type Principal = {
-  sessionId?: string;
-  user: { id: string; username: string; email: string | null; role: "OWNER" | "ADMIN" | "SUPPORT" };
-  security: { policy: "required" | "optional" | "disabled"; requiresTotp: boolean; enrolled: boolean; version: number };
-  permissions: string[];
-};
-export const Session = createContext<Principal | null>(null);
-export const useSession = () => useContext(Session);
-export const useCan = (permission: string) => useSession()?.permissions.includes(permission) ?? false;
+import type { Principal } from "./session-context";
+export { Session, useSession, useCan, type Principal } from "./session-context";
 
 export function Login({ invitation = false }: { invitation?: boolean }) {
   const passkeysEnabled = useStaffPasskeyCapability().data?.enabled;

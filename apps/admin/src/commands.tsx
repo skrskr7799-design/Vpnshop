@@ -11,7 +11,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ChangeEvent, type ReactNode, type ComponentType } from "react";
 import { api } from "./api";
 import { commandFailure, parseCommandReceipt, type CommandReceipt } from "./command-recovery";
-import { useCan, useSession } from "./session";
+import { useCan, useSession } from "./session-context";
 import { FactComparison, Facts, optionCaption, valueText } from "./views";
 import { commandPresentation, commandGlyph, staffLifecycleReview } from "./command-presentation";
 import { MoreHorizontalIcon } from "@vpn/ui/atelier";
