@@ -31,3 +31,12 @@ export function formLifecycle({ dirty, reviewing = false, unavailable = false, e
 export function draftRevisionConflict(baselineRevision: string, observedRevision: string): boolean {
   return !baselineRevision || !observedRevision || baselineRevision !== observedRevision;
 }
+
+/** Router-independent decision; hash-only navigation (including skip links)
+ * preserves the editor, while path/search changes may remove it. Auth exit
+ * must never be held hostage by a draft. */
+export function draftNavigationRequiresConfirmation(dirty: boolean,
+  current: { pathname: string; search: string }, next: { pathname: string; search: string }): boolean {
+  return dirty && !/^\/(?:login|invitation)\/?$/i.test(next.pathname) &&
+    (current.pathname !== next.pathname || current.search !== next.search);
+}

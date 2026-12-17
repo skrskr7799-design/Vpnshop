@@ -2148,7 +2148,14 @@ try {
     assert.ok(registrationReads>beforeRegistrationRefresh,"Singleton registration action performs a real read");
     console.log("MZT Admin Action Matrix: zero pending and real singleton read passed");
     await visualQa({ site: "admin", dist, send, evaluate, until, origin,
-      prepare: screen => {
+      prepare: async screen => {
+        if (await evaluate('Boolean(document.querySelector(".admin-plan-overview details[data-form-dirty=true] dialog[open].command-confirm"))')) {
+          await click("Отмена");
+          await until('!document.querySelector("dialog[open]")');
+          await fillOfferPrice("110");
+          await fill("reason","");
+          await until(offerPhase("pristine",false));
+        }
         pendingSchedule = screen.id === "offer-history";
         signedIn=!screen.guest; role=screen.role??"OWNER";
         diagnosticFixture=["operations-diagnostics","dashboard-diagnostics"].includes(screen.id);
@@ -2691,8 +2698,50 @@ try {
     assert.deepEqual({commandCalls,stepUps},beforeRevisionGuard,"Discard and explicit reload never send a command");
     plan.revision=oldRevision;
     console.log("CX-01B.1 offer selection, reason preservation, revision drift and explicit reload");
+    // Real SPA link and history POP use the same blocker; cancellation keeps
+    // both forms and their input, confirmation sends no command.
+    const unloadPrevented = '(()=>{const e=new Event("beforeunload",{cancelable:true});window.dispatchEvent(e);return e.defaultPrevented;})()';
+    assert.equal(await evaluate(unloadPrevented),false);
+    const beforeNavigation={commandCalls,stepUps};
+    await fillOfferPrice("123,45");
+    await fill("reason","Не потерять при переходе");
+    await until(offerPhase("dirty",true));
+    assert.equal(await evaluate(unloadPrevented),true,"Dirty draft registers beforeunload");
     await click("К тарифам");
+    await until(text("Покинуть страницу?"));
+    await click("Продолжить редактирование");
+    await until('!document.querySelector("dialog[open]")&&location.pathname==="/plans/fixture-plan"');
+    assert.equal(await evaluate(`document.querySelector('${offerForm} input[name=amountMajor]').value`),"123,45");
+    assert.equal(await evaluate(`document.querySelector('${offerForm} textarea[name=reason]').value`),"Не потерять при переходе");
+    await evaluate("history.back()");
+    await until(text("Покинуть страницу?"));
+    await click("Продолжить редактирование");
+    await until('!document.querySelector("dialog[open]")&&location.pathname==="/plans/fixture-plan"');
+    await fillOfferPrice(originalOfferPrice);
+    await fill("reason","");
+    await until(offerPhase("pristine",false));
+    assert.equal(await evaluate(unloadPrevented),false,"Reverted draft removes beforeunload");
+    await click("Запланировать изменение");
+    await fill("dueAt","2027-01-01T12:00");
+    await until(`document.querySelector('${scheduleForm}')?.dataset.formDirty==="true"`);
+    await evaluate(`document.querySelector('${scheduleForm} > summary').click()`);
+    await until(`!document.querySelector('${scheduleForm}').open`);
+    assert.equal(await evaluate(unloadPrevented),true,"Closed schedule draft still protects navigation");
+    await fillOfferPrice("123,45");
+    await until(offerPhase("dirty",true));
+    await click("К тарифам");
+    await until(text("Покинуть страницу?"));
+    await click("Продолжить редактирование");
+    await until('!document.querySelector("dialog[open]")&&location.pathname==="/plans/fixture-plan"');
+    assert.equal(await evaluate(`document.querySelector('${scheduleForm} input[name=dueAt]').value`),"2027-01-01T12:00");
+    assert.equal(await evaluate(`document.querySelector('${offerForm} input[name=amountMajor]').value`),"123,45");
+    await click("К тарифам");
+    await until(text("Покинуть страницу?"));
+    await click("Уйти без сохранения");
     await until('location.pathname==="/plans"&&location.search.includes("active=true")&&document.activeElement.id==="row-fixture-plan"');
+    assert.equal(await evaluate(unloadPrevented),false,"Leaving disposes both draft registrations");
+    assert.deepEqual({commandCalls,stepUps},beforeNavigation,"Navigation guard never submits commands");
+    console.log("CX-01B.2 link/POP cancellation, dirty-only beforeunload and multi-draft discard");
     customerPortalFixture=true;
     panelDevicesReady=true;
     holdPanelAccessRead=true;

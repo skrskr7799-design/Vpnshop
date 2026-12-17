@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { draftRevisionConflict, formDraftChanged, formLifecycle, type FormDraft } from "./forms";
+import { draftNavigationRequiresConfirmation, draftRevisionConflict, formDraftChanged, formLifecycle, type FormDraft } from "./forms";
 import type { ExecutionState } from "./actions/core";
 
 describe("CX-01A explicit draft comparison", () => {
@@ -47,5 +47,19 @@ describe("CX-01B.1 draft revision", () => {
     expect(formDraftChanged(baseline,{...baseline,reason:"Обновление условий"})).toBe(true);
     expect(formDraftChanged(baseline,{...baseline,dueAt:"2027-01-01T12:00"})).toBe(true);
     expect(formDraftChanged(baseline,{...baseline})).toBe(false);
+  });
+});
+
+describe("CX-01B.2 navigation decision", () => {
+  const from = { pathname:"/plans/one", search:"?cursor=1", hash:"" };
+  it.each([
+    [true,"/plans","",true], [true,"/plans/two","",true],
+    [true,"/plans/one","?cursor=2",true], [true,"/plans/one","?cursor=1",false],
+    [false,"/plans","",false], [true,"/login","",false],
+    [true,"/invitation","",false], [true,"/login/","",false],
+    [true,"/LOGIN","",false], [true,"/plans/login","",true],
+    [true,"/plans/one","",true], [false,"/plans/one","?cursor=2",false],
+  ] as const)("dirty=%s destination=%s%s", (dirty, pathname, search, expected) => {
+    expect(draftNavigationRequiresConfirmation(dirty,from,{pathname,search})).toBe(expected);
   });
 });

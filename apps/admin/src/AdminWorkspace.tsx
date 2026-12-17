@@ -38,6 +38,7 @@ import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigat
 import { Audiences } from "./Audiences";
 import { Action } from "./commands";
 import { PublicationRecoveryProvider, PublicationRecoveryNotice, recoveryScope, usePublicationRecoveryStore } from "./publication-recovery";
+import { DraftNavigationProvider } from "./draft-navigation";
 import { RegistrationReview, AccessActions, CustomerCredentials, Invite, OrderActions, PlanActions, PlanOfferAction, PlanCreate, Settings, StaffActions, StaffCreate, UserCreate } from "./actions";
 import { api, ApiError, adminError } from "./api";
 import { ErrorSignal, type ErrorSignalPresentation } from "@vpn/ui/error-signal";
@@ -232,7 +233,7 @@ function Shell() {
       <span className="admin-topbar__context">{active}</span>
       <div className="admin-topbar__identity mz-mobile-tools">{session.permissions.includes("users:read") && <CustomerSearch />}<NotificationCenter /></div>
     </header>
-      <main id="main" className="admin-main" ref={main} tabIndex={-1}><PublicationRecoveryNotice /><Outlet /></main></div>
+      <main id="main" className="admin-main" ref={main} tabIndex={-1}><PublicationRecoveryNotice /><DraftNavigationProvider><Outlet /></DraftNavigationProvider></main></div>
     <MobileCommandDeck label="Разделы администрирования" context="MZT / ADMIN"
       groups={deckGroups} quickPaths={["/", "/users", "/operations"]} pathname={location.pathname}
       open={menu} onOpenChange={setMenu} onNavigate={navigateDeck}

@@ -4,6 +4,7 @@ import { StatusView } from "@vpn/ui/status";
 import { contextualStatus, commandStatusSource } from "./status-presentation";
 import { actionVariant, type ActionImpact, type ExecutionState } from "@vpn/ui/actions";
 import { formLifecycle } from "@vpn/ui/forms";
+import { useDraftNavigation } from "./draft-navigation";
 import { LivingActionButton, LivingActionStatus, FinancialImpact, SecurePanel, SecureConfirmationDialog, Disclosure, Button, Checkbox, CodeDisplay, DialogActions, Feedback, FormField, Input, MessageComposer, PasswordInput, PrecisionInput, Select, Switch, Textarea, type IconName } from "@vpn/ui";
 import { adminCommandPolicy } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";
@@ -36,7 +37,7 @@ type ActionFormPresentation = {
   review?: (facts: Readonly<{ targetId: string; expectedVersion: string; command: Readonly<Command>; reason?: string; context?: string }>) => ReactNode;
 };
 export type Result = CommandReceipt;
-export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, financialFacts, after, context, inlineReply = false, embedded = false, renderFields, onActivityChange, retainWhileActive = false, priority, triggerLabel, iconOnly = false, submitDisabled = false, readUnavailable = false, formPresentation, triggerPresentation, draftDirty, draftRevisionStale = false, draftReason }: {
+export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, financialFacts, after, context, inlineReply = false, embedded = false, renderFields, onActivityChange, retainWhileActive = false, priority, triggerLabel, iconOnly = false, submitDisabled = false, readUnavailable = false, formPresentation, triggerPresentation, draftDirty, draftRevisionStale = false, draftReason, onDiscardDraft }: {
   title: string; operation: string; permission: string; target: string | ((body: Command) => string);
   version: string | number; fields?: Field[]; payload?: Command; baseline?: (command: Command) => Record<string, unknown> | undefined; financialFacts?: { amountMinor: unknown; currency: unknown }; after?: (response: Result, command: Command) => unknown; context?: string; inlineReply?: boolean; embedded?: boolean; renderFields?: (pending: boolean) => ReactNode; onActivityChange?: (active: boolean) => void; retainWhileActive?: boolean; priority?: "primary" | "secondary"; triggerLabel?: string; iconOnly?: boolean; submitDisabled?: boolean; readUnavailable?: boolean; formPresentation?: ActionFormPresentation;
   triggerPresentation?: { variant: "group"; description: string };
@@ -44,6 +45,7 @@ export function Action({ title, operation, permission, target, version, fields =
   draftDirty?: boolean;
   draftRevisionStale?: boolean;
   draftReason?: { value: string; onChange: (value: string) => void };
+  onDiscardDraft?: () => void;
 }) {
   const allowed = useCan(permission);
   const policy = adminCommandPolicy(operation, payload);
@@ -95,6 +97,9 @@ export function Action({ title, operation, permission, target, version, fields =
     return current && current.operation===tracked && current.phase!=="acknowledged" ? current.attempt : null;
   };
   const outstanding=Boolean(retained || saved.current);
+  // Only an actual session-scoped retained attempt covers this editor's
+  // submitted values. Other dirty forms still protect navigation.
+  useDraftNavigation(allowed && Boolean(draftDirty && onDiscardDraft) && !retained, onDiscardDraft);
   // An in-flight first segment submission still owns the frozen envelope in
   // saved.current. Keep its original form mounted until that attempt settles.
   // A retained unknown result or replay must continue through recovery instead.

@@ -162,7 +162,14 @@ function useOfferEditor(plan: Row, offers: Row[], scheduled: boolean, readUnavai
         selectOffer(replacement); setReplacement(null);
       }}><p>Текущие условия, причина и дата не будут сохранены. Новая команда не отправляется.</p></ConfirmDialog>
   </div>;
-  return { renderFields, unchanged, draftDirty, draftRevision, revisionStale, reason, setReason };
+  function discardDraft() {
+    // Leaving a same-route query entry may keep this component mounted.
+    // Reset local edits without silently accepting a different server revision.
+    setSelected(baseline.selected); setName(baseline.name); setDuration(baseline.duration);
+    setCurrency(baseline.currency); setPrice(baseline.price); setLimit(baseline.limit);
+    setReason(""); setDueAt(""); setReplacement(null);
+  }
+  return { renderFields, unchanged, draftDirty, draftRevision, revisionStale, reason, setReason, discardDraft };
 }
 
 function PublicationHistory({ id }: { id: string }) {
@@ -208,7 +215,7 @@ export function PlanActions({ plan, offers, publications, section, readUnavailab
   if (section === "publication") return allowed ? <ActionRail label="Основные действия тарифа" appearance="hybrid" layout="disclosures">
     {plan.isActive || publication && publication.phase!=="acknowledged" ? <Action readUnavailable={readUnavailable} key={plan.id} priority="primary" retainWhileActive triggerLabel={offers.length ? "Изменить условия" : "Опубликовать предложение"} title={offers.length ? "Изменить условия предложения" : "Опубликовать предложение"} operation="plan.publish" permission="plans:write" target={plan.id} version={editor.draftRevision}
       baseline={baseline} fields={fields} renderFields={editor.renderFields} submitDisabled={editor.unchanged} draftDirty={editor.draftDirty}
-      draftRevisionStale={editor.revisionStale} draftReason={{value:editor.reason,onChange:editor.setReason}}
+      draftRevisionStale={editor.revisionStale} draftReason={{value:editor.reason,onChange:editor.setReason}} onDiscardDraft={editor.discardDraft}
       context={pending ? plan.id + " · После публикации ожидающее расписание устареет." : undefined}/>
       : <Action readUnavailable={readUnavailable} priority="primary" retainWhileActive title="Активировать тариф для новых публикаций" operation="plan.update" permission="plans:write"
         target={plan.id} version={version} payload={{ isActive: true }} />}
@@ -228,7 +235,7 @@ export function PlanActions({ plan, offers, publications, section, readUnavailab
       : <p className="admin-meta">Нет запланированных публикаций.</p>}
     {(Boolean(plan.isActive) && !pending || schedule && schedule.phase!=="acknowledged") && <Action readUnavailable={readUnavailable} key={"schedule-"+plan.id} retainWhileActive title="Запланировать изменение" operation="plan.schedule" permission="plans:write"
       target={plan.id} version={editor.draftRevision} fields={[...fields, { name: "dueAt", label: "Дата и время", type: "datetime-local" }]}
-      draftDirty={editor.draftDirty} draftRevisionStale={editor.revisionStale} draftReason={{value:editor.reason,onChange:editor.setReason}}
+      draftDirty={editor.draftDirty} draftRevisionStale={editor.revisionStale} draftReason={{value:editor.reason,onChange:editor.setReason}} onDiscardDraft={editor.discardDraft}
       renderFields={working => <><p className="admin-meta">Время устройства. Если тариф изменится, запланированная версия не заменит новые условия.</p>{editor.renderFields(working)}</>} />}
     <Disclosure label="История запланированных публикаций" onToggle={event => setHistoryOpen(event.currentTarget.open)}>
       {historyOpen && <PublicationHistory id={plan.id}/>}
