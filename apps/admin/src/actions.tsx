@@ -13,6 +13,9 @@ import { MZT_RESERVED_NAMES } from "@vpn/shared";
 import { publicationComparison, offerCurrencies, offerCurrency, offerDuration, offerDurations, offerMajorInput, offerMinorInput, publicationGroups, type OfferCurrency } from "./operational-presentation";
 import { useEffect, useMemo, useState, type ComponentType } from "react";
 import { draftRevisionConflict, formDraftChanged } from "@vpn/ui/forms";
+import { offerDisplay } from "@vpn/shared/offer-display";
+import { OfferCard } from "@vpn/ui/offers";
+import "@vpn/ui/offers/style.css";
 import type { OwnerDevices, PanelAccessManagement } from "@vpn/shared";
 import { ActionPortal, ActionRail, Button, ConfirmDialog, DataListCount, Checkbox, Feedback, CodeDisplay, Disclosure, FormField, Input, PrecisionInput, Select, Tabs, type CommandDockItem } from "@vpn/ui";
 import { createDraftPlanCode } from "./plan-code";
@@ -110,6 +113,14 @@ function useOfferEditor(plan: Row, offers: Row[], scheduled: boolean, readUnavai
   const termsConfirmed = unchanged && !readUnavailable;
   const termsDirty = changed && !termsConfirmed;
   const draftDirty = termsDirty || reason !== "" || dueAt !== "";
+  // Display-only projection of the actual publication fields. Incomplete or
+  // invalid input is not replaced with defaults or a previously valid price.
+  const previewName = name.trim().length > 0 && name.trim().length <= 80 ? name.trim() : null;
+  const previewDuration = offerDurations.includes(duration) ? duration : null;
+  const numericLimit = Number(limit);
+  const previewLimit = Number.isInteger(numericLimit) && numericLimit >= 1 && numericLimit <= 100 ? numericLimit : null;
+  const previewValid = previewName !== null && previewDuration !== null && previewLimit !== null && minor !== null && !selectedMissing;
+  const preview = offerDisplay({name:previewName, amountMinor:minor, currency, durationMonths:previewDuration, deviceLimit:previewLimit});
   useEffect(() => {
     if (termsConfirmed && changed) setBaseline({ selected, name, duration, currency, price, limit });
   }, [termsConfirmed, changed, selected, name, duration, currency, price, limit]);
@@ -138,7 +149,7 @@ function useOfferEditor(plan: Row, offers: Row[], scheduled: boolean, readUnavai
       <FormField label="Период">{control => <Select {...control} data-offer-period value={duration} disabled={pending || editing} onChange={event => setDuration(Number(event.target.value))}>
         {offerDurations.map(months => <option key={months} value={months}>{months} мес.</option>)}
       </Select>}</FormField>
-      <FormField label="Валюта">{control => <Select {...control} value={currency} disabled={pending || editing} onChange={event => { setCurrency(offerCurrency(event.target.value)); setPrice(""); }}>
+      <FormField label="Валюта">{control => <Select {...control} data-offer-currency value={currency} disabled={pending || editing} onChange={event => { setCurrency(offerCurrency(event.target.value)); setPrice(""); }}>
         {offerCurrencies.map(code => <option key={code} value={code}>{code}</option>)}
       </Select>}</FormField>
     </div>
@@ -153,6 +164,11 @@ function useOfferEditor(plan: Row, offers: Row[], scheduled: boolean, readUnavai
       onChange={event => setLimit(event.target.value)} min={1} max={100} step={1} required disabled={pending}/>}</FormField>
     {!editing && offers.length > 0 && <p className="admin-meta">Совпадающие период и валюта обновят условия существующего предложения.</p>}
     {scheduled && <FormField label="Дата и время">{control => <Input {...control} name="dueAt" type="datetime-local" value={dueAt} onChange={event => setDueAt(event.target.value)} required disabled={pending}/>}</FormField>}
+    <div data-offer-preview-valid={previewValid}>
+      <p className="admin-meta">Предпросмотр витрины · не подтверждает публикацию или доступность покупки.</p>
+      <OfferCard {...preview} mode="preview"/>
+      {!previewValid && <p className="admin-meta">Укажите корректные условия предложения.</p>}
+    </div>
     <ConfirmDialog open={replacement !== null} title="Отменить изменения?" appearance="quiet" impact="attention"
       cancelLabel="Продолжить редактирование" confirmLabel="Отменить изменения" confirmDisabled={pending || readUnavailable}
       onClose={() => setReplacement(null)} onConfirm={() => {

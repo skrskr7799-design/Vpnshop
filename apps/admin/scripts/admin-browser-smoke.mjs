@@ -1459,7 +1459,13 @@ try {
   await evaluate(`document.querySelector(${JSON.stringify(draftTrigger)}).click()`);
   await click("Запланировать изменение");
   const scheduleForm = ".admin-plan-schedule details[data-form-phase]";
+  const previewFacts = selector => evaluate(`(()=>{const wrapper=document.querySelector(${JSON.stringify(selector+" [data-offer-preview-valid]")});const card=wrapper?.querySelector('[data-offer-card="preview"]');if(!card)return null;const button=card.querySelector("button");return {
+    name:card.querySelector("h2").textContent,price:card.querySelector(".mzt-price").textContent.replace(/\\s/g," "),
+    terms:card.querySelector("p.mz-muted").textContent.replace(/\\s/g," "),valid:wrapper.dataset.offerPreviewValid==="true",
+    button:button.type,disabled:button.disabled,grid:getComputedStyle(card).display
+  };})()`);
   await until(`document.querySelector('${scheduleForm} input[name=dueAt]')?.checkVisibility()`);
+  assert.deepEqual(await previewFacts(scheduleForm),{name:plan.name,price:"110,00 ₽",terms:"1 мес. · до 5 устройств",valid:true,button:"button",disabled:true,grid:"grid"});
   const beforeScheduleDraft={commandCalls,stepUps};
   const scheduleDate="2027-01-01T12:00";
   await fill("dueAt",scheduleDate);
@@ -1478,6 +1484,7 @@ try {
   await until(`!document.querySelector("dialog[open]")&&document.querySelector('${scheduleForm}')?.dataset.formDirty==="false"`);
   assert.equal(await evaluate(`document.querySelector('${scheduleForm} input[name=dueAt]').value`),"");
   assert.equal(await evaluate(`document.querySelector('${scheduleForm} textarea[name=reason]').value`),"");
+  assert.equal((await previewFacts(scheduleForm)).terms,"3 мес. · до 5 устройств");
   assert.deepEqual({commandCalls,stepUps},beforeScheduleDraft,"Schedule draft replacement does not execute or confirm");
   await evaluate(`document.querySelector('${scheduleForm} > summary').click()`);
   await until(`!document.querySelector('${scheduleForm}').open`);
@@ -1490,9 +1497,17 @@ try {
   const originalSelection = await evaluate(`document.querySelector('${offerForm} [data-offer-selection]').value`);
   const selectOffer = id => evaluate(`(()=>{const e=document.querySelector('${offerForm} [data-offer-selection]');e.value=${JSON.stringify(id)};e.dispatchEvent(new Event("change",{bubbles:true}));})()`);
   const beforeDraftEditCalls = commandCalls;
+  const beforePreviewStepUps = stepUps;
+  assert.deepEqual(await previewFacts(offerForm),{name:plan.name,price:"110,00 ₽",terms:"1 мес. · до 5 устройств",valid:true,button:"button",disabled:true,grid:"grid"});
   await fillOfferPrice("123,45");
   await until(offerPhase("dirty",true));
   await until(text("Есть неопубликованные изменения условий."));
+  assert.equal((await previewFacts(offerForm)).price,"123,45 ₽");
+  await fillOfferPrice("");
+  await until(`document.querySelector('${offerForm} [data-offer-preview-valid]')?.dataset.offerPreviewValid==="false"`);
+  assert.equal((await previewFacts(offerForm)).price,"—");
+  await fillOfferPrice("123,45");
+  await until(`document.querySelector('${offerForm} [data-offer-preview-valid]')?.dataset.offerPreviewValid==="true"`);
   await fill("reason","Не терять причину");
   await selectOffer("offer-usd");
   await until(text("Отменить изменения?"));
@@ -1508,6 +1523,30 @@ try {
   assert.equal(await evaluate(`document.querySelector('${offerForm} textarea[name=reason]').value`),"");
   await selectOffer(originalSelection);
   await until(offerPhase("pristine",false));
+  await selectOffer("new");
+  await until(`document.querySelector('${offerForm} [data-offer-selection]').value==="new"`);
+  const editPreviewSelect = (attribute,value) => evaluate(`(()=>{const e=document.querySelector('${offerForm} ['+${JSON.stringify(attribute)}+']');e.value=${JSON.stringify(value)};e.dispatchEvent(new Event("change",{bubbles:true}));})()`);
+  const editPreviewInput = (field,value) => evaluate(`(()=>{const e=document.querySelector('${offerForm} input[name='+${JSON.stringify(field)}+']');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event("input",{bubbles:true}));})()`);
+  await editPreviewSelect("data-offer-currency","XTR");
+  await until(`document.querySelector('${offerForm} input[name=currency]').value==="XTR"`);
+  await editPreviewSelect("data-offer-period","6");
+  await editPreviewInput("name","MZT Preview");
+  await editPreviewInput("deviceLimit","1");
+  await fillOfferPrice("250");
+  await until(`document.querySelector('${offerForm} [data-offer-preview-valid]')?.dataset.offerPreviewValid==="true" && document.querySelector('${offerForm} [data-offer-card=preview] h2').textContent==="MZT Preview"`);
+  const stars = await evaluate('new Intl.NumberFormat("ru-RU",{style:"currency",currency:"XTR",currencyDisplay:"symbol",minimumFractionDigits:0,maximumFractionDigits:0}).format(250).replace(/\\s/g," ")');
+  assert.deepEqual(await previewFacts(offerForm),{name:"MZT Preview",price:stars,terms:"6 мес. · до 1 устройства",valid:true,button:"button",disabled:true,grid:"grid"});
+  await fillOfferPrice("250,5");
+  await until(`document.querySelector('${offerForm} [data-offer-preview-valid]')?.dataset.offerPreviewValid==="false"`);
+  assert.equal((await previewFacts(offerForm)).price,"—");
+  await selectOffer(originalSelection);
+  await until(text("Отменить изменения?"));
+  await click("Отменить изменения");
+  await until(`!document.querySelector("dialog[open]")&&document.querySelector('${offerForm} [data-offer-selection]').value===${JSON.stringify(originalSelection)}`);
+  await until(offerPhase("pristine",false));
+  assert.equal((await previewFacts(offerForm)).price,"110,00 ₽");
+  assert.deepEqual({commandCalls,stepUps},{commandCalls:beforeDraftEditCalls,stepUps:beforePreviewStepUps},"Live preview never submits or requests proof");
+  console.log("CX-01C+D shared live offer card: real RUB/USD/XTR fields, invalid and reverted drafts, noninteractive preview");
   await fillOfferPrice("123,45");
   await until(offerPhase("dirty",true));
   await fillOfferPrice(originalOfferPrice);
