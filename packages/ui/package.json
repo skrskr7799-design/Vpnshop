@@ -33,6 +33,8 @@
     "./geometry/style.css": "./src/geometry/geometry.css",
     "./actions": "./src/actions/core.ts",
     "./forms": "./src/forms.ts",
+    "./offers": "./src/offer-card.tsx",
+    "./offers/style.css": "./src/offer-card.css",
     "./records": "./src/records.tsx",
     "./records/style.css": "./src/records.css",
     "./progress": "./src/progress.tsx",

@@ -24,7 +24,6 @@
 .mzt-record-link:hover { text-decoration: underline; }
 .mzt-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap: 1rem; }
 .mzt-catalog { grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr)); }
-.mzt-catalog .mzt-offer { grid-template-rows: auto auto 1fr auto; --mz-outline: var(--mzt-border-accent); }
 .mzt-stack { display: grid; gap: .75rem; }
 .mzt-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
 .mzt-content :is(button, input, select, textarea):not([class^="mz-"]):not([type="checkbox"]):not([type="radio"]) { max-width: 100%; min-height: 44px; background: var(--mz-raised); border: 1px solid var(--mz-control-border); border-radius: var(--mz-radius); padding: .52rem .8rem; }
@@ -45,14 +44,9 @@
 .mzt-record-facts dd { grid-row: 2; min-width: 0; font-size: .875rem; }
 .mzt-order-price { align-self: center; font-size: 1.25rem; overflow-wrap: anywhere; }
 .mzt-subscription-detail { --mz-outline: var(--mzt-border-accent); }
-.mzt-price { font-size: clamp(1.65rem, 1rem + 1.4vw, 2.3rem); letter-spacing: -.035em; font-weight: 650; }
 .mzt-feature-row { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: .65rem; }
 .mzt-notice { display: flex; align-items: start; gap: .65rem; color: var(--mz-secondary); background: var(--mz-info-bg); border: 1px solid var(--mz-line); border-radius: var(--mz-radius); padding: .85rem 1rem; }
 .mzt-notice svg { flex: none; color: var(--mz-info); margin-top: .14rem; }
-.mzt-offer { display: grid; align-content: start; gap: .85rem; }
-.mzt-offer > * + * { margin-block-start: 0; }
-.mzt-offer header { display: grid; gap: .55rem; }
-.mzt-offer dl { padding-block: .8rem; border-block: 1px solid var(--mz-line); }
 .mzt-order-row { display: grid; gap: .65rem; }
 .mzt-order-row > strong { font-size: 1.15rem; }
 .mzt-private { display: grid; gap: 1rem; margin-top: 1rem; max-width: 44rem; min-width: 0; padding-block-start: 1rem; border-block-start: 1px solid var(--mz-line); }
@@ -212,7 +206,6 @@
 .mzt-hero-clock { display: grid; place-items: center; position: relative; }
 .mzt-hero-clock > .mz-tooltip { position: absolute; inset: auto 0 0 auto; }
 .mzt-hero-devices .mz-icon-button, .mzt-hero-clock .mz-icon-button { min-height: 44px; }
-.mzt-catalog .mzt-offer { grid-template-rows: auto auto 1fr auto; }
 @media (max-width: 550px) {
   .mzt-content .mzt-subscription-summary { gap: 8px; padding: 16px; }
   .mzt-subscription-summary .mz-chronograph { width: min(42%, 132px); }
@@ -234,7 +227,7 @@
 }
 
 /* Financial text is never clipped; retain the full amount in every view. */
-.mzt-price, .mzt-order-price, .mzt-latest-orders__amount { font-variant-numeric: tabular-nums; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.mzt-order-price, .mzt-latest-orders__amount { font-variant-numeric: tabular-nums; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .mzt-record-facts dt, .mzt-detail dt { overflow-wrap: break-word; min-width: 0; }
 
 /* At 320px reserve enough space for complete status words, not an isolated

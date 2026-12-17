@@ -2,6 +2,9 @@ import { ReceiptIcon, CardIcon, ClockIcon, HeadsetIcon, HistoryIcon, CalendarIco
 import { RecordCard, RecordList, RecordReference, RecordFacts, shortReference } from "@vpn/ui/records";
 import "@vpn/ui/records/style.css";
 import { formatDuration } from "@vpn/shared/format/duration";
+import { offerDisplay } from "@vpn/shared/offer-display";
+import { OfferCard } from "@vpn/ui/offers";
+import "@vpn/ui/offers/style.css";
 import { formatInteger } from "@vpn/shared/format/number";
 import { ErrorSignal } from "@vpn/ui/error-signal";
 import type { ErrorPresentation } from "@vpn/shared/errors/core";
@@ -264,13 +267,10 @@ export function PlansPage() {
     {error && !choice && <ErrorSignal presentation={error} />}
     {unresolved && !choice && <div className="mzt-actions"><Button variant="secondary" onClick={()=>setChoice(unresolved)}>Вернуться к заказу</Button></div>}
     {!unlimited && !catalog.isPending && !catalog.isError && catalog.data?.offers.length === 0 && <EmptyState kind="quiet" title="Доступных предложений пока нет" />}
-    {!unlimited && <div className="mzt-grid mzt-catalog">{catalog.data?.offers.map(offer => <Panel className="mzt-offer" key={offer.id}>
-      <header><h2>{offer.name}</h2></header>
-      <p className="mzt-price">{amount(offer.price.amountMinor, offer.price.currency)}</p>
-      <p className="mz-muted">{formatDuration(offer.durationMonths, "month", "compact") ?? "—"} · до {deviceCountText(offer.deviceLimit)}</p>
-      {salesClosed ? <p className="mz-muted">Покупка временно недоступна</p> :
-        <Button variant="secondary" block disabled={Boolean(unresolved && unresolved.id!==offer.id)} onClick={() => { if(!unresolved)setError(null); setChoice(unresolved ?? offer); }}>Выбрать</Button>}
-    </Panel>)}</div>}
+    {!unlimited && <div className="mzt-grid mzt-catalog">{catalog.data?.offers.map(offer => <OfferCard key={offer.id}
+      {...offerDisplay({name:offer.name,amountMinor:offer.price.amountMinor,currency:offer.price.currency,durationMonths:offer.durationMonths,deviceLimit:offer.deviceLimit})}
+      mode="catalog" salesClosed={salesClosed} disabled={Boolean(unresolved && unresolved.id!==offer.id)}
+      onChoose={() => { if(!unresolved)setError(null); setChoice(unresolved ?? offer); }}/>)}</div>}
     {unlimited && checkoutBlocked && !choice && <p className="mz-muted">Повтор запроса заблокирован. <Link to="/account/orders">Проверьте список заказов</Link> и обратитесь в поддержку.</p>}
     <BottomSheet className="mzt-checkout-dialog" open={!!choice} title="Проверьте условия" busy={pending !== null} onClose={() => setChoice(undefined)}>
       {choice && <><h3>{choice.name}</h3><RecordFacts density="balanced" items={[

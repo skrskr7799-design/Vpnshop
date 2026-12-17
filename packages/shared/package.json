@@ -17,6 +17,7 @@
     "./payment": "./src/schemas/payment.ts",
     "./support": "./src/schemas/support.ts",
     "./money-display": "./src/money-display.ts",
+    "./offer-display": "./src/offer-display.ts",
     "./format/number": "./src/format/number.ts",
     "./format/temporal": "./src/format/temporal.ts",
     "./format/language": "./src/format/language.ts",

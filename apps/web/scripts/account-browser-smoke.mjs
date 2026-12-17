@@ -441,6 +441,12 @@ try {
   await menu("Тарифы");
   await until('document.querySelector(".mz-deck-more").dataset.current==="true"&&document.querySelector(".mz-deck-groups a[aria-current=page]")?.getAttribute("href")==="/account/plans"');
   await until(text("Выбрать"));
+  const catalogOffer = await evaluate(`(()=>{const card=document.querySelector('.mzt-catalog [data-offer-card="catalog"]');return card?{
+    name:card.querySelector("h2").textContent, price:card.querySelector(".mzt-price").textContent.replace(/\\s/g," "),
+    terms:card.querySelector("p.mz-muted").textContent.replace(/\\s/g," "), button:card.querySelector("button").type,
+    disabled:card.querySelector("button").disabled, grid:getComputedStyle(card).display
+  }:null;})()`);
+  assert.deepEqual(catalogOffer,{name:offer.name,price:"100,00 ₽",terms:"1 мес. · до 3 устройств",button:"button",disabled:false,grid:"grid"});
   assert.ok(await evaluate('document.querySelector(".mz-command-deck").dataset.open==="false"&&!document.querySelector("#account-main").closest("[inert]")'), "Deck releases the workspace on route navigation");
   await evaluate('[...document.querySelectorAll("button")].find(button => button.textContent.trim() === "Выбрать").focus()');
   await click("Выбрать");

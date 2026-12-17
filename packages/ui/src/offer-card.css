@@ -1,0 +1,22 @@
+/* Shared storefront card: identical geometry, spacing and typography for preview. */
+.mz-card.mzt-offer {
+  display: grid;
+  align-content: start;
+  grid-template-rows: auto auto 1fr auto;
+  gap: .85rem;
+  --mz-outline: var(--mzt-border-accent);
+  padding: clamp(1rem, 2vw, 1.55rem);
+  min-width: 0;
+}
+.mz-card.mzt-offer > * + * { margin-block-start: 0; }
+.mzt-offer header { display: grid; gap: .55rem; }
+.mzt-offer h2 { font-size: clamp(1.15rem, 1rem + .5vw, 1.55rem); overflow-wrap: anywhere; }
+.mzt-offer .mzt-price {
+  font-size: clamp(1.65rem, 1rem + 1.4vw, 2.3rem);
+  letter-spacing: -.035em;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
