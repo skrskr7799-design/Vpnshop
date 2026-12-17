@@ -84,6 +84,8 @@ let draftCalls=0, draftKey, draftBody;
 let receiptChecks=0;
 let audiencePreviewCalls = 0;
 let audienceApplyCalls = 0;
+let audienceExportReads = 0, audienceExportStatus = 403;
+const audienceExportFixture = "customer_id\r\nb1a2c3d4-1111-4222-8333-444455556666\r\n";
 const audiencePreviewId = "fixture-preview";
 let audienceEffect;
 let planCreateCalls = 0;
@@ -359,6 +361,11 @@ const server = createServer(async (req, res) => {
   if (path === "/api/segments") return json(pages([{ id: "segment-demo", name: "Недавние регистрации", revision: 1, kind: "RECENT" }]));
   if (path === "/api/segments/campaign") return json({ items: [{ id: "campaign-fixture", queuedAt: now, total: 150 }] });
   if (path === "/api/segments/campaign/campaign-fixture") { campaignFetches++; if (searchParams.get("after") === "campaign-page-2") campaignCursorFetches++; else if (!searchParams.has("after")) campaignFirstFetches++; return json({ items: [{ id: customer.id, status: "DELIVERED" }], total: 150, processed: 128, completedAt: null, next: searchParams.has("after") ? null : "campaign-page-2" }); }
+  if (path === "/api/segments/preview/" + audiencePreviewId + "/export") {
+    audienceExportReads++;
+    if(audienceExportStatus!==200)return json({error:{code:"FORBIDDEN"}},audienceExportStatus);
+    return res.writeHead(200,{"Content-Type":"text/csv; charset=utf-8","Content-Disposition":"attachment; filename=audience.csv","Cache-Control":"private, no-store"}).end(audienceExportFixture);
+  }
   if (path === "/api/segments/preview/" + audiencePreviewId) return json({ recipients: [{ id: customer.id }], expiresAt: new Date(Date.now() + 900000).toISOString() });
   if (path === "/api/plans") return json(pages([plan]));
   if (path === "/api/plans/fixture-plan/versions") {
@@ -898,7 +905,7 @@ try {
   await until('Boolean(document.querySelector(".admin-operation-center summary")?.checkVisibility())');
   assert.equal(await evaluate('Boolean(document.querySelector(".admin-operation-center .mz-processing-progress"))'),false);
   const centerBefore={commands:commandCalls,stepUps,campaignFetches};
-  await click("Центр операций");
+  await until('(()=>{const b=document.querySelector(".admin-operation-center summary");if(!b?.checkVisibility())return false;b.click();return true;})()');
   const centerScan='.admin-operation-center [aria-label="Сверка в центре операций"]';
   const centerCampaign='.admin-operation-center [aria-label="Рассылки в центре операций"]';
   await until(`(()=>{const p=document.querySelector(${JSON.stringify(centerScan+" progress")});return p?.value===50&&p.max===251;})()`);
@@ -911,7 +918,7 @@ try {
   assert.equal(await evaluate('Boolean(document.querySelector(".admin-operation-center a[href^=\\\"/operations/inventory\\\"]"))'),false);
   inventoryExpectedTotal=251;
   inventoryReadStatus=200;
-  await click("Центр операций");
+  await until('(()=>{const b=document.querySelector(".admin-operation-center summary");if(!b?.checkVisibility())return false;b.click();return true;})()');
   await until('!document.querySelector(".admin-operation-center .mz-processing-progress")');
   assert.deepEqual({commands:commandCalls,stepUps},{commands:centerBefore.commands,stepUps:centerBefore.stepUps});
   console.log("CX-03A operation center real counters, unknown total, denied read and no implicit writes");
@@ -1941,6 +1948,24 @@ try {
   assert.equal(audienceApplyCalls, 0);
   assert.equal(stepUps, beforeAudience);
   assert.ok(await evaluate(text("Маркетинговое уведомление · только с согласием")));
+  const exportRegion='[aria-label="Экспорт аудитории"]';
+  await click("Подготовить CSV");
+  await until(`Boolean(document.querySelector(${JSON.stringify(exportRegion+" [role=alert]")})?.textContent.includes("Действие недоступно"))`);
+  assert.equal(audienceExportReads,1);
+  assert.equal(await evaluate(`Boolean(document.querySelector(${JSON.stringify(exportRegion+" a[download]")}))`),false);
+  audienceExportStatus=200;
+  await click("Подготовить CSV");
+  await until(`Boolean(document.querySelector(${JSON.stringify(exportRegion+" a[download]")}))`);
+  assert.equal(audienceExportReads,2);
+  const csvLink=await evaluate(`(()=>{const a=document.querySelector(${JSON.stringify(exportRegion+" a[download]")});return {href:a.href,name:a.download};})()`);
+  assert.equal(csvLink.name,"audience.csv");
+  assert.ok(csvLink.href.startsWith("blob:"));
+  const csvResponse=await send("Runtime.evaluate",{expression:`fetch(${JSON.stringify(csvLink.href)}).then(r=>r.text())`,awaitPromise:true,returnByValue:true});
+  assert.equal(csvResponse.result.value,audienceExportFixture,"Download link contains the exact server CSV");
+  assert.equal(audienceApplyCalls,0);
+  assert.equal(stepUps,beforeAudience);
+  await fit();
+  console.log("CX-03A audience export actual 403, verified CSV bytes and no implicit commands");
   await click("Отправить уведомление");
   await fill("reason", "Проверка рассылки на стенде");
   await click("Проверить изменения");

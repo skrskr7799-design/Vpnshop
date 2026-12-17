@@ -1,9 +1,10 @@
 import { ClockIcon } from "@vpn/ui/atelier";
 import { adminTime, adminNumber } from "./format-presentation";
 import { audienceStatusSource } from "./status-presentation";
-import { Button, Card, DataListCount, FormField, PageHeader, Select, buttonClass } from "@vpn/ui";
+import { Button, Card, DataListCount, FormField, PageHeader, Select } from "@vpn/ui";
 import { useId, useState } from "react";
 import { CampaignProcessingProgress } from "./OperationProgress";
+import { AudienceCsvExport } from "./AudienceCsvExport";
 import { ReadListToolbar, readDenied } from "./ReadListToolbar";
 import { Action, type Field } from "./commands";
 import { useCan } from "./session-context";
@@ -27,6 +28,7 @@ function Confirmation({ preview, onResult, onActivityChange, active }: { preview
   const query = useAdmin<{ recipients: Row[]; expiresAt: string }>(`/segments/preview/${preview.id}`);
   const compensation = preview.command.kind === "COMPENSATE";
   const canAdjust = useCan("subscription:adjust");
+  const canExport = useCan("users:write");
   const action = compensation ? "Начислить дни" : preview.command.kind === "REVOKE_SESSIONS" ? "Завершить сеансы" : "Отправить уведомление";
   const notification = preview.command.kind === "SERVICE" || preview.command.kind === "MARKETING";
   return <Card className="panel">
@@ -40,7 +42,7 @@ function Confirmation({ preview, onResult, onActivityChange, active }: { preview
     {query.data && (!query.isError || active) && <>
       <p>Подтверждение доступно до {adminTime(query.data.expiresAt, "audit")}.</p>
       <p className="admin-meta">Перед выполнением сервер повторно проверит состав аудитории и применимость операции.</p>
-      <a className={buttonClass("secondary")} href={`/api/segments/preview/${preview.id}/export`}>Скачать CSV</a>
+      {canExport && !query.isError && !active && <AudienceCsvExport key={preview.id+":"+query.data.expiresAt} id={preview.id} count={preview.count} expiresAt={query.data.expiresAt}/>}
       {preview.count > query.data.recipients.length && <p>В таблице первые {query.data.recipients.length} получателей. Полный список доступен в CSV.</p>}
       <Table recordCards rows={query.data.recipients} emptyConfirmed={!query.isError && !query.isPending && preview.count > 0} emptyTitle="В полученном списке нет записей" columns={compensation ? ["id", "status"] : ["id"]} />
       {preview.count === 0 && !query.isPending && !query.isError && <p role="status">Нет получателей. Измените аудиторию или параметры операции.</p>}

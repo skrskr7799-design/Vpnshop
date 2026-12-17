@@ -7,7 +7,7 @@ import { adminNumber } from "./format-presentation";
 import { campaignProcessingState, inventoryScanCounts, operationCount } from "./operations-presentation";
 
 /** A measured scan fraction is not an adoption or resolution result. */
-export function InventoryScanProgress({ row, showStatus = false }: { row: { offset?: unknown; expectedTotal?: unknown; status?: unknown }; showStatus?: boolean }) {
+export function InventoryScanProgress({ row, showStatus = false }: { row: Record<string, unknown>; showStatus?: boolean }) {
   const {value:checked,total} = inventoryScanCounts(row.offset,row.expectedTotal);
   const measured = processingFraction(checked,total) !== null;
   return <ProcessingProgress label="Прогресс сверки" value={checked} total={total}
