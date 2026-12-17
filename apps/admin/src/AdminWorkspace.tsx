@@ -35,9 +35,9 @@ import { useProductBrand } from "./config";
 import { ActionRail, CommandDock, SecuritySymbol, DataListCount, securityCount, SupportChoice, type CommandDockItem, Badge, BrandMark, Button, Disclosure, CodeDisplay, Dialog, EmptyState, InfoTip, Input, LabyrinthBackground, useMobileKeyboard, PageHeader, QuietSignal, ImpactPreview, SignatureScene, Tabs, Timeline, buttonClass } from "@vpn/ui";
 import { supportStatus } from "@vpn/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
-import { Audiences } from "./Audiences";
+import { QuietLoad } from "@vpn/ui/loading";
 import { Action } from "./commands";
 import { PublicationRecoveryProvider, PublicationRecoveryNotice, recoveryScope, usePublicationRecoveryStore } from "./publication-recovery";
 import { DraftNavigationProvider } from "./draft-navigation";
@@ -47,6 +47,8 @@ import { ErrorSignal, type ErrorSignalPresentation } from "@vpn/ui/error-signal"
 import { Session, useCan, useSession, type Principal } from "./session-context";
 import { AuditRecordDetail, Dashboard, Detail, Facts, jobColumns, jobFilters, List, orderColumns, orderFilters, PlanDetail,
   RequestState, SupportDetail, SupportTicketRecord, sessionQuery, SessionCards, Freshness, type Row, type Page, ticketColumns, ticketFilters, useAdmin, valueText } from "./views";
+
+const Audiences = lazy(() => import("./Audiences").then(module => ({default:module.Audiences})));
 
 const groups: { title: string; links: [path: string, title: string, permission: string, icon: ComponentType<{ size?: number } >][] }[] = [
   { title: "Управление магазином", links: [["/", "Обзор", "dashboard:read", DashboardIcon], ["/users", "Пользователи", "users:read", UsersIcon],
@@ -923,7 +925,7 @@ export default function AdminWorkspace() {
               permission="staff:write" version={String(staff.version)} target={staff.id} payload={{ sessionId: row.id }} /> : undefined} />} />}
         </Detail></Permit>} />
       <Route path="security" element={<OwnSessions />} />
-      <Route path="segments" element={<Permit permission="users:write"><Audiences /></Permit>} />
+      <Route path="segments" element={<Permit permission="users:write"><Suspense fallback={<QuietLoad label="Загружаем аудитории…"/>}><Audiences /></Suspense></Permit>} />
       <Route path="operations" element={<Operations />} />
       <Route path="operations/inventory" element={<Permit permission="jobs:write"><Inventory /></Permit>} />
       <Route path="operations/inventory/:id" element={<Permit permission="jobs:write"><ForId render={id =>

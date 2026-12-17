@@ -1,3 +1,4 @@
+import { captureContextualState } from "../../../scripts/capture-contextual-state.mjs";
 // Run with node >=22 and a local Chromium after building @vpn/web.
 // All backend responses are synthetic; the browser uses the real bundled client.
 import assert from "node:assert/strict";
@@ -367,6 +368,7 @@ try {
     if(destination.href) await until('location.pathname==='+JSON.stringify(destination.href)+'&&document.querySelector(".mz-command-deck")?.dataset.open==="false"&&!document.querySelector("#account-main").closest("[inert]")');
   };
   const fit = () => until("Boolean(document.documentElement && document.documentElement.scrollWidth <= innerWidth)");
+  const contextualShot=(name,selector)=>captureContextualState({site:"web",name,selector,send,evaluate});
   const fillAuth = values => evaluate(`for (const [name,value] of ${JSON.stringify(Object.entries(values))}) {
     const input = document.querySelector("[name=" + name + "]");
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, value);
@@ -786,6 +788,7 @@ try {
   await click("Показать устройства");
   await until(text("Synthetic device"));
   assert.ok(await evaluate('document.querySelector(".mzt-device-capacity").innerText.includes("Свободно мест: 2")&&document.querySelectorAll(".mzt-device-capacity [data-occupied=true]").length===1&&document.querySelectorAll(".mzt-device-capacity .mzt-device-limit span").length===3'),"CX-04 capacity uses registered device facts");
+  await contextualShot("device-capacity",".mzt-device-capacity");
   await click("Перевыпустить ссылку");
   await until('Boolean(document.querySelector("dialog[open].mz-confirmation--cipher.mz-confirmation--critical .mz-button--danger.mz-action-contour"))');
   assert.ok(await evaluate(`(() => { const d=document.querySelector("dialog[open]"),b=d.querySelector(".mz-button--danger"),probe=document.createElement("span"); probe.style.color="var(--mz-text)"; probe.style.backgroundColor="var(--mz-surface)"; d.append(probe); const s=getComputedStyle(b),p=getComputedStyle(probe),ok=s.color===p.color&&s.backgroundColor===p.backgroundColor&&!!b.querySelector(".mz-living-action-icon")&&b.getBoundingClientRect().height>=44; probe.remove(); return ok; })()`),"Client critical confirmation uses neutral Contour and retains its semantic icon");
@@ -921,6 +924,19 @@ try {
   const clipboard = await send("Runtime.evaluate", { expression: "navigator.clipboard.readText()", awaitPromise: true, returnByValue: true });
   assert.equal(clipboard.result.value, url);
   await send("Runtime.evaluate", { expression: "navigator.clipboard.writeText('')", awaitPromise: true });
+  // Actual browser permission denial, not a mocked clipboard promise.
+  await send("Browser.setPermission",{permission:{name:"clipboard-write",allowWithoutSanitization:false},setting:"denied",origin});
+  try {
+    const permission=await send("Runtime.evaluate",{expression:"navigator.permissions.query({name:'clipboard-write'}).then(p=>p.state)",awaitPromise:true,returnByValue:true});
+    assert.equal(permission.result.value,"denied","Native clipboard write permission denied");
+    await click("Копировать");
+    await until(text("Не удалось скопировать."));
+    assert.equal(await evaluate(text("Скопировано.")),false);
+    assert.notEqual(await evaluate(`document.querySelector(${JSON.stringify(secretInput)}).value`),url);
+    console.log("CX-07 native clipboard denial keeps text masked and never announces success");
+  } finally {
+    await send("Browser.grantPermissions",{origin,permissions:["clipboardReadWrite","clipboardSanitizedWrite"]});
+  }
   await click("Скрыть");
   await until("!document.querySelector('.mzt-qr, .mzt-private') && document.activeElement.textContent.includes('Показать ссылку и QR')");
   await click("Показать ссылку и QR");
@@ -1286,6 +1302,7 @@ try {
     if(state==="EXPIRING") {
       await until('Boolean(document.querySelector(".mzt-expiry-reminder a[href*=renewal]"))');
       await fit();
+      await contextualShot("renewal-reminder",".mzt-expiry-reminder");
       await click("Скрыть напоминание");
       await until('!document.querySelector(".mzt-expiry-reminder")');
       assert.ok(await evaluate('Boolean(document.querySelector(".mzt-subscription-summary__actions a[href*=renewal]"))'),"Dismissal keeps protected renewal action");
@@ -1474,6 +1491,7 @@ try {
   assert.equal(await evaluate('document.querySelectorAll("main h1").length'),1);
   assert.ok(await evaluate('Math.abs(document.querySelector(".mzt-spatial-header").getBoundingClientRect().top)<2'));
   await fit();
+  await contextualShot("compact-orders-header");
   await evaluate('window.scrollTo(0,0)');
   await until('document.querySelector(".mzt-spatial-header")?.dataset.compact==="false"');
   await evaluate(`(()=>{window.__spatialEvidence=[];new MutationObserver(records=>{for(const r of records){const e=r.target;if(e instanceof HTMLElement&&e.matches(".mzt-order-spatial-target")&&e.dataset.spatialMotion==="running"){const surface=e.querySelector(".mzt-spatial-surface"),a=surface?.getAnimations()[0];if(a)window.__spatialEvidence.push({duration:a.effect.getTiming().duration,transform:a.effect.getKeyframes()[0].transform,stable:getComputedStyle(e).transform==="none"&&getComputedStyle(surface).pointerEvents==="none"});}}}).observe(document.body,{subtree:true,attributes:true,attributeFilter:["data-spatial-motion"]});})()`);

@@ -260,3 +260,28 @@ SHA 3cd1eb244037dec2d03d8a5889dda630289a852a, CI 50074415160, job 154378174922: 
 Original Claude HTML lines 564 “Карточка раскрывается в экран” and 571 “Большой заголовок сворачивается” reviewed. Original demo uses local absolute overlay, fabricated tariff text and two copies of heading. Pilot existing storefront OrdersPage → OrderDetail only. Native Link and existing route/authorization/data fetch remain authoritative; geometry-only ephemeral ticket, exact target id and viewport, 1.5s lifetime, PUSH only. A decorative, pointer-transparent surface inside the real confirmed destination panel transforms from source bounds once (440ms shared spatial token) and fades out. Actual panel/content/payment controls never transform, no cloned snapshots or delayed route, no extra backend call, skip unsupported/invalid/offscreen or stale origin, cancel on focus/input/wheel/touchmove/resize/pagehide/visibility or motion preference changes. Browser evidence requires stable parent transform and pointer-transparent surface. Native keyboard/link/new tab/back semantics retained. Existing focus main restored by AccountShell. Compact header uses one existing PageHeader, threshold IntersectionObserver plus native sticky, no scroll loop, no duplicate semantic heading, description fades and title shrinks inside a stable normal-flow slot. Pilot short title “Заказы” only; desktop unchanged; safe-area sticky offset, keyboard disables sticky, existing bottom deck unaffected. Tests cover geometry, history, stable height and reduced motion; no dependency/backend/guard exception or protected originals change. No reverse animation, no global application or router migration; visual/device acceptance remains CX-07. Exact-head CI pending.
 
 Prepublication review: native motion policy export only, shared CSS token 440ms, no new dependency or lockfile change. Protected SubscriptionHero exact byte slice unchanged. The header keeps its normal-flow slot instead of reclaiming its height; compact painted title and transparent description zone allow scrolling content underneath. Visual fidelity, real-device sticky behavior and full test execution remain open. No guard exception or changed protected hash.
+
+## CX-06 — accepted
+SHA fad57219cb25af39b315e45b5cd55ce62acfbd13, CI 50080130180, job 154398302289: 1438 tests (913 unit + 65 contract + 460 PostgreSQL), 1380 viewport checks, 31/31 protected originals, geometry 202 files / 160 declarations / 0 violations, zero unclassified errors. Native route card transition, pointer-transparent surface, stable heading slot, POP and reduced motion passed. [QA evidence](https://github.com/skrskr7799-design/Vpnshop/actions/runs/50080130180/artifacts/17130467568); no screenshots captured in that intermediate run.
+
+## CX-07 — final integration candidate
+All FE/FA/CX-01–06 accepted on their exact commits; no new features. Compare accepted CWA-04 and CX-06 measurements (same Chromium fixture methodology; separate runs, not production RUM):
+
+| Metric | CWA-04 | CX-06 |
+| --- | ---: | ---: |
+| Web entry JS gzip, bytes | 135576 | 135519 |
+| Web entry CSS gzip, bytes | 18259 | 19154 |
+| Admin entry JS gzip, bytes | 143543 | 140007 |
+| Admin entry CSS gzip, bytes | 26287 | 25600 |
+| Web login JS encoded, bytes | 136213 | 136153 |
+| Web dashboard JS encoded, bytes | 208479 | 211603 |
+| Admin login JS encoded, bytes | 143543 | 164423 |
+| Admin dashboard JS encoded, bytes | 232482 | 260649 |
+| Web login LCP / CLS | 1632ms / .0138 | 1644ms / .0138 |
+| Web dashboard LCP / CLS | 2428ms / .0000 | 2472ms / .0000 |
+| Admin login LCP / CLS | 1540ms / .0228 | 1796ms / .0228 |
+| Admin dashboard LCP / CLS | 2408ms / .0071 | 2568ms / .0071 |
+
+Existing entry ceilings retained: web/admin JS 153600 bytes; CSS web 25600, admin 28672. Whole-route admin transfer regression is real despite reduced entry size (data-router navigation guard and cumulative UI additions). Narrow optimization: defer Audiences module behind existing users:write Permit, using local shared QuietLoad in Suspense; no preloading, router migration, change to command lifecycle or dependency. Effect must be measured on final CI; no claimed savings before measurement. Existing full smoke verifies actual audiences and permission paths.
+
+Additional native clipboard write denial check: explicitly deny sanitized clipboard-write in CDP, verify Permissions API denial, actual click, error (not success), mask retained, restore permissions. Eight additional screenshots in contextual/web and contextual/admin: device capacity, renewal reminder, compact orders heading, operation center, cross-route island, notification stack, quick replies, historical audit diff. Capture real existing synthetic fixture states only, no access-key/QR-specific extra screenshot. Preserve baseline viewport/screenshot matrix and existing assertions. Full PNG collection via [visual-qa] commit marker, no workflow change. Final CI and artifact review still pending. Source-level integration only; no claim of physical Safari, production panel/payment operation, screen-reader or manual pixel acceptance. Release remains gated on reviewed artifact, full green exact-head CI and owner approval; main untouched.

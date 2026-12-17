@@ -1,3 +1,4 @@
+import { captureContextualState } from "../../../scripts/capture-contextual-state.mjs";
 // Run with node >=22 and a local Chromium after building @vpn/admin.
 // All backend responses are synthetic; the browser uses the real bundled client.
 import assert from "node:assert/strict";
@@ -681,6 +682,7 @@ try {
     }
   };
   const fit = () => until("Boolean(document.documentElement && document.documentElement.scrollWidth <= innerWidth)");
+  const contextualShot=(name,selector)=>captureContextualState({site:"admin",name,selector,send,evaluate});
   async function login(username) {
     await until(text("Вход"));
     await fill("username", username.split("@")[0]);
@@ -934,6 +936,7 @@ try {
   await until(`(()=>{const p=document.querySelector(${JSON.stringify(centerScan+" progress")});return p?.value===50&&p.max===251;})()`);
   await click("Наблюдать сверку");
   await until('document.querySelector(".admin-operation-island progress")?.value===50');
+  await contextualShot("operation-center",".admin-operation-center");
   await evaluate('document.querySelector(".admin-operation-island a").click()');
   await until('location.pathname==="/operations/inventory"&&document.querySelector(".admin-operation-island progress")?.value===50');
   await fit();
@@ -943,6 +946,7 @@ try {
   inventoryOffset=51;
   await until('document.querySelector(".admin-operation-island progress")?.value===51',240);
   assert.ok(inventoryFetches>beforeWatchRead,"Explicit observation reads actual inventory after leaving its source route");
+  await contextualShot("operation-island",".admin-operation-island");
   inventoryOffset=50;
   await click("Закрыть наблюдение");
   await until('!document.querySelector(".admin-operation-island")');
@@ -2211,6 +2215,7 @@ try {
   await click("Приветствие");
   await until('document.querySelector(".admin-support-composer textarea[name=publicReply]")?.value==="Черновик Здравствуйте! Спасибо, что написали."');
   assert.equal(commandCalls,beforeTemplateCommands,"Template insertion is not a support command");
+  await contextualShot("quick-replies",".admin-support-composer");
   await fillReply("Проверка ответа через рабочую форму");
   await until('Boolean(document.querySelector(".mz-message-composer[data-expanded]"))');
   await click("Ответить");
@@ -2273,6 +2278,7 @@ try {
   await chooseNoticeFilter("all");
   await until('document.querySelector(".admin-notification-stack-preview")?.dataset.depth==="3"');
   await fit();
+  await contextualShot("notification-stack");
   await click("Развернуть события");
   await until('document.querySelectorAll(".mz-notification-row").length===3');
   assert.equal(noticeReads,0,"Filtering and stacking never acknowledge events");
@@ -2748,6 +2754,7 @@ try {
     await until('Boolean(document.querySelector(".admin-audit-comparison .mz-impact-row[data-comparison-state=changed]"))');
     assert.ok(await evaluate('(()=>{const e=document.querySelector(".admin-audit-comparison .mz-impact-values");return e.textContent.includes("До")&&e.textContent.includes("После")&&e.textContent.includes("Поддержка")&&e.textContent.includes("Администратор")&&!e.textContent.includes("Предлагаемое");})()'));
     await fit();
+    await contextualShot("audit-diff",".admin-audit-comparison .mz-impact-preview");
     auditComparisonFixture=false;
     console.log("CX-05 historical audit comparison from recorded result, unavailable fallback");
     await send("Page.navigate", { url: origin + "/users?status=ACTIVE&cursor=1000" });
