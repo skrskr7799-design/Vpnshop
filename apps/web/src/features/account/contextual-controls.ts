@@ -1,0 +1,19 @@
+import { parseDisplayInstant } from "@vpn/shared/format/temporal";
+import type { OwnerSubscription } from "@vpn/shared";
+
+const count = (value: unknown): number | null => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+/** Registered devices, not simultaneous connections. No inferred zero or limit. */
+export function deviceCapacity(total: unknown, limit: unknown, stale: boolean) {
+  const registered = count(total), maximum = count(limit);
+  return { registered, maximum, measured: !stale && registered !== null && maximum !== null && maximum > 0,
+    over: registered !== null && maximum !== null && registered > maximum,
+    free: registered !== null && maximum !== null ? Math.max(0, maximum-registered) : null };
+}
+/** Same seven-day horizon as the protected hero; server clock and effective coverage only. */
+export function expiryReminder(summary: OwnerSubscription | undefined, paymentsEnabled: boolean, unavailable: boolean) {
+  const sub=summary?.subscription;
+  if (!paymentsEnabled || unavailable || !sub || sub.termType!=="FINITE" || sub.rightStatus!=="ACTIVE") return null;
+  const now=parseDisplayInstant(summary?.serverTime), end=parseDisplayInstant(sub.coverageEndsAt);
+  if (now===null || end===null || end<=now || end-now>7*86_400_000 || !sub.coverageEndsAt) return null;
+  return { end:sub.coverageEndsAt, days:Math.ceil((end-now)/86_400_000) };
+}

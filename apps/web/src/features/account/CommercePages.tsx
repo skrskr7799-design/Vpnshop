@@ -31,6 +31,8 @@ import { request } from "../../api/client";
 import { ApiError } from "../../api/ApiError";
 import { amount, date, deviceCountText, displayDelivery, LoadState, useOwner } from "./account";
 import { ConnectionCard } from "./ConnectionPage";
+import { ExpiryReminder } from "./ContextualControls";
+import { expiryReminder } from "./contextual-controls";
 
 const useSubscription = () => useOwner<OwnerSubscription>("/me/subscription");
 const titleOf = (value: { name: string | null }) => value.name ?? "Подписка MZT";
@@ -171,12 +173,15 @@ export function DashboardPage() {
   const { data: customer } = useMe();
   const overview = useSubscription();
   const orders = useOwner<Page<OwnerOrderSummary>>("/orders?limit=3");
+  const paymentsEnabled = useProductConfig().data?.availability.payments === true;
+  const reminder = expiryReminder(overview.data,paymentsEnabled,overview.isError);
   return <div className="mzt-dashboard">
     <PageHeader eyebrow={customer?.mztName ? "Добро пожаловать" : undefined} title={customer?.mztName ?? "Мой кабинет"} breakTitleAtSeparators />
     {customer?.mztName === null && <p><Link to="/account/security">Выбрать имя</Link></p>}
     <LoadState pending={overview.isPending} error={overview.error} retry={overview.refetch} layout="subscription" label="Загружаем подписку…" />
     {overview.data && !overview.isError && <>
       <SubscriptionSummary summary={overview.data} orders={orders.isError ? undefined : orders.data?.items} />
+      {reminder && <ExpiryReminder key={reminder.end} {...reminder}/>}
       <ConnectionCard compact canChooseTariff={orders.isSuccess && !orders.data.items.some(order => order.orderState === "OPEN")} />
     </>}
     {!overview.isPending && !orders.isPending && <div className="mzt-account-overview-bottom">

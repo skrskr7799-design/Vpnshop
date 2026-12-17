@@ -1,0 +1,9 @@
+.mzt-secret-copy {display:grid;gap:8px;min-width:0;align-content:start;}
+.mzt-secret-copy .mz-field,.mzt-secret-copy .mz-control {min-width:0;width:100%;}
+.mzt-secret-copy p,.mzt-device-capacity p,.mzt-expiry-copy p {margin:0;}
+.mzt-device-capacity {display:grid;gap:6px;min-width:0;}
+.mzt-device-meter {width:100%;min-width:0;height:12px;accent-color:var(--mz-violet);}
+.mzt-expiry-reminder {display:grid;gap:12px;min-width:0;}
+.mzt-expiry-copy {display:flex;align-items:flex-start;gap:10px;min-width:0;}
+.mzt-expiry-copy svg {flex:none;color:var(--mz-violet);}
+.mzt-expiry-copy h2 {font-size:1rem;margin:0 0 4px;overflow-wrap:anywhere;}

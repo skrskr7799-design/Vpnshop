@@ -6,6 +6,7 @@ import { EmptyState } from "@vpn/ui/empty";
 import "@vpn/ui/empty/style.css";
 import "@vpn/ui/records/style.css";
 import "./device-record.css";
+import { SecretCopyField, DeviceCapacity } from "./ContextualControls";
 import type { ErrorPresentation } from "@vpn/shared/errors/core";
 import { accountError } from "./errors";
 import { accessFailure, accessUnresolved, parseAccessReceipt, type AccessKind } from "./access-execution";
@@ -14,7 +15,7 @@ import type { AccessTarget } from "./access-recovery-store";
 import { Status, StatusView } from "@vpn/ui/status";
 import { panelAccessStatus } from "@vpn/ui/status/registry/access";
 import { connectionPresentation } from "./status-presentation";
-import { Button, Card, CopyField, ConfirmDialog, ConfirmationBridge, LivingActionStatus, IconButton, InfoTip, PageHeader, PlatformSelector, type PlatformChoice, buttonClass } from "@vpn/ui";
+import { Button, Card, ConfirmDialog, ConfirmationBridge, LivingActionStatus, IconButton, InfoTip, PageHeader, PlatformSelector, type PlatformChoice, buttonClass } from "@vpn/ui";
 import qrcode from "qrcode-generator";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
@@ -107,7 +108,7 @@ export function ConnectionCard({ compact = false, canChooseTariff = false }: { c
       {visible && <div className="mzt-private">
         <p className="mz-muted">Ссылка даёт доступ к вашей подписке. Она скроется через минуту.</p>
         <div className="mzt-private__data">
-          <CopyField label="Ссылка подписки" value={visible.url} />
+          <SecretCopyField label="Ссылка подписки" value={visible.url} />
           <svg className="mzt-qr" role="img" aria-label="QR-код подписки"
             viewBox={`0 0 ${visible.qr.size} ${visible.qr.size}`}>
             <rect width="100%" height="100%" fill="white" /><path fill="black" d={visible.qr.path} />
@@ -247,10 +248,7 @@ function RegisteredDevices({ enabled }: { enabled: boolean }) {
     {enabled && open && <>
       <LoadState pending={devices.isPending} error={devices.error} retry={devices.refetch} layout="compact-records" label="Получаем зарегистрированные устройства…" />
       {devices.data && <>
-        <p>{devices.data.total} {devices.data.limit === null ? "зарегистрировано" : `из ${devices.data.limit}`}</p>
-        {Boolean(devices.data.limit && devices.data.limit <= 12) && <div className="mzt-device-limit" aria-hidden="true">
-          {Array.from({ length: devices.data.limit ?? 0 }, (_, index) => <span key={index} data-occupied={index < devices.data.total || undefined} />)}
-        </div>}
+        <DeviceCapacity total={devices.data.total} limit={devices.data.limit} stale={devices.isError}/>
         {!devices.isPending && !devices.isError && devices.data.items.length === 0 && <EmptyState kind="quiet" density="compact" icon={MonitorIcon} title={devices.data.total === 0 ? "Зарегистрированных устройств пока нет." : "В полученном списке нет записей."} />}
         {access.data?.enabled && devices.data.total > 0 && <Button variant="danger" disabled={blocked}
           onClick={() => choose("UNLINK_ALL", "Отвязать все устройства")}><AlertTriangleIcon size={16}/>Отвязать все устройства</Button>}

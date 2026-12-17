@@ -71,6 +71,7 @@ let oauthEnabled = false;
 let telegramOnly = false;
 let mailEnabled = true;
 let productState;
+let reminderPaymentsEnabled = false;
 let verifiedReads = 0;
 let passkeysEnabled = false;
 let webauthnOrigin;
@@ -113,7 +114,7 @@ const server = createServer(async (req, res) => {
     return json({ version: 1, product: { brandName: "Компания «Магазин связи» · Длинное название для проверки интерфейса",
       supportEmail: "support-team-with-long-address@example.invalid", legalTermsUrl: "https://example.invalid/terms",
       legalRefundUrl: "https://example.invalid/refunds", legalPrivacyUrl: "https://example.invalid/privacy" },
-    availability: { registration: false, payments: false, support: false, maintenance: productState === "maintenance",
+    availability: { registration: false, payments: reminderPaymentsEnabled, support: false, maintenance: productState === "maintenance",
       google: false, telegram: false } });
   }
   if (path === "/api/auth/name/availability") {
@@ -782,6 +783,7 @@ try {
   await until(text("Показать ссылку и QR"));
   await click("Показать устройства");
   await until(text("Synthetic device"));
+  assert.ok(await evaluate('document.querySelector(".mzt-device-capacity").innerText.includes("Свободно мест: 2")&&document.querySelectorAll(".mzt-device-capacity [data-occupied=true]").length===1&&document.querySelectorAll(".mzt-device-capacity .mzt-device-limit span").length===3'),"CX-04 capacity uses registered device facts");
   await click("Перевыпустить ссылку");
   await until('Boolean(document.querySelector("dialog[open].mz-confirmation--cipher.mz-confirmation--critical .mz-button--danger.mz-action-contour"))');
   assert.ok(await evaluate(`(() => { const d=document.querySelector("dialog[open]"),b=d.querySelector(".mz-button--danger"),probe=document.createElement("span"); probe.style.color="var(--mz-text)"; probe.style.backgroundColor="var(--mz-surface)"; d.append(probe); const s=getComputedStyle(b),p=getComputedStyle(probe),ok=s.color===p.color&&s.backgroundColor===p.backgroundColor&&!!b.querySelector(".mz-living-action-icon")&&b.getBoundingClientRect().height>=44; probe.remove(); return ok; })()`),"Client critical confirmation uses neutral Contour and retains its semantic icon");
@@ -906,6 +908,12 @@ try {
   await until('Boolean(document.querySelector("svg.mzt-qr path"))');
   await fit();
   await send("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
+  const secretInput=".mzt-secret-copy input";
+  assert.notEqual(await evaluate(`document.querySelector(${JSON.stringify(secretInput)}).value`),url,"Secret text starts masked");
+  await click("Показать текст ссылки");
+  await until(`document.querySelector(${JSON.stringify(secretInput)}).value===${JSON.stringify(url)}`);
+  await click("Скрыть текст ссылки");
+  await until(`document.querySelector(${JSON.stringify(secretInput)}).value!==${JSON.stringify(url)}`);
   await click("Копировать");
   await until(text("Скопировано."));
   const clipboard = await send("Runtime.evaluate", { expression: "navigator.clipboard.readText()", awaitPromise: true, returnByValue: true });
@@ -1268,9 +1276,18 @@ try {
   assert.ok(await evaluate('!document.querySelector("[data-load-layout=subscription]") && Boolean(document.querySelector(".mz-chronograph"))'), "Only real subscription data mounts live chronograph");
   for (const [state, expected] of [["EMPTY", "Нет подписки"], ["HELD", "Доступ приостановлен"], ["SCHEDULED", "Подписка запланирована"], ["EXPIRED", "Подписка истекла"], ["WAITING", "Готовим подключение"], ["EXPIRING", "Подписка скоро истечёт"], ["ERROR", "Не удалось загрузить данные"]]) {
     subscriptionState = state;
+    productState = state==="EXPIRING" ? "normal" : undefined;
+    reminderPaymentsEnabled = state==="EXPIRING";
     await send("Page.navigate", { url: origin + "/account" });
     await until(text(expected));
     assert.equal(await evaluate(text("Показать ссылку и QR")), state === "EXPIRING");
+    if(state==="EXPIRING") {
+      await until('Boolean(document.querySelector(".mzt-expiry-reminder a[href*=renewal]"))');
+      await fit();
+      await click("Скрыть напоминание");
+      await until('!document.querySelector(".mzt-expiry-reminder")');
+      assert.ok(await evaluate('Boolean(document.querySelector(".mzt-subscription-summary__actions a[href*=renewal]"))'),"Dismissal keeps protected renewal action");
+    } else assert.equal(await evaluate('Boolean(document.querySelector(".mzt-expiry-reminder"))'),false);
     if (state !== "ERROR") {
       await until('Boolean(document.querySelector(".mzt-overview-connection .mzt-overview-symbol"))');
       const symbol = await evaluate('document.querySelector(".mzt-overview-symbol").dataset.state');
@@ -1286,6 +1303,16 @@ try {
     }
     await fit();
   }
+  // CX-04: finite expiring entitlement with sales disabled must not advertise renewal.
+  reminderPaymentsEnabled=false;
+  productState="normal";
+  subscriptionState="EXPIRING";
+  await send("Page.navigate",{url:origin+"/account"});
+  await until(text("Подписка скоро истечёт"));
+  await until(text("Последние заказы"));
+  assert.equal(await evaluate('Boolean(document.querySelector(".mzt-expiry-reminder"))'),false);
+  productState=undefined;
+  console.log("CX-04 expiry reminder: server date, explicit dismissal and disabled sales");
   subscriptionState = "UNLIMITED";
   const savedRegisteredDevices = registeredDevices;
   try {
