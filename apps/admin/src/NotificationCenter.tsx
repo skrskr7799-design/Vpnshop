@@ -49,6 +49,7 @@ function NotificationRows({ rows, today, canSelect, busy, mark, close }: {
   const [revealed, setRevealed] = useState<string>();
   const firstChosen = useRef<HTMLInputElement>(null);
   const chosen = canSelect ? selectedContextRows(rows, selected).filter(row => row.reference) : [];
+  const single = chosen.length === 1 ? chosen[0] : undefined;
   function toggle(id: string) {
     if (!canSelect || busy) return;
     setSelected(previous => {
@@ -59,7 +60,7 @@ function NotificationRows({ rows, today, canSelect, busy, mark, close }: {
   }
   return <>
     <ContextPocket count={chosen.length} onClear={() => { firstChosen.current?.focus({preventScroll:true}); setSelected(new Set()); }}>
-      {chosen.length === 1 && <Link className={buttonClass("secondary")} to={chosen[0].destination} onClick={close}>Открыть событие</Link>}
+      {single && <Link className={buttonClass("secondary")} to={single.destination} onClick={close}>Открыть событие</Link>}
       <NotificationReferenceCopy key={JSON.stringify(chosen.map(row => [row.id,row.reference]))} rows={chosen} disabled={!!busy}/>
     </ContextPocket>
     {[true, false].map(currentDay => {
