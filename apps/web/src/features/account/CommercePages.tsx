@@ -33,6 +33,7 @@ import { amount, date, deviceCountText, displayDelivery, LoadState, useOwner } f
 import { ConnectionCard } from "./ConnectionPage";
 import { ExpiryReminder } from "./ContextualControls";
 import { expiryReminder } from "./contextual-controls";
+import { OrdersPageHeader, SpatialOrderLink, useSpatialOrder } from "./SpatialOrders";
 
 const useSubscription = () => useOwner<OwnerSubscription>("/me/subscription");
 const titleOf = (value: { name: string | null }) => value.name ?? "Подписка MZT";
@@ -328,13 +329,13 @@ function OrderFacts({ order }: { order: OwnerOrderSummary }) {
 }
 
 export function OrdersPage() {
-  return <><PageHeader title="Заказы" description="История покупок, оплаты и выдачи доступа." /><PageList<OwnerOrderSummary> path="/orders" records empty="Заказов пока нет." render={order =>
+  return <><OrdersPageHeader/><PageList<OwnerOrderSummary> path="/orders" records empty="Заказов пока нет." render={order =>
     <RecordCard density="balanced" reference={<span title={order.id}>Заказ / № {shortReference(order.id)}</span>}
       status={<Status registry={moneyStatus} value={order.moneyStatus} mode="compact"/>}
       title={titleOf(order.snapshot)} icon={ReceiptIcon}
       meta={<>{formatDuration(order.snapshot.durationMonths, "month", "compact") ?? "—"} · до {deviceCountText(order.snapshot.deviceLimit)}<br/>{date(order.createdAt)}</>}
       value={amount(order.snapshot.price.amountMinor, order.snapshot.price.currency)}
-      action={<Link className="mzt-record-link" to={`/account/orders/${order.id}`} aria-label={"Подробнее о заказе "+titleOf(order.snapshot)}>Подробнее <ArrowRightIcon size={16}/></Link>}
+      action={<SpatialOrderLink id={order.id} title={titleOf(order.snapshot)}/>}
       detailsLabel="Детали заказа" detailsIcon={ReceiptIcon}
       details={<><RecordReference value={order.id} label="Идентификатор заказа" copy/><OrderFacts order={order}/></>}
     />} /></>;
@@ -350,6 +351,7 @@ function OrderDetail({id}:{id:string}) {
   const {data:customer}=useMe();
   const query = useOwner<OwnerOrderDetail>(path);
   const order = query.data;
+  const spatial=useSpatialOrder(id,Boolean(order && !query.isError));
   const [error, setError] = useState<ErrorPresentation | null>(null);
   const [pending, setPending] = useState(false);
   const key = useRef(new Map<string, string>());
@@ -404,7 +406,7 @@ function OrderDetail({id}:{id:string}) {
     {refreshFailed && <Button variant="secondary" disabled={pending} onClick={()=>void refreshPayment()}>Обновить данные оплаты</Button>}
     <LoadState pending={query.isPending} error={query.error} retry={query.refetch} layout="detail" label="Загружаем заказ…" />
     {order && !query.isError && <>
-      <Panel><div className="mzt-feature-row"><div><h2>{titleOf(order.snapshot)}</h2><p className="mz-muted">{formatDuration(order.snapshot.durationMonths, "month", "compact") ?? "—"} · до {deviceCountText(order.snapshot.deviceLimit)}</p></div>
+      <Panel className="mzt-order-spatial-target"><span ref={spatial} aria-hidden="true" className="mzt-spatial-surface"/><div className="mzt-feature-row"><div><h2>{titleOf(order.snapshot)}</h2><p className="mz-muted">{formatDuration(order.snapshot.durationMonths, "month", "compact") ?? "—"} · до {deviceCountText(order.snapshot.deviceLimit)}</p></div>
         <p className="mzt-price">{amount(order.snapshot.price.amountMinor, order.snapshot.price.currency)}</p></div>
         <OrderFacts order={order} />
         <div className="mz-actions"><Link className={buttonClass("secondary")} to={`/account/support?orderId=${order.id}`}><HeadsetIcon size={17} />Помощь с заказом</Link></div>

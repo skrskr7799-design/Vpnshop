@@ -54,6 +54,7 @@ let logoutRequests = 0;
 let subscriptionState = "ACTIVE";
 let unlimitedScenario = null;
 let longOrderRecord = false;
+let spatialOrderFixture = false;
 let orderFinanceVisual = false;
 const longOrderName = "MZT Corporate International Extended Subscription";
 let registeredDevices = 1;
@@ -220,6 +221,7 @@ const server = createServer(async (req, res) => {
     if (checkoutKeys.length === 1) return json({ error: { code: "INTERNAL" } }, 503);
     return json({ orderId: order.id }, 201);
   }
+  if(path==="/api/orders" && spatialOrderFixture)return json(page([order,...Array.from({length:6},(_,i)=>({...order,id:"spatial-extra-"+i}))]));
   if (path === "/api/orders") return json(page(subscriptionState !== "EMPTY" && checkoutKeys.length > 1 ? [longOrderRecord ? {...order, moneyStatus:"PARTIAL_REFUND", snapshot:{...snapshot, name:longOrderName, price:{amountMinor:124999000,currency:"RUB"}}} : order] : []));
   if (path === "/api/orders/order-smoke") return json(orderFinanceVisual ? {...order,moneyStatus:"PARTIAL_REFUND",refunds:[{id:"refund-web-1",amountMinor:1000,currency:"RUB",confirmedAt:now}]} : order);
   if (path === "/api/orders/order-smoke/payments") return json(page([{ id: "attempt-local", status: orderFinanceVisual ? "SUCCEEDED" : "UNKNOWN",
@@ -1456,6 +1458,43 @@ try {
   await fit();
   await click("Скрыть");
   await until('!document.querySelector(".mzt-private,.mzt-qr") && document.activeElement.textContent.includes("Показать ссылку и QR")');
+  // CX-06: real list-to-detail link, same document, bounded actual card motion.
+  spatialOrderFixture=true;
+  const beforeSpatialCheckout=checkoutKeys.length;
+  await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"no-preference"}]});
+  await send("Page.navigate",{url:origin+"/account/orders"});
+  await until('document.querySelectorAll(".mz-record-card").length===7');
+  await until('!document.documentElement.hasAttribute("data-mzt-reduce-motion")');
+  await evaluate('window.scrollTo(0,0)');
+  await until('document.querySelector(".mzt-spatial-header")?.dataset.compact==="false"');
+  const naturalHeaderHeight=await evaluate('document.querySelector(".mzt-spatial-header").offsetHeight');
+  await evaluate('window.scrollTo(0,180)');
+  await until('document.querySelector(".mzt-spatial-header")?.dataset.compact==="true"');
+  assert.equal(await evaluate('document.querySelector(".mzt-spatial-header").offsetHeight'),naturalHeaderHeight,"Compact header retains its layout slot");
+  assert.equal(await evaluate('document.querySelectorAll("main h1").length'),1);
+  assert.ok(await evaluate('Math.abs(document.querySelector(".mzt-spatial-header").getBoundingClientRect().top)<2'));
+  await fit();
+  await evaluate('window.scrollTo(0,0)');
+  await until('document.querySelector(".mzt-spatial-header")?.dataset.compact==="false"');
+  await evaluate(`(()=>{window.__spatialEvidence=[];new MutationObserver(records=>{for(const r of records){const e=r.target;if(e instanceof HTMLElement&&e.matches(".mzt-order-spatial-target")&&e.dataset.spatialMotion==="running"){const surface=e.querySelector(".mzt-spatial-surface"),a=surface?.getAnimations()[0];if(a)window.__spatialEvidence.push({duration:a.effect.getTiming().duration,transform:a.effect.getKeyframes()[0].transform,stable:getComputedStyle(e).transform==="none"&&getComputedStyle(surface).pointerEvents==="none"});}}}).observe(document.body,{subtree:true,attributes:true,attributeFilter:["data-spatial-motion"]});})()`);
+  await evaluate('document.querySelector(".mz-record-card .mzt-record-link").click()');
+  await until('location.pathname==="/account/orders/order-smoke"&&Boolean(document.querySelector(".mzt-order-spatial-target"))');
+  await until('window.__spatialEvidence?.some(e=>e.duration===440&&e.transform.includes("scale")&&e.stable)');
+  await until('!document.querySelector("[data-spatial-motion]")');
+  await fit();
+  await evaluate('history.back()');
+  await until('location.pathname==="/account/orders"&&document.querySelectorAll(".mz-record-card").length===7');
+  await until('document.activeElement.id==="account-main"');
+  await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
+  await evaluate('window.scrollTo(0,0);window.__spatialEvidence=[]');
+  await evaluate('document.querySelector(".mz-record-card .mzt-record-link").click()');
+  await until('location.pathname==="/account/orders/order-smoke"&&Boolean(document.querySelector(".mzt-order-spatial-target"))');
+  assert.equal(await evaluate('window.__spatialEvidence.length'),0);
+  assert.equal(await evaluate('Boolean(document.querySelector("[data-spatial-motion]"))'),false);
+  assert.equal(checkoutKeys.length,beforeSpatialCheckout);
+  spatialOrderFixture=false;
+  await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"no-preference"}]});
+  console.log("CX-06 real route card transformation, compact single heading, stable slot, history and reduced motion");
   // Exercise the real account switch under the actual application CSS, not a component sandbox.
   await send("Page.navigate", { url: origin + "/account/security" });
   await until('Boolean(document.querySelector(".mz-switch input[role=switch]"))');

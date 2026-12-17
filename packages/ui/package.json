@@ -10,6 +10,7 @@
     "./fields/style.css": "./src/fields.css",
     "./form-feedback": "./src/form-feedback.tsx",
     "./motion/style.css": "./src/motion.css",
+    "./motion/policy": "./src/motion-policy.ts",
     "./genesis-focus/style.css": "./src/genesis-focus.css",
     "./empty": "./src/empty-state.tsx",
     "./empty/style.css": "./src/empty-state.css",

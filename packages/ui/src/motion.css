@@ -9,4 +9,5 @@
   --mz-motion-genesis: 3000ms;
   --mz-motion-genesis-cycles: 1;
   --mz-motion-metrics: var(--mz-motion-slide);
+  --mz-motion-spatial: 440ms;
 }
