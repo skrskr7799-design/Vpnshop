@@ -34,7 +34,7 @@ export function DraftNavigationProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!leaving) return;
     if (blocker.state === "blocked") {
-      for (const discard of [...drafts.current.values()]) discard();
+      for (const discard of drafts.current.values()) discard();
       blocker.proceed();
     }
     setLeaving(false);
