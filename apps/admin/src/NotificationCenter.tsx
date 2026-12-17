@@ -1,12 +1,13 @@
-import { adminTime, adminDayKey } from "./format-presentation";
+import { adminTime, adminDayKey, adminNumber } from "./format-presentation";
+import { notificationFilters, notificationPageEvents, type NotificationFilter } from "./notification-presentation";
 import { Status } from "@vpn/ui/status";
 import { supportPriority } from "@vpn/ui/status/registry/support";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Dialog, IconButton, NotificationCount, buttonClass } from "@vpn/ui";
+import { Button, Card, Dialog, FormField, Select, IconButton, NotificationCount, buttonClass } from "@vpn/ui";
 import { BellIcon } from "@vpn/ui/atelier";
 import { EmptyState } from "@vpn/ui/empty";
 import { StructuralSkeleton } from "@vpn/ui/loading";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { api, adminError } from "./api";
 import { ErrorSignal } from "@vpn/ui/error-signal";
@@ -91,6 +92,42 @@ function NotificationRows({ rows, today, canSelect, busy, mark, close }: {
         </li>)}</ul>
       </section>;
     })}
+  </>;
+}
+
+/** Feed and stack are views of the same authorized, already received page. */
+function NotificationPageView({ rows,today,canSelect,busy,mark,close }: {
+  rows: Entry[]; today: string | null; canSelect: boolean; busy?: string;
+  mark: (row: Entry) => void; close: () => void;
+}) {
+  const [filter,setFilter] = useState<NotificationFilter>("all");
+  const [collapsed,setCollapsed] = useState(false);
+  const contentId=useId();
+  const all=notificationPageEvents(rows,"all");
+  const visible=notificationPageEvents(all,filter);
+  const first=visible[0];
+  const controls=all.length>1 || filter!=="all" || collapsed;
+  if (!all.length) return null;
+  return <>
+    {controls && <div className="admin-notification-feed-controls">
+      <FormField label="Тип событий на странице">{control => <Select {...control} value={filter} disabled={!!busy}
+        onChange={event => setFilter(event.target.value as NotificationFilter)}>
+        {notificationFilters.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </Select>}</FormField>
+      <p className="admin-meta" role="status">На странице: {adminNumber(visible.length)} из {adminNumber(all.length)}</p>
+      {visible.length>0 && <Button variant="secondary" disabled={!!busy} aria-expanded={!collapsed} aria-controls={contentId}
+        onClick={() => setCollapsed(value=>!value)}>{collapsed ? "Развернуть события" : "Свернуть события"}</Button>}
+    </div>}
+    <div id={contentId}>
+      {!first ? <EmptyState kind="search" density="compact" title="На странице нет событий этого типа"/> :
+        collapsed ? <Card className="admin-notification-stack-preview" data-depth={Math.min(3,visible.length)} aria-label="Сводка событий">
+          <strong>{labels[first.kind] ?? "Событие"}</strong>
+          <span className="admin-meta">{first.reference && "№ "+first.reference+" · "}
+            <time dateTime={first.observedAt ?? first.createdAt}>{adminTime(first.observedAt ?? first.createdAt,"compact")}</time></span>
+          {visible.length>1 && <span className="admin-meta">Ещё {adminNumber(visible.length-1)} на этой странице</span>}
+        </Card> : <NotificationRows key={JSON.stringify([filter,visible.map(row=>[row.id,row.reference,row.destination])])}
+          rows={visible} today={today} canSelect={canSelect} busy={busy} mark={mark} close={close}/>}
+    </div>
   </>;
 }
 
@@ -184,7 +221,7 @@ export function NotificationCenter() {
       {issue && <ErrorSignal presentation={issue} appearance="edge" />}
       {page.data && !page.data.supportAcceptingNew && <p className="admin-meta">Приём новых обращений отключён. История поддержки доступна.</p>}
       {page.data && !page.isPending && !page.isError && !stale && !page.data.items.length && <EmptyState kind={cursor ? "search" : "quiet"} density="compact" title={cursor ? "На этой странице событий нет" : "Непрочитанных событий нет"} icon={BellIcon} />}
-      {page.data && <NotificationRows key={JSON.stringify([scope,cursor,stale||page.isError,page.data.items.map(row => [row.id,row.reference,row.destination])])}
+      {page.data && <NotificationPageView key={JSON.stringify([scope,cursor,stale||page.isError])}
         rows={page.data.items} today={today} canSelect={!stale&&!page.isError} busy={busy} mark={row => void mark(row)} close={close}/>} 
     </Dialog>
   </div>;

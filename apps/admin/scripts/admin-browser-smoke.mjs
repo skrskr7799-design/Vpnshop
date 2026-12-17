@@ -19,6 +19,7 @@ const profile = await mkdtemp(join(tmpdir(), "mzt-admin-smoke-"));
 const now = new Date().toISOString();
 let signedIn = false;
 let contextNoticeFixture = false;
+let mixedNoticeFixture = false;
 let activationFixture = false;
 let activationVersion = 1;
 let allowActivationWithoutReference = false;
@@ -118,6 +119,7 @@ let staffKeyReads = 0;
 let customerKeyMode = "normal";
 let managedSessionReadStatus = 200;
 let inventoryExpectedTotal = 251;
+let inventoryOffset = 50, inventoryFetches = 0;
 let inventoryReadStatus = 200;
 let findingReadStatus = 200;
 let findingApproval = "a".repeat(64);
@@ -169,7 +171,7 @@ const server = createServer(async (req, res) => {
   if (signedIn && path === "/api/notifications") return json({
     unreadCount: unreadNotices, supportAcceptingNew: true, nextCursor: null,
     items: unreadNotices ? [{ id: "fixture-ticket-event", kind: "CREATED", priority: "URGENT",
-      reference: "case-1", destination: "/support/case-1", createdAt: now }, ...(contextNoticeFixture ? [{id:"fixture-context-event",kind:"CUSTOMER_REPLY",reference:"case-2",destination:"/support/case-2",createdAt:now}] : [])] : [],
+      reference: "case-1", destination: "/support/case-1", createdAt: now }, ...(contextNoticeFixture ? [{id:"fixture-context-event",kind:"CUSTOMER_REPLY",reference:"case-2",destination:"/support/case-2",createdAt:now}] : []), ...(mixedNoticeFixture ? [{id:"fixture-finance-event",kind:"PAYMENT_CASE",reference:"payment-fixture",destination:"/payments/cases/payment-fixture",createdAt:now}] : [])] : [],
   });
   if (signedIn && path === "/api/notifications/read") {
     assert.equal(input.id, "fixture-ticket-event");
@@ -316,9 +318,10 @@ const server = createServer(async (req, res) => {
   if (path === "/api/operations/settings" && admin) return json({ version: activationVersion, allowActivationWithoutReference, registrationEnabled: true,
     emailRegistrationEnabled: true, telegramRegistrationEnabled: false, googleRegistrationEnabled: false,
     subscriptionLinkAllowed: true, fulfillmentLagWarnSeconds: 900, paymentLagWarnSeconds: 900 });
+  if (path === "/api/operations/inventory") inventoryFetches++;
   if (path === "/api/operations/inventory" && inventoryReadStatus !== 200) return json({error:{code:inventoryReadStatus===403?"FORBIDDEN":"INTERNAL"}},inventoryReadStatus);
   if (path === "/api/operations/inventory") return json({ configured: true, pageSize: 50, cadenceSeconds: 10,
-    ...pages([{ id: "inventory-fixture", status: "RUNNING", offset: 50, expectedTotal: inventoryExpectedTotal, matched: 48, unbound: 1, conflicts: 1, createdAt: now },
+    ...pages([{ id: "inventory-fixture", status: "RUNNING", offset: inventoryOffset, expectedTotal: inventoryExpectedTotal, matched: 48, unbound: 1, conflicts: 1, createdAt: now },
       { id: "inventory-completed", status: "COMPLETED", offset: 251, expectedTotal: 251, matched: 249, unbound: 1, conflicts: 1,
         createdAt: now, adoptionAvailable: true, adoptionQueued: 1 }]) });
   if (path === "/api/operations/inventory/inventory-completed/findings" && findingReadStatus !== 200) return json({error:{code:findingReadStatus===403?"FORBIDDEN":"INTERNAL"}},findingReadStatus);
@@ -933,6 +936,13 @@ try {
   await evaluate('document.querySelector(".admin-operation-island a").click()');
   await until('location.pathname==="/operations/inventory"&&document.querySelector(".admin-operation-island progress")?.value===50');
   await fit();
+  await evaluate('document.querySelector(".mz-deck-bar a[href=\\\"/\\\"]").click()');
+  await until('location.pathname==="/"&&document.querySelector(".admin-operation-island progress")?.value===50');
+  const beforeWatchRead=inventoryFetches;
+  inventoryOffset=51;
+  await until('document.querySelector(".admin-operation-island progress")?.value===51',240);
+  assert.ok(inventoryFetches>beforeWatchRead,"Explicit observation reads actual inventory after leaving its source route");
+  inventoryOffset=50;
   await click("Закрыть наблюдение");
   await until('!document.querySelector(".admin-operation-island")');
   assert.deepEqual({commands:commandCalls,stepUps},{commands:centerBefore.commands,stepUps:centerBefore.stepUps});
@@ -2242,6 +2252,25 @@ try {
   for(let i=0;i<100 && notificationFetches===beforeNotificationRefresh;i++) await delay(50);
   assert.ok(notificationFetches>beforeNotificationRefresh, "Notification toolbar refresh is a real GET, not an acknowledgement");
   assert.equal(noticeReads, 0);
+  // CX-03B: filter and compact stack are projections of the received page.
+  contextNoticeFixture=true;
+  mixedNoticeFixture=true;
+  await until('Boolean(document.querySelector(".admin-notification-panel .admin-read-toolbar button:not(:disabled)"))');
+  await evaluate('document.querySelector(".admin-notification-panel .admin-read-toolbar button").click()');
+  await until('document.querySelectorAll(".admin-notification-select input").length===3');
+  const chooseNoticeFilter = value => evaluate(`(()=>{const e=document.querySelector(".admin-notification-feed-controls select");e.value=${JSON.stringify(value)};e.dispatchEvent(new Event("change",{bubbles:true}));})()`);
+  await chooseNoticeFilter("finance");
+  await until('document.querySelectorAll(".mz-notification-row").length===1&&document.querySelector(".mz-notification-row a")?.getAttribute("href")==="/payments/cases/payment-fixture"');
+  await click("Свернуть события");
+  await until('Boolean(document.querySelector(".admin-notification-stack-preview"))&&!document.querySelector(".mz-notification-row")');
+  assert.ok(await evaluate('document.querySelector(".admin-notification-stack-preview").textContent.includes("payment-fixture")'));
+  await chooseNoticeFilter("all");
+  await until('document.querySelector(".admin-notification-stack-preview")?.dataset.depth==="3"');
+  await fit();
+  await click("Развернуть события");
+  await until('document.querySelectorAll(".mz-notification-row").length===3');
+  assert.equal(noticeReads,0,"Filtering and stacking never acknowledge events");
+  mixedNoticeFixture=false;
   // CX-02A: selection reveals context without issuing a write.
   contextNoticeFixture=true;
   await until('Boolean(document.querySelector(".admin-notification-panel .admin-read-toolbar button:not(:disabled)"))');

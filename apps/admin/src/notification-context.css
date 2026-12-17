@@ -6,3 +6,10 @@
 
 .admin-notification-group .mz-swipe-action .mz-button { width:100%; }
 .admin-notification-group .mz-swipe-foreground .admin-meta { overflow-wrap:anywhere; }
+
+/* An explicit compact view, not another notification queue. */
+.admin-notification-feed-controls {display:grid; gap:8px; min-width:0; margin-block:8px 12px;}
+.admin-notification-feed-controls .admin-meta {margin:0;}
+.admin-notification-stack-preview {display:grid; gap:4px; min-width:0; overflow-wrap:anywhere; margin-block-end:12px;}
+.admin-notification-stack-preview[data-depth="2"] {box-shadow:0 4px 0 -1px var(--mz-line);}
+.admin-notification-stack-preview[data-depth="3"] {box-shadow:0 4px 0 -1px var(--mz-line),0 8px 0 -3px var(--mz-line);}
