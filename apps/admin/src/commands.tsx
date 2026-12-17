@@ -154,7 +154,9 @@ export function Action({ title, operation, permission, target, version, fields =
   }
   async function execute(prepared = preview, event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
-    if (!prepared || sending.current || retryBlocked || isBlocked() || ((readUnavailableRef.current || draftRevisionStaleRef.current) && !getSaved())) return;
+    if (!prepared || sending.current || retryBlocked || isBlocked() || (readUnavailableRef.current && !getSaved())) return;
+    // Revision drift blocks new attempts, never an immutable stored replay.
+    if (draftRevisionStaleRef.current && !getSaved()) return;
     if (store && typeof target==="string" && store.getSnapshot().get(target)?.phase==="sending") return;
     sending.current = true;
     setPending(true);
@@ -173,7 +175,8 @@ export function Action({ title, operation, permission, target, version, fields =
           const { confirmationId } = await api<{ confirmationId: string }>("/auth/step-up", {
             method: "POST", body: { ...prepared, operation, permission, password: values.get("password"), ...(needsCode && { code: values.get("code") }) },
           });
-          if (readUnavailableRef.current || draftRevisionStaleRef.current || !mounted.current || (scopeStore && isBlocked())) return;
+          if (readUnavailableRef.current || !mounted.current || (scopeStore && isBlocked())) return;
+          if (draftRevisionStaleRef.current) return;
           attempt = { targetId, key: crypto.randomUUID(), envelope: { ...envelope, confirmationId } };
         } else {
           attempt = { targetId, key: crypto.randomUUID(), envelope };

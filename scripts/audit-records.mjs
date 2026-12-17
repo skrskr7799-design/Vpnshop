@@ -56,6 +56,25 @@ assert.ok(commandSource.includes('if (sending.current || getSaved() || isBlocked
   commandSource.includes('(readUnavailableRef.current && !getSaved())') &&
   commandSource.includes('if (readUnavailableRef.current || !mounted.current || (scopeStore && isBlocked())) return;'),
   "Unavailable reads must block new commands and post-step-up dispatch without preventing identical-key recovery");
+// CX-01B.1: keep the original read-availability checks above and independently
+// enforce the revision gate at prepare, new execution and after proof.
+const prepareSource=commandSource.slice(commandSource.indexOf("  function prepare("),commandSource.indexOf("  async function execute("));
+const executeSource=commandSource.slice(commandSource.indexOf("  async function execute("),commandSource.indexOf("  function closePreview("));
+assert.ok(prepareSource.includes("if (submitDisabled || draftRevisionStaleRef.current || (segmentMorph && segmentSaved)) return;") &&
+  prepareSource.indexOf("if (submitDisabled || draftRevisionStaleRef.current") < prepareSource.indexOf("const values = new FormData"),
+  "A stale draft cannot prepare a new command");
+assert.ok(executeSource.includes("if (draftRevisionStaleRef.current && !getSaved()) return;") &&
+  executeSource.indexOf("if (draftRevisionStaleRef.current && !getSaved()) return;") < executeSource.indexOf("sending.current = true"),
+  "Revision drift blocks fresh execution, not same-key recovery");
+const postProof=executeSource.indexOf("if (draftRevisionStaleRef.current) return;");
+assert.ok(executeSource.includes('await api<{ confirmationId: string }>("/auth/step-up"') &&
+  postProof > executeSource.indexOf('await api<{ confirmationId: string }>("/auth/step-up"') &&
+  postProof < executeSource.indexOf("attempt = { targetId, key: crypto.randomUUID(), envelope: { ...envelope, confirmationId } };"),
+  "Recheck draft revision after step-up before allocating a fresh attempt");
+assert.ok(commandSource.includes("draftRevisionStaleRef.current=draftRevisionStale") &&
+  (actions.match(/version=\{editor\.draftRevision\}/g)??[]).length===2 &&
+  (actions.match(/draftRevisionStale=\{editor\.revisionStale\}/g)??[]).length===2,
+  "Publication and schedule must bind the original draft revision and latest observed conflict");
 assert.ok(workspace.includes('role={valueText(row.role)} status={<StatusView presentation={lookupStatus(staffStatus, row.status, "admin")}/>}') && workspace.includes('<StaffProfile row={row} />'),"Staff Identity must use actual role and semantic status");
 assert.ok(admin.includes("<SessionRecord") && admin.includes("sessionRecordIdentity(client)") && admin.includes('lookupStatus(sessionContext, "CURRENT", "admin")') && admin.includes("lookupStatus(sessionState, state"),"Admin session context and state must use shared composition");
 assert.ok(records.includes("export function SessionRecord(") && records.includes('<Disclosure variant="row" className="mz-session-detail"') && records.includes('<RecordFacts density="compact" className="mz-session-facts" items={facts}/>'),"Shared session record must compose native Disclosure and RecordFacts");
