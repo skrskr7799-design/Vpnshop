@@ -1,0 +1,6 @@
+.admin-quick-replies {display:grid;gap:6px;min-width:0;margin-block-end:8px;}
+.admin-quick-replies .admin-meta {margin:0;}
+.admin-quick-replies .mz-action-rail {flex-wrap:wrap;}
+.admin-quick-replies .mz-button {white-space:normal;min-height:44px;max-width:100%;}
+.admin-audit-comparison {display:grid;gap:8px;min-width:0;}
+.admin-audit-comparison .admin-meta {margin:0;}

@@ -1,3 +1,4 @@
+import { QuickReplies } from "./QuickReplies";
 import { ErrorSignal } from "@vpn/ui/error-signal";
 import type { ErrorPresentation } from "@vpn/shared/errors/core";
 import { StatusView } from "@vpn/ui/status";
@@ -302,8 +303,9 @@ export function Action({ title, operation, permission, target, version, fields =
       formPresentation?.onChange?.(event);
     } : formPresentation?.onChange}>
       {lifecycle && <p className="admin-meta">{lifecycle.description}</p>}
-      {inlineReply && <MessageComposer name="publicReply" value={replyDraft} onChange={setReplyDraft}
-        label="Ответ клиенту" hint="Сообщение увидит клиент." sendLabel={title} pending={pending} />}
+      {inlineReply && <><QuickReplies value={replyDraft} onChange={setReplyDraft} disabled={pending || readUnavailable}/>
+        <MessageComposer name="publicReply" value={replyDraft} onChange={setReplyDraft}
+        label="Ответ клиенту" hint="Сообщение увидит клиент." sendLabel={title} pending={pending} /></>}
       {renderFields ? renderFields(pending) : fields.filter(field => !inlineReply || field.name !== "publicReply").map(field => field.type === "checkbox" ? (field.booleanControl === "switch"
         ? <Switch key={field.name} name={field.name} defaultChecked={field.value === "true"}>{field.label}</Switch>
         : <Checkbox key={field.name} name={field.name} defaultChecked={field.value === "true"}>{field.label}</Checkbox>) : <FormField key={field.name} label={field.label} hint={field.hint}>

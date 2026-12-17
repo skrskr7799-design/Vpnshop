@@ -2205,6 +2205,11 @@ try {
   await until('getComputedStyle(document.querySelector(".mz-message-composer")).backgroundColor === "rgb(42, 33, 56)"');
   assert.ok(await evaluate('(() => { const field = document.querySelector(".mz-composer-input"), wrapper = field.closest(".mz-message-composer"); return getComputedStyle(field).outlineStyle === "none" && getComputedStyle(field).boxShadow === "none" && getComputedStyle(wrapper).boxShadow !== "none"; })()'), "Quiet Focus belongs to the composer surface, not its textarea");
   await verifyComposerMotion({ evaluate, until });
+  const beforeTemplateCommands=commandCalls;
+  await fillReply("Черновик");
+  await click("Приветствие");
+  await until('document.querySelector(".admin-support-composer textarea[name=publicReply]")?.value==="Черновик Здравствуйте! Спасибо, что написали."');
+  assert.equal(commandCalls,beforeTemplateCommands,"Template insertion is not a support command");
   await fillReply("Проверка ответа через рабочую форму");
   await until('Boolean(document.querySelector(".mz-message-composer[data-expanded]"))');
   await click("Ответить");
