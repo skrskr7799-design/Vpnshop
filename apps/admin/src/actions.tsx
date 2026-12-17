@@ -11,7 +11,8 @@ import { panelAccessStatus } from "@vpn/ui/status/registry/access";
 import { permissionPresentation } from "./status-presentation";
 import { MZT_RESERVED_NAMES } from "@vpn/shared";
 import { publicationComparison, offerCurrencies, offerCurrency, offerDuration, offerDurations, offerMajorInput, offerMinorInput, publicationGroups, type OfferCurrency } from "./operational-presentation";
-import { useMemo, useState, type ComponentType } from "react";
+import { useEffect, useMemo, useState, type ComponentType } from "react";
+import { formDraftChanged } from "@vpn/ui/forms";
 import type { OwnerDevices, PanelAccessManagement } from "@vpn/shared";
 import { ActionPortal, ActionRail, Button, DataListCount, Checkbox, Feedback, CodeDisplay, Disclosure, FormField, Input, PrecisionInput, Select, Tabs, type CommandDockItem } from "@vpn/ui";
 import { createDraftPlanCode } from "./plan-code";
@@ -68,7 +69,7 @@ export function PlanCreate(options: CreateActionOptions = {}) {
       </div>
     </div>} />;
 }
-function useOfferEditor(plan: Row, offers: Row[], scheduled: boolean) {
+function useOfferEditor(plan: Row, offers: Row[], scheduled: boolean, readUnavailable: boolean) {
   const initial = offers[0];
   const [selected, setSelected] = useState(initial?.id ?? "new");
   const [name, setName] = useState(String(initial?.name ?? plan.name ?? ""));
@@ -76,16 +77,18 @@ function useOfferEditor(plan: Row, offers: Row[], scheduled: boolean) {
   const [currency, setCurrency] = useState<OfferCurrency>(offerCurrency(initial?.currency));
   const [price, setPrice] = useState(offerMajorInput(initial?.amount, currency));
   const [limit, setLimit] = useState(String(initial?.deviceLimit ?? plan.deviceLimit ?? 5));
+  const [baseline, setBaseline] = useState(() => ({ selected, name, duration, currency, price, limit }));
+  const changed = formDraftChanged(baseline, { selected, name, duration, currency, price, limit });
   const minor = offerMinorInput(price, currency);
   function selectOffer(id: string) {
     const offer = offers.find(row => row.id === id);
     const nextCurrency = offerCurrency(offer?.currency);
-    setSelected(id);
-    setName(String(offer?.name ?? plan.name ?? ""));
-    setDuration(offerDuration(offer?.durationMonths));
-    setCurrency(nextCurrency);
-    setPrice(offerMajorInput(offer?.amount, nextCurrency));
-    setLimit(String(offer?.deviceLimit ?? plan.deviceLimit ?? 5));
+    const next = { selected:id, name:String(offer?.name ?? plan.name ?? ""),
+      duration:offerDuration(offer?.durationMonths), currency:nextCurrency,
+      price:offerMajorInput(offer?.amount,nextCurrency), limit:String(offer?.deviceLimit ?? plan.deviceLimit ?? 5) };
+    setBaseline(next);
+    setSelected(next.selected); setName(next.name); setDuration(next.duration);
+    setCurrency(next.currency); setPrice(next.price); setLimit(next.limit);
   }
   const editing = selected !== "new";
   const selectedOffer = offers.find(row => row.id === selected);
@@ -94,7 +97,15 @@ function useOfferEditor(plan: Row, offers: Row[], scheduled: boolean) {
     name: name.trim(), durationMonths: duration, currency, amountMinor: minor, deviceLimit: Number(limit),
   });
   const unchanged = !scheduled && comparison?.unchanged === true;
+  // A fresh published-terms read can establish that these terms already
+  // exist; an acknowledgement alone, or retained stale data, cannot.
+  const termsConfirmed = unchanged && !readUnavailable;
+  const draftDirty = changed && !termsConfirmed;
+  useEffect(() => {
+    if (termsConfirmed && changed) setBaseline({ selected, name, duration, currency, price, limit });
+  }, [termsConfirmed, changed, selected, name, duration, currency, price, limit]);
   const renderFields = (pending: boolean) => <div className="admin-offer-editor">
+    {!scheduled && draftDirty && <p className="admin-meta" role="status">Есть неопубликованные изменения условий.</p>}
     {unchanged && <p role="status" className="admin-meta">Изменений нет. Эти условия уже опубликованы.</p>}
     {!comparison && <p className="admin-meta">Нет подтверждённых условий для сравнения за этот период в выбранной валюте.</p>}
     {comparison?.prior && !unchanged && offers.some(row => row.currency === currency && row.durationMonths === duration && row.priceActive === false) &&
@@ -127,7 +138,7 @@ function useOfferEditor(plan: Row, offers: Row[], scheduled: boolean) {
     {!editing && offers.length > 0 && <p className="admin-meta">Совпадающие период и валюта обновят условия существующего предложения.</p>}
     {scheduled && <FormField label="Дата и время">{control => <Input {...control} name="dueAt" type="datetime-local" required disabled={pending}/>}</FormField>}
   </div>;
-  return { renderFields, unchanged };
+  return { renderFields, unchanged, draftDirty };
 }
 
 function PublicationHistory({ id }: { id: string }) {
@@ -158,7 +169,7 @@ export function PlanActions({ plan, offers, publications, section, readUnavailab
   const publication=recovery?.operation==="plan.publish" ? recovery : undefined;
   const schedule=recovery?.operation==="plan.schedule" ? recovery : undefined;
   const version = String(plan.revision);
-  const editor = useOfferEditor(plan, offers, section === "schedule");
+  const editor = useOfferEditor(plan, offers, section === "schedule", readUnavailable);
   const [historyOpen, setHistoryOpen] = useState(false);
   const groups = publicationGroups(publications);
   const pending = groups.pending[0];
@@ -172,7 +183,7 @@ export function PlanActions({ plan, offers, publications, section, readUnavailab
   const baseline = (body: Record<string, unknown>) => publicationComparison(offers, body)?.prior;
   if (section === "publication") return allowed ? <ActionRail label="Основные действия тарифа" appearance="hybrid" layout="disclosures">
     {plan.isActive || publication && publication.phase!=="acknowledged" ? <Action readUnavailable={readUnavailable} key={plan.id} priority="primary" retainWhileActive triggerLabel={offers.length ? "Изменить условия" : "Опубликовать предложение"} title={offers.length ? "Изменить условия предложения" : "Опубликовать предложение"} operation="plan.publish" permission="plans:write" target={plan.id} version={version}
-      baseline={baseline} fields={fields} renderFields={editor.renderFields} submitDisabled={editor.unchanged}
+      baseline={baseline} fields={fields} renderFields={editor.renderFields} submitDisabled={editor.unchanged} draftDirty={editor.draftDirty}
       context={pending ? plan.id + " · После публикации ожидающее расписание устареет." : undefined}/>
       : <Action readUnavailable={readUnavailable} priority="primary" retainWhileActive title="Активировать тариф для новых публикаций" operation="plan.update" permission="plans:write"
         target={plan.id} version={version} payload={{ isActive: true }} />}

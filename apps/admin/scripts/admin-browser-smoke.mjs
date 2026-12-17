@@ -1453,6 +1453,17 @@ try {
   await evaluate(`document.querySelector(${JSON.stringify(draftTrigger)}).click()`);
   await click("Изменить условия");
   await until(text("Изменений нет."));
+  const offerForm = ".admin-plan-overview details[data-form-phase]";
+  const offerPhase = (phase, dirty) => `(()=>{const e=document.querySelector('${offerForm}');return e?.dataset.formPhase===${JSON.stringify(phase)}&&e.dataset.formDirty===${JSON.stringify(String(dirty))};})()`;
+  await until(offerPhase("pristine",false));
+  const originalOfferPrice = await evaluate(`document.querySelector('${offerForm} input[name=amountMajor]').value`);
+  const beforeDraftEditCalls = commandCalls;
+  await fillOfferPrice("123,45");
+  await until(offerPhase("dirty",true));
+  await until(text("Есть неопубликованные изменения условий."));
+  await fillOfferPrice(originalOfferPrice);
+  await until(offerPhase("pristine",false));
+  assert.equal(commandCalls,beforeDraftEditCalls,"Editing and reverting terms does not send a command");
   assert.ok(await evaluate('document.querySelector(".admin-offer-editor").closest("form").querySelector("button[type=submit]").disabled'));
   const precisionCentered = (name, expectedUnit) => evaluate(`(() => {
     const input=[...document.querySelectorAll('input[name="'+${JSON.stringify(name)}+'"]')].find(e=>e.checkVisibility()), host=input?.closest('.mz-precision-input');
@@ -1471,6 +1482,7 @@ try {
   }
   await send("Emulation.setDeviceMetricsOverride",{width:360,height:800,deviceScaleFactor:1,mobile:true});
   await fillOfferPrice("100");
+  await until(offerPhase("dirty",true));
   await fill("reason", "Проверка команды на стенде");
   assert.ok(await evaluate(`(() => { const control = [...document.querySelectorAll('input[name="amountMajor"]')].find(node => node.checkVisibility());
     const reason = control?.form?.querySelector('textarea[name="reason"]');
@@ -1480,6 +1492,7 @@ try {
   await evaluate('[...document.querySelectorAll("button")].find(button => button.checkVisibility() && button.textContent === "Проверить изменения").focus()');
   await click("Проверить изменения");
   await until(text("Свежий код TOTP"));
+  await until(offerPhase("reviewing",true));
   await until('document.activeElement.matches("dialog[open] h2")');
   assert.ok(await evaluate(`(() => { const b=document.querySelector("dialog[open] button.mz-living-action"); return b?.dataset.executionPhase==="ready" && b.getAttribute("aria-label")==="Подтвердить и выполнить" && b.dataset.workingLabel==="Выполняем…" && b.getBoundingClientRect().height>=44 && !b.disabled; })()`), "Living Action retains native protected submit and reserved labels");
   assert.ok(await evaluate(`(() => {const d=document.querySelector("dialog[open].mz-secure-confirmation"); const panel=d?.querySelector(".mz-secure-panel"); const pass=panel?.querySelector("[name=password]"), code=panel?.querySelector("[name=code]"); return d?.classList.contains("mz-confirmation--ordinary") && d.dataset.mztGeometry==="cipher-duo" && Boolean(d.querySelector(".mz-secure-review .mz-impact-preview")) && pass?.form===code?.form && pass?.autocomplete==="current-password" && code?.autocomplete==="one-time-code" && code.pattern==="[0-9]{6}" && panel.querySelectorAll("[name=code]").length===1 && Boolean(d.querySelector("button[type=submit].mz-button--primary"));})()`), "Protected publication uses one proof form and ordinary impact");
@@ -1499,6 +1512,7 @@ try {
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await until("!document.querySelector('dialog[open]') && document.activeElement.textContent === 'Проверить изменения'");
+  await until(offerPhase("dirty",true));
   await click("Проверить изменения");
   await until(text("Свежий код TOTP"));
   await fill("password", fixtureSignInPassword);
@@ -1507,6 +1521,7 @@ try {
   await click("Подтвердить и выполнить");
   await until('Boolean(document.querySelector("dialog[open] .mz-quiet-signal[data-tone=waiting] svg")) && [...document.querySelectorAll("dialog[open] button")].some(b=>!b.disabled && b.textContent.trim()==="Повторить тот же запрос")');
   assert.ok(await evaluate('Boolean(document.querySelector("dialog[open] .mz-quiet-signal[data-tone=waiting] svg"))'), "Unconfirmed privileged command uses waiting semantics");
+  await until(offerPhase("unknown",true));
   await click("Повторить тот же запрос");
   await until('Boolean(document.querySelector("dialog[open] .mz-quiet-signal[data-tone=waiting]")) && [...document.querySelectorAll("dialog[open] button")].some(b=>!b.disabled && b.textContent.trim()==="Повторить тот же запрос")');
   assert.equal(commandCalls, 2);
@@ -1527,6 +1542,8 @@ try {
   assert.equal(await evaluate('Boolean(document.querySelector("dialog[open] [name=password]"))'),false);
   await click("Повторить тот же запрос");
   await verifyCommandResult("persisted-command");
+  await until(`document.querySelector('${offerForm}')?.dataset.formPhase==="acknowledged"`);
+  console.log("CX-01A form lifecycle: pristine/edit/revert/review/cancel/unknown/acknowledged on existing protected publication");
   assert.equal(commandCalls, 4);
   assert.equal(stepUps,beforeProtectedSubmit+1);
   assert.equal(commandBody.command.amountMinor, 10000);

@@ -1,0 +1,27 @@
+import type { ExecutionState } from "./actions/core";
+
+/** Explicit caller-owned, non-secret, scalar draft fields only.
+ * Never collect credentials, raw FormData, or persist snapshots here. */
+export type FormDraft = Readonly<Record<string, string | number | boolean | null>>;
+export function formDraftChanged(baseline: FormDraft, draft: FormDraft): boolean {
+  const keys = Object.keys(baseline);
+  return keys.length !== Object.keys(draft).length ||
+    keys.some(key => !Object.hasOwn(draft, key) || !Object.is(baseline[key], draft[key]));
+}
+
+/** Presentation projection, not another command state machine.
+ * The current draft and evidence about an earlier command are independent.
+ * A receipt never implicitly saves a changed draft. */
+export function formLifecycle({ dirty, reviewing = false, unavailable = false, execution }: {
+  dirty: boolean; reviewing?: boolean; unavailable?: boolean; execution: ExecutionState;
+}) {
+  const phase = execution.phase === "ready"
+    ? unavailable ? "unavailable" : reviewing ? "reviewing" : dirty ? "dirty" : "pristine"
+    : execution.phase === "working" ? "pending" : execution.phase;
+  return {
+    "data-form-phase": phase,
+    "data-form-dirty": dirty,
+    "data-form-unavailable": unavailable || undefined,
+    "data-form-refresh": execution.refresh,
+  } as const;
+}

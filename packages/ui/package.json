@@ -31,6 +31,7 @@
     "./geometry": "./src/geometry/core.ts",
     "./geometry/style.css": "./src/geometry/geometry.css",
     "./actions": "./src/actions/core.ts",
+    "./forms": "./src/forms.ts",
     "./records": "./src/records.tsx",
     "./records/style.css": "./src/records.css",
     "./progress": "./src/progress.tsx",

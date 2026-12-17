@@ -1,0 +1,39 @@
+import { describe, expect, it } from "vitest";
+import { formDraftChanged, formLifecycle, type FormDraft } from "./forms";
+import type { ExecutionState } from "./actions/core";
+
+describe("CX-01A explicit draft comparison", () => {
+  const initial: FormDraft = { name: "MZT", price: "110,00", duration: 1, active: true };
+  it("detects edits and exact reversion without relying on key order or identity", () => {
+    expect(formDraftChanged(initial, { ...initial })).toBe(false);
+    expect(formDraftChanged(initial, { active: true, duration: 1, price: "110,00", name: "MZT" })).toBe(false);
+    expect(formDraftChanged(initial, { ...initial, price: "100" })).toBe(true);
+    expect(formDraftChanged(initial, { ...initial, price: "110,00" })).toBe(false);
+  });
+  it("distinguishes an added or removed field and typed values", () => {
+    expect(formDraftChanged(initial, { ...initial, code: "" })).toBe(true);
+    expect(formDraftChanged(initial, { name: "MZT", price: "110,00", duration: 1 })).toBe(true);
+    expect(formDraftChanged(initial, { ...initial, duration: "1" })).toBe(true);
+  });
+});
+describe("CX-01A form lifecycle presentation", () => {
+  it.each([[false, false, false, "pristine"], [true, false, false, "dirty"], [true, true, false, "reviewing"], [true, true, true, "unavailable"]] as const)("projects draft %s, review %s, unavailable %s", (dirty, reviewing, unavailable, phase) => {
+    expect(formLifecycle({ dirty, reviewing, unavailable, execution: { phase: "ready" } })).toMatchObject({ "data-form-phase": phase, "data-form-dirty": dirty });
+  });
+  const cases: readonly [ExecutionState, string][] = [
+    [{ phase: "working" }, "pending"], [{ phase: "unknown" }, "unknown"],
+    [{ phase: "rejected" }, "rejected"], [{ phase: "conflict" }, "conflict"],
+    [{ phase: "preflight-failed" }, "preflight-failed"], [{ phase: "acknowledged" }, "acknowledged"],
+    [{ phase: "external-waiting" }, "external-waiting"], [{ phase: "verified" }, "verified"],
+  ];
+  it.each(cases)("preserves supplied execution evidence %j", (execution, phase) => {
+    expect(formLifecycle({ dirty: true, reviewing: true, unavailable: true, execution })).toMatchObject({
+      "data-form-phase": phase, "data-form-dirty": true, "data-form-unavailable": true,
+    });
+  });
+  it("keeps refresh failure distinct from rejection and never clears a draft from a receipt", () => {
+    expect(formLifecycle({ dirty: true, execution: { phase: "acknowledged", refresh: "failed" } })).toMatchObject({
+      "data-form-phase": "acknowledged", "data-form-refresh": "failed", "data-form-dirty": true,
+    });
+  });
+});

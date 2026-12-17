@@ -2,7 +2,8 @@ import { ErrorSignal } from "@vpn/ui/error-signal";
 import type { ErrorPresentation } from "@vpn/shared/errors/core";
 import { StatusView } from "@vpn/ui/status";
 import { contextualStatus, commandStatusSource } from "./status-presentation";
-import { actionVariant, type ActionImpact } from "@vpn/ui/actions";
+import { actionVariant, type ActionImpact, type ExecutionState } from "@vpn/ui/actions";
+import { formLifecycle } from "@vpn/ui/forms";
 import { LivingActionButton, LivingActionStatus, FinancialImpact, SecurePanel, SecureConfirmationDialog, Disclosure, Button, Checkbox, CodeDisplay, DialogActions, Feedback, FormField, Input, MessageComposer, PasswordInput, PrecisionInput, Select, Switch, Textarea, type IconName } from "@vpn/ui";
 import { adminCommandPolicy } from "@vpn/shared";
 import { useQueryClient } from "@tanstack/react-query";
@@ -35,10 +36,12 @@ type ActionFormPresentation = {
   review?: (facts: Readonly<{ targetId: string; expectedVersion: string; command: Readonly<Command>; reason?: string; context?: string }>) => ReactNode;
 };
 export type Result = CommandReceipt;
-export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, financialFacts, after, context, inlineReply = false, embedded = false, renderFields, onActivityChange, retainWhileActive = false, priority, triggerLabel, iconOnly = false, submitDisabled = false, readUnavailable = false, formPresentation, triggerPresentation }: {
+export function Action({ title, operation, permission, target, version, fields = [], payload = {}, baseline, financialFacts, after, context, inlineReply = false, embedded = false, renderFields, onActivityChange, retainWhileActive = false, priority, triggerLabel, iconOnly = false, submitDisabled = false, readUnavailable = false, formPresentation, triggerPresentation, draftDirty }: {
   title: string; operation: string; permission: string; target: string | ((body: Command) => string);
   version: string | number; fields?: Field[]; payload?: Command; baseline?: (command: Command) => Record<string, unknown> | undefined; financialFacts?: { amountMinor: unknown; currency: unknown }; after?: (response: Result, command: Command) => unknown; context?: string; inlineReply?: boolean; embedded?: boolean; renderFields?: (pending: boolean) => ReactNode; onActivityChange?: (active: boolean) => void; retainWhileActive?: boolean; priority?: "primary" | "secondary"; triggerLabel?: string; iconOnly?: boolean; submitDisabled?: boolean; readUnavailable?: boolean; formPresentation?: ActionFormPresentation;
   triggerPresentation?: { variant: "group"; description: string };
+  /** Optional explicit caller-owned draft evidence. Not a submit/retry guard. */
+  draftDirty?: boolean;
 }) {
   const allowed = useCan(permission);
   const policy = adminCommandPolicy(operation, payload);
@@ -244,6 +247,18 @@ export function Action({ title, operation, permission, target, version, fields =
     reviewedPresentation.impact ?? (operation === "refund.request" || operation === "refund.approve" ? "attention" : "ordinary");
   const visibleCommand = preview ? Object.fromEntries(Object.entries(preview.command).filter(([key]) => !fields.some(field => field.name === key && field.type === "password"))) : {};
   const waiting = result?.result.status === "WAITING_EXTERNAL" || result?.result.state === "WAITING_EXTERNAL";
+  // Reuse existing command evidence. A retained receipt is acknowledgement,
+  // never proof that current editor fields were saved or that a refresh succeeded.
+  const execution: ExecutionState = pending ? {phase:"working"} :
+    outstanding || error?.outcome === "unknown" ? {phase:"unknown"} :
+    conflict ? {phase:"conflict"} :
+    result ? {phase:waiting ? "external-waiting" : "acknowledged",
+      ...(error || entry?.phase === "acknowledged" && entry.refreshFailed ? {refresh:"failed" as const} : {})} :
+    error?.outcome === "rejected" ? {phase:"rejected"} :
+    error ? {phase:"preflight-failed"} : {phase:"ready"};
+  const formAttributes = draftDirty === undefined ? {} : formLifecycle({
+    dirty:draftDirty, reviewing:previewOpen, unavailable:readUnavailable || blockedByOther, execution,
+  });
   const resultSource = commandStatusSource(operation);
   const resultStatus = result && contextualStatus(resultSource, result.result.status != null ? "status" : "state", result.result.status ?? result.result.state);
   const content = <>
@@ -346,7 +361,7 @@ export function Action({ title, operation, permission, target, version, fields =
     </SecureConfirmationDialog>
   </>;
   return inlineReply ? <section className="command admin-support-composer" aria-label="Ответ клиенту">{content}</section> : embedded ? <section className="command mz-command-embedded" aria-label={title}>{content}</section> :
-    <Disclosure className="command" variant={groupTrigger?.variant ?? "action"} label={title} {...presentation}
+    <Disclosure className="command" {...formAttributes} variant={groupTrigger?.variant ?? "action"} label={title} {...presentation}
       danger={groupTrigger ? false : presentation.danger} impact={groupTrigger ? undefined : presentation.impact} description={groupTrigger?.description}
       icon={commandGlyph(operation, payload)} priority={groupTrigger ? undefined : priority} triggerLabel={triggerLabel} iconOnly={iconOnly} open={entry ? true : undefined} lockedOpen={retainWhileActive && active} onToggle={event => { if (!event.currentTarget.open) {
       for (const input of event.currentTarget.querySelectorAll<HTMLInputElement>('input[autocomplete="new-password"]')) input.value = "";
