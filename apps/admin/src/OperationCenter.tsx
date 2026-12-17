@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import { Button, Card, Disclosure, FormField, Select, buttonClass } from "@vpn/ui";
+import { Card, Disclosure, FormField, Select, DataListCount, buttonClass } from "@vpn/ui";
 import { RecordList, RecordCard, shortReference } from "@vpn/ui/records";
 import { InventoryScanProgress, CampaignProcessingProgress } from "./OperationProgress";
-import { adminTime } from "./format-presentation";
+import { adminTime, adminNumber } from "./format-presentation";
 import { useCan } from "./session-context";
 import { RequestState, useAdmin, type Row } from "./views";
-import { readDenied } from "./ReadListToolbar";
+import { ReadListToolbar, readDenied } from "./ReadListToolbar";
 
 /** Read-only sources reuse existing query keys and endpoint RBAC.
  * Mount only on explicit expansion. No shell polling, task queue or write commands. */
@@ -39,9 +39,10 @@ function CampaignOperations() {
   const current = rows?.find(row => row.id === selected) ?? rows?.[0];
   return <section aria-label="Рассылки в центре операций">
     <h3>Рассылки</h3>
-    <RequestState state={query} layout="compact-records" label="Получаем список рассылок…"/>
+    <RequestState state={query} layout="compact-records" label="Получаем список рассылок…" retryInToolbar={Boolean(rows)}/>
     {rows && <>
-      <Button variant="quiet" disabled={query.isFetching} onClick={() => void query.refetch()}>Обновить список рассылок</Button>
+      <ReadListToolbar label="Управление рассылками в центре операций" state={query} refreshLabel="Обновить список рассылок"
+        context={<DataListCount count={rows.length} formatCount={adminNumber}/>}/>
       {current ? <>
         <FormField label="Рассылка в центре операций">{control => <Select {...control} value={current.id} onChange={event => setSelected(event.target.value)}>
           {rows.map(row => <option key={row.id} value={row.id}>{adminTime(row.queuedAt,"audit")} · {shortReference(row.id)}</option>)}
