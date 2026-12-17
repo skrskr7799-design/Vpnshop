@@ -118,7 +118,25 @@ assert.ok(admin.includes("export function SupportTicketRecord(") && admin.includ
 assert.ok(admin.includes('id={"compact-row-" + ticket.id}') && admin.includes('document.getElementById("compact-row-" + state.focusRow)'), "Responsive ticket queue keeps focus restoration");
 const staffPasskeys=await read("apps/admin/src/StaffPasskeys.tsx");
 assert.ok(staffPasskeys.includes('<RecordCard density="compact"') && staffPasskeys.includes('<RecordFacts density="compact"') && staffPasskeys.includes('<SecuritySymbol kind="passkey"'), "Staff passkey records use shared cards, facts and biometric symbol");
-assert.ok(workspace.includes('<ProcessingProgress label="Прогресс сверки"') && !workspace.includes('<progress aria-label="Прогресс сверки"'), "Inventory uses shared processing progress");
+// CX-03A: the existing progress projection moved into a shared admin adapter.
+const [operationProgress,operationCenter,audiences]=await Promise.all([
+  "apps/admin/src/OperationProgress.tsx","apps/admin/src/OperationCenter.tsx","apps/admin/src/Audiences.tsx"
+].map(read));
+assert.ok(operationProgress.includes('import { ProcessingProgress, processingFraction } from "@vpn/ui/progress"') &&
+  operationProgress.includes('<ProcessingProgress label="Прогресс сверки"') &&
+  operationProgress.includes('<ProcessingProgress label="Обработка получателей"'),"Both operation projections use shared processing progress");
+assert.ok(workspace.includes('import { InventoryScanProgress } from "./OperationProgress"') &&
+  workspace.includes('<InventoryScanProgress row={current} showStatus/>') &&
+  workspace.includes('<InventoryScanProgress row={row}/>') &&
+  workspace.includes('<OperationCenter/>'),"Inventory current/history and Services use shared operation adapters");
+assert.ok(operationCenter.includes('import { InventoryScanProgress, CampaignProcessingProgress } from "./OperationProgress"') &&
+  operationCenter.includes('<InventoryScanProgress row={row} showStatus/>') &&
+  operationCenter.includes('<CampaignProcessingProgress row={query.data}/>') &&
+  audiences.includes('import { CampaignProcessingProgress } from "./OperationProgress"') &&
+  audiences.includes('<CampaignProcessingProgress row={query.data}/>'),"Operation center and original campaign results reuse the same projections");
+for(const [name,source] of [["workspace",workspace],["operation progress",operationProgress],["operation center",operationCenter],["audiences",audiences]]) {
+  assert.doesNotMatch(source,/<progress\b/,name+": no independent native progress implementation");
+}
 assert.ok(admin.includes('recordCards={compactRecords}') && admin.includes('!["/users", "/staff", "/plans", "/support/cases", "/audit"].includes(path)'), "Ordinary List records use shared compact geometry without overriding specialized records");
 const findingRecords=workspace.slice(workspace.indexOf("function InventoryFindingRecords("),workspace.indexOf("\nfunction Inventory()",workspace.indexOf("function InventoryFindingRecords(")));
 assert.ok(findingRecords.includes("<RecordCard")&&findingRecords.includes("<RecordList")&&findingRecords.includes("<Facts")&&findingRecords.includes('useCan("bindings:write") && actionsAvailable')&&findingRecords.includes('row.adoptionAvailable === true')&&findingRecords.includes('preview?.resolvable === true'),"Inventory finding record-local server eligibility and read gate");
