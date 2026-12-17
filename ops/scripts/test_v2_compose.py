@@ -480,7 +480,7 @@ class Deployment(unittest.TestCase):
         self.rejects("edge", CONFIG["edge", "private"] | {"BRAND_NAME": brand}, "unsupported")
         self.rejects("single", base | {"LEGAL_TERMS_URL": "javascript:alert(1)"}, "expected an HTTPS link")
         self.rejects("single", base | {"PAYMENTS_ENABLED": "true"}, "verified Platega contract")
-        self.rejects("single", base | {"REMNAWAVE_ENABLED": "true"}, "requires staging panel egress")
+        self.rejects("single", base | {"REMNAWAVE_ENABLED": "true"}, "requires panel egress")
         paused = self.render("single", base | {"REMNAWAVE_ENABLED": "false", "MZT_ENABLE_PANEL_EGRESS": "1",
                                               "REMNAWAVE_REVISION_MODE": "staging", "REMNAWAVE_STAGING_ORIGIN": "https://example.test"})
         self.assertNotIn("panel-egress", paused["networks"])
@@ -508,7 +508,7 @@ class Deployment(unittest.TestCase):
 
     def test_rejects_access_writes_outside_isolated_panel(self):
         self.rejects("single", CONFIG["single", "private"] | {"REMNAWAVE_ACCESS_WRITES_ENABLED": "true"},
-                     "require isolated staging egress")
+                     "require panel egress")
         self.rejects("edge", CONFIG["edge", "private"] | {"REMNAWAVE_ACCESS_WRITES_ENABLED": "true"},
                      "unsupported or derived variables")
 
@@ -532,17 +532,49 @@ class Deployment(unittest.TestCase):
 
     def test_profile_adoption_requires_isolated_panel_and_trusted_tag(self):
         self.rejects("single", CONFIG["single", "private"] | {"REMNAWAVE_PROFILE_ADOPTION_ENABLED": "true"},
-                     "requires isolated staging egress and a trusted discovery tag")
+                     "requires panel egress and a trusted discovery tag")
         self.rejects("edge", CONFIG["edge", "private"] | {"REMNAWAVE_PROFILE_ADOPTION_ENABLED": "true"},
                      "unsupported or derived variables")
 
     def test_rejects_extension_import_outside_isolated_panel(self):
         self.rejects("single", CONFIG["single", "private"] | {"REMNAWAVE_EXTENSION_IMPORT_ENABLED": "true"},
-                     "requires isolated staging egress")
+                     "requires panel egress")
         self.rejects("edge", CONFIG["edge", "private"] | {"REMNAWAVE_EXTENSION_IMPORT_ENABLED": "true"},
                      "unsupported or derived variables")
 
-    def test_rejects_production_panel_and_plain_text_secrets(self):
+    def test_explicit_panel_pause_retains_preferences_without_egress(self):
+        preferences = {"REMNAWAVE_TRUSTED_DISCOVERY_TAG": "SHOP", **{
+            "REMNAWAVE_" + key + "_ENABLED": "true" for key in
+            ("ACCESS_WRITES", "CONTACT_WRITES", "PROFILE_ADOPTION", "EXTENSION_IMPORT")}}
+        entries = CONFIG["single", "private"] | preferences | {"REMNAWAVE_ENABLED": "false"}
+        paused = self.render("single", entries)
+        self.assertNotIn("panel-egress", paused["networks"])
+        self.assertFalse(any(key.startswith("remnawave_") for key in paused["secrets"]))
+        for service in ("public-api", "admin-api", "worker"):
+            env = paused["services"][service]["environment"]
+            self.assertEqual(env["REMNAWAVE_ENABLED"], "false")
+            self.assertFalse(env.keys() & preferences.keys())
+        self.rejects("single", entries | {"REMNAWAVE_TRUSTED_DISCOVERY_TAG": "invalid!"}, "valid tag")
+        self.rejects("single", entries | {"REMNAWAVE_CONTACT_WRITES_ENABLED": "yes"}, "Invalid")
+
+    def test_production_panel_transport(self):
+        for role, address in (("single", "http://panel:3000"), ("core", "https://panel.example.test")):
+            entries = CONFIG[role, "private"] | {
+                "REMNAWAVE_ENABLED": "true", "MZT_ENABLE_PANEL_EGRESS": "1", "REMNAWAVE_REVISION_MODE": "production",
+                "REMNAWAVE_STAGING_ORIGIN": address, "REMNAWAVE_STAGING_LINK_ORIGIN": "https://links.example.test",
+                "REMNAWAVE_TRUSTED_PROXY_HEADERS": "true", "REMNAWAVE_USE_API_KEY": "false",
+                "REMNAWAVE_STAGING_INSTANCE": "primary", "REMNAWAVE_STAGING_SQUADS": "11111111-1111-4111-8111-111111111111"}
+            conf = self.render(role, entries)
+            for service in ("public-api", "admin-api", "worker"):
+                env = conf["services"][service]["environment"]
+                self.assertEqual(env["REMNAWAVE_REVISION_MODE"], "production")
+                self.assertEqual(env["REMNAWAVE_STAGING_ORIGIN"], address)
+                self.assertEqual(env["REMNAWAVE_TRUSTED_PROXY_HEADERS"], "true")
+                self.assertNotIn("REMNAWAVE_STAGING_API_KEY_FILE", env)
+            self.rejects(role, entries | {"REMNAWAVE_STAGING_LINK_ORIGIN": "http://links.example.test"}, "HTTPS")
+            self.rejects(role, entries | {"REMNAWAVE_STAGING_ORIGIN": "http://user:pass@panel"}, "Invalid")
+
+    def test_rejects_mode_mismatch_and_plain_text_secrets(self):
         self.rejects("single", CONFIG["single", "private"] | {"MZT_ENABLE_PANEL_EGRESS": "1", "REMNAWAVE_REVISION_MODE": "staging"},
                      "isolated staging")
         self.rejects("single", CONFIG["single", "private"] | {"JWT_SECRET": "sensitive-canary"}, "derived variables")

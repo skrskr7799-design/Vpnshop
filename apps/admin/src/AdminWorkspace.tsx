@@ -558,7 +558,7 @@ function Operations() {
         <div className="admin-service-grid">{snapshot.services.map(source => { const facts = serviceDiagnosticFacts(source.key, source.data); return <section className="admin-service-item" key={source.key}>
           <div className="dashboard-source-heading"><h3>{serviceTitle[source.key] ?? "Другой сервис"}</h3></div>
           <Freshness source={service.isError && source.state === "FRESH" ? { ...source, state: "STALE" } : source} />
-          {Object.keys(facts).length > 0 && <Disclosure variant="compact" className="admin-source-diagnostic" label="Данные проверки"><Facts data={facts} fieldLabels={{ version: "Версия панели", ready: "Готовность обработчика" }} /></Disclosure>}
+          {Object.keys(facts).length > 0 && <Disclosure variant="compact" className="admin-source-diagnostic" label="Данные проверки"><Facts data={facts} fieldLabels={{ version: "Версия панели", compatible: "Совместимость", authorized: "Авторизация", squads: "Все сквады найдены", lastSuccess: "Последняя успешная проверка", ready: "Готовность обработчика" }} /></Disclosure>}
         </section>; })}</div>
         {canInvestigate && <Link className={buttonClass("secondary")} to="/operations/inventory">Сверка с Remnawave</Link>}
       </section>
@@ -571,7 +571,9 @@ function Operations() {
       {product && <section className="mz-card panel admin-service-section"><h2>Конфигурация интеграций</h2>
         <p className="admin-meta">Интеграции настраиваются на VPS. Наличие конфигурации не гарантирует доступность сервиса.</p>
         <RecordFacts density="balanced" className="admin-service-facts" items={integrationFields.map(([key, label]) => ({
-          key, label, value:<ConfigurationStatus value={configuration?.[key]} kind="integration"/>
+          key, label, value:key === "remnawave" && configuration?.[key] === "PANEL_VERIFIED"
+            ? <ConfigurationStatus value={true} kind="feature"/>
+            : <ConfigurationStatus value={configuration?.[key]} kind="integration"/>
         }))}/>
         {Object.keys(diagnosticProduct).length > 0 && <Disclosure variant="compact" className="admin-source-diagnostic" label="Технические сведения"><Facts data={diagnosticProduct} /></Disclosure>}
       </section>}

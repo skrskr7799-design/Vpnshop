@@ -1,3 +1,4 @@
+import { supportedPanel } from "./remnawave.compat";
 import type { PanelContacts, RemnawaveClient } from "./remnawave.client";
 import type { RemnawaveUserStatus } from "./remnawave.schemas";
 
@@ -94,7 +95,7 @@ export function assignmentPanel(client: RemnawaveClient, installation: {
     getUserDevices: id => client.getUserDevices(id),
     ...(installation.accessWrites ? { accessWrites: {
       async assertSupported() {
-        if ((await client.getMetadata()).version !== "3.4.9") throw new Error("PANEL_ACCESS_CONTRACT");
+        if (!supportedPanel((await client.getMetadata()).version)) throw new Error("PANEL_ACCESS_CONTRACT");
       },
       rotate: (id: number, replacement: string) => client.revokeSubscriptionForStaging(id, replacement),
       unlink: (id: number, hwid?: string) => client.deleteDevicesForStaging(id, hwid),

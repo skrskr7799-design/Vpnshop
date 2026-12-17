@@ -1,3 +1,4 @@
+import { supportedPanel } from "../src/modules/remnawave/remnawave.compat";
 import { randomBytes, randomUUID } from "node:crypto";
 import { stagingPanel } from "../src/config/staging-panel";
 import { matchesProfile } from "../src/modules/remnawave/remnawave.assignment";
@@ -8,10 +9,10 @@ async function smoke() {
     throw new Error("Explicit isolated staging execution required");
   }
   const staging = stagingPanel(10_000);
-  if (!staging) throw new Error("Staging mode required");
+  if (!staging || process.env.REMNAWAVE_REVISION_MODE !== "staging") throw new Error("Staging mode required");
   const { panel, client, squads } = staging;
   const metadata = await client.getMetadata();
-  if (metadata.version !== "3.4.9") throw new Error("Unsupported staging version");
+  if (!supportedPanel(metadata.version)) throw new Error("Unsupported staging version");
   const known = await client.listInternalSquads();
   if (squads.some(id => !known.some(squad => squad.uuid.toLowerCase() === id))) throw new Error("Unknown staging squad");
 

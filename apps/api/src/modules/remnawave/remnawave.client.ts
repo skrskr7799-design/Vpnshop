@@ -26,6 +26,7 @@ export const REMNAWAVE_ROUTES = {
 } as const;
 
 export type RemnawaveClientConfig = {
+  verifyRoute?: () => Promise<void>;
   baseUrl: string;
   token: string;
   /** X-Api-Key для панели, закрытой Caddy */
@@ -205,7 +206,16 @@ export class RemnawaveClient {
     return headers;
   }
 
+  private routeProof?: Promise<void>;
+
   private async request<T>(opts: RequestOptions<T>): Promise<T> {
+    if (this.config.verifyRoute) {
+      this.routeProof ??= this.config.verifyRoute().catch(error => {
+        this.routeProof = undefined;
+        throw error;
+      });
+      await this.routeProof;
+    }
     // Повторяем только чтение. Запись не повторяем здесь: за идемпотентность отвечает
     // вызывающий код (задача выдачи подписки), иначе можно применить действие дважды.
     const retries = opts.method === "GET" ? (this.config.readRetries ?? 2) : 0;

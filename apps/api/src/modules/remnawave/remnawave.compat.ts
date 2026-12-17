@@ -1,8 +1,8 @@
 import type { Logger } from "../../lib/log";
 import type { RemnawaveClient } from "./remnawave.client";
 
-// Серия панели, под которую написан и протестирован клиент (официальный контракт 3.4.17 = панель 3.4.x)
-export const SUPPORTED_PANEL_SERIES = "3.4";
+// Проверенные исходники для контракта 3.4.17 перечислены в docs/remnawave-integration.md.
+export const supportedPanel = (version: string) => version === "3.4.9" || version === "3.4.11";
 
 // Проверка при старте. Ничего не роняет: панель может быть временно недоступна,
 // а API магазина должен подняться. Только предупреждает в логах.
@@ -13,12 +13,11 @@ export async function checkPanelCompatibility(
 ): Promise<void> {
   try {
     const { version } = await client.getMetadata();
-    const series = version.split(".").slice(0, 2).join(".");
-    if (series === SUPPORTED_PANEL_SERIES) {
+    if (supportedPanel(version)) {
       log.info({ version }, "Remnawave: версия панели совместима");
     } else {
       log.warn(
-        { version, supported: `${SUPPORTED_PANEL_SERIES}.x` },
+        { version, supported: "3.4.9, 3.4.11" },
         "Remnawave: версия панели отличается от той, под которую написан клиент. Сверьте схемы с контрактом",
       );
     }

@@ -76,7 +76,9 @@ Telegram-аккаунт к существующему профилю добав�
 
 ## Интеграция с Remnawave (`apps/api/src/modules/remnawave`)
 
-Клиент написан по **официальному контракту** `@remnawave/backend-contract` (3.4.17 = панель 3.4.9, серия 3.4.x).
+Клиент написан по **официальному контракту** `@remnawave/backend-contract` (3.4.17, проверенные версии панели 3.4.9 и 3.4.11).
+[Подключение Single/Core через HTTPS или HTTP, смена маршрута и приёмка](docs/remnawave-integration.md#rpi-01--подключение-remnawave).
+
 Проверить связь с вашей панелью (ничего не создаёт и не меняет): `pnpm --filter @vpn/api remnawave:check`.
 
 **Как работает API 3.x (важно, отличается от старых сторонних SDK):**

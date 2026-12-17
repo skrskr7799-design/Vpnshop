@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { panelSettings } from "../src/config/panel-env";
 const env = z.object(panelSettings).parse(process.env);
-import { SUPPORTED_PANEL_SERIES } from "../src/modules/remnawave/remnawave.compat";
+import { supportedPanel } from "../src/modules/remnawave/remnawave.compat";
 import { RemnawaveError } from "../src/modules/remnawave/remnawave.errors";
 import { remnawave } from "../src/modules/remnawave";
 
@@ -19,9 +19,8 @@ console.log(`Панель: ${env.REMNAWAVE_URL}`);
 
 try {
   const { version } = await remnawave.getMetadata();
-  const series = version.split(".").slice(0, 2).join(".");
-  if (series === SUPPORTED_PANEL_SERIES) ok(`версия панели ${version} (клиент написан под ${SUPPORTED_PANEL_SERIES}.x)`);
-  else warn(`версия панели ${version}, клиент написан под ${SUPPORTED_PANEL_SERIES}.x: сверьте схемы с контрактом`);
+  if (supportedPanel(version)) ok(`версия панели ${version} (клиент написан под 3.4.9 / 3.4.11)`);
+  else warn(`версия панели ${version}, клиент написан под 3.4.9 / 3.4.11: сверьте схемы с контрактом`);
 } catch (err) {
   fail(`метаданные: ${err instanceof Error ? err.message : err}`);
   if (err instanceof RemnawaveError && err.kind === "unauthorized") {

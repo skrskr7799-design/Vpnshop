@@ -1,3 +1,4 @@
+import { inspectPanel, type PanelReport } from "./modules/remnawave/panel-health";
 import { serviceLogger } from "./lib/telemetry";
 import { databaseReady } from "./modules/health/health.routes";
 import { randomUUID } from "node:crypto";
@@ -24,32 +25,21 @@ if (!settings.success) throw new Error("Invalid worker configuration: " +
 const config = settings.data;
 const probes = Fastify({ logger: serviceLogger("worker"), disableRequestLogging: true });
 const staging = stagingPanel(config.WORKER_HTTP_TIMEOUT_MS);
-let panelVerified = false;
+let report: PanelReport | undefined;
 let nextPanelCheck = 0;
 async function stagingReady() {
   if (!staging) return false;
-  if (Date.now() < nextPanelCheck) return panelVerified;
-  panelVerified = false;
-  try {
-    const metadata = await staging.client.getMetadata();
-    if (metadata.version !== "3.4.9") {
-      probes.log.warn({ reasonCode: "PANEL_CONTRACT_MISMATCH" }, "Remnawave operations paused");
-      return false;
-    }
-    const known = await staging.client.listInternalSquads();
-    panelVerified = staging.squads.every(id => known.some(squad => squad.uuid.toLowerCase() === id));
-    if (!panelVerified) probes.log.warn({ reasonCode: "PANEL_SQUAD_UNKNOWN" }, "Remnawave operations paused");
-    return panelVerified;
-  } catch {
-    probes.log.warn({ reasonCode: "PANEL_CHECK_UNAVAILABLE" }, "Remnawave operations paused");
-    return false;
-  } finally {
-    nextPanelCheck = Date.now() + (panelVerified ? 5 * 60_000 : 60_000);
+  if (Date.now() >= nextPanelCheck) {
+    report = await inspectPanel(staging.client, staging.squads, report?.lastSuccess ?? null);
+    if (report.reason) probes.log.warn({ reasonCode: report.reason }, "Remnawave operations paused");
+    nextPanelCheck = Date.now() + (report.reason ? 60_000 : 300_000);
   }
+  return report?.reason === null;
 }
+if (staging) probes.get("/panel", async () => report ?? { status: "pending" });
 const legacy = process.env.NODE_ENV === "test" && process.env.REMNAWAVE_ENABLED !== "false" && !staging ? z.object(panelSettings).parse(process.env) : undefined;
 const worker = createFulfillmentWorker({
-  // Staging is explicit. Default runtime processes local period boundaries only.
+  // External operations require explicit revision mode.
   panel: staging?.panel,
   panelReady: staging ? stagingReady : undefined,
   waitForSquadProfile: !!staging,
