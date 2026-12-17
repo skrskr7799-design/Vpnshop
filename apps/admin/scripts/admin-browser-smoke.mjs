@@ -2989,15 +2989,27 @@ try {
       try {
         // Toolbar pagination is disabled while a read is in flight. Do not
         // issue a no-op click after focus restoration or retry a navigation.
+        await send("Page.bringToFront");
         await until(nextHistoryReady);
-        await evaluate(`(()=>{const b=${nextHistoryControl};b.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});b.focus({preventScroll:true});})()`);
+        await evaluate(`(()=>{const b=${nextHistoryControl};b.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});})()`);
         const pointExpression=`(()=>{const b=${nextHistoryControl};if(!(${nextHistoryReady}))return null;const r=b.getBoundingClientRect(),x=Math.round(r.left+r.width/2),y=Math.round(r.top+r.height/2);return b.contains(document.elementFromPoint(x,y))?{x,y}:null;})()`;
         await until(`Boolean(${pointExpression})`);
-        const point=await evaluate(pointExpression);
-        assert.ok(point,"History pagination must be physically actionable");
-        await send("Input.dispatchMouseEvent",{type:"mousePressed",...point,button:"left",clickCount:1});
-        await send("Input.dispatchMouseEvent",{type:"mouseReleased",...point,button:"left",clickCount:1});
-        await until(historyDialog);
+        assert.ok(await evaluate(pointExpression),"History pagination must be physically actionable");
+        // CI 50064608820: the coordinate hit check passed but the later mouse
+        // dispatch did not focus/activate the button. Use native keyboard
+        // activation on the exact enabled control, not click(), pushState or
+        // a retry of a potentially committed transition.
+        await send("Emulation.setFocusEmulationEnabled",{enabled:true});
+        try {
+          await until(`(()=>{if(!(${nextHistoryReady}))return false;const b=${nextHistoryControl};if(document.activeElement!==b)b.focus({preventScroll:true});return document.hasFocus()&&document.activeElement===b&&b.matches(":focus");})()`);
+          await evaluate(`(()=>{window.__cxHistoryActivation=null;const b=${nextHistoryControl};b.addEventListener("click",event=>{window.__cxHistoryActivation={trusted:event.isTrusted,detail:event.detail};},{once:true});})()`);
+          await send("Input.dispatchKeyEvent",{type:"keyDown",key:" ",code:"Space",text:" ",windowsVirtualKeyCode:32});
+          await send("Input.dispatchKeyEvent",{type:"keyUp",key:" ",code:"Space",windowsVirtualKeyCode:32});
+          await until(historyDialog);
+          assert.deepEqual(await evaluate("window.__cxHistoryActivation"),{trusted:true,detail:0},"History navigation requires a real native keyboard activation");
+        } finally {
+          await send("Emulation.setFocusEmulationEnabled",{enabled:false});
+        }
       } catch (error) {
         const state=await evaluate(`(()=>{const b=${nextHistoryControl},form=document.querySelector('${offerForm}');return {search:location.search,button:!!b,visible:b?.checkVisibility(),disabled:b?.disabled,focused:document.activeElement===b,dirty:form?.dataset.formDirty,phase:form?.dataset.formPhase,dialogs:[...document.querySelectorAll("dialog[open] h2")].map(h=>h.textContent),guard:document.querySelector("dialog.admin-draft-navigation")?.className,guardBody:!!document.querySelector("dialog.admin-draft-navigation .mz-dialog-body"),registered:${unloadPrevented}};})()`);
         throw new Error("CX-01E "+label+" pagination: "+JSON.stringify({state,cursorReads:planHistoryCursorReads,beforeCursorReads}),{cause:error});
