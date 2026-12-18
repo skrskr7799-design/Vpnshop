@@ -52,6 +52,15 @@ def build(previous, output, tag=TEST_VERSION, notes_path=None):
         if history != previous_history or entries["db"]["reference"] != previous_env["DATABASE_IMAGE"]:
             raise RuntimeError("Patch changed the published migration history or database digest")
     make_bundle(output, tag, sha, entries, history, previous_history, notes)
+    if not notes_path:
+        # A second immutable deployment with a different real storefront.
+        # Keep application, migrator, database and the complete schema fixed.
+        restored_web = metadata["images"]["web"]
+        if entries["web"]["reference"] == restored_web["reference"]:
+            raise RuntimeError("Compatible rollback requires distinct Web digests")
+        second = {name: entry | {"decision": "reused"} for name, entry in entries.items()}
+        second["web"] = restored_web | {"decision": "reused"}
+        make_bundle(output.parent / "compatible", "v99.0.1", sha, second, history, history, notes)
 
 
 def terminal(answers, command):
@@ -61,7 +70,7 @@ def terminal(answers, command):
     slots = iter(answers)
     next_answer = next(slots, None)
     transcript = b""
-    deadline = time.monotonic() + 180
+    deadline = time.monotonic() + 600
     try:
         while time.monotonic() < deadline:
             readable, _, _ = select.select([fd], [], [], max(0, deadline - time.monotonic()))

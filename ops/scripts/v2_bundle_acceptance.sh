@@ -463,11 +463,88 @@ update_candidate() {
   fi
   cat "$tmp/update-launcher.log"
 }
+migration_rows() {
+  sql -c 'SELECT migration_name,checksum,finished_at IS NOT NULL AND rolled_back_at IS NULL
+          FROM "_prisma_migrations" ORDER BY migration_name'
+}
+assert_history() {
+  jq -r 'to_entries|sort_by(.key)[]|.key+"|"+.value+"|t"' "$1" >"$tmp/expected-history"
+  migration_rows >"$tmp/actual-history"
+  diff -u "$tmp/expected-history" "$tmp/actual-history"
+}
+business_snapshot() {
+  controls
+  sql <<'SQL'
+SELECT id,email FROM "User" WHERE id='df5-user';
+SELECT id,"userId" FROM "Subscription" WHERE id='df5-subscription';
+SELECT id,"subscriptionId","orderId","allocationId","startAt","endAt","deviceLimit" FROM "PeriodGrant" WHERE id='df5-period';
+SELECT id,"userId",status,amount,currency FROM "Order" WHERE id='df5-order';
+SELECT id,"orderId",status,amount,currency FROM "Payment" WHERE id='df5-payment';
+SELECT id,"paymentId",kind,"amountMinor",currency FROM "PaymentTransaction" WHERE id='df5-capture';
+SELECT id,"orderId","captureId" FROM "OrderAllocation" WHERE id='df5-allocation';
+SQL
+}
+migration_upgrade() {
+  local old="$tmp/predecessor/migration-history.json" new="$tmp/target/migration-history.json"
+  local delta backup_id archive record
+  mkdir "$tmp/target"
+  tar -xzf "$bundle" -C "$tmp/target"
+  assert_history "$old"
+  delta=$(jq -er --slurpfile prior "$old" 'keys - ($prior[0]|keys) | select(length>0) | join(", ")' "$new")
+  business_snapshot >"$tmp/business"
+  sudo -n sha256sum "$root/config/.env" >"$tmp/settings"
+  sudo -n ls "$root/backups" | sort >"$tmp/old-backups"
+  local -a launch=(sudo -n python3 "$harness" run --archive "$bundle" "$cli" update "$candidate")
+  "${launch[@]}" --dry-run >"$tmp/plan"
+  grep -E '^Pending migrations +' "$tmp/plan" | sed -E 's/^Pending migrations +//' | grep -Fx "$delta"
+  # --yes covers only the ordinary update. The PTY must see the exact
+  # version challenge or the harness fails with an unanswered prompt.
+  python3 "$harness" confirm "Type '$candidate' to continue" "$candidate" "${launch[@]}" --yes |
+    tr -d '\r' | tee "$tmp/upgrade"
+  sudo -n ls "$root/backups" | sort >"$tmp/new-backups"
+  backup_id=$(comm -13 "$tmp/old-backups" "$tmp/new-backups")
+  [[ $backup_id =~ ^[0-9]{8}T[0-9]{6}Z-[a-f0-9]{12}$ ]]
+  grep -F "Verified backup" "$tmp/upgrade" | grep -F "$backup_id"
+  grep -F 'Verify backup checksum and compatibility' "$tmp/upgrade"
+  archive="$root/backups/$backup_id/dump.gpg"
+  record="$root/backups/$backup_id/metadata.json"
+  sudo -n jq -e --arg hash "$(sudo -n sha256sum "$archive" | cut -d' ' -f1)" --arg version "$previous" \
+    --arg tree "$(sed -n 's/^MIGRATION_TREE=//p' "$tmp/predecessor/release.env")" \
+    '.sha256==$hash and .release==$version and .migrationTree==$tree and .verified=="checksum-decryption-toc"' "$record"
+  assert_history "$new"
+  sudo -n sha256sum -c "$tmp/settings"
+  check_session
+}
+deployment_snapshot() {
+  patch_snapshot
+  business_snapshot
+  sudo -n sha256sum "$root/config/.env" "$cli"
+  docker inspect $(docker ps -aq --filter label=com.docker.compose.project=vpnshop-single) |
+    jq -cS --arg skip "$1" '[.[]|select(.Config.Labels["com.docker.compose.service"]!=$skip)|
+      [.Name,.Id,.Image,.State.StartedAt,.State.Status,.RestartCount]]|sort'
+}
+assert_web() {
+  local ref
+  ref=$(sudo -n sed -n 's/^WEB_IMAGE=//p' "$root/releases/$1/release.env")
+  [[ $(docker inspect -f '{{.Image}}' "$(container web)") == "$(docker image inspect -f '{{.Id}}' "$ref")" ]]
+  [[ $(sudo -n readlink "$root/current") == "releases/$1" ]]
+  [[ $(get_public api/ready) == 200 ]]
+  check_session
+}
 if $runtime_probe && [[ ${PATCH_ROLE:-single} == core ]]; then
   monitor_core
   end
   echo '::notice title=Core::Published CLI, view, repeated up, backup, restore and coordinated rollback verified'
   exit 0
+fi
+if ! $patch; then
+  for folder in candidate compatible; do
+    (cd "$tmp/$folder" && sha256sum -c ./*.sha256)
+    python3 "$fixtures/v2_release.py" scan-bundle "$tmp/$folder"/vpnshop-deploy-*.tar.gz
+  done
+  gh attestation verify "$tmp/previous/vpnshop.sh" -R skrskr7799-design/Vpnshop \
+    --signer-workflow skrskr7799-design/Vpnshop/.github/workflows/release-images.yml \
+    --source-ref refs/heads/main --deny-self-hosted-runners
 fi
 if $patch; then
   (cd "$tmp/candidate" && sha256sum -c ./*.sha256)
@@ -487,7 +564,13 @@ if $runtime_probe; then
 fi
 before_db=$(db_identity)
 phase='Apply candidate using the published installer'
-update_candidate
+if $patch; then
+  update_candidate
+else
+  end
+  heading 'Migration Upgrade from published v2.3.0'
+  migration_upgrade
+fi
 if $runtime_probe; then
   phase='Reproduce v2.4.1 launcher skipping view-only changes'
   monitor_check "$legacy_view" 0
@@ -532,6 +615,49 @@ if $patch; then
   patch_snapshot >"$tmp/patch-updated"
   cmp "$tmp/patch-original" "$tmp/patch-updated"
 fi
+if ! $patch; then
+  assert_web "$candidate"
+  business_snapshot >"$tmp/migrated-business"
+  cmp "$tmp/business" "$tmp/migrated-business"
+  migrated=$(db_fingerprint)
+  vp up | tee "$tmp/repeat-migration"
+  grep -F 'Apply migrations · SKIPPED' "$tmp/repeat-migration"
+  assert_history "$tmp/target/migration-history.json"
+  [[ $(db_fingerprint) == "$migrated" ]]
+  deployment_snapshot none >"$tmp/before-rejection"
+  expect_error 'Rollback is incompatible with the applied PostgreSQL migration history' vp rollback --yes
+  sudo -n test ! -e "$root/state/pending-update"
+  [[ $(sudo -n readlink "$root/previous") == "releases/$previous" ]]
+  deployment_snapshot none >"$tmp/after-rejection"
+  cmp "$tmp/before-rejection" "$tmp/after-rejection"
+  assert_web "$candidate"
+
+  # Only the published predecessor lacks External ingress. Exercise its
+  # configuration rejection here, before replacing it with a modern bundle.
+  sudo -n cp "$root/config/.env" "$tmp/original.env"
+  set_setting PUBLIC_INGRESS_MODE external-https
+  set_setting PUBLIC_BIND_IP 127.0.0.1
+  set_setting PUBLIC_TLS_PORT 18082
+  set_setting PUBLIC_TRUSTED_PROXIES 192.0.2.10
+  vp config apply --yes
+  expect_error 'unsupported or derived variables' vp rollback --yes
+  sudo -n cp "$tmp/original.env" "$root/config/.env"
+  vp config rollback --yes
+  assert_web "$candidate"
+  echo "::notice title=Migration Upgrade::Verified $previous → $candidate, encrypted backup, migration history, repeat up and safe refusal"
+  end
+  heading 'Compatible Rollback with two independent Web digests'
+  previous=$candidate
+  candidate=v99.0.1
+  bundle="$tmp/compatible/vpnshop-deploy-$candidate.tar.gz"
+  deployment_snapshot web >"$tmp/unchanged"
+  old_web=$(container web)
+  update_candidate
+  assert_web "$candidate"
+  [[ $(container web) != "$old_web" ]]
+  deployment_snapshot web >"$tmp/updated"
+  cmp "$tmp/unchanged" "$tmp/updated"
+fi
 phase='Roll back against the compatible predecessor database'
 if $runtime_probe; then
   # Crash after pointer switch, before the SQL transaction. Recovery must
@@ -561,11 +687,25 @@ if $patch; then
   echo "::notice title=Patch round trip::Verified $previous → $candidate → $previous with External HTTP and unchanged state"
   exit
 fi
+assert_web "$previous"
+deployment_snapshot web >"$tmp/rolled-back"
+cmp "$tmp/unchanged" "$tmp/rolled-back"
 controls >"$tmp/rollback-controls"
 cmp "$tmp/predecessor-controls" "$tmp/rollback-controls"
 phase='Reapply the candidate following successful release rollback'
 update_candidate
 vp up
+assert_web "$candidate"
+deployment_snapshot web >"$tmp/reapplied"
+cmp "$tmp/unchanged" "$tmp/reapplied"
+vp rollback --yes
+candidate=$previous
+bundle="$tmp/candidate/vpnshop-deploy-$candidate.tar.gz"
+assert_web "$candidate"
+echo "::notice title=Compatible Rollback::Verified Web replacement, rollback, reapply and recovery of the current candidate"
+# The published backup predates migrations. Restore only a verified backup of this schema.
+vp backup
+backup=$(sudo -n ls "$root/backups" | sort | tail -n1)
 protected >"$tmp/before"
 end
 
@@ -688,7 +828,7 @@ vp config apply --yes
 start_proxy https://127.0.0.1:18082 'proxy_ssl_server_name on; proxy_ssl_name public.mzt.test; proxy_ssl_verify on; proxy_ssl_trusted_certificate /fixture/public-old.crt;'
 check_session
 stop_proxy
-expect_error 'unsupported or derived variables' vp rollback --yes
+# The published predecessor rejection is checked during Migration Upgrade.
 set_setting PUBLIC_INGRESS_MODE direct
 set_setting PUBLIC_TLS_PORT "$port"
 vp config apply --yes
@@ -719,7 +859,6 @@ cmp "$tmp/predecessor-controls" "$tmp/restarted-controls"
 end
 
 heading "Restore the real encrypted backup and verify data before reactivation"
-backup=$(sudo -n ls "$root/backups" | sort | head -n1)
 [[ -n $backup ]]
 python3 "$harness" confirm 'Type the backup ID to confirm' "$backup" sudo -n "$cli" restore "$backup"
 [[ $(sudo -n jq -er .phase "$root/state/pending-update") == awaiting-reconciliation ]]
