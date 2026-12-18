@@ -1,5 +1,5 @@
 import { activationPolicy } from "../../auth/registration-policy";
-import { initialOffer } from "../initial-grant";
+import { initialOffer, managedOffer } from "../initial-grant";
 import { registryQuery, subscriptionRegistry } from "../subscription-registry";
 import { termType, unlimitedPreset } from "../../subscriptions/term";
 import { sessionPage } from "../session-page";
@@ -421,7 +421,8 @@ export const adminReadRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = 
     const observations = row.assignment ? await prisma.panelObservation.findMany({
       where: { assignmentId: row.assignment.id }, orderBy: [{ receivedAt: "desc" }, { id: "desc" }], take: 50, select: observationSelect,
     }) : [];
-    return { ...jobDto(row), observations: observations.map(observationDto) };
+    return { ...jobDto(row), ...(row.status === "NEEDS_REVIEW" && adminOf(req).role === "OWNER" &&
+      { managedOffer: await managedOffer(prisma, jobId, panel) }), observations: observations.map(observationDto) };
   });
 };
 

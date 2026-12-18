@@ -27,6 +27,7 @@ const icons: Readonly<Partial<Record<string, IconName>>> = {
   "user.reconcile_access": "refresh",
   "order.reconcile": "refresh",
   "job.requeue": "refresh",
+  "job.managed_create": "plus",
   "user.subscription_link_policy": "key",
   "user.password.set": "key",
   "staff.password.reset": "key",
@@ -118,7 +119,7 @@ export function commandPresentation(operation: string, payload: Readonly<Record<
     return payload.status === "ACTIVE" ? { icon: "unlock", danger: false } : { icon: "lock", danger: true };
   }
   if (operation === "user.panel_access.request") return { icon: payload.kind === "ROTATE" ? "key" : "unlink", danger: true };
-  if (operation === "subscription.initial") return { icon: "plus", danger: false, impact: "attention" };
+  if (operation === "subscription.initial" || operation === "job.managed_create") return { icon: "plus", danger: false, impact: "attention" };
   if (operation === "subscription.change") {
     return payload.kind === "EXTEND" ? { icon: "plus", danger: false } :
       payload.kind === "SHORTEN" ? { icon: "minus", danger: true } : { icon: "monitor", danger: false };
@@ -152,6 +153,7 @@ const systemGlyphs: Readonly<Partial<Record<string, ComponentType<{ size?: numbe
   "user.reconcile_access": RefreshIcon,
   "order.reconcile": RefreshIcon,
   "job.requeue": RefreshIcon,
+  "job.managed_create": CalendarPlusIcon,
   "user.hold": PauseIcon,
   "user.release_hold": PlayIcon,
   "inventory.start": PlayIcon,

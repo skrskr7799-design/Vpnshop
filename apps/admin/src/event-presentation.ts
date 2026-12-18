@@ -35,6 +35,7 @@ const auditActionNames: Record<string, string> = {
   "user.hold": "Приостановка доступа",
   "user.release_hold": "Снятие ограничения доступа",
   "job.requeue": "Запрос повторной выдачи",
+  "job.managed_create": "Разрешение создать профиль по результатам поиска",
   "user.reconcile_access": "Запрос сверки доступа",
   "user.binding_review": "Проверка привязки профиля",
   "order.reconcile": "Запрос сверки заказа",

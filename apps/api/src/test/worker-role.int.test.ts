@@ -319,7 +319,7 @@ it.each([false, true])("isolates independent customers under restricted mzt_work
   expect(mutations()).toEqual([0, 0, 0, 0, 0, 0, 0]);
 });
 
-it.each(["verified", "manual", "expired", "revoked"])("initial authority under restricted mzt_worker: %s", async mode => {
+it.each(["verified", "manual", "expired", "revoked", "managed"])("initial authority under restricted mzt_worker: %s", async mode => {
   const { initialIdentity, initialScope, initialReason } = await import("../modules/fulfillment/initial-authority");
   expect(await prisma.$queryRaw`SELECT current_user::text AS role`).toEqual([{ role: "mzt_worker" }]);
   await expect(prisma.$queryRaw`SELECT id FROM "AdminCommand" LIMIT 1`).rejects.toMatchObject({ meta: { code: "42501" } });
@@ -345,8 +345,24 @@ it.each(["verified", "manual", "expired", "revoked"])("initial authority under r
         actorId, manual, scope: initialScope(actorId, identity!.version, data) } } });
       await projectAssignment(db, sub, now, initialReason);
     });
-    await processRevision(await claim(), panel);
-    const allowed = mode === "verified" || mode === "manual";
+    if (mode === "managed") {
+      const { managedOffer } = await import("../modules/admin/initial-grant");
+      const { scheduleRevisionVerification } = await import("../modules/fulfillment/revision.queue");
+      const visible = { ...panel, findUser: fixture.panel.findUser,
+        openIdentitySearch: async () => async () => ({ users: [], total: 0 }) };
+      await processRevision(await claim(), visible);
+      const job = await jobState();
+      expect(job.status).toBe("NEEDS_REVIEW");
+      await setup.$transaction(async db => {
+        const offer = await managedOffer(db, job.id, visible);
+        expect(offer?.policy).toBe("NO_CONTACTS_V1");
+        await scheduleRevisionVerification(db, userId, 1);
+        await db.auditLog.create({ data: { actorId, action: "job.managed_create", entity: "job", entityId: job.id,
+          commandId: randomUUID(), role: "OWNER", permission: "subscription:initial", outcome: "SUCCEEDED", data: offer! } });
+      });
+      await processRevision(await claim(), visible);
+    } else await processRevision(await claim(), panel);
+    const allowed = mode === "verified" || mode === "manual" || mode === "managed";
     expect(fixture.panel.createUser).toHaveBeenCalledTimes(allowed ? 1 : 0);
     expect(await prisma.panelBinding.findUnique({ where: { subscriptionId } })).toMatchObject({
       createDispatched: allowed, confirmedRevision: allowed ? 1 : null });

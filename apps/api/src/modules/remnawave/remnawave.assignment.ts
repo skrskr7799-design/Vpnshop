@@ -106,8 +106,8 @@ export function assignmentPanel(client: RemnawaveClient, installation: {
       const result = await client.getUsersPage(offset, limit);
       return { total: result.total, users: result.users.map(normalizePanelUser) };
     },
-    async findUser(username) {
-      const user = await client.getUserByUsername(username);
+    async findUser(username, absent) {
+      const user = await client.getUserByUsername(username, absent ? true : undefined);
       return user ? normalizePanelUser(user) : null;
     },
     async readBack(id) {

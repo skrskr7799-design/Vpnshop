@@ -884,9 +884,9 @@ export default function AdminWorkspace() {
       <Route path="jobs/:id" element={<Detail title="Задача выдачи" path="/jobs">{row =>
         <RecordCard density="balanced" reference="Задача выдачи" title={"Задача · " + shortReference(row.id)}
           status={<StatusView presentation={lookupStatus(fulfillmentJob,row.status,"admin")} mode="compact"/>}
-          body={<Facts statusSource="/jobs" data={row} keys={Object.keys(row).filter(key=>key!=="status")}/>}
-          action={canRecheckJobRevision(row.revision, row.currentRevision) ? <Action title="Запросить повторную проверку"
-            operation="job.requeue" permission="jobs:write" target={row.id} version={String(row.revision)}/> : undefined}/>
+          body={<Facts statusSource="/jobs" data={row} keys={Object.keys(row).filter(key=>key!=="status" && key!=="managedOffer")}/>}
+          action={canRecheckJobRevision(row.revision, row.currentRevision) ? <><ManagedCreate row={row}/><Action title="Запросить повторную проверку"
+            operation="job.requeue" permission="jobs:write" target={row.id} version={String(row.revision)}/></> : undefined}/>
       }</Detail>} />
       <Route path="plans" element={<PlansList />} />
       <Route path="plans/:id" element={<PlanDetail offerAction={(plan, offer, readUnavailable) => <PlanOfferAction plan={plan} offer={offer} readUnavailable={readUnavailable}/>} actions={(plan, offers, publications, section, readUnavailable) => <PlanActions key={section + plan.id} plan={plan} offers={offers} publications={publications} section={section} readUnavailable={readUnavailable} />} />} />
@@ -1026,4 +1026,14 @@ function SupportActions({ ticket, history }: { ticket: { id: string; [key: strin
       { id: "history", label: "История", icon: <HistoryIcon size={28}/>, content: history },
     ] satisfies CommandDockItem[]} />
   </>;
+}
+
+function ManagedCreate({ row }: { row: Row }) {
+  const offer = row.managedOffer as { policy: string; version: string; instance: string } | null;
+  if (!offer) return null;
+  const manual = offer.policy === "NO_CONTACTS_V1";
+  return <Action title={manual ? "Разрешить создание без подтверждённых контактов" : "Разрешить создание профиля"}
+    operation="job.managed_create" permission="subscription:initial" target={row.id}
+    version={offer.version} payload={{ policy: offer.policy }}
+    context={`Клиент ${row.userId} · панель ${offer.instance} · ревизия ${row.revision}. ${manual ? "Проверим только имя." : "Проверим имя и подтверждённые контакты."} Принимаю риск дубликата из-за скрытых записей и одновременных изменений. Период останется прежним.`}/>;
 }

@@ -1,3 +1,4 @@
+import { scheduleRevisionVerification } from "../fulfillment/revision.queue";
 import { CALENDAR_VERSION } from "../subscriptions/allocation";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -5,11 +6,11 @@ import { stagingPanelSettings } from "../../config/staging-panel";
 import { AppError } from "../../lib/errors";
 import { lockIdentityOwner } from "../auth/session.service";
 import { dbNow, offerTerms } from "../commerce/offers";
-import { initialIdentity, initialReason, initialScope } from "../fulfillment/initial-authority";
+import { currentInitialAuthority, managedClear, managedPolicy, managedScope, initialIdentity, initialReason, initialScope } from "../fulfillment/initial-authority";
 import { knownPanelProfile } from "../fulfillment/panel-discovery";
 import type { AssignmentPanel } from "../remnawave/remnawave.assignment";
 import { addMonths } from "../remnawave/remnawave.dates";
-import { createSubscription, projectAssignment, type Db } from "../subscriptions/store";
+import { createSubscription, lockSubscription, projectAssignment, type Db } from "../subscriptions/store";
 import { lockTerm, termType, unlimitedPreset } from "../subscriptions/term";
 import { command, expectVersion } from "./commands";
 
@@ -57,5 +58,44 @@ export function initialGrant(panel?: AssignmentPanel) {
       throw new AppError(409, "INITIAL_GRANT_UNAVAILABLE");
     return { status: "WAITING_EXTERNAL", grantId: grant.id, assignmentId: assignment.id,
       revision: assignment.revision, expiresAt: endAt.toISOString(), deviceLimit: data.deviceLimit, manual: data.manual };
+  });
+}
+
+export async function managedOffer(db: Db, jobId: string, panel?: AssignmentPanel) {
+  if (!panel?.accessWrites) return null;
+  const job = await db.fulfillmentJob.findUnique({ where: { id: jobId }, include: {
+    assignment: { include: { subscription: { include: { panelBinding: true } } } },
+  } });
+  const desired = job?.assignment;
+  const sub = desired?.subscription;
+  const binding = sub?.panelBinding;
+  if (!job || job.status !== "NEEDS_REVIEW" || job.writes || !desired?.enabled || desired.reason !== initialReason ||
+      !sub || sub.legacyUnverified || sub.revision !== desired.revision || !binding ||
+      !await managedClear(db, sub.userId, binding, panel) || await knownPanelProfile(db, panel, sub.userId, true) ||
+      await db.serviceHold.findFirst({ where: { subscriptionId: sub.id, releasedAt: null } })) return null;
+  const now = await dbNow(db);
+  const approval = await currentInitialAuthority(db, sub.userId, desired, now, panel);
+  if (!approval || approval.validUntil <= now) return null;
+  return { ...managedScope(job.id, job.verificationEpoch + 1, sub.userId, desired, binding, approval),
+    epoch: job.verificationEpoch + 1, userId: sub.userId, revision: sub.revision, instance: panel.instance };
+}
+
+export function managedCreate(panel?: AssignmentPanel) {
+  return command("subscription:initial", z.strictObject({ policy: managedPolicy }), async (ctx, data) => {
+    if (ctx.actor.role !== "OWNER") throw new AppError(403, "FORBIDDEN");
+    const jobId = z.uuid().parse(ctx.targetId);
+    const job = await ctx.db.fulfillmentJob.findUnique({ where: { id: jobId },
+      select: { assignment: { select: { subscription: { select: { userId: true } } } } } });
+    const userId = job?.assignment?.subscription.userId;
+    if (!userId) throw new AppError(409, "INITIAL_GRANT_UNAVAILABLE");
+    await lockTerm(ctx.db, userId);
+    await lockIdentityOwner(ctx.db, userId);
+    await lockSubscription(ctx.db, userId);
+    const offer = await managedOffer(ctx.db, jobId, panel);
+    if (!offer || offer.policy !== data.policy) throw new AppError(409, "INITIAL_GRANT_UNAVAILABLE");
+    expectVersion(ctx.expectedVersion, offer.version);
+    const result = await scheduleRevisionVerification(ctx.db, userId, offer.revision);
+    if (result.id !== jobId) throw new AppError(409, "VERSION_CONFLICT");
+    return { ...result, epoch: offer.epoch, policy: offer.policy, version: offer.version };
   });
 }
