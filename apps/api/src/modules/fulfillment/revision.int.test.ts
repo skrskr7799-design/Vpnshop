@@ -8,6 +8,7 @@ import { subscriptionLink, subscriptionDevices } from "./subscription-access";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { buildApp } from "../../app";
+import { stagingPanel } from "../../config/staging-panel";
 import { env } from "../../config/env";
 import { prisma } from "../../lib/prisma";
 import { resetDatabase } from "../../test/db";
@@ -623,6 +624,64 @@ it("retains a paid obligation while the panel is paused and recovers its squad p
   expect(await prisma.periodGrant.count()).toBe(1);
 });
 
+it("allows a new route before first use but requires proof for outstanding work", async () => {
+  vi.stubEnv("REMNAWAVE_BINDING_ORIGIN", fixture.panel.origin);
+  vi.stubEnv("REMNAWAVE_STAGING_ORIGIN", "http://private:3100");
+  const read = vi.fn(async () => Response.json({ response: { version: "3.4.11" } }));
+  vi.stubGlobal("fetch", read);
+  const probe = () => stagingPanel(1000)!.client.getMetadata();
+  const blocked = async () => {
+    await expect(probe()).rejects.toThrow("PANEL_IDENTITY_UNVERIFIED");
+    expect(read).not.toHaveBeenCalled();
+  };
+  try {
+    await expect(probe()).resolves.toEqual({ version: "3.4.11" });
+    read.mockClear();
+    const action = await prisma.panelAccessAction.create({ data: {
+      userId: user.id, requestKey: randomUUID(), kind: "ROTATE", customerRequested: true,
+      subscriptionId: randomUUID(), revision: 1, targetHash: "fixture",
+    } });
+    for (const status of ["QUEUED", "DISPATCHED", "REVIEW"] as const) {
+      await prisma.panelAccessAction.update({ where: { id: action.id }, data: { status } });
+      await blocked();
+    }
+    await prisma.panelAccessAction.update({ where: { id: action.id }, data: { status: "CANCELED" } });
+    const scan = await prisma.panelInventory.create({ data: {
+      panelInstance: fixture.panel.instance, panelOrigin: fixture.panel.origin,
+    } });
+    await blocked();
+    await prisma.panelInventory.update({ where: { id: scan.id }, data: { status: "COMPLETED" } });
+    await expect(probe()).resolves.toEqual({ version: "3.4.11" });
+    read.mockClear();
+    const finding = await prisma.panelInventoryFinding.create({ data: {
+      inventoryId: scan.id, remoteUserId: 7n, userId: user.id, code: "PANEL_CONTACT_CANDIDATE", adoptionState: "QUEUED",
+    } });
+    await blocked();
+    await prisma.panelInventoryFinding.delete({ where: { id: finding.id } });
+    const pending = await booking();
+    await blocked();
+    const grant = await pending.capture();
+    await blocked();
+    expect(await prisma.periodGrant.findUnique({ where: { id: grant.id } })).toEqual(grant);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it("requires identity for an unconfirmed binding even without jobs", async () => {
+  vi.stubEnv("REMNAWAVE_BINDING_ORIGIN", fixture.panel.origin);
+  vi.stubEnv("REMNAWAVE_STAGING_ORIGIN", "http://private:3100");
+  const subscription = await subscriptionTransaction(db => createSubscription(db, user.id));
+  await prisma.panelBinding.create({ data: {
+    subscriptionId: subscription.id, panelInstance: fixture.panel.instance, origin: fixture.panel.origin,
+    username: "fixture_user", marker: randomUUID(), createDispatched: true,
+  } });
+  const read = vi.fn();
+  vi.stubGlobal("fetch", read);
+  try {
+    await expect(stagingPanel(1000)!.client.getMetadata()).rejects.toThrow("PANEL_IDENTITY_UNVERIFIED");
+    expect(read).not.toHaveBeenCalled();
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it("atomically reserves two customer rotations and reconciles a lost response without writing twice", async () => {
   await (await booking()).capture();
   await tick();
@@ -655,7 +714,20 @@ it("atomically reserves two customer rotations and reconciles a lost response wi
     expect(rotate).toHaveBeenCalledTimes(1);
     expect((await app.inject({ ...base, url: management })).body).not.toContain(shortUuid);
     await dueAccess();
-    await processPanelAccess(panel);
+    // Reconcile the original target after switching the management route.
+    vi.stubEnv("REMNAWAVE_BINDING_ORIGIN", panel.origin);
+    vi.stubEnv("REMNAWAVE_STAGING_ORIGIN", "http://private:3100");
+    vi.stubEnv("REMNAWAVE_ACCESS_WRITES_ENABLED", "true");
+    const remote = fixture.current!;
+    const read = vi.fn(async (url: string) => Response.json({ response: String(url).endsWith("/metadata")
+      ? { version: "3.4.11" }
+      : { ...PANEL_USER, id: remote.id, username: remote.username, description: remote.marker, shortUuid } }));
+    vi.stubGlobal("fetch", read);
+    try {
+      await processPanelAccess(stagingPanel(1000)!.panel);
+      expect(read).toHaveBeenCalledTimes(3);
+      expect(await prisma.panelBinding.count()).toBe(1);
+    } finally { vi.unstubAllGlobals(); }
     expect(rotate).toHaveBeenCalledTimes(1);
     expect(await prisma.panelAccessAction.findUnique({ where: { id: a.json().id } })).toMatchObject({ status: "CONFIRMED" });
 
@@ -1205,6 +1277,40 @@ it.each(["unknown", "unavailable"])("maintains period boundaries with an %s pane
   expect(await prisma.periodGrant.findUnique({ where: { id: grant.id } })).toEqual(grant);
   expect(await prisma.paymentTransaction.count()).toBe(1);
   expect(await prisma.orderAllocation.count()).toBe(1);
+});
+
+it("proves a rerouted Legacy profile through its original verified owner without touching the profile", async () => {
+  const { panel, profile, prepare, mutations } = legacyDirectory();
+  await prepare(prisma, user.id);
+  await advancePanelInventory(panel);
+  await advancePanelAdoption(panel);
+  const target = await binding();
+  const grants = await prisma.periodGrant.findMany();
+  vi.stubEnv("REMNAWAVE_BINDING_ORIGIN", panel.origin);
+  vi.stubEnv("REMNAWAVE_STAGING_ORIGIN", "http://private:3100");
+  const original = { ...PANEL_USER, id: profile.id, username: profile.username, telegramId: subject,
+    createdAt: profile.createdAt!.toISOString(), description: "owner notes" };
+  let remote = original;
+  const read = vi.fn(async (url: string, init: RequestInit) => {
+    expect(init.method).toBe("GET");
+    return Response.json({ response: String(url).endsWith("/metadata") ? { version: "3.4.11" } : remote });
+  });
+  vi.stubGlobal("fetch", read);
+  try {
+    const probe = () => stagingPanel(1000)!.client.getMetadata();
+    await expect(probe()).resolves.toMatchObject({ version: "3.4.11" });
+    for (const change of [{ telegramId: subject + 1 }, { createdAt: new Date(0).toISOString() },
+      { username: "another" }, { id: profile.id + 1 }]) {
+      remote = { ...original, ...change };
+      await expect(probe()).rejects.toThrow("PANEL_IDENTITY_MISMATCH");
+    }
+    remote = original;
+    await prisma.authIdentity.updateMany({ where: { userId: user.id }, data: { verifiedAt: null } });
+    await expect(probe()).rejects.toThrow("PANEL_IDENTITY_MISMATCH");
+    expect(await binding()).toEqual(target);
+    expect(await prisma.periodGrant.findMany()).toEqual(grants);
+    expect(mutations()).toEqual([0, 0, 0, 0, 0, 0, 0]);
+  } finally { vi.unstubAllGlobals(); }
 });
 
 it.each([null, "Owner note, not a technical marker"])("imports Legacy %j once, observes without writes, then serves an independent purchase", async marker => {

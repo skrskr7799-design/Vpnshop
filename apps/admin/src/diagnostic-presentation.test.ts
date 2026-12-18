@@ -8,6 +8,9 @@ describe("diagnostic display boundary", () => {
   });
   it("projects current service contract, not arbitrary provider data", () => {
     expect(serviceDiagnosticFacts("panel", { version: "2.7.4", token: "secret", nested: { password: "secret" } })).toEqual({version:"2.7.4"});
+    const facts = { compatible: true, authorized: false, squads: false, lastSuccess: "2026-12-01T12:30:00.000Z" };
+    expect(serviceDiagnosticFacts("panel", { ...facts, token: "secret", reason: "private" })).toEqual(facts);
+    expect(serviceDiagnosticFacts("panel", { lastSuccess: "private", authorized: "secret", squads: ["secret"] })).toEqual({});
     expect(serviceDiagnosticFacts("worker", { ready: false, logs: ["secret"] })).toEqual({ready:false});
     expect(serviceDiagnosticFacts("unknown", { ready:true, version:"2.7.4" })).toEqual({});
     for (const version of ["https://internal.invalid", "2.7.4 token=secret", null, 123]) expect(serviceDiagnosticFacts("panel", {version})).toEqual({});
