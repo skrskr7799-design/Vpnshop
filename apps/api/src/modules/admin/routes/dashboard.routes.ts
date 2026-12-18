@@ -6,11 +6,11 @@ import { z } from "zod";
 import { AppError } from "../../../lib/errors";
 import { prisma } from "../../../lib/prisma";
 import { dbNow } from "../../commerce/offers";
-import type { RemnawaveClient } from "../../remnawave/remnawave.client";
+import { panelReport } from "../../remnawave/panel-health";
 import { adminOf, requireAdmin } from "../admin.middleware";
 import { can } from "../admin.permissions";
 
-export type DashboardDeps = { panel: Pick<RemnawaveClient, "getMetadata"> };
+export type DashboardDeps = { panel: { getMetadata(): Promise<{ version: string }> } };
 const DAY = 86_400_000;
 const filters = z.strictObject({ from: z.iso.datetime().optional(), to: z.iso.datetime().optional() });
 type SourceState = "FRESH" | "STALE" | "UNAVAILABLE";
@@ -31,7 +31,14 @@ export const adminDashboardRoutes: FastifyPluginAsync<DashboardDeps> = async (ap
         const metadata = await Promise.race([
           panel.getMetadata(), new Promise<never>((_, reject) => { timer = setTimeout(reject, 5000); }),
         ]);
-        cached = block({ version: metadata.version }, new Date());
+        const snapshot = panelReport.safeParse(metadata);
+        if (snapshot.success) {
+          const data = snapshot.data;
+          const observed = new Date(data.checkedAt);
+          const stale = Date.now() - +observed > (data.reason ? 120_000 : 360_000);
+          cached = block(data, observed, stale ? "STALE" : data.reason ? "UNAVAILABLE" : "FRESH",
+            stale ? "PANEL_PROBE_FAILED" : data.reason);
+        } else cached = block({ version: metadata.version }, new Date());
       } catch {
         cached = cached?.observedAt
           ? block(cached.data, cached.observedAt, "STALE", "PANEL_PROBE_FAILED")
@@ -68,7 +75,8 @@ export const adminDashboardRoutes: FastifyPluginAsync<DashboardDeps> = async (ap
         (registration.telegram && process.env.V2_TELEGRAM_CONFIGURED === "true"), payments: false, support: env.SUPPORT_ENABLED,
       maintenance: env.MAINTENANCE_MODE,
       remnawave: env.REMNAWAVE_ENABLED === false ? "DISABLED" :
-        process.env.REMNAWAVE_REVISION_MODE === "staging" ? "CONFIGURED_UNVERIFIED" : "DISABLED",
+        !["staging", "production"].includes(process.env.REMNAWAVE_REVISION_MODE ?? "") ? "DISABLED" :
+        sources.panel.state === "FRESH" ? "PANEL_VERIFIED" : "CONFIGURED_UNVERIFIED",
       smtp: emailAvailable ? "CONFIGURED_UNVERIFIED" : "DISABLED",
       google: process.env.V2_GOOGLE_CONFIGURED === "true" ? "CONFIGURED_UNVERIFIED" : "DISABLED",
       telegram: process.env.V2_TELEGRAM_CONFIGURED === "true" ? "CONFIGURED_UNVERIFIED" : "DISABLED",
