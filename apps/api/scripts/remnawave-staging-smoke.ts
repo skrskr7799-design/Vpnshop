@@ -8,7 +8,7 @@ async function smoke() {
     throw new Error("Explicit isolated staging execution required");
   }
   const staging = stagingPanel(10_000);
-  if (!staging) throw new Error("Staging mode required");
+  if (!staging || process.env.REMNAWAVE_REVISION_MODE !== "staging") throw new Error("Staging mode required");
   const { panel, client, squads } = staging;
   if (!await staging.readiness.check(console)) throw new Error("Staging contract or squads unavailable");
   const version = staging.readiness.version;

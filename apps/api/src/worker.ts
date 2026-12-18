@@ -26,7 +26,7 @@ const probes = Fastify({ logger: serviceLogger("worker"), disableRequestLogging:
 const staging = stagingPanel(config.WORKER_HTTP_TIMEOUT_MS);
 const legacy = process.env.NODE_ENV === "test" && process.env.REMNAWAVE_ENABLED !== "false" && !staging ? z.object(panelSettings).parse(process.env) : undefined;
 const worker = createFulfillmentWorker({
-  // Staging is explicit. Default runtime processes local period boundaries only.
+  // Panel integration is explicit. Default runtime processes local period boundaries only.
   panel: staging?.panel,
   panelReady: staging ? () => staging.readiness.check(probes.log) : undefined,
   waitForSquadProfile: !!staging,
@@ -39,6 +39,7 @@ const worker = createFulfillmentWorker({
   leaseMs: config.WORKER_LEASE_MS,
   log: probes.log,
 });
+if (staging) probes.get("/panel", async () => staging.readiness.report ?? { status: "pending" });
 probes.get("/health", async () => ({ status: "alive" }));
 probes.get("/ready", async (_req, reply) => {
   const state = worker.status();

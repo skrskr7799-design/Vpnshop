@@ -35,7 +35,7 @@ PRODUCT_LINKS = {"SUPPORT_URL", "LEGAL_TERMS_URL", "LEGAL_PRIVACY_URL", "LEGAL_R
 PRODUCT_FLAGS = {"REGISTRATION_ENABLED", "SUPPORT_ENABLED", "MAINTENANCE_MODE", "PAYMENTS_ENABLED", "REMNAWAVE_ENABLED"}
 PRODUCT = PRODUCT_FLAGS | PRODUCT_LINKS | {"BRAND_NAME", "SUPPORT_EMAIL", "LOG_LEVEL"}
 PASSKEYS = {"PASSKEY_CUSTOMER_ENABLED", "PASSKEY_STAFF_ENABLED"}
-APPS = {"PUBLIC_ORIGIN", "ADMIN_HOSTNAME", "ADMIN_ORIGIN", "ADMIN_BIND_IP", "ADMIN_CLIENT_CIDRS", "ADMIN_TLS_PORT",
+APPS = {"REMNAWAVE_TRUSTED_PROXY_HEADERS", "REMNAWAVE_BINDING_ORIGIN", "REMNAWAVE_USE_API_KEY", "PUBLIC_ORIGIN", "ADMIN_HOSTNAME", "ADMIN_ORIGIN", "ADMIN_BIND_IP", "ADMIN_CLIENT_CIDRS", "ADMIN_TLS_PORT",
         "ADMIN_ACCESS_MODE", "ADMIN_2FA_POLICY", "ADMIN_COMPENSATION_POLICY", "ADMIN_SESSION_HOURS", "ADMIN_IDLE_MINUTES", "CHECKOUT_TTL_MINUTES", "MAIL_FROM",
         "GOOGLE_AUTH_ENABLED", "TELEGRAM_AUTH_ENABLED", "GOOGLE_CLIENT_ID", "TELEGRAM_CLIENT_ID", "TELEGRAM_OIDC_VERIFIED", "REMNAWAVE_REVISION_MODE", "REMNAWAVE_ACCESS_WRITES_ENABLED", "REMNAWAVE_CONTACT_WRITES_ENABLED", "REMNAWAVE_EXTENSION_IMPORT_ENABLED", "REMNAWAVE_PROFILE_ADOPTION_ENABLED", "REMNAWAVE_SYNC_INTERVAL_SECONDS", "REMNAWAVE_INVENTORY_INTERVAL_SECONDS", "REMNAWAVE_TRUSTED_DISCOVERY_TAG",
         "BACKUP_MONITOR", "PANEL_MONITOR", "ALERTMANAGER_CONFIG"} | PANEL | OFFSITE | FLAGS | PRODUCT | PASSKEYS | ADMIN_INGRESS
@@ -115,6 +115,16 @@ def port(value, field):
 def host(value, field):
     require(len(value) <= 253 and re.fullmatch(NAME, value), f"{field} requires a lowercase DNS hostname")
     return value
+
+
+def management_origin(value, field):
+    try:
+        url = urlsplit(value)
+        require(url.scheme in ("http", "https") and url.hostname and
+                re.fullmatch(r"https?://(?:[a-zA-Z0-9._-]+|\[[0-9a-fA-F:]+\])(?::[0-9]+)?", value)
+                and url.port != 0, f"Invalid {field}")
+    except ValueError:
+        raise Invalid(f"Invalid {field}") from None
 
 
 def origin(value, field):
@@ -348,40 +358,48 @@ def design(role, raw, secrets, *, check_unmounted_oauth=True):
         v[f"V2_{provider.upper()}_CONFIGURED"] = str(provider in providers).lower()
     egress = enabled(v, "MZT_ENABLE_PANEL_EGRESS")
     explicit_panel = v.get("REMNAWAVE_ENABLED")
-    require(explicit_panel != "true" or egress, "REMNAWAVE_ENABLED requires staging panel egress")
+    require(explicit_panel != "true" or egress, "REMNAWAVE_ENABLED requires panel egress")
     panel = egress and explicit_panel != "false"
     v["REMNAWAVE_ENABLED"] = str(panel).lower()
     if explicit_panel == "false":
         v["REMNAWAVE_REVISION_MODE"] = "off"
         v["PANEL_MONITOR"] = "false"
-    require(v.get("REMNAWAVE_REVISION_MODE", "off") == ("staging" if panel else "off"), "Panel egress requires explicit staging revision mode")
-    require(not enabled(v, "REMNAWAVE_ACCESS_WRITES_ENABLED", "true", "false") or panel,
-            "Panel access writes require isolated staging egress")
-    require(not enabled(v, "REMNAWAVE_CONTACT_WRITES_ENABLED", "true", "false") or panel,
-            "Panel contact writes require isolated staging egress")
-    require(not enabled(v, "REMNAWAVE_EXTENSION_IMPORT_ENABLED", "true", "false") or panel,
-            "Panel extension import requires isolated staging egress")
+    require(v.get("REMNAWAVE_REVISION_MODE", "off") == (v["MZT_DEPLOY_ENV"] if panel else "off"), "Use isolated staging mode for staging or explicit production mode for production")
+    # An explicit pause retains validated operator preferences in the draft.
+    # Only the active panel overlay may expose them to containers.
+    configured = panel or explicit_panel == "false"
+    require(not enabled(v, "REMNAWAVE_ACCESS_WRITES_ENABLED", "true", "false") or configured,
+            "Panel access writes require panel egress")
+    require(not enabled(v, "REMNAWAVE_CONTACT_WRITES_ENABLED", "true", "false") or configured,
+            "Panel contact writes require panel egress")
+    require(not enabled(v, "REMNAWAVE_EXTENSION_IMPORT_ENABLED", "true", "false") or configured,
+            "Panel extension import requires panel egress")
     tag = v.get("REMNAWAVE_TRUSTED_DISCOVERY_TAG")
-    require(not enabled(v, "REMNAWAVE_PROFILE_ADOPTION_ENABLED", "true", "false") or (panel and bool(tag)),
-            "Panel profile adoption requires isolated staging egress and a trusted discovery tag")
-    require(not tag or (panel and re.fullmatch(r"[A-Z0-9_]{1,16}", tag)), "Trusted discovery tag requires isolated staging egress and a valid tag")
+    require(not enabled(v, "REMNAWAVE_PROFILE_ADOPTION_ENABLED", "true", "false") or (configured and bool(tag)),
+            "Panel profile adoption requires panel egress and a trusted discovery tag")
+    require(not tag or (configured and re.fullmatch(r"[A-Z0-9_]{1,16}", tag)), "Trusted discovery tag requires panel egress and a valid tag")
     sync_cadence = v.get("REMNAWAVE_SYNC_INTERVAL_SECONDS", "60")
     require(re.fullmatch(r"[0-9]{1,4}", sync_cadence) and 60 <= int(sync_cadence) <= 3600, "Invalid panel sync interval")
     cadence = v.get("REMNAWAVE_INVENTORY_INTERVAL_SECONDS", "10")
     require(re.fullmatch(r"[0-9]{1,3}", cadence) and 5 <= int(cadence) <= 300, "Invalid panel inventory interval")
     if panel:
-        require(v["MZT_DEPLOY_ENV"] == "staging", "Panel egress supports isolated staging only")
-        for key in ("REMNAWAVE_STAGING_ORIGIN", "REMNAWAVE_STAGING_LINK_ORIGIN"):
-            origin(v.get(key, ""), key)
-        require(re.fullmatch(r"staging-[a-z0-9-]{1,50}", v.get("REMNAWAVE_STAGING_INSTANCE", "")), "Invalid staging panel instance")
+        require(v["MZT_DEPLOY_ENV"] == "staging" or explicit_panel == "true", "Explicit production opt-in required")
+        enabled(v, "REMNAWAVE_TRUSTED_PROXY_HEADERS", "true", "false")
+        management_origin(v.get("REMNAWAVE_STAGING_ORIGIN", ""), "REMNAWAVE_STAGING_ORIGIN")
+        if v.get("REMNAWAVE_BINDING_ORIGIN"):
+            management_origin(v["REMNAWAVE_BINDING_ORIGIN"], "REMNAWAVE_BINDING_ORIGIN")
+        origin(v.get("REMNAWAVE_STAGING_LINK_ORIGIN", ""), "REMNAWAVE_STAGING_LINK_ORIGIN")
+        pattern = r"staging-[a-z0-9-]{1,50}" if v["MZT_DEPLOY_ENV"] == "staging" else r"[a-z0-9][a-z0-9-]{0,57}"
+        require(re.fullmatch(pattern, v.get("REMNAWAVE_STAGING_INSTANCE", "")), "Invalid panel instance")
         try:
             for value in v.get("REMNAWAVE_STAGING_SQUADS", "").split(","):
                 UUID(value.strip())
         except ValueError:
-            raise Invalid("Panel staging requires valid squad UUIDs") from None
+            raise Invalid("Panel requires valid squad UUIDs") from None
         files += ["egress"]
         flags.add("panel")
-        if os.path.lexists(secrets / "remnawave_staging_api_key"):
+        if (enabled(v, "REMNAWAVE_USE_API_KEY", "true", "false") if v.get("REMNAWAVE_USE_API_KEY")
+                else os.path.lexists(secrets / "remnawave_staging_api_key")):
             files += ["egress.panel-key"]
             flags.add("panel+file")
     elif explicit_panel != "false":
@@ -399,7 +417,7 @@ def design(role, raw, secrets, *, check_unmounted_oauth=True):
         files += ["backup.local"]
         flags.add("backup")
     require(not enabled(v, "BACKUP_MONITOR", "true", "false") or offsite, "Backup monitoring requires off-site backup")
-    require(not enabled(v, "PANEL_MONITOR", "true", "false") or panel, "Panel monitoring requires staging panel egress")
+    require(not enabled(v, "PANEL_MONITOR", "true", "false") or panel, "Panel monitoring requires panel egress")
     return v, files, flags
 
 

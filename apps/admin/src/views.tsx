@@ -41,7 +41,7 @@ import { api, adminError, ApiError } from "./api";
 import { ErrorSignal } from "@vpn/ui/error-signal";
 import type { ErrorPresentation } from "@vpn/shared/errors/core";
 import { reasonDescription, filterCaption, isLiteralField } from "./language-presentation";
-import { reviewedReason, serviceDiagnosticFacts, serviceObservationTitle } from "./diagnostic-presentation";
+import { reviewedReason, serviceDiagnosticFacts, serviceDiagnosticLabels, serviceObservationTitle } from "./diagnostic-presentation";
 import { useCan, useSession } from "./session-context";
 
 export type Row = Record<string, unknown> & { id: string };
@@ -653,9 +653,9 @@ function DashboardSource({ title, source, icon, paired = false, serviceKey }: { 
   return <section className="admin-dashboard-source" data-paired={paired || undefined}>
     <h3>{typeof icon === "string" ? <Icon name={icon} size={17} /> : (()=>{const Glyph=icon;return <Glyph size={17}/>;})()}{title}</h3>
     {source ? <><Freshness source={source} />
-      {hasData && source.state !== "UNAVAILABLE" && <div className="admin-density-source-data">
+      {hasData && (source.state !== "UNAVAILABLE" || serviceKey === "panel") && <div className="admin-density-source-data">
         {data && typeof data === "object" && !Array.isArray(data)
-          ? <Facts data={data as Record<string, unknown>} fieldLabels={serviceKey === undefined ? undefined : {version:"Версия панели",ready:"Готовность обработчика"}} />
+          ? <Facts data={data as Record<string, unknown>} fieldLabels={serviceKey === undefined ? undefined : serviceDiagnosticLabels} />
           : valueText(data)}
       </div>}
       </> : <p className="admin-meta admin-density-source-data">Нет данных</p>}

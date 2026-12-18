@@ -31,7 +31,8 @@ export const REMNAWAVE_ROUTES = {
 
 export type RemnawaveClientConfig = {
   baseUrl: string;
-  installation?: { instance: string; squads: readonly string[] };
+  installation?: { instance: string; squads: readonly string[]; bindingOrigin?: string };
+  verifyRoute?: () => Promise<void>;
   token: string;
   /** X-Api-Key для панели, закрытой Caddy */
   apiKey?: string;
@@ -82,12 +83,37 @@ export class RemnawaveClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
 
+  private routeDeadline = 0;
+  private routeCheck?: Promise<void>;
+  private lastVersion?: string;
+  private routeCurrent = () => !this.config.verifyRoute || performance.now() < this.routeDeadline;
+
+  private invalidateRoute() {
+    this.routeDeadline = 0;
+    this.routeCheck = undefined;
+  }
+
+  private async proveRoute() {
+    const verify = this.config.verifyRoute!;
+    if (!this.routeCheck) {
+      const check = verify().then(() => {
+        if (this.routeCheck === check) this.routeDeadline = performance.now() + 300_000;
+      }).finally(() => {
+        if (this.routeCheck === check) this.routeCheck = undefined;
+      });
+      this.routeCheck = check;
+    }
+    await this.routeCheck;
+  }
+
   readonly readiness?: ReturnType<typeof panelReadiness>;
 
   constructor(private readonly config: RemnawaveClientConfig) {
-    const installation = config.installation && { instance: config.installation.instance, squads: [...config.installation.squads] };
+    const installation = config.installation && { ...config.installation, squads: [...config.installation.squads] };
     this.config = { ...config, installation };
-    if (installation) this.readiness = panelReadiness(this, installation.squads);
+    if (installation?.bindingOrigin && installation.bindingOrigin !== config.baseUrl && !config.verifyRoute)
+      throw new Error("PANEL_IDENTITY_UNVERIFIED");
+    if (installation) this.readiness = panelReadiness(this, installation.squads, config.verifyRoute ? () => this.routeDeadline : undefined);
     this.baseUrl = config.baseUrl;
     this.fetchImpl = config.fetchImpl ?? fetch;
   }
@@ -96,9 +122,13 @@ export class RemnawaveClient {
     const probe = { method: "GET", path: REMNAWAVE_ROUTES.metadata, schema: metadataResponseSchema } as const;
     try {
       const { response } = singleAttempt ? await this.requestOnce(probe) : await this.request(probe);
+      if (this.lastVersion !== undefined && this.lastVersion !== response.version) this.invalidateRoute();
+      this.lastVersion = response.version;
       this.readiness?.observe(response.version);
       return { version: response.version };
     } catch (error) {
+      this.invalidateRoute();
+      this.lastVersion = undefined;
       this.readiness?.observe();
       throw error;
     }
@@ -106,7 +136,7 @@ export class RemnawaveClient {
 
   assertInstallation({ instance, origin, allowedSquads }: { instance: string; origin: string; allowedSquads?: readonly string[] }) {
     const scope = this.config.installation;
-    if (scope && (origin !== this.baseUrl || instance !== scope.instance ||
+    if (scope && (origin !== (scope.bindingOrigin ?? this.baseUrl) || instance !== scope.instance ||
         !allowedSquads || scope.squads.length !== allowedSquads.length || scope.squads.some(id => !allowedSquads.includes(id))))
       throw new Error("PANEL_CONTRACT_MISMATCH");
   }
@@ -284,8 +314,15 @@ export class RemnawaveClient {
   }
 
   private async requestOnce<T>({ method, path, body, schema, access }: RequestOptions<T>): Promise<T> {
-    if (method !== "GET") this.assertWriteReady(access);
+    // All transports converge here, including single-attempt probes and every stream page.
+    // Never wait for a new proof inside a leased write or a guarded identity lookup.
     const stream = path.startsWith(REMNAWAVE_ROUTES.usersStream + "?");
+    if (!this.routeCurrent() && method === "GET" && !stream) await this.proveRoute();
+    if (!this.routeCurrent()) throw new RemnawaveError("unavailable", null, "PANEL_IDENTITY_UNVERIFIED");
+    if (method !== "GET") this.assertWriteReady(access);
+    if (stream && (!this.lastVersion || !supportsPanel(this.lastVersion, "identityStream") ||
+        (this.readiness && !this.readiness.current("identityStream"))))
+      throw new RemnawaveError("unavailable", null, "PANEL_LOOKUP_INCOMPLETE");
     const safePath = stream ? REMNAWAVE_ROUTES.usersStream : path;
     const strict = stream || this.config.strictErrors === true;
     const hasBody = body !== undefined;
@@ -303,6 +340,10 @@ export class RemnawaveClient {
       throw new RemnawaveError("unavailable", null, `Remnawave ${method} ${safePath}: ${reason}`);
     }
 
+    if (res.status === 401 || res.status === 403) {
+      this.invalidateRoute();
+      this.readiness?.observe();
+    }
     if (!res.ok) throw await toHttpError(res, method, safePath, strict);
     const probe = path === REMNAWAVE_ROUTES.metadata || path === REMNAWAVE_ROUTES.internalSquads;
     if ((stream || probe) && res.status !== 200) {

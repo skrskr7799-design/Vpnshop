@@ -2,6 +2,9 @@ import { lookupStatus } from "@vpn/ui/status/core";
 import { financeCaseStatus as financeRegistry } from "@vpn/ui/status/registry/finance";
 import { subscriptionRight } from "@vpn/ui/status/registry/subscriptions";
 export const diagnosticReasons: Readonly<Record<string, string>> = {
+  PANEL_ROUTE_UNVERIFIED: "Не подтверждена идентичность панели", PANEL_CHECK_UNAVAILABLE: "Проверка панели недоступна",
+  PANEL_CONTRACT_MISMATCH: "Неподдерживаемая версия панели", PANEL_SQUAD_UNKNOWN: "Сквад не найден",
+  PANEL_UNAUTHORIZED: "Панель отклонила авторизацию",
   PANEL_DISABLED: "Выдача через Remnawave отключена", PANEL_UNAVAILABLE: "Панель недоступна",
   PANEL_PROBE_FAILED: "Не удалось проверить панель", NO_HEARTBEAT: "Нет отчёта обработчика",
   WORKER_STALE: "Нет свежего отчёта обработчика", WORKER_NOT_READY: "Обработчик не готов",

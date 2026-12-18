@@ -67,16 +67,17 @@ export interface AssignmentPanel {
   getSubscriptionLink(id: number): Promise<{ user: PanelUser; url: string } | null>;
 }
 
+type User = NonNullable<Awaited<ReturnType<RemnawaveClient["getUserById"]>>>;
+export const normalizePanelUser = (user: User): PanelUser => ({
+  createdAt: user.createdAt, id: user.id, username: user.username, marker: user.description ?? null, status: user.status,
+  expiresAt: user.expireAt, deviceLimit: user.hwidDeviceLimit, email: user.email, telegramId: user.telegramId, tag: user.tag,
+  squads: user.activeInternalSquads.map(squad => squad.uuid.toLowerCase()).sort(),
+});
+
 export function assignmentPanel(client: RemnawaveClient, installation: {
   instance: string; origin: string; linkOrigin: string; timeoutMs: number; allowedSquads?: readonly string[]; accessWrites?: boolean; contactWrites?: boolean; allowAdoption?: boolean; importExtensions?: boolean; syncIntervalMs?: number; inventoryIntervalMs?: number; discoveryTag?: string;
 }): AssignmentPanel {
   client.assertInstallation(installation);
-  type User = NonNullable<Awaited<ReturnType<RemnawaveClient["getUserById"]>>>;
-  const normalize = (user: User): PanelUser => ({
-    createdAt: user.createdAt, id: user.id, username: user.username, marker: user.description ?? null, status: user.status,
-    expiresAt: user.expireAt, deviceLimit: user.hwidDeviceLimit, email: user.email, telegramId: user.telegramId, tag: user.tag,
-    squads: user.activeInternalSquads.map(squad => squad.uuid.toLowerCase()).sort(),
-  });
   return {
     instance: installation.instance, origin: installation.origin, timeoutMs: installation.timeoutMs,
     allowedSquads: installation.allowedSquads,
@@ -91,27 +92,27 @@ export function assignmentPanel(client: RemnawaveClient, installation: {
       return async (field, value) => {
         const users = await client.streamContact(field, value, guard);
         // Traversal is complete for visible rows only. No attestation of legacy coverage.
-        return { users: users.map(normalize), total: users.length };
+        return { users: users.map(normalizePanelUser), total: users.length };
       };
     },
     ...(installation.allowAdoption && installation.discoveryTag && {
       async findUsersByContact(field, value) {
         // contains, first ten rows only. Even total=0 cannot attest identity coverage.
         const result = await client.findUsersByContact(field, value);
-        return { total: result.total, users: result.users.map(normalize) };
+        return { total: result.total, users: result.users.map(normalizePanelUser) };
       },
     }),
     async readUsersPage(offset, limit) {
       const result = await client.getUsersPage(offset, limit);
-      return { total: result.total, users: result.users.map(normalize) };
+      return { total: result.total, users: result.users.map(normalizePanelUser) };
     },
     async findUser(username) {
       const user = await client.getUserByUsername(username);
-      return user ? normalize(user) : null;
+      return user ? normalizePanelUser(user) : null;
     },
     async readBack(id) {
       const user = await client.getUserById(id);
-      return user ? normalize(user) : null;
+      return user ? normalizePanelUser(user) : null;
     },
     async createUser(username, marker, profile, contacts) {
       await client.createUser({ username, description: marker, expireAt: profile.expiresAt,
@@ -135,7 +136,7 @@ export function assignmentPanel(client: RemnawaveClient, installation: {
       unlink: (id: number, hwid?: string) => client.deleteDevicesForStaging(id, hwid),
       async readRotation(id: number) {
         const user = await client.getUserById(id);
-        return user ? { user: normalize(user), shortUuid: user.shortUuid } : null;
+        return user ? { user: normalizePanelUser(user), shortUuid: user.shortUuid } : null;
       },
     } } : {}),
     async getSubscriptionLink(id) {
@@ -145,7 +146,7 @@ export function assignmentPanel(client: RemnawaveClient, installation: {
       if (url.protocol !== "https:" || url.origin !== installation.linkOrigin || url.username || url.password) {
         throw new Error("PANEL_LINK_ORIGIN");
       }
-      return { user: normalize(user), url: url.href };
+      return { user: normalizePanelUser(user), url: url.href };
     },
   };
 }

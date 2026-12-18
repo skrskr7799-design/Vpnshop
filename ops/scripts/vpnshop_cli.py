@@ -1128,7 +1128,8 @@ class Deployment:
         known = {"PUBLIC_INGRESS_MODE", "ADMIN_INGRESS_MODE", "PUBLIC_BIND_IP", "ADMIN_BIND_IP",
                  "PUBLIC_TLS_PORT", "ADMIN_TLS_PORT", "PUBLIC_HTTP_PORT", "ADMIN_HTTP_PORT",
                  "LINK_MODE", "ADMIN_ACCESS_MODE", "RESOURCE_PROFILE", "MZT_ENABLE_LOCAL_BACKUP",
-                 "MZT_ENABLE_OFFSITE", "MZT_ENABLE_SMTP_EGRESS"}
+                 "MZT_ENABLE_OFFSITE", "MZT_ENABLE_SMTP_EGRESS", "REMNAWAVE_ENABLED",
+                 "REMNAWAVE_REVISION_MODE", "REMNAWAVE_TRUSTED_PROXY_HEADERS", "MZT_ENABLE_PANEL_EGRESS"}
         changes = {}
         for old, new in zip(self.config_paths(former), self.config_paths(candidate)):
             previous = api.read_settings(old)
@@ -1326,6 +1327,15 @@ class Deployment:
                 if not draft and not saved["active"]:
                     continue
                 runtime = Runtime(self, release, read_only=True, draft=draft, validate_mounts=False)
+                if runtime.role != "edge":
+                    settings = runtime.settings
+                    if "panel" in runtime.flags:
+                        safe_line(label + " Remnawave", settings["REMNAWAVE_REVISION_MODE"] + " " +
+                                  settings["REMNAWAVE_STAGING_ORIGIN"] + " · " + settings["REMNAWAVE_STAGING_INSTANCE"])
+                        safe_line(label + " forwarded", settings.get("REMNAWAVE_TRUSTED_PROXY_HEADERS", "false"))
+                        safe_line(label + " X-Api-Key", "mounted" if "panel+file" in runtime.flags else "off")
+                    else:
+                        safe_line(label + " Remnawave", "disabled")
                 safe_line(label + " resource profile", runtime.env.get("VPNSHOP_RESOURCE_PROFILE", "unknown"))
                 for scope in ("PUBLIC", "ADMIN"):
                     service = scope.lower() + "-edge"
@@ -2151,6 +2161,38 @@ class Deployment:
             if backups:
                 results.check("Backup compatibility", lambda: self.backup_record(backups[-1], runtime), render=lambda _: "OK")
             public_env = runtime.services["public-api"].get("environment", {})
+            if "panel" in runtime.flags:
+                def worker_report():
+                    script = """fetch('http://127.0.0.1:3002/panel',{signal:AbortSignal.timeout(3000)})
+                      .then(r=>r.json()).then(d=>console.log(JSON.stringify(d)))"""
+                    data = json.loads(runtime.compose("exec", "-T", "worker", "node", "-e", script, timeout=10).stdout)
+                    if data.get("status") == "pending":
+                        return "pending"
+                    demand(re.fullmatch(r"unknown|[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}", data["version"]) and
+                           all(data[key] is None or type(data[key]) is bool for key in ("compatible", "authorized", "squads"))
+                           and (data["reason"] is None or re.fullmatch(r"PANEL_[A-Z_]{1,40}", data["reason"])),
+                           "Invalid worker panel report")
+                    for key in ("checkedAt", "lastSuccess"):
+                        if data[key] is not None:
+                            data[key] = datetime.fromisoformat(data[key].replace("Z", "+00:00")).isoformat()
+                    checked = datetime.fromisoformat(data["checkedAt"].replace("Z", "+00:00"))
+                    stale = (datetime.now(timezone.utc) - checked).total_seconds() > (120 if data["reason"] else 360)
+                    if doctor and (stale or data["reason"]):
+                        results.good = False
+                    return ("STALE " if stale else "") + " ".join(f"{key}={data[key]}" for key in
+                        ("version", "compatible", "authorized", "squads", "checkedAt", "lastSuccess", "reason"))
+                results.check("Remnawave", worker_report)
+                if doctor and hasattr(runtime.api, "management_origin"):
+                    for service in ("public-api", "admin-api"):
+                        def probe(name=service):
+                            output = runtime.compose("exec", "-T", name, "node", "dist/panel-check.js", timeout=25)
+                            status = output.stdout.decode().strip()
+                            demand(re.fullmatch(r"OK|PANEL_[A-Z_]{1,40}", status), "Invalid panel probe")
+                            results.good &= status == "OK"
+                            return status
+                        results.check(service + " Remnawave", probe)
+            else:
+                safe_line("Remnawave", "disabled")
             safe_line("SMTP", "configured" if public_env.get("MAIL_TRANSPORT_ENABLED") == "true" else "disabled")
             for provider in ("Google", "Telegram"):
                 safe_line(provider + " sign-in", "configured" if public_env.get(provider.upper() + "_AUTH_ENABLED") == "true" else "disabled")
@@ -2178,7 +2220,6 @@ class Deployment:
                 safe_line(flag, public_env.get(flag, "NOT CONFIGURED"))
             safe_line("Payments", "disabled")
             safe_line("Platega", "contract blocked; sandbox not tested")
-            safe_line("Remnawave", "configured for staging; live compatibility not tested" if "panel" in runtime.flags else "disabled")
             results.check("PostgreSQL effective profile", lambda: runtime.sql(
                 "SELECT current_setting('shared_buffers') || ' shared_buffers, ' || current_setting('work_mem') || ' work_mem';"))
             def payment_followup():
@@ -2392,6 +2433,7 @@ class ConfigurationEditor:
         self.release = release
         self.role = deployment.role
         self.api = module(release / "scripts/preflight.py")
+        self.panel_files = {}
         self.initial_contents = deployment.draft_contents()
         self.initial_settings = self.api.read_settings(deployment.config)
         self.settings = self.initial_settings.copy()
@@ -2533,6 +2575,71 @@ class ConfigurationEditor:
         else:
             self.settings.pop("MAIL_FROM", None)
 
+    def panel(self):
+        settings = self.settings
+        choices = ("true", "false")
+        previous = settings.get("REMNAWAVE_STAGING_INSTANCE")
+        original = settings.get("REMNAWAVE_BINDING_ORIGIN") or settings.get("REMNAWAVE_STAGING_ORIGIN")
+        default = "true" if settings.get("MZT_ENABLE_PANEL_EGRESS") == "1" else "false"
+        active = self.value("REMNAWAVE_ENABLED", "Enable Remnawave", default, choices) == "true"
+        settings["MZT_ENABLE_PANEL_EGRESS"] = "1" if active else "0"
+        settings["REMNAWAVE_REVISION_MODE"] = (settings.get("MZT_DEPLOY_ENV") or "production") if active else "off"
+        if not active:
+            self.panel_files.clear()
+            return
+        instance = self.value("REMNAWAVE_STAGING_INSTANCE", "Stable panel ID (change for a different installation)")
+        address = self.value("REMNAWAVE_STAGING_ORIGIN", "Management HTTP(S) origin")
+        self.api.management_origin(address, "Management origin")
+        settings["REMNAWAVE_BINDING_ORIGIN"] = original if previous == instance and original and original != address else ""
+        if settings["REMNAWAVE_BINDING_ORIGIN"]:
+            safe_line("Route change", "Existing bindings or pending operations require a confirmed profile on the same installation.")
+        self.value("REMNAWAVE_STAGING_LINK_ORIGIN", "Subscription HTTPS origin")
+        direct = address.startswith("http://")
+        if direct:
+            safe_line("Warning", "HTTP exposes credentials unless the network path is secured.")
+        key = "REMNAWAVE_TRUSTED_PROXY_HEADERS"
+        if not previous:
+            settings.pop(key, None)
+        self.value(key, "Trusted proxy headers", "true" if direct else "false", choices)
+        self.value("REMNAWAVE_STAGING_SQUADS", "Internal squad UUIDs (comma separated)")
+        self.value("REMNAWAVE_SYNC_INTERVAL_SECONDS", "Sync seconds", "60")
+        self.value("REMNAWAVE_INVENTORY_INTERVAL_SECONDS", "Inventory seconds", "10")
+        self.value("REMNAWAVE_TRUSTED_DISCOVERY_TAG", "Trusted discovery tag", optional=True)
+        for flag in ("ACCESS_WRITES", "CONTACT_WRITES", "PROFILE_ADOPTION", "EXTENSION_IMPORT"):
+            self.value("REMNAWAVE_" + flag + "_ENABLED", flag, "false", choices)
+        files = ["remnawave_staging_token"]
+        default = "true" if (self.deployment.secrets / "remnawave_staging_api_key").exists() else "false"
+        if self.value("REMNAWAVE_USE_API_KEY", "Send X-Api-Key", default, choices) == "true":
+            files.append("remnawave_staging_api_key")
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            for name in files:
+                try:
+                    value = getpass.getpass(name + " (blank keeps file): ")
+                except (getpass.GetPassWarning, EOFError):
+                    raise ReleaseError("A terminal with hidden input is required for panel credentials.") from None
+                if value == "/back":
+                    raise LeaveConfigurationSection()
+                if value in ("q", "/cancel"):
+                    raise CancelConfiguration()
+                if value:
+                    data = (value + "\n").encode()
+                    self.api.secret_format(name, "text", self.deployment.secrets / name, data)
+                    self.panel_files[name] = data
+        if len(files) == 1:
+            self.panel_files.pop("remnawave_staging_api_key", None)
+
+    def save_panel_files(self):
+        if not self.panel_files:
+            return
+        owner = self.api.host_ownership(manifest(self.release)[0]["EDGE_IMAGE"], os.environ)("1000:1000")
+        for name, data in self.panel_files.items():
+            path = self.deployment.secrets / name
+            if not path.is_symlink() and path.is_file() and path.read_bytes() == data:
+                continue
+            atomic(path, data, 0o400)
+            os.chown(path, *map(int, owner.split(":")))
+
     def backup(self):
         self.value("MZT_ENABLE_LOCAL_BACKUP", "Local logical backup (1=on, 0=off)", "1", ("0", "1"))
         offsite = self.value("MZT_ENABLE_OFFSITE", "Off-site backup (1=on, 0=off)", "0", ("0", "1"))
@@ -2576,6 +2683,8 @@ class ConfigurationEditor:
         if self.role != "single":
             menu["l"] = ("Core–Edge link", self.link)
         if self.role != "edge":
+            if hasattr(self.api, "management_origin"):
+                menu["w"] = ("Remnawave", self.panel)
             menu.update(r=("resources", self.profile), m=("mail", self.mail), b=("backups", self.backup))
         active = self.deployment.config_state()["active"]
         can_apply = not draft_only and active is not None
@@ -2592,15 +2701,19 @@ class ConfigurationEditor:
                 except LeaveConfigurationSection:
                     continue
                 if selection in menu:
-                    former = self.settings.copy(), self.resources.copy()
+                    former = self.settings.copy(), self.resources.copy(), self.panel_files.copy()
                     try:
                         menu[selection][1]()
                     except LeaveConfigurationSection:
-                        self.settings, self.resources = former
+                        self.settings, self.resources, self.panel_files = former
                         safe_line("Section", "Edits in this section discarded. Other sections are unchanged.")
                 elif selection == "s" or selection == "y" and can_apply:
                     demand(self.deployment.draft_contents() == self.initial_contents,
                            "The draft changed outside this session. Reopen configure to preserve those edits.")
+                    if self.panel_files:
+                        safe_line("Credentials", "Saving replaces the selected files now. Keep prior values securely for rollback.")
+                        ask("Replace Remnawave secret files?")
+                    self.save_panel_files()
                     if selection == "s":
                         self.deployment.save_draft(self.contents())
                         notify("Draft saved. Running services were not changed.")
@@ -2614,6 +2727,7 @@ class ConfigurationEditor:
                 else:
                     safe_line("Input", "Choose a listed section or action.")
         except CancelConfiguration:
+            self.panel_files.clear()
             notify("Configuration editing discarded. The draft and running services were unchanged.", "33")
 
 

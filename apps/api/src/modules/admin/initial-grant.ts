@@ -15,7 +15,7 @@ import { command, expectVersion } from "./commands";
 
 export async function initialOffer(db: Db, userId: string, panel?: AssignmentPanel) {
   const config = stagingPanelSettings();
-  if (!config || !panel || panel.origin !== config.REMNAWAVE_STAGING_ORIGIN ||
+  if (!config || !panel || panel.origin !== (config.REMNAWAVE_BINDING_ORIGIN ?? config.REMNAWAVE_STAGING_ORIGIN) ||
       panel.instance !== config.REMNAWAVE_STAGING_INSTANCE) return null;
   const identity = await initialIdentity(db, userId, panel, config.REMNAWAVE_STAGING_SQUADS);
   if (!identity || await db.subscription.findUnique({ where: { userId }, select: { id: true } }) ||

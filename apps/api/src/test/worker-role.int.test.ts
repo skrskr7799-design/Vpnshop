@@ -352,3 +352,31 @@ it.each(["verified", "manual", "expired", "revoked"])("initial authority under r
       createDispatched: allowed, confirmedRevision: allowed ? 1 : null });
   } finally { await setup.staffCredential.deleteMany({ where: { userId: actorId } }); }
 });
+
+it("checks obligations and a Legacy witness on a changed route with worker grants", async () => {
+  const { stagingPanel } = await import("../config/staging-panel");
+  const { legacyMarker } = await import("../modules/fulfillment/legacy-binding");
+  const { PANEL_USER } = await import("../modules/remnawave/remnawave.fixtures");
+  const instance = "primary", origin = "https://original.invalid";
+  for (const [key, value] of Object.entries({
+    ENABLED: "true", REVISION_MODE: "production", BINDING_ORIGIN: origin, STAGING_ORIGIN: "http://panel:3000",
+    STAGING_INSTANCE: instance, STAGING_SQUADS: squad, STAGING_TOKEN: "synthetic", STAGING_LINK_ORIGIN: origin,
+  })) vi.stubEnv("REMNAWAVE_" + key, value);
+  vi.stubEnv("MZT_PROCESS", "worker");
+  const remote = { ...PANEL_USER, ...contacts, description: null };
+  const read = vi.fn(async (url: string) => Response.json({ response: String(url).endsWith("/metadata")
+    ? { version: "3.4.11" } : remote }));
+  vi.stubGlobal("fetch", read);
+  try {
+    const probe = () => stagingPanel(1000)!.client.getMetadata();
+    await expect(probe()).rejects.toThrow("PANEL_IDENTITY_UNVERIFIED");
+    expect(read).not.toHaveBeenCalled();
+    const created = new Date(remote.createdAt);
+    await setup.panelBinding.create({ data: { subscriptionId, panelInstance: instance, origin,
+      username: remote.username, remoteUserId: BigInt(remote.id), legacyCreatedAt: created,
+      marker: legacyMarker(userId, instance, origin, remote.id, remote.username, created, contacts.telegramId),
+      confirmedRevision: 1, confirmedAt: new Date() } });
+    await expect(probe()).resolves.toEqual({ version: "3.4.11" });
+    expect(read).toHaveBeenCalledTimes(2);
+  } finally { vi.unstubAllGlobals(); }
+});
