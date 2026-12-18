@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import { once } from "node:events";
 import { subscriptionRegistry } from "../admin/subscription-registry";
 import { checkout } from "../commerce/orders";
 import { publishPlanTerms } from "../commerce/offers";
@@ -1972,6 +1974,8 @@ it("initial grant persists and projects under production mzt_admin grants withou
       expect(await db.periodGrant.findUnique({ where: { adminCommandId: commandId } })).toMatchObject({ serial: 1 });
       const registry = await subscriptionRegistry(db, await dbNow(db), panel, { limit: 1, userId: customer.id }, () => null);
       expect(registry.items).toMatchObject([{ right: "ACTIVE", delivery: "WAITING", deviceLimit: 2 }]);
+      const { scheduleRevisionVerification } = await import("./revision.queue");
+      expect(await scheduleRevisionVerification(db, customer.id, 1)).toMatchObject({ status: "VERIFY_PENDING", revision: 1 });
       throw rollback;
     });
   } catch (error) { if (error !== rollback) throw error; }
@@ -2031,4 +2035,100 @@ it("projects the same local delivery evidence in registry, admin detail and owne
     await verify("HELD");
     expect([panel.findUser.mock.calls.length, panel.readBack.mock.calls.length]).toEqual(before);
   } finally { await adminApp.close(); await app.close(); }
+});
+
+it.each(["verified","manual","lost","existing","race","denied","partial","duplicate","late","revoked","drift","stale","later","offline"])
+("managed creation through the HTTP adapter: %s", async mode => {
+  const { app, issue, client, owner, panel: scope } = await initialCase(mode === "manual");
+  let armed = false;
+  let writes = 0;
+  let remote: Record<string, unknown> | undefined;
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url!, "http://localhost");
+    const send = (response: unknown, status = 200) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(status === 404 ? { errorCode: "A063" } : { response }));
+    };
+    if (url.pathname.endsWith("/metadata")) return send({ version: "3.4.11" });
+    if (url.pathname.endsWith("/internal-squads/")) return send({ internalSquads: [{ uuid: squad, name: "tests" }] });
+    if (url.pathname.endsWith("/stream")) {
+      if (armed && mode === "offline") return res.destroy();
+      if (armed && mode === "denied") return send(null, 403);
+      const other = { ...PANEL_USER, id: 123, email: url.searchParams.get("email") };
+      const users = armed && mode === "duplicate" ? [other, { ...other, id: 124 }]
+        : remote ? (mode === "late" ? [remote, other] : [remote]) : [];
+      return send({ users, hasMore: armed && mode === "partial", nextCursor: null });
+    }
+    if (req.method === "GET") {
+      if (armed && mode === "existing") return send(PANEL_USER);
+      return remote ? send(remote) : send(null, 404);
+    }
+    writes++;
+    if (req.method !== "POST" || url.pathname !== "/api/users/") return send(null, 405);
+    let body = "";
+    for await (const part of req) body += part;
+    remote = { ...PANEL_USER, ...JSON.parse(body) as Record<string, unknown>, activeInternalSquads: PANEL_USER.activeInternalSquads };
+    if (mode === "race") {
+      remote.description = "foreign";
+      return send(null, 409);
+    }
+    if (mode === "drift") remote.hwidDeviceLimit = 123;
+    if (mode === "lost") return res.destroy();
+    send(remote);
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("No TCP listener");
+    const baseUrl = "http://127.0.0.1:" + address.port;
+    const transport = new RemnawaveClient({ baseUrl, token: "synthetic", strictErrors: true, readRetries: 0,
+      installation: { instance: scope.instance, squads: [squad], bindingOrigin: scope.origin }, verifyRoute: async () => {} });
+    expect(await transport.readiness!.check({ warn: vi.fn() })).toBe(true);
+    const panel = assignmentPanel(transport, { instance: scope.instance, origin: scope.origin, linkOrigin: scope.origin,
+      timeoutMs: 1000, allowedSquads: [squad], accessWrites: true, contactWrites: true });
+    expect((await issue()).statusCode).toBe(200);
+    const grant = await prisma.periodGrant.findFirstOrThrow();
+    const run = async () => processRevision((await claimRevision("controlled", 15000))!, panel);
+    await run();
+    const job = await jobFor();
+    expect(job).toMatchObject({ status: "NEEDS_REVIEW", lastError: "PANEL_LOOKUP_INCOMPLETE", writes: 0 });
+    const offer = (await client.get("/api/jobs/" + job.id)).json().managedOffer;
+    expect(offer.policy).toBe(mode === "manual" ? "NO_CONTACTS_V1" : "VISIBLE_CONTACTS_V1");
+    const approve = (policy = offer.policy) => client.command("job.managed_create", job.id, offer.version, { policy });
+    expect((await approve(mode === "manual" ? "VISIBLE_CONTACTS_V1" : "NO_CONTACTS_V1")).statusCode).toBe(409);
+    if (mode === "verified") {
+      const other = as(app, (await createEnrolledAdmin("operator@example.invalid", "ADMIN")).sessionToken);
+      expect((await other.get("/api/jobs/" + job.id)).json().managedOffer).toBeUndefined();
+      expect((await other.command("job.managed_create", job.id, offer.version, { policy: offer.policy })).statusCode).toBe(403);
+      expect((await client.command("job.managed_create", job.id, offer.version, { policy: offer.policy }, { expired: true })).statusCode).toBe(403);
+    }
+    const result = await approve();
+    expect(result.statusCode, result.body).toBe(200);
+    if (mode === "stale") await client.command("job.requeue", job.id, "1", {});
+    if (mode === "revoked") await prisma.staffCredential.update({ where: { userId: owner.userId }, data: { deactivatedAt: new Date() } });
+    armed = true;
+    await run();
+    if (mode === "lost" || mode === "race") {
+      expect((await jobFor()).status).toBe("VERIFY_PENDING");
+      await due();
+      await run();
+    }
+    const ok = ["verified","manual","lost","later"].includes(mode);
+    expect(await jobFor()).toMatchObject({ id: job.id, status: ok ? "CONFIRMED" : mode === "offline" ? "RETRY_WAIT" : "NEEDS_REVIEW" });
+    expect(writes).toBe(ok || ["late","race","drift"].includes(mode) ? 1 : 0);
+    expect((await prisma.panelBinding.findFirstOrThrow()).remoteUserId).toBe(ok ? 7n : null);
+    if (mode === "later") {
+      remote!.email = "conflict@example.invalid";
+      await due();
+      await run();
+      expect(await jobFor()).toMatchObject({ status: "NEEDS_REVIEW", lastError: "PANEL_CONTACT_CONFLICT" });
+      expect(writes).toBe(1);
+    }
+    expect(await prisma.periodGrant.findMany()).toEqual([grant]);
+    expect(await prisma.subscription.count()).toBe(1);
+  } finally {
+    server.close();
+    await app.close();
+  }
 });
