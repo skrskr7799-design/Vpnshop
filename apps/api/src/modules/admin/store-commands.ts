@@ -1,4 +1,4 @@
-import { initialGrant } from "./initial-grant";
+import { initialGrant, managedCreate } from "./initial-grant";
 import { lockTerm, termType } from "../subscriptions/term";
 import { adoptionScope } from "../fulfillment/adoption-policy";
 import { wakePublication } from "../../lib/wake";
@@ -495,6 +495,7 @@ export function panelAccessCommands(panel?: AssignmentPanel) {
         scope: input.enabled ? input : null };
     }),
     "subscription.initial": initialGrant(panel),
+    "job.managed_create": managedCreate(panel),
     "subscription.change": command("subscription:adjust", z.discriminatedUnion("kind", [
       z.strictObject({ kind: z.literal("EXTEND"), expiresAt: z.iso.datetime() }),
       z.strictObject({ kind: z.literal("SHORTEN"), expiresAt: z.iso.datetime() }),

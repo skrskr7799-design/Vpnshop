@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { sha256 } from "../../lib/crypto";
-import type { DesiredAssignment, PeriodGrant, Prisma } from "@prisma/client";
+import type { DesiredAssignment, PanelBinding, PeriodGrant, Prisma } from "@prisma/client";
 import type { AssignmentPanel } from "../remnawave/remnawave.assignment";
 import { confirmedPanelContacts } from "./panel-contacts";
 
@@ -45,12 +45,53 @@ export async function currentInitialAuthority(db: Db, userId: string, desired: D
   if (!grant || !parsed.success || !grant.adminCommandId || grant.adminEndAt || grant.serial !== 1 ||
       desired.revision !== 1 || desired.subscriptionId !== grant.subscriptionId ||
       desired.deviceLimit !== grant.deviceLimit || +grant.endAt !== Number(desired.expiresAt) ||
-      !panel.contractCurrent?.() || +now < +grant.startAt) return null;
+      +now < +grant.startAt) return null;
   const { actorId, manual, scope } = parsed.data;
   const staff = await db.staffCredential.findUnique({ where: { userId: actorId },
     select: { deactivatedAt: true, user: { select: { role: true, status: true } } } });
   if (!staff || staff.deactivatedAt || staff.user.role !== "OWNER" || staff.user.status !== "ACTIVE") return null;
   const identity = await initialIdentity(db, userId, panel, desired.internalSquads);
   if (!identity || identity.manual !== manual || initialScope(actorId, identity.version, grant) !== scope) return null;
-  return { manual, validUntil: manual ? new Date(Math.min(+grant.endAt, +grant.startAt + manualWindowMs)) : grant.endAt };
+  return { scope, manual, validUntil: manual ? new Date(Math.min(+grant.endAt, +grant.startAt + manualWindowMs)) : grant.endAt };
+}
+
+// Supplemental consent only. It cannot substitute for the immutable initial grant.
+export const managedOperation = "job.managed_create";
+export const managedPolicy = z.enum(["VISIBLE_CONTACTS_V1", "NO_CONTACTS_V1"]);
+
+export function managedScope(jobId: string, epoch: number, userId: string, desired: DesiredAssignment,
+  binding: PanelBinding, approval: { scope: string; manual: boolean }) {
+  const policy = approval.manual ? "NO_CONTACTS_V1" : "VISIBLE_CONTACTS_V1";
+  const version = sha256(JSON.stringify([managedOperation, policy, jobId, epoch, userId, desired.subscriptionId,
+    desired.id, desired.revision, approval.scope, binding.panelInstance, binding.origin, binding.username, binding.marker]));
+  return { policy, version };
+}
+
+export async function managedClear(db: Db, userId: string, binding: PanelBinding, panel: AssignmentPanel) {
+  return binding.panelInstance === panel.instance && binding.origin === panel.origin &&
+    !binding.legacyCreatedAt && !binding.blockedReason && !binding.createDispatched &&
+    binding.remoteUserId === null && binding.confirmedAt === null && binding.confirmedRevision === null && !!binding.marker &&
+    !await db.panelAccessAction.findFirst({ where: { userId, status: { in: ["QUEUED", "DISPATCHED", "REVIEW"] } }, select: { id: true } }) &&
+    !await db.order.findFirst({ where: { userId, status: { in: ["PENDING", "PAID", "FULFILLED", "REFUNDED"] } }, select: { id: true } });
+}
+
+export async function managedReceipt(db: Db, id: string) {
+  return db.auditLog.findFirst({ where: { entity: "job", entityId: id, action: managedOperation,
+    outcome: "SUCCEEDED", role: "OWNER", permission: "subscription:initial", commandId: { not: null } },
+    select: { data: true, actorId: true, createdAt: true }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] });
+}
+
+export async function managedConsent(db: Db, id: string, epoch: number, userId: string,
+  desired: DesiredAssignment, binding: PanelBinding, panel: AssignmentPanel, now: Date,
+  approval: NonNullable<Awaited<ReturnType<typeof currentInitialAuthority>>>) {
+  const receipt = await managedReceipt(db, id);
+  const expected = managedScope(id, epoch, userId, desired, binding, approval);
+  const data = z.object({ epoch: z.number().int(), policy: managedPolicy, version: z.string() }).safeParse(receipt?.data);
+  if (!receipt?.actorId || !data.success || data.data.epoch !== epoch || data.data.policy !== expected.policy || data.data.version !== expected.version ||
+      !await managedClear(db, userId, binding, panel)) return null;
+  const actor = await db.staffCredential.findUnique({ where: { userId: receipt.actorId },
+    select: { deactivatedAt: true, user: { select: { role: true, status: true } } } });
+  if (!actor || actor.deactivatedAt || actor.user.role !== "OWNER" || actor.user.status !== "ACTIVE") return null;
+  const until = new Date(Math.min(+approval.validUntil, +receipt.createdAt + manualWindowMs));
+  return now < until ? until : null;
 }

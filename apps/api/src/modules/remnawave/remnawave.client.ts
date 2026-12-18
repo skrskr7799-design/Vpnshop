@@ -147,7 +147,7 @@ export class RemnawaveClient {
   }
 
   /** null, если пользователя нет (404) */
-  async getUserByUsername(username: string): Promise<RemnawaveUser | null> {
+  async getUserByUsername(username: string, strict = this.config.strictErrors): Promise<RemnawaveUser | null> {
     try {
       const { response } = await this.request({
         method: "GET",
@@ -156,7 +156,7 @@ export class RemnawaveClient {
       });
       return response;
     } catch (err) {
-      if (err instanceof RemnawaveError && err.kind === "not_found" && (!this.config.strictErrors || err.errorCode === "A063")) return null;
+      if (err instanceof RemnawaveError && err.kind === "not_found" && (!strict || err.errorCode === "A063")) return null;
       throw err;
     }
   }

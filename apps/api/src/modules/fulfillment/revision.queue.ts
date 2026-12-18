@@ -1,4 +1,4 @@
-import { currentInitialAuthority, initialReason } from "./initial-authority";
+import { currentInitialAuthority, initialReason, managedConsent } from "./initial-authority";
 import { lockStaffWrites } from "../admin/auth/write-lock";
 import type { UsernameAbsence } from "../remnawave/remnawave.assignment";
 import { lockTerm } from "../subscriptions/term";
@@ -107,7 +107,7 @@ export function guardedRevision<T>(job: RevisionJob, budgetMs: number,
 }
 
 export function markDispatch(job: RevisionJob, budgetMs: number, changes?:
-  { disabledByShop: false } | { firstCreate: PanelBinding; contacts: PanelContacts; panel: AssignmentPanel; initial?: boolean; absence?: UsernameAbsence },
+  { disabledByShop: false } | { firstCreate: PanelBinding; contacts: PanelContacts; panel: AssignmentPanel; initial?: boolean; managed?: boolean; absence?: UsernameAbsence },
   legacy?: { binding: PanelBinding; panel: AssignmentPanel; observed: PanelUser | null | undefined }) {
   const initial = !!(changes && "firstCreate" in changes && changes.initial);
   return guardedRevision(job, budgetMs, async (db, desired, now) => {
@@ -115,7 +115,8 @@ export function markDispatch(job: RevisionJob, budgetMs: number, changes?:
       throw new RevisionReview("PANEL_IDENTITY_CONFLICT");
     await markRevisionWriter(db);
     const reserved = await db.fulfillmentJob.updateMany({
-      where: { id: job.id, status: "RUNNING", writes: { lt: maxWrites } }, data: { writes: { increment: 1 } },
+      where: { id: job.id, status: "RUNNING", writes: { lt: maxWrites },
+        ...(changes && "firstCreate" in changes && changes.managed && { verificationEpoch: job.verificationEpoch, writes: 0 }) }, data: { writes: { increment: 1 } },
     });
     if (reserved.count !== 1) throw new RevisionReview("WRITE_BUDGET_EXHAUSTED");
     if (changes && "firstCreate" in changes) {
@@ -125,13 +126,18 @@ export function markDispatch(job: RevisionJob, budgetMs: number, changes?:
       let validUntil: Date | undefined;
       if (desired.reason === initialReason) {
         const approval = initial && await currentInitialAuthority(db, job.userId, desired, now, panel);
-        if (!approval || missing !== approval.manual) throw new RevisionReview("PANEL_IDENTITY_UNVERIFIED");
+        if (!approval || !panel.contractCurrent?.() || missing !== approval.manual) throw new RevisionReview("PANEL_IDENTITY_UNVERIFIED");
         validUntil = approval.validUntil;
         const proof = changes.absence;
-        if (missing && (proof?.scope !== "exact-username" || proof.username !== binding.username ||
+        if (changes.managed) {
+          const until = await managedConsent(db, job.id, job.verificationEpoch, job.userId, desired, binding, panel, now, approval);
+          if (!until || !panel.openIdentitySearch)
+            throw new RevisionReview("PANEL_IDENTITY_UNVERIFIED");
+          validUntil = until;
+        } else if (missing && (proof?.scope !== "exact-username" || proof.username !== binding.username ||
             proof.instance !== panel.instance || proof.origin !== panel.origin))
           throw new RevisionReview("PANEL_LOOKUP_INCOMPLETE");
-      } else if (missing || initial || (desired.revision > 1 && await db.periodGrant.findFirst({
+      } else if (changes.managed || missing || initial || (desired.revision > 1 && await db.periodGrant.findFirst({
         where: { subscriptionId: job.subscriptionId, serial: 1, initialAuthority: { not: Prisma.DbNull } }, select: { id: true },
       }))) throw new RevisionReview("PANEL_IDENTITY_UNVERIFIED");
       if (current.email !== contacts.email || current.telegramId !== contacts.telegramId)
@@ -256,8 +262,9 @@ export async function scheduleRevisionVerification(db: Db, userId: string, expec
   } }, include: { job: true } });
   if (!target?.job) throw new AppError(404, "NOT_FOUND");
   const now = await dbNow(db);
-  const [lease] = await db.$queryRaw<{ expiresAt: Date | null }[]>`
-    SELECT "expiresAt" FROM "FulfillmentLease" WHERE "userId" = ${userId} FOR UPDATE`;
+  // claimRevision also locks this subscription before acquiring a lease.
+  // mzt_admin has read-only access to leases. It may schedule, never own or replace one.
+  const lease = await db.fulfillmentLease.findUnique({ where: { userId }, select: { expiresAt: true } });
   if (lease?.expiresAt && lease.expiresAt > now) throw new AppError(409, "LEASED");
   await markRevisionWriter(db);
   await db.fulfillmentJob.update({ where: { id: target.job.id }, data: {

@@ -1,4 +1,5 @@
-import { initialReason } from "./initial-authority";
+import { initialReason, managedReceipt } from "./initial-authority";
+import type { PanelContacts } from "../remnawave/remnawave.client";
 import type { UsernameAbsence } from "../remnawave/remnawave.assignment";
 import { bindingIdentityMatches } from "./legacy-binding";
 import { mztPanelUsername } from "@vpn/shared";
@@ -22,6 +23,23 @@ import {
 
 const maxAttempts = 8;
 
+// Only an OWNER-approved initial create can use visible rows as a veto.
+// This result is deliberately not ContactSearch evidence or Legacy provenance.
+async function checkVisible(panel: AssignmentPanel, contacts: PanelContacts, guard: () => Promise<void>, own?: PanelUser) {
+  const search = await panel.openIdentitySearch?.(guard);
+  if (!search) throw new RevisionReview("PANEL_CONTRACT_MISMATCH");
+  for (const field of ["telegramId", "email"] as const) {
+    const value = contacts[field];
+    if (value === undefined) continue;
+    const { users, total } = await search(field, String(value));
+    await guard();
+    if (users.length !== total) throw new RevisionReview("PANEL_LOOKUP_INCOMPLETE");
+    if (users.length > 1 || users.some(u => !own || u.id !== own.id || u.username !== own.username || u.marker !== own.marker))
+      throw new RevisionReview("PANEL_CONTACT_CONFLICT");
+    if (own?.[field] != null && !users.length) throw new RevisionReview("PANEL_LOOKUP_INCOMPLETE");
+  }
+}
+
 export function absoluteProfile(desired: DesiredAssignment): AbsoluteProfile {
   if (!desired.expiresAt || desired.deviceLimit === null) throw new RevisionReview("INVALID_TARGET_PROFILE");
   return { expiresAt: desired.expiresAt, deviceLimit: desired.deviceLimit, squads: desired.internalSquads };
@@ -31,6 +49,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
   let absence: UsernameAbsence | undefined;
   let observed: PanelUser | null | undefined;
   let observedAt: Date | undefined;
+  let managed = false;
   let sentWrite = false;
   let verifyingCreate = false;
   let disableConfirmed = false;
@@ -127,6 +146,10 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
         !target.desired.reason.startsWith("ADMIN_") && target.desired.reason !== "SERVICE_HOLD_RELEASED");
     }
     if (binding.blockedReason && (target.desired.enabled || target.desired.reason === "PERIOD_BOUNDARY" || target.desired.reason.startsWith("ADMIN_"))) throw new RevisionReview(binding.blockedReason);
+    if (target.desired.reason === initialReason && !binding.legacyCreatedAt && binding.confirmedRevision === null && job.verificationEpoch > 0) {
+      const receipt = await managedReceipt(prisma, job.id);
+      managed = !!receipt && (binding.createDispatched || (receipt.data as { epoch?: number } | null)?.epoch === job.verificationEpoch);
+    }
     verifyingCreate = binding.createDispatched && binding.remoteUserId === null;
     let user = await read(binding, !binding.createDispatched && target.desired.reason === initialReason);
     // A lost response (or crash after reservation) is not proof that creation failed.
@@ -151,7 +174,9 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
         await guard();
         await panel.accessWrites!.assertSupported();
       }
-      if (initial && !verified.email && !verified.telegramId) {
+      if (managed) {
+        await checkVisible(panel, verified, checkLookup);
+      } else if (initial && !verified.email && !verified.telegramId) {
         // No contact to search. Neither a missing response nor metadata attests name visibility.
         if (!absence) throw new RevisionReview("PANEL_LOOKUP_INCOMPLETE");
       } else {
@@ -159,12 +184,24 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
         if (lookup !== "ABSENT") throw new RevisionReview(lookup);
       }
       await write(() => panel.createUser(binding.username, binding.marker, profile, panel.updateContacts ? verified : undefined),
-        { firstCreate: binding, contacts: verified, panel, initial, absence });
+        { firstCreate: binding, contacts: verified, panel, initial, absence, managed });
       binding = { ...binding, createDispatched: true };
       user = await read(binding);
       if (!user) throw new RemnawaveError("unavailable", null, "Create requires read-back");
     }
     if (user) {
+      if (managed) {
+        // On recovery, never patch a conflicting or partially created profile.
+        readOnly = true;
+        const verified = await guardedRevision(job, budget, db => confirmedPanelContacts(db, job.userId, "first-create"));
+        if (user.status !== "ACTIVE" || !matchesProfile(user, absoluteProfile(target.desired)))
+          throw new RevisionReview("PANEL_PROFILE_DRIFT");
+        if ((user.email != null && user.email.toLowerCase() !== verified.email) ||
+            (user.telegramId != null && user.telegramId !== verified.telegramId) ||
+            (panel.updateContacts && (verified.email !== (user.email?.toLowerCase() ?? undefined) ||
+             verified.telegramId !== (user.telegramId ?? undefined)))) throw new RevisionReview("PANEL_CONTACT_CONFLICT");
+        await checkVisible(panel, verified, guard, user);
+      }
       binding = await ensureBound(binding, user);
       if (!target.desired.enabled) {
         const cutoff = target.inactiveCutoff;
@@ -239,6 +276,11 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
         coversProfile(user, absoluteProfile(target.desired))) {
       const trusted = await contacts();
       const { patch, conflict } = contactChanges(user, trusted);
+      if (conflict && target.desired.reason === initialReason && job.verificationEpoch > 0 &&
+          await managedReceipt(prisma, job.id)) {
+        managed = true;
+        throw new RevisionReview("PANEL_CONTACT_CONFLICT");
+      }
       contactConflict = conflict;
       if (patch.email || patch.telegramId) {
         const id = user.id;
@@ -272,11 +314,12 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
     const identityConflict = isUniqueViolation(error);
     const review = error instanceof RevisionReview || identityConflict ||
       (error instanceof RemnawaveError && (error.kind === "unauthorized" || (!error.retryable && !sentWrite)));
-    const code = stale ? "REVISION_CHANGED" : error instanceof LeaseWindowTooShort ? "LEASE_DEADLINE"
+    const code = managed && error instanceof RemnawaveError && error.kind === "invalid_response" && !sentWrite
+      ? "PANEL_LOOKUP_INCOMPLETE" : stale ? "REVISION_CHANGED" : error instanceof LeaseWindowTooShort ? "LEASE_DEADLINE"
       : error instanceof RevisionReview ? error.message
       : identityConflict ? "PANEL_IDENTITY_CONFLICT"
       : error instanceof RemnawaveError ? `PANEL_${error.kind.toUpperCase()}` : "SYNC_INTERRUPTED";
-    const manualBlock = ["MANUAL_DISABLE_REVIEW", "PANEL_IDENTITY_CONFLICT", "BOUND_USER_MISSING"].includes(code);
+    const manualBlock = (managed && code === "PANEL_CONTACT_CONFLICT" && (sentWrite || verifyingCreate || observed != null)) || ["MANUAL_DISABLE_REVIEW", "PANEL_IDENTITY_CONFLICT", "BOUND_USER_MISSING"].includes(code);
     const status = stale ? "SUPERSEDED" : review || job.attempts >= maxAttempts ? "NEEDS_REVIEW"
       : writeAmbiguous || sentWrite || verifyingCreate ? "VERIFY_PENDING" : "RETRY_WAIT";
     const settled = await settleRevision(job, panel.instance, {
