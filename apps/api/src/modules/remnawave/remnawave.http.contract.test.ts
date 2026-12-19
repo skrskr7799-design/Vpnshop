@@ -9,6 +9,7 @@ import { PANEL_USER } from "./remnawave.fixtures";
 it("uses the pinned routes and sanitized failures against an isolated HTTP server", async () => {
   let user = { ...PANEL_USER, description: "vpnshop:staging-http-test:marker" };
   const calls: string[] = [];
+  const patches: unknown[] = [];
   let behavior: "normal" | "timeout" | "proxy404" | "redirect" | "oversize" = "normal";
   const send = (res: ServerResponse, status: number, body: unknown) =>
     res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
@@ -32,7 +33,8 @@ it("uses the pinned routes and sanitized failures against an isolated HTTP serve
     else if (req.method === "POST" && req.url?.endsWith("/enable")) user.status = "ACTIVE";
     else if (raw) {
       const input = JSON.parse(raw);
-      user = { ...user, ...input, activeInternalSquads: input.activeInternalSquads.map((uuid: string) => ({ uuid, name: "Fixture" })) };
+      if (req.method === "PATCH") patches.push(input);
+      user = { ...user, ...input, activeInternalSquads: input.activeInternalSquads?.map((uuid: string) => ({ uuid, name: "Fixture" })) ?? user.activeInternalSquads };
     }
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ response: user }));
   });
@@ -54,6 +56,12 @@ it("uses the pinned routes and sanitized failures against an isolated HTTP serve
       "POST /api/users/", `GET /api/users/by-username/${PANEL_USER.username}`, "PATCH /api/users/",
       "POST /api/users/7/actions/disable", "GET /api/users/7", "POST /api/users/7/actions/enable", "GET /api/users/7",
     ]);
+    expect(patches).toEqual([{ id: 7, expireAt: profile.expiresAt.toISOString() }]);
+    for (const deviceLimit of [0, null, 5]) {
+      await panel.updateAbsoluteProfile(7, { ...profile, deviceLimit, squads: [] }, true);
+      expect(patches.at(-1)).toEqual({ id: 7, expireAt: profile.expiresAt.toISOString(), hwidDeviceLimit: deviceLimit });
+      expect(await panel.readBack(7)).toMatchObject({ deviceLimit, squads: profile.squads });
+    }
     const lookup = await client.findUsersByContact("email", "synthetic+fixture@example.invalid");
     expect(lookup).toMatchObject({ total: 1 });
     const request = new URL(calls.at(-1)!.slice(4), origin);

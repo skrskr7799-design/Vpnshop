@@ -16,12 +16,14 @@ describe("server adoption preview projection", () => {
     paidEndsAt:"2027-02-01T00:00:00.000Z",localEndAt:"2027-02-02T00:00:00.000Z",
     resultEndsAt:"2027-02-02T00:00:00.000Z",deviceLimit:5};
   it("preserves authoritative values, does not derive result or disclose extra fields", () => {
+    for (const deviceLimit of [null,0,5])
+      expect(adoptionPreview({...preview,deviceLimit})).toEqual({...preview,deviceLimit});
     expect(adoptionPreview({...preview,extra:"private metadata"})).toEqual(preview);
     expect(adoptionPreview({...preview,resolvable:false,paidEndsAt:null,localEndAt:null})).toEqual({...preview,resolvable:false,paidEndsAt:null,localEndAt:null});
     const supplied={...preview,resultEndsAt:"2027-03-01T00:00:00.000Z"};
     expect(adoptionPreview(supplied)?.resultEndsAt).toBe(supplied.resultEndsAt);
   });
-  it.each([null,[],{}, {...preview,approval:"invalid"}, {...preview,resolvable:"true"}, {...preview,resultEndsAt:"2027-02-30T00:00:00Z"}, {...preview,paidEndsAt:undefined}, {...preview,deviceLimit:0}])("rejects incomplete or malformed preview %#", value => {
+  it.each([null,[],{}, {...preview,approval:"invalid"}, {...preview,resolvable:"true"}, {...preview,resultEndsAt:"2027-02-30T00:00:00Z"}, {...preview,paidEndsAt:undefined}, {...preview,deviceLimit:-1},{...preview,deviceLimit:undefined}])("rejects incomplete or malformed preview %#", value => {
     expect(adoptionPreview(value)).toBeNull();
   });
 });

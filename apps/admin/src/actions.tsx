@@ -479,7 +479,7 @@ function SubscriptionAdditionalActions({ row, revision, canChange }: { row: Row;
   const canAccess = useCan("access:write");
   const canAdjust = useCan("subscription:adjust");
   const [activeIds, setActiveIds] = useState<string[]>([]);
-  const activity = useMemo(() => Object.fromEntries(["link", "shorten", "devices"].map(id => [id, (active: boolean) => {
+  const activity = useMemo(() => Object.fromEntries(["link", "shorten", "devices", "inherit"].map(id => [id, (active: boolean) => {
     setActiveIds(previous => active === previous.includes(id) ? previous : active ? [...previous, id] : previous.filter(value => value !== id));
   }])), []);
   const items: CommandDockItem[] = [];
@@ -487,7 +487,11 @@ function SubscriptionAdditionalActions({ row, revision, canChange }: { row: Row;
     items.push({ id: "devices", label: "Изменить лимит устройств", group: "Параметры подписки", icon: <MonitorIcon size={20}/>,
       content: <Action embedded title="Изменить лимит устройств" operation="subscription.change" permission="subscription:adjust"
         target={row.id} version={revision} context={subscriptionChangeContext(row)} payload={{ kind: "DEVICES" }}
-        fields={[{ name: "deviceLimit", label: "Новый лимит", type: "number", precision: { unit: "шт.", icon: MonitorIcon } }]} onActivityChange={activity.devices} /> });
+        fields={[{ name: "deviceLimit", label: "Новый лимит (0 — без ограничения)", type: "number", min: 0, precision: { unit: "шт.", icon: MonitorIcon } }]} onActivityChange={activity.devices} /> });
+    items.push({ id: "inherit", label: "Наследовать лимит панели", group: "Параметры подписки", icon: <MonitorIcon size={20}/>,
+      content: <Action embedded title="Наследовать лимит панели" operation="subscription.change" permission="subscription:adjust"
+        target={row.id} version={revision} context={subscriptionChangeContext(row)} payload={{ kind: "DEVICES", deviceLimit: null }}
+        onActivityChange={activity.inherit} /> });
     items.push({ id: "shorten", label: "Сократить подписку", group: "Параметры подписки", impact: "critical", icon: <CalendarMinusIcon size={20}/>,
       content: <Action embedded title="Сократить подписку" operation="subscription.change" permission="subscription:adjust"
         target={row.id} version={revision} context={subscriptionChangeContext(row)} payload={{ kind: "SHORTEN" }}

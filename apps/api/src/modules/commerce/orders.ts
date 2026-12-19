@@ -33,7 +33,6 @@ export async function checkout(userId: string, key: string, offerVersionId: stri
     if (denied) throw new AppError(503, denied);
     await requirePurchaseAdmission(db);
     await lockTerm(db, userId);
-    await requireRenewable(db, userId);
     if (requireName) await requirePurchaseName(db, userId);
 
     // Lock the same plan row as all staff publication and retirement commands.
@@ -43,6 +42,7 @@ export async function checkout(userId: string, key: string, offerVersionId: stri
     `;
     if (!lock) throw new AppError(409, "OFFER_UNAVAILABLE");
     const version = await requireCurrentOffer(db, offerVersionId);
+    await requireRenewable(db, userId, version.deviceLimit);
 
     const createdAt = await dbNow(db);
     return db.order.create({

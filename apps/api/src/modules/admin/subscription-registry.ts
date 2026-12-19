@@ -1,3 +1,4 @@
+import { effectiveLimit } from "../subscriptions/device-policy";
 import { Prisma, type JobStatus } from "@prisma/client";
 import type { OwnerSubscription } from "@vpn/shared";
 import { z } from "zod";
@@ -92,11 +93,11 @@ export async function subscriptionRegistry(db: Prisma.TransactionClient, now: Da
     where: { id: { in: page.flatMap(row => row.id ? [row.id] : []) } }, orderBy: newestFirst,
     select: { id: true, userId: true, revision: true, createdAt: true, legacyUnverified: true, nextBoundaryAt: true,
       user: { select: { role: true, email: true, mztName: { select: { name: true } } } },
-      adminDeviceLimit: true, panelBinding: true, _count: { select: { holds: { where: { releasedAt: null } }, periods: true } } },
+      adminDeviceLimit: true, adminDeviceLimitInherited: true, adoptedProfile: true, adoptedDeviceLimit: true, panelBinding: true, _count: { select: { holds: { where: { releasedAt: null } }, periods: true } } },
   });
   const contacts = await inventoryContacts(db, rows.filter(r => r.panelBinding?.legacyCreatedAt).map(r => r.userId));
   const items = await Promise.all(rows.map(async row => {
-    const { user, adminDeviceLimit, panelBinding, ...base } = row;
+    const { user, adminDeviceLimit, adminDeviceLimitInherited, adoptedProfile, adoptedDeviceLimit, panelBinding, ...base } = row;
     const f = facts.get(row.id)!;
     const confirmation = await subscriptionDelivery(db, panel, now, row, f.rightStatus, f.currentId,
       f.enabled === null ? null : { enabled: f.enabled, grantId: f.grantId, job: f.jobStatus ? { status: f.jobStatus } : null }, contacts);
@@ -104,7 +105,7 @@ export async function subscriptionRegistry(db: Prisma.TransactionClient, now: Da
       right: f.rightStatus, delivery: confirmation.status, observationFresh: confirmation.observationFresh,
       panelBinding: panelBinding && { confirmedAt: panelBinding.confirmedAt, confirmedRevision: panelBinding.confirmedRevision,
         blockedReason: panelBinding.blockedReason },
-      termType: termType(f.endsAt), endsAt: f.endsAt, deviceLimit: f.currentId ? adminDeviceLimit ?? f.deviceLimit : null,
+      termType: termType(f.endsAt), endsAt: f.endsAt, deviceLimit: f.currentId ? effectiveLimit({ adminDeviceLimit, adminDeviceLimitInherited, adoptedProfile, adoptedDeviceLimit }, f.deviceLimit) : null,
       currentPeriod: f.currentId ? { id: f.currentId, startAt: f.startAt, effectiveEndAt: f.effectiveEndAt } : null,
       nextPeriod: f.futureId ? { id: f.futureId, startAt: f.futureStart, effectiveEndAt: f.futureEnd } : null };
   }));

@@ -22,3 +22,8 @@ it("preserves nonbreaking count/unit and rejects invalid device counts", () => {
   expect(deviceCountText(-1)).toBe("—");
   expect(deviceCountText(NaN, false)).toBe("—");
 });
+
+it("distinguishes inherited and unlimited registration limits", () => {
+  expect(deviceCountText(null)).toBe("По настройкам панели");
+  expect(deviceCountText(0)).toBe("Без ограничения");
+});

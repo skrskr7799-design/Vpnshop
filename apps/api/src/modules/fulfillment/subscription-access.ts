@@ -50,7 +50,7 @@ export async function readAccessTarget(db: Prisma.TransactionClient, userId: str
     throw new AppError(409, "ACCESS_NOT_READY");
   }
   if (binding.legacyCreatedAt && !await legacyOwnerMatches(db, userId, binding)) throw new AppError(409, "ACCESS_NOT_READY");
-  return { desired, binding };
+  return { desired, binding, adopted: subscription.adoptedProfile };
 }
 
 function accessTarget(userId: string, panel: AssignmentPanel, forLink = true) {
@@ -75,7 +75,7 @@ export async function subscriptionLink(userId: string, panel?: AssignmentPanel) 
   });
   const after = await accessTarget(userId, panel);
   if (!result || before.desired.id !== after.desired.id || before.confirmedRotations !== after.confirmedRotations || !await bindingIdentityMatches(prisma, userId, panel, after.binding, result.user) ||
-      result.user.status !== "ACTIVE" || !coversProfile(result.user, absoluteProfile(after.desired))) {
+      result.user.status !== "ACTIVE" || !coversProfile(result.user, absoluteProfile(after.desired, after.adopted ? result.user.squads : undefined))) {
     throw new AppError(409, "ACCESS_NOT_READY");
   }
   return { subscriptionUrl: result.url };
@@ -87,7 +87,7 @@ export async function subscriptionDevices(userId: string, panel?: AssignmentPane
   const id = Number(before.binding.remoteUserId);
   const remote = await panel.readBack(id).catch(() => { throw new AppError(503, "DEVICES_UNAVAILABLE"); });
   if (!remote || !await bindingIdentityMatches(prisma, userId, panel, before.binding, remote) || remote.status !== "ACTIVE" ||
-      !coversProfile(remote, absoluteProfile(before.desired))) throw new AppError(409, "ACCESS_NOT_READY");
+      !coversProfile(remote, absoluteProfile(before.desired, before.adopted ? remote.squads : undefined))) throw new AppError(409, "ACCESS_NOT_READY");
   const result = await panel.getUserDevices(id).catch(() => { throw new AppError(503, "DEVICES_UNAVAILABLE"); });
   const after = await accessTarget(userId, panel, false);
   if (before.desired.id !== after.desired.id || !await bindingIdentityMatches(prisma, userId, panel, after.binding, remote)) {

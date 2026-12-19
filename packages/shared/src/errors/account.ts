@@ -5,6 +5,7 @@ export const accountErrors = {
   MAINTENANCE_MODE: { kind: "availability", tone: "danger", recovery: "wait", title: "Временно недоступно", description: "Магазин на техническом обслуживании." },
   PROVISIONING_UNAVAILABLE: { kind: "availability", tone: "danger", recovery: "wait", title: "Временно недоступно", description: "Подключение новых подписок временно недоступно." },
   SUPPORT_DISABLED: { kind: "restriction", tone: "neutral", recovery: "contact-support", title: "Действие недоступно", description: "Приём новых обращений временно прекращён." },
+  RENEWAL_DEVICE_CONFLICT: { kind: "conflict", tone: "attention", recovery: "contact-support", title: "Другой лимит устройств", description: "Этот тариф несовместим с лимитом действующего профиля. Выберите тариф с тем же лимитом или обратитесь в поддержку." },
   RENEWAL_TERM_CONFLICT: { kind: "conflict", tone: "attention", recovery: "contact-support", title: "Проверьте периоды подписки", description: "Новый период нельзя добавить в разрыв между подписками. Обратитесь в поддержку." },
   SUBSCRIPTION_UNLIMITED: { kind: "restriction", tone: "neutral", recovery: "refresh", title: "Подписка бессрочная", description: "Продлевать подписку не нужно." },
   OFFER_CHANGED: { kind: "conflict", tone: "attention", recovery: "refresh", title: "Условия изменились", description: "Предложение изменилось. Проверьте актуальную цену и выберите тариф снова." },

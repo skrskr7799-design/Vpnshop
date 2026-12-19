@@ -1,3 +1,4 @@
+import { type DevicePolicy, effectiveLimit } from "../subscriptions/device-policy";
 import { periodTail } from "./store";
 import { lockPaymentKey } from "../payments/store";
 import { Prisma } from "@prisma/client";
@@ -35,6 +36,7 @@ export function coverage(now: Date, userId?: string) {
     GROUP BY g."subscriptionId"`;
   return Prisma.sql`
     SELECT s.id, s."userId", s."createdAt", s."legacyUnverified", s.revision,
+      s."adminDeviceLimit", s."adminDeviceLimitInherited", s."adoptedProfile", s."adoptedDeviceLimit",
       upper(r.span) AS "endsAt", m.spans IS NOT NULL AS "hasRemaining"
     FROM "Subscription" s
     LEFT JOIN LATERAL (${ranges}) m ON m."subscriptionId" = s.id
@@ -63,15 +65,17 @@ export function beyondRenewalWindow(end: Date | null, now: Date) {
   return !!end && end > now && termType(end) === "UNLIMITED";
 }
 
-export async function renewalBlock(db: Prisma.TransactionClient, userId: string, now: Date) {
-  const [row] = await db.$queryRaw<{ id: string; endsAt: Date | null }[]>(coverage(now, userId));
+export async function renewalBlock(db: Prisma.TransactionClient, userId: string, now: Date, offerLimit?: number) {
+  const [row] = await db.$queryRaw<(DevicePolicy & { id: string; endsAt: Date | null })[]>(coverage(now, userId));
   if (!row) return null;
   if (termType(row.endsAt) === "UNLIMITED") return "UNLIMITED";
+  if (row.adoptedProfile && offerLimit !== undefined && effectiveLimit(row, null) !== offerLimit) return "DEVICES";
   return beyondRenewalWindow((await periodTail(db, row.id)).endAt, now) ? "TAIL" : null;
 }
 
-export async function requireRenewable(db: Prisma.TransactionClient, userId: string) {
-  const block = await renewalBlock(db, userId, await dbNow(db));
+export async function requireRenewable(db: Prisma.TransactionClient, userId: string, offerLimit: number) {
+  const block = await renewalBlock(db, userId, await dbNow(db), offerLimit);
   if (block === "UNLIMITED") throw new AppError(409, "SUBSCRIPTION_UNLIMITED");
   if (block === "TAIL") throw new AppError(409, "RENEWAL_TERM_CONFLICT");
+  if (block === "DEVICES") throw new AppError(409, "RENEWAL_DEVICE_CONFLICT");
 }

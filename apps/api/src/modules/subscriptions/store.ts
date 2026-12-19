@@ -1,3 +1,4 @@
+import { effectiveLimit } from "../subscriptions/device-policy";
 import { AppError } from "../../lib/errors";
 import { wakeWorker } from "../../lib/wake";
 import { randomUUID } from "node:crypto";
@@ -100,10 +101,11 @@ export async function projectAssignment(db: Db, subscription: Subscription, now:
   }
   const data = {
     internalSquads: projected
-      ? projected.grant.panelObservation?.squads ?? (subscription.adoptedSquads.length ? subscription.adoptedSquads : undefined) ?? stagingPanelSettings()?.REMNAWAVE_STAGING_SQUADS ?? previous?.internalSquads ?? []
+      ? subscription.adoptedProfile ? subscription.adoptedSquads
+        : projected.grant.panelObservation?.squads ?? stagingPanelSettings()?.REMNAWAVE_STAGING_SQUADS ?? previous?.internalSquads ?? []
       : [],
     subscriptionId: subscription.id, enabled: projected !== null,
-    grantId: projected?.grant.id ?? null, deviceLimit: projected ? subscription.adminDeviceLimit ?? projected.grant.deviceLimit : null,
+    grantId: projected?.grant.id ?? null, deviceLimit: projected ? effectiveLimit(subscription, projected.grant.deviceLimit) : null,
     expiresAt, nextBoundaryAt,
   };
   if (previous && !force) {
@@ -133,7 +135,7 @@ export async function refreshDueAssignments(limit = 20, recoverPausedAssignments
         SELECT s.* FROM "Subscription" s WHERE s."nextBoundaryAt" <= (clock_timestamp() AT TIME ZONE 'UTC')
         OR (${recoverPausedAssignments} AND EXISTS (
           SELECT 1 FROM "DesiredAssignment" a WHERE a."subscriptionId" = s.id AND a.revision = s.revision
-            AND a.enabled AND cardinality(a."internalSquads") = 0
+            AND NOT s."adoptedProfile" AND a.enabled AND cardinality(a."internalSquads") = 0
         ))
         ORDER BY s."nextBoundaryAt", s.id LIMIT 1 FOR UPDATE SKIP LOCKED`;
       if (!subscription) return false;

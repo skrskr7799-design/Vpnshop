@@ -420,3 +420,22 @@ it("serializes unlimited admission against checkout and attempt, preserves repla
   expect(await prisma.periodGrant.count()).toBe(1);
   expect(await prisma.refundIntent.count()).toBe(0);
 });
+
+it.each([null, 0, 3])("blocks new incompatible payment and redirect for adopted policy %s without changing capture", async adoptedDeviceLimit => {
+  const first = await order();
+  const other = await order();
+  const key = randomUUID();
+  const started = await create(first.id, key);
+  const payment = await fetchPayment(started.json().attempt.id);
+  const sub = await prisma.subscription.create({ data: { userId: buyer.userId, adoptedProfile: true, adoptedDeviceLimit } });
+  await expect(checkout(buyer.userId, randomUUID(), other.offerVersionId!)).rejects.toMatchObject({ code: "RENEWAL_DEVICE_CONFLICT" });
+  expect((await create(other.id)).json().error.code).toBe("RENEWAL_DEVICE_CONFLICT");
+  expect((await create(first.id, key)).json().nextAction).toEqual({ type: "WAIT" });
+  expect(fixture.sent).toHaveLength(1);
+  await recordLookup(account, capture(payment));
+  const fact = await prisma.paymentTransaction.findFirstOrThrow();
+  expect(await allocateCapture(fact.id)).toMatchObject({ status: "ALLOCATED", grant: { deviceLimit: 5 } });
+  expect(await prisma.desiredAssignment.findFirst()).toMatchObject({ deviceLimit: adoptedDeviceLimit, internalSquads: [] });
+  await prisma.subscription.update({ where: { id: sub.id }, data: { adminDeviceLimit: 5 } });
+  expect((await create(other.id)).statusCode).toBe(201);
+});

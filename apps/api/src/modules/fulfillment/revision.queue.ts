@@ -1,3 +1,4 @@
+import { effectiveLimit } from "../subscriptions/device-policy";
 import { currentInitialAuthority, initialReason, managedConsent } from "./initial-authority";
 import { lockStaffWrites } from "../admin/auth/write-lock";
 import type { UsernameAbsence } from "../remnawave/remnawave.assignment";
@@ -22,7 +23,7 @@ export class Superseded extends Error {}
 export class RevisionReview extends Error {}
 export class LeaseWindowTooShort extends Error {}
 
-const markRevisionWriter = (db: Db) => db.$queryRaw`SELECT set_config('vpnshop.fulfillment_writer', 'revision-v1', true)`;
+const markRevisionWriter = (db: Db) => db.$queryRaw`SELECT set_config('vpnshop.fulfillment_writer', 'revision-v2', true)`;
 const maxWrites = 6;
 export const driftIntervalMs = 60_000;
 
@@ -35,7 +36,7 @@ export async function claimRevision(owner: string, leaseMs: number, waitForSquad
       JOIN "Subscription" s ON s.id = a."subscriptionId" AND s.revision = a.revision
       LEFT JOIN "FulfillmentLease" l ON l."userId" = s."userId"
       WHERE NOT s."legacyUnverified"
-        AND (NOT ${waitForSquadProfile} OR NOT a.enabled OR cardinality(a."internalSquads") > 0)
+        AND (NOT ${waitForSquadProfile} OR NOT a.enabled OR s."adoptedProfile" OR cardinality(a."internalSquads") > 0)
         AND (l."jobId" IS NULL OR l."expiresAt" <= clock_timestamp())
         AND (j.status = 'RUNNING' OR (j.status IN ('PENDING','CONFIRMED','VERIFY_PENDING','RETRY_WAIT')
           AND j."nextAttemptAt" <= (clock_timestamp() AT TIME ZONE 'UTC')))
@@ -56,7 +57,7 @@ export async function claimRevision(owner: string, leaseMs: number, waitForSquad
 }
 
 export function guardedRevision<T>(job: RevisionJob, budgetMs: number,
-  operation: (db: Db, desired: DesiredAssignment, now: Date, importedExtension: boolean, inactiveCutoff: Date | null) => Promise<T>,
+  operation: (db: Db, desired: DesiredAssignment, now: Date, importedExtension: boolean, inactiveCutoff: Date | null, adopted: boolean) => Promise<T>,
   lockProfileOwner = false, initial = false) {
   return subscriptionTransaction(async db => {
     // Same order and restricted-role owner lock as panel adoption, before subscription/lease.
@@ -92,17 +93,17 @@ export function guardedRevision<T>(job: RevisionJob, budgetMs: number,
       const source = grant?.allocation ?? (grant?.incidentId && grant.basis?.subscriptionId === subscription.id
         ? grant.basis.allocation : null);
       if (!grant || (!importedExtension && !grant.adminCommandId && source?.capture.account.environment !== "MOCK") ||
-          grant.subscriptionId !== subscription.id || (subscription.adminDeviceLimit ?? grant.deviceLimit) !== desired.deviceLimit ||
+          grant.subscriptionId !== subscription.id || effectiveLimit(subscription, grant.deviceLimit) !== desired.deviceLimit ||
           grant.startAt > now ||
           (periodEnd(grant).getTime() !== desired.expiresAt.getTime() &&
             (!["ADMIN_EXTEND", "ADMIN_SHORTEN", "PANEL_PROFILE_RESOLVED"].includes(desired.reason) ||
              +periodEnd(grant) !== +(desired.nextBoundaryAt ?? 0) || +desired.expiresAt < +periodEnd(grant))) ||
-          desired.internalSquads.length === 0) {
+          (!subscription.adoptedProfile && desired.internalSquads.length === 0)) {
         throw new RevisionReview("STAGING_TARGET_UNAPPROVED");
       }
     }
     const inactiveCutoff = !desired.enabled && desired.reason === "ADMIN_SHORTEN" ? subscription.adminShortenAt : null;
-    return operation(db, desired, now, importedExtension, inactiveCutoff);
+    return operation(db, desired, now, importedExtension, inactiveCutoff, subscription.adoptedProfile);
   });
 }
 
@@ -204,7 +205,15 @@ export async function settleRevision(job: RevisionJob, panelInstance: string, re
         deviceLimit: user?.deviceLimit, squads: user?.squads ?? [], comparison: result.code,
         observedAt: result.observedAt ?? now, receivedAt: now,
       } });
-      if (status === "CONFIRMED" && (result.importExtension || result.importExpired) && user?.status === "ACTIVE" && user.deviceLimit !== null) {
+      if (status === "CONFIRMED" && subscription?.adoptedProfile && user?.status === "ACTIVE" &&
+          [...subscription.adoptedSquads].sort().join() !== [...user.squads].sort().join()) {
+        await db.subscription.update({ where: { id: subscription.id }, data: { adoptedSquads: user.squads } });
+        subscription.adoptedSquads = user.squads;
+        // Reconcile the observed scope before any extension can rely on it as evidence.
+        await projectAssignment(db, subscription, now, "PANEL_SQUADS_OBSERVED");
+        return true;
+      }
+      if (status === "CONFIRMED" && (result.importExtension || result.importExpired) && user?.status === "ACTIVE") {
         const tail = await periodTail(db, job.subscriptionId);
         const startAt = new Date(Math.max(+now, +(tail.endAt ?? now)));
         if (user.expiresAt > startAt && (!result.importExpired || (tail.endAt && tail.endAt <= now))) {

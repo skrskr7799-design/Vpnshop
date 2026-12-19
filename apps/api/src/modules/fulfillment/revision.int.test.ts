@@ -102,7 +102,7 @@ async function booking(deviceLimit = 5) {
     if (result.status !== "ALLOCATED") throw new Error(result.reason);
     return result.grant;
   };
-  return { capture };
+  return { capture, version };
 }
 
 const jobFor = async () => prisma.fulfillmentJob.findFirstOrThrow({
@@ -121,6 +121,15 @@ async function republishSquads(id: string) {
   return subscriptionTransaction(async db =>
     projectAssignment(db, (await lockSubscription(db, user.id))!, await dbNow(db), "STAGING_POLICY"));
 }
+
+it("never selects an arbitrary default from an existing multi-squad installation", async () => {
+  vi.stubEnv("REMNAWAVE_STAGING_SQUADS", [secondSquad, squad].join());
+  await (await booking()).capture();
+  expect((await prisma.desiredAssignment.findFirstOrThrow()).internalSquads).toEqual([squad, secondSquad]);
+  await tick();
+  expect(await jobFor()).toMatchObject({ status: "NEEDS_REVIEW", lastError: "STAGING_SQUAD_UNAPPROVED", writes: 0 });
+  expect(fixture.panel.createUser).not.toHaveBeenCalled();
+});
 
 it("creates only for proven rights, verifies identity and shares one lease across concurrent consumers", async () => {
   const purchase = await booking();
@@ -255,7 +264,7 @@ it("keeps a paid order while a known existing profile is awaiting ownership revi
   expect(await prisma.paymentTransaction.count()).toBe(1);
 });
 
-it.each(["unique", "ambiguous", "unavailable", "paid-overlap", "paid-longer", "stale-paid-preview"] as const)("adopts an operator-reviewed existing profile only with %s fresh contact evidence", async mode => {
+it.each(["unique", "inherited", "unlimited", "external", "changed", "ambiguous", "unavailable", "paid-overlap", "paid-longer", "stale-paid-preview"] as const)("adopts an operator-reviewed existing profile only with %s fresh contact evidence", async mode => {
   const email = "profile-match@example.invalid";
   await prisma.user.update({ where: { id: user.id }, data: { email, emailVerifiedAt: await dbNow(prisma) } });
   const operator = await createEnrolledAdmin("adoption-admin@example.invalid", "ADMIN");
@@ -263,10 +272,12 @@ it.each(["unique", "ambiguous", "unavailable", "paid-overlap", "paid-longer", "s
   const expiry = paid && mode !== "paid-overlap" ? new Date(+paid.endAt - 86400000) :
     new Date(+(paid?.endAt ?? await dbNow(prisma)) + 7 * 86400000);
   const profile = { id: 771, username: "ArtEm_Legacy", marker: "verified-import", status: "ACTIVE" as const,
-    tag: "VERIFIED_SHOP", expiresAt: expiry, deviceLimit: 5, squads: [squad], email, telegramId: null };
+    tag: "VERIFIED_SHOP", expiresAt: expiry, deviceLimit: mode === "inherited" ? null : mode === "unlimited" ? 0 : 5,
+    squads: mode === "inherited" ? [] : mode === "unique" ? [squad] : [secondSquad, randomUUID()].sort(), email, telegramId: null };
   fixture.change(profile);
   const lookup = vi.fn(async () => {
     if (mode === "unavailable") throw new Error("synthetic network outage");
+    if (mode === "changed") return { total: 1, users: [{ ...profile, deviceLimit: 8 }] };
     return mode === "ambiguous" ? { total: 2, users: [profile, { ...profile, id: 772 }] } : { total: 1, users: [profile] };
   });
   const panel = { ...fixture.panel, discoveryTag: profile.tag, allowedSquads: [squad], findUsersByContact: lookup,
@@ -314,20 +325,85 @@ it.each(["unique", "ambiguous", "unavailable", "paid-overlap", "paid-longer", "s
   expect(fixture.panel.createUser).not.toHaveBeenCalled();
   expect(fixture.panel.updateAbsoluteProfile).not.toHaveBeenCalled();
   expect(fixture.panel.disableUser).not.toHaveBeenCalled();
-  if (mode !== "unique") {
-    const code = mode === "ambiguous" ? "PANEL_CONTACT_AMBIGUOUS" : "PANEL_READ_FAILED";
+  if (mode === "changed" || mode === "ambiguous" || mode === "unavailable") {
+    const code = mode === "changed" ? "PANEL_ADOPTION_PROOF_CHANGED" : mode === "ambiguous" ? "PANEL_CONTACT_AMBIGUOUS" : "PANEL_READ_FAILED";
     expect(await prisma.panelInventoryFinding.findUnique({ where: { id: finding.id } })).toMatchObject({ adoptionState: "REVIEW", adoptionCode: code });
     expect(await prisma.subscription.count()).toBe(0);
     return;
   }
   const adopted = await binding();
   expect(adopted).toMatchObject({ username: profile.username, remoteUserId: BigInt(profile.id), marker: profile.marker });
-  expect(await prisma.periodGrant.findFirstOrThrow()).toMatchObject({ endAt: expiry, orderId: null, allocationId: null, deviceLimit: 5 });
+  expect(await prisma.periodGrant.findFirstOrThrow()).toMatchObject({ endAt: expiry, orderId: null, allocationId: null, deviceLimit: profile.deviceLimit });
   await tick();
   expect((await jobFor()).status).toBe("CONFIRMED");
   expect(fixture.current).toEqual(profile);
   expect(fixture.panel.updateAbsoluteProfile).not.toHaveBeenCalled();
-  expect((await (await booking()).capture()).startAt).toEqual(expiry);
+  expect(await prisma.subscription.findFirst()).toMatchObject({ adoptedProfile: true, adoptedSquads: profile.squads,
+    adoptedDeviceLimit: profile.deviceLimit, adminDeviceLimit: null, adminDeviceLimitInherited: false });
+  expect((await subscriptionOverview(user.id, panel)).subscription?.currentPeriod).toMatchObject({ deviceLimit: profile.deviceLimit });
+  expect(await refreshDueAssignments(3, true)).toBe(0);
+  const pending = await booking();
+  if (profile.deviceLimit === 5) {
+    await expect(checkout(user.id, randomUUID(), pending.version.id)).resolves.toMatchObject({ deviceLimit: 5 });
+  } else {
+    await expect(checkout(user.id, randomUUID(), pending.version.id)).rejects.toMatchObject({ code: "RENEWAL_DEVICE_CONFLICT" });
+  }
+  if (mode === "external") {
+    fixture.change({ ...profile, squads: [] });
+    await due();
+    await tick();
+    await tick();
+    expect(await refreshDueAssignments(3, true)).toBe(0);
+    expect(fixture.panel.updateAbsoluteProfile).not.toHaveBeenCalled();
+  }
+  const renewal = await pending.capture();
+  expect(renewal).toMatchObject({ startAt: expiry, deviceLimit: 5 });
+  const next = await subscriptionTransaction(async db => projectAssignment(db, (await lockSubscription(db, user.id))!,
+    renewal.startAt, "PERIOD_BOUNDARY", true));
+  expect(next).toMatchObject({ grantId: renewal.id, internalSquads: fixture.current!.squads, deviceLimit: profile.deviceLimit });
+});
+
+it.each([null, 0, 7])("adopts via read-only transport with panel policy %s", async deviceLimit => {
+  const operator = await createEnrolledAdmin("operator@example.invalid", "ADMIN");
+  const { instance, origin } = fixture.panel;
+  const profile = { ...PANEL_USER, email: user.email, description: "original", tag: "SHOP",
+    expireAt: new Date(Date.now() + 86400000).toISOString(), hwidDeviceLimit: deviceLimit,
+    activeInternalSquads: deviceLimit === null ? [] : [{ uuid: secondSquad, name: "External" }] };
+  const methods: string[] = [];
+  const client = new RemnawaveClient({ baseUrl: origin, token: "fixture", fetchImpl: async (input, init) => {
+    methods.push(init?.method ?? "GET");
+    const response = String(input).includes("filters") ? { total: 1, users: [profile] } : profile;
+    return Response.json({ response });
+  } });
+  const panel = assignmentPanel(client, { origin, instance, timeoutMs: 100, linkOrigin: origin, allowedSquads: [squad],
+    allowAdoption: true, discoveryTag: profile.tag, contactWrites: true });
+  const scan = await prisma.panelInventory.create({ data: { panelInstance: instance, panelOrigin: origin,
+    discoveryTag: profile.tag, status: "COMPLETED", expectedTotal: 1, offset: 1, finishedAt: await dbNow(prisma) } });
+  const finding = await prisma.panelInventoryFinding.create({ data: { inventoryId: scan.id, remoteUserId: BigInt(profile.id),
+    userId: user.id, code: "PANEL_CONTACT_CANDIDATE" } });
+  await prisma.$transaction(db => queuePanelAdoption(db, panel, finding.id, operator.userId));
+  expect(await advancePanelAdoption(panel)).toBe(1);
+  const job = await claimRevision("read-only", 5000, true);
+  expect(job).not.toBeNull();
+  await processRevision(job!, panel);
+  expect(await jobFor()).toMatchObject({ status: "CONFIRMED", writes: 0 });
+  expect((await subscriptionOverview(user.id, panel)).subscription).toMatchObject({
+    rightStatus: "ACTIVE", currentPeriod: { deviceLimit, endAt: profile.expireAt }, delivery: { status: "READY" } });
+  expect(methods).toEqual(["GET", "GET", "GET"]);
+  if (deviceLimit === null) {
+    // Global fallback is not a per-user value and must not be materialized.
+    profile.expireAt = new Date(Date.parse(profile.expireAt) + 86400000).toISOString();
+    for (const name of ["observe", "repeat"]) {
+      await due();
+      await processRevision((await claimRevision(name, 5000, true))!, { ...panel, importExtensions: true });
+    }
+    expect(await prisma.periodGrant.count()).toBe(2);
+    expect(await prisma.periodGrant.findFirst({ where: { serial: 2 } })).toMatchObject({ deviceLimit: null });
+    expect(methods.every(method => method === "GET")).toBe(true);
+    return;
+  }
+  expect(await prisma.order.count()).toBe(0);
+  expect(await prisma.periodGrant.count()).toBe(1);
 });
 
 it("applies only eligible findings from a complete preview and cancels uncommitted adoption", async () => {
@@ -1010,6 +1086,14 @@ it("applies confirmed staff extension, shortening and device limit without rewri
     expect(await prisma.periodGrant.findUnique({ where: { id: paid.id } })).toMatchObject({ endAt: paid.endAt, adminEndAt: shortened, orderId: paid.orderId });
     expect(await prisma.paymentTransaction.count()).toBe(1);
     expect(await prisma.auditLog.count({ where: { action: "subscription.change" } })).toBe(3);
+    for (const [index, deviceLimit] of [null, 0, 8].entries()) {
+      const result = await client.command("subscription.change", user.id, 4 + index, { kind: "DEVICES", deviceLimit });
+      expect(result.statusCode, result.body).toBe(200);
+      await run();
+      expect(fixture.current?.deviceLimit).toBe(deviceLimit);
+      expect(await prisma.subscription.findFirst()).toMatchObject({ adminDeviceLimit: deviceLimit,
+        adminDeviceLimitInherited: deviceLimit === null, adoptedProfile: false });
+    }
     expect((await (await booking()).capture()).startAt).toEqual(shortened);
     const current = await prisma.subscription.findUniqueOrThrow({ where: { userId: user.id } });
     const stop = await client.command("subscription.change", user.id, current.revision, { kind: "SHORTEN", expiresAt: new Date().toISOString() });
@@ -1361,7 +1445,8 @@ it.each([null, "Owner note, not a technical marker"])("imports Legacy %j once, o
   await subscriptionTransaction(async db => projectAssignment(db, (await lockSubscription(db, user.id))!,
     paid.startAt, "PERIOD_BOUNDARY", true));
   expect((await prisma.desiredAssignment.findFirstOrThrow({ orderBy: { revision: "desc" } }))).toMatchObject({
-    grantId: paid.id, internalSquads: profile.squads, deviceLimit: 5 });
+    grantId: paid.id, internalSquads: profile.squads, deviceLimit: profile.deviceLimit });
+  expect(paid.deviceLimit).toBe(5);
 });
 
 it.each(["duplicate", "email conflict", "no telegram", "incomplete", "no provenance", "unavailable", "incompatible",
@@ -1501,7 +1586,8 @@ it("uses the same legacy binding for an independent paid renewal after the impor
   expect((await jobFor()).status).toBe("CONFIRMED");
   expect(panel.createUser).not.toHaveBeenCalled();
   expect(panel.updateAbsoluteProfile).toHaveBeenCalledExactlyOnceWith(901, {
-    expiresAt: paid.endAt, deviceLimit: 5, squads: profile.squads });
+    expiresAt: paid.endAt, deviceLimit: 3, squads: profile.squads }, false);
+  expect(paid.deviceLimit).toBe(5);
   expect(await prisma.periodGrant.count()).toBe(2);
   expect(await prisma.paymentTransaction.count()).toBe(1);
 });
