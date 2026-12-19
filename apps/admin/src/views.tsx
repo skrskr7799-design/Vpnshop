@@ -182,7 +182,8 @@ export function Facts({ data, keys = Object.keys(data), statusContext, statusSou
     return {
       key, wide: complex || identifier, numeric: money !== null || (typeof value === "number" && !isRecordTimeField(key)),
       label: money !== null ? "Сумма" : fieldLabels?.[key] ?? label(key),
-      value: money !== null ? <span className="admin-money">{money}</span> :
+      value: key === "deviceLimit" && value === null && (data.kind === "DEVICES" || "resultEndsAt" in data)
+        ? "По настройкам панели" : money !== null ? <span className="admin-money">{money}</span> :
         identifier ? <Identifier value={value} /> : key === "reasonCode" ? <ReasonCode value={value} /> : key === "status" && statusContext === "financeCase" ? <FinanceCaseState value={value} /> : typeof value === "string" && Object.hasOwn(optionLabels?.[key] ?? {}, value) ? optionLabels?.[key]?.[value] : fieldText(key, value, statusSource),
     };
   })}/>;
