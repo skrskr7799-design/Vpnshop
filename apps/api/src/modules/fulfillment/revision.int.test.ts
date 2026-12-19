@@ -247,9 +247,10 @@ it("keeps verified Managed membership independent of default and observes extern
     expect(await refreshDueAssignments(3, true)).toBe(0);
     expect(fixture.panel.updateAbsoluteProfile).not.toHaveBeenCalled();
   }
-  await placeStaffHold(user.id, admin.id, "group test", "FRAUD", "test");
+  await placeStaffHold(user.id, admin.id, "group-test", "FRAUD", "test");
   await tick();
-  expect(fixture.current?.squads).toEqual([]);
+  expect(fixture.current).toMatchObject({ status: "DISABLED", squads: [] });
+  expect((await jobFor()).status).toBe("CONFIRMED");
 });
 
 it("records external profile drift and does not issue a corrective write during a periodic read", async () => {

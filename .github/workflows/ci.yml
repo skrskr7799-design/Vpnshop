@@ -5,7 +5,16 @@ on:
   push:
     branches: [main, fnd-01-toolchain-ci, fnd-02-migrations, 'work/**', '!work/atelier-integration']
   workflow_dispatch:
+    inputs:
+      visual_screenshots:
+        description: 'Capture and upload full visual QA screenshots'
+        type: boolean
+        default: false
   workflow_call:
+    inputs:
+      visual_screenshots:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -172,10 +181,9 @@ jobs:
       - name: Responsive browser smoke and visual evidence
         env:
           MZT_VISUAL_DIR: ${{ runner.temp }}/mzt-visual
-          # Work-branch pushes retain all assertions, fixtures and metrics; only omit PNG capture.
-          # Main, pull requests, manual runs and release workflow calls retain full evidence.
-          # Opt in for a work-branch visual acceptance commit with [visual-qa].
-          MZT_CAPTURE_SCREENSHOTS: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/work/') && !contains(github.event.head_commit.message, '[visual-qa]') && !contains(github.event.head_commit.message, '[full-ci]') && 'false' || 'true' }}
+          # Keep all assertions, fixtures and metrics on every run. PNG capture/upload
+          # is opt-in via manual/reusable workflow input or an explicit push marker.
+          MZT_CAPTURE_SCREENSHOTS: ${{ (inputs.visual_screenshots == true || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[visual-qa]') || contains(github.event.head_commit.message, '[full-ci]')))) && 'true' || 'false' }}
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           CHROMIUM_BIN="$(command -v google-chrome || command -v chromium)"
@@ -198,7 +206,7 @@ jobs:
           done
 
 
-      - name: Upload responsive QA and performance evidence
+      - name: Upload responsive QA and performance reports (screenshots only when opted in)
         id: visual-artifact
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
