@@ -122,6 +122,14 @@ async function republishSquads(id: string) {
     projectAssignment(db, (await lockSubscription(db, user.id))!, await dbNow(db), "STAGING_POLICY"));
 }
 
+async function reviseDeviceLimit(limit: number) {
+  return subscriptionTransaction(async db => {
+    const subscription = (await lockSubscription(db, user.id))!;
+    await db.subscription.update({ where: { id: subscription.id }, data: { adminDeviceLimit: limit } });
+    return projectAssignment(db, { ...subscription, adminDeviceLimit: limit }, await dbNow(db), "STAGING_POLICY");
+  });
+}
+
 it("never selects an arbitrary default from an existing multi-squad installation", async () => {
   vi.stubEnv("REMNAWAVE_STAGING_SQUADS", [secondSquad, squad].join());
   await (await booking()).capture();
@@ -183,7 +191,7 @@ it("reads before retrying an unknown create and survives a crash after an extern
 it("rejects a stale late writer and rechecks the latest confirmed disable", async () => {
   await (await booking()).capture();
   await tick();
-  await republishSquads(secondSquad);
+  await reviseDeviceLimit(6);
   const old = (await claimRevision("A", 5000))!;
   let resume!: () => void;
   let started!: () => void;
@@ -220,6 +228,28 @@ it("rejects a stale late writer and rechecks the latest confirmed disable", asyn
   await due();
   await tick("periodic");
   expect(fixture.current?.status).toBe("DISABLED");
+});
+
+it("keeps verified Managed membership independent of default and observes external groups including empty", async () => {
+  await (await booking()).capture();
+  await tick();
+  const original = await jobFor();
+  await republishSquads(secondSquad);
+  expect((await jobFor()).id).toBe(original.id);
+  expect(fixture.current?.squads).toEqual([squad]);
+  for (const groups of [[secondSquad, squad].sort(), []]) {
+    fixture.change({ ...fixture.current!, squads: groups });
+    await due();
+    await tick();
+    await tick();
+    expect((await jobFor()).status).toBe("CONFIRMED");
+    expect(await prisma.desiredAssignment.findFirst({ orderBy: { revision: "desc" } })).toMatchObject({ internalSquads: groups });
+    expect(await refreshDueAssignments(3, true)).toBe(0);
+    expect(fixture.panel.updateAbsoluteProfile).not.toHaveBeenCalled();
+  }
+  await placeStaffHold(user.id, admin.id, "group test", "FRAUD", "test");
+  await tick();
+  expect(fixture.current?.squads).toEqual([]);
 });
 
 it("records external profile drift and does not issue a corrective write during a periodic read", async () => {
@@ -625,7 +655,7 @@ it("disables across a real period boundary and applies the new profile only at t
 it("keeps a verification request delivered during a newer worker's lease and drains safely", async () => {
   await (await booking()).capture();
   await tick();
-  await republishSquads(secondSquad);
+  await reviseDeviceLimit(6);
   const newer = (await claimRevision("active", 5000))!;
   await requestRevisionCheck(newer);
   await processRevision(newer, fixture.panel);

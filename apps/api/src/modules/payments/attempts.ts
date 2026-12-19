@@ -5,7 +5,7 @@ import { paymentAttemptSchema, type PaymentChannel } from "@vpn/shared";
 import { AppError } from "../../lib/errors";
 import { sha256 } from "../../lib/crypto";
 import { prisma } from "../../lib/prisma";
-import { requirePurchaseAdmission, requirePurchaseName } from "../commerce/purchase-admission";
+import { requirePurchaseAdmission, requirePurchaseName, requireIssuanceConfiguration, issuanceConfigurationBlocked } from "../commerce/purchase-admission";
 import { dbNow } from "../commerce/offers";
 import { DefinitiveCreateRejection, safeInvoice, type PaymentProviderAdapter } from "./provider";
 import { lockEntitlementAccount, lockOrder, lockPaymentKey, nextCheck, noteCase } from "./store";
@@ -27,6 +27,7 @@ export async function createAttempt(
     if (denied) throw new AppError(503, denied);
     await requirePurchaseAdmission(db);
     await lockTerm(db, userId);
+    await requireIssuanceConfiguration(db, userId);
     await requireRenewable(db, userId, order.deviceLimit);
     if (requireName) await requirePurchaseName(db, userId);
     const now = await dbNow(db);
@@ -107,7 +108,7 @@ export async function attemptResult(payment: Payment, userId: string, allowRedir
   const attempt = paymentDto(payment);
   const now = await dbNow(prisma);
   const nextAction = allowRedirect && attempt.status === "AWAITING_CUSTOMER" && payment.redirectUrl &&
-    payment.expiresAt! > now && !await renewalBlock(prisma, userId, now,
+    payment.expiresAt! > now && !await issuanceConfigurationBlocked(prisma, userId) && !await renewalBlock(prisma, userId, now,
       (await prisma.order.findUniqueOrThrow({ where: { id: payment.orderId, userId }, select: { deviceLimit: true } })).deviceLimit)
     ? { type: "REDIRECT" as const, url: payment.redirectUrl, expiresAt: attempt.expiresAt }
     : { type: "WAIT" as const };

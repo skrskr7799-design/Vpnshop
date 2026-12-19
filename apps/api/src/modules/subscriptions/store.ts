@@ -63,7 +63,7 @@ export async function periodTail(db: Db, subscriptionId: string) {
 }
 
 // Must be called under the subscription row lock.
-export async function projectAssignment(db: Db, subscription: Subscription, now: Date, reason: string, force = false) {
+export async function projectAssignment(db: Db, subscription: Subscription, now: Date, reason: string, force = false, observedSquads?: string[]) {
   const candidates = await db.periodGrant.findMany({
     where: { subscriptionId: subscription.id, endAt: { gt: now } },
     orderBy: { startAt: "asc" }, include: { adjustment: true, panelObservation: { select: { squads: true } } },
@@ -99,10 +99,20 @@ export async function projectAssignment(db: Db, subscription: Subscription, now:
       expiresAt = period.end;
     }
   }
+  // Default groups are issuance policy, not a policy for an existing remote account.
+  const binding = projected && previous && await db.panelBinding.findUnique({
+    where: { subscriptionId: subscription.id }, select: { remoteUserId: true, createDispatched: true },
+  });
+  const issued = !!binding && (binding.remoteUserId !== null || binding.createDispatched);
+  const lastEnabled = issued && (previous?.enabled ? previous : await db.desiredAssignment.findFirst({
+    where: { subscriptionId: subscription.id, enabled: true }, orderBy: { revision: "desc" },
+    select: { internalSquads: true },
+  }));
   const data = {
     internalSquads: projected
       ? subscription.adoptedProfile ? subscription.adoptedSquads
-        : projected.grant.panelObservation?.squads ?? stagingPanelSettings()?.REMNAWAVE_STAGING_SQUADS ?? previous?.internalSquads ?? []
+        : observedSquads ?? (issued ? (lastEnabled ? lastEnabled.internalSquads : []) :
+          projected.grant.panelObservation?.squads ?? stagingPanelSettings()?.REMNAWAVE_STAGING_SQUADS ?? previous?.internalSquads ?? [])
       : [],
     subscriptionId: subscription.id, enabled: projected !== null,
     grantId: projected?.grant.id ?? null, deviceLimit: projected ? effectiveLimit(subscription, projected.grant.deviceLimit) : null,
@@ -136,6 +146,7 @@ export async function refreshDueAssignments(limit = 20, recoverPausedAssignments
         OR (${recoverPausedAssignments} AND EXISTS (
           SELECT 1 FROM "DesiredAssignment" a WHERE a."subscriptionId" = s.id AND a.revision = s.revision
             AND NOT s."adoptedProfile" AND a.enabled AND cardinality(a."internalSquads") = 0
+            AND NOT EXISTS (SELECT 1 FROM "PanelBinding" b WHERE b."subscriptionId" = s.id AND (b."remoteUserId" IS NOT NULL OR b."createDispatched"))
         ))
         ORDER BY s."nextBoundaryAt", s.id LIMIT 1 FOR UPDATE SKIP LOCKED`;
       if (!subscription) return false;

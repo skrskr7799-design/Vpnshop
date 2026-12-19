@@ -17,6 +17,7 @@ import type { AssignmentPanel } from "../remnawave/remnawave.assignment";
 import { computeTargetExpireAt } from "../remnawave/remnawave.dates";
 import { dbNow, requireCurrentOffer, toOffer } from "./offers";
 import { checkout, ownerOrder, snapshot } from "./orders";
+import { issuanceConfigurationBlocked, requireIssuanceConfiguration } from "./purchase-admission";
 
 export const commerceRoutes: FastifyPluginAsync<{ payments?: PaymentProviderAdapter; panel?: AssignmentPanel; restriction: () => string | undefined }> = async (app, { payments, panel, restriction }) => {
   app.get("/plans", async (req, reply) => {
@@ -96,6 +97,7 @@ export const commerceRoutes: FastifyPluginAsync<{ payments?: PaymentProviderAdap
         const version = await requireCurrentOffer(db, offerVersionId);
         const subscription = await db.subscription.findUnique({ where: { userId }, select: { id: true, legacyUnverified: true } });
         if (subscription?.legacyUnverified) throw new AppError(409, "LEGACY_ACCESS_UNVERIFIED");
+        await requireIssuanceConfiguration(db, userId);
         await requireRenewable(db, userId, version.deviceLimit);
         const tail = subscription && await periodTail(db, subscription.id);
         const now = await dbNow(db);
@@ -123,6 +125,7 @@ export const commerceRoutes: FastifyPluginAsync<{ payments?: PaymentProviderAdap
       const now = await dbNow(prisma);
       const open = !!payments && !restriction() && order.status === "PENDING" && order.expiresAt > now &&
         order.currency === "RUB" && order.offerVersionId !== null &&
+        !await issuanceConfigurationBlocked(prisma, req.auth!.userId) &&
         !await renewalBlock(prisma, req.auth!.userId, now, order.deviceLimit);
       const activeAttempt = open && await prisma.payment.findFirst({
         where: { orderId: id, OR: [

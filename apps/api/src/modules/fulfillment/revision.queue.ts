@@ -36,7 +36,9 @@ export async function claimRevision(owner: string, leaseMs: number, waitForSquad
       JOIN "Subscription" s ON s.id = a."subscriptionId" AND s.revision = a.revision
       LEFT JOIN "FulfillmentLease" l ON l."userId" = s."userId"
       WHERE NOT s."legacyUnverified"
-        AND (NOT ${waitForSquadProfile} OR NOT a.enabled OR s."adoptedProfile" OR cardinality(a."internalSquads") > 0)
+        AND (NOT ${waitForSquadProfile} OR NOT a.enabled OR s."adoptedProfile" OR cardinality(a."internalSquads") > 0
+          OR EXISTS (SELECT 1 FROM "PanelBinding" b WHERE b."subscriptionId" = s.id
+            AND b."remoteUserId" IS NOT NULL AND b."confirmedRevision" IS NOT NULL))
         AND (l."jobId" IS NULL OR l."expiresAt" <= clock_timestamp())
         AND (j.status = 'RUNNING' OR (j.status IN ('PENDING','CONFIRMED','VERIFY_PENDING','RETRY_WAIT')
           AND j."nextAttemptAt" <= (clock_timestamp() AT TIME ZONE 'UTC')))
@@ -90,6 +92,8 @@ export function guardedRevision<T>(job: RevisionJob, budgetMs: number,
         throw new Superseded();
       }
       const grant = desired.grant;
+      const emptyVerifiedScope = desired.internalSquads.length === 0 && !subscription.adoptedProfile &&
+        !!await db.panelBinding.findFirst({ where: { subscriptionId: subscription.id, remoteUserId: { not: null }, confirmedRevision: { not: null } }, select: { subscriptionId: true } });
       const source = grant?.allocation ?? (grant?.incidentId && grant.basis?.subscriptionId === subscription.id
         ? grant.basis.allocation : null);
       if (!grant || (!importedExtension && !grant.adminCommandId && source?.capture.account.environment !== "MOCK") ||
@@ -98,7 +102,7 @@ export function guardedRevision<T>(job: RevisionJob, budgetMs: number,
           (periodEnd(grant).getTime() !== desired.expiresAt.getTime() &&
             (!["ADMIN_EXTEND", "ADMIN_SHORTEN", "PANEL_PROFILE_RESOLVED"].includes(desired.reason) ||
              +periodEnd(grant) !== +(desired.nextBoundaryAt ?? 0) || +desired.expiresAt < +periodEnd(grant))) ||
-          (!subscription.adoptedProfile && desired.internalSquads.length === 0)) {
+          (!subscription.adoptedProfile && desired.internalSquads.length === 0 && !emptyVerifiedScope)) {
         throw new RevisionReview("STAGING_TARGET_UNAPPROVED");
       }
     }
@@ -205,13 +209,21 @@ export async function settleRevision(job: RevisionJob, panelInstance: string, re
         deviceLimit: user?.deviceLimit, squads: user?.squads ?? [], comparison: result.code,
         observedAt: result.observedAt ?? now, receivedAt: now,
       } });
-      if (status === "CONFIRMED" && subscription?.adoptedProfile && user?.status === "ACTIVE" &&
-          [...subscription.adoptedSquads].sort().join() !== [...user.squads].sort().join()) {
-        await db.subscription.update({ where: { id: subscription.id }, data: { adoptedSquads: user.squads } });
-        subscription.adoptedSquads = user.squads;
-        // Reconcile the observed scope before any extension can rely on it as evidence.
-        await projectAssignment(db, subscription, now, "PANEL_SQUADS_OBSERVED");
-        return true;
+      if (status === "CONFIRMED" && subscription && user?.status === "ACTIVE") {
+        const current = await db.desiredAssignment.findUniqueOrThrow({ where: { id: job.assignmentId },
+          select: { enabled: true, internalSquads: true } });
+        if (current.enabled && [...current.internalSquads].sort().join() !== [...user.squads].sort().join()) {
+          if (subscription.adoptedProfile) {
+            await db.subscription.update({ where: { id: subscription.id }, data: { adoptedSquads: user.squads } });
+            subscription.adoptedSquads = user.squads;
+          }
+          // Finish confirmation of the read revision (including enable provenance), then
+          // project the observed groups. The new revision must be independently verified.
+          await db.panelBinding.updateMany({ where: { subscriptionId: job.subscriptionId, panelInstance },
+            data: { ...result.bindingPatch, confirmedRevision: job.revision, confirmedAt: now } });
+          await projectAssignment(db, subscription, now, "PANEL_SQUADS_OBSERVED", false, user.squads);
+          return true;
+        }
       }
       if (status === "CONFIRMED" && (result.importExtension || result.importExpired) && user?.status === "ACTIVE") {
         const tail = await periodTail(db, job.subscriptionId);

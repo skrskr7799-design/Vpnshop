@@ -135,7 +135,7 @@ export async function processPanelAccess(panel: AssignmentPanel): Promise<number
       const id = Number(target.binding.remoteUserId);
       const remote = await panel.readBack(id);
       if (!remote || !await bindingIdentityMatches(db, action.userId, panel, target.binding, remote) || remote.status !== "ACTIVE" ||
-          !coversProfile(remote, absoluteProfile(target.desired, target.adopted ? remote.squads : undefined))) return false;
+          !coversProfile(remote, absoluteProfile(target.desired, remote.squads))) return false;
       let hwid: string | undefined;
       if (action.kind === "UNLINK_ONE") {
         const list = await panel.getUserDevices!(id);

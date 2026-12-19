@@ -1,5 +1,5 @@
 import { lockTerm, requireRenewable } from "../subscriptions/term";
-import { requirePurchaseAdmission, requirePurchaseName } from "./purchase-admission";
+import { requirePurchaseAdmission, requirePurchaseName, requireIssuanceConfiguration } from "./purchase-admission";
 import type { OfferVersion, Order } from "@prisma/client";
 import type { OrderSnapshot } from "@vpn/shared";
 import { env } from "../../config/env";
@@ -33,6 +33,7 @@ export async function checkout(userId: string, key: string, offerVersionId: stri
     if (denied) throw new AppError(503, denied);
     await requirePurchaseAdmission(db);
     await lockTerm(db, userId);
+    await requireIssuanceConfiguration(db, userId);
     if (requireName) await requirePurchaseName(db, userId);
 
     // Lock the same plan row as all staff publication and retirement commands.
