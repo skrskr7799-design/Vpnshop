@@ -149,9 +149,12 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
       target.desired.reason !== "PANEL_PROFILE_RESOLVED";
     if (target.importedBoundary || observeImport) readOnly = true;
     if (binding.blockedReason && (target.desired.enabled || target.desired.reason === "PERIOD_BOUNDARY" || target.desired.reason.startsWith("ADMIN_"))) throw new RevisionReview(binding.blockedReason);
-    if (target.desired.reason === initialReason && !binding.legacyCreatedAt && binding.confirmedRevision === null && job.verificationEpoch > 0) {
-      const receipt = await managedReceipt(prisma, job.id);
-      managed = !!receipt && (binding.createDispatched || (receipt.data as { epoch?: number } | null)?.epoch === job.verificationEpoch);
+    if (target.desired.reason === initialReason && !binding.legacyCreatedAt && binding.confirmedRevision === null) {
+      // An operator recheck is never a fallback to the original first-create path.
+      // For already reserved operations, historical commands are only a reason to
+      // use stricter read-only recovery; they cannot authorize another dispatch.
+      managed = job.verificationEpoch > 0 ||
+        (binding.createDispatched && !!await managedReceipt(prisma, job.id));
     }
     verifyingCreate = binding.createDispatched && binding.remoteUserId === null;
     let user = await read(binding, !binding.createDispatched && target.desired.reason === initialReason);

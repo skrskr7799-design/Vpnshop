@@ -155,6 +155,10 @@ REVOKE EXECUTE ON FUNCTION public.mzt_customer_passkey_metadata(text,text,intege
   public.mzt_revoke_customer_passkey(text,text,text) FROM PUBLIC,mzt_public,mzt_worker,mzt_billing,mzt_notifications,mzt_backup,mzt_monitor;
 GRANT EXECUTE ON FUNCTION public.mzt_customer_passkey_metadata(text,text,integer,timestamp,text),
   public.mzt_revoke_customer_passkey(text,text,text) TO mzt_admin;
+-- Managed creation authority is never sourced from the worker-writable AuditLog.
+REVOKE EXECUTE ON FUNCTION public.mzt_managed_create_receipt(text)
+  FROM PUBLIC,mzt_public,mzt_admin,mzt_worker,mzt_billing,mzt_notifications,mzt_backup,mzt_monitor;
+GRANT EXECUTE ON FUNCTION public.mzt_managed_create_receipt(text) TO mzt_worker;
 GRANT SELECT, INSERT, UPDATE ON "PasskeyCredential" TO mzt_public, mzt_admin;
 GRANT SELECT, INSERT, DELETE ON "PasskeyChallenge" TO mzt_public, mzt_admin;
 ALTER TABLE "PasskeyCredential" ENABLE ROW LEVEL SECURITY;

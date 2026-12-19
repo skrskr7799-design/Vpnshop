@@ -344,10 +344,13 @@ it.each([false, true])("isolates independent customers under restricted mzt_work
   expect(mutations()).toEqual([0, 0, 0, 0, 0, 0, 0]);
 });
 
-it.each(["verified", "manual", "expired", "revoked", "managed"])("initial authority under restricted mzt_worker: %s", async mode => {
+it.each(["verified", "manual", "expired", "revoked", "managed", "forged", "legacy", "credential", "session", "fingerprint", "epoch", "receipt-expired"])("initial authority under restricted mzt_worker: %s", async mode => {
   const { initialIdentity, initialScope, initialReason } = await import("../modules/fulfillment/initial-authority");
   expect(await prisma.$queryRaw`SELECT current_user::text AS role`).toEqual([{ role: "mzt_worker" }]);
   await expect(prisma.$queryRaw`SELECT id FROM "AdminCommand" LIMIT 1`).rejects.toMatchObject({ meta: { code: "42501" } });
+  await expect(prisma.$executeRaw`INSERT INTO "AdminCommand" (id) SELECT 'forged' WHERE false`).rejects.toMatchObject({ meta: { code: "42501" } });
+  await expect(prisma.$executeRaw`UPDATE "AdminCommand" SET "managedCredentialVersion" = 1 WHERE false`).rejects.toMatchObject({ meta: { code: "42501" } });
+  await expect(prisma.$queryRaw`SELECT id FROM "AdminConfirmation" LIMIT 1`).rejects.toMatchObject({ meta: { code: "42501" } });
   await expect(prisma.$executeRaw`UPDATE "PeriodGrant" SET "initialAuthority" = NULL WHERE false`).rejects.toMatchObject({ meta: { code: "42501" } });
   await expect(prisma.$executeRaw`INSERT INTO "PeriodGrant" ("initialAuthority") SELECT NULL::jsonb WHERE false`).rejects.toMatchObject({ meta: { code: "42501" } });
   const actorId = randomUUID();
@@ -370,7 +373,7 @@ it.each(["verified", "manual", "expired", "revoked", "managed"])("initial author
         actorId, manual, scope: initialScope(actorId, identity!.version, data) } } });
       await projectAssignment(db, sub, now, initialReason);
     });
-    if (mode === "managed") {
+    if (!["verified", "manual", "expired", "revoked"].includes(mode)) {
       const { managedOffer } = await import("../modules/admin/initial-grant");
       const { scheduleRevisionVerification } = await import("../modules/fulfillment/revision.queue");
       const visible = { ...panel, findUser: fixture.panel.findUser,
@@ -378,20 +381,46 @@ it.each(["verified", "manual", "expired", "revoked", "managed"])("initial author
       await processRevision(await claim(), visible);
       const job = await jobState();
       expect(job.status).toBe("NEEDS_REVIEW");
-      await setup.$transaction(async db => {
+      const offer = await setup.$transaction(async db => {
         const offer = await managedOffer(db, job.id, visible);
         expect(offer?.policy).toBe("NO_CONTACTS_V1");
-        await scheduleRevisionVerification(db, userId, 1);
-        await db.auditLog.create({ data: { actorId, action: "job.managed_create", entity: "job", entityId: job.id,
-          commandId: randomUUID(), role: "OWNER", permission: "subscription:initial", outcome: "SUCCEEDED", data: offer! } });
+        const result = await scheduleRevisionVerification(db, userId, 1);
+        if (mode !== "forged") {
+          const now = new Date();
+          const session = await db.adminSession.create({ data: { userId: actorId, tokenHash: randomUUID(),
+            idleExpiresAt: new Date(+now + 3600000), expiresAt: new Date(+now + 3600000), factorVerified: true,
+            revokedAt: mode === "session" ? now : null } });
+          const fingerprint = "a".repeat(64);
+          const proof = await db.adminConfirmation.create({ data: { sessionId: session.id,
+            fingerprint: mode === "fingerprint" ? "b".repeat(64) : fingerprint,
+            version: 1, consumedAt: now, expiresAt: new Date(+now + 300000) } });
+          await db.adminCommand.create({ data: {
+            actorId, operation: "job.managed_create", permission: "subscription:initial", targetId: job.id,
+            keyHash: randomUUID(), fingerprint, result: { ...result, epoch: offer!.epoch + (mode === "epoch" ? 1 : 0),
+              policy: offer!.policy, version: offer!.version },
+            createdAt: mode === "receipt-expired" ? new Date(+now - 31*60000) : now,
+            ...(mode === "legacy" ? {} : { managedConfirmationId: proof.id, managedCredentialVersion: 1 }),
+          } });
+          if (mode === "credential") await db.staffCredential.update({ where: { userId: actorId }, data: { version: 2 } });
+        }
+        return offer!;
       });
+      // A convincing forged audit is inserted using the actual restricted worker connection.
+      await prisma.auditLog.create({ data: { actorId, action: "job.managed_create", entity: "job", entityId: job.id,
+        commandId: randomUUID(), role: "OWNER", permission: "subscription:initial", outcome: "SUCCEEDED", data: offer } });
       await processRevision(await claim(), visible);
+      if (mode !== "managed") expect(await jobState()).toMatchObject({ status: "NEEDS_REVIEW", writes: 0 });
     } else await processRevision(await claim(), panel);
     const allowed = mode === "verified" || mode === "manual" || mode === "managed";
     expect(fixture.panel.createUser).toHaveBeenCalledTimes(allowed ? 1 : 0);
     expect(await prisma.panelBinding.findUnique({ where: { subscriptionId } })).toMatchObject({
       createDispatched: allowed, confirmedRevision: allowed ? 1 : null });
-  } finally { await setup.staffCredential.deleteMany({ where: { userId: actorId } }); }
+  } finally {
+    await setup.adminConfirmation.deleteMany({ where: { session: { userId: actorId } } });
+    await setup.adminSession.deleteMany({ where: { userId: actorId } });
+    await setup.adminCommand.deleteMany({ where: { actorId } });
+    await setup.staffCredential.deleteMany({ where: { userId: actorId } });
+  }
 });
 
 it("checks obligations and a Legacy witness on a changed route with worker grants", async () => {

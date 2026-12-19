@@ -2222,6 +2222,11 @@ it.each(["verified","manual","lost","existing","race","denied","partial","duplic
     }
     const result = await approve();
     expect(result.statusCode, result.body).toBe(200);
+    const command = await prisma.adminCommand.findUniqueOrThrow({ where: { id: result.json().commandId } });
+    expect(command.managedCredentialVersion).toBeGreaterThan(0);
+    const proof = await prisma.adminConfirmation.findUniqueOrThrow({ where: { id: command.managedConfirmationId! } });
+    expect(proof.fingerprint).toBe(command.fingerprint);
+    expect(proof.consumedAt).not.toBeNull();
     if (mode === "stale") await client.command("job.requeue", job.id, "1", {});
     if (mode === "revoked") await prisma.staffCredential.update({ where: { userId: owner.userId }, data: { deactivatedAt: new Date() } });
     armed = true;

@@ -76,9 +76,13 @@ export async function managedClear(db: Db, userId: string, binding: PanelBinding
 }
 
 export async function managedReceipt(db: Db, id: string) {
-  return db.auditLog.findFirst({ where: { entity: "job", entityId: id, action: managedOperation,
-    outcome: "SUCCEEDED", role: "OWNER", permission: "subscription:initial", commandId: { not: null } },
-    select: { data: true, actorId: true, createdAt: true }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] });
+  // SECURITY DEFINER exposes only this operation's narrow receipt, never the
+  // command table, credentials, session hashes or other administrative results.
+  const [receipt] = await db.$queryRaw<{
+    commandId: string; actorId: string; createdAt: Date; data: unknown;
+    authorized: boolean; sessionUntil: Date | null;
+  }[]>`SELECT * FROM public.mzt_managed_create_receipt(${id})`;
+  return receipt ?? null;
 }
 
 export async function managedConsent(db: Db, id: string, epoch: number, userId: string,
@@ -87,11 +91,11 @@ export async function managedConsent(db: Db, id: string, epoch: number, userId: 
   const receipt = await managedReceipt(db, id);
   const expected = managedScope(id, epoch, userId, desired, binding, approval);
   const data = z.object({ epoch: z.number().int(), policy: managedPolicy, version: z.string() }).safeParse(receipt?.data);
-  if (!receipt?.actorId || !data.success || data.data.epoch !== epoch || data.data.policy !== expected.policy || data.data.version !== expected.version ||
+  if (!receipt?.authorized || !receipt.sessionUntil || !data.success || data.data.epoch !== epoch || data.data.policy !== expected.policy || data.data.version !== expected.version ||
       !await managedClear(db, userId, binding, panel)) return null;
   const actor = await db.staffCredential.findUnique({ where: { userId: receipt.actorId },
     select: { deactivatedAt: true, user: { select: { role: true, status: true } } } });
   if (!actor || actor.deactivatedAt || actor.user.role !== "OWNER" || actor.user.status !== "ACTIVE") return null;
-  const until = new Date(Math.min(+approval.validUntil, +receipt.createdAt + manualWindowMs));
+  const until = new Date(Math.min(+approval.validUntil, +receipt.createdAt + manualWindowMs, +receipt.sessionUntil));
   return now < until ? until : null;
 }
