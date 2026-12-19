@@ -118,6 +118,12 @@ const domainLabels: Record<string, string> = {
   WEBHOOK: "Уведомление провайдера", LOOKUP: "Запрос к провайдеру",
   SERVICE: "Сервисное уведомление", MARKETING: "Маркетинговое уведомление", COMPENSATE: "Начисление дней", REVOKE_SESSIONS: "Завершение сеансов",
   ROTATE: "Перевыпуск ссылки", UNLINK_ONE: "Отвязка устройства", UNLINK_ALL: "Отвязка всех устройств",
+  PANEL_ADOPTION_PARAMETERS: "Проверьте лимит устройств и идентификаторы групп",
+  PANEL_ADOPTION_PROOF_CHANGED: "Профиль изменился, повторите сверку",
+  PANEL_CONTACT_CONFLICT: "Контакты не совпадают с подтверждёнными",
+  PANEL_CANDIDATE_STALE: "Отчёт устарел, запустите сверку заново",
+  PANEL_READ_FAILED: "Не удалось прочитать профиль панели",
+  PANEL_PROFILE_ADOPTED: "Профиль принят",
   PANEL_CONTACT_CANDIDATE: "Возможное совпадение контактов", PANEL_CONTACT_AMBIGUOUS: "Неоднозначное совпадение контактов",
   PANEL_CONTACT_LOCAL_SUBSCRIPTION: "Есть локальная подписка", UNBOUND_PANEL_USER: "Профиль без привязки",
   PANEL_IDENTITY_CONFLICT: "Идентификаторы расходятся", ADOPTED: "Профиль принят",
@@ -144,6 +150,7 @@ export function optionCaption(value: string): string {
 function fieldText(key: string, value: unknown, source?: string): ReactNode {
   if (typeof value === "string" && (isLiteralField(key) || key === "id" || key.endsWith("Id"))) return value;
   if (isRecordTimeField(key)) return adminTime(value, "audit");
+  if (key === "deviceLimit" && value === 0) return "Без ограничения";
   if (value == null) return valueText(value);
   const presentation = contextualStatus(source, key, value);
   if (presentation) return <StatusView presentation={presentation} mode={source?.startsWith("audience-") ? "detailed" : "compact"} />;
@@ -175,7 +182,8 @@ export function Facts({ data, keys = Object.keys(data), statusContext, statusSou
     return {
       key, wide: complex || identifier, numeric: money !== null || (typeof value === "number" && !isRecordTimeField(key)),
       label: money !== null ? "Сумма" : fieldLabels?.[key] ?? label(key),
-      value: money !== null ? <span className="admin-money">{money}</span> :
+      value: key === "deviceLimit" && value === null && (data.kind === "DEVICES" || "resultEndsAt" in data)
+        ? "По настройкам панели" : money !== null ? <span className="admin-money">{money}</span> :
         identifier ? <Identifier value={value} /> : key === "reasonCode" ? <ReasonCode value={value} /> : key === "status" && statusContext === "financeCase" ? <FinanceCaseState value={value} /> : typeof value === "string" && Object.hasOwn(optionLabels?.[key] ?? {}, value) ? optionLabels?.[key]?.[value] : fieldText(key, value, statusSource),
     };
   })}/>;

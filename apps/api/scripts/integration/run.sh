@@ -295,6 +295,37 @@ export TEST_WORKER_DATABASE_URL="$base/vpnshop_worker"
 sql vpnshop_passkeys < ../../ops/db/grants.sql
 export TEST_PASSKEY_DATABASE_URL="$base/vpnshop_passkeys"
 
+phase=v261-existing-profile-upgrade
+mkdir "$tmp/v261"
+git -C ../.. archive d342f0ada378963dd4a275c03e69371dd16aff57 apps/api/prisma | tar -x -C "$tmp/v261"
+sql postgres <<'SQL'
+CREATE DATABASE vpnshop_v261 OWNER vpnshop_migrator;
+SQL
+export DATABASE_URL="$base/vpnshop_v261"
+pnpm exec prisma migrate deploy --schema "$tmp/v261/apps/api/prisma/schema.prisma"
+sql vpnshop_v261 <<'SQL'
+INSERT INTO "User" (id,"updatedAt") VALUES ('existing',now());
+INSERT INTO "Subscription" (id,"userId",revision) VALUES ('s','existing',1);
+INSERT INTO "PanelBinding" ("subscriptionId","panelInstance",origin,username,marker,"remoteUserId","confirmedRevision","confirmedAt")
+VALUES ('s','instance','https://example.invalid','previous','vpnshop:previous',713,1,now());
+INSERT INTO "DesiredAssignment" (id,"subscriptionId",revision,enabled,reason,"createdAt")
+VALUES ('d','s',1,false,'PANEL_ADOPTION_BASELINE',now());
+INSERT INTO "PanelObservation" (id,"assignmentId","panelInstance",revision,"remoteUserId",status,"expiresAt","deviceLimit",squads,"observedAt",owner,generation,comparison)
+VALUES ('e','d','instance',1,713,'ACTIVE','2029-01-01',5,ARRAY['11111111-1111-4111-8111-111111111111'],now(),'lease',1,'PANEL_PROFILE_ADOPTED');
+INSERT INTO "PeriodGrant" (id,"subscriptionId",serial,"startAt","endAt","createdAt","calendarVersion","deviceLimit","panelObservationId")
+VALUES ('g','s',1,'2026-01-01','2029-01-01','2026-01-01',1,5,'e');
+SQL
+pnpm exec prisma migrate deploy
+sql vpnshop_v261 <<'SQL'
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT FROM "Subscription" s JOIN "PeriodGrant" g ON g."subscriptionId"=s.id
+    WHERE s."adoptedProfile" AND s."adoptedDeviceLimit"=5 AND s."adminDeviceLimit" IS NULL
+      AND NOT s."adminDeviceLimitInherited" AND cardinality(s."adoptedSquads")=1
+      AND g.id='g' AND g."deviceLimit"=5 AND g."endAt"='2029-01-01' AND g."panelObservationId"='e')
+  THEN RAISE EXCEPTION 'v2.6.1 profile upgrade failed'; END IF;
+END $$;
+SQL
+
 phase=v250-binding-upgrade
 # v2.5.0 and accepted 01A.3 have the same Prisma tree (7f77310d).
 mkdir "$tmp/v250"

@@ -499,7 +499,7 @@ export function panelAccessCommands(panel?: AssignmentPanel) {
     "subscription.change": command("subscription:adjust", z.discriminatedUnion("kind", [
       z.strictObject({ kind: z.literal("EXTEND"), expiresAt: z.iso.datetime() }),
       z.strictObject({ kind: z.literal("SHORTEN"), expiresAt: z.iso.datetime() }),
-      z.strictObject({ kind: z.literal("DEVICES"), deviceLimit: z.number().int().positive().max(2147483647) }),
+      z.strictObject({ kind: z.literal("DEVICES"), deviceLimit: z.number().int().nonnegative().max(2147483647).nullable() }),
     ]), async (ctx, input) => {
       if (!panel?.accessWrites) throw new AppError(503, "PANEL_ACCESS_WRITES_DISABLED");
       await lockTerm(ctx.db, versionTarget(ctx));
@@ -512,8 +512,9 @@ export function panelAccessCommands(panel?: AssignmentPanel) {
       if (!binding?.remoteUserId || binding.panelInstance !== panel.instance || binding.origin !== panel.origin) throw new AppError(409, "SUBSCRIPTION_NOT_EDITABLE");
       let appliedExpiry: Date | undefined;
       if (input.kind === "DEVICES") {
-        await ctx.db.subscription.update({ where: { id: subscription.id }, data: { adminDeviceLimit: input.deviceLimit } });
+        await ctx.db.subscription.update({ where: { id: subscription.id }, data: { adminDeviceLimit: input.deviceLimit, adminDeviceLimitInherited: input.deviceLimit === null } });
         subscription.adminDeviceLimit = input.deviceLimit;
+        subscription.adminDeviceLimitInherited = input.deviceLimit === null;
       } else {
         const expiresAt = new Date(Math.max(+now, +new Date(input.expiresAt)));
         appliedExpiry = expiresAt;
@@ -539,7 +540,8 @@ export function panelAccessCommands(panel?: AssignmentPanel) {
           if (!basis) throw new AppError(409, "SUBSCRIPTION_NOT_EDITABLE");
           await ctx.db.periodGrant.create({ data: {
             subscriptionId: subscription.id, serial: tail.serial + 1, startAt, endAt: expiresAt,
-            deviceLimit: subscription.adminDeviceLimit ?? basis.deviceLimit, calendarVersion: 1, createdAt: now, adminCommandId: ctx.commandId,
+            // Extend the underlying grant. Overrides remain independent of period provenance.
+            deviceLimit: basis.deviceLimit, calendarVersion: 1, createdAt: now, adminCommandId: ctx.commandId,
           } });
         }
       }

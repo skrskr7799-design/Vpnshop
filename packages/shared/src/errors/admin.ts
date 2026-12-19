@@ -80,6 +80,7 @@ export const adminErrors = {
   INVITE_INVALID: { kind: "authentication", tone: "attention", recovery: "restart", title: "Требуется подтверждение", description: "Приглашение недействительно или срок его действия истёк. Запросите новое." },
   PANEL_ACCESS_NOT_IN_REVIEW: { kind: "conflict", tone: "attention", recovery: "refresh", title: "Условия изменились", description: "Операция больше не находится на сверке. Обновите данные." },
   PANEL_ADOPTION_ACTOR_REVOKED: { kind: "restriction", tone: "neutral", recovery: "none", title: "Действие недоступно", description: "Полномочия инициатора больше не подтверждены." },
+  PANEL_CONTACT_CONFLICT: { kind: "conflict", tone: "attention", recovery: "refresh", title: "Контакты не совпадают", description: "Проверьте подтверждённые контакты владельца и повторите сверку профиля." },
   PANEL_ADOPTION_PROOF_CHANGED: { kind: "conflict", tone: "attention", recovery: "refresh", title: "Условия изменились", description: "Данные подтверждения профиля изменились. Проверьте результаты сверки." },
   PANEL_ADOPTION_LOCAL_RIGHTS: { kind: "restriction", tone: "neutral", recovery: "none", title: "Действие недоступно", description: "Локальные права подписки не позволяют принять профиль." },
   PANEL_ADOPTION_REVISION_BUSY: { kind: "conflict", tone: "waiting", recovery: "check-result", title: "Требуется проверка", description: "Для подписки уже обрабатывается изменение. Проверьте результат перед продолжением." },

@@ -2601,7 +2601,7 @@ class ConfigurationEditor:
         if not previous:
             settings.pop(key, None)
         self.value(key, "Trusted proxy headers", "true" if direct else "false", choices)
-        self.value("REMNAWAVE_STAGING_SQUADS", "Internal squad UUIDs (comma separated)")
+        self.value("REMNAWAVE_STAGING_SQUADS", "Default Internal Squad UUID (one for new profiles, existing lists are preserved)")
         self.value("REMNAWAVE_SYNC_INTERVAL_SECONDS", "Sync seconds", "60")
         self.value("REMNAWAVE_INVENTORY_INTERVAL_SECONDS", "Inventory seconds", "10")
         self.value("REMNAWAVE_TRUSTED_DISCOVERY_TAG", "Trusted discovery tag", optional=True)

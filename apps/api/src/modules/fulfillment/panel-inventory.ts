@@ -84,7 +84,7 @@ export async function advancePanelInventory(panel: AssignmentPanel): Promise<num
         candidate?.userId && alreadySubscribed.has(candidate.userId) ? "PANEL_CONTACT_LOCAL_SUBSCRIPTION" : candidate?.code;
       const code = !binding ? unboundCode ?? "UNBOUND_PANEL_USER" : !await bindingIdentityMatches(db, binding.subscription.userId, panel, binding, remote, owners) ? "PANEL_IDENTITY_CONFLICT" :
         !desired ? "LOCAL_ASSIGNMENT_MISSING" : desired.enabled
-          ? remote.status !== "ACTIVE" || !coversProfile(remote, absoluteProfile(desired)) ? "PANEL_PROFILE_DRIFT" :
+          ? remote.status !== "ACTIVE" || !coversProfile(remote, absoluteProfile(desired, binding.confirmedRevision !== null ? remote.squads : undefined)) ? "PANEL_PROFILE_DRIFT" :
             desired.expiresAt && remote.expiresAt > desired.expiresAt ? "PANEL_EXTENSION_OBSERVED" : null
           : remote.status === "DISABLED" ? null : "PANEL_STATUS_DRIFT";
       const approval = automatic && candidate?.userId && remote.telegramId && !binding &&

@@ -46,6 +46,12 @@ let userId: string;
 let subscriptionId: string;
 let fixture: ReturnType<typeof mockPanel>;
 beforeEach(async () => {
+  vi.stubEnv("REMNAWAVE_REVISION_MODE", "staging");
+  vi.stubEnv("REMNAWAVE_STAGING_ORIGIN", "https://panel.example.invalid");
+  vi.stubEnv("REMNAWAVE_STAGING_LINK_ORIGIN", "https://links.example.invalid");
+  vi.stubEnv("REMNAWAVE_STAGING_TOKEN", "synthetic-only");
+  vi.stubEnv("REMNAWAVE_STAGING_INSTANCE", "staging-test");
+  vi.stubEnv("REMNAWAVE_STAGING_SQUADS", squad);
   fixture = mockPanel();
   await setup.$transaction(async db => {
     await db.$executeRaw`TRUNCATE "FulfillmentLease", "FulfillmentJob", "DesiredAssignment", "ServiceHold",
@@ -56,12 +62,31 @@ beforeEach(async () => {
     const user = await db.user.create({ data: { email: contacts.email, emailVerifiedAt: now,
       identities: { create: { provider: "TELEGRAM", providerId: String(contacts.telegramId), verifiedAt: now } } } });
     userId = user.id;
-    const sub = await db.subscription.create({ data: { userId, adoptedSquads: [squad] } });
+    const sub = await db.subscription.create({ data: { userId } });
     subscriptionId = sub.id;
     await db.periodGrant.create({ data: { subscriptionId, serial: 1, startAt: now, createdAt: now,
       endAt: new Date(+now + 86400000), calendarVersion: 1, deviceLimit: 3, adminCommandId: randomUUID() } });
     await projectAssignment(db, sub, now, "PERIOD_BOUNDARY");
   });
+});
+
+it("rejects incompatible overrides, unproven non-finite grants and the previous writer", async () => {
+  for (const deviceLimit of [0, null]) {
+    const now = new Date();
+    const data = { id: randomUUID(), subscriptionId, serial: 2, startAt: new Date(+now + 172800000),
+      endAt: new Date(+now + 259200000), createdAt: now, calendarVersion: 1, deviceLimit };
+    await expect(prisma.periodGrant.create({ data: { ...data, panelObservationId: randomUUID() } }))
+      .rejects.toThrow(/matching bound panel observation/);
+    await expect(setup.periodGrant.create({ data: { ...data, adminCommandId: randomUUID() } }))
+      .rejects.toThrow(/Missing imported device policy/);
+  }
+  await expect(prisma.subscription.update({ where: { id: subscriptionId },
+    data: { adminDeviceLimit: 0, adminDeviceLimitInherited: true } })).rejects.toThrow(/subscription_admin_policy/);
+  await expect(prisma.$transaction(async db => {
+    await db.$queryRaw`SELECT set_config('vpnshop.fulfillment_writer', 'revision-v1', true)`;
+    await db.fulfillmentJob.updateMany({ data: { status: "RUNNING", lockedAt: new Date() } });
+  })).rejects.toThrow(/revision lease protocol/);
+  expect(await prisma.periodGrant.count()).toBe(1);
 });
 
 async function claim() {
@@ -335,7 +360,7 @@ it.each(["verified", "manual", "expired", "revoked", "managed"])("initial author
         username: "initial", passwordHash: "fixture", deactivatedAt: mode === "revoked" ? new Date() : null } } } });
       const client = await db.user.create({ data: { email: "initial@example.invalid", emailVerifiedAt: manual ? null : new Date() } });
       userId = client.id;
-      const sub = await db.subscription.create({ data: { userId, adoptedSquads: [squad] } });
+      const sub = await db.subscription.create({ data: { userId } });
       subscriptionId = sub.id;
       const now = new Date(Date.now() - (mode === "expired" ? 31*60_000 : 0));
       const identity = await initialIdentity(db, userId, panel, [squad]);

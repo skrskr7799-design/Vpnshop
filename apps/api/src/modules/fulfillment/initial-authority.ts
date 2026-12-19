@@ -11,7 +11,7 @@ const authority = z.strictObject({ actorId: z.string().min(1), manual: z.boolean
 
 // Both processes can read these fields. Never put contact values or secrets in a receipt.
 export async function initialIdentity(db: Db, userId: string, panel: AssignmentPanel, squads: readonly string[]) {
-  if (!panel.accessWrites || !squads.length || squads.some(id => !panel.allowedSquads?.includes(id))) return null;
+  if (!panel.accessWrites || squads.length !== 1 || squads.some(id => !panel.allowedSquads?.includes(id))) return null;
   const user = await db.user.findUnique({ where: { id: userId }, select: {
     role: true, status: true, activationRequired: true, mztNameRequired: true, remnawaveUserId: true,
     email: true, emailVerifiedAt: true, updatedAt: true,

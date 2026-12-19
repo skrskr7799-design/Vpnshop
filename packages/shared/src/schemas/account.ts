@@ -18,7 +18,7 @@ export const ownerOrderDetailSchema = ownerOrderSummarySchema.extend({
 
 const termType = z.enum(["FINITE", "UNLIMITED"]).nullable().optional();
 export const periodSchema = z.object({
-  id: z.string(), orderId: z.string().nullable(), kind: z.enum(["PURCHASE", "COMPENSATION", "PANEL", "ADMIN"]), deviceLimit: z.number(), serial: z.number(), startAt: z.iso.datetime(), endAt: z.iso.datetime(),
+  id: z.string(), orderId: z.string().nullable(), kind: z.enum(["PURCHASE", "COMPENSATION", "PANEL", "ADMIN"]), deviceLimit: z.number().int().nonnegative().nullable(), serial: z.number(), startAt: z.iso.datetime(), endAt: z.iso.datetime(),
   termType, effectiveEndAt: z.iso.datetime(), snapshot: orderSnapshotSchema.nullable(),
   adjustments: z.array(z.object({ id: z.string(), effectiveAt: z.iso.datetime(), kind: z.string() })),
 });

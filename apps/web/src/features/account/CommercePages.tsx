@@ -59,45 +59,51 @@ function InfinityChronograph({ showLabel = true }: { showLabel?: boolean }) {
 // The existing clock supports an empty dial. Keep its maze and omit the progress ring.
 function SubscriptionSummary(props: Parameters<typeof SubscriptionHero>[0]) {
   const sub = props.summary.subscription;
-  const unlimitedReady = sub?.termType === "UNLIMITED" && sub.rightStatus === "ACTIVE" && displayDelivery(sub) === "READY";
+  const unlimited = sub?.termType === "UNLIMITED";
+  const specialLimit = sub?.currentPeriod && !sub.currentPeriod.deviceLimit;
+  const ready = (unlimited || specialLimit) && sub.rightStatus === "ACTIVE" && displayDelivery(sub) === "READY";
   // Share the finite hero's owner/session-scoped cache; never fetch registrations for an unavailable entitlement.
-  const devices = useOwner<OwnerDevices>(unlimitedReady ? "/me/subscription/devices" : null);
-  const deviceCount = unlimitedReady && devices.isSuccess ? devices.data.total : undefined;
-  if (sub?.termType !== "UNLIMITED") return <SubscriptionHero {...props} />;
+  const devices = useOwner<OwnerDevices>(ready ? "/me/subscription/devices" : null);
+  const deviceCount = ready && devices.isSuccess ? devices.data.total : undefined;
+  if (!sub || (!unlimited && !specialLimit)) return <SubscriptionHero {...props} />;
+  const days = !unlimited && sub.coverageEndsAt
+    ? Math.max(0, Math.ceil((Date.parse(sub.coverageEndsAt) - Date.parse(props.summary.serverTime)) / 86_400_000)) : null;
+  const expiring = !!ready && days !== null && days > 0 && days <= 7;
   const delivery = displayDelivery(sub);
   const held = sub.rightStatus === "HELD" || delivery === "HELD";
   const review = sub.rightStatus === "LEGACY_REVIEW" || delivery === "REVIEW";
   const waiting = sub.rightStatus === "ACTIVE" &&
     (delivery === "WAITING" || delivery === "NOT_REQUESTED" || delivery === "SCHEDULED");
   const deliveryOrder = waiting ? sub.currentPeriod?.orderId : null;
-  const linkDisabled = unlimitedReady && sub.linkAllowed === false;
+  const linkDisabled = ready && sub.linkAllowed === false;
   const primary = held || review ? { path: "/account/support", label: "Написать в поддержку" }
     : deliveryOrder ? { path: "/account/orders/" + deliveryOrder, label: "Открыть заказ" }
-    : unlimitedReady && !linkDisabled ? { path: "/account/connect", label: deviceCount === 0 ? "Подключить устройство" : "Перейти к подключению" }
+    : ready && !linkDisabled ? { path: "/account/connect", label: deviceCount === 0 ? "Подключить устройство" : "Перейти к подключению" }
     : props.onSubscription ? null : { path: "/account/subscription", label: "Управлять подпиской" };
   const detail = held ? "Обратитесь в поддержку для уточнения причины приостановки."
     : review ? "Подключение требует проверки. Обратитесь в поддержку."
     : linkDisabled ? "Подписка действует, но получение ссылки ограничено."
-    : unlimitedReady ? "Без необходимости продления."
+    : ready && !unlimited && sub.coverageEndsAt ? "Действует до " + date(sub.coverageEndsAt)
+    : ready ? "Без необходимости продления."
     : deliveryOrder ? "Подписка оформлена. Подготавливаем данные для подключения."
     : sub.rightStatus === "SCHEDULED" ? "Данные для подключения станут доступны после начала подписки и подготовки подключения."
     : sub.rightStatus === "EXPIRED" ? "Срок доступа истёк."
     : "Данные для подключения пока не готовы.";
   return <Card className="mzt-subscription-summary" geometry="cipher-duo" geometrySize="panel">
     <div className="mzt-subscription-summary__detail">
-      <StatusView presentation={linkDisabled ? subscriptionConnectionStatus(sub.rightStatus, delivery, sub.linkAllowed) : subscriptionHeroStatus(sub.rightStatus, delivery, false)} />
-      <h2>Бессрочная подписка</h2>
+      <StatusView presentation={linkDisabled ? subscriptionConnectionStatus(sub.rightStatus, delivery, sub.linkAllowed) : subscriptionHeroStatus(sub.rightStatus, delivery, expiring)} />
+      <h2>{unlimited ? "Бессрочная подписка" : "Подписка"}</h2>
       <p className="mz-muted">{detail}</p>
       {sub.currentPeriod && <div className="mzt-hero-devices"><MonitorIcon size={18} />
-        <span className="mzt-hero-devices__label">{deviceCount === undefined ? `Лимит устройств: ${sub.currentPeriod.deviceLimit}`
-          : `Зарегистрировано устройств: ${deviceCount} из ${devices.data?.limit ?? sub.currentPeriod.deviceLimit}`}</span>
+        <span className="mzt-hero-devices__label">{registrationLabel(deviceCount, devices.data ? devices.data.limit : sub.currentPeriod.deviceLimit)}</span>
         <InfoTip label="Как учитываются устройства" text="Здесь показаны регистрации устройств. Количество подключений к VPN может отличаться." />
       </div>}
       {primary && <div className="mz-actions mzt-subscription-summary__actions">
         <Link className={buttonClass()} to={primary.path}>{primary.label}</Link>
       </div>}
     </div>
-    <InfinityChronograph />
+    {unlimited ? <InfinityChronograph /> :
+      <div className="mzt-hero-clock"><SubscriptionChronograph days={days} warning={expiring} /></div>}
   </Card>;
 }
 
@@ -465,4 +471,9 @@ export function SubscriptionPage() {
         </>}
       />} />
   </>;
+}
+
+function registrationLabel(count: number | undefined, limit: number | null) {
+  if (count === undefined) return "Лимит устройств: " + (limit || deviceCountText(limit));
+  return "Зарегистрировано устройств: " + count + (limit ? " из " + limit : " · " + deviceCountText(limit));
 }

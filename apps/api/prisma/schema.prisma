@@ -625,6 +625,9 @@ model OrderAllocation {
 
 model Subscription {
   adminDeviceLimit Int?
+  adminDeviceLimitInherited Boolean @default(false)
+  adoptedProfile Boolean @default(false)
+  adoptedDeviceLimit Int?
   adminShortenRevision Int?
   adminShortenAt DateTime?
   adoptedSquads String[] @default([])
@@ -658,7 +661,7 @@ model PeriodGrant {
   endAt           DateTime
   createdAt       DateTime
   calendarVersion Int
-  deviceLimit     Int
+  deviceLimit     Int?
 
   subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
   order Order? @relation(fields: [orderId], references: [id], onDelete: Restrict)

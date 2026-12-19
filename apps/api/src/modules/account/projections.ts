@@ -1,3 +1,4 @@
+import { effectiveLimit } from "../subscriptions/device-policy";
 import { currentEnd, termType } from "../subscriptions/term";
 import { periodEnd } from "../subscriptions/store";
 import { legacyOwnerMatches } from "../fulfillment/legacy-binding";
@@ -67,7 +68,7 @@ export async function subscriptionOverview(userId: string, panel?: AssignmentPan
     const rightStatus = sub.legacyUnverified ? "LEGACY_REVIEW" : sub.holds.length || sub.panelBinding?.blockedReason ? "HELD"
       : active ? "ACTIVE" : remaining.length ? "SCHEDULED" : tail ? "EXPIRED" : "EMPTY";
     const delivery = await subscriptionDelivery(db, panel, now, sub, rightStatus, active?.id ?? null, assignment);
-    return { serverTime, subscription: { id: sub.id, rightStatus, linkAllowed: await subscriptionLinkAllowed(db, userId), currentPeriod: active && { ...periodDto(active), deviceLimit: sub.adminDeviceLimit ?? active.deviceLimit },
+    return { serverTime, subscription: { id: sub.id, rightStatus, linkAllowed: await subscriptionLinkAllowed(db, userId), currentPeriod: active && { ...periodDto(active), deviceLimit: effectiveLimit(sub, active.deviceLimit) },
       termType: termType(end), coverageEndsAt: end?.toISOString() ?? null, paidThroughAt: last ? boundary(last).toISOString() : null,
       nextBoundaryAt: sub.nextBoundaryAt?.toISOString() ?? null, delivery: {
         ...delivery,

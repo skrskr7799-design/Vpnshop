@@ -474,6 +474,22 @@ export function AccessActions({ row, section }: { row: Row; section: "account" |
   </>;
 }
 
+function DeviceLimitAction({ row, revision, onActivityChange }: {
+  row: Row; revision: number; onActivityChange?: (active: boolean) => void;
+}) {
+  const [inherit, setInherit] = useState(false);
+  return <Action embedded title="Изменить лимит устройств" operation="subscription.change" permission="subscription:adjust"
+    target={row.id} version={revision} context={subscriptionChangeContext(row)} onActivityChange={onActivityChange}
+    payload={inherit ? { kind: "DEVICES", deviceLimit: null } : { kind: "DEVICES" }}
+    fields={inherit ? [] : [{ name: "deviceLimit", label: "Новый лимит", type: "number" }]}
+    renderFields={pending => <>
+      <Checkbox checked={inherit} disabled={pending} onChange={event => setInherit(event.target.checked)}>Наследовать лимит панели</Checkbox>
+      {!inherit && <FormField label="Новый лимит" hint="0 — без ограничения">{control =>
+        <PrecisionInput {...control} name="deviceLimit" type="number" unit="шт." leadingIcon={MonitorIcon}
+          min={0} max={2147483647} required disabled={pending}/>}</FormField>}
+    </>}/>;
+}
+
 // Keep the existing command instances, permission checks and execution policy.
 function SubscriptionAdditionalActions({ row, revision, canChange }: { row: Row; revision: number; canChange: boolean }) {
   const canAccess = useCan("access:write");
@@ -485,9 +501,7 @@ function SubscriptionAdditionalActions({ row, revision, canChange }: { row: Row;
   const items: CommandDockItem[] = [];
   if (canAdjust && canChange) {
     items.push({ id: "devices", label: "Изменить лимит устройств", group: "Параметры подписки", icon: <MonitorIcon size={20}/>,
-      content: <Action embedded title="Изменить лимит устройств" operation="subscription.change" permission="subscription:adjust"
-        target={row.id} version={revision} context={subscriptionChangeContext(row)} payload={{ kind: "DEVICES" }}
-        fields={[{ name: "deviceLimit", label: "Новый лимит", type: "number", precision: { unit: "шт.", icon: MonitorIcon } }]} onActivityChange={activity.devices} /> });
+      content: <DeviceLimitAction row={row} revision={revision} onActivityChange={activity.devices} /> });
     items.push({ id: "shorten", label: "Сократить подписку", group: "Параметры подписки", impact: "critical", icon: <CalendarMinusIcon size={20}/>,
       content: <Action embedded title="Сократить подписку" operation="subscription.change" permission="subscription:adjust"
         target={row.id} version={revision} context={subscriptionChangeContext(row)} payload={{ kind: "SHORTEN" }}

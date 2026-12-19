@@ -16,7 +16,7 @@ export type PanelUser = {
   tag?: string | null;
 };
 
-export type AbsoluteProfile = { expiresAt: Date; deviceLimit: number; squads: string[] };
+export type AbsoluteProfile = { expiresAt: Date; deviceLimit: number | null; squads: string[] };
 
 export type ContactSearch = {
   users: PanelUser[];
@@ -47,7 +47,7 @@ export interface AssignmentPanel {
   readBack(id: number): Promise<PanelUser | null>;
   createUser(username: string, marker: string, profile: AbsoluteProfile, contacts?: PanelContacts): Promise<void>;
   updateContacts?(id: number, contacts: PanelContacts): Promise<void>;
-  updateAbsoluteProfile(id: number, profile: AbsoluteProfile): Promise<void>;
+  updateAbsoluteProfile(id: number, profile: AbsoluteProfile, changeLimit?: boolean): Promise<void>;
   disableUser(id: number): Promise<void>;
   enableUser(id: number): Promise<void>;
   readUsersPage?(offset: number, limit: number): Promise<{ users: PanelUser[]; total: number }>;
@@ -115,12 +115,14 @@ export function assignmentPanel(client: RemnawaveClient, installation: {
       return user ? normalizePanelUser(user) : null;
     },
     async createUser(username, marker, profile, contacts) {
+      if (profile.deviceLimit === null || profile.deviceLimit <= 0 || profile.squads.length !== 1)
+        throw new Error("Invalid initial profile");
       await client.createUser({ username, description: marker, expireAt: profile.expiresAt,
         hwidDeviceLimit: profile.deviceLimit, activeInternalSquads: profile.squads, ...(installation.contactWrites && contacts) });
     },
-    async updateAbsoluteProfile(id, profile) {
-      await client.updateUser({ id, expireAt: profile.expiresAt, hwidDeviceLimit: profile.deviceLimit,
-        activeInternalSquads: profile.squads });
+    async updateAbsoluteProfile(id, profile, changeLimit = false) {
+      await client.updateUser({ id, expireAt: profile.expiresAt,
+        ...(changeLimit && { hwidDeviceLimit: profile.deviceLimit }) });
     },
     ...(installation.contactWrites && { async updateContacts(id: number, contacts: PanelContacts) {
       await client.updateUser({ id, ...contacts });

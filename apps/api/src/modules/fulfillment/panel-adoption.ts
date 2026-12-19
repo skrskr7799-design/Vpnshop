@@ -65,11 +65,17 @@ function matchesContacts(remote: PanelUser, contacts: PanelContacts) {
     (remote.telegramId == null || remote.telegramId === contacts.telegramId);
 }
 
+function validPolicy(profile: PanelUser) {
+  const limit = profile.deviceLimit;
+  return (limit === null || (Number.isInteger(limit) && limit >= 0 && limit <= 2147483647)) &&
+    new Set(profile.squads).size === profile.squads.length &&
+    profile.squads.every(id => /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id));
+}
+
 function profileProof(panel: AssignmentPanel, profile: PanelUser | null, candidate: PanelInventoryFinding, now: Date) {
   return profile && Number.isSafeInteger(profile.id) && BigInt(profile.id) === candidate.remoteUserId &&
     !!profile.marker && profile.tag === panel.discoveryTag && profile.status === "ACTIVE" && profile.expiresAt > now &&
-    Number.isInteger(profile.deviceLimit) && profile.deviceLimit! > 0 && profile.squads.length > 0 &&
-    profile.squads.every(id => panel.allowedSquads?.includes(id));
+    validPolicy(profile);
 }
 
 export async function advancePanelAdoption(panel: AssignmentPanel) {
@@ -108,7 +114,9 @@ export async function advancePanelAdoption(panel: AssignmentPanel) {
       remote = await inspectLegacy(panel, finding, leaseId, contacts, policy);
     } else {
       remote = await panel.readBack(Number(finding.remoteUserId));
-      if (!remote || !profileProof(panel, remote, finding, now) || !matchesContacts(remote, contacts)) {
+      if (remote && !validPolicy(remote)) return review("PANEL_ADOPTION_PARAMETERS");
+      if (remote && !matchesContacts(remote, contacts)) return review("PANEL_CONTACT_CONFLICT");
+      if (!remote || !profileProof(panel, remote, finding, now)) {
         return review("PANEL_ADOPTION_PROOF_CHANGED");
       }
       const lookups: Array<["email" | "telegramId", string]> = [];
@@ -119,7 +127,10 @@ export async function advancePanelAdoption(panel: AssignmentPanel) {
         if (result.total !== result.users.length) return review("PANEL_CONTACT_AMBIGUOUS");
         const exact = result.users.filter(row => field === "email" ? row.email?.toLowerCase() === value : String(row.telegramId) === value);
         const current = exact[0];
-        if (exact.length !== 1 || !current || !profileProof(panel, current, finding, now) ||
+        if (exact.length !== 1 || !current) return review("PANEL_CONTACT_AMBIGUOUS");
+        if (+current.expiresAt !== +remote.expiresAt || current.deviceLimit !== remote.deviceLimit ||
+            [...current.squads].sort().join() !== [...remote.squads].sort().join()) return review("PANEL_ADOPTION_PROOF_CHANGED");
+        if (!profileProof(panel, current, finding, now) ||
             current.username !== remote.username || current.marker !== remote.marker ||
             current.email?.toLowerCase() !== remote.email?.toLowerCase() || current.telegramId !== remote.telegramId ||
             !matchesContacts(current, contacts)) {
@@ -157,9 +168,11 @@ export async function advancePanelAdoption(panel: AssignmentPanel) {
         const current = await confirmedPanelContacts(db, userId, "first-create");
         if (!policy || current.email !== contacts.email || current.telegramId !== contacts.telegramId ||
             !legacyProof(profile, policy, finding, current, at)) throw new AppError(409, "PANEL_ADOPTION_PROOF_CHANGED");
-      } else if (!profileProof(panel, profile, finding, at) || !await eligibleFinding(db, panel, finding) ||
-          !matchesContacts(profile, await confirmedPanelContacts(db, userId))) {
-        throw new AppError(409, "PANEL_ADOPTION_PROOF_CHANGED");
+      } else {
+        if (!await eligibleFinding(db, panel, finding)) throw new AppError(409, "PANEL_CANDIDATE_STALE");
+        if (!profileProof(panel, profile, finding, at)) throw new AppError(409, "PANEL_ADOPTION_PROOF_CHANGED");
+        if (!matchesContacts(profile, await confirmedPanelContacts(db, userId)))
+          throw new AppError(409, "PANEL_CONTACT_CONFLICT");
       }
       // Payment allocation takes the same unique subscription key and row lock.
       const subscription = await createSubscription(db, userId);
@@ -174,11 +187,9 @@ export async function advancePanelAdoption(panel: AssignmentPanel) {
       const tail = await periodTail(db, subscription.id);
       const resolving = subscription.revision !== 0;
       if (automatic) {
-        if (resolving || binding || tail.serial || subscription.adminDeviceLimit !== null || subscription.adoptedSquads.length ||
+        if (resolving || binding || tail.serial || subscription.adminDeviceLimit !== null || subscription.adminDeviceLimitInherited || subscription.adoptedProfile || subscription.adoptedSquads.length ||
             await db.serviceHold.findFirst({ where: { subscriptionId: subscription.id, releasedAt: null } }))
           throw new AppError(409, "PANEL_ADOPTION_LOCAL_RIGHTS");
-        subscription.adoptedSquads = profile.squads;
-        await db.subscription.update({ where: { id: subscription.id }, data: { adoptedSquads: profile.squads } });
       } else if (resolving) {
         const periods = await db.periodGrant.findMany({ where: { subscriptionId: subscription.id, endAt: { gt: at } },
           include: { adjustment: true }, orderBy: { startAt: "asc" } });
@@ -196,8 +207,10 @@ export async function advancePanelAdoption(panel: AssignmentPanel) {
         });
         const resolvable = !held && (!binding?.blockedReason || binding.blockedReason === "PANEL_IDENTITY_CONFLICT") && continuous &&
           (!localEnd || +coverage === +localEnd) &&
-          (!subscription.adminDeviceLimit || subscription.adminDeviceLimit === profile.deviceLimit) &&
-          future.every(period => period.deviceLimit <= profile.deviceLimit!) &&
+          (!subscription.adminDeviceLimitInherited || profile.deviceLimit === null) &&
+          (subscription.adminDeviceLimit === null || subscription.adminDeviceLimit === profile.deviceLimit) &&
+          future.every(period => period.deviceLimit === profile.deviceLimit || profile.deviceLimit === 0 ||
+            (profile.deviceLimit !== null && period.deviceLimit !== null && period.deviceLimit > 0 && period.deviceLimit <= profile.deviceLimit)) &&
           (profile.expiresAt >= resultEnd || !!panel.accessWrites);
         const approval = createHash("sha256").update(JSON.stringify([finding.id, subscription.revision, profile.id,
           profile.username, profile.marker, profile.expiresAt, profile.deviceLimit, [...profile.squads].sort(),
@@ -212,12 +225,10 @@ export async function advancePanelAdoption(panel: AssignmentPanel) {
           } });
           return;
         }
-        await db.subscription.update({ where: { id: subscription.id }, data: {
-          adminDeviceLimit: profile.deviceLimit, adoptedSquads: profile.squads,
-        } });
-        subscription.adminDeviceLimit = profile.deviceLimit;
-        subscription.adoptedSquads = profile.squads;
       }
+      const policySnapshot = { adoptedProfile: true, adoptedDeviceLimit: profile.deviceLimit, adoptedSquads: profile.squads };
+      await db.subscription.update({ where: { id: subscription.id }, data: policySnapshot });
+      Object.assign(subscription, policySnapshot);
       const baseline = await projectAssignment(db, subscription, at, "PANEL_ADOPTION_BASELINE", true);
       const identity = { username: profile.username, marker: automatic
         ? legacyMarker(userId, panel.instance, panel.origin, profile.id, profile.username, profile.createdAt!, contacts.telegramId!)
@@ -237,7 +248,7 @@ export async function advancePanelAdoption(panel: AssignmentPanel) {
       const startAt = new Date(Math.max(+at, +(tail.endAt ?? at)));
       const period = profile.expiresAt > startAt ? await db.periodGrant.create({ data: {
         subscriptionId: subscription.id, serial: tail.serial + 1, startAt, endAt: profile.expiresAt, createdAt: at,
-        deviceLimit: profile.deviceLimit!, calendarVersion: 1, panelObservationId: observation.id,
+        deviceLimit: profile.deviceLimit, calendarVersion: 1, panelObservationId: observation.id,
       } }) : null;
       await projectAssignment(db, { ...subscription, revision: baseline.revision }, at,
         resolving ? "PANEL_PROFILE_RESOLVED" : "PANEL_PROFILE_ADOPTED", true);

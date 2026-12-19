@@ -40,9 +40,9 @@ async function checkVisible(panel: AssignmentPanel, contacts: PanelContacts, gua
   }
 }
 
-export function absoluteProfile(desired: DesiredAssignment): AbsoluteProfile {
-  if (!desired.expiresAt || desired.deviceLimit === null) throw new RevisionReview("INVALID_TARGET_PROFILE");
-  return { expiresAt: desired.expiresAt, deviceLimit: desired.deviceLimit, squads: desired.internalSquads };
+export function absoluteProfile(desired: DesiredAssignment, observedSquads?: string[]): AbsoluteProfile {
+  if (!desired.enabled || !desired.expiresAt) throw new RevisionReview("INVALID_TARGET_PROFILE");
+  return { expiresAt: desired.expiresAt, deviceLimit: desired.deviceLimit, squads: observedSquads ?? desired.internalSquads };
 }
 
 export async function processRevision(job: RevisionJob, panel: AssignmentPanel) {
@@ -99,7 +99,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
 
   try {
     if (job.attempts > maxAttempts) throw new RevisionReview("ATTEMPT_BUDGET_EXHAUSTED");
-    const target = await guardedRevision(job, budget, async (db, desired, _now, importedExtension, inactiveCutoff) => {
+    const target = await guardedRevision(job, budget, async (db, desired, _now, importedExtension, inactiveCutoff, adopted) => {
       const [mzt] = await db.$queryRaw<{ name: string }[]>`
         SELECT name
         FROM "MztName"
@@ -118,7 +118,9 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
       if (!binding || binding.panelInstance !== panel.instance || binding.origin !== panel.origin) {
         throw new RevisionReview("PANEL_INSTALLATION_CONFLICT");
       }
-      if (desired.enabled && panel.allowedSquads && desired.internalSquads.some(id => !panel.allowedSquads?.includes(id))) {
+      if (adopted && !binding.remoteUserId) throw new RevisionReview("PANEL_IDENTITY_CONFLICT");
+      if (desired.enabled && !binding.remoteUserId && !binding.createDispatched && (desired.internalSquads.length !== 1 ||
+          (panel.allowedSquads && !panel.allowedSquads.includes(desired.internalSquads[0]!)))) {
         throw new RevisionReview("STAGING_SQUAD_UNAPPROVED");
       }
       const previous = binding.confirmedRevision === null ? null : await db.desiredAssignment.findUnique({
@@ -131,7 +133,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
       const importedBoundary = binding.legacyCreatedAt && !desired.enabled && desired.reason === "PERIOD_BOUNDARY" && !held &&
         (await db.periodGrant.findFirst({ where: { subscriptionId: job.subscriptionId },
           orderBy: { serial: "desc" }, select: { panelObservationId: true } }))?.panelObservationId;
-      return { desired, binding, previous, held, importedExtension, inactiveCutoff, importedBoundary };
+      return { adopted, desired, binding, previous, held, importedExtension, inactiveCutoff, importedBoundary };
     });
     if (target.desired.reason.startsWith("ADMIN_") && !panel.accessWrites) {
       // A reserved create may still be verified, never repeated or patched under a closed gate.
@@ -140,11 +142,12 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
       readOnly = true;
     }
     let { binding } = target;
-    if (binding.legacyCreatedAt) {
-      legacyBinding = binding;
-      readOnly = !!target.importedBoundary || (target.importedExtension &&
-        !target.desired.reason.startsWith("ADMIN_") && target.desired.reason !== "SERVICE_HOLD_RELEASED");
-    }
+    const panelOwnedSquads = binding.remoteUserId !== null && binding.confirmedRevision !== null;
+    if (binding.legacyCreatedAt) legacyBinding = binding;
+    const observeImport = (target.adopted || binding.legacyCreatedAt) && target.importedExtension &&
+      !target.desired.reason.startsWith("ADMIN_") && target.desired.reason !== "SERVICE_HOLD_RELEASED" &&
+      target.desired.reason !== "PANEL_PROFILE_RESOLVED";
+    if (target.importedBoundary || observeImport) readOnly = true;
     if (binding.blockedReason && (target.desired.enabled || target.desired.reason === "PERIOD_BOUNDARY" || target.desired.reason.startsWith("ADMIN_"))) throw new RevisionReview(binding.blockedReason);
     if (target.desired.reason === initialReason && !binding.legacyCreatedAt && binding.confirmedRevision === null && job.verificationEpoch > 0) {
       const receipt = await managedReceipt(prisma, job.id);
@@ -190,11 +193,17 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
       if (!user) throw new RemnawaveError("unavailable", null, "Create requires read-back");
     }
     if (user) {
+      // Once verified, membership is panel-owned for both Managed and Adopted profiles.
+      // A reserved first create still requires the exact original issuance profile.
+      if (panelOwnedSquads && target.desired.enabled) {
+        target.desired.internalSquads = user.squads;
+        if (target.previous) target.previous.internalSquads = user.squads;
+      }
       if (managed) {
         // On recovery, never patch a conflicting or partially created profile.
         readOnly = true;
         const verified = await guardedRevision(job, budget, db => confirmedPanelContacts(db, job.userId, "first-create"));
-        if (user.status !== "ACTIVE" || !matchesProfile(user, absoluteProfile(target.desired)))
+        if (user.status !== "ACTIVE" || !matchesProfile(user, absoluteProfile(target.desired, panelOwnedSquads ? user.squads : undefined)))
           throw new RevisionReview("PANEL_PROFILE_DRIFT");
         if ((user.email != null && user.email.toLowerCase() !== verified.email) ||
             (user.telegramId != null && user.telegramId !== verified.telegramId) ||
@@ -234,7 +243,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
           disableConfirmed = user?.status === "DISABLED";
         }
         if (user?.status === "DISABLED" && cutoff && +user.expiresAt !== +cutoff) {
-          if (binding.confirmedRevision === job.revision || user.deviceLimit === null) throw new RevisionReview("PANEL_PROFILE_DRIFT");
+          if (binding.confirmedRevision === job.revision) throw new RevisionReview("PANEL_PROFILE_DRIFT");
           const profile = { expiresAt: cutoff, deviceLimit: user.deviceLimit, squads: user.squads };
           const id = user.id;
           await write(() => panel.updateAbsoluteProfile(id, profile));
@@ -244,6 +253,9 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
         const profile = absoluteProfile(target.desired);
         if (user.status === "LIMITED") throw new RevisionReview("PANEL_LIMITED");
         if (user.status === "DISABLED" && !binding.disabledByShop) throw new RevisionReview("MANUAL_DISABLE_REVIEW");
+        const changeLimit = user.deviceLimit !== profile.deviceLimit;
+        if (target.adopted && changeLimit && target.desired.reason !== "ADMIN_DEVICES")
+          throw new RevisionReview("PANEL_PROFILE_DRIFT");
         const exactTerm = target.desired.reason === "ADMIN_SHORTEN";
         const explicit = target.desired.reason.startsWith("ADMIN_");
         const adopt = target.desired.reason === "PANEL_PROFILE_RESOLVED";
@@ -258,11 +270,11 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
           if (adopt && !panel.accessWrites) throw new RevisionReview("PANEL_ACCESS_WRITES_DISABLED");
           const id = user.id;
           const expiresAt = !exactTerm && user.expiresAt > profile.expiresAt ? user.expiresAt : profile.expiresAt;
-          await write(() => panel.updateAbsoluteProfile(id, { ...profile, expiresAt }));
+          await write(() => panel.updateAbsoluteProfile(id, { ...profile, expiresAt }, changeLimit));
           user = await read(binding);
         }
         if (user?.status === "DISABLED" && binding.disabledByShop) {
-          if (!coversProfile(user, profile)) throw new RevisionReview("PROFILE_MISMATCH_BEFORE_ENABLE");
+          if (!coversProfile(user, panelOwnedSquads ? { ...profile, squads: user.squads } : profile)) throw new RevisionReview("PROFILE_MISMATCH_BEFORE_ENABLE");
           const id = user.id;
           // Consume the permit before sending enable.
           await write(() => panel.enableUser(id), { disabledByShop: false });
@@ -273,7 +285,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
       }
     }
     if (!readOnly && user?.status === "ACTIVE" && target.desired.enabled && panel.updateContacts &&
-        coversProfile(user, absoluteProfile(target.desired))) {
+        coversProfile(user, absoluteProfile(target.desired, panelOwnedSquads ? user.squads : undefined))) {
       const trusted = await contacts();
       const { patch, conflict } = contactChanges(user, trusted);
       if (conflict && target.desired.reason === initialReason && job.verificationEpoch > 0 &&

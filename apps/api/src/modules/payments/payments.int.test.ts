@@ -3,7 +3,7 @@ import { lockTerm } from "../subscriptions/term";
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { paymentResponseSchema } from "@vpn/shared";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { buildApp } from "../../app";
 import { env } from "../../config/env";
 import { prisma } from "../../lib/prisma";
@@ -40,7 +40,7 @@ beforeEach(async () => {
   account = await merchantAccount(fixture.adapter);
   app = await buildApp({ payments: fixture.adapter });
 });
-afterEach(async () => { await app?.close(); });
+afterEach(async () => { vi.unstubAllEnvs(); await app?.close(); });
 
 async function order(currency: "RUB" | "USD" = "RUB") {
   const plan = await prisma.plan.create({ data: { code: randomUUID(), name: "Test", deviceLimit: 5 } });
@@ -91,6 +91,32 @@ it("rejects a new payment for a pre-existing unpaid order until an unbound custo
   const unpaid = await checkout(unnamed.userId, randomUUID(), existing.offerVersionId!);
   expect((await create(unpaid.id, randomUUID(), "SBP", unnamed)).json()).toMatchObject({ error: { code: "MZT_PURCHASE_NAME_REQUIRED" } });
   expect(await prisma.payment.count({ where: { orderId: unpaid.id } })).toBe(0);
+});
+
+it("blocks new issuance before order and payment when default groups are ambiguous, preserves replay and verified renewal", async () => {
+  const first = await order();
+  const second = await order();
+  const key = randomUUID();
+  const started = await create(first.id, key);
+  expect(started.statusCode).toBe(201);
+  const instance = "staging-test";
+  const origin = "https://panel.example.invalid";
+  for (const [name, value] of Object.entries({
+    REMNAWAVE_ENABLED: "true", REMNAWAVE_REVISION_MODE: "staging", REMNAWAVE_STAGING_ORIGIN: origin,
+    REMNAWAVE_STAGING_LINK_ORIGIN: "https://links.example.invalid", REMNAWAVE_STAGING_TOKEN: "synthetic-only",
+    REMNAWAVE_STAGING_INSTANCE: instance,
+    REMNAWAVE_STAGING_SQUADS: "11111111-1111-4111-8111-111111111111,22222222-2222-4222-8222-222222222222",
+  })) vi.stubEnv(name, value);
+  await expect(checkout(buyer.userId, randomUUID(), second.offerVersionId!)).rejects.toMatchObject({ code: "PANEL_UNAVAILABLE", statusCode: 503 });
+  expect((await create(second.id)).json().error.code).toBe("PANEL_UNAVAILABLE");
+  expect((await create(first.id, key)).json().nextAction).toEqual({ type: "WAIT" });
+  expect(fixture.sent).toHaveLength(1);
+  expect(await prisma.order.count()).toBe(2);
+  const sub = await prisma.subscription.create({ data: { userId: buyer.userId } });
+  await prisma.panelBinding.create({ data: { subscriptionId: sub.id, panelInstance: instance, origin,
+    remoteUserId: 713n, username: "verified", marker: "verified", confirmedRevision: 1, confirmedAt: new Date() } });
+  await expect(checkout(buyer.userId, randomUUID(), second.offerVersionId!)).resolves.toMatchObject({ deviceLimit: 5 });
+  expect((await create(second.id)).statusCode).toBe(201);
 });
 
 it("creates one invoice despite parallel identical requests and protects both owner endpoints", async () => {
@@ -419,4 +445,23 @@ it("serializes unlimited admission against checkout and attempt, preserves repla
   expect(await prisma.orderAllocation.count()).toBe(0);
   expect(await prisma.periodGrant.count()).toBe(1);
   expect(await prisma.refundIntent.count()).toBe(0);
+});
+
+it.each([null, 0, 3])("blocks new incompatible payment and redirect for adopted policy %s without changing capture", async adoptedDeviceLimit => {
+  const first = await order();
+  const other = await order();
+  const key = randomUUID();
+  const started = await create(first.id, key);
+  const payment = await fetchPayment(started.json().attempt.id);
+  const sub = await prisma.subscription.create({ data: { userId: buyer.userId, adoptedProfile: true, adoptedDeviceLimit } });
+  await expect(checkout(buyer.userId, randomUUID(), other.offerVersionId!)).rejects.toMatchObject({ code: "RENEWAL_DEVICE_CONFLICT" });
+  expect((await create(other.id)).json().error.code).toBe("RENEWAL_DEVICE_CONFLICT");
+  expect((await create(first.id, key)).json().nextAction).toEqual({ type: "WAIT" });
+  expect(fixture.sent).toHaveLength(1);
+  await recordLookup(account, capture(payment));
+  const fact = await prisma.paymentTransaction.findFirstOrThrow();
+  expect(await allocateCapture(fact.id)).toMatchObject({ status: "ALLOCATED", grant: { deviceLimit: 5 } });
+  expect(await prisma.desiredAssignment.findFirst()).toMatchObject({ deviceLimit: adoptedDeviceLimit, internalSquads: [] });
+  await prisma.subscription.update({ where: { id: sub.id }, data: { adminDeviceLimit: 5 } });
+  expect((await create(other.id)).statusCode).toBe(201);
 });

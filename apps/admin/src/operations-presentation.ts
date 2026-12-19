@@ -13,7 +13,7 @@ export function describeWarningSeconds(value: unknown): string {
 /** Reviewed read projection only. Never compute the resulting rights or approval locally. */
 export type AdoptionPreview = {
   approval: string; resolvable: boolean; panelExpiresAt: string;
-  paidEndsAt: string | null; localEndAt: string | null; resultEndsAt: string; deviceLimit: number;
+  paidEndsAt: string | null; localEndAt: string | null; resultEndsAt: string; deviceLimit: number | null;
 };
 export function adoptionPreview(value: unknown): AdoptionPreview | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -22,7 +22,7 @@ export function adoptionPreview(value: unknown): AdoptionPreview | null {
   if (typeof row.approval !== "string" || !/^[a-f0-9]{64}$/.test(row.approval) || typeof row.resolvable !== "boolean" ||
       !instant(row.panelExpiresAt) || !instant(row.resultEndsAt) ||
       (row.paidEndsAt !== null && !instant(row.paidEndsAt)) || (row.localEndAt !== null && !instant(row.localEndAt)) ||
-      typeof row.deviceLimit !== "number" || !Number.isSafeInteger(row.deviceLimit) || row.deviceLimit <= 0) return null;
+      (row.deviceLimit !== null && (typeof row.deviceLimit !== "number" || !Number.isSafeInteger(row.deviceLimit) || row.deviceLimit < 0))) return null;
   return {approval:row.approval,resolvable:row.resolvable,panelExpiresAt:row.panelExpiresAt,
     paidEndsAt:row.paidEndsAt,localEndAt:row.localEndAt,resultEndsAt:row.resultEndsAt,deviceLimit:row.deviceLimit};
 }

@@ -37,14 +37,14 @@ export function DeviceCapacity({ total,limit,stale }: {total:unknown;limit:unkno
   const {registered,maximum,measured,over,free}=deviceCapacity(total,limit,stale);
   const number=(value:number|null)=>value===null?"—":formatInteger(value)??"—";
   return <section className="mzt-device-capacity" aria-label="Лимит зарегистрированных устройств">
-    <p>{number(registered)} {maximum===null ? "зарегистрировано" : "из "+number(maximum)}</p>
+    <p>{number(registered)} {!maximum ? "зарегистрировано" : "из "+number(maximum)}</p>
     {stale ? <p className="mz-muted">Последние доступные данные. Обновите список.</p> :
       measured && registered!==null && maximum!==null ? <>
         {maximum<=12 ? <div className="mzt-device-limit" aria-hidden="true">
           {Array.from({length:maximum},(_,i)=><span key={i} data-occupied={i<registered || undefined}/>)}
         </div> : <meter className="mzt-device-meter" aria-label="Использование лимита регистраций" min={0} max={maximum} value={Math.min(registered,maximum)}/>}
         <p className="mz-muted">{over ? "Количество регистраций превышает лимит" : "Свободно мест: "+number(free)}</p>
-      </> : <p className="mz-muted">{maximum===0 ? "Лимит регистраций: 0" : "Доля использования лимита неизвестна"}</p>}
+      </> : <p className="mz-muted">{limit===null ? "Лимит по настройкам панели" : maximum===0 ? "Без ограничения" : "Доля использования лимита неизвестна"}</p>}
   </section>;
 }
 
