@@ -47,4 +47,22 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
   ORDER BY c."createdAt" DESC, c.id DESC LIMIT 1;
 $$;
 REVOKE EXECUTE ON FUNCTION public.mzt_managed_create_receipt(text) FROM PUBLIC;
+
+-- Reject the old worker protocol before reserving writes after the upgrade.
+-- This is a compatibility fence, not a sandbox for arbitrary worker SQL.
+CREATE OR REPLACE FUNCTION public.vpnshop_require_lease_writer() RETURNS trigger LANGUAGE plpgsql AS $
+BEGIN
+  IF OLD."assignmentId" IS NOT NULL OR NEW."assignmentId" IS NOT NULL THEN
+    IF (current_setting('vpnshop.fulfillment_writer', true) = 'revision-v3' OR
+        (current_user <> 'mzt_worker' AND current_setting('vpnshop.fulfillment_writer', true) IN ('revision-v1','revision-v2')))
+       AND OLD."assignmentId" IS NOT DISTINCT FROM NEW."assignmentId" THEN RETURN NEW; END IF;
+    RAISE EXCEPTION 'RUNNING revision requires revision lease protocol';
+  END IF;
+  IF current_database() <> 'vpnshop_suite' OR current_user <> 'vpnshop_suite'
+     OR current_setting('vpnshop.fulfillment_writer', true) IS DISTINCT FROM 'lease-v1' THEN
+    RAISE EXCEPTION 'RUNNING job requires fulfillment lease protocol v1 on the disposable database';
+  END IF;
+  RETURN NEW;
+END;
+$;
 COMMIT;

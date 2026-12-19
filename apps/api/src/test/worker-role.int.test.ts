@@ -82,10 +82,12 @@ it("rejects incompatible overrides, unproven non-finite grants and the previous 
   }
   await expect(prisma.subscription.update({ where: { id: subscriptionId },
     data: { adminDeviceLimit: 0, adminDeviceLimitInherited: true } })).rejects.toThrow(/subscription_admin_policy/);
-  await expect(prisma.$transaction(async db => {
-    await db.$queryRaw`SELECT set_config('vpnshop.fulfillment_writer', 'revision-v1', true)`;
-    await db.fulfillmentJob.updateMany({ data: { status: "RUNNING", lockedAt: new Date() } });
-  })).rejects.toThrow(/revision lease protocol/);
+  for (const protocol of ["revision-v1", "revision-v2"]) {
+    await expect(prisma.$transaction(async db => {
+      await db.$queryRaw`SELECT set_config('vpnshop.fulfillment_writer', ${protocol}, true)`;
+      await db.fulfillmentJob.updateMany({ data: { status: "RUNNING", lockedAt: new Date() } });
+    })).rejects.toThrow(/revision lease protocol/);
+  }
   expect(await prisma.periodGrant.count()).toBe(1);
 });
 

@@ -23,7 +23,7 @@ export class Superseded extends Error {}
 export class RevisionReview extends Error {}
 export class LeaseWindowTooShort extends Error {}
 
-const markRevisionWriter = (db: Db) => db.$queryRaw`SELECT set_config('vpnshop.fulfillment_writer', 'revision-v2', true)`;
+const markRevisionWriter = (db: Db) => db.$queryRaw`SELECT set_config('vpnshop.fulfillment_writer', 'revision-v3', true)`;
 const maxWrites = 6;
 export const driftIntervalMs = 60_000;
 

@@ -2154,7 +2154,7 @@ it("projects the same local delivery evidence in registry, admin detail and owne
   } finally { await adminApp.close(); await app.close(); }
 });
 
-it.each(["verified","manual","lost","existing","race","denied","partial","duplicate","late","revoked","drift","stale","later","offline"])
+it.each(["verified","manual","lost","lost-revoked","lost-legacy","existing","race","denied","partial","duplicate","late","revoked","drift","stale","later","offline"])
 ("managed creation through the HTTP adapter: %s", async mode => {
   const { app, issue, client, owner, panel: scope } = await initialCase(mode === "manual");
   let armed = false;
@@ -2190,7 +2190,7 @@ it.each(["verified","manual","lost","existing","race","denied","partial","duplic
       return send(null, 409);
     }
     if (mode === "drift") remote.hwidDeviceLimit = 123;
-    if (mode === "lost") return res.destroy();
+    if (["lost","lost-revoked","lost-legacy"].includes(mode)) return res.destroy();
     send(remote);
   });
   server.listen(0, "127.0.0.1");
@@ -2231,12 +2231,15 @@ it.each(["verified","manual","lost","existing","race","denied","partial","duplic
     if (mode === "revoked") await prisma.staffCredential.update({ where: { userId: owner.userId }, data: { deactivatedAt: new Date() } });
     armed = true;
     await run();
-    if (mode === "lost" || mode === "race") {
+    if (["lost","lost-revoked","lost-legacy","race"].includes(mode)) {
       expect((await jobFor()).status).toBe("VERIFY_PENDING");
+      if (mode === "lost-revoked") await prisma.staffCredential.update({ where: { userId: owner.userId }, data: { deactivatedAt: new Date() } });
+      if (mode === "lost-legacy") await prisma.adminCommand.update({ where: { id: command.id },
+        data: { managedConfirmationId: null, managedCredentialVersion: null } });
       await due();
       await run();
     }
-    const ok = ["verified","manual","lost","later"].includes(mode);
+    const ok = ["verified","manual","lost","lost-revoked","lost-legacy","later"].includes(mode);
     expect(await jobFor()).toMatchObject({ id: job.id, status: ok ? "CONFIRMED" : mode === "offline" ? "RETRY_WAIT" : "NEEDS_REVIEW" });
     expect(writes).toBe(ok || ["late","race","drift"].includes(mode) ? 1 : 0);
     expect((await prisma.panelBinding.findFirstOrThrow()).remoteUserId).toBe(ok ? 7n : null);
