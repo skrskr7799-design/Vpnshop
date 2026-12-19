@@ -5,13 +5,14 @@ import { adminErrors } from "./admin";
 import { lookupError } from "./core";
 describe("contextual error registry baseline", () => {
   it("tracks expanded contextual definitions", () => {
-    expect([authErrors, accountErrors, adminErrors].map(x => Object.keys(x).length)).toEqual([49,49,96]);
-    expect(new Set([authErrors,accountErrors,adminErrors].flatMap(x => Object.keys(x))).size).toBe(155);
+    expect([authErrors, accountErrors, adminErrors].map(x => Object.keys(x).length)).toEqual([49,49,97]);
+    expect(new Set([authErrors,accountErrors,adminErrors].flatMap(x => Object.keys(x))).size).toBe(156);
     expect(adminErrors.REGISTRATION_REFERENCE_REQUIRED).toMatchObject({kind:"restriction",recovery:"refresh"});
     expect(adminErrors.INITIAL_GRANT_UNAVAILABLE).toMatchObject({kind:"restriction",recovery:"refresh"});
     expect(accountErrors.SUBSCRIPTION_UNLIMITED).toMatchObject({kind:"restriction",recovery:"refresh"});
     expect(accountErrors.RENEWAL_DEVICE_CONFLICT).toMatchObject({kind:"conflict",recovery:"contact-support"});
     expect(accountErrors.RENEWAL_TERM_CONFLICT).toMatchObject({kind:"conflict",recovery:"contact-support"});
+    expect(adminErrors.PANEL_CONTACT_CONFLICT).toMatchObject({kind:"conflict",recovery:"refresh"});
     expect(adminErrors.PAID_TERM_PROTECTED).toMatchObject({kind:"validation",recovery:"correct-input"});
   });
   it("retains customer and admin credential wording", () => {
