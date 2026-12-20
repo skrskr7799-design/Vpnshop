@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { initialPanel, mockPanel } from "./revision-panel";
+import { initialPanel, mockPanel, paidOrder, paidScope } from "./revision-panel";
 
 // The suite safety check already ran on vpnshop_suite. Use a separate migrated
 // template copy, with ops/db/grants.sql, on that same disposable server.
@@ -486,4 +486,32 @@ it("adaptive discovery imports an existing email profile under restricted mzt_wo
   } finally {
     await setup.adminOperationalSettings.deleteMany();
   }
+});
+
+it("commercial creation verifies paid allocation under mzt_worker without exposing payment data", async () => {
+  const { recordObservation } = await import("../modules/payments/ledger");
+  const { allocateObserved } = await import("../modules/subscriptions/allocation");
+  const owner = await setup.user.create({ data: { email: "paid@example.org", emailVerifiedAt: new Date() } });
+  await setup.fulfillmentJob.updateMany({ data: { nextAttemptAt: new Date(Date.now() + 3600000) } });
+  const commercialCreation = paidScope();
+  await setup.adminOperationalSettings.upsert({ where: { id: "default" },
+    create: { id: "default", commercialCreation }, update: { commercialCreation } });
+  const { merchant, payment } = await paidOrder(setup, owner, 5);
+  const fact = { externalPaymentId: payment.externalId!, merchantReference: payment.merchantReference,
+    status: "CONFIRMED", movement: { kind: "CAPTURE", amountMinor: "100", currency: "RUB", providerTime: new Date().toISOString(),
+      key: randomUUID(), originalMovementKey: null } } as const;
+  await setup.$transaction(async db => {
+    await recordObservation(db, merchant, fact, "LOOKUP");
+    await allocateObserved(db, merchant, fact.externalPaymentId, fact.merchantReference);
+  });
+  const work = (await claimRevision("restricted-paid",15000))!;
+  expect(work.userId).toBe(owner.id);
+  await expect(prisma.$queryRaw`SELECT "providerData" FROM "Payment" LIMIT 0`).rejects.toMatchObject({ meta: { code: "42501" } });
+  await expect(prisma.$executeRaw`UPDATE "AdminOperationalSettings" SET "commercialCreation"=NULL WHERE false`)
+    .rejects.toMatchObject({ meta: { code: "42501" } });
+  expect(await prisma.$queryRaw`SELECT mzt_paid_assignment(${work.assignmentId},${userId}) AS ok`).toEqual([{ ok: false }]);
+  await processRevision(work,fixture.panel);
+  expect(await prisma.fulfillmentJob.findUnique({ where: { id: work.id } })).toMatchObject({ status: "CONFIRMED", writes: 1 });
+  await expect(prisma.panelBinding.update({ where: { subscriptionId: work.subscriptionId },
+    data: { commercialReservation: {} } })).rejects.toThrow(/immutable/);
 });

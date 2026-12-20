@@ -23,6 +23,7 @@ import { useProductConfig } from "../../config";
 import type { OwnerDevices, OwnerSubscription, PanelAccessManagement } from "@vpn/shared";
 import { request } from "../../api/client";
 import { deviceCountText, date, displayDelivery, LoadState, useOwner } from "./account";
+import { discoveryRefreshInterval } from "./language";
 
 export function makeQr(value: string) {
   const qr = qrcode(0, "M");
@@ -37,7 +38,7 @@ export function makeQr(value: string) {
 }
 
 export function ConnectionCard({ compact = false, canChooseTariff = false }: { compact?: boolean; canChooseTariff?: boolean }) {
-  const query = useOwner<OwnerSubscription>("/me/subscription", 10_000);
+  const query = useOwner<OwnerSubscription>("/me/subscription", summary => discoveryRefreshInterval(summary) || (summary?.subscription ? 10_000 : false));
   const sub = query.data?.subscription;
   const access = useOwner<PanelAccessManagement>(sub?.rightStatus === "ACTIVE" ? "/me/subscription/management" : null, 10_000);
   const rotationPending = access.data?.actions.some(action => action.kind === "ROTATE" && ["QUEUED", "DISPATCHED", "REVIEW"].includes(action.status));

@@ -44,7 +44,7 @@ export function DeviceCapacity({ total,limit,stale }: {total:unknown;limit:unkno
           {Array.from({length:maximum},(_,i)=><span key={i} data-occupied={i<registered || undefined}/>)}
         </div> : <meter className="mzt-device-meter" aria-label="Использование лимита регистраций" min={0} max={maximum} value={Math.min(registered,maximum)}/>}
         <p className="mz-muted">{over ? "Количество регистраций превышает лимит" : "Свободно мест: "+number(free)}</p>
-      </> : <p className="mz-muted">{limit===null ? "Лимит по настройкам панели" : maximum===0 ? "Без ограничения" : "Доля использования лимита неизвестна"}</p>}
+      </> : limit===null ? null : <p className="mz-muted">{maximum===0 ? "Без ограничения" : "Доля использования лимита неизвестна"}</p>}
   </section>;
 }
 

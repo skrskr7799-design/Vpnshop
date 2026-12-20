@@ -25,6 +25,7 @@ export const periodSchema = z.object({
 
 export const subscriptionSummarySchema = z.object({
   serverTime: z.iso.datetime(),
+  discoveryState: z.enum(["SEARCHING","ADOPTING","WAITING_REVIEW","REVIEW"]).optional(),
   subscription: z.object({
     id: z.string(), rightStatus: z.enum(["ACTIVE", "HELD", "SCHEDULED", "EXPIRED", "EMPTY", "LEGACY_REVIEW"]),
     currentPeriod: periodSchema.nullable(), linkAllowed: z.boolean().optional(),

@@ -14,6 +14,7 @@ import { RevisionReview } from "./revision.queue";
 import { backoffMs } from "./fulfillment.backoff";
 
 export const contactCandidate = "PANEL_VISIBLE_CANDIDATE";
+export const rejectedContact = "PANEL_ADOPTION_REJECTED";
 export const contactWindow = 30 * 60_000;
 export const searchBudget = (panel: AssignmentPanel) => 22 * panel.timeoutMs + 30_000;
 
@@ -188,17 +189,28 @@ export async function discover(panel: AssignmentPanel, run: PanelInventory, leas
     // A completed fresh visible result replaces historical targeted findings, not
     // the independent full-scan veto or the strict proof required for creation.
     // Failed/incomplete/canceled searches must never clear existing conflicts.
+    const snapshot = candidate && current && !code ? contactSnapshot(current, userId, contacts, candidate) : null;
+    // Rejecting an exact snapshot survives rescans and policy changes, not a change
+    // in identity or terms. A rejection never counts as a negative search.
+    const rejected = snapshot && candidate ? await db.panelInventoryFinding.findFirst({ where: {
+      userId, remoteUserId: BigInt(candidate.id), code: contactCandidate, adoptionState: "REJECTED",
+      adoptionApproval: { endsWith: ":" + snapshot.split(":").at(-1)! },
+      inventory: { discoveryUserId: userId, panelInstance: panel.instance, panelOrigin: panel.origin },
+    }, select: { id: true } }) : null;
     if (result.count && (!code || code === "PANEL_NO_VISIBLE_MATCH")) {
-      const replaced = await db.panelInventoryFinding.updateMany({ where: {
+      const historical = {
         userId, inventoryId: { not: run.id }, inventory: { discoveryUserId: userId,
           panelInstance: panel.instance, panelOrigin: panel.origin },
-        AND: [
-          { OR: [{ adoptionState: null }, { adoptionState: { not: "ADOPTED" } }] },
-          { OR: [{ adoptionCode: null }, { adoptionCode: { not: supersededContact } }] },
-        ],
+        OR: [{ adoptionCode: null }, { adoptionCode: { not: supersededContact } }],
+      };
+      const replaced = await db.panelInventoryFinding.updateMany({ where: {
+        ...historical, AND: [{ OR: [{ adoptionState: null }, { adoptionState: { notIn: ["ADOPTED","REJECTED"] } }] }],
       }, data: { adoptionState: "REVIEW", adoptionCode: supersededContact, adoptionLeaseId: null, adoptionLeaseUntil: null } });
-      if (replaced.count) await writeAudit(db, { actorId: null, action: "inventory.contact_superseded",
-        entity: "inventory", entityId: run.id, data: { userId, replaced: replaced.count, result: code ?? contactCandidate } });
+      const archivedRejections = await db.panelInventoryFinding.updateMany({ where: {
+        ...historical, adoptionState: "REJECTED",
+      }, data: { adoptionCode: supersededContact } });
+      if (replaced.count || archivedRejections.count) await writeAudit(db, { actorId: null, action: "inventory.contact_superseded",
+        entity: "inventory", entityId: run.id, data: { userId, replaced: replaced.count + archivedRejections.count, result: code ?? contactCandidate } });
     }
     if (result.count && !candidate && seen.size && !retry && code && code !== "PANEL_CANDIDATE_STALE") {
       const reason = code;
@@ -209,9 +221,11 @@ export async function discover(panel: AssignmentPanel, run: PanelInventory, leas
     }
     if (result.count && candidate && current && code !== "PANEL_CANDIDATE_STALE") {
       await db.panelInventoryFinding.create({ data: { inventoryId: run.id, userId, createdAt: at,
-        remoteUserId: BigInt(candidate.id), code: code ?? contactCandidate, adoptionCode: code,
-        adoptionState: code ? "REVIEW" : current.mode === "AUTO" ? "QUEUED" : null,
-        adoptionApproval: code ? null : contactSnapshot(current, userId, contacts, candidate) } });
+        remoteUserId: BigInt(candidate.id), code: code ?? contactCandidate, adoptionCode: code ?? (rejected ? rejectedContact : null),
+        adoptionState: code ? "REVIEW" : rejected ? "REJECTED" : current.mode === "AUTO" ? "QUEUED" : null,
+        adoptionApproval: snapshot,
+        contactSummary: { expiresAt: candidate.expiresAt.toISOString(), deviceLimit: candidate.deviceLimit,
+          methods: [...(candidate.email ? ["EMAIL"] : []), ...(candidate.telegramId != null ? ["TELEGRAM"] : [])] } } });
     }
   });
   return 1;

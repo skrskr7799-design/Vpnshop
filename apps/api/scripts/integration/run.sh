@@ -325,9 +325,22 @@ INSERT INTO "Subscription" (id,"userId",revision) VALUES ('ls','legacy',1);
 INSERT INTO "PanelBinding" ("subscriptionId","panelInstance",origin,username,marker,"remoteUserId","legacyCreatedAt")
 VALUES ('ls','instance','https://example.invalid','old_user','legacy:v1:'||repeat('a',64),714,now());
 SQL
+phase=v264-commercial-upgrade
+mkdir "$tmp/v264"
+git -C ../.. archive bd4cabbfac4dac27856a68a05b6133f8f01950f0 apps/api/prisma | tar -x -C "$tmp/v264"
+pnpm exec prisma migrate deploy --schema "$tmp/v264/apps/api/prisma/schema.prisma"
+sql vpnshop_v261 <<'SQL'
+INSERT INTO "AdminOperationalSettings" (id,version,"legacyAdoption") VALUES ('default',7,'{"mode":"MANUAL"}');
+INSERT INTO "PanelInventory" (id,"panelInstance","panelOrigin") VALUES ('lookup','instance','https://example.invalid');
+SQL
 pnpm exec prisma migrate deploy
 sql vpnshop_v261 <<'SQL'
 DO $$ BEGIN
+  IF NOT EXISTS (SELECT FROM "AdminOperationalSettings" WHERE id='default' AND version=7
+       AND "legacyAdoption"->>'mode'='MANUAL' AND "commercialCreation" IS NULL)
+     OR EXISTS (SELECT FROM "PanelBinding" WHERE "commercialReservation" IS NOT NULL)
+     OR NOT EXISTS (SELECT FROM "PanelInventory" WHERE id='lookup' AND "discoveryUserId" IS NULL AND status='QUEUED')
+  THEN RAISE EXCEPTION 'commercial policy or existing discovery changed on upgrade'; END IF;
   IF NOT EXISTS (SELECT FROM "Subscription" s JOIN "PeriodGrant" g ON g."subscriptionId"=s.id
     WHERE s."adoptedProfile" AND s."adoptedDeviceLimit"=5 AND s."adminDeviceLimit" IS NULL
       AND NOT s."adminDeviceLimitInherited" AND cardinality(s."adoptedSquads")=1
@@ -518,6 +531,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON "PanelAccessAction" TO vpnshop_suite;
 GRANT EXECUTE ON FUNCTION mzt_revoke_customer_passkeys(text) TO vpnshop_suite;
 -- Only the disposable combined-role suite needs this additional fixture ACL.
 GRANT EXECUTE ON FUNCTION public.mzt_managed_create_receipt(text) TO vpnshop_suite;
+GRANT EXECUTE ON FUNCTION public.mzt_paid_assignment(text,text), public.mzt_creation_block(text,text,text,text),
+  public.mzt_contact_progress(text,text,text) TO vpnshop_suite;
 GRANT SELECT ON test_guard.instance TO vpnshop_suite;
 GRANT SELECT, INSERT, UPDATE, DELETE ON "User","AuthIdentity","Session","PendingRegistration",
   "VerificationToken","AdminTotp","AdminRecoveryCode","AdminSession","Plan","PlanPrice","OfferVersion","Order",

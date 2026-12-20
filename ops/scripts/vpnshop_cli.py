@@ -2335,8 +2335,16 @@ class Deployment:
             if group:
                 call(["docker", "stop", "--time", "120", *(container for container, _ in group)],
                      timeout=260, stage="stop", services=tuple(service for _, service in group))
-        demand(not any(row[2] in LIVE_CONTAINER_STATES for row in project_containers(project)),
-               "Some Compose workloads are still active. Inspect the project and retry down.")
+        # Docker's list view can briefly retain "running" after stop has returned.
+        # Require a fresh project-wide stopped inventory, with a bounded grace
+        # period for convergence. Never suppress Docker errors or stop again.
+        for attempt in range(6):
+            remaining = [row for row in project_containers(project) if row[2] in LIVE_CONTAINER_STATES]
+            if not remaining:
+                break
+            if attempt < 5:
+                sleep(1)
+        demand(not remaining, "Some Compose workloads are still active. Inspect the project and retry down.")
         self.log("down", None, None, "ok", changed=sorted({service for _, service in live}))
         notify("Compose project is stopped. Containers, networks and volumes were retained.")
 

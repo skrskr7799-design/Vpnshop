@@ -320,6 +320,23 @@ const server = createServer(async (req, res) => {
   if (path === "/api/operations/settings" && admin) return json({ version: activationVersion, allowActivationWithoutReference, registrationEnabled: true,
     emailRegistrationEnabled: true, telegramRegistrationEnabled: false, googleRegistrationEnabled: false,
     subscriptionLinkAllowed: true, fulfillmentLagWarnSeconds: 900, paymentLagWarnSeconds: 900 });
+  if (path === "/api/operations/adoption/pending") return json(pages([
+    { id:"adoption-queue-fixture", userId:customer.id, customerName:"AdoptionFixture", remoteUserId:"781",
+      code:"PANEL_VISIBLE_CANDIDATE", adoptionState:null, adoptionAvailable:true, rejectionAvailable:true,
+      contactSummary:{expiresAt:now,deviceLimit:null,methods:["EMAIL"]}, createdAt:now },
+  ]));
+  if (path === "/api/operations/adoption/conflicts") return json(pages([
+    { id:"adoption-queue-conflict", userId:customer.id, customerName:"ConflictFixture", remoteUserId:"782",
+      code:"PANEL_CONTACT_AMBIGUOUS", adoptionState:"REVIEW", adoptionAvailable:false, createdAt:now },
+  ]));
+  if (path === "/api/operations/adoption/adopted") return json(pages([
+    { id:"adoption-queue-adopted", userId:customer.id, customerName:"AdoptedFixture", remoteUserId:"783",
+      code:"PANEL_VISIBLE_CANDIDATE", adoptionState:"ADOPTED", adoptionAvailable:false, createdAt:now },
+  ]));
+  if (path === "/api/operations/adoption/rejected") return json(pages([
+    { id:"adoption-queue-rejected", userId:customer.id, customerName:"RejectedFixture", remoteUserId:"784",
+      code:"PANEL_VISIBLE_CANDIDATE", adoptionState:"REJECTED", adoptionAvailable:false, reopenAvailable:true, createdAt:now },
+  ]));
   if (path === "/api/operations/inventory") inventoryFetches++;
   if (path === "/api/operations/inventory" && inventoryReadStatus !== 200) return json({error:{code:inventoryReadStatus===403?"FORBIDDEN":"INTERNAL"}},inventoryReadStatus);
   if (path === "/api/operations/inventory") return json({ configured: true, pageSize: 50, cadenceSeconds: 10,
@@ -2697,6 +2714,7 @@ try {
         { id: "segments", path: "/segments", ready: "Сохранённые сегменты" },
         { id: "operations", path: "/operations", ready: "Отключено" },
         { id: "operations-unavailable", path: "/operations", ready: "Недоступно" },
+        { id: "adoption-queue", listActions: ["Обновить список"], path: "/operations/adoption", ready: "AdoptionFixture" },
         { id: "panel-inventory", listActions: ["Обновить список"], path: "/operations/inventory", ready: "Проверено 50" },
         { id: "panel-adoption", listActions: ["Обновить список"], path: "/operations/inventory/inventory-completed", ready: "Принять профиль" },
         { id: "panel-adoption-confirm", path: "/operations/inventory/inventory-completed", ready: "Принять профиль", afterLoad: true, captureSelector: "dialog[open]", captureEnd: true },
@@ -2798,11 +2816,12 @@ try {
       { path:"/staff/staff-001/resets", api:"/api/staff/staff-001/resets", permission:"staff:read", actions:[R] },
       { path:"/staff/staff-001/sessions", api:"/api/staff/staff-001/sessions", permission:"staff:read", actions:[R] },
       { path:"/security", api:"/api/auth/sessions", permission:"security:self", actions:[R] },
+      { path:"/operations/adoption", api:"/api/operations/adoption/pending", permission:"jobs:write", actions:[R] },
       { path:"/operations/inventory", api:"/api/operations/inventory", permission:"jobs:write", actions:[R] },
       { path:"/operations/inventory/inventory-completed", api:"/api/operations/inventory/inventory-completed/findings", permission:"jobs:write", actions:[R] },
       { path:"/operations/panel-access", api:"/api/operations/panel-access", permission:"access:write", actions:[F,R,D] },
     ];
-    assert.equal(roleScreens.length,26);
+    assert.equal(roleScreens.length,27);
     const roleEvidence = [];
     const roleViewport = width => send("Emulation.setDeviceMetricsOverride", {width,height:900,deviceScaleFactor:1,mobile:width<820});
     async function roleVisit(path) {
@@ -2860,6 +2879,18 @@ try {
           await send("Input.dispatchKeyEvent",{type:"keyDown",key:" ",code:"Space",windowsVirtualKeyCode:32});
           await send("Input.dispatchKeyEvent",{type:"keyUp",key:" ",code:"Space",windowsVirtualKeyCode:32});
           await until('document.querySelector(".admin-users-filter").hidden');
+        }
+        if(screen.path==="/operations/adoption"){
+          await until(text("AdoptionFixture"));
+          const before={commands:commandCalls,stepUps};
+          assert.equal(await evaluate('document.querySelectorAll(\'[aria-label="Записи расхождений"] .mz-record-action .command\').length'),allowed("bindings:write")?2:0,currentRole+" pending commands respect bindings permission");
+          for(const [label,fixtureName,count] of [["Конфликты","ConflictFixture",0],["Принятые","AdoptedFixture",0],["Отклонённые","RejectedFixture",1],["Ожидают","AdoptionFixture",2]]){
+            await click(label);
+            await until(text(fixtureName));
+            await fit();
+            assert.equal(await evaluate('document.querySelectorAll(\'[aria-label="Записи расхождений"] .mz-record-action .command\').length'),allowed("bindings:write")?count:0,currentRole+" "+label+" command permissions");
+          }
+          assert.deepEqual({commands:commandCalls,stepUps},before,"Adoption queue read and tab changes do not execute commands");
         }
         if(screen.path==="/operations/inventory/inventory-completed"){
           assert.equal(await evaluate('document.querySelectorAll(\'[aria-label="Записи расхождений"] .mz-record-action .command\').length'),allowed("bindings:write")?5:0,currentRole+" finding commands respect bindings permission");

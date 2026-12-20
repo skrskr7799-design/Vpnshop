@@ -692,7 +692,9 @@ export function Settings({ integrations }: { integrations?: Record<string, unkno
 }
 function SettingsDetail({ integrations }: { integrations?: Record<string, unknown> }) {
   type Scope = { instance: string; origin: string; squads: string[] };
-  const query = useAdmin<Row & { legacyAdoption?: Scope & { mode?: string; interval?: string }; adoptionScope?: Scope }>("/operations/settings");
+  const query = useAdmin<Row & { commercialCreation?: { enabled: boolean; instance?: string; origin?: string; squad?: string }; commercialReady?: boolean; legacyAdoption?: Scope & { mode?: string; interval?: string }; adoptionScope?: Scope }>("/operations/settings");
+  const commercial = query.data?.commercialCreation;
+  const canIssuePaid = useCan("commercial:write");
   const canAdopt = useCan("adoption:write");
   const canSetActivation = useCan("registration:policy");
   const relaxed = query.data?.allowActivationWithoutReference === true;
@@ -747,6 +749,22 @@ function SettingsDetail({ integrations }: { integrations?: Record<string, unknow
         permission="settings:write" target="default" version={String(query.data.version)}
         fields={[{ name: "allowed", label: "Разрешить выдачу ссылок по умолчанию", type: "checkbox",
           value: String(query.data.subscriptionLinkAllowed === true) }]} /></section>}
+      {category === "subscription" && canIssuePaid && <section>
+        <h3>Автоматическая выдача после оплаты</h3>
+        <StatusView presentation={permissionPresentation(!!commercial?.enabled)} />
+        <p>Создание нового профиля требует подтверждённой оплаты и проверенных контактов. Продления используют действующую привязку.</p>
+        {commercial?.enabled ? <>
+          <p>Панель {commercial.instance} · {commercial.origin} · группа {commercial.squad}</p>
+          <Action title="Отключить коммерческую выдачу" operation="settings.commercial_creation" permission="commercial:write"
+            target="default" version={String(query.data.version)} payload={{ enabled: false }}/>
+        </> : query.data.commercialReady && scope ? <>
+          <p>Панель {scope.instance} · {scope.origin} · группа {scope.squads[0]}</p>
+          <Action title="Включить коммерческую выдачу" operation="settings.commercial_creation" permission="commercial:write"
+            target="default" version={String(query.data.version)}
+            payload={{ enabled: true, instance: scope.instance, origin: scope.origin, squad: scope.squads[0]! }}
+            fields={[{ name: "accepted", type: "checkbox", label: "Приёмка выполнена. Принимаю риск скрытых совпадений и конкурентного создания в панели" }]}/>
+        </> : <p>Проверьте подключение, одну группу выдачи и разрешения записи доступа и контактов.</p>}
+      </section>}
       {category === "subscription" && canAdopt && scope && <section>
         <h3>Принятие существующих профилей</h3>
         <StatusView presentation={permissionPresentation(!!policy && policy.mode !== "OFF")} />

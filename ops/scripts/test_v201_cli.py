@@ -925,6 +925,33 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual([entry.args[0] for entry in docker.call_args_list],
                          [["docker", "stop", "--time", "120", "b" * 64], ["docker", "stop", "--time", "120", "a" * 64]])
 
+    def test_down_waits_for_stale_docker_listing_to_converge(self):
+        rows = [["a" * 64, "db", "running", "False"], ["b" * 64, "worker", "running", "False"]]
+        stale = [["a" * 64, "db", "running", "False"], ["b" * 64, "worker", "exited", "False"]]
+        stopped = [["a" * 64, "db", "exited", "False"], ["b" * 64, "worker", "exited", "False"]]
+        with patch.object(cli, "project_containers", side_effect=[rows, stale, stopped]) as inventory, \
+             patch.object(cli, "call") as docker, patch.object(cli, "sleep") as wait:
+            cli.execute(cli.parser().parse_args(["down"]), self.deployment)
+        self.assertEqual(inventory.call_count, 3)
+        wait.assert_called_once_with(1)
+        self.assertEqual([entry.args[0] for entry in docker.call_args_list],
+                         [["docker", "stop", "--time", "120", "b" * 64], ["docker", "stop", "--time", "120", "a" * 64]])
+        self.deployment.log.assert_called_once_with("down", None, None, "ok", changed=["db", "worker"])
+
+    def test_down_fails_closed_when_workload_remains_live(self):
+        for state in ("running", "restarting", "paused"):
+            with self.subTest(state=state):
+                self.deployment.log.reset_mock()
+                rows = [["b" * 64, "worker", state, "False"]]
+                with patch.object(cli, "project_containers", return_value=rows) as inventory, \
+                     patch.object(cli, "call") as docker, patch.object(cli, "sleep") as wait, \
+                     self.assertRaisesRegex(cli.ReleaseError, "Some Compose workloads are still active"):
+                    cli.execute(cli.parser().parse_args(["down"]), self.deployment)
+                self.assertEqual(inventory.call_count, 7)
+                self.assertEqual(wait.call_count, 5)
+                docker.assert_called_once()
+                self.deployment.log.assert_not_called()
+
     def test_down_respects_restore_quarantine_without_touching_docker(self):
         self.deployment.set_pending({"operation": "restore", "source": self.release.name, "target": self.release.name},
                                     cli.RESTORE_REVIEW)

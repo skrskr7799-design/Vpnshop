@@ -35,7 +35,13 @@ import { ExpiryReminder } from "./ContextualControls";
 import { expiryReminder } from "./contextual-controls";
 import { OrdersPageHeader, SpatialOrderLink, useSpatialOrder } from "./SpatialOrders";
 
-const useSubscription = () => useOwner<OwnerSubscription>("/me/subscription");
+import { discoveryMessage, discoveryRefreshInterval, registrationLabel } from "./language";
+
+const useSubscription = () => useOwner<OwnerSubscription>("/me/subscription", discoveryRefreshInterval);
+function DiscoveryNote({ summary }: { summary: OwnerSubscription }) {
+  const message = discoveryMessage(summary.discoveryState);
+  return message ? <p className="mz-muted mzt-discovery-note" role="status">{message}</p> : null;
+}
 const titleOf = (value: { name: string | null }) => value.name ?? "Подписка MZT";
 function Panel({ children, className = "" }: { children: ReactNode; className?: string }) {
   return <Card className={`mzt-panel ${className}`}>{children}</Card>;
@@ -162,8 +168,7 @@ function SubscriptionHero({ summary, orders = [], onSubscription = false }: {
       <h2>{headline}</h2>
       <p className="mz-muted">{detail}</p>
       {period && <div className="mzt-hero-devices"><MonitorIcon size={18} />
-        <span className="mzt-hero-devices__label">{deviceCount === undefined ? `Лимит устройств: ${period.deviceLimit}`
-          : `Зарегистрировано устройств: ${deviceCount} из ${devices.data?.limit ?? period.deviceLimit}`}</span>
+        <span className="mzt-hero-devices__label">{registrationLabel(deviceCount, devices.data ? devices.data.limit : period.deviceLimit)}</span>
         <InfoTip label="Как учитываются устройства" text="Здесь показаны регистрации устройств. Количество подключений к VPN может отличаться." />
       </div>}
       <div className="mz-actions mzt-subscription-summary__actions">
@@ -187,9 +192,12 @@ export function DashboardPage() {
     {customer?.mztName === null && <p><Link to="/account/security">Выбрать имя</Link></p>}
     <LoadState pending={overview.isPending} error={overview.error} retry={overview.refetch} layout="subscription" label="Загружаем подписку…" />
     {overview.data && !overview.isError && <>
-      <SubscriptionSummary summary={overview.data} orders={orders.isError ? undefined : orders.data?.items} />
-      {reminder && <ExpiryReminder key={reminder.end} {...reminder}/>}
-      <ConnectionCard compact canChooseTariff={orders.isSuccess && !orders.data.items.some(order => order.orderState === "OPEN")} />
+      <DiscoveryNote summary={overview.data}/>
+      {(overview.data.subscription || !overview.data.discoveryState) && <>
+        <SubscriptionSummary summary={overview.data} orders={orders.isError ? undefined : orders.data?.items} />
+        {reminder && <ExpiryReminder key={reminder.end} {...reminder}/>}
+        <ConnectionCard compact canChooseTariff={orders.isSuccess && !orders.data.items.some(order => order.orderState === "OPEN")} />
+      </>}
     </>}
     {!overview.isPending && !orders.isPending && <div className="mzt-account-overview-bottom">
       <Card className="mzt-overview-panel mzt-overview-orders">
@@ -444,7 +452,10 @@ export function SubscriptionPage() {
   const delivery = sub ? displayDelivery(sub) : null;
   return <><PageHeader title="Подписка" description="Управляйте подпиской и следите за сроком её действия." />
     <LoadState pending={overview.isPending} error={overview.error} retry={overview.refetch} layout="subscription" label="Загружаем подписку…" />
-    {overview.data && !overview.isError && <SubscriptionSummary summary={overview.data} onSubscription />}
+    {overview.data && !overview.isError && <>
+      <DiscoveryNote summary={overview.data}/>
+      {(sub || !overview.data.discoveryState) && <SubscriptionSummary summary={overview.data} onSubscription />}
+    </>}
     {sub && delivery && !overview.isError && <Panel>
       <h2>Состояние подписки</h2>
       <div className="mzt-subscription-connection"><span className="mz-muted">Подключение</span><StatusView presentation={subscriptionConnectionStatus(sub.rightStatus, delivery, sub.linkAllowed)} /></div>
@@ -473,7 +484,3 @@ export function SubscriptionPage() {
   </>;
 }
 
-function registrationLabel(count: number | undefined, limit: number | null) {
-  if (count === undefined) return "Лимит устройств: " + (limit || deviceCountText(limit));
-  return "Зарегистрировано устройств: " + count + (limit ? " из " + limit : " · " + deviceCountText(limit));
-}

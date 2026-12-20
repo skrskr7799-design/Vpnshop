@@ -1,3 +1,6 @@
+import { commercialAuthority, requirePayment, type CommercialReceipt } from "./commercial-authority";
+import { lockEntitlementAccount } from "../payments/store";
+import { canUseAccount } from "../subscriptions/allocation";
 import { effectiveLimit } from "../subscriptions/device-policy";
 import { currentInitialAuthority, initialReason, managedConsent } from "./initial-authority";
 import { lockStaffWrites } from "../admin/auth/write-lock";
@@ -13,14 +16,14 @@ import { knownPanelProfile } from "./panel-discovery";
 import type { PanelContacts } from "../remnawave/remnawave.client";
 import type { AssignmentPanel, PanelUser } from "../remnawave/remnawave.assignment";
 import { auditDecision, periodEnd, periodTail, projectAssignment, lockSubscription, subscriptionTransaction, type Db } from "../subscriptions/store";
-import { acquireLease, LeaseLost, leaseOwnership, type OwnedLease } from "./fulfillment.queue";
+import { acquireLease, RevisionReview, LeaseLost, leaseOwnership, type OwnedLease } from "./fulfillment.queue";
 
 export type RevisionJob = OwnedLease & {
   assignmentId: string; subscriptionId: string; revision: number; attempts: number; verificationEpoch: number;
 };
 
 export class Superseded extends Error {}
-export class RevisionReview extends Error {}
+export { RevisionReview };
 export class LeaseWindowTooShort extends Error {}
 
 const markRevisionWriter = (db: Db) => db.$queryRaw`SELECT set_config('vpnshop.fulfillment_writer', 'revision-v3', true)`;
@@ -59,12 +62,20 @@ export async function claimRevision(owner: string, leaseMs: number, waitForSquad
 }
 
 export function guardedRevision<T>(job: RevisionJob, budgetMs: number,
-  operation: (db: Db, desired: DesiredAssignment, now: Date, importedExtension: boolean, inactiveCutoff: Date | null, adopted: boolean) => Promise<T>,
-  lockProfileOwner = false, initial = false) {
+  operation: (db: Db, desired: DesiredAssignment, now: Date, importedExtension: boolean, inactiveCutoff: Date | null, adopted: boolean, paid: boolean) => Promise<T>,
+  lockProfileOwner = false, initial = false, dispatch = false) {
   return subscriptionTransaction(async db => {
     // Same order and restricted-role owner lock as panel adoption, before subscription/lease.
+    if (initial) await lockStaffWrites(db);
+    if (dispatch) {
+      // Same payment-account -> term -> subscription order as allocation and reversal.
+      const [account] = await db.$queryRaw<{ accountId: string }[]>`
+        SELECT t."accountId" FROM "DesiredAssignment" d JOIN "PeriodGrant" g ON g.id=d."grantId"
+        JOIN "OrderAllocation" a ON a.id=g."allocationId" JOIN "PaymentTransaction" t ON t.id=a."captureId"
+        WHERE d.id=${job.assignmentId}`;
+      if (account) await lockEntitlementAccount(db, account.accountId);
+    }
     if (initial) {
-      await lockStaffWrites(db);
       await lockTerm(db, job.userId);
     }
     if (lockProfileOwner) {
@@ -96,7 +107,7 @@ export function guardedRevision<T>(job: RevisionJob, budgetMs: number,
         !!await db.panelBinding.findFirst({ where: { subscriptionId: subscription.id, remoteUserId: { not: null }, confirmedRevision: { not: null } }, select: { subscriptionId: true } });
       const source = grant?.allocation ?? (grant?.incidentId && grant.basis?.subscriptionId === subscription.id
         ? grant.basis.allocation : null);
-      if (!grant || (!importedExtension && !grant.adminCommandId && source?.capture.account.environment !== "MOCK") ||
+      if (!grant || (!importedExtension && !grant.adminCommandId && (!source || !canUseAccount(source.capture.account))) ||
           grant.subscriptionId !== subscription.id || effectiveLimit(subscription, grant.deviceLimit) !== desired.deviceLimit ||
           grant.startAt > now ||
           (periodEnd(grant).getTime() !== desired.expiresAt.getTime() &&
@@ -107,26 +118,35 @@ export function guardedRevision<T>(job: RevisionJob, budgetMs: number,
       }
     }
     const inactiveCutoff = !desired.enabled && desired.reason === "ADMIN_SHORTEN" ? subscription.adminShortenAt : null;
-    return operation(db, desired, now, importedExtension, inactiveCutoff, subscription.adoptedProfile);
+    const paid = !!desired.grant?.allocation;
+    if (dispatch && paid && desired.enabled) await requirePayment(db, desired.id, job.userId);
+    return operation(db, desired, now, importedExtension, inactiveCutoff, subscription.adoptedProfile, paid);
   });
 }
 
 export function markDispatch(job: RevisionJob, budgetMs: number, changes?:
-  { disabledByShop: false } | { firstCreate: PanelBinding; contacts: PanelContacts; panel: AssignmentPanel; initial?: boolean; managed?: boolean; absence?: UsernameAbsence },
+  { disabledByShop: false } | { firstCreate: PanelBinding; contacts: PanelContacts; panel: AssignmentPanel; initial?: boolean; managed?: boolean; commercial?: CommercialReceipt; absence?: UsernameAbsence },
   legacy?: { binding: PanelBinding; panel: AssignmentPanel; observed: PanelUser | null | undefined }) {
   const initial = !!(changes && "firstCreate" in changes && changes.initial);
-  return guardedRevision(job, budgetMs, async (db, desired, now) => {
+  const commercial = changes && "firstCreate" in changes ? changes.commercial : undefined;
+  return guardedRevision(job, budgetMs, async (db, desired, now, _extension, _cutoff, _adopted, paid) => {
     if (legacy && (!legacy.observed || !await bindingIdentityMatches(db, job.userId, legacy.panel, legacy.binding, legacy.observed)))
       throw new RevisionReview("PANEL_IDENTITY_CONFLICT");
     await markRevisionWriter(db);
     const reserved = await db.fulfillmentJob.updateMany({
       where: { id: job.id, status: "RUNNING", writes: { lt: maxWrites },
-        ...(changes && "firstCreate" in changes && (initial || changes.managed) && { verificationEpoch: job.verificationEpoch, writes: 0 }) }, data: { writes: { increment: 1 } },
+        ...(changes && "firstCreate" in changes && (initial || commercial || changes.managed) && { verificationEpoch: job.verificationEpoch, writes: 0 }) }, data: { writes: { increment: 1 } },
     });
     if (reserved.count !== 1) throw new RevisionReview("WRITE_BUDGET_EXHAUSTED");
     if (changes && "firstCreate" in changes) {
       const { firstCreate: binding, contacts, panel } = changes;
       const current = await confirmedPanelContacts(db, job.userId, "first-create");
+      if (paid !== !!commercial) throw new RevisionReview("COMMERCIAL_POLICY_REQUIRED");
+      if (commercial) {
+        const fresh = await commercialAuthority(db, panel, job.userId, desired, current);
+        if (fresh.commandId !== commercial.commandId || fresh.assignmentId !== commercial.assignmentId ||
+            fresh.fingerprint !== commercial.fingerprint) throw new RevisionReview("COMMERCIAL_POLICY_REQUIRED");
+      }
       const missing = !current.email && !current.telegramId;
       let validUntil: Date | undefined;
       if (desired.reason === initialReason) {
@@ -149,10 +169,10 @@ export function markDispatch(job: RevisionJob, budgetMs: number, changes?:
       if (current.email !== contacts.email || current.telegramId !== contacts.telegramId)
         throw new RevisionReview("PANEL_IDENTITY_UNVERIFIED");
       if (await knownPanelProfile(db, panel, job.userId, initial)) throw new RevisionReview("PANEL_EXISTING_PROFILE_REVIEW");
-      if (validUntil) {
+      if (validUntil || commercial) {
         const [fresh] = await db.$queryRaw<{ ok: boolean; authorized: boolean }[]>`
           SELECT "expiresAt" > clock_timestamp() + ${budgetMs} * interval '1 millisecond' AS ok,
-            ${validUntil}::timestamp > (clock_timestamp() AT TIME ZONE 'UTC') + ${budgetMs} * interval '1 millisecond' AS authorized
+            (${validUntil ?? null}::timestamp IS NULL OR ${validUntil ?? null}::timestamp > (clock_timestamp() AT TIME ZONE 'UTC') + ${budgetMs} * interval '1 millisecond') AS authorized
           FROM "FulfillmentLease" WHERE ${leaseOwnership(job)}`;
         if (!fresh?.ok) throw new LeaseWindowTooShort();
         if (!fresh.authorized) throw new RevisionReview("PANEL_IDENTITY_UNVERIFIED");
@@ -161,12 +181,12 @@ export function markDispatch(job: RevisionJob, budgetMs: number, changes?:
       const claimed = await db.panelBinding.updateMany({ where: {
         subscriptionId: job.subscriptionId, panelInstance: panel.instance, origin: panel.origin,
         username: binding.username, marker: binding.marker, remoteUserId: null, blockedReason: null, createDispatched: false,
-      }, data: { createDispatched: true } });
+      }, data: { createDispatched: true, ...(commercial && { commercialReservation: commercial }) } });
       if (claimed.count !== 1) throw new RevisionReview("PANEL_BINDING_CHANGED");
     } else if (changes) {
       await db.panelBinding.update({ where: { subscriptionId: job.subscriptionId }, data: changes });
     }
-  }, !!legacy || (!!changes && "firstCreate" in changes), initial);
+  }, !!legacy || (!!changes && "firstCreate" in changes), initial || !!commercial, true);
 }
 
 type Outcome = { legacyBinding?: PanelBinding; status: JobStatus; code: string; delayMs: number; observed?: PanelUser | null;

@@ -62,10 +62,13 @@ const icons: Readonly<Partial<Record<string, IconName>>> = {
   "user.passkey.revoke": "key",
   "user.passkeys.revoke": "key",
   "staff.session.revoke": "out",
+  "settings.commercial_creation": "key",
   "settings.legacy_adoption": "key",
   "settings.registration_activation": "shield",
   "settings.registration": "users",
   "inventory.adopt_candidate": "users",
+  "inventory.reject_candidate": "stop",
+  "inventory.reopen_candidate": "users",
   "user.notice.send": "send",
   "support.reply": "send",
   "audience.apply": "send",
@@ -197,10 +200,13 @@ const systemGlyphs: Readonly<Partial<Record<string, ComponentType<{ size?: numbe
   "user.password.send_reset": MailIcon,
   "staff.create": UserPlusIcon,
   "user.create": UserPlusIcon,
+  "settings.commercial_creation": KeyIcon,
   "settings.legacy_adoption": KeyIcon,
   "settings.registration_activation": ShieldCheckIcon,
   "settings.registration": UserPlusIcon,
   "inventory.adopt_candidate": UsersIcon,
+  "inventory.reject_candidate": StopIcon,
+  "inventory.reopen_candidate": UsersIcon,
 };
 export function commandGlyph(operation: string, payload: Readonly<Record<string, unknown>> = {}): IconName | ComponentType<{ size?: number }> {
   const legacy = commandPresentation(operation, payload).icon;

@@ -474,6 +474,25 @@ export function panelAccessCommands(panel?: AssignmentPanel) {
     return user;
   }
   return {
+    "settings.commercial_creation": command("commercial:write", z.union([
+      z.strictObject({ enabled: z.literal(false) }),
+      z.strictObject({ enabled: z.literal(true), instance: z.string().min(1), origin: z.url(), squad: z.uuid(), accepted: z.literal(true) }),
+    ]), async (ctx, input) => {
+      if (ctx.actor.role !== "OWNER") throw new AppError(403, "FORBIDDEN");
+      const id = "default";
+      if (ctx.targetId !== id) throw new AppError(400, "INVALID_TARGET");
+      const old = await ctx.db.adminOperationalSettings.findUnique({ where: { id } });
+      expectVersion(ctx.expectedVersion, old?.version ?? 0);
+      if (input.enabled && (!panel?.searchVisibleContacts || !panel.accessWrites || !panel.updateContacts ||
+          panel.origin !== input.origin || panel.instance !== input.instance ||
+          panel.allowedSquads?.length !== 1 || panel.allowedSquads[0] !== input.squad))
+        throw new AppError(409, "PANEL_UNAVAILABLE");
+      const version = (old?.version ?? 0) + 1;
+      const commercialCreation = { ...input, version, commandId: ctx.commandId };
+      await ctx.db.adminOperationalSettings.upsert({ where: { id }, create: { id, version, commercialCreation },
+        update: { version, commercialCreation } });
+      return { version, previous: old?.commercialCreation ?? null, scope: input };
+    }),
     "settings.legacy_adoption": command("adoption:write", z.union([
       contactSettings,
       z.strictObject({ enabled: z.literal(false) }),

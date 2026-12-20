@@ -1,3 +1,4 @@
+import { allocateObserved } from "../subscriptions/allocation";
 import type { MerchantAccount, Order, Payment, PaymentEvidence, PaymentTransaction } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { dbNow } from "../commerce/offers";
@@ -137,6 +138,9 @@ export async function recordObservation(
 }
 
 export function recordLookup(account: MerchantAccount, observation: Observation) {
-  return prisma.$transaction(db => recordObservation(db, account, observation, "LOOKUP"),
+  return prisma.$transaction(async db => {
+    await recordObservation(db, account, observation, "LOOKUP");
+    await allocateObserved(db, account, observation.externalPaymentId, observation.merchantReference);
+  },
     { isolationLevel: "ReadCommitted" });
 }

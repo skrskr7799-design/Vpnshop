@@ -28,6 +28,7 @@ const auditActionNames: Record<string, string> = {
   "user.registration.activate": "Подтверждение регистрации", "user.registration.cancel": "Отмена заявки на регистрацию",
   "user.password.set": "Установка пароля клиента", "user.account_status": "Изменение статуса аккаунта",
   "segment.create": "Создание сегмента", "segment.archive": "Архивация сегмента", "audience.preview": "Предварительная проверка аудитории", "audience.apply": "Выполнение массовой операции", "audience.export": "Экспорт списка получателей",
+  "settings.commercial_creation": "Изменение правил коммерческой выдачи",
   "settings.legacy_adoption": "Изменение правил принятия профилей",
   "settings.registration_activation": "Изменение правил ручной активации",
   "settings.registration": "Изменение правил регистрации", "settings.update": "Изменение настроек", "payment.case_review": "Запись результата проверки платежа",
@@ -55,6 +56,8 @@ const auditActionNames: Record<string, string> = {
   "inventory.start": "Запуск сверки профилей",
   "inventory.cancel": "Остановка сверки профилей",
   "inventory.adopt_candidate": "Запрос принятия профиля",
+  "inventory.reject_candidate": "Отклонение совпадения профиля",
+  "inventory.reopen_candidate": "Пересмотр отклонённого совпадения",
   "inventory.apply_candidates": "Запрос применения совпадений",
   "inventory.cancel_adoption": "Остановка принятия профилей",
 };

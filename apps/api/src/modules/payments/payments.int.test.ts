@@ -16,8 +16,8 @@ import { acceptWebhook, processInbox } from "./inbox";
 import { recordLookup } from "./ledger";
 import type { Observation, PaymentMovement } from "./provider";
 import { mockProvider } from "./provider.mock";
-import { reconcileAttempts, runPaymentMaintenance } from "./reconciliation";
-import { merchantAccount } from "./store";
+import { reconcileAllocations, reconcileAttempts, runPaymentMaintenance } from "./reconciliation";
+import { merchantAccount, noteCase } from "./store";
 
 const SECRET = "only-in-test";
 let app: FastifyInstance;
@@ -464,4 +464,56 @@ it.each([null, 0, 3])("blocks new incompatible payment and redirect for adopted 
   expect(await prisma.desiredAssignment.findFirst()).toMatchObject({ deviceLimit: adoptedDeviceLimit, internalSquads: [] });
   await prisma.subscription.update({ where: { id: sub.id }, data: { adminDeviceLimit: 5 } });
   expect((await create(other.id)).statusCode).toBe(201);
+});
+
+it("commercial checkout defers to current discovery, ignores superseded findings and honors revocation before redirect", async () => {
+  const local = await order();
+  const { paidScope } = await import("../../test/revision-panel");
+  const policy = paidScope();
+  const discovery = { ...policy, mode: "AUTO", commandId: randomUUID() };
+  await prisma.user.update({ where: { id: buyer.userId }, data: { emailVerifiedAt: new Date() } });
+  await prisma.adminOperationalSettings.create({ data: { id: "default", commercialCreation: policy, legacyAdoption: discovery } });
+  for (const [key, value] of Object.entries({
+    REMNAWAVE_ENABLED: "true", REMNAWAVE_REVISION_MODE: "production", REMNAWAVE_STAGING_ORIGIN: policy.origin,
+    REMNAWAVE_STAGING_LINK_ORIGIN: "https://links.example.invalid", REMNAWAVE_STAGING_TOKEN: "synthetic-only",
+    REMNAWAVE_STAGING_INSTANCE: policy.instance, REMNAWAVE_STAGING_SQUADS: policy.squad,
+    REMNAWAVE_ACCESS_WRITES_ENABLED: "true", REMNAWAVE_CONTACT_WRITES_ENABLED: "true",
+  })) vi.stubEnv(key,value);
+  await expect(checkout(buyer.userId,randomUUID(),local.offerVersionId!)).rejects.toMatchObject({ code: "PANEL_RECONCILIATION_ACTIVE" });
+  expect((await create(local.id)).json().error.code).toBe("PANEL_RECONCILIATION_ACTIVE");
+  expect(fixture.sent).toHaveLength(0);
+  const run = await prisma.panelInventory.create({ data: { panelInstance: policy.instance, panelOrigin: policy.origin,
+    discoveryUserId: buyer.userId, discoveryPolicyId: discovery.commandId } });
+  await expect(checkout(buyer.userId,randomUUID(),local.offerVersionId!)).rejects.toMatchObject({ code: "PANEL_RECONCILIATION_ACTIVE" });
+  await prisma.panelInventory.update({ where: { id: run.id }, data: { status: "COMPLETED", finishedAt: new Date() } });
+  const finding = await prisma.panelInventoryFinding.create({ data: { inventoryId: run.id, userId: buyer.userId,
+    remoteUserId: 703n, code: "PANEL_VISIBLE_CANDIDATE", adoptionState: "QUEUED" } });
+  expect((await create(local.id)).json().error.code).toBe("PANEL_RECONCILIATION_ACTIVE");
+  expect(fixture.sent).toHaveLength(0);
+  await prisma.panelInventoryFinding.update({ where: { id: finding.id }, data: { adoptionState: "REVIEW", adoptionCode: "PANEL_CONTACT_SUPERSEDED" } });
+  const key = randomUUID();
+  expect((await create(local.id,key)).statusCode).toBe(201);
+  await prisma.adminOperationalSettings.update({ where: { id: "default" }, data: { commercialCreation: { enabled: false } } });
+  expect((await create(local.id,key)).json().nextAction).toEqual({ type: "WAIT" });
+  expect(fixture.sent).toHaveLength(1);
+});
+
+it("retries a locally deferred capture after financial review without another provider event", async () => {
+  const local = await order();
+  const payment = await newAttempt(local.id);
+  const { paidScope } = await import("../../test/revision-panel");
+  await prisma.adminOperationalSettings.create({ data: { id: "default", commercialCreation: paidScope() } });
+  await prisma.$transaction(db => noteCase(db, account, "LOOKUP_CONTRADICTION", "order:" + local.id,
+    "Fixture review", {}, new Date()));
+  await recordLookup(account, capture(payment));
+  expect(await prisma.periodGrant.count()).toBe(0);
+  expect((await fetchPayment(payment.id)).allocationCheckAt).toBeInstanceOf(Date);
+  await prisma.paymentCase.updateMany({ where: { accountId: account.id }, data: { status: "RESOLVED" } });
+  await prisma.payment.update({ where: { id: payment.id }, data: { allocationCheckAt: new Date(0) } });
+  await Promise.all([reconcileAllocations(account), reconcileAllocations(account)]);
+  expect(await prisma.periodGrant.count()).toBe(1);
+  expect(await prisma.orderAllocation.count()).toBe(1);
+  expect(await prisma.paymentTransaction.count()).toBe(1);
+  expect((await fetchPayment(payment.id)).allocationCheckAt).toBeNull();
+  expect(await reconcileAllocations(account)).toBe(0);
 });
