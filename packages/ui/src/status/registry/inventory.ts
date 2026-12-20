@@ -12,4 +12,5 @@ export const panelAdoption = {
   QUEUED: entry("В очереди", "Профиль ожидает проверки перед принятием.", "waiting", "clock"),
   REVIEW: entry("Сверка", "Принятие профиля требует ручной проверки; см. причину.", "attention", "search"),
   ADOPTED: entry("Принят", "Профиль принят по результатам проверки.", "success", "check"),
+  REJECTED: entry("Отклонён", "Оператор отклонил это совпадение; автоматическое принятие не выполняется.", "neutral", "cancel"),
 } as const satisfies StatusRegistry;

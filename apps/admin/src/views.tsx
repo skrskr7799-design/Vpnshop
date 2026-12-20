@@ -121,6 +121,7 @@ const domainLabels: Record<string, string> = {
   PANEL_VISIBLE_CANDIDATE: "Совпадение по подтверждённым контактам",
   PANEL_NO_VISIBLE_MATCH: "Среди доступных профилей совпадений нет",
   PANEL_CONTACT_SUPERSEDED: "Заменено результатом нового адресного поиска",
+  PANEL_ADOPTION_REJECTED: "Отклонено оператором",
   PANEL_ALREADY_BOUND: "Профиль уже привязан",
   PANEL_INACTIVE_PROFILE: "Профиль неактивен или срок истёк",
   PANEL_LOOKUP_INCOMPLETE: "Поиск неполный, проверьте доступ и повторите сверку",

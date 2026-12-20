@@ -813,3 +813,12 @@
 .admin-related-navigation-links > .mz-navigation-link > svg:last-child { color:var(--mz-secondary); }
 .admin-related-navigation-links > .mz-navigation-link > span { min-width:0; overflow-wrap:anywhere; }
 .admin-related-navigation-links > .mz-navigation-link:hover { color:var(--mz-violet-hover); background:var(--mz-hover); border-radius:var(--mzt-geometry-dense); }
+
+/* Settings are a short local deck, not a sticky page-level navigation. */
+.admin-settings > [role="tabpanel"] { display: grid; gap: var(--mz-space-4); min-width: 0; }
+.admin-settings > [role="tabpanel"] > section { display: grid; gap: .65rem; min-width: 0; }
+.admin-settings > [role="tabpanel"] > section + section { border-block-start: 1px solid var(--mz-line); padding-block-start: var(--mz-space-4); }
+.admin-settings > [role="tabpanel"] > section > :is(h3,p) { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 820px) {
+  .admin-settings > .mz-section-capsule { position: static; margin-block-end: var(--mz-space-4); }
+}

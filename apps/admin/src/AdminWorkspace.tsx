@@ -674,7 +674,10 @@ function Operations() {
           <Freshness source={service.isError && source.state === "FRESH" ? { ...source, state: "STALE" } : source} />
           {Object.keys(facts).length > 0 && <Disclosure variant="compact" className="admin-source-diagnostic" label="Данные проверки"><Facts data={facts} fieldLabels={serviceDiagnosticLabels} /></Disclosure>}
         </section>; })}</div>
-        {canInvestigate && <Link className={buttonClass("secondary")} to="/operations/inventory">Сверка с Remnawave</Link>}
+        {canInvestigate && <>
+          <Link className={buttonClass("secondary")} to="/operations/adoption">Принятие профилей</Link>
+          <Link className={buttonClass("secondary")} to="/operations/inventory">Сверка с Remnawave</Link>
+        </>}
       </section>
       {product && <section className="mz-card panel admin-service-section"><h2>Доступность магазина</h2>
         <p className="admin-meta">Фактические разрешения продукта по данным сервера. Это не результаты проверок провайдеров.</p>
@@ -742,26 +745,39 @@ function AdoptionImpact({ preview }: { preview: AdoptionPreview }) {
       <QuietSignal tone="attention" title="Принятие недоступно">Предварительный результат не разрешает подтверждение. Требуется повторная сверка.</QuietSignal>}
   </section>;
 }
-function InventoryFindingRecords({ rows, actionsAvailable }: { rows: Row[]; actionsAvailable: boolean }) {
+function InventoryFindingRecords({ rows, actionsAvailable, candidates = false }: { rows: Row[]; actionsAvailable: boolean; candidates?: boolean }) {
   const allowed = useCan("bindings:write") && actionsAvailable;
   return <RecordList label="Записи расхождений">{rows.map(row => {
     const preview = adoptionPreview(row.adoptionPreview);
     const eligible = allowed && row.adoptionAvailable === true;
     const recheck = row.code === "PANEL_CONTACT_LOCAL_SUBSCRIPTION" || Boolean(row.adoptionPreview);
     const title = recheck ? "Перепроверить конфликт" : "Принять профиль";
+    const reopen = allowed && row.reopenAvailable === true;
+    const summary = row.contactSummary && typeof row.contactSummary === "object" ? row.contactSummary as { expiresAt?: string; deviceLimit?: number | null; methods?: string[] } : null;
     return <li key={row.id}>
-      <RecordCard density="compact" reference="Расхождение панели" title={"Профиль · " + String(row.remoteUserId ?? "—")}
+      <RecordCard density="compact" reference={candidates ? "Существующий профиль" : "Расхождение панели"} title={candidates && typeof row.customerName === "string" ? row.customerName : "Профиль · " + String(row.remoteUserId ?? "—")}
         status={row.adoptionState == null ? <span className="mz-muted">Принятие не запрошено</span> : <StatusView presentation={lookupStatus(panelAdoption,row.adoptionState,"admin")} mode="compact"/>}
         body={<><Facts data={row} keys={["code","remoteUserId","userId"]}
           fieldLabels={{code:"Вид расхождения",remoteUserId:"ID профиля панели",userId:"ID клиента"}}/>
+          {summary && <RecordFacts density="compact" items={[
+            { key:"matches",label:"Совпадение",value:Array.isArray(summary.methods) ? summary.methods.map(method => method === "EMAIL" ? "Email" : "Telegram").join(" · ") || "—" : "—" },
+            { key:"expires",label:"Срок профиля",value:summary.expiresAt ? adminTime(summary.expiresAt) : "—" },
+            { key:"limit",label:"Лимит устройств",value:summary.deviceLimit === null ? "Наследуется" : summary.deviceLimit === 0 ? "Без ограничения" : String(summary.deviceLimit ?? "—") },
+          ]}/>}
           {preview && <AdoptionImpact preview={preview}/>}
           {row.adoptionPreview != null && !preview && <QuietSignal tone="attention" title="Предварительные данные недоступны">Перепроверьте конфликт перед подтверждением.</QuietSignal>}
         </>}
-        action={eligible ? <ActionRail label={"Действия расхождения · " + shortReference(row.id)} appearance="hybrid" layout="disclosures">
-          <Action title={title + " · " + shortReference(row.id)} triggerLabel={title}
+        action={eligible || reopen ? <ActionRail label={"Действия расхождения · " + shortReference(row.id)} appearance="hybrid" layout="disclosures">
+          {eligible && <Action title={title + " · " + shortReference(row.id)} triggerLabel={title}
             operation="inventory.adopt_candidate" permission="bindings:write" target={row.id} version={0}
-            context="Worker заново сверит подтверждённые контакты, профиль и уникальность. Если данные изменились, потребуется новый поиск."/>
-          {preview?.resolvable === true && <Action key={preview.approval} title="Подтвердить принятие с сохранением прав"
+            context="Worker заново сверит подтверждённые контакты, профиль и уникальность. Если данные изменились, потребуется новый поиск."/>}
+          {eligible && row.rejectionAvailable === true && <Action title="Отклонить кандидат" operation="inventory.reject_candidate"
+            permission="bindings:write" target={row.id} version={0}
+            context="Совпадение останется в истории и продолжит блокировать создание дубликата."/>}
+          {reopen && <Action title="Пересмотреть отклонение" operation="inventory.reopen_candidate"
+            permission="bindings:write" target={row.id} version={0}
+            context="Будет поставлен новый адресный поиск; автоматический режим может принять новое подтверждённое совпадение."/>}
+          {eligible && preview?.resolvable === true && <Action key={preview.approval} title="Подтвердить принятие с сохранением прав"
             operation="inventory.adopt_candidate" permission="bindings:write" target={row.id} version={0} payload={{ approval: preview.approval }}
             context="Локальные оплаченные периоды сохранятся. При необходимости срок профиля будет увеличен."
             formPresentation={{className:"admin-adoption-confirmation",review:({targetId,expectedVersion,reason}) => <>
@@ -775,6 +791,21 @@ function InventoryFindingRecords({ rows, actionsAvailable }: { rows: Row[]; acti
     </li>;
   })}</RecordList>;
 }
+function AdoptionQueue() {
+  const [state, setState] = useState("pending");
+  const [, setParams] = useSearchParams();
+  return <><PageHeader title="Принятие профилей" description="Найденные существующие подписки, решения и конфликты." />
+    <Tabs label="Состояние принятия" items={[
+      {value:"pending",label:"Ожидают"}, {value:"conflicts",label:"Конфликты"},
+      {value:"adopted",label:"Принятые"}, {value:"rejected",label:"Отклонённые"},
+    ]} value={state} onChange={next => { setState(next); setParams({}); }}>
+      <List key={state} title="Кандидаты" path={"/operations/adoption/" + state} nested hideHeading polling={5_000}
+        listTitle="Профили" emptyTitle="Нет записей в этой категории" columns={[]}
+        renderRows={(rows, actionsAvailable) => <InventoryFindingRecords rows={rows} actionsAvailable={actionsAvailable} candidates/>}/>
+    </Tabs>
+    <Link className="mz-navigation-link" to="/operations/inventory">История сверок <ArrowRightIcon size={16}/></Link>
+  </>;
+}
 function Inventory() {
   const watch = useOperationWatch();
   const state = useAdmin<{ items: import("./views").Row[]; configured: boolean; discovery?: boolean; pageSize: number; cadenceSeconds: number }>("/operations/inventory", watch.ownsPolling && watch.target?.kind === "inventory" ? undefined : 5_000);
@@ -783,6 +814,7 @@ function Inventory() {
   const canStart = Boolean(state.data?.configured && !state.isError && !health.isError && panelHealth?.state === "FRESH" && panelHealth.reasonCode !== "PANEL_DISABLED");
   const current = readDenied(state) ? undefined : state.data?.items.find(row => !row.discoveryUserId && ["QUEUED", "RUNNING"].includes(String(row.status)));
   return <><PageHeader title="Сверка с Remnawave" description="Чтение профилей и поиск расхождений в привязках. Применение изменений выполняется отдельно." />
+    <Link className={buttonClass("secondary")} to="/operations/adoption">Принятие профилей</Link>
     <RequestState state={state} label="Получаем состояние сверки…" />
     {state.data && !readDenied(state) && <section className="mz-card panel">
       {state.isError && <p className="mz-load-stale-list" role="status">Показано последнее доступное состояние сверки. Обновите данные перед новой операцией.</p>}
@@ -931,6 +963,7 @@ export default function AdminWorkspace() {
       <Route path="security" element={<OwnSessions />} />
       <Route path="segments" element={<Permit permission="users:write"><Suspense fallback={<QuietLoad label="Загружаем аудитории…"/>}><Audiences /></Suspense></Permit>} />
       <Route path="operations" element={<Operations />} />
+      <Route path="operations/adoption" element={<Permit permission="jobs:write"><AdoptionQueue /></Permit>} />
       <Route path="operations/inventory" element={<Permit permission="jobs:write"><Inventory /></Permit>} />
       <Route path="operations/inventory/:id" element={<Permit permission="jobs:write"><ForId render={id =>
         <List title="Расхождения панели" path={`/operations/inventory/${id}/findings`} polling={5_000} columns={[]} listTitle="Расхождения панели" emptyTitle="Расхождений пока нет"

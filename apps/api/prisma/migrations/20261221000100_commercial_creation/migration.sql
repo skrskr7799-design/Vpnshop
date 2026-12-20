@@ -78,7 +78,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
    AND c->>'origin'=route AND c->>'squad'=squad) THEN 'DISABLED'
  ELSE NULL END
 $$;
-ALTER TABLE "PanelInventoryFinding" ADD COLUMN "contactSummary" jsonb;
+ALTER TABLE "PanelInventoryFinding" ADD COLUMN "contactSummary" jsonb,
+ DROP CONSTRAINT "PanelInventoryFinding_adoptionState_check",
+ ADD CONSTRAINT "PanelInventoryFinding_adoptionState_check" CHECK ("adoptionState" IN ('QUEUED','ADOPTED','REVIEW','REJECTED'));
 -- Only a coarse state for the authenticated owner's account projection.
 CREATE FUNCTION public.mzt_contact_progress(customer text, instance text, route text) RETURNS text
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $progress$

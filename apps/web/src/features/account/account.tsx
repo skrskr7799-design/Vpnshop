@@ -28,12 +28,13 @@ import "./account.css";
 import "./account-stability.css";
 import "./account-deck.css";
 
-export function useOwner<T>(path: string | null, refetchInterval?: number) {
+export function useOwner<T>(path: string | null, refetchInterval?: number | ((data: T | undefined) => number | false)) {
   const { data } = useMe();
   return useQuery({
     queryKey: ["owner", data?.id, data?.sessionId, path],
     queryFn: path ? ({ signal }) => request<T>(path, { signal }) : skipToken,
-    enabled: !!data && !!path, retry: false, refetchInterval,
+    enabled: !!data && !!path, retry: false,
+    refetchInterval: typeof refetchInterval === "function" ? query => query.state.status === "error" ? false : refetchInterval(query.state.data) : refetchInterval,
   });
 }
 

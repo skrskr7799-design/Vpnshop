@@ -56,6 +56,8 @@ const auditActionNames: Record<string, string> = {
   "inventory.start": "Запуск сверки профилей",
   "inventory.cancel": "Остановка сверки профилей",
   "inventory.adopt_candidate": "Запрос принятия профиля",
+  "inventory.reject_candidate": "Отклонение совпадения профиля",
+  "inventory.reopen_candidate": "Пересмотр отклонённого совпадения",
   "inventory.apply_candidates": "Запрос применения совпадений",
   "inventory.cancel_adoption": "Остановка принятия профилей",
 };
