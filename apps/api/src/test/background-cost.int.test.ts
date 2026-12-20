@@ -17,7 +17,7 @@ import { claimRevision } from "../modules/fulfillment/revision.queue";
 import { processRevision } from "../modules/fulfillment/revision.processor";
 import { writeWorkerHeartbeat } from "../modules/fulfillment/worker-heartbeat";
 import { acceptWebhook, processInbox } from "../modules/payments/inbox";
-import { reconcileAttempts, runPaymentMaintenance } from "../modules/payments/reconciliation";
+import { reconcileAllocations, reconcileAttempts, runPaymentMaintenance } from "../modules/payments/reconciliation";
 import { mockProvider } from "../modules/payments/provider.mock";
 import { mockPanel } from "./revision-panel";
 import { resetDatabase } from "./db";
@@ -94,7 +94,8 @@ it("measures scoped background work against the disposable PostgreSQL database",
     expect(await worker("advancePanelAdoption", "idle", () => advancePanelAdoption(panel))).toBe(0);
     expect(await billing("processInbox", "idle", () => processInbox(account))).toBe(0);
     expect(await billing("reconcileAttempts", "idle", () => reconcileAttempts(account, payment.adapter))).toBe(0);
-    expect(await billing("runPaymentMaintenance", "idle", () => runPaymentMaintenance(account, payment.adapter))).toEqual({ inbox: 0, lookups: 0 });
+    expect(await billing("reconcileAllocations", "idle", () => reconcileAllocations(account))).toBe(0);
+    expect(await billing("runPaymentMaintenance", "idle", () => runPaymentMaintenance(account, payment.adapter))).toEqual({ inbox: 0, lookups: 0, allocations: 0 });
   }
   const subscribers = await Promise.all(Array.from({ length: 8 }, () => createUser()));
   for (const user of subscribers) {
