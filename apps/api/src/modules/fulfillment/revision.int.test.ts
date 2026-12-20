@@ -2566,3 +2566,22 @@ it("commercial purchases serialize two captures and authorize one first dispatch
   expect(fixture.panel.createUser).toHaveBeenCalledTimes(1);
   expect(fixture.current?.expiresAt).toEqual(grants[0]!.endAt);
 });
+
+it("commercial admission catch-up queues previously verified customers once even with manual inventory", async () => {
+  const directory = legacyDirectory();
+  const { instance, origin } = directory.panel;
+  await prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } });
+  const policy = { mode: "MANUAL", interval: "manual", instance, origin, commandId: randomUUID(),
+    version: 1, checked: true, since: new Date().toISOString() };
+  await prisma.adminOperationalSettings.create({ data: { id: "default", legacyAdoption: policy,
+    commercialCreation: { ...paidScope(), instance, origin } } });
+  const panel = { ...directory.panel, searchVisibleContacts: vi.fn(async () => []) };
+  await scheduleIdentityDiscovery(panel, new Date());
+  await scheduleIdentityDiscovery(panel, new Date());
+  expect(await prisma.panelInventory.count({ where: { discoveryUserId: user.id, discoveryPolicyId: policy.commandId } })).toBe(1);
+  expect(await advancePanelInventory(panel)).toBe(1);
+  expect(await prisma.panelInventory.findFirst({ where: { discoveryUserId: user.id } })).toMatchObject({
+    status: "COMPLETED", errorCode: "PANEL_NO_VISIBLE_MATCH" });
+  await scheduleIdentityDiscovery(panel, new Date());
+  expect(await prisma.panelInventory.count({ where: { discoveryUserId: user.id } })).toBe(1);
+});

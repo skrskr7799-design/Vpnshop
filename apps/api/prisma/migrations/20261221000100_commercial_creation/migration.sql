@@ -1,5 +1,7 @@
 BEGIN;
 ALTER TABLE "AdminOperationalSettings" ADD COLUMN "commercialCreation" jsonb;
+ALTER TABLE "Payment" ADD COLUMN "allocationCheckAt" timestamp(3);
+CREATE INDEX "Payment_accountId_allocationCheckAt_idx" ON "Payment" ("accountId","allocationCheckAt");
 ALTER TABLE "PanelBinding" ADD COLUMN "commercialReservation" jsonb,
   ADD CONSTRAINT commercial_creation_reserved CHECK ("commercialReservation" IS NULL OR
     ("createDispatched" AND "legacyCreatedAt" IS NULL AND jsonb_typeof("commercialReservation")='object'));
@@ -55,10 +57,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
    WHERE s."userId"=customer AND b."panelInstance"=instance AND b.origin=route AND b."remoteUserId" IS NOT NULL
      AND b."confirmedRevision" IS NOT NULL) THEN NULL
  WHEN squad='' THEN 'DISABLED'
- WHEN (SELECT i.status FROM public."PanelInventory" i WHERE i."panelInstance"=instance AND i."panelOrigin"=route
-   AND i."discoveryUserId"=customer AND i."discoveryPolicyId"=(SELECT l->>'commandId' FROM settings)
-   AND (SELECT l->>'mode' FROM settings) IN ('AUTO','MANUAL')
-   ORDER BY i."createdAt" DESC,i.id DESC LIMIT 1) <> 'COMPLETED'
+ WHEN ((SELECT l->>'mode' FROM settings) IN ('AUTO','MANUAL') AND
+   COALESCE((SELECT i.status::text FROM public."PanelInventory" i WHERE i."panelInstance"=instance AND i."panelOrigin"=route
+     AND i."discoveryUserId"=customer AND i."discoveryPolicyId"=(SELECT l->>'commandId' FROM settings)
+     ORDER BY i."createdAt" DESC,i.id DESC LIMIT 1),'MISSING') <> 'COMPLETED')
  OR EXISTS (SELECT FROM public."PanelInventoryFinding" f JOIN public."PanelInventory" i ON i.id=f."inventoryId"
    WHERE f."userId"=customer AND i."panelInstance"=instance AND i."panelOrigin"=route AND
    ((i."discoveryUserId"=customer AND f."adoptionState" IS DISTINCT FROM 'ADOPTED'

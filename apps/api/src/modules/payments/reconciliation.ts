@@ -2,6 +2,7 @@ import type { MerchantAccount } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { dbNow } from "../commerce/offers";
 import { processInbox } from "./inbox";
+import { allocateObserved, canUseAccount } from "../subscriptions/allocation";
 import { recordLookup } from "./ledger";
 import type { Observation, PaymentProviderAdapter } from "./provider";
 import { lockEntitlementAccount, nextCheck, noteCase } from "./store";
@@ -64,9 +65,27 @@ export async function reconcileAttempts(account: MerchantAccount, adapter: Payme
   return due.length;
 }
 
+// Local retry only; no provider request and no second financial movement.
+export async function reconcileAllocations(account: MerchantAccount, limit = 20) {
+  if (!canUseAccount(account)) return 0;
+  const now = await dbNow(prisma);
+  const due = await prisma.payment.findMany({ where: { accountId: account.id, allocationCheckAt: { lte: now } },
+    orderBy: [{ allocationCheckAt: "asc" }, { id: "asc" }], take: limit, select: { id: true } });
+  for (const row of due) await prisma.$transaction(async db => {
+    await lockEntitlementAccount(db, account.id);
+    const payment = await db.payment.findFirst({ where: { id: row.id, accountId: account.id,
+      allocationCheckAt: { lte: await dbNow(db) } } });
+    if (!payment) return;
+    if (payment.externalId && payment.merchantReference) await allocateObserved(db, account, payment.externalId, payment.merchantReference);
+    else await db.payment.update({ where: { id: payment.id }, data: { allocationCheckAt: null } });
+  }, { isolationLevel: "ReadCommitted" });
+  return due.length;
+}
+
 // Bounded pass for an independently scheduled processor. Retries of create are never scheduled.
 export async function runPaymentMaintenance(account: MerchantAccount, adapter: PaymentProviderAdapter) {
   const inbox = await processInbox(account);
   const lookups = await reconcileAttempts(account, adapter);
-  return { inbox, lookups };
+  const allocations = await reconcileAllocations(account);
+  return { inbox, lookups, allocations };
 }

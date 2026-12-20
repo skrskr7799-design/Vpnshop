@@ -51,15 +51,28 @@ export async function allocateCapture(captureId: string) {
 // share one commit. A later policy revocation blocks POST, never the paid right.
 export async function allocateObserved(db: Db, account: MerchantAccount, externalId: string, reference: string | null) {
   if (!canUseAccount(account) || !reference) return;
+  await lockEntitlementAccount(db, account.id);
   const facts = await db.paymentTransaction.findMany({ where: { accountId: account.id, kind: "CAPTURE",
     externalPaymentId: externalId, merchantReference: reference, allocation: null, payment: { status: "SUCCEEDED" } },
-    select: { id: true, payment: { select: { order: { select: { userId: true } } } } }, take: 2 });
-  if (facts.length !== 1 || !facts[0]?.payment) return;
+    select: { id: true, payment: { select: { id: true, allocationCheckAt: true, order: { select: { userId: true } } } } }, take: 2 });
+  if (facts.length !== 1 || !facts[0]?.payment) {
+    // Includes a capture already allocated by a concurrent/manual operation.
+    await db.payment.updateMany({ where: { accountId: account.id, externalId, merchantReference: reference,
+      allocationCheckAt: { not: null } }, data: { allocationCheckAt: null } });
+    return;
+  }
+  const payment = facts[0].payment;
   const policy = await db.adminOperationalSettings.findUnique({ where: { id: "default" }, select: { commercialCreation: true } });
-  if (!policy?.commercialCreation && !await db.panelBinding.findFirst({ where: {
-    subscription: { userId: facts[0].payment.order.userId }, remoteUserId: { not: null }, confirmedRevision: { not: null },
+  if (!payment.allocationCheckAt && !policy?.commercialCreation && !await db.panelBinding.findFirst({ where: {
+    subscription: { userId: payment.order.userId }, remoteUserId: { not: null }, confirmedRevision: { not: null },
   }, select: { subscriptionId: true } })) return;
-  await allocateInTransaction(db, facts[0].id);
+  const result = await allocateInTransaction(db, facts[0].id);
+  // The movement stays immutable. Retry only temporary local gates, independently
+  // of provider polling and even after the creation policy is revoked.
+  const delay = result.status === "REVIEW" && result.reason === "INBOX_PENDING" ? 60_000 :
+    result.status === "REVIEW" && result.reason === "FINANCIAL_REVIEW" ? 900_000 : null;
+  if (delay !== null || payment.allocationCheckAt) await db.payment.update({ where: { id: payment.id },
+    data: { allocationCheckAt: delay === null ? null : new Date(+(await dbNow(db)) + delay) } });
 }
 
 async function allocateInTransaction(db: Db, captureId: string) {

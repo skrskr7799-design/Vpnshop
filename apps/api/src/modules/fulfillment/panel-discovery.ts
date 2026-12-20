@@ -10,6 +10,25 @@ export async function scheduleIdentityDiscovery(panel: AssignmentPanel, now: Dat
   if (!panel.readUsersPage) return;
   const policy = await contactPolicy(prisma);
   if (policy) {
+    // Bounded catch-up for customers verified before the current discovery decision.
+    // Only necessary when commercial creation is enabled; never trigger from login.
+    if (enabledFor(policy, panel)) await prisma.$executeRaw`
+      INSERT INTO "PanelInventory" (id,"panelInstance","panelOrigin","discoveryPolicyId","discoveryUserId")
+      SELECT gen_random_uuid()::text, ${panel.instance}, ${panel.origin}, ${policy.commandId}, u.id
+      FROM "User" u WHERE u.role='USER' AND u.status='ACTIVE'
+        AND NOT u."activationRequired" AND NOT u."mztNameRequired"
+        AND EXISTS (SELECT FROM "AdminOperationalSettings" a WHERE a.id='default'
+          AND a."commercialCreation"->>'enabled'='true'
+          AND a."commercialCreation"->>'instance'=${panel.instance}
+          AND a."commercialCreation"->>'origin'=${panel.origin}
+          AND a."legacyAdoption"->>'commandId'=${policy.commandId})
+        AND ((u."emailVerifiedAt" IS NOT NULL AND u.email IS NOT NULL) OR EXISTS (
+          SELECT FROM "AuthIdentity" a WHERE a."userId"=u.id AND a.provider='TELEGRAM' AND a."verifiedAt" IS NOT NULL))
+        AND NOT EXISTS (SELECT FROM "Subscription" sub JOIN "PanelBinding" b ON b."subscriptionId"=sub.id
+          WHERE sub."userId"=u.id AND b."remoteUserId" IS NOT NULL)
+        AND NOT EXISTS (SELECT FROM "PanelInventory" i WHERE i."discoveryUserId"=u.id
+          AND i."discoveryPolicyId"=${policy.commandId} AND i."panelInstance"=${panel.instance} AND i."panelOrigin"=${panel.origin})
+      ORDER BY u.id LIMIT 20 ON CONFLICT DO NOTHING`;
     if (policy.interval === "manual" || policy.instance !== panel.instance || policy.origin !== panel.origin) return;
     const last = await prisma.panelInventory.findFirst({ where: {
       panelInstance: panel.instance, panelOrigin: panel.origin, discoveryUserId: null,

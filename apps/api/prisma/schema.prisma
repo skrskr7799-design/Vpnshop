@@ -455,6 +455,7 @@ model Payment {
   channel           String?
   expiresAt         DateTime?
   nextCheckAt       DateTime?
+  allocationCheckAt DateTime?
   reasonCode        String?
   redirectUrl       String?
 
@@ -469,6 +470,7 @@ model Payment {
   @@index([merchantReference])
   @@index([orderId])
   @@index([accountId, nextCheckAt])
+  @@index([accountId, allocationCheckAt])
 }
 
 // Managed payload is a sanitized, replayable observation. Legacy JSON is retained in place.
