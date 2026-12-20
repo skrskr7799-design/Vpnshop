@@ -1,9 +1,13 @@
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import { RemnawaveError } from "./remnawave.errors";
 import { supportsPanel } from "./remnawave.compat";
 import type { PanelContacts, RemnawaveClient } from "./remnawave.client";
 import type { RemnawaveUserStatus } from "./remnawave.schemas";
 
 export type PanelUser = {
   createdAt?: Date;
+  adoptionDigest?: string;
   id: number;
   username: string;
   marker: string | null;
@@ -52,6 +56,7 @@ export interface AssignmentPanel {
   enableUser(id: number): Promise<void>;
   readUsersPage?(offset: number, limit: number): Promise<{ users: PanelUser[]; total: number }>;
   openIdentitySearch?(guard: () => Promise<void>): Promise<((field: keyof PanelContacts, value: string) => Promise<ContactSearch>) | undefined>;
+  searchVisibleContacts?(field: keyof PanelContacts, value: string, guard: () => Promise<void>): Promise<PanelUser[]>;
   findUsersByContact?(field: "email" | "telegramId", value: string): Promise<ContactSearch>;
   importExtensions?: boolean;
   syncIntervalMs?: number;
@@ -69,6 +74,11 @@ export interface AssignmentPanel {
 
 type User = NonNullable<Awaited<ReturnType<RemnawaveClient["getUserById"]>>>;
 export const normalizePanelUser = (user: User): PanelUser => ({
+  // Rotating credentials are compared across adoption reads only. Never persist the raw values.
+  ...(user.shortUuid && z.uuid().safeParse(user.vlessUuid).success && user.externalSquadUuid !== undefined &&
+    user.email !== undefined && user.telegramId !== undefined && {
+    adoptionDigest: createHash("sha256").update(JSON.stringify([user.shortUuid, user.vlessUuid, user.externalSquadUuid])).digest("hex"),
+  }),
   createdAt: user.createdAt, id: user.id, username: user.username, marker: user.description ?? null, status: user.status,
   expiresAt: user.expireAt, deviceLimit: user.hwidDeviceLimit, email: user.email, telegramId: user.telegramId, tag: user.tag,
   squads: user.activeInternalSquads.map(squad => squad.uuid.toLowerCase()).sort(),
@@ -86,6 +96,30 @@ export function assignmentPanel(client: RemnawaveClient, installation: {
     syncIntervalMs: installation.syncIntervalMs,
     importExtensions: installation.importExtensions,
     discoveryTag: installation.discoveryTag,
+    async searchVisibleContacts(field, value, guard) {
+      await guard();
+      if (!(client.readiness ? client.readiness.current("identityStream") : await client.supportsIdentityStream()))
+        throw new RemnawaveError("invalid_response", null, "Unsupported contact lookup");
+      // 3.4.11 contains uses ILIKE for email and CAST(telegram_id AS TEXT) LIKE for Telegram.
+      const matches: PanelUser[] = [];
+      const size = 50;
+      let total: number | undefined;
+      let previous = Infinity;
+      for (let start = 0; start < 500; start += size) {
+        await guard();
+        const page = await client.findUsersByContact(field, value, { start, size });
+        total ??= page.total;
+        if (total !== page.total || page.users.length !== Math.min(size, total - start)) break;
+        for (const row of page.users) {
+          if (row.id >= previous || row[field] == null) throw new RemnawaveError("invalid_response", null, "Unstable contact page");
+          previous = row.id;
+          if ((field === "email" ? row.email!.toLowerCase() : String(row.telegramId)) === value)
+            matches.push(normalizePanelUser(row));
+        }
+        if (start + page.users.length === total) return matches;
+      }
+      throw new RemnawaveError("invalid_response", null, "Incomplete contact pages");
+    },
     async openIdentitySearch(guard) {
       await guard();
       if (!await client.supportsIdentityStream()) return undefined;

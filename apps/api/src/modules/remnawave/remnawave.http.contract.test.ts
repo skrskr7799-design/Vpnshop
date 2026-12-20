@@ -87,3 +87,37 @@ it("uses the pinned routes and sanitized failures against an isolated HTTP serve
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });
+
+it("pages visible 3.4.11 matches without treating substring hits or partial pages as exact evidence", async () => {
+  const pages: number[] = [];
+  let truncated = false;
+  const server = createServer((req, res) => {
+    const url = new URL(req.url!, "http://localhost");
+    const send = (response: unknown) => res.writeHead(200, { "content-type":"application/json" }).end(JSON.stringify({ response }));
+    if (url.pathname.endsWith("/metadata")) return send({ version: "3.4.11" });
+    if (req.method !== "GET" || url.pathname !== "/api/users/") return res.writeHead(403).end();
+    const start = Number(url.searchParams.get("start"));
+    pages.push(start);
+    const users = Array.from({ length: start ? (truncated ? 0 : 1) : 50 }, (_, i) => ({
+      ...PANEL_USER, id: 51 - start - i, email: start ? "TEst@example.org" : "xtest@example.org",
+      telegramId: start ? 123 : 1234, createdAt: "2025-01-01T00:00:00Z",
+    }));
+    return send({ users, total: 51 });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const origin = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+    const panel = assignmentPanel(new RemnawaveClient({ baseUrl: origin, token: "fixture", readRetries: 0 }), {
+      origin, instance: "test", linkOrigin: "https://panel.example.org", timeoutMs: 1000 });
+    for (const [field, value] of [["email","test@example.org"],["telegramId","123"]] as const) {
+      const matches = await panel.searchVisibleContacts!(field, value, async () => {});
+      expect(matches.map(user => user.id)).toEqual([1]);
+      expect(matches[0]?.adoptionDigest).toHaveLength(64);
+    }
+    expect(pages).toEqual([0,50,0,50]);
+    truncated = true;
+    await expect(panel.searchVisibleContacts!("email", "test@example.org", async () => {}))
+      .rejects.toMatchObject({ kind: "invalid_response" });
+  } finally { server.close(); }
+});

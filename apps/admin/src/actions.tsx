@@ -692,12 +692,12 @@ export function Settings({ integrations }: { integrations?: Record<string, unkno
 }
 function SettingsDetail({ integrations }: { integrations?: Record<string, unknown> }) {
   type Scope = { instance: string; origin: string; squads: string[] };
-  const query = useAdmin<Row & { legacyAdoption?: Scope; adoptionScope?: Scope }>("/operations/settings");
+  const query = useAdmin<Row & { legacyAdoption?: Scope & { mode?: string; interval?: string }; adoptionScope?: Scope }>("/operations/settings");
   const canAdopt = useCan("adoption:write");
   const canSetActivation = useCan("registration:policy");
   const relaxed = query.data?.allowActivationWithoutReference === true;
   const policy = query.data?.legacyAdoption;
-  const scope = policy ?? query.data?.adoptionScope;
+  const scope = query.data?.adoptionScope ?? policy;
   const [category, setCategory] = useState("access");
   const categories: { value: string; label: string; icon: ComponentType<{ size?: number }> }[] = [
     { value: "access", label: "Регистрация", icon: UserPlusIcon },
@@ -749,17 +749,22 @@ function SettingsDetail({ integrations }: { integrations?: Record<string, unknow
           value: String(query.data.subscriptionLinkAllowed === true) }]} /></section>}
       {category === "subscription" && canAdopt && scope && <section>
         <h3>Принятие существующих профилей</h3>
-        <StatusView presentation={permissionPresentation(!!policy)} />
-        <p>После инвентаризации магазин сможет принять один однозначно подтверждённый профиль.
-          Без проверки полноты поиска и принадлежности профиля потребуется ручная проверка.</p>
-        <p className="admin-meta">Панель {scope.instance} · {scope.origin}</p>
-        <p className="admin-meta">Разрешённые группы · {scope.squads.join(", ")}</p>
-        <p>Отзыв разрешения сохраняет ранее принятые подписки.</p>
-        <Action title={policy ? "Отозвать разрешение на принятие" : "Разрешить принятие в указанных группах"}
-          operation="settings.legacy_adoption" permission="adoption:write" target="default" version={String(query.data.version)}
-          payload={policy ? { enabled: false } : { enabled: true, instance: scope.instance, origin: scope.origin }}
-          fields={policy ? [] : [{ name: "squads", label: "Группы принятия (UUID через запятую)",
-            value: scope.squads.join(","), hint: "Укажите только разрешённые группы из списка выше." }]} />
+        <StatusView presentation={permissionPresentation(!!policy && policy.mode !== "OFF")} />
+        <p>Панель {scope.instance} · {scope.origin}</p>
+        <p>Действующий режим · {policy?.mode ?? (policy ? "Прежнее разрешение по группам" : "По настройкам установки")}</p>
+        <p>Адресный поиск использует подтверждённые контакты. Перед автоматическим принятием проверьте
+          владельцев, дубли, видимость профилей и историю восстановления панели. Группы выдачи не ограничивают принятие.</p>
+        <p>Отключение сохраняет уже принятые подписки.</p>
+        <Action title="Настроить принятие профилей" operation="settings.legacy_adoption" permission="adoption:write"
+          target="default" version={String(query.data.version)} payload={{ instance: scope.instance, origin: scope.origin }}
+          fields={[
+            { name: "mode", label: "Режим принятия", value: policy?.mode ?? "OFF", options: [
+              { value: "OFF", label: "Выключено" }, { value: "MANUAL", label: "Подтверждать вручную" },
+              { value: "AUTO", label: "Принимать однозначные совпадения" }] },
+            { name: "interval", label: "Полная сверка", value: policy?.interval ?? "24", options: [
+              ...["6","12","24","48"].map(value => ({ value, label: value + " ч" })), { value: "manual", label: "Только вручную" }] },
+            { name: "checked", type: "checkbox", label: "Для AUTO подтверждаю проверку целостности и доверие к контактам панели с учётом ограничений API" },
+          ]} />
       </section>}
       {category === "operations" && <section><h3>Пороги предупреждений</h3>
         <p>Определяют, когда задержка выдачи или платежа требует внимания. Не меняют интервалы повторов и срок подписки.</p>

@@ -1,3 +1,4 @@
+import { contactPolicy, enabledFor, supersededContact } from "./adoption-policy";
 import type { PanelContacts } from "../remnawave/remnawave.client";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
@@ -6,8 +7,21 @@ import type { AssignmentPanel, PanelUser } from "../remnawave/remnawave.assignme
 const hour = 3_600_000;
 
 export async function scheduleIdentityDiscovery(panel: AssignmentPanel, now: Date) {
-  if (!panel.discoveryTag || !panel.readUsersPage) return;
-  const scope = { panelInstance: panel.instance, panelOrigin: panel.origin, discoveryTag: panel.discoveryTag };
+  if (!panel.readUsersPage) return;
+  const policy = await contactPolicy(prisma);
+  if (policy) {
+    if (policy.interval === "manual" || policy.instance !== panel.instance || policy.origin !== panel.origin) return;
+    const last = await prisma.panelInventory.findFirst({ where: {
+      panelInstance: panel.instance, panelOrigin: panel.origin, discoveryUserId: null,
+    }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
+    if (!last || +now - +last.createdAt >= Number(policy.interval) * hour) {
+      await prisma.panelInventory.createMany({ data: { panelInstance: panel.instance, panelOrigin: panel.origin,
+        discoveryTag: panel.discoveryTag, discoveryPolicyId: enabledFor(policy, panel) ? policy.commandId : null }, skipDuplicates: true });
+    }
+    return;
+  }
+  if (!panel.discoveryTag) return;
+  const scope = { discoveryUserId: null, panelInstance: panel.instance, panelOrigin: panel.origin, discoveryTag: panel.discoveryTag };
   const recent = await prisma.panelInventory.findFirst({ where: scope, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
   if (recent && +now - +recent.createdAt < hour) return;
   const lastComplete = await prisma.panelInventory.findFirst({ where: { ...scope, status: "COMPLETED" },
@@ -18,11 +32,6 @@ export async function scheduleIdentityDiscovery(panel: AssignmentPanel, now: Dat
       SELECT 1 FROM "User" u WHERE u."role" = 'USER' AND u."emailVerifiedAt" > ${since}
       UNION ALL
       SELECT 1 FROM "AuthIdentity" a WHERE a.provider = 'TELEGRAM' AND a."verifiedAt" > ${since}
-      UNION ALL
-      SELECT 1 FROM "SessionFamily" f JOIN "User" u ON u.id = f."userId"
-      WHERE f."createdAt" > ${since} AND (u."emailVerifiedAt" IS NOT NULL OR EXISTS (
-        SELECT 1 FROM "AuthIdentity" a WHERE a."userId" = u.id AND a.provider = 'TELEGRAM' AND a."verifiedAt" IS NOT NULL
-      ))
     ) AS "exists"`;
   if (changes?.exists) await prisma.panelInventory.createMany({ data: scope, skipDuplicates: true });
 }
@@ -30,10 +39,17 @@ export async function scheduleIdentityDiscovery(panel: AssignmentPanel, now: Dat
 export async function knownPanelProfile(db: Prisma.TransactionClient, panel: AssignmentPanel, userId: string, initial = false) {
   if (initial && await db.panelInventoryFinding.findFirst({ where: {
     userId, adoptionState: { in: ["QUEUED", "REVIEW"] },
+    OR: [{ adoptionCode: null }, { adoptionCode: { not: supersededContact } }, { inventory: { discoveryUserId: null } }],
   }, select: { id: true } })) return true;
+  // An outstanding positive finding vetoes creation, never proves absence.
+  if (await db.panelInventoryFinding.findFirst({ where: { userId, inventory: { discoveryUserId: userId,
+    panelInstance: panel.instance, panelOrigin: panel.origin }, AND: [
+      { OR: [{ adoptionState: null }, { adoptionState: { not: "ADOPTED" } }] },
+      { OR: [{ adoptionCode: null }, { adoptionCode: { not: supersededContact } }] },
+    ] }, select: { id: true } })) return true;
   if (!initial && !panel.discoveryTag) return false;
   const baseline = await db.panelInventory.findFirst({ where: {
-    panelInstance: panel.instance, panelOrigin: panel.origin, discoveryTag: panel.discoveryTag, status: "COMPLETED",
+    panelInstance: panel.instance, panelOrigin: panel.origin, discoveryUserId: null, discoveryTag: panel.discoveryTag, status: "COMPLETED",
   }, orderBy: [{ finishedAt: "desc" }, { id: "desc" }], select: { id: true } });
   if (!baseline) return false;
   return !!await db.panelInventoryFinding.findFirst({ where: { inventoryId: baseline.id, userId,
@@ -46,19 +62,27 @@ export async function identifyPanelCandidates(db: Prisma.TransactionClient, user
   const subjects = users.flatMap(user => Number.isSafeInteger(user.telegramId) ? [String(user.telegramId)] : []);
   const status = { role: "USER", status: "ACTIVE", activationRequired: false } as const;
   const localEmails = emails.length ? await db.user.findMany({
-    where: { ...status, email: { in: emails }, emailVerifiedAt: { not: null } }, select: { id: true, email: true },
+    where: { ...status, email: { in: emails, mode: "insensitive" }, emailVerifiedAt: { not: null } }, select: { id: true, email: true },
   }) : [];
   // Prisma's relation query also selects protected identity columns under mzt_worker.
   const localTelegram = subjects.length ? await db.$queryRaw<{ userId: string; providerId: string }[]>`
     SELECT a."userId", a."providerId" FROM "AuthIdentity" a JOIN "User" u ON u.id = a."userId"
     WHERE a.provider = 'TELEGRAM' AND a."verifiedAt" IS NOT NULL AND a."providerId" = ANY(${subjects}::text[])
       AND u.role = 'USER' AND u.status = 'ACTIVE' AND NOT u."activationRequired"` : [];
-  const byEmail = new Map(localEmails.map(user => [user.email, user.id]));
+  const byEmail = new Map<string, string | null>();
+  for (const user of localEmails) {
+    const key = user.email!.toLowerCase();
+    byEmail.set(key, byEmail.has(key) ? null : user.id);
+  }
   const byTelegram = new Map(localTelegram.map(identity => [identity.providerId, identity.userId]));
   const candidates = new Map<number, { userId: string | null; code: string }>();
   for (const remote of users) {
     const emailMatch = remote.email ? byEmail.get(remote.email.toLowerCase()) : undefined;
     const telegramMatch = remote.telegramId == null ? undefined : byTelegram.get(String(remote.telegramId));
+    if (emailMatch === null) {
+      candidates.set(remote.id, { userId: null, code: "PANEL_CONTACT_AMBIGUOUS" });
+      continue;
+    }
     const userId = emailMatch ?? telegramMatch;
     if (!userId) continue;
     const conflicting = (remote.email && !emailMatch) || (remote.telegramId != null && !telegramMatch) ||

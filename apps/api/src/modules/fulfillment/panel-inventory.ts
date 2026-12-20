@@ -1,5 +1,6 @@
 import { inventoryContacts } from "./panel-contacts";
-import { adoptionPolicy } from "./adoption-policy";
+import { discover, searchBudget } from "./contact-discovery";
+import { adoptionPolicy, contactPolicy, enabledFor } from "./adoption-policy";
 import { legacySnapshot } from "./legacy-adoption";
 import { bindingIdentityMatches } from "./legacy-binding";
 import { randomUUID } from "node:crypto";
@@ -21,13 +22,14 @@ export async function advancePanelInventory(panel: AssignmentPanel): Promise<num
   const inventory = await prisma.panelInventory.findFirst({ where: {
     panelInstance: panel.instance, panelOrigin: panel.origin, status: { in: [...active] }, dueAt: { lte: now },
     OR: [{ leaseUntil: null }, { leaseUntil: { lte: now } }],
-  } });
+  }, orderBy: [{ dueAt: "asc" }, { id: "asc" }] });
   if (!inventory) return 0;
   const leaseId = randomUUID();
   const claim = await prisma.panelInventory.updateMany({ where: {
     id: inventory.id, status: inventory.status, leaseId: inventory.leaseId, offset: inventory.offset, dueAt: inventory.dueAt,
-  }, data: { status: "RUNNING", leaseId, leaseUntil: new Date(+now + panel.timeoutMs + 30_000) } });
+  }, data: { status: "RUNNING", leaseId, leaseUntil: new Date(+now + (inventory.discoveryUserId ? searchBudget(panel) : panel.timeoutMs + 30_000)) } });
   if (!claim.count) return 0;
+  if (inventory.discoveryUserId) return discover(panel, inventory, leaseId);
   const pace = panel.inventoryIntervalMs ?? defaultIntervalMs;
   let page;
   try {
@@ -60,7 +62,9 @@ export async function advancePanelInventory(panel: AssignmentPanel): Promise<num
     const policy = panel.openIdentitySearch && await adoptionPolicy(db, panel);
     const automatic = policy && inventory.createdAt >= new Date(policy.since) ? policy : null;
     const manual = inventory.discoveryTag && inventory.discoveryTag === panel.discoveryTag;
-    const candidates = manual || automatic
+    const adaptive = inventory.discoveryPolicyId ? await contactPolicy(db) : null;
+    const targeted = adaptive && enabledFor(adaptive, panel) && adaptive.commandId === inventory.discoveryPolicyId;
+    const candidates = manual || automatic || targeted
       ? await identifyPanelCandidates(db, page.users.filter(row => !byRemote.has(BigInt(row.id))), manual ? inventory.discoveryTag : null, finished)
       : new Map<number, { userId: string | null; code: string }>();
     const possibleIds = [...new Set([...candidates.values()].flatMap(item => item.userId ? [item.userId] : []))];
@@ -98,7 +102,7 @@ export async function advancePanelInventory(panel: AssignmentPanel): Promise<num
     const completed = offset === page.total;
     // Serialize publication with adoption's last freshness check. Match Command Protocol
     // lock order (staff before inventory row) so cancellation cannot invert the locks.
-    if (completed && automatic) await lockStaffWrites(db);
+    if (completed && (automatic || targeted)) await lockStaffWrites(db);
     const advanced = await db.panelInventory.updateMany({ where: { id: inventory.id, status: "RUNNING", leaseId }, data: {
       status: completed ? "COMPLETED" : "RUNNING", finishedAt: completed ? finished : null,
       expectedTotal: page.total, offset, lastRemoteId: page.users.length ? BigInt(page.users.at(-1)!.id) : inventory.lastRemoteId,
@@ -111,6 +115,17 @@ export async function advancePanelInventory(panel: AssignmentPanel): Promise<num
       const ambiguous = earlier.filter(item => item.userId && (multiplicity.get(item.userId) ?? 0) > 1).map(row => row.id);
       if (ambiguous.length) await db.panelInventoryFinding.updateMany({ where: { id: { in: ambiguous } },
         data: { code: "PANEL_CONTACT_AMBIGUOUS" } });
+    }
+    if (advanced.count && completed && targeted && (await contactPolicy(db))?.commandId === adaptive.commandId) {
+      // The scan can request a fresh lookup, never authorize a binding by itself.
+      await db.$executeRaw`
+        INSERT INTO "PanelInventory" (id,"panelInstance","panelOrigin","discoveryPolicyId","discoveryUserId")
+        SELECT gen_random_uuid()::text, ${panel.instance}, ${panel.origin}, ${adaptive.commandId}, f."userId"
+        FROM "PanelInventoryFinding" f WHERE f."inventoryId"=${inventory.id} AND f."userId" IS NOT NULL
+          AND f.code IN ('PANEL_CONTACT_CANDIDATE','PANEL_CONTACT_UNTRUSTED','PANEL_CONTACT_LOCAL_SUBSCRIPTION')
+          AND NOT EXISTS (SELECT FROM "Subscription" s JOIN "PanelBinding" b ON b."subscriptionId"=s.id
+            WHERE s."userId"=f."userId" AND b."remoteUserId" IS NOT NULL)
+        ON CONFLICT DO NOTHING`;
     }
     if (advanced.count && completed && automatic) {
       if ((await adoptionPolicy(db, panel))?.commandId !== automatic.commandId) return;

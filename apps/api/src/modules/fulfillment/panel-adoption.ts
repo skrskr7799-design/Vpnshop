@@ -1,3 +1,6 @@
+import { contactPolicy, enabledFor, supersededContact } from "./adoption-policy";
+import { knownConflict, admissionPolicy, contactCandidate, contactSnapshot, latestContactInventory, discoveryError, inspectContact, searchBudget, validPolicy } from "./contact-discovery";
+import { backoffMs } from "./fulfillment.backoff";
 import { lockTerm } from "../subscriptions/term";
 import { RevisionReview } from "./revision.queue";
 import { currentLegacyPolicy, inspectLegacy, legacyProof } from "./legacy-adoption";
@@ -18,29 +21,37 @@ import { confirmedPanelContacts } from "./panel-contacts";
 const maxScanAge = 30 * 60_000;
 
 export async function queuePanelAdoption(db: Prisma.TransactionClient, panel: AssignmentPanel | undefined, id: string, actorId: string, approval?: string) {
-  if (!panel?.findUsersByContact || !panel.discoveryTag) throw new AppError(503, "PANEL_ADOPTION_DISABLED");
+  if (!panel || (await contactPolicy(db))?.mode === "OFF") throw new AppError(503, "PANEL_ADOPTION_DISABLED");
   const candidate = await db.panelInventoryFinding.findUnique({ where: { id } });
   if (!candidate || !await eligibleFinding(db, panel, candidate)) throw new AppError(409, "PANEL_CANDIDATE_STALE");
   const preview = candidate.adoptionPreview as { approval?: string; resolvable?: boolean } | null;
   if (approval && (!preview?.resolvable || preview.approval !== approval)) throw new AppError(409, "PANEL_ADOPTION_PREVIEW_CHANGED");
   const changed = await db.panelInventoryFinding.updateMany({ where: { id,
     ...(approval && { adoptionPreview: { path: ["approval"], equals: approval } }), OR: [{ adoptionState: null }, { adoptionState: "REVIEW" }] },
-    data: { adoptionState: "QUEUED", adoptionActorId: actorId, adoptionApproval: approval ?? null, adoptionLeaseId: null, adoptionLeaseUntil: null, adoptionCode: null } });
+    data: { adoptionState: "QUEUED", adoptionActorId: actorId,
+      ...(candidate.code === contactCandidate && { adoptionRequestedAt: await dbNow(db) }),
+      adoptionApproval: candidate.code === contactCandidate ? candidate.adoptionApproval : approval ?? null, adoptionLeaseId: null, adoptionLeaseUntil: null, adoptionCode: null } });
   if (!changed.count) throw new AppError(409, "PANEL_ADOPTION_ALREADY_REQUESTED");
   return { id, status: "QUEUED" };
 }
 
 export async function latestAdoptionInventory(db: Prisma.TransactionClient, panel?: AssignmentPanel) {
-  if (!panel?.findUsersByContact || !panel.discoveryTag) return undefined;
+  if (!panel?.findUsersByContact || !panel.discoveryTag || (await contactPolicy(db))?.mode === "OFF") return undefined;
   const now = await dbNow(db);
   const latest = await db.panelInventory.findFirst({ where: {
     panelInstance: panel.instance, panelOrigin: panel.origin, discoveryTag: panel.discoveryTag,
-    status: "COMPLETED", finishedAt: { gt: new Date(+now - maxScanAge) },
+    discoveryUserId: null, status: "COMPLETED", finishedAt: { gt: new Date(+now - maxScanAge) },
   }, orderBy: [{ finishedAt: "desc" }, { id: "desc" }], select: { id: true } });
   return latest?.id;
 }
 
 async function eligibleFinding(db: Prisma.TransactionClient, panel: AssignmentPanel, finding: PanelInventoryFinding) {
+  if (finding.code === contactCandidate && finding.userId) {
+    const policy = await contactPolicy(db);
+    return enabledFor(policy, panel) && finding.adoptionCode !== supersededContact &&
+      !!finding.adoptionApproval?.startsWith("visible:" + policy.commandId + ":") &&
+      await latestContactInventory(db, panel, policy, finding.userId) === finding.inventoryId;
+  }
   return !!finding.userId && ["PANEL_CONTACT_CANDIDATE", "PANEL_CONTACT_LOCAL_SUBSCRIPTION"].includes(finding.code) &&
     await latestAdoptionInventory(db, panel) === finding.inventoryId;
 }
@@ -65,13 +76,6 @@ function matchesContacts(remote: PanelUser, contacts: PanelContacts) {
     (remote.telegramId == null || remote.telegramId === contacts.telegramId);
 }
 
-function validPolicy(profile: PanelUser) {
-  const limit = profile.deviceLimit;
-  return (limit === null || (Number.isInteger(limit) && limit >= 0 && limit <= 2147483647)) &&
-    new Set(profile.squads).size === profile.squads.length &&
-    profile.squads.every(id => /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id));
-}
-
 function profileProof(panel: AssignmentPanel, profile: PanelUser | null, candidate: PanelInventoryFinding, now: Date) {
   return profile && Number.isSafeInteger(profile.id) && BigInt(profile.id) === candidate.remoteUserId &&
     !!profile.marker && profile.tag === panel.discoveryTag && profile.status === "ACTIVE" && profile.expiresAt > now &&
@@ -80,20 +84,23 @@ function profileProof(panel: AssignmentPanel, profile: PanelUser | null, candida
 
 export async function advancePanelAdoption(panel: AssignmentPanel) {
   const manual = panel.findUsersByContact && panel.discoveryTag;
-  if (!manual && !panel.openIdentitySearch) return 0;
+  if (!manual && !panel.openIdentitySearch && !panel.searchVisibleContacts) return 0;
   const now = await dbNow(prisma);
   const scope = { adoptionState: "QUEUED", OR: [{ adoptionLeaseUntil: null }, { adoptionLeaseUntil: { lte: now } }],
     inventory: { panelInstance: panel.instance, panelOrigin: panel.origin },
     AND: [{ OR: [
+      { code: contactCandidate },
       ...(manual ? [{ adoptionActorId: { not: null }, inventory: { discoveryTag: panel.discoveryTag } }] : []),
       { adoptionActorId: null, adoptionApproval: { startsWith: "legacy:" } },
     ] }] };
   const finding = await prisma.panelInventoryFinding.findFirst({ where: scope, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
   if (!finding?.userId) return 0;
   const { id, userId, adoptionActorId } = finding;
+  const visible = finding.code === contactCandidate;
   const automatic = adoptionActorId === null;
+  const legacy = visible || automatic;
   const leaseId = randomUUID();
-  const leaseUntil = new Date(+now + (automatic ? 8 : 3) * panel.timeoutMs + 30_000);
+  const leaseUntil = new Date(+now + (visible ? searchBudget(panel) : (automatic ? 8 : 3) * panel.timeoutMs + 30_000));
   const claimed = await prisma.panelInventoryFinding.updateMany({ where: { id, ...scope },
     data: { adoptionLeaseId: leaseId, adoptionLeaseUntil: leaseUntil } });
   if (!claimed.count) return 0;
@@ -105,10 +112,13 @@ export async function advancePanelAdoption(panel: AssignmentPanel) {
   };
 
   if (!automatic && !await eligibleFinding(prisma, panel, finding)) return review("PANEL_CANDIDATE_STALE");
-  const contacts = await confirmedPanelContacts(prisma, userId, automatic ? "first-create" : "sync");
+  const contacts = await confirmedPanelContacts(prisma, userId, legacy ? "first-create" : "sync");
   let remote: PanelUser | null;
   try {
-    if (automatic) {
+    if ((await contactPolicy(prisma))?.mode === "OFF") return review("PANEL_CANDIDATE_STALE");
+    if (visible) {
+      remote = await inspectContact(panel, finding, leaseId, contacts);
+    } else if (automatic) {
       const policy = await currentLegacyPolicy(prisma, panel, finding, now);
       if (!policy) return review("PANEL_CANDIDATE_STALE");
       remote = await inspectLegacy(panel, finding, leaseId, contacts, policy);
@@ -140,6 +150,15 @@ export async function advancePanelAdoption(panel: AssignmentPanel) {
       }
     }
   } catch (error) {
+    if (visible) {
+      const code = discoveryError(error);
+      if (code !== "PANEL_READ_FAILED" || finding.adoptionFailures >= 4) return review(code);
+      const retry = new Date(+(await dbNow(prisma)) + backoffMs(finding.adoptionFailures + 1));
+      await prisma.panelInventoryFinding.updateMany({ where: owned, data: {
+        adoptionLeaseId: null, adoptionLeaseUntil: retry, adoptionFailures: { increment: 1 }, adoptionCode: code,
+      } });
+      return 1;
+    }
     if (error instanceof RevisionReview) return review(error.message);
     return review("PANEL_READ_FAILED");
   }
@@ -163,8 +182,18 @@ export async function advancePanelAdoption(panel: AssignmentPanel) {
       await lockTerm(db, userId);
       const [owner] = await db.$queryRaw<{ eligible: boolean }[]>`SELECT mzt_lock_panel_profile_owner(${userId}) AS eligible`;
       if (!owner?.eligible) throw new AppError(409, "PANEL_ADOPTION_PROOF_CHANGED");
-      const policy = automatic ? await currentLegacyPolicy(db, panel, finding, at) : null;
-      if (automatic) {
+      const policy = !visible && automatic ? await currentLegacyPolicy(db, panel, finding, at) : null;
+      const consent = visible ? await admissionPolicy(db, panel, finding, at) : null;
+      if (visible) {
+        const current = await confirmedPanelContacts(db, userId, "first-create");
+        if (!consent || profile.expiresAt <= at ||
+            contactSnapshot(consent, userId, current, profile) !== finding.adoptionApproval)
+          throw new AppError(409, "PANEL_ADOPTION_PROOF_CHANGED");
+        if (await knownConflict(db, panel, userId, profile)) throw new RevisionReview("PANEL_CONTACT_AMBIGUOUS");
+        if (await db.order.findFirst({ where: { userId }, select: { id: true } }) ||
+            await db.subscription.findUnique({ where: { userId } }))
+          throw new AppError(409, "PANEL_ADOPTION_LOCAL_RIGHTS");
+      } else if (automatic) {
         const current = await confirmedPanelContacts(db, userId, "first-create");
         if (!policy || current.email !== contacts.email || current.telegramId !== contacts.telegramId ||
             !legacyProof(profile, policy, finding, current, at)) throw new AppError(409, "PANEL_ADOPTION_PROOF_CHANGED");
@@ -186,7 +215,7 @@ export async function advancePanelAdoption(panel: AssignmentPanel) {
       }
       const tail = await periodTail(db, subscription.id);
       const resolving = subscription.revision !== 0;
-      if (automatic) {
+      if (legacy) {
         if (resolving || binding || tail.serial || subscription.adminDeviceLimit !== null || subscription.adminDeviceLimitInherited || subscription.adoptedProfile || subscription.adoptedSquads.length ||
             await db.serviceHold.findFirst({ where: { subscriptionId: subscription.id, releasedAt: null } }))
           throw new AppError(409, "PANEL_ADOPTION_LOCAL_RIGHTS");
@@ -230,11 +259,11 @@ export async function advancePanelAdoption(panel: AssignmentPanel) {
       await db.subscription.update({ where: { id: subscription.id }, data: policySnapshot });
       Object.assign(subscription, policySnapshot);
       const baseline = await projectAssignment(db, subscription, at, "PANEL_ADOPTION_BASELINE", true);
-      const identity = { username: profile.username, marker: automatic
-        ? legacyMarker(userId, panel.instance, panel.origin, profile.id, profile.username, profile.createdAt!, contacts.telegramId!)
+      const identity = { username: profile.username, marker: legacy
+        ? legacyMarker(userId, panel.instance, panel.origin, profile.id, profile.username, profile.createdAt!, profile.telegramId ?? contacts.email!)
         : profile.marker!, remoteUserId: BigInt(profile.id),
         confirmedRevision: baseline.revision, confirmedAt: at, blockedReason: null };
-      if (automatic) {
+      if (legacy) {
         await db.panelBinding.create({ data: { subscriptionId: subscription.id, panelInstance: panel.instance,
           origin: panel.origin, ...identity, legacyCreatedAt: profile.createdAt! } });
       } else await db.panelBinding.upsert({ where: { subscriptionId: subscription.id },
@@ -255,15 +284,17 @@ export async function advancePanelAdoption(panel: AssignmentPanel) {
       await db.panelInventoryFinding.update({ where: { id },
         data: { adoptionState: "ADOPTED", adoptionLeaseId: null, adoptionLeaseUntil: null, adoptionCode: "PANEL_PROFILE_ADOPTED" } });
       await auditDecision(db, subscription.id, "subscription.panel_profile_adopted", { findingId: id, periodId: period?.id ?? null,
+        ...(consent && { actor: automatic ? "SYSTEM" : "STAFF", policyCommandId: consent.commandId, policyVersion: consent.version }),
         ...(policy && { actor: "SYSTEM", policyCommandId: policy.commandId, policyVersion: policy.version }) }, adoptionActorId);
-      if (automatic) {
+      if (legacy) {
         // Command Protocol and this transaction hold the same staff advisory lock through commit.
         const end = await dbNow(db);
         if (!period || end >= leaseUntil || end >= profile.expiresAt ||
-            !(await currentLegacyPolicy(db, panel, finding, end))) throw new AppError(409, "PANEL_CANDIDATE_STALE");
+            !(visible ? await admissionPolicy(db, panel, finding, end) : await currentLegacyPolicy(db, panel, finding, end))) throw new AppError(409, "PANEL_CANDIDATE_STALE");
       }
     });
   } catch (error) {
+    if (error instanceof RevisionReview) return review(error.message);
     if (error instanceof AppError) return review(error.code);
     if (isUniqueViolation(error)) return review("PANEL_IDENTITY_CONFLICT");
     throw error;

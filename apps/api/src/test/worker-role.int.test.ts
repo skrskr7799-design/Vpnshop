@@ -452,3 +452,38 @@ it("checks obligations and a Legacy witness on a changed route with worker grant
     expect(read).toHaveBeenCalledTimes(2);
   } finally { vi.unstubAllGlobals(); }
 });
+
+it("adaptive discovery imports an existing email profile under restricted mzt_worker", async () => {
+  const { advancePanelInventory } = await import("../modules/fulfillment/panel-inventory");
+  const { advancePanelAdoption } = await import("../modules/fulfillment/panel-adoption");
+  const { PANEL_USER } = await import("../modules/remnawave/remnawave.fixtures");
+  const { RemnawaveClient } = await import("../modules/remnawave/remnawave.client");
+  const { assignmentPanel } = await import("../modules/remnawave/remnawave.assignment");
+  const { instance, origin } = mockPanel().panel;
+  const profile = { ...PANEL_USER, id: 70421, email: "Visible@example.org", createdAt: "2024-01-01T00:00:00Z",
+    activeInternalSquads: [], hwidDeviceLimit: null };
+  const methods: string[] = [];
+  const client = new RemnawaveClient({ baseUrl: origin, token: "test", fetchImpl: async (input, init) => {
+    methods.push(init?.method ?? "GET");
+    const url = new URL(String(input));
+    return Response.json({ response: url.pathname.endsWith("/metadata") ? { version: "3.4.11" } :
+      url.pathname.endsWith("/70421") ? profile : { users: [profile], total: 1 } });
+  } });
+  const panel = assignmentPanel(client, { instance, origin, linkOrigin: origin, timeoutMs: 200, allowedSquads: [] });
+  const legacyAdoption = { instance, origin, commandId: randomUUID(), version: 1, checked: true, since: new Date().toISOString(),
+    mode: "AUTO", interval: "24" };
+  await setup.panelInventory.deleteMany();
+  await setup.adminOperationalSettings.upsert({ where: { id: "default" }, create: { id: "default", legacyAdoption }, update: { legacyAdoption } });
+  try {
+    const owner = await setup.user.create({ data: { email: "visible@example.org", emailVerifiedAt: new Date() } });
+    expect(await prisma.$queryRaw`SELECT current_user::text AS role`).toEqual([{ role: "mzt_worker" }]);
+    await expect(prisma.$executeRaw`UPDATE "AdminOperationalSettings" SET "legacyAdoption" = NULL WHERE false`)
+      .rejects.toMatchObject({ meta: { code: "42501" } });
+    expect(await advancePanelInventory(panel)).toBe(1);
+    expect(await advancePanelAdoption(panel)).toBe(1);
+    expect(await prisma.panelInventoryFinding.findFirst({ where: { userId: owner.id } })).toMatchObject({ adoptionState: "ADOPTED" });
+    expect(methods.every(method => method === "GET")).toBe(true);
+  } finally {
+    await setup.adminOperationalSettings.deleteMany();
+  }
+});
