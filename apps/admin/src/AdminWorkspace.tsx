@@ -281,7 +281,7 @@ function Users() {
     const link = (event.target as HTMLElement).closest<HTMLAnchorElement>("a[id^='row-']");
     if (link) restore.current = { y: window.scrollY, focusId: link.id };
   }}><List title="Пользователи" path="/users" columns={["email", "id", "status", "activation", "emailVerified", "createdAt"]}
-    filters={[["status", "Статус", ["ACTIVE", "BLOCKED"]], ["registeredFrom", "Начало периода регистрации (UTC)"],
+    filters={[["status", "Статус", ["ACTIVE", "BLOCKED"]], ["activation", "Активация", ["PENDING"]], ["registeredFrom", "Начало периода регистрации (UTC)"],
       ["registeredTo", "Конец периода регистрации (UTC)"], ...(canSeeFinance ?
         [["paidInWindow", "Оплатили в периоде", ["true"]] as [string, string, string[]]] : [])]}
     destination={row => "/users/" + row.id + search}

@@ -427,7 +427,32 @@ function InitialGrant({ row, offer }: { row: Row; offer: InitialOffer }) {
     </>}/>;
 }
 
+const accountLabels = {
+  addEmail: "Добавление почты", changeEmail: "Смена почты", linkTelegram: "Привязка Telegram",
+  replaceTelegram: "Замена Telegram", linkGoogle: "Привязка Google", unlink: "Отключение способов входа",
+};
+const capabilities = Object.keys(accountLabels) as (keyof typeof accountLabels)[];
+type Rules = Record<keyof typeof accountLabels, boolean>;
+type Activation = { mode: string; email: boolean; google: boolean; telegram: boolean };
+function IdentityLimits({ id }: { id: string }) {
+  const query = useAdmin<{ denied: string[]; effective: Rules; version: number; contactState?: string }>(`/users/${id}/identity-limits`);
+  const data = query.data;
+  if (!data) return null;
+  return <>
+    <h3>Управление способами входа</h3>
+    {data.contactState && <p>{data.contactState === "SYNCED" ? "Контакты синхронизированы" :
+      data.contactState === "REVIEW" ? "Конфликт контактов. Проверьте профиль." : "Ожидается проверка контактов панели"}</p>}
+    {capabilities.map(key => <p key={key}>{accountLabels[key]} · {data.effective[key] ? "Разрешено политикой" :
+      data.denied.includes(key) ? "Индивидуальный запрет" : "Запрет магазина"}</p>)}
+    <Action key={data.version} title="Ограничить способы изменения" operation="user.identity_limits"
+      permission="registration:policy" target={id} version={data.version}
+      context="Снимите все запреты, чтобы вернуть правила магазина."
+      fields={capabilities.map(name => ({ name, type: "checkbox", label: "Запретить · " + accountLabels[name], value: String(data.denied.includes(name)) }))}/>
+  </>;
+}
+
 export function AccessActions({ row, section }: { row: Row; section: "account" | "subscription" | "devices" }) {
+  const canLimit = useCan("registration:policy");
   const canIssue = useCan("subscription:initial");
   const offer = row.initialOffer as InitialOffer | null;
   const canManagePanel = useCan("access:write");
@@ -435,6 +460,7 @@ export function AccessActions({ row, section }: { row: Row; section: "account" |
   const revision = subscription?.revision ?? 0;
   if (section === "devices") return canManagePanel && subscription?.binding ? <PanelAccessActions row={row} /> : <p className="admin-meta">Управление устройствами недоступно.</p>;
   if (section === "account") return <>
+    {canLimit && <IdentityLimits id={row.id} />}
     {row.activation === "PENDING" && row.status === "ACTIVE" && <Action title="Активировать аккаунт вручную"
       operation="user.activate" permission="users:write" target={row.id} version={String(row.version)}
       context={String(row.email ?? row.id)} />}
@@ -692,7 +718,7 @@ export function Settings({ integrations }: { integrations?: Record<string, unkno
 }
 function SettingsDetail({ integrations }: { integrations?: Record<string, unknown> }) {
   type Scope = { instance: string; origin: string; squads: string[] };
-  const query = useAdmin<Row & { commercialCreation?: { enabled: boolean; instance?: string; origin?: string; squad?: string }; commercialReady?: boolean; legacyAdoption?: Scope & { mode?: string; interval?: string }; adoptionScope?: Scope }>("/operations/settings");
+  const query = useAdmin<Row & { identityRules?: Rules; activationRules?: Activation; commercialCreation?: { enabled: boolean; instance?: string; origin?: string; squad?: string }; commercialReady?: boolean; legacyAdoption?: Scope & { mode?: string; interval?: string }; adoptionScope?: Scope }>("/operations/settings");
   const commercial = query.data?.commercialCreation;
   const canIssuePaid = useCan("commercial:write");
   const canAdopt = useCan("adoption:write");
@@ -736,6 +762,19 @@ function SettingsDetail({ integrations }: { integrations?: Record<string, unknow
             { name: "telegramRegistrationEnabled", label: "Регистрация через Telegram", type: "checkbox", booleanControl: "switch", value: String(query.data.telegramRegistrationEnabled !== false) },
             { name: "googleRegistrationEnabled", label: "Регистрация через Google", type: "checkbox", booleanControl: "switch", value: String(query.data.googleRegistrationEnabled !== false) },
           ]} />
+        {canSetActivation && query.data.identityRules && query.data.activationRules && <>
+          <h3>Активация и способы входа</h3>
+          <p>Правила изменения аккаунта не влияют на вход и регистрацию. Автоматическая активация по почте требует нового пароля из письма.</p>
+          <Action key={"account-" + query.data.version} title="Настроить активацию и разрешения" operation="settings.account_policy"
+            permission="registration:policy" target="default" version={String(query.data.version)} fields={[
+              { name: "mode", label: "Активация", value: query.data.activationRules.mode, options: [
+                { value: "MANUAL", label: "Вручную" }, { value: "AUTO", label: "Автоматически" }, { value: "HYBRID", label: "По способу регистрации" }] },
+              ...(["email", "google", "telegram"] as const).map(name => ({ name, type: "checkbox" as const,
+                label: "Автоматически в смешанном режиме · " + ({ email: "Почта", google: "Google", telegram: "Telegram" })[name],
+                value: String(query.data?.activationRules?.[name]) })),
+              ...capabilities.map(name => ({ name, type: "checkbox" as const, label: accountLabels[name], value: String(query.data?.identityRules?.[name]) })),
+            ]}/>
+        </>}
         <h3>Ручная активация по email</h3>
         <p>{relaxed ? "Можно подтвердить единственную заявку без номера после независимой проверки личности." : "Номер заявки обязателен."}</p>
         {canSetActivation && <Action key={String(query.data.version)} operation="settings.registration_activation" permission="registration:policy"

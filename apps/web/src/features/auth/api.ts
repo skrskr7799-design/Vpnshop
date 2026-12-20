@@ -55,7 +55,7 @@ type EmailReceipt = { ok: true; emailAvailable?: boolean; registrationReference?
 export const authApi = {
   register: (body: RegisterInput) => request<EmailReceipt>("/auth/register", { ...auth, body }),
   resendVerification: (body: ForgotPasswordInput) => request<EmailReceipt>("/auth/resend-verification", { ...auth, body }),
-  verifyEmail: (body: VerifyEmailInput) => request<void>("/auth/verify-email", { method: "POST", body }),
+  verifyEmail: (body: VerifyEmailInput) => request<void | { passwordRequired: boolean; activated: boolean }>("/auth/verify-email", { method: "POST", body }),
   login: (body: LoginInput) => request<{ user: PublicUser; sessionId: string }>("/auth/login", { ...auth, body }),
   logout: endSession,
   forgotPassword: (body: ForgotPasswordInput) => request<EmailReceipt>("/auth/forgot-password", { ...auth, body }),

@@ -115,6 +115,7 @@ export function LoginPage() {
         }))(event);
       }}>
         {login.isError && <Suspense fallback={<p role="status">Загрузка подробностей…</p>}><LoginIssue key={attempt} error={login.error} /></Suspense>}
+        {!login.isError && oauthError === "ACTIVATION_PENDING" && <p>После подтверждения оператором войдите снова через тот же сервис.</p>}
         {!login.isError && oauthError && <Suspense fallback={<p role="status">Загрузка подробностей…</p>}><LoginIssue code={oauthError} /></Suspense>}
         <Field
           label="Электронная почта"
