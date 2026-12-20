@@ -16,7 +16,8 @@ describe("status adoption regression guard", () => {
   });
   it("covers the actual staff and adoption API codes, not a fixture alias", () => {
     expect(Object.keys(staffEnrollment).sort()).toEqual(["ENROLLED", "PENDING", "REVIEW"]);
-    expect(Object.keys(panelAdoption).sort()).toEqual(["ADOPTED", "QUEUED", "REVIEW"]);
+    expect(Object.keys(panelAdoption).sort()).toEqual(["ADOPTED", "QUEUED", "REJECTED", "REVIEW"]);
+    expect(lookupStatus(panelAdoption, "REJECTED", "admin")).toMatchObject({known:true,tone:"neutral",label:"Отклонён"});
     expect(lookupStatus(staffEnrollment, "CONFIRMED").known).toBe(false);
     expect(lookupStatus(identityUsability, "UNUSABLE").tone).toBe("attention");
     expect(lookupStatus(metricAttention, "INTERVENTION").tone).toBe("danger");
