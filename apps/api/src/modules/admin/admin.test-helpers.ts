@@ -1,3 +1,4 @@
+import { inventoryCommands } from "./panel-inventory.routes";
 import { audienceCommands } from "./audience";
 import { randomUUID } from "node:crypto";
 import { prisma } from "../../lib/prisma";
@@ -65,7 +66,7 @@ export async function prepareCommand(sessionToken: string, operation: string, ta
   expectedVersion: string | number, data: object, options: { expired?: boolean; omitReason?: boolean; reason?: string } = {}) {
   const session = await prisma.adminSession.findUniqueOrThrow({ where: { tokenHash: sha256(sessionToken) },
     select: { id: true, user: { select: { staffCredential: true } } } });
-  const entries: Commands = { ...staffCommands, ...storeCommands, ...audienceCommands, ...panelAccessCommands(), ...supportCommands };
+  const entries: Commands = { ...staffCommands, ...storeCommands, ...audienceCommands, ...panelAccessCommands(), ...inventoryCommands(), ...supportCommands };
   const entry = entries[operation]!;
   const reason = options.omitReason ? undefined : options.reason ?? "Integration test command";
   const body = { expectedVersion: String(expectedVersion), reason, command: entry.parse(data) };

@@ -104,7 +104,7 @@ export function createFulfillmentWorker(options: WorkerOptions) {
         nextDelay = Math.min(nextDelay, Math.max(1, nextRoutine - Date.now()));
         return localProcessed + processed;
       }
-      if (!stopping && panel.discoveryTag && Date.now() >= nextDiscoveryCheck) {
+      if (!stopping && (panel.discoveryTag || panel.searchVisibleContacts) && Date.now() >= nextDiscoveryCheck) {
         nextDiscoveryCheck = Date.now() + 60_000;
         await scheduleIdentityDiscovery(panel, new Date());
       }

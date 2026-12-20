@@ -14,6 +14,8 @@ export const remnawaveUserSchema = z.object({
   createdAt: isoDate.optional(),
   description: z.string().nullable().optional(),
   shortUuid: z.string(),
+  vlessUuid: z.string().optional(),
+  externalSquadUuid: z.string().nullish(),
   username: z.string(),
   email: z.email().nullish(),
   tag: z.string().nullish(),

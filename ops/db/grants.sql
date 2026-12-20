@@ -91,7 +91,7 @@ GRANT SELECT,UPDATE ("adoptionState","adoptionActorId","adoptionCode","adoptionL
 GRANT EXECUTE ON FUNCTION mzt_lock_panel_profile_owner(text) TO mzt_worker;
 GRANT UPDATE ("blockedReason") ON "PanelBinding" TO mzt_admin;
 GRANT SELECT,INSERT,UPDATE ON "PanelInventory" TO mzt_worker;
-GRANT SELECT,INSERT,UPDATE (code,"adoptionState","adoptionCode","adoptionLeaseId","adoptionLeaseUntil","adoptionPreview","adoptionApproval") ON "PanelInventoryFinding" TO mzt_worker;
+GRANT SELECT,INSERT,UPDATE (code,"adoptionFailures","adoptionState","adoptionCode","adoptionLeaseId","adoptionLeaseUntil","adoptionPreview","adoptionApproval") ON "PanelInventoryFinding" TO mzt_worker;
 GRANT SELECT ("userId","createdAt") ON "SessionFamily" TO mzt_worker;
 GRANT SELECT,INSERT,UPDATE ("status","finishedAt") ON "OfferPublication" TO mzt_admin;
 GRANT SELECT,UPDATE ("status","finishedAt","offerVersionId") ON "OfferPublication" TO mzt_worker;

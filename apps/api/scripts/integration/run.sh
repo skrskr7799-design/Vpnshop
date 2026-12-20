@@ -315,6 +315,16 @@ VALUES ('e','d','instance',1,713,'ACTIVE','2029-01-01',5,ARRAY['11111111-1111-41
 INSERT INTO "PeriodGrant" (id,"subscriptionId",serial,"startAt","endAt","createdAt","calendarVersion","deviceLimit","panelObservationId")
 VALUES ('g','s',1,'2026-01-01','2029-01-01','2026-01-01',1,5,'e');
 SQL
+phase=v263-contact-upgrade
+mkdir "$tmp/v263"
+git -C ../.. archive 7453226a3fc0d78cdfd5c471c95bea34b5114cb4 apps/api/prisma | tar -x -C "$tmp/v263"
+pnpm exec prisma migrate deploy --schema "$tmp/v263/apps/api/prisma/schema.prisma"
+sql vpnshop_v261 <<'SQL'
+INSERT INTO "User" (id,"updatedAt",email,"emailVerifiedAt") VALUES ('legacy',now(),'legacy@example.invalid',now());
+INSERT INTO "Subscription" (id,"userId",revision) VALUES ('ls','legacy',1);
+INSERT INTO "PanelBinding" ("subscriptionId","panelInstance",origin,username,marker,"remoteUserId","legacyCreatedAt")
+VALUES ('ls','instance','https://example.invalid','old_user','legacy:v1:'||repeat('a',64),714,now());
+SQL
 pnpm exec prisma migrate deploy
 sql vpnshop_v261 <<'SQL'
 DO $$ BEGIN
@@ -323,6 +333,10 @@ DO $$ BEGIN
       AND NOT s."adminDeviceLimitInherited" AND cardinality(s."adoptedSquads")=1
       AND g.id='g' AND g."deviceLimit"=5 AND g."endAt"='2029-01-01' AND g."panelObservationId"='e')
   THEN RAISE EXCEPTION 'v2.6.1 profile upgrade failed'; END IF;
+  IF (SELECT count(*) FROM "PanelBinding" WHERE marker IN ('vpnshop:previous','legacy:v1:'||repeat('a',64))) <> 2
+    OR EXISTS (SELECT FROM "PanelInventory" WHERE "discoveryUserId" IS NOT NULL)
+    OR EXISTS (SELECT FROM "AdminOperationalSettings" WHERE "legacyAdoption"->>'mode'='AUTO')
+  THEN RAISE EXCEPTION 'v2.6.3 binding or opt-in changed'; END IF;
 END $$;
 SQL
 
@@ -404,6 +418,23 @@ pnpm exec prisma migrate deploy
 check_schema
 sql vpnshop_v210 < ../../ops/db/grants.sql
 sql vpnshop_v210 <<'SQL'
+BEGIN;
+INSERT INTO "AdminOperationalSettings" (id,"legacyAdoption") VALUES ('default',jsonb_build_object(
+  'mode','MANUAL','instance','test','origin','https://example.invalid','commandId',gen_random_uuid()));
+SET LOCAL ROLE mzt_public;
+INSERT INTO "User" (id,email,"emailVerifiedAt","updatedAt") VALUES ('contact','verified@example.org',now(),now());
+DO $$ BEGIN
+  IF has_table_privilege(current_user,'public."PanelInventory"','INSERT')
+    OR has_column_privilege(current_user,'public."AdminOperationalSettings"','legacyAdoption','SELECT')
+    OR has_function_privilege(current_user,'public.mzt_queue_contact_discovery()','EXECUTE')
+  THEN RAISE EXCEPTION 'discovery grants leaked'; END IF;
+END $$;
+RESET ROLE;
+DO $$ BEGIN
+  IF (SELECT count(*) FROM "PanelInventory" WHERE "discoveryUserId"='contact') <> 1
+  THEN RAISE EXCEPTION 'registration did not enqueue discovery'; END IF;
+END $$;
+ROLLBACK;
 SET ROLE mzt_public;
 DO $$
 BEGIN

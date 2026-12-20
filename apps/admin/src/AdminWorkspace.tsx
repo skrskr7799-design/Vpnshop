@@ -708,9 +708,9 @@ function InventoryRunRecords({ rows, actionsAvailable }: { rows: Row[]; actionsA
     const apply = row.adoptionAvailable === true;
     const cancel = Number(row.adoptionQueued) > 0;
     return <li key={row.id}>
-      <RecordCard density="compact" reference="Запуск сверки" title={"Сверка · " + shortReference(row.id)}
+      <RecordCard density="compact" reference={row.discoveryUserId ? "Адресный поиск" : "Запуск сверки"} title={"Сверка · " + shortReference(row.id)}
         status={<StatusView presentation={lookupStatus(panelInventory, row.status, "admin")} mode="compact"/>}
-        body={<><InventoryScanProgress row={row}/>
+        body={<>{row.discoveryUserId ? <Facts data={row} keys={["discoveryUserId","errorCode"]} fieldLabels={{discoveryUserId:"Клиент",errorCode:"Результат"}}/> : <InventoryScanProgress row={row}/>}
           <Facts data={row} keys={["matched","unbound","conflicts","adoptionQueued","createdAt"]}
             fieldLabels={{matched:"Совпадения",unbound:"Без привязки",conflicts:"Конфликты",adoptionQueued:"В очереди применения"}}/>
           <Link className={buttonClass("secondary")} to={`/operations/inventory/${row.id}`}>Посмотреть расхождения <ArrowRightIcon size={16}/></Link>
@@ -777,11 +777,11 @@ function InventoryFindingRecords({ rows, actionsAvailable }: { rows: Row[]; acti
 }
 function Inventory() {
   const watch = useOperationWatch();
-  const state = useAdmin<{ items: import("./views").Row[]; configured: boolean; pageSize: number; cadenceSeconds: number }>("/operations/inventory", watch.ownsPolling && watch.target?.kind === "inventory" ? undefined : 5_000);
+  const state = useAdmin<{ items: import("./views").Row[]; configured: boolean; discovery?: boolean; pageSize: number; cadenceSeconds: number }>("/operations/inventory", watch.ownsPolling && watch.target?.kind === "inventory" ? undefined : 5_000);
   const health = useAdmin<OperationsStatus>("/operations/status", 30_000);
   const panelHealth = health.data?.services.find(source => source.key === "panel");
   const canStart = Boolean(state.data?.configured && !state.isError && !health.isError && panelHealth?.state === "FRESH" && panelHealth.reasonCode !== "PANEL_DISABLED");
-  const current = readDenied(state) ? undefined : state.data?.items.find(row => ["QUEUED", "RUNNING"].includes(String(row.status)));
+  const current = readDenied(state) ? undefined : state.data?.items.find(row => !row.discoveryUserId && ["QUEUED", "RUNNING"].includes(String(row.status)));
   return <><PageHeader title="Сверка с Remnawave" description="Чтение профилей и поиск расхождений в привязках. Применение изменений выполняется отдельно." />
     <RequestState state={state} label="Получаем состояние сверки…" />
     {state.data && !readDenied(state) && <section className="mz-card panel">
@@ -797,6 +797,8 @@ function Inventory() {
       </div>}
       {!state.data.configured ? <p className="admin-meta">Сверка не настроена. Подключите чтение профилей в конфигурации VPS. История остаётся доступна.</p> :
         !canStart && <p className="admin-meta">Новый запуск недоступен до успешной проверки Remnawave. История остаётся доступна.</p>}
+      {canStart && state.data.discovery && <Action title="Найти профиль клиента" operation="inventory.start" target="panel" version={0}
+        permission="jobs:write" fields={[{ name: "userId", label: "Идентификатор клиента VPNShop" }]} />}
       {canStart && !current && <Action title="Начать предварительную сверку" operation="inventory.start" target="panel" version={0} permission="jobs:write"
         fields={[{ name: "pauseNewPurchases", label: "Приостановить новые покупки и изменения подключения до 15 минут", type: "checkbox" }]} />}
       {current && <Action readUnavailable={state.isError} title="Остановить сверку" operation="inventory.cancel" target={current.id} version={0} permission="jobs:write" />}

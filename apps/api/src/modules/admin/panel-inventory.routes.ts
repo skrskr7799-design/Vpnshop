@@ -4,6 +4,8 @@ import { AppError } from "../../lib/errors";
 import { keysetPage, keysetQuery, keysetWhere, newestFirst } from "../../lib/keyset";
 import { prisma } from "../../lib/prisma";
 import { dbNow } from "../commerce/offers";
+import { contactPolicy, enabledFor } from "../fulfillment/adoption-policy";
+import { contactCandidate, contactWindow } from "../fulfillment/contact-discovery";
 import { lockPurchaseAdmission } from "../commerce/purchase-admission";
 import { cancelInventoryAdoption, latestAdoptionInventory, queueInventoryAdoption, queuePanelAdoption } from "../fulfillment/panel-adoption";
 import { inventoryPageSize } from "../fulfillment/panel-inventory";
@@ -16,14 +18,20 @@ const runParams = z.strictObject({ id: z.uuid() });
 
 export function inventoryCommands(panel?: AssignmentPanel) {
   return {
-    "inventory.start": command("jobs:write", z.strictObject({ pauseNewPurchases: z.boolean().default(false) }), async (ctx, input) => {
+    "inventory.start": command("jobs:write", z.strictObject({ userId: z.uuid().optional(), pauseNewPurchases: z.boolean().default(false) }), async (ctx, input) => {
       if (ctx.targetId !== "panel") throw new AppError(400, "INVALID_TARGET");
       expectVersion(ctx.expectedVersion, 0);
       if (!panel?.readUsersPage) throw new AppError(503, "PANEL_UNAVAILABLE");
+      const policy = await contactPolicy(ctx.db);
+      if (input.userId && (input.pauseNewPurchases || !enabledFor(policy, panel) ||
+          !await ctx.db.user.findFirst({ where: { id: input.userId, role: "USER", status: "ACTIVE", activationRequired: false }, select: { id: true } }) ||
+          await ctx.db.panelBinding.findFirst({ where: { subscription: { userId: input.userId }, remoteUserId: { not: null } } })))
+        throw new AppError(409, "PANEL_CANDIDATE_STALE");
       if (input.pauseNewPurchases) await lockPurchaseAdmission(ctx.db);
       const purchasePauseUntil = input.pauseNewPurchases ? new Date(+(await dbNow(ctx.db)) + 15 * 60_000) : null;
       const run = await ctx.db.panelInventory.createMany({ data: { id: ctx.commandId, panelInstance: panel.instance,
-        panelOrigin: panel.origin, discoveryTag: panel.discoveryTag, purchasePauseUntil }, skipDuplicates: true });
+        panelOrigin: panel.origin, discoveryTag: input.userId ? null : panel.discoveryTag, purchasePauseUntil,
+        discoveryUserId: input.userId, discoveryPolicyId: enabledFor(policy, panel) ? policy.commandId : null }, skipDuplicates: true });
       if (!run.count) throw new AppError(409, "PANEL_INVENTORY_RUNNING");
       return { id: ctx.commandId, status: "QUEUED", purchasePauseUntil: purchasePauseUntil?.toISOString() ?? null };
     }),
@@ -56,16 +64,17 @@ export const inventoryRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = 
     const { cursor, limit } = keysetQuery.parse(req.query);
     const scope = "panel-inventory";
     const rows = await prisma.panelInventory.findMany({ where: keysetWhere(scope, cursor), orderBy: newestFirst, take: limit + 1,
-      select: { id: true, status: true, offset: true, expectedTotal: true, matched: true, unbound: true, conflicts: true,
+      select: { id: true, discoveryUserId: true, status: true, offset: true, expectedTotal: true, matched: true, unbound: true, conflicts: true,
         createdAt: true, finishedAt: true, errorCode: true, failures: true, purchasePauseUntil: true },
     });
     const latest = await latestAdoptionInventory(prisma, panel);
+    const discovery = !!panel && enabledFor(await contactPolicy(prisma), panel);
     const pending = await prisma.panelInventoryFinding.groupBy({
       by: ["inventoryId"], where: { inventoryId: { in: rows.map(row => row.id) }, adoptionState: "QUEUED" }, _count: true,
     });
     const queue = new Map(pending.map(row => [row.inventoryId, row._count]));
     return { ...keysetPage(scope, rows, limit, row => ({ ...row, adoptionAvailable: row.id === latest,
-      adoptionQueued: queue.get(row.id) ?? 0 })), configured: !!panel?.readUsersPage,
+      adoptionQueued: queue.get(row.id) ?? 0 })), configured: !!panel?.readUsersPage, discovery,
       pageSize: inventoryPageSize, cadenceSeconds: (panel?.inventoryIntervalMs ?? 10_000) / 1000 };
   });
   app.get("/operations/inventory/:id/findings", { preHandler: requireAdmin("jobs:write") }, async req => {
@@ -77,8 +86,14 @@ export const inventoryRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = 
       select: { id: true, userId: true, remoteUserId: true, code: true, adoptionState: true, adoptionCode: true, adoptionPreview: true, createdAt: true },
     });
     const latest = await latestAdoptionInventory(prisma, panel);
+    const policy = await contactPolicy(prisma);
+    const targeted = panel && enabledFor(policy, panel) && await prisma.panelInventory.findFirst({ where: {
+      id, discoveryPolicyId: policy.commandId, status: "COMPLETED", discoveryUserId: { not: null },
+      finishedAt: { gt: new Date(Date.now() - contactWindow) },
+    }, select: { id: true } });
     return keysetPage(scope, rows, limit, row => ({ ...row, remoteUserId: row.remoteUserId.toString(),
-      adoptionAvailable: id === latest && ["PANEL_CONTACT_CANDIDATE", "PANEL_CONTACT_LOCAL_SUBSCRIPTION"].includes(row.code) &&
+      adoptionAvailable: ((!!targeted && row.code === contactCandidate) ||
+        (id === latest && ["PANEL_CONTACT_CANDIDATE", "PANEL_CONTACT_LOCAL_SUBSCRIPTION"].includes(row.code))) &&
         (row.adoptionState === null || row.adoptionState === "REVIEW"),
     }));
   });

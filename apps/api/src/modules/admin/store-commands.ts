@@ -1,6 +1,6 @@
 import { initialGrant, managedCreate } from "./initial-grant";
 import { lockTerm, termType } from "../subscriptions/term";
-import { adoptionScope } from "../fulfillment/adoption-policy";
+import { adoptionScope, contactSettings } from "../fulfillment/adoption-policy";
 import { wakePublication } from "../../lib/wake";
 import { activationPolicy, lockRegistrationPolicy, lockRegistrationPolicyChange, registrationSettings } from "../auth/registration-policy";
 import { Prisma } from "@prisma/client";
@@ -474,7 +474,8 @@ export function panelAccessCommands(panel?: AssignmentPanel) {
     return user;
   }
   return {
-    "settings.legacy_adoption": command("adoption:write", z.discriminatedUnion("enabled", [
+    "settings.legacy_adoption": command("adoption:write", z.union([
+      contactSettings,
       z.strictObject({ enabled: z.literal(false) }),
       adoptionScope.extend({ enabled: z.literal(true), squads: z.string().min(1).max(4096) }),
     ]), async (ctx, input) => {
@@ -484,6 +485,14 @@ export function panelAccessCommands(panel?: AssignmentPanel) {
       const old = await ctx.db.adminOperationalSettings.findUnique({ where: { id } });
       expectVersion(ctx.expectedVersion, old?.version ?? 0);
       const version = (old?.version ?? 0) + 1;
+      if ("mode" in input) {
+        if (input.mode !== "OFF" && (!panel?.searchVisibleContacts || input.instance !== panel.instance || input.origin !== panel.origin))
+          throw new AppError(409, "PANEL_UNAVAILABLE");
+        const legacyAdoption = { ...input, version, since: ctx.now.toISOString(), commandId: ctx.commandId };
+        await ctx.db.adminOperationalSettings.upsert({ where: { id },
+          create: { id, version, legacyAdoption }, update: { version, legacyAdoption } });
+        return { version, previous: old?.legacyAdoption ?? null, scope: input };
+      }
       const squads = input.enabled ? adoptionScope.shape.squads.parse(input.squads.split(",").map(id => id.trim().toLowerCase())) : [];
       if (input.enabled && (!panel?.openIdentitySearch || panel.origin !== input.origin || panel.instance !== input.instance ||
           !squads.every(uuid => panel.allowedSquads?.includes(uuid)))) throw new AppError(409, "PANEL_UNAVAILABLE");

@@ -32,7 +32,7 @@ export async function currentLegacyPolicy(db: Prisma.TransactionClient, panel: A
   if (!policy || !panel.contractCurrent?.() || !finding.adoptionApproval?.startsWith("legacy:" + policy.commandId + ":"))
     return null;
   const latest = await db.panelInventory.findFirst({ where: { panelInstance: panel.instance, panelOrigin: panel.origin,
-    status: "COMPLETED", createdAt: { gte: new Date(policy.since) }, finishedAt: { gt: new Date(+now - 30 * 60_000) } },
+    status: "COMPLETED", discoveryUserId: null, createdAt: { gte: new Date(policy.since) }, finishedAt: { gt: new Date(+now - 30 * 60_000) } },
     orderBy: [{ finishedAt: "desc" }, { id: "desc" }], select: { id: true } });
   return latest?.id === finding.inventoryId ? policy : null;
 }

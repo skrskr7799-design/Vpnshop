@@ -73,6 +73,7 @@ type RequestOptions<T> = {
   path: string;
   schema: z.ZodType<T>;
   access?: boolean;
+  contactPage?: boolean;
   body?: unknown;
 };
 
@@ -203,10 +204,13 @@ export class RemnawaveClient {
     return response;
   }
 
-  async findUsersByContact(field: "email" | "telegramId", value: string) {
-    const query = new URLSearchParams({ start: "0", size: "10",
+  async findUsersByContact(field: "email" | "telegramId", value: string, page?: { start: number; size: number }) {
+    const { start, size } = page ?? { start: 0, size: 10 };
+    const query = new URLSearchParams({ start: String(start), size: String(size),
       filters: JSON.stringify([{ id: field, value }]), filterModes: JSON.stringify({ [field]: "contains" }) });
-    const { response } = await this.request({ method: "GET", path: REMNAWAVE_ROUTES.users + "?" + query, schema: usersPageSchema });
+    const opts = { method: "GET" as const, path: REMNAWAVE_ROUTES.users + "?" + query, schema: usersPageSchema };
+    // Leased discovery retries the whole lookup via Worker backoff.
+    const { response } = !page ? await this.request(opts) : await this.requestOnce({ ...opts, contactPage: true });
     return response;
   }
 
@@ -313,18 +317,19 @@ export class RemnawaveClient {
     throw lastError!;
   }
 
-  private async requestOnce<T>({ method, path, body, schema, access }: RequestOptions<T>): Promise<T> {
+  private async requestOnce<T>({ method, path, body, schema, access, contactPage }: RequestOptions<T>): Promise<T> {
     // All transports converge here, including single-attempt probes and every stream page.
     // Never wait for a new proof inside a leased write or a guarded identity lookup.
     const stream = path.startsWith(REMNAWAVE_ROUTES.usersStream + "?");
-    if (!this.routeCurrent() && method === "GET" && !stream) await this.proveRoute();
+    if (!this.routeCurrent() && method === "GET" && !stream && !contactPage) await this.proveRoute();
     if (!this.routeCurrent()) throw new RemnawaveError("unavailable", null, "PANEL_IDENTITY_UNVERIFIED");
     if (method !== "GET") this.assertWriteReady(access);
-    if (stream && (!this.lastVersion || !supportsPanel(this.lastVersion, "identityStream") ||
+    if ((stream || contactPage) && (!this.lastVersion || !supportsPanel(this.lastVersion, "identityStream") ||
         (this.readiness && !this.readiness.current("identityStream"))))
       throw new RemnawaveError("unavailable", null, "PANEL_LOOKUP_INCOMPLETE");
-    const safePath = stream ? REMNAWAVE_ROUTES.usersStream : path;
-    const strict = stream || this.config.strictErrors === true;
+    const filtered = path.startsWith(REMNAWAVE_ROUTES.users + "?") && path.includes("filters=");
+    const safePath = stream ? REMNAWAVE_ROUTES.usersStream : filtered ? REMNAWAVE_ROUTES.users : path;
+    const strict = stream || filtered || this.config.strictErrors === true;
     const hasBody = body !== undefined;
     let res: Response;
     try {
@@ -346,7 +351,7 @@ export class RemnawaveClient {
     }
     if (!res.ok) throw await toHttpError(res, method, safePath, strict);
     const probe = path === REMNAWAVE_ROUTES.metadata || path === REMNAWAVE_ROUTES.internalSquads;
-    if ((stream || probe) && res.status !== 200) {
+    if ((stream || contactPage || probe) && res.status !== 200) {
       await res.body?.cancel().catch(() => {});
       throw new RemnawaveError("invalid_response", res.status, "Unexpected panel read status");
     }
