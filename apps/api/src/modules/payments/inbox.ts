@@ -1,3 +1,4 @@
+import { allocateObserved } from "../subscriptions/allocation";
 import type { MerchantAccount, WebhookEvent } from "@prisma/client";
 import { sha256 } from "../../lib/crypto";
 import { prisma } from "../../lib/prisma";
@@ -46,10 +47,12 @@ export async function processInbox(account: MerchantAccount, limit = 20) {
           await noteCase(db, account, "INBOX_DELAY", `inbox:${event.id}`, "INBOX_DELAY", {}, now);
         }
         // All state changes are local SQL. A crash rolls back both movement and processedAt.
-        await recordObservation(db, account, observationSchema.parse(event.payload), "WEBHOOK", event.receivedAt);
+        const observation = observationSchema.parse(event.payload);
+        await recordObservation(db, account, observation, "WEBHOOK", event.receivedAt);
         await db.webhookEvent.update({ where: { id: event.id }, data: {
           processedAt: await dbNow(db), nextCheckAt: null, attempts: { increment: 1 }, error: null,
         } });
+        await allocateObserved(db, account, observation.externalPaymentId, observation.merchantReference);
         return true;
       }, { isolationLevel: "ReadCommitted" });
       if (!found) break;

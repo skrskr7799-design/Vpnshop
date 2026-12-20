@@ -69,7 +69,7 @@ export async function renewalBlock(db: Prisma.TransactionClient, userId: string,
   const [row] = await db.$queryRaw<(DevicePolicy & { id: string; endsAt: Date | null })[]>(coverage(now, userId));
   if (!row) return null;
   if (termType(row.endsAt) === "UNLIMITED") return "UNLIMITED";
-  if (row.adoptedProfile && offerLimit !== undefined && effectiveLimit(row, null) !== offerLimit) return "DEVICES";
+  if ((row.adoptedProfile || row.adminDeviceLimit !== null || row.adminDeviceLimitInherited) && offerLimit !== undefined && effectiveLimit(row, null) !== offerLimit) return "DEVICES";
   return beyondRenewalWindow((await periodTail(db, row.id)).endAt, now) ? "TAIL" : null;
 }
 

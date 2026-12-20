@@ -17,7 +17,7 @@ import { merchantAccount } from "../modules/payments/store";
 import { allocateCapture } from "../modules/subscriptions/allocation";
 import { resetDatabase } from "./db";
 import { createUser } from "./factories";
-import { mockPanel, secret } from "./revision-panel";
+import { mockPanel, paidScope, secret } from "./revision-panel";
 
 vi.mock("../modules/mail/mail.service", () => ({ sendMail: vi.fn(async () => {}) }));
 afterEach(() => vi.unstubAllEnvs());
@@ -122,6 +122,7 @@ it("rehearses customer and staff journeys through public/admin HTTP with durable
       await runPaymentMaintenance(account, payments.adapter);
       const fact = await prisma.paymentTransaction.findUniqueOrThrow({ where: { accountId_movementKey: { accountId: account.id, movementKey } } });
       expect(fact).toMatchObject({ amountMinor: 15000n, currency: "RUB", kind: "CAPTURE" });
+      expect(await prisma.orderAllocation.count({ where: { captureId: fact.id } })).toBe(1);
       const allocated = await allocateCapture(fact.id);
       expect(allocated.status).toBe("ALLOCATED");
       const grant = await prisma.periodGrant.findFirstOrThrow({ where: { orderId } });
@@ -130,6 +131,8 @@ it("rehearses customer and staff journeys through public/admin HTTP with durable
       return { orderId, fact, grant };
     }
 
+    await prisma.adminOperationalSettings.upsert({ where: { id: "default" },
+      create: { id: "default", commercialCreation: paidScope() }, update: { commercialCreation: paidScope() } });
     const first = await purchase();
     expect((await read("/api/me/subscription")).json().subscription.delivery.status).toBe("WAITING");
     const work = await claimRevision("release-fixture-worker", 5000);

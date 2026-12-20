@@ -56,6 +56,9 @@ export function registerStoreRoutes(app: FastifyInstance, execute: Execute, pane
   app.get("/operations/settings", { preHandler: requireAdmin("settings:write") }, async req => {
     const row = await prisma.adminOperationalSettings.findUnique({ where: { id: "default" } });
     return { ...(row ?? defaultSettings), ...registrationSettings(row), allowActivationWithoutReference: row?.allowActivationWithoutReference === true,
+      commercialCreation: req.admin?.role === "OWNER" ? row?.commercialCreation : undefined,
+      commercialReady: req.admin?.role === "OWNER" && !!panel?.accessWrites && !!panel.updateContacts &&
+        !!panel.searchVisibleContacts && panel.allowedSquads?.length === 1,
       legacyAdoption: req.admin?.role === "OWNER" ? row?.legacyAdoption : undefined,
       adoptionScope: req.admin?.role === "OWNER" && panel?.allowedSquads?.length
         ? { instance: panel.instance, origin: panel.origin, squads: panel.allowedSquads } : undefined };

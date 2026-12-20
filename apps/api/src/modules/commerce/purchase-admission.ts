@@ -16,19 +16,26 @@ export async function requirePurchaseAdmission(db: Prisma.TransactionClient) {
 
 // A disabled integration retains its existing purchase policy. A configured
 // installation with ambiguous issuance groups must not take new payments for a new profile.
+async function issuanceBlock(db: Prisma.TransactionClient, userId: string) {
+  const panel = stagingPanelSettings();
+  if (!panel) return null;
+  const [state] = await db.$queryRaw<{ reason: string | null }[]>`
+    SELECT mzt_creation_block(${userId},${panel.REMNAWAVE_STAGING_INSTANCE},
+      ${panel.REMNAWAVE_BINDING_ORIGIN ?? panel.REMNAWAVE_STAGING_ORIGIN},
+      ${panel.REMNAWAVE_STAGING_SQUADS.length === 1 ? panel.REMNAWAVE_STAGING_SQUADS[0]! : ""}) AS reason`;
+  if (!state) return "DISABLED";
+  if (state.reason === "UNSET" && process.env.REMNAWAVE_REVISION_MODE === "staging") return null;
+  return state.reason;
+}
+
 export async function issuanceConfigurationBlocked(db: Prisma.TransactionClient, userId: string) {
-  const settings = stagingPanelSettings();
-  if (!settings || settings.REMNAWAVE_STAGING_SQUADS.length === 1) return false;
-  const binding = await db.panelBinding.findFirst({ where: { subscription: { userId },
-    remoteUserId: { not: null }, confirmedRevision: { not: null },
-    panelInstance: settings.REMNAWAVE_STAGING_INSTANCE,
-    origin: settings.REMNAWAVE_BINDING_ORIGIN ?? settings.REMNAWAVE_STAGING_ORIGIN },
-    select: { subscriptionId: true } });
-  return !binding;
+  return !!await issuanceBlock(db, userId);
 }
 
 export async function requireIssuanceConfiguration(db: Prisma.TransactionClient, userId: string) {
-  if (await issuanceConfigurationBlocked(db, userId)) throw new AppError(503, "PANEL_UNAVAILABLE");
+  const reason = await issuanceBlock(db, userId);
+  if (reason === "DISCOVERY") throw new AppError(503, "PANEL_RECONCILIATION_ACTIVE");
+  if (reason) throw new AppError(503, "PANEL_UNAVAILABLE");
 }
 
 export async function requirePurchaseName(db: Prisma.TransactionClient, userId: string) {

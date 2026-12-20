@@ -736,6 +736,7 @@ model DesiredAssignment {
 }
 
 model PanelBinding {
+  commercialReservation Json?
   legacyCreatedAt DateTime?
   subscriptionId String @id
   panelInstance String
@@ -1069,6 +1070,7 @@ model RefundIntent {
 model AdminOperationalSettings {
   allowActivationWithoutReference Boolean @default(false)
   legacyAdoption Json?
+  commercialCreation Json?
   registrationEnabled Boolean?
   emailRegistrationEnabled Boolean @default(true)
   googleRegistrationEnabled Boolean @default(true)

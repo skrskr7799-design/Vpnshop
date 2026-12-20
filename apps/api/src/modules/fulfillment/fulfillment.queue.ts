@@ -4,6 +4,8 @@ import { LEGACY_LOCK_TIMEOUT_MS, MAX_ATTEMPTS } from "./fulfillment.constants";
 
 type Db = Prisma.TransactionClient;
 
+export class RevisionReview extends Error {}
+
 export type ClaimedJob = {
   id: string;
   orderId: string;

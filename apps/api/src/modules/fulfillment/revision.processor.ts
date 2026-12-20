@@ -1,3 +1,4 @@
+import { commercialAuthority, commercialReceipt, fingerprint } from "./commercial-authority";
 import { initialReason, managedReceipt } from "./initial-authority";
 import type { PanelContacts } from "../remnawave/remnawave.client";
 import type { UsernameAbsence } from "../remnawave/remnawave.assignment";
@@ -37,6 +38,21 @@ async function checkVisible(panel: AssignmentPanel, contacts: PanelContacts, gua
     if (users.length > 1 || users.some(u => !own || u.id !== own.id || u.username !== own.username || u.marker !== own.marker))
       throw new RevisionReview("PANEL_CONTACT_CONFLICT");
     if (own?.[field] != null && !users.length) throw new RevisionReview("PANEL_LOOKUP_INCOMPLETE");
+  }
+}
+
+async function checkCommercialContacts(panel: AssignmentPanel, contacts: PanelContacts,
+  guard: () => Promise<void>, own?: PanelUser) {
+  if (!panel.searchVisibleContacts) throw new RevisionReview("PANEL_LOOKUP_INCOMPLETE");
+  for (const field of ["telegramId", "email"] as const) {
+    const value = contacts[field];
+    if (value === undefined) continue;
+    const matches = await panel.searchVisibleContacts(field, String(value), guard);
+    await guard();
+    if (!own && matches.length) throw new RevisionReview("PANEL_EXISTING_PROFILE_REVIEW");
+    if (own && (matches.length !== 1 || matches[0]!.id !== own.id ||
+        matches[0]!.username !== own.username || matches[0]!.marker !== own.marker))
+      throw new RevisionReview("PANEL_CONTACT_CONFLICT");
   }
 }
 
@@ -88,6 +104,11 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
   async function ensureBound(binding: PanelBinding, user: PanelUser) {
     if (binding.remoteUserId !== null) return binding;
     return guardedRevision(job, 0, async db => {
+      if (binding.commercialReservation) {
+        const current = await confirmedPanelContacts(db, job.userId, "first-create");
+        if (!panel.contractCurrent?.() || commercialReceipt.parse(binding.commercialReservation).fingerprint !== fingerprint(job.userId, current))
+          throw new RevisionReview("PANEL_IDENTITY_UNVERIFIED");
+      }
       const changed = await db.panelBinding.updateMany({
         where: { subscriptionId: job.subscriptionId, remoteUserId: null, createDispatched: true },
         data: { remoteUserId: BigInt(user.id) },
@@ -99,7 +120,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
 
   try {
     if (job.attempts > maxAttempts) throw new RevisionReview("ATTEMPT_BUDGET_EXHAUSTED");
-    const target = await guardedRevision(job, budget, async (db, desired, _now, importedExtension, inactiveCutoff, adopted) => {
+    const target = await guardedRevision(job, budget, async (db, desired, _now, importedExtension, inactiveCutoff, adopted, paid) => {
       const [mzt] = await db.$queryRaw<{ name: string }[]>`
         SELECT name
         FROM "MztName"
@@ -133,7 +154,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
       const importedBoundary = binding.legacyCreatedAt && !desired.enabled && desired.reason === "PERIOD_BOUNDARY" && !held &&
         (await db.periodGrant.findFirst({ where: { subscriptionId: job.subscriptionId },
           orderBy: { serial: "desc" }, select: { panelObservationId: true } }))?.panelObservationId;
-      return { adopted, desired, binding, previous, held, importedExtension, inactiveCutoff, importedBoundary };
+      return { paid, adopted, desired, binding, previous, held, importedExtension, inactiveCutoff, importedBoundary };
     });
     if (target.desired.reason.startsWith("ADMIN_") && !panel.accessWrites) {
       // A reserved create may still be verified, never repeated or patched under a closed gate.
@@ -157,7 +178,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
         (binding.createDispatched && !!await managedReceipt(prisma, job.id));
     }
     verifyingCreate = binding.createDispatched && binding.remoteUserId === null;
-    let user = await read(binding, !binding.createDispatched && target.desired.reason === initialReason);
+    let user = await read(binding, !binding.createDispatched && (target.desired.reason === initialReason || target.paid));
     // A lost response (or crash after reservation) is not proof that creation failed.
     // Keep verifying the original name + marker even if identity lookup is unavailable.
     if (!user && binding.createDispatched) {
@@ -180,7 +201,13 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
         await guard();
         await panel.accessWrites!.assertSupported();
       }
-      if (managed) {
+      const commercial = target.paid ? await guardedRevision(job, budget, (db, desired) =>
+        commercialAuthority(db, panel, job.userId, desired, verified)) : undefined;
+      if (commercial && panel.searchVisibleContacts) {
+        await guard();
+        await panel.accessWrites!.assertSupported();
+        await checkCommercialContacts(panel, verified, checkLookup);
+      } else if (managed) {
         await checkVisible(panel, verified, checkLookup);
       } else if (initial && !verified.email && !verified.telegramId) {
         // No contact to search. Neither a missing response nor metadata attests name visibility.
@@ -190,8 +217,8 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
         if (lookup !== "ABSENT") throw new RevisionReview(lookup);
       }
       await write(() => panel.createUser(binding.username, binding.marker, profile, panel.updateContacts ? verified : undefined),
-        { firstCreate: binding, contacts: verified, panel, initial, absence, managed });
-      binding = { ...binding, createDispatched: true };
+        { firstCreate: binding, contacts: verified, panel, initial, absence, managed, commercial });
+      binding = { ...binding, createDispatched: true, ...(commercial && { commercialReservation: commercial }) };
       user = await read(binding);
       if (!user) throw new RemnawaveError("unavailable", null, "Create requires read-back");
     }
@@ -201,6 +228,27 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
       if (panelOwnedSquads && target.desired.enabled) {
         target.desired.internalSquads = user.squads;
         if (target.previous) target.previous.internalSquads = user.squads;
+      }
+      if (binding.commercialReservation && binding.confirmedRevision === null && panel.searchVisibleContacts) {
+        // A lost response may outlive the original desired revision or owner policy.
+        // Verify the reserved profile before binding. Never repair a partial create.
+        const reservation = commercialReceipt.parse(binding.commercialReservation);
+        const original = await prisma.desiredAssignment.findUnique({ where: {
+          id: reservation.assignmentId, subscriptionId: job.subscriptionId } });
+        const verified = await guardedRevision(job, budget, db => confirmedPanelContacts(db, job.userId, "first-create"));
+        if (!original || user.status !== "ACTIVE" || !matchesProfile(user, absoluteProfile(original)))
+          throw new RevisionReview("PANEL_PROFILE_DRIFT");
+        if (fingerprint(job.userId, verified) !== reservation.fingerprint || user.email === undefined ||
+            user.telegramId === undefined || user.email?.toLowerCase() !== verified.email ||
+            (user.telegramId ?? undefined) !== verified.telegramId) throw new RevisionReview("PANEL_CONTACT_CONFLICT");
+        await checkCommercialContacts(panel, verified, guard, user);
+        await guard();
+        const byId = await panel.readBack(user.id);
+        if (!byId || byId.id !== user.id || byId.username !== binding.username || byId.marker !== binding.marker ||
+            byId.status !== "ACTIVE" || !matchesProfile(byId, absoluteProfile(original)) ||
+            byId.email !== user.email || byId.telegramId !== user.telegramId)
+          throw new RevisionReview("PANEL_PROFILE_DRIFT");
+        await guard();
       }
       if (managed) {
         // On recovery, never patch a conflicting or partially created profile.
@@ -327,7 +375,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
     }
     const stale = error instanceof Superseded;
     const identityConflict = isUniqueViolation(error);
-    const review = error instanceof RevisionReview || identityConflict ||
+    const review = (error instanceof RevisionReview && error.message !== "COMMERCIAL_DISCOVERY_PENDING") || identityConflict ||
       (error instanceof RemnawaveError && (error.kind === "unauthorized" || (!error.retryable && !sentWrite)));
     const code = managed && error instanceof RemnawaveError && error.kind === "invalid_response" && !sentWrite
       ? "PANEL_LOOKUP_INCOMPLETE" : stale ? "REVISION_CHANGED" : error instanceof LeaseWindowTooShort ? "LEASE_DEADLINE"
