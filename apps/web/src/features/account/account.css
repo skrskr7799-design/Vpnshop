@@ -386,5 +386,3 @@
 .mzt-device-list li > .mz-confirmation-bridge { grid-column:1 / -1; width:100%; box-sizing:border-box; }
 .mzt-device-list li > div { min-width:0; overflow-wrap:anywhere; }
 .mzt-device-list .mz-confirmation-bridge .mz-dialog-actions { flex-wrap:wrap; }
-
-.mzt-discovery-note { margin: 0; font-size: .85rem; line-height: 1.45; }
