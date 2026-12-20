@@ -13,7 +13,7 @@ const token = z.string().min(20).max(200);
 
 export const registerSchema = z.object({ email: emailField, password: customerPasswordSchema, name: mztNameSchema });
 export const loginSchema = z.object({ email: emailField, password: z.string().min(1).max(128) });
-export const verifyEmailSchema = z.object({ token });
+export const verifyEmailSchema = z.object({ token, password: customerPasswordSchema.optional() });
 export const forgotPasswordSchema = z.object({ email: emailField });
 export const resetPasswordSchema = z.object({ token, password: customerPasswordSchema });
 

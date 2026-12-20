@@ -155,12 +155,12 @@ const orderDto = (row: Order) => ({
 
 export const adminReadRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = async (app, { panel }) => {
   app.get("/users", { preHandler: requireAdmin("users:read") }, async req => {
-    const { cursor, limit, status, registeredFrom, registeredTo, paidInWindow } = keysetQuery.extend({
-      status: userStatus.optional(), registeredFrom: z.iso.datetime().optional(), registeredTo: z.iso.datetime().optional(),
+    const { cursor, limit, status, activation, registeredFrom, registeredTo, paidInWindow } = keysetQuery.extend({
+      activation: z.literal("PENDING").optional(), status: userStatus.optional(), registeredFrom: z.iso.datetime().optional(), registeredTo: z.iso.datetime().optional(),
       paidInWindow: z.literal("true").optional(),
     }).parse(req.query);
     if (paidInWindow && !can(adminOf(req).role, "finance:read")) throw new AppError(403, "FORBIDDEN");
-    const scope = pageScope("admin-users", { status, registeredFrom, registeredTo, paidInWindow });
+    const scope = pageScope("admin-users", { activation, status, registeredFrom, registeredTo, paidInWindow });
     if (Boolean(registeredFrom) !== Boolean(registeredTo) || paidInWindow && !registeredFrom) throw new AppError(400, "INVALID_RANGE");
     let cohort: Prisma.UserWhereInput = { role: "USER" };
     if (registeredFrom && registeredTo) {
@@ -169,7 +169,7 @@ export const adminReadRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = 
       if (+from >= +to || +to - +from > 366 * 86_400_000 || to > await dbNow(prisma)) throw new AppError(400, "INVALID_RANGE");
       cohort = registrationCohort(from, to, paidInWindow === "true");
     }
-    const rows = await prisma.user.findMany({ where: { ...cohort, status, ...keysetWhere(scope, cursor) },
+    const rows = await prisma.user.findMany({ where: { ...cohort, activationRequired: activation ? true : undefined, status, ...keysetWhere(scope, cursor) },
       select: userSelect, orderBy: newestFirst, take: limit + 1 });
     return keysetPage(scope, rows, limit, row => publicUser(row, false));
   });
@@ -178,7 +178,7 @@ export const adminReadRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = 
     const scope = "admin-pending-registration";
     const policy = await activationPolicy(prisma);
     const now = await dbNow(prisma);
-    const rows = await prisma.pendingRegistration.findMany({ where: { expiresAt: { gt: now }, ...keysetWhere(scope, cursor) },
+    const rows = await prisma.pendingRegistration.findMany({ where: { autoEligible: false, expiresAt: { gt: now }, ...keysetWhere(scope, cursor) },
       orderBy: newestFirst, take: limit + 1, select: { id: true, email: true, createdAt: true, expiresAt: true, passwordHash: true, approvalHash: true } });
     // Count live password claims across pages for just the emails on this page.
     const claims = policy.allowActivationWithoutReference && rows.length ? await prisma.pendingRegistration.groupBy({

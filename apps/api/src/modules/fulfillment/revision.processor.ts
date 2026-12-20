@@ -2,7 +2,7 @@ import { commercialAuthority, commercialReceipt, fingerprint } from "./commercia
 import { initialReason, managedReceipt } from "./initial-authority";
 import type { PanelContacts } from "../remnawave/remnawave.client";
 import type { UsernameAbsence } from "../remnawave/remnawave.assignment";
-import { bindingIdentityMatches } from "./legacy-binding";
+import { bindingIdentityMatches, digestContact, transitionOf } from "./legacy-binding";
 import { mztPanelUsername } from "@vpn/shared";
 import { periodTail } from "../subscriptions/store";
 import { prisma } from "../../lib/prisma";
@@ -93,7 +93,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
   const write = async (action: () => Promise<void>, changes?: Parameters<typeof markDispatch>[2]) => {
     if (panel.contractCurrent && !panel.contractCurrent())
       throw new RemnawaveError("unavailable", null, "Panel check expired before dispatch");
-    if (readOnly) throw new RevisionReview("PANEL_PROFILE_DRIFT");
+    if (readOnly && !(changes && "contact" in changes && changes.contact)) throw new RevisionReview("PANEL_PROFILE_DRIFT");
     await markDispatch(job, budget, changes, legacyBinding && { binding: legacyBinding, panel, observed });
     sentWrite = true;
     writeAmbiguous = true;
@@ -335,7 +335,62 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
         }
       }
     }
-    if (!readOnly && user?.status === "ACTIVE" && target.desired.enabled && panel.updateContacts &&
+    const plan = transitionOf(binding);
+    if (plan && plan.status !== "SYNCED" && user && target.desired.enabled && user.status === "ACTIVE") {
+      const field = plan.field;
+      const trusted = await contacts();
+      const value = trusted[field];
+      const finish = (status: "SYNCED" | "REVIEW") => guardedRevision(job, budget, async db => {
+        const changed = await db.panelBinding.updateMany({
+          where: { subscriptionId: job.subscriptionId, contactTransition: { path: ["id"], equals: plan.id } },
+          data: { contactTransition: { ...plan, status } },
+        });
+        if (!changed.count) throw new RevisionReview("PANEL_BINDING_CHANGED");
+      }, true);
+      const other = field === "email" ? "telegramId" : "email";
+      const id = user.id;
+      const sameOther = (row: PanelUser) => row[other] === null ||
+        digestContact(other, row[other]) === digestContact(other, trusted[other]);
+      const lookup = async () => {
+        if (!panel.searchVisibleContacts) throw new RevisionReview("PANEL_LOOKUP_INCOMPLETE");
+        const hits = await panel.searchVisibleContacts(field, String(value), guard);
+        await guard();
+        if (hits.some(hit => hit.id !== id || hit.username !== binding.username) || hits.length > 1)
+          throw new RevisionReview("PANEL_CONTACT_CONFLICT");
+        return hits.length;
+      };
+      try {
+        const current = digestContact(field, user[field]);
+        if (!value || digestContact(field, value) !== plan.newHash || !sameOther(user))
+          throw new RevisionReview("PANEL_CONTACT_CONFLICT");
+        if (current !== plan.newHash) {
+          if (current !== plan.oldHash || plan.status !== "PENDING")
+            throw new RevisionReview("PANEL_CONTACT_CONFLICT");
+          if (!panel.updateContacts || readOnly && !observeImport) {
+            // Keep the verified assignment usable. A closed write gate does not consume consent.
+            contactConflict = true;
+          } else {
+            if (await lookup()) throw new RevisionReview("PANEL_CONTACT_CONFLICT");
+            user = await read(binding);
+            if (!user || user.status !== "ACTIVE" || !sameOther(user) || digestContact(field, user[field]) !== plan.oldHash)
+              throw new RevisionReview("PANEL_CONTACT_CONFLICT");
+            await write(() => panel.updateContacts!(id, { [field]: value }), { contact: plan });
+            user = await read(binding);
+          }
+        }
+        if (!contactConflict) {
+          if (!user || !sameOther(user) || digestContact(field, user[field]) !== plan.newHash || !await lookup())
+            throw new RevisionReview("PANEL_CONTACT_CONFLICT");
+          await finish("SYNCED");
+        }
+      } catch (error) {
+        if (!(error instanceof RevisionReview && ["PANEL_CONTACT_CONFLICT", "PANEL_LOOKUP_INCOMPLETE"].includes(error.message)))
+          throw error;
+        // Only contact conflicts are isolated. Ownership, lease and route failures still stop the revision.
+        if (plan.status !== "REVIEW") await finish("REVIEW");
+        contactConflict = true;
+      }
+    } else if (!plan && !readOnly && user?.status === "ACTIVE" && target.desired.enabled && panel.updateContacts &&
         coversProfile(user, absoluteProfile(target.desired, panelOwnedSquads ? user.squads : undefined))) {
       const trusted = await contacts();
       const { patch, conflict } = contactChanges(user, trusted);
@@ -347,7 +402,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
       contactConflict = conflict;
       if (patch.email || patch.telegramId) {
         const id = user.id;
-        await write(() => panel.updateContacts!(id, patch));
+        await write(() => panel.updateContacts!(id, patch), { contact: null });
         user = await read(binding);
         if (!user || (patch.email && user.email?.toLowerCase() !== patch.email) ||
             (patch.telegramId && user.telegramId !== patch.telegramId)) {

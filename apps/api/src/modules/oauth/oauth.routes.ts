@@ -1,5 +1,5 @@
 import type { AuthProvider, OAuthFlow, Prisma } from "@prisma/client";
-import { AUTH_PROVIDERS, checkoutKeySchema, type OAuthProviderId } from "@vpn/shared";
+import { emailField, AUTH_PROVIDERS, checkoutKeySchema, type OAuthProviderId } from "@vpn/shared";
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { emailAvailable, env } from "../../config/env";
@@ -15,6 +15,8 @@ import { verifyAgainstDummy, verifyPassword } from "../auth/password";
 import { createSession, lockIdentityOwner, requireLiveFamily, revokeOtherDevices } from "../auth/session.service";
 import { checkFlowCookieCapacity, clearFlowCookie, FLOW_TTL_MS, readFlowCookie, setFlowCookie } from "./flow-cookie";
 import { buildAuthorizationUrl, exchangeCode, verifyIdToken } from "./oidc";
+import { securityNotice } from "../auth/security-notice";
+import { authorizeChange, permissions, retireSecurityIntents } from "../auth/identity-policy";
 import { consumeProof, linkProfile, loginWithProfile, requireConsumedFlow } from "./oauth.service";
 import type { OAuthProvider, ProviderMap } from "./oauth.types";
 import { codeChallengeFromVerifier, generateCodeVerifier } from "./pkce";
@@ -26,9 +28,9 @@ const callbackQuery = z.object({
   code: z.string().max(2048).optional(), state: z.string().max(128).optional(), error: z.string().max(200).optional(),
 });
 const proofCommand = z.strictObject({ confirmationId: z.uuid() });
-const linkCommand = proofCommand.extend({ returnTo: z.string().max(512).optional() });
+const linkCommand = proofCommand.extend({ replace: z.boolean().optional(), returnTo: z.string().max(512).optional() });
 const reauthCommand = z.strictObject({
-  target: z.enum(AUTH_PROVIDERS), purpose: z.enum(["LINK", "UNLINK", "VERIFY_EMAIL", "SET_PASSWORD", "PASSKEY_ENROLL", "PASSKEY_REMOVE"]), keyId: z.uuid().optional(), method: z.enum(AUTH_PROVIDERS), password: z.string().max(128).optional(),
+  destination: emailField.optional(), target: z.enum(AUTH_PROVIDERS), purpose: z.enum(["REPLACE", "CHANGE_EMAIL", "LINK", "UNLINK", "VERIFY_EMAIL", "SET_PASSWORD", "PASSKEY_ENROLL", "PASSKEY_REMOVE"]), keyId: z.uuid().optional(), method: z.enum(AUTH_PROVIDERS), password: z.string().max(128).optional(),
 }).refine(value => (value.method === "EMAIL") === !!value.password && (value.purpose === "PASSKEY_REMOVE") === !!value.keyId);
 
 const redirectUriFor = (provider: OAuthProvider) => new URL(`/api/auth/oauth/${provider.id}/callback`, env.WEB_ORIGIN).toString();
@@ -74,12 +76,12 @@ function authorize(provider: OAuthProvider, flow: OAuthFlow) {
     redirectUri: redirectUriFor(provider), state: flow.state,
     codeChallenge: codeChallengeFromVerifier(flow.verifier), nonce: flow.nonce ?? undefined,
   }));
-  if (flow.mode === "reauth") url.searchParams.set("max_age", "0");
+  if (flow.mode === "reauth" || flow.purpose === "REPLACE") url.searchParams.set("max_age", "0");
   return { authorizeUrl: url.href, expiresAt: flow.expiresAt };
 }
 
-const validIdentity = (identity: { provider: AuthProvider; verifiedAt: Date | null; passwordHash: string | null }, providers: ProviderMap) =>
-  identity.provider === "EMAIL" ? !!identity.passwordHash :
+const validIdentity = (identity: { provider: AuthProvider; verifiedAt: Date | null; passwordHash: string | null; passwordRecoveryRequired: boolean }, providers: ProviderMap) =>
+  identity.provider === "EMAIL" ? !!identity.passwordHash && !identity.passwordRecoveryRequired :
     !!identity.verifiedAt && providers.has(identity.provider.toLowerCase() as OAuthProviderId);
 
 export const oauthRoutes: FastifyPluginAsync<{ providers: ProviderMap }> = async (app, { providers }) => {
@@ -98,11 +100,20 @@ export const oauthRoutes: FastifyPluginAsync<{ providers: ProviderMap }> = async
   }));
 
   app.get("/identities", { preHandler: authenticate }, async req => {
-    const rows = await prisma.authIdentity.findMany({ where: { userId: req.auth!.userId } });
+    const rows = await prisma.authIdentity.findMany({ where: { userId: req.auth!.userId, loginDetached: false } });
     const usable = rows.filter(row => validIdentity(row, providers)).length;
-    return { providers: rows.map(row => row.provider), identities: rows.map(row => ({
+    const subscription = await prisma.subscription.findUnique({ where: { userId: req.auth!.userId },
+      select: { panelBinding: { select: { contactTransition: true } } } });
+    const transition = subscription?.panelBinding?.contactTransition as { status?: string } | null;
+    const allowed = await permissions(prisma, req.auth!);
+    allowed.linkGoogle &&= providers.has("google");
+    allowed.linkTelegram &&= providers.has("telegram");
+    allowed.replaceTelegram &&= providers.has("telegram");
+    allowed.addEmail &&= emailAvailable;
+    allowed.changeEmail &&= emailAvailable;
+    return { permissions: allowed, contactState: transition?.status, providers: rows.map(row => row.provider), identities: rows.map(row => ({
       provider: row.provider, verified: !!row.verifiedAt, usable: validIdentity(row, providers),
-      canUnlink: usable - Number(validIdentity(row, providers)) > 0, addedAt: row.createdAt,
+      canUnlink: allowed.unlink && usable - Number(validIdentity(row, providers)) > 0, addedAt: row.createdAt,
     })) };
   });
 
@@ -118,21 +129,28 @@ export const oauthRoutes: FastifyPluginAsync<{ providers: ProviderMap }> = async
   });
 
   app.get("/reauth", { preHandler: authenticate }, async req => ({
-    confirmations: await prisma.identityProof.findMany({
+    confirmations: (await prisma.identityProof.findMany({
       where: { familyId: req.auth!.sid, usedAt: null, expiresAt: { gt: new Date() } },
       orderBy: { expiresAt: "desc" }, take: 10, select: { id: true, target: true, purpose: true, expiresAt: true },
-    }),
+    })).map(row => row.purpose.startsWith("CHANGE_EMAIL:") ? { ...row, purpose: "CHANGE_EMAIL" } : row),
   }));
 
   app.post("/reauth", { ...limit(8, "1 minute"), preHandler: authenticate }, async (req, reply) => {
     const input = reauthCommand.parse(req.body);
-    if (["VERIFY_EMAIL", "SET_PASSWORD"].includes(input.purpose) && input.target !== "EMAIL") throw new AppError(403, "REAUTH_REQUIRED");
+    if (input.purpose === "REPLACE" && input.target !== "TELEGRAM") throw new AppError(403, "REAUTH_REQUIRED");
+    if (["CHANGE_EMAIL", "VERIFY_EMAIL", "SET_PASSWORD"].includes(input.purpose) && input.target !== "EMAIL") throw new AppError(403, "REAUTH_REQUIRED");
     if (input.purpose === "PASSKEY_ENROLL" || input.purpose === "PASSKEY_REMOVE") {
       realmConfig("CUSTOMER");
       if (input.target !== "EMAIL") throw new AppError(403, "REAUTH_REQUIRED");
     }
-    const purpose = input.purpose === "PASSKEY_REMOVE" ? `PASSKEY_REMOVE:${input.keyId}` : input.purpose;
+    if ((input.purpose === "CHANGE_EMAIL") !== !!input.destination) throw new AppError(403, "REAUTH_REQUIRED");
+    const purpose = input.destination ? "CHANGE_EMAIL:" + sha256(input.destination.toLowerCase()) :
+      input.purpose === "PASSKEY_REMOVE" ? `PASSKEY_REMOVE:${input.keyId}` : input.purpose;
     if (input.purpose === "UNLINK" && input.target === input.method) throw new AppError(403, "REAUTH_REQUIRED");
+    if ((input.purpose === "REPLACE" || input.purpose === "LINK") && input.target !== "EMAIL")
+      resolveProvider(input.target.toLowerCase());
+    if ((input.purpose === "CHANGE_EMAIL" || input.purpose === "VERIFY_EMAIL") && !emailAvailable)
+      throw new AppError(503, "EMAIL_UNAVAILABLE");
     const claims = req.auth!;
     const before = await prisma.authIdentity.findUnique({
       where: { userId_provider: { userId: claims.userId, provider: input.method } },
@@ -142,9 +160,10 @@ export const oauthRoutes: FastifyPluginAsync<{ providers: ProviderMap }> = async
         (await verifyAgainstDummy(input.password!), false);
       if (!matches || !before) throw new AppError(403, "REAUTH_FAILED");
       return prisma.$transaction(async db => {
+        await authorizeChange(db, claims, purpose, input.target);
         await lockIdentityOwner(db, claims.userId);
         const { user } = await requireLiveFamily(claims, db);
-        if (purpose.startsWith("PASSKEY_") && (user.emailLoginDisabled || before.passwordRecoveryRequired)) throw new AppError(403, "REAUTH_FAILED");
+        if (user.emailLoginDisabled || before.passwordRecoveryRequired) throw new AppError(403, "REAUTH_FAILED");
         const identity = await db.authIdentity.findUnique({ where: { id: before.id } });
         if (!identity || identity.passwordHash !== before.passwordHash) throw new AppError(403, "REAUTH_FAILED");
         const proof = await db.identityProof.create({
@@ -154,9 +173,10 @@ export const oauthRoutes: FastifyPluginAsync<{ providers: ProviderMap }> = async
       });
     }
     const provider = resolveProvider(input.method.toLowerCase());
-    if (!before?.verifiedAt) throw new AppError(403, "REAUTH_FAILED");
+    if (!before?.verifiedAt || before.loginDetached) throw new AppError(403, "REAUTH_FAILED");
     const browser = newBrowser(req);
     const flow = await prisma.$transaction(async db => {
+      await authorizeChange(db, claims, purpose, input.target);
       await lockIdentityOwner(db, claims.userId);
       await requireLiveFamily(claims, db);
       return begin(db, provider, browser, { mode: "reauth", familyId: claims.sid, target: input.target, purpose });
@@ -171,8 +191,11 @@ export const oauthRoutes: FastifyPluginAsync<{ providers: ProviderMap }> = async
     const claims = req.auth!;
     const key = sha256(checkoutKeySchema.parse(req.headers["idempotency-key"]));
     const returnTo = sanitizeReturnTo(input.returnTo);
-    const fingerprint = sha256(JSON.stringify([input.confirmationId, returnTo]));
+    if (input.replace && provider.authProvider !== "TELEGRAM") throw new AppError(403, "REAUTH_REQUIRED");
+    const purpose = input.replace ? "REPLACE" : "LINK";
+    const fingerprint = sha256(JSON.stringify([input.confirmationId, returnTo, purpose]));
     const { flow, browser } = await prisma.$transaction(async db => {
+      await authorizeChange(db, claims, purpose, provider.authProvider);
       await lockIdentityOwner(db, claims.userId);
       await requireLiveFamily(claims, db);
       const existing = await db.oAuthFlow.findUnique({ where: { familyId_provider_requestKeyHash: {
@@ -187,11 +210,11 @@ export const oauthRoutes: FastifyPluginAsync<{ providers: ProviderMap }> = async
         return { flow: existing, browser };
       }
       const browser = newBrowser(req);
-      if (!(await consumeProof(db, claims, input.confirmationId, provider.authProvider, "LINK")).count) {
+      if (!(await consumeProof(db, claims, input.confirmationId, provider.authProvider, purpose)).count) {
         throw new AppError(403, "REAUTH_REQUIRED");
       }
       const flow = await begin(db, provider, browser, {
-        mode: "link", familyId: claims.sid, returnTo, proofId: input.confirmationId, requestKeyHash: key, fingerprint,
+        mode: "link", purpose, familyId: claims.sid, returnTo, proofId: input.confirmationId, requestKeyHash: key, fingerprint,
       });
       return { flow, browser };
     });
@@ -203,21 +226,26 @@ export const oauthRoutes: FastifyPluginAsync<{ providers: ProviderMap }> = async
     const provider = z.enum(AUTH_PROVIDERS).parse(providerParam(req));
     const { confirmationId } = proofCommand.parse(req.body);
     const claims = req.auth!;
-    await prisma.$transaction(async db => {
+    const notify = await prisma.$transaction(async db => {
+      await authorizeChange(db, claims, "UNLINK", provider);
       await lockIdentityOwner(db, claims.userId);
-      await requireLiveFamily(claims, db);
-      const rows = await db.authIdentity.findMany({ where: { userId: claims.userId } });
+      const { user } = await requireLiveFamily(claims, db);
+      const rows = await db.authIdentity.findMany({ where: { userId: claims.userId, loginDetached: false } });
       const target = rows.find(row => row.provider === provider);
       if (!target) throw new AppError(404, "NOT_FOUND");
       if (!rows.some(row => row.id !== target.id && validIdentity(row, providers))) throw new AppError(409, "LAST_LOGIN_METHOD");
       if (!(await consumeProof(db, claims, confirmationId, provider, "UNLINK")).count) throw new AppError(403, "REAUTH_REQUIRED");
-      await db.authIdentity.delete({ where: { id: target.id } });
-      if (env.PASSKEY_CUSTOMER_ENABLED) await db.passkeyChallenge.deleteMany({ where: { userId: claims.userId, realm: "CUSTOMER", purpose: "ENROLL" } });
+      const binding = provider === "TELEGRAM" && (await db.subscription.findUnique({ where: { userId: user.id },
+        select: { panelBinding: { select: { remoteUserId: true, createDispatched: true } } } }))?.panelBinding;
+      await retireSecurityIntents(db, user.id);
+      if (binding && (binding.remoteUserId || binding.createDispatched))
+        await db.authIdentity.update({ where: { id: target.id }, data: { loginDetached: true } });
+      else await db.authIdentity.delete({ where: { id: target.id } });
       await revokeOtherDevices(claims, db);
       if (provider === "EMAIL") await db.user.update({ where: { id: claims.userId }, data: { emailLoginDisabled: true } });
-      await db.identityProof.deleteMany({ where: { family: { userId: claims.userId } } });
-      await db.oAuthFlow.deleteMany({ where: { family: { userId: claims.userId } } });
+      return securityNotice(db, user, req.log);
     });
+    notify?.();
     return reply.code(204).send();
   });
 
@@ -260,12 +288,16 @@ export const oauthRoutes: FastifyPluginAsync<{ providers: ProviderMap }> = async
       const profile = provider.toProfile(claims);
       checkpoint = "local_completion";
       if (flow.mode === "link") {
-        await linkProfile(req.auth!, provider.authProvider, profile, flow.state);
+        if (flow.purpose === "REPLACE" && (provider.authProvider !== "TELEGRAM" ||
+            typeof claims.auth_time !== "number" || !Number.isSafeInteger(claims.auth_time) ||
+            claims.auth_time * 1000 < +flow.expiresAt - FLOW_TTL_MS || claims.auth_time * 1000 > Date.now()))
+          throw new AppError(403, "TELEGRAM_FRESH_PROOF_UNAVAILABLE");
+        await linkProfile(req.auth!, provider.authProvider, profile, flow.state, flow.purpose === "REPLACE", req.log);
         return complete(flow.returnTo ?? "/account/security", { linked: provider.id });
       }
       if (flow.mode === "reauth" && flow.target && flow.purpose) {
         const authTime = typeof claims.auth_time === "number" ? claims.auth_time * 1000 : 0;
-        if (provider.authProvider === "TELEGRAM" && flow.purpose.startsWith("PASSKEY_")) {
+        if (provider.authProvider === "TELEGRAM" && (flow.purpose.startsWith("PASSKEY_") || flow.purpose === "REPLACE" || flow.purpose.startsWith("CHANGE_EMAIL:"))) {
           const startedAt = Math.ceil((+flow.expiresAt - FLOW_TTL_MS) / 1000);
           if (typeof claims.auth_time !== "number" || !Number.isSafeInteger(claims.auth_time) ||
               claims.auth_time < startedAt || authTime > +now) throw new AppError(403, "TELEGRAM_FRESH_PROOF_UNAVAILABLE");
@@ -276,11 +308,12 @@ export const oauthRoutes: FastifyPluginAsync<{ providers: ProviderMap }> = async
         const target = flow.target;
         const purpose = flow.purpose;
         await prisma.$transaction(async db => {
+          await authorizeChange(db, session, purpose, target);
           await lockIdentityOwner(db, session.userId);
           await requireLiveFamily(session, db);
           await requireConsumedFlow(db, session, flow.state, "reauth");
           const identity = await db.authIdentity.findUnique({ where: { userId_provider: { userId: session.userId, provider: provider.authProvider } } });
-          if (!identity?.verifiedAt || identity.providerId !== profile.providerId) throw new AppError(403, "REAUTH_FAILED");
+          if (!identity?.verifiedAt || identity.loginDetached || identity.providerId !== profile.providerId) throw new AppError(403, "REAUTH_FAILED");
           await db.identityProof.create({ data: { familyId: session.sid, target, purpose, expiresAt: proofExpiry() } });
         });
         return complete("/account/security", { reauth: "ok" });
@@ -293,7 +326,7 @@ export const oauthRoutes: FastifyPluginAsync<{ providers: ProviderMap }> = async
         const identity = await db.authIdentity.findUnique({ where: { provider_providerId: {
           provider: provider.authProvider, providerId: profile.providerId,
         } } });
-        if (identity?.userId !== user.id) throw new AppError(403, "OAUTH_STATE");
+        if (identity?.userId !== user.id || identity.loginDetached) throw new AppError(403, "OAUTH_STATE");
         return createSession(user, { ip: req.ip, userAgent: req.headers["user-agent"], loginMethod: provider.authProvider }, db);
       });
       setAuthCookies(reply, tokens);

@@ -61,7 +61,9 @@ export async function authRoutes(app: FastifyInstance, { panel }: { panel?: Assi
 
   app.post("/verify-email", limit(20, "1 hour"), async (req, reply) => {
     const access = req.cookies[ACCESS_COOKIE];
-    await verifyEmail(verifyEmailSchema.parse(req.body).token, access ? await verifyAccessToken(access) ?? undefined : undefined);
+    const input = verifyEmailSchema.parse(req.body);
+    const result = await verifyEmail(input.token, access ? await verifyAccessToken(access) ?? undefined : undefined, input.password, req.log);
+    if (result) return reply.code(result.passwordRequired ? 202 : 200).send(result);
     return reply.code(204).send();
   });
 
@@ -78,7 +80,7 @@ export async function authRoutes(app: FastifyInstance, { panel }: { panel?: Assi
 
   app.post("/email/password", { ...limit(8, "1 hour"), preHandler: authenticate }, async (req, reply) => {
     const { confirmationId, password } = z.strictObject({ confirmationId: z.uuid(), password: customerPasswordSchema }).parse(req.body);
-    await setEmailPassword(req.auth!, confirmationId, password);
+    await setEmailPassword(req.auth!, confirmationId, password, req.log);
     clearAuthCookies(reply);
     return reply.code(204).send();
   });

@@ -1,7 +1,10 @@
+import { securityNotice } from "./security-notice";
+import { stageContact } from "./contact-transition";
 import { claimName, nameAvailability } from "./mzt-names";
 import type { AssignmentPanel } from "../remnawave/remnawave.assignment";
 import { randomUUID } from "node:crypto";
-import { registrationStatus, requireRegistration } from "./registration-policy";
+import { authorizeChange, automatic, retireSecurityIntents } from "./identity-policy";
+import { lockRegistrationPolicy, registrationStatus, requireRegistration } from "./registration-policy";
 import { emailAvailable, env } from "../../config/env";
 import { enqueueMail } from "../mail/outbox";
 import type { FastifyBaseLogger } from "fastify";
@@ -21,7 +24,7 @@ import { sendMail } from "../mail/mail.service";
 import { accountExistsMail, resetPasswordMail, verifyEmailMail } from "../mail/mail.templates";
 import { MAX_MAILS_PER_EMAIL_PER_HOUR, RESET_TTL_MS, VERIFY_TTL_MS } from "./auth.constants";
 import { hashPassword, verifyAgainstDummy, verifyPassword } from "./password";
-import { createSession, lockIdentityOwner, requireLiveFamily, revokeAllUserSessions, revokeCustomerRecoveryAccess, type IssuedTokens } from "./session.service";
+import { createSession, lockIdentityOwner, requireLiveFamily, revokeOtherDevices, revokeAllUserSessions, revokeCustomerRecoveryAccess, type IssuedTokens } from "./session.service";
 
 import { consumeProof } from "../oauth/oauth.service";
 import type { AuthClaims } from "./jwt";
@@ -80,8 +83,9 @@ export async function register({ email, password, name }: RegisterInput, ctx: Au
     });
     const token = emailAvailable && !reservation ? generateToken() : undefined;
     const expiresAt = new Date(+now + VERIFY_TTL_MS);
+    const autoEligible = !!token && await automatic(db, "email");
     const request = await db.pendingRegistration.create({ data: {
-      email, passwordHash, approvalHash: sha256(reference), expiresAt, ...(token && { tokenHash: sha256(token) }),
+      email, passwordHash, autoEligible, approvalHash: autoEligible ? null : sha256(reference), expiresAt, ...(token && { tokenHash: sha256(token) }),
     } });
     await claimName(db, name, { pendingId: request.id, expiresAt });
     if (!token) return undefined;
@@ -106,17 +110,32 @@ export async function lockRegistration(db: Prisma.TransactionClient, email: stri
   await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"registration:" + email}, 0))`;
 }
 
-export async function verifyEmail(token: string, claims?: AuthClaims): Promise<void> {
+export async function verifyEmail(token: string, claims?: AuthClaims, password?: string, log?: FastifyBaseLogger) {
+  let notify: (() => void) | undefined;
   const tokenHash = sha256(token);
+  const passwordHash = password ? await hashPassword(password) : undefined;
   try {
-    await prisma.$transaction(async db => {
+    const result = await prisma.$transaction(async db => {
+      await lockRegistrationPolicy(db);
       const now = new Date();
-      const pending = await db.pendingRegistration.findUnique({ where: { tokenHash } });
+      const pending = await db.pendingRegistration.findUnique({ where: { tokenHash }, include: { mztName: true } });
       if (pending?.passwordHash) {
         await lockRegistration(db, pending.email);
         if (await db.pendingRegistration.findFirst({
           where: { email: pending.email, passwordHash: null, expiresAt: { gt: now } }, select: { id: true },
         })) throw new AppError(400, "INVALID_TOKEN");
+        if (pending.autoEligible) {
+          await requireRegistration(db, "email");
+          if (!await automatic(db, "email") || pending.expiresAt <= now || !pending.mztName || await emailInUse(db, pending.email))
+            throw new AppError(400, "INVALID_TOKEN");
+          if (!passwordHash) return { passwordRequired: true, activated: false };
+          const consumed = await db.pendingRegistration.deleteMany({ where: { id: pending.id, tokenHash, expiresAt: { gt: new Date() } } });
+          if (consumed.count !== 1) throw new AppError(400, "INVALID_TOKEN");
+          const user = await createEmailAccount(db, { email: pending.email, passwordHash, emailVerifiedAt: now });
+          await claimName(db, pending.mztName.name, { userId: user.id });
+          await db.pendingRegistration.deleteMany({ where: { email: pending.email } });
+          return { activated: true, passwordRequired: false };
+        }
         const recorded = await db.pendingRegistration.updateMany({ where: {
           id: pending.id, tokenHash, expiresAt: { gt: now },
         }, data: { tokenHash: null, emailVerifiedAt: now } });
@@ -130,13 +149,20 @@ export async function verifyEmail(token: string, claims?: AuthClaims): Promise<v
       const record = await db.verificationToken.findUnique({ where: { tokenHash } });
       if (!record?.email || record.type !== "VERIFY_EMAIL" || record.usedAt || record.expiresAt <= now)
         throw new AppError(400, "INVALID_TOKEN");
+      await lockRegistration(db, record.email);
       const owner = await lockIdentityOwner(db, record.userId);
-      if (!owner || owner.role !== "USER" || owner.status !== "ACTIVE" || owner.emailVerifiedAt ||
-          (owner.email && owner.email !== record.email)) throw new AppError(400, "INVALID_TOKEN");
+      const changing = !!owner?.emailVerifiedAt && owner.email !== record.email;
+      if (!owner || owner.role !== "USER" || owner.status !== "ACTIVE" ||
+          (changing ? !record.familyId : !!owner.emailVerifiedAt || !!owner.email && owner.email !== record.email)) throw new AppError(400, "INVALID_TOKEN");
       if (record.familyId) {
         if (!claims) throw new AppError(401, "UNAUTHENTICATED");
         if (claims.sid !== record.familyId || claims.userId !== owner.id) throw new AppError(401, "VERIFICATION_SESSION_REQUIRED");
         await requireLiveFamily(claims, db);
+        await authorizeChange(db, claims, changing ? "CHANGE_EMAIL" : "VERIFY_EMAIL", "EMAIL");
+        if (owner.email !== record.email && (await emailInUse(db, record.email) ||
+            await db.pendingRegistration.findFirst({ where: { email: record.email, expiresAt: { gt: now } } })))
+          throw new AppError(400, "INVALID_TOKEN");
+        await stageContact(db, claims, "email", record.email);
       }
       const used = await db.verificationToken.updateMany({
         where: { id: record.id, usedAt: null, expiresAt: { gt: now } }, data: { usedAt: now },
@@ -146,9 +172,16 @@ export async function verifyEmail(token: string, claims?: AuthClaims): Promise<v
         email: record.email, emailVerifiedAt: now,
       } });
       await db.authIdentity.updateMany({
-        where: { userId: owner.id, provider: "EMAIL", providerId: record.email }, data: { verifiedAt: now },
+        where: { userId: owner.id, provider: "EMAIL" }, data: { providerId: record.email, verifiedAt: now },
       });
+      if (record.familyId && claims) {
+        await retireSecurityIntents(db, owner.id);
+        await revokeOtherDevices(claims, db);
+        if (changing) notify = await securityNotice(db, owner, log);
+      }
     });
+    notify?.();
+    return result;
   } catch (err) {
     if (isUniqueViolation(err)) throw new AppError(400, "INVALID_TOKEN");
     throw err;
@@ -169,12 +202,16 @@ export async function requestEmailVerification(email: string, ctx: AuthContext, 
   const token = generateToken();
   const mail = verifyEmailMail(email, token);
   const issued = await prisma.$transaction(async db => {
+    await lockRegistrationPolicy(db);
     const owner = await lockIdentityOwner(db, candidate.id);
-    if (!owner || owner.role !== "USER" || owner.status !== "ACTIVE" || owner.emailVerifiedAt ||
-        (confirmation ? !!owner.email && owner.email !== email : owner.email !== email)) return false;
+    const changing = !!owner?.emailVerifiedAt && owner.email !== email;
+    if (!owner || owner.role !== "USER" || owner.status !== "ACTIVE" ||
+        (changing ? !confirmation : !!owner.emailVerifiedAt || (confirmation ? !!owner.email && owner.email !== email : owner.email !== email))) return false;
     if (confirmation) {
       await requireLiveFamily(confirmation.claims, db);
-      if (!(await consumeProof(db, confirmation.claims, confirmation.id, "EMAIL", "VERIFY_EMAIL")).count)
+      const purpose = changing ? "CHANGE_EMAIL:" + sha256(email) : "VERIFY_EMAIL";
+      await authorizeChange(db, confirmation.claims, purpose, "EMAIL");
+      if (!(await consumeProof(db, confirmation.claims, confirmation.id, "EMAIL", purpose)).count)
         throw new AppError(403, "REAUTH_REQUIRED");
     }
     const now = new Date();
@@ -191,9 +228,9 @@ export async function requestEmailVerification(email: string, ctx: AuthContext, 
   if (issued && !env.MAIL_QUEUE_KEY) void sendMail(ctx.log, mail);
 }
 
-export async function setEmailPassword(claims: AuthClaims, confirmationId: string, password: string) {
+export async function setEmailPassword(claims: AuthClaims, confirmationId: string, password: string, log?: FastifyBaseLogger) {
   const passwordHash = await hashPassword(password);
-  await prisma.$transaction(async db => {
+  const notify = await prisma.$transaction(async db => {
     const owner = await lockIdentityOwner(db, claims.userId);
     await requireLiveFamily(claims, db);
     if (!owner?.email || !owner.emailVerifiedAt) throw new AppError(409, "EMAIL_NOT_VERIFIED");
@@ -205,9 +242,11 @@ export async function setEmailPassword(claims: AuthClaims, confirmationId: strin
       update: { passwordHash, passwordRecoveryRequired: false },
     });
     await db.user.update({ where: { id: owner.id }, data: { emailLoginDisabled: false } });
-    await db.verificationToken.updateMany({ where: { userId: owner.id, type: "PASSWORD_RESET", usedAt: null }, data: { usedAt: new Date() } });
+    await db.verificationToken.updateMany({ where: { userId: owner.id, usedAt: null }, data: { usedAt: new Date() } });
     await revokeAllUserSessions(owner.id, db);
+    return securityNotice(db, owner, log);
   });
+  notify?.();
 }
 
 export function createEmailAccount(db: Prisma.TransactionClient, input: {
@@ -243,7 +282,7 @@ export async function login(
     const owner = await lockIdentityOwner(db, identity.userId);
     if (owner?.status !== "ACTIVE" || owner.role !== "USER" || owner.emailLoginDisabled) throw new AppError(403, "ACCOUNT_BLOCKED");
     const current = await db.authIdentity.findUnique({ where: { id: identity.id } });
-    if (!current || current.passwordHash !== identity.passwordHash) throw new AppError(401, "INVALID_CREDENTIALS");
+    if (!current || current.providerId !== email || current.passwordHash !== identity.passwordHash) throw new AppError(401, "INVALID_CREDENTIALS");
     if (owner.activationRequired) throw new AppError(403, "ACTIVATION_PENDING");
     const tokens = await createSession(owner, { ip: ctx.ip, userAgent: ctx.userAgent, loginMethod: "EMAIL" }, db);
     return { user: toPublicUser(owner), ...tokens };

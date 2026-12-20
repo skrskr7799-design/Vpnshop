@@ -2513,14 +2513,14 @@ it("commercial creation policy binds OWNER approval to a version, instance and u
   } finally { await app.close(); }
 });
 
-it("commercial renewal of an AUTO email-only binding changes just the expiry with creation off", async () => {
+async function adoptedEmailFixture(duration: number, email = "Email-Only@example.org") {
   const { instance, origin } = fixture.panel;
   const policy = { mode: "AUTO", interval: "manual", instance, origin, checked: true,
     commandId: randomUUID(), version: 1, since: new Date().toISOString() };
   await prisma.adminOperationalSettings.create({ data: { id: "default", legacyAdoption: policy } });
-  await prisma.user.update({ where: { id: user.id }, data: { email: "email-only@example.org", emailVerifiedAt: new Date() } });
-  const expires = new Date(Date.now()+3500);
-  const existing = { ...PANEL_USER, createdAt: "2024-01-01T00:00:00Z", email: "Email-Only@example.org",
+  await prisma.user.update({ where: { id: user.id }, data: { email: email.toLowerCase(), emailVerifiedAt: new Date() } });
+  const expires = new Date(Date.now()+duration);
+  const existing = { ...PANEL_USER, createdAt: "2024-01-01T00:00:00Z", email,
     expireAt: expires.toISOString(), activeInternalSquads: [{ uuid: secondSquad, name: "external" }] };
   const writes: unknown[] = [];
   const client = new RemnawaveClient({ baseUrl: origin, token: "synthetic", fetchImpl: async (input, init) => {
@@ -2529,7 +2529,8 @@ it("commercial renewal of an AUTO email-only binding changes just the expiry wit
     if (init?.method !== "GET") {
       const patch = JSON.parse(String(init?.body));
       writes.push([init?.method,patch]);
-      existing.expireAt = patch.expireAt;
+      if (patch.email) existing.email = patch.email;
+      else existing.expireAt = patch.expireAt;
     }
     return Response.json({ response: url.searchParams.has("filters") ? { users: [existing], total: 1 } : existing });
   } });
@@ -2541,6 +2542,37 @@ it("commercial renewal of an AUTO email-only binding changes just the expiry wit
   await run();
   const before = await binding();
   expect(before.marker).toMatch(/^legacy:email:/);
+  return { before, existing, writes, run, panel, expires };
+}
+
+it("preserves an email-only Legacy anchor through a verified address change without changing the imported grant", async () => {
+  const { stageContact } = await import("../auth/contact-transition");
+  const { verifyAccessToken } = await import("../auth/jwt");
+  const original = "Prior-" + randomUUID() + "@example.org";
+  const { before, existing, writes, run, panel } = await adoptedEmailFixture(600_000, original);
+  const initial = await prisma.periodGrant.findMany();
+  const session = (await verifyAccessToken((await createSession(user, {})).accessToken))!;
+  vi.stubEnv("REMNAWAVE_CONTACT_WRITES_ENABLED", "true");
+  const email = "changed-legacy@example.invalid";
+  await prisma.$transaction(async db => {
+    await stageContact(db, session, "email", email);
+    await db.user.update({ where: { id: user.id }, data: { email } });
+  });
+  expect(await subscriptionLink(user.id, panel)).toEqual({ subscriptionUrl: existing.subscriptionUrl });
+  await due();
+  await run();
+  expect(writes).toEqual([["PATCH", { id: existing.id, email }]]);
+  expect(await binding()).toMatchObject({ marker: before.marker, origin: before.origin, remoteUserId: before.remoteUserId,
+    contactTransition: { status: "SYNCED" } });
+  expect(await prisma.periodGrant.findMany()).toEqual(initial);
+  expect(await subscriptionLink(user.id, panel)).toEqual({ subscriptionUrl: existing.subscriptionUrl });
+  existing.email = original;
+  await expect(createUser({ email: original.toLowerCase() })).rejects.toThrow();
+  await expect(subscriptionLink(user.id, panel)).rejects.toThrow();
+});
+
+it("commercial renewal of an AUTO email-only binding changes just the expiry with creation off", async () => {
+  const { before, existing, writes, run, panel, expires } = await adoptedEmailFixture(3500);
   const grant = await (await booking(5,false)).capture();
   expect(grant.startAt).toEqual(expires);
   expect(writes).toEqual([]);
@@ -2619,4 +2651,34 @@ it("manual rejection survives a fresh lookup and a policy toggle until explicit 
   expect(await advancePanelAdoption(panel)).toBe(1);
   expect(await prisma.periodGrant.count()).toBe(1);
   expect(directory.mutations().every(count => count === 0)).toBe(true);
+});
+
+it("stages a bound address under the live owner, quarantines the old address and verifies a lost PATCH with writes off", async () => {
+  const { stageContact } = await import("../auth/contact-transition");
+  const { verifyAccessToken } = await import("../auth/jwt");
+  const session = (await verifyAccessToken((await createSession(user, {})).accessToken))!;
+  await (await booking()).capture();
+  await processRevision((await claimRevision("contact-start", 5000))!, { ...fixture.panel, updateContacts: vi.fn() });
+  const email = "new-address@example.invalid";
+  const change = () => prisma.$transaction(async db => {
+    await stageContact(db, session, "email", email);
+    await db.user.update({ where: { id: user.id }, data: { email } });
+  });
+  vi.stubEnv("REMNAWAVE_CONTACT_WRITES_ENABLED", "false");
+  await expect(change()).rejects.toMatchObject({ code: "LINK_CONFLICT" });
+  vi.stubEnv("REMNAWAVE_CONTACT_WRITES_ENABLED", "true");
+  await change();
+  await expect(createUser({ email: user.email })).rejects.toThrow();
+  const searchVisibleContacts = async () => fixture.current?.email === email ? [fixture.current!] : [];
+  const updateContacts = vi.fn(async (_id: number, patch: { email?: string }) => {
+    fixture.change({ ...fixture.current!, ...patch });
+    throw new RemnawaveError("unavailable", null, "lost");
+  });
+  await due();
+  await processRevision((await claimRevision("contact-send", 5000))!, { ...fixture.panel, updateContacts, searchVisibleContacts });
+  expect(updateContacts).toHaveBeenCalledExactlyOnceWith(922, { email });
+  await due();
+  await processRevision((await claimRevision("contact-verify", 5000))!, { ...fixture.panel, updateContacts: undefined, searchVisibleContacts });
+  expect((await prisma.panelBinding.findFirstOrThrow()).contactTransition).toMatchObject({ status: "SYNCED" });
+  expect(await prisma.periodGrant.count()).toBe(1);
 });

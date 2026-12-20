@@ -6,7 +6,7 @@ import { currentInitialAuthority, initialReason, managedConsent } from "./initia
 import { lockStaffWrites } from "../admin/auth/write-lock";
 import type { UsernameAbsence } from "../remnawave/remnawave.assignment";
 import { lockTerm } from "../subscriptions/term";
-import { bindingIdentityMatches } from "./legacy-binding";
+import { bindingIdentityMatches, type Transition } from "./legacy-binding";
 import { wakeWorker } from "../../lib/wake";
 import { AppError } from "../../lib/errors";
 import { type DesiredAssignment, type JobStatus, type PanelBinding, Prisma } from "@prisma/client";
@@ -125,7 +125,7 @@ export function guardedRevision<T>(job: RevisionJob, budgetMs: number,
 }
 
 export function markDispatch(job: RevisionJob, budgetMs: number, changes?:
-  { disabledByShop: false } | { firstCreate: PanelBinding; contacts: PanelContacts; panel: AssignmentPanel; initial?: boolean; managed?: boolean; commercial?: CommercialReceipt; absence?: UsernameAbsence },
+  { contact: Transition | null } | { disabledByShop: false } | { firstCreate: PanelBinding; contacts: PanelContacts; panel: AssignmentPanel; initial?: boolean; managed?: boolean; commercial?: CommercialReceipt; absence?: UsernameAbsence },
   legacy?: { binding: PanelBinding; panel: AssignmentPanel; observed: PanelUser | null | undefined }) {
   const initial = !!(changes && "firstCreate" in changes && changes.initial);
   const commercial = changes && "firstCreate" in changes ? changes.commercial : undefined;
@@ -183,10 +183,19 @@ export function markDispatch(job: RevisionJob, budgetMs: number, changes?:
         username: binding.username, marker: binding.marker, remoteUserId: null, blockedReason: null, createDispatched: false,
       }, data: { createDispatched: true, ...(commercial && { commercialReservation: commercial }) } });
       if (claimed.count !== 1) throw new RevisionReview("PANEL_BINDING_CHANGED");
+    } else if (changes && "contact" in changes) {
+      const plan = changes.contact;
+      const current = await db.panelBinding.findUniqueOrThrow({ where: { subscriptionId: job.subscriptionId } });
+      if (JSON.stringify(current.contactTransition ?? null) !== JSON.stringify(plan)) throw new RevisionReview("PANEL_CONTACT_CONFLICT");
+      if (plan) {
+        if (plan.status !== "PENDING") throw new RevisionReview("PANEL_CONTACT_CONFLICT");
+        await db.panelBinding.update({ where: { subscriptionId: job.subscriptionId },
+          data: { contactTransition: { ...plan, status: "DISPATCHED" } } });
+      }
     } else if (changes) {
       await db.panelBinding.update({ where: { subscriptionId: job.subscriptionId }, data: changes });
     }
-  }, !!legacy || (!!changes && "firstCreate" in changes), initial || !!commercial, true);
+  }, !!legacy || (!!changes && ("firstCreate" in changes || "contact" in changes)), initial || !!commercial, true);
 }
 
 type Outcome = { legacyBinding?: PanelBinding; status: JobStatus; code: string; delayMs: number; observed?: PanelUser | null;

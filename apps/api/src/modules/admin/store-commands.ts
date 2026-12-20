@@ -2,6 +2,7 @@ import { initialGrant, managedCreate } from "./initial-grant";
 import { lockTerm, termType } from "../subscriptions/term";
 import { adoptionScope, contactSettings } from "../fulfillment/adoption-policy";
 import { wakePublication } from "../../lib/wake";
+import { activationRules, identityRules, initialActivation, initialIdentity, retireIntents } from "../auth/identity-policy";
 import { activationPolicy, lockRegistrationPolicy, lockRegistrationPolicyChange, registrationSettings } from "../auth/registration-policy";
 import { Prisma } from "@prisma/client";
 import { customerPasswordSchema, createPlanSchema, emailField, supportText, updatePlanSchema } from "@vpn/shared";
@@ -425,6 +426,42 @@ export const storeCommands = {
     });
     return { previous: old?.subscriptionLinkAllowed ?? true, allowed: current.subscriptionLinkAllowed, version: current.version };
   }),
+  "settings.account_policy": command("registration:policy", z.strictObject({
+    ...activationRules.shape, ...identityRules.shape,
+  }), async (ctx, { mode, email, telegram, google, ...rules }) => {
+    const input = { activationRules: { mode, email, telegram, google }, identityRules: rules };
+    if (ctx.actor.role !== "OWNER") throw new AppError(403, "FORBIDDEN");
+    if (ctx.targetId !== "default") throw new AppError(400, "INVALID_TARGET");
+    await lockRegistrationPolicyChange(ctx.db);
+    checkActivationReason(ctx.reason);
+    const previous = await ctx.db.adminOperationalSettings.findUnique({ where: { id: "default" },
+      select: { version: true, activationRules: true, identityRules: true } });
+    expectVersion(ctx.expectedVersion, previous?.version ?? 0);
+    const old = { activationRules: previous?.activationRules ?? initialActivation, identityRules: previous?.identityRules ?? initialIdentity };
+    const current = await ctx.db.adminOperationalSettings.upsert({ where: { id: "default" },
+      create: { id: "default", version: 1, ...input }, update: { version: { increment: 1 }, ...input },
+      select: { version: true, activationRules: true, identityRules: true } });
+    const prior = identityRules.parse(old.identityRules);
+    if (identityRules.keyof().options.some(key => prior[key] && !input.identityRules[key])) await retireIntents(ctx.db);
+    return { previous: old, ...current };
+  }),
+  "user.identity_limits": command("registration:policy", z.strictObject({
+    ...identityRules.shape,
+  }), async (ctx, input) => {
+    if (ctx.actor.role !== "OWNER") throw new AppError(403, "FORBIDDEN");
+    checkActivationReason(ctx.reason);
+    const userId = versionTarget(ctx);
+    await lockRegistrationPolicyChange(ctx.db);
+    if (!await ctx.db.user.findFirst({ where: { id: userId, role: "USER" }, select: { id: true } }))
+      throw new AppError(404, "NOT_FOUND");
+    const previous = await ctx.db.customerIdentityLimit.findUnique({ where: { userId } });
+    expectVersion(ctx.expectedVersion, previous?.version ?? 0);
+    const denied = identityRules.keyof().options.filter(key => input[key]).sort();
+    const current = await ctx.db.customerIdentityLimit.upsert({ where: { userId },
+      create: { userId, version: 1, denied }, update: { denied, version: { increment: 1 } } });
+    if (denied.some(key => !previous?.denied.includes(key))) await retireIntents(ctx.db, userId);
+    return { previous: previous?.denied ?? [], ...current };
+  }),
   "settings.registration_activation": command("registration:policy", z.strictObject({
     allowActivationWithoutReference: z.boolean(),
   }), async (ctx, input) => {
@@ -460,7 +497,7 @@ export const storeCommands = {
     const old = await ctx.db.adminOperationalSettings.findUnique({ where: { id: "default" } });
     expectVersion(ctx.expectedVersion, old?.version ?? 0);
     if (ctx.targetId !== "default") throw new AppError(400, "INVALID_TARGET");
-    return ctx.db.adminOperationalSettings.upsert({ where: { id: "default" }, omit: { legacyAdoption: true },
+    return ctx.db.adminOperationalSettings.upsert({ where: { id: "default" }, omit: { legacyAdoption: true, activationRules: true, identityRules: true },
       create: { id: "default", version: 1, ...input }, update: { version: { increment: 1 }, ...input } }) as Promise<Prisma.InputJsonObject>;
   }),
 };

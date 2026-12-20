@@ -451,3 +451,40 @@ it("rejects a used or expired confirmation at link start under a different idemp
   }
   expect(await prisma.oAuthFlow.count({ where: { familyId: flow.sid } })).toBe(1);
 });
+
+it.each(["fresh", "missing", "revoked", "occupied", "session"] as const)(
+  "Telegram replacement uses fresh signed subject and rechecks the live family and policy: %s", async scenario => {
+    const { initialIdentity } = await import("../auth/identity-policy");
+    const user = await createUser();
+    const sid = randomUUID();
+    const expiresAt = new Date(Date.now() + 180_000);
+    const original = await prisma.authIdentity.create({ data: {
+      userId: user.id, provider: "TELEGRAM", providerId: "12345", verifiedAt: new Date(),
+    } });
+    if (scenario === "occupied") await prisma.authIdentity.create({ data: {
+      userId: (await createUser()).id, provider: "TELEGRAM", providerId: "78901", verifiedAt: new Date(),
+    } });
+    await prisma.adminOperationalSettings.create({ data: { id: "default", identityRules: { ...initialIdentity, replaceTelegram: true } } });
+    await prisma.sessionFamily.create({ data: { id: sid, userId: user.id, expiresAt } });
+    const proof = await prisma.identityProof.create({ data: { familyId: sid, target: "TELEGRAM", purpose: "REPLACE", expiresAt } });
+    const access = await signAccessToken({ userId: user.id, role: "USER", sid });
+    const begin = await tgApp.inject({ method: "POST", url: "/api/auth/oauth/telegram/link", cookies: { vpn_at: access },
+      headers: { "idempotency-key": randomUUID() }, payload: { confirmationId: proof.id, replace: true } });
+    expect(begin.statusCode, begin.body).toBe(200);
+    const url = new URL(begin.json().authorizeUrl);
+    expect(url.searchParams.get("max_age")).toBe("0");
+    idp.challenge = url.searchParams.get("code_challenge")!;
+    const cookies = { vpn_at: access, ...Object.fromEntries(begin.cookies.map(c => [c.name, c.value])) };
+    const query = "code=abc&state=" + url.searchParams.get("state");
+    if (scenario === "revoked") await prisma.customerIdentityLimit.create({ data: { userId: user.id, denied: ["replaceTelegram"], version: 1 } });
+    if (scenario === "session") await prisma.sessionFamily.update({ where: { id: sid }, data: { revokedAt: new Date() } });
+    const second = Math.ceil(Date.now() / 1000);
+    await new Promise(resolve => setTimeout(resolve, Math.max(0, second * 1000 - Date.now() + 5)));
+    idp.idToken = () => signToken({ sub: "fixture", id: 78901, ...(scenario !== "missing" && { auth_time: second }) },
+      "https://oauth.telegram.org", "123456789");
+    const response = await callback(tgApp, "telegram", query, cookies);
+    expect(location(response)).toContain(scenario === "fresh" ? "linked=telegram" : "error=");
+    expect((await prisma.authIdentity.findUniqueOrThrow({ where: { id: original.id } })).providerId)
+      .toBe(scenario === "fresh" ? "78901" : "12345");
+    expect(location(await callback(tgApp, "telegram", query, cookies))).toContain("OAUTH_STATE");
+  });

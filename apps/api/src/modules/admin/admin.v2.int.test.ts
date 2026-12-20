@@ -546,3 +546,31 @@ it("preserves TOTP across forced replacement and deactivation, never reauthorize
   expect((await admin.post("/api/auth/invitations/accept", { token:issued.json().invitationToken,password:permanent })).json().error.code).toBe("INVITE_INVALID");
   expect(await prisma.adminTotp.count({where:{userId:id}})).toBe(1);
 });
+
+it("OWNER manages independent account rules and customer denials without changing registration switches", async () => {
+  const owner = await createEnrolledAdmin("identity@example.invalid", "OWNER");
+  const api = as(adminApp, owner.sessionToken);
+  const user = await prisma.user.create({ data: { role: "USER" } });
+  const channels = { registrationEnabled: false, emailRegistrationEnabled: true, googleRegistrationEnabled: false, telegramRegistrationEnabled: true };
+  await prisma.adminOperationalSettings.upsert({ where: { id: "default" }, create: { id: "default", version: 9, ...channels },
+    update: { version: 9, ...channels } });
+  const rules = { addEmail: false, changeEmail: true, linkGoogle: true, linkTelegram: true, replaceTelegram: true, unlink: true };
+  const policy = { ...rules, mode: "HYBRID", email: true, google: false, telegram: false };
+  const op = "settings.account_policy";
+  const limit = "user.identity_limits";
+  for (const role of ["SUPPORT", "ADMIN"] as const) {
+    const actor = await createEnrolledAdmin(role.toLowerCase() + "@example.invalid", role);
+    expect((await direct(actor.sessionToken, op, "default", 9, policy)).statusCode).toBe(403);
+    expect((await direct(actor.sessionToken, limit, user.id, 0, rules)).statusCode).toBe(403);
+  }
+  expect((await api.command(op, "default", 9, policy, { expired: true })).statusCode).toBe(403);
+  const changed = await api.command(op, "default", 9, policy);
+  expect(changed.statusCode, changed.body).toBe(200);
+  expect((await api.command(op, "default", 9, policy)).statusCode).toBe(409);
+  expect((await api.get("/api/operations/settings")).json()).toMatchObject({ ...channels, identityRules: rules });
+  const path = "/api/users/" + user.id + "/identity-limits";
+  expect((await api.command(limit, user.id, 0, rules)).statusCode).toBe(200);
+  expect(Object.values((await api.get(path)).json().effective)).toEqual(Array(6).fill(false));
+  expect((await api.command(limit, user.id, 1, Object.fromEntries(Object.keys(rules).map(k => [k, false])))).statusCode).toBe(200);
+  expect((await api.get(path)).json()).toMatchObject({ version: 2, effective: rules, denied: [] });
+});
