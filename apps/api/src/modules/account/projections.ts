@@ -53,7 +53,11 @@ export async function subscriptionOverview(userId: string, panel?: AssignmentPan
     const sub = await db.subscription.findUnique({ where: { userId }, include: {
       holds: { where: { releasedAt: null }, select: { id: true }, take: 1 }, panelBinding: true,
     } });
-    if (!sub) return { serverTime, subscription: null };
+    if (!sub) {
+      const [progress] = panel ? await db.$queryRaw<{ state: OwnerSubscription["discoveryState"] | null }[]>`
+        SELECT public.mzt_contact_progress(${userId},${panel.instance},${panel.origin}) AS state` : [];
+      return { serverTime, subscription: null, ...(progress?.state && { discoveryState: progress.state }) };
+    }
     const inScope = await db.periodGrant.findMany({
       where: { subscriptionId: sub.id, endAt: { gt: now } }, orderBy: { startAt: "asc" }, include: periodInclude,
     });
@@ -68,7 +72,9 @@ export async function subscriptionOverview(userId: string, panel?: AssignmentPan
     const rightStatus = sub.legacyUnverified ? "LEGACY_REVIEW" : sub.holds.length || sub.panelBinding?.blockedReason ? "HELD"
       : active ? "ACTIVE" : remaining.length ? "SCHEDULED" : tail ? "EXPIRED" : "EMPTY";
     const delivery = await subscriptionDelivery(db, panel, now, sub, rightStatus, active?.id ?? null, assignment);
-    return { serverTime, subscription: { id: sub.id, rightStatus, linkAllowed: await subscriptionLinkAllowed(db, userId), currentPeriod: active && { ...periodDto(active), deviceLimit: effectiveLimit(sub, active.deviceLimit) },
+    const importing = sub.adoptedProfile && delivery.status === "WAITING" &&
+      ["PENDING","RUNNING","RETRY_WAIT","VERIFY_PENDING"].includes(assignment?.job?.status ?? "");
+    return { serverTime, ...(importing && { discoveryState: "ADOPTING" as const }), subscription: { id: sub.id, rightStatus, linkAllowed: await subscriptionLinkAllowed(db, userId), currentPeriod: active && { ...periodDto(active), deviceLimit: effectiveLimit(sub, active.deviceLimit) },
       termType: termType(end), coverageEndsAt: end?.toISOString() ?? null, paidThroughAt: last ? boundary(last).toISOString() : null,
       nextBoundaryAt: sub.nextBoundaryAt?.toISOString() ?? null, delivery: {
         ...delivery,

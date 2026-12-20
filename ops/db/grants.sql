@@ -161,6 +161,9 @@ REVOKE EXECUTE ON FUNCTION public.mzt_managed_create_receipt(text)
 GRANT EXECUTE ON FUNCTION public.mzt_managed_create_receipt(text) TO mzt_worker;
 GRANT EXECUTE ON FUNCTION public.mzt_paid_assignment(text,text) TO mzt_worker;
 GRANT EXECUTE ON FUNCTION public.mzt_creation_block(text,text,text,text) TO mzt_public,mzt_worker;
+REVOKE EXECUTE ON FUNCTION public.mzt_contact_progress(text,text,text)
+  FROM PUBLIC,mzt_public,mzt_admin,mzt_worker,mzt_billing,mzt_notifications,mzt_backup,mzt_monitor;
+GRANT EXECUTE ON FUNCTION public.mzt_contact_progress(text,text,text) TO mzt_public;
 GRANT SELECT, INSERT, UPDATE ON "PasskeyCredential" TO mzt_public, mzt_admin;
 GRANT SELECT, INSERT, DELETE ON "PasskeyChallenge" TO mzt_public, mzt_admin;
 ALTER TABLE "PasskeyCredential" ENABLE ROW LEVEL SECURITY;

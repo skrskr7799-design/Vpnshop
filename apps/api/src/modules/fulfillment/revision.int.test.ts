@@ -31,7 +31,7 @@ import { createSubscription, lockSubscription, projectAssignment, refreshDueAssi
 import { createFulfillmentWorker } from "./fulfillment.worker";
 import { buildAdminApp } from "../admin/admin-app";
 import { as, createEnrolledAdmin } from "../admin/admin.test-helpers";
-import { advancePanelAdoption, cancelInventoryAdoption, queueInventoryAdoption, queuePanelAdoption } from "./panel-adoption";
+import { advancePanelAdoption, cancelInventoryAdoption, queueInventoryAdoption, queuePanelAdoption, rejectContactCandidate, reopenContactCandidate } from "./panel-adoption";
 import { scheduleIdentityDiscovery, knownPanelProfile } from "./panel-discovery";
 import { advancePanelInventory } from "./panel-inventory";
 import { processRevision } from "./revision.processor";
@@ -2584,4 +2584,39 @@ it("commercial admission catch-up queues previously verified customers once even
     status: "COMPLETED", errorCode: "PANEL_NO_VISIBLE_MATCH" });
   await scheduleIdentityDiscovery(panel, new Date());
   expect(await prisma.panelInventory.count({ where: { discoveryUserId: user.id } })).toBe(1);
+});
+
+it("manual rejection survives a fresh lookup and a policy toggle until explicit reconsideration", async () => {
+  const directory = legacyDirectory();
+  const { instance, origin } = directory.panel;
+  const policy = { mode: "MANUAL", interval: "manual", instance, origin, commandId: randomUUID(),
+    version: 1, checked: true, since: new Date().toISOString() };
+  await prisma.adminOperationalSettings.create({ data: { id: "default", legacyAdoption: policy } });
+  const email = "rejected@example.org";
+  Object.assign(directory.profile, { email, telegramId: null, adoptionDigest: "fixture-rejected" });
+  const panel = { ...directory.panel, searchVisibleContacts: vi.fn(async () => [directory.profile]) };
+  await prisma.user.update({ where: { id: user.id }, data: { email, emailVerifiedAt: new Date() } });
+  expect((await subscriptionOverview(user.id,panel)).discoveryState).toBe("SEARCHING");
+  expect(await advancePanelInventory(panel)).toBe(1);
+  expect((await subscriptionOverview(user.id,panel)).discoveryState).toBe("WAITING_REVIEW");
+  const actor = await createEnrolledAdmin("reject-owner@example.org","OWNER");
+  const first = await prisma.panelInventoryFinding.findFirstOrThrow({ where: { userId: user.id } });
+  await prisma.$transaction(db => rejectContactCandidate(db,panel,first.id,actor.userId));
+  expect(await knownPanelProfile(prisma,panel,user.id,true)).toBe(true);
+  const auto = { ...policy, mode: "AUTO", version: 2, commandId: randomUUID() };
+  await prisma.adminOperationalSettings.update({ where: { id: "default" }, data: { legacyAdoption: auto } });
+  const again = await prisma.panelInventory.create({ data: { panelInstance: instance, panelOrigin: origin,
+    discoveryUserId: user.id, discoveryPolicyId: auto.commandId } });
+  expect(await advancePanelInventory(panel)).toBe(1);
+  const rejected = await prisma.panelInventoryFinding.findFirstOrThrow({ where: { inventoryId: again.id } });
+  expect(rejected).toMatchObject({ adoptionState: "REJECTED", adoptionCode: "PANEL_ADOPTION_REJECTED" });
+  expect(await advancePanelAdoption(panel)).toBe(0);
+  expect(await knownPanelProfile(prisma,panel,user.id,true)).toBe(true);
+  expect(await prisma.periodGrant.count()).toBe(0);
+  await prisma.$transaction(db => reopenContactCandidate(db,panel,rejected.id));
+  expect(await advancePanelInventory(panel)).toBe(1);
+  expect((await subscriptionOverview(user.id,panel)).discoveryState).toBe("ADOPTING");
+  expect(await advancePanelAdoption(panel)).toBe(1);
+  expect(await prisma.periodGrant.count()).toBe(1);
+  expect(directory.mutations().every(count => count === 0)).toBe(true);
 });

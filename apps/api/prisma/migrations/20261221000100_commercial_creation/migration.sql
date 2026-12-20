@@ -78,6 +78,29 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
    AND c->>'origin'=route AND c->>'squad'=squad) THEN 'DISABLED'
  ELSE NULL END
 $$;
+ALTER TABLE "PanelInventoryFinding" ADD COLUMN "contactSummary" jsonb;
+-- Only a coarse state for the authenticated owner's account projection.
+CREATE FUNCTION public.mzt_contact_progress(customer text, instance text, route text) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $progress$
+ WITH policy AS (
+   SELECT "legacyAdoption" AS l FROM public."AdminOperationalSettings" WHERE id='default'
+     AND "legacyAdoption"->>'mode' IN ('MANUAL','AUTO')
+     AND "legacyAdoption"->>'instance'=instance AND "legacyAdoption"->>'origin'=route
+ ), latest AS (
+   SELECT i.id,i.status FROM public."PanelInventory" i,policy
+   WHERE i."discoveryUserId"=customer AND i."panelInstance"=instance AND i."panelOrigin"=route
+     AND i."discoveryPolicyId"=policy.l->>'commandId'
+   ORDER BY i."createdAt" DESC,i.id DESC LIMIT 1
+ )
+ SELECT CASE
+   WHEN (SELECT status FROM latest) IN ('QUEUED','RUNNING') THEN 'SEARCHING'
+   WHEN EXISTS (SELECT FROM public."PanelInventoryFinding" f,latest WHERE f."inventoryId"=latest.id AND f."adoptionState"='QUEUED') THEN 'ADOPTING'
+   WHEN EXISTS (SELECT FROM public."PanelInventoryFinding" f,latest WHERE f."inventoryId"=latest.id AND f.code='PANEL_VISIBLE_CANDIDATE' AND f."adoptionState" IS NULL) THEN 'WAITING_REVIEW'
+   WHEN (SELECT status FROM latest)='FAILED' OR EXISTS (
+     SELECT FROM public."PanelInventoryFinding" f,latest WHERE f."inventoryId"=latest.id
+       AND f."adoptionState" IN ('REVIEW','REJECTED') AND f."adoptionCode" IS DISTINCT FROM 'PANEL_CONTACT_SUPERSEDED') THEN 'REVIEW'
+   ELSE NULL END
+$progress$;
 REVOKE ALL ON FUNCTION public.mzt_paid_assignment(text,text), public.mzt_creation_block(text,text,text,text),
- public.mzt_keep_commercial_reservation() FROM PUBLIC;
+ public.mzt_keep_commercial_reservation(), public.mzt_contact_progress(text,text,text) FROM PUBLIC;
 COMMIT;

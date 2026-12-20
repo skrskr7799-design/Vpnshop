@@ -1261,6 +1261,7 @@ model PanelInventoryFinding {
   adoptionLeaseUntil DateTime?
   adoptionCode String?
   adoptionPreview Json?
+  contactSummary Json?
   adoptionApproval String?
   code         String
   createdAt    DateTime @default(now())

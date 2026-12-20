@@ -531,7 +531,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON "PanelAccessAction" TO vpnshop_suite;
 GRANT EXECUTE ON FUNCTION mzt_revoke_customer_passkeys(text) TO vpnshop_suite;
 -- Only the disposable combined-role suite needs this additional fixture ACL.
 GRANT EXECUTE ON FUNCTION public.mzt_managed_create_receipt(text) TO vpnshop_suite;
-GRANT EXECUTE ON FUNCTION public.mzt_paid_assignment(text,text), public.mzt_creation_block(text,text,text,text) TO vpnshop_suite;
+GRANT EXECUTE ON FUNCTION public.mzt_paid_assignment(text,text), public.mzt_creation_block(text,text,text,text),
+  public.mzt_contact_progress(text,text,text) TO vpnshop_suite;
 GRANT SELECT ON test_guard.instance TO vpnshop_suite;
 GRANT SELECT, INSERT, UPDATE, DELETE ON "User","AuthIdentity","Session","PendingRegistration",
   "VerificationToken","AdminTotp","AdminRecoveryCode","AdminSession","Plan","PlanPrice","OfferVersion","Order",

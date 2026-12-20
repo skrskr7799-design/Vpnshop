@@ -1,5 +1,5 @@
 import { contactPolicy, enabledFor, supersededContact } from "./adoption-policy";
-import { knownConflict, admissionPolicy, contactCandidate, contactSnapshot, latestContactInventory, discoveryError, inspectContact, searchBudget, validPolicy } from "./contact-discovery";
+import { knownConflict, admissionPolicy, contactCandidate, rejectedContact, contactSnapshot, latestContactInventory, discoveryError, inspectContact, searchBudget, validPolicy } from "./contact-discovery";
 import { backoffMs } from "./fulfillment.backoff";
 import { lockTerm } from "../subscriptions/term";
 import { RevisionReview } from "./revision.queue";
@@ -33,6 +33,34 @@ export async function queuePanelAdoption(db: Prisma.TransactionClient, panel: As
       adoptionApproval: candidate.code === contactCandidate ? candidate.adoptionApproval : approval ?? null, adoptionLeaseId: null, adoptionLeaseUntil: null, adoptionCode: null } });
   if (!changed.count) throw new AppError(409, "PANEL_ADOPTION_ALREADY_REQUESTED");
   return { id, status: "QUEUED" };
+}
+
+export async function rejectContactCandidate(db: Prisma.TransactionClient, panel: AssignmentPanel | undefined, id: string, actorId: string) {
+  const finding = await db.panelInventoryFinding.findUnique({ where: { id } });
+  if (!panel || !finding || finding.code !== contactCandidate || !await eligibleFinding(db, panel, finding))
+    throw new AppError(409, "PANEL_CANDIDATE_STALE");
+  const changed = await db.panelInventoryFinding.updateMany({ where: { id, OR: [{ adoptionState: null }, { adoptionState: "REVIEW" }] },
+    data: { adoptionState: "REJECTED", adoptionCode: rejectedContact, adoptionActorId: actorId,
+      adoptionLeaseId: null, adoptionLeaseUntil: null } });
+  if (!changed.count) throw new AppError(409, "PANEL_ADOPTION_ALREADY_REQUESTED");
+  return { id, status: "REJECTED" };
+}
+
+export async function reopenContactCandidate(db: Prisma.TransactionClient, panel: AssignmentPanel | undefined, id: string) {
+  const policy = await contactPolicy(db);
+  if (!panel || !enabledFor(policy, panel)) throw new AppError(409, "PANEL_CANDIDATE_STALE");
+  const finding = await db.panelInventoryFinding.findFirst({ where: { id, code: contactCandidate, adoptionState: "REJECTED",
+    adoptionCode: rejectedContact, inventory: { panelInstance: panel.instance, panelOrigin: panel.origin } } });
+  if (!finding?.userId || !finding.adoptionApproval || !/^visible:[^:]+:[a-f0-9]{64}$/.test(finding.adoptionApproval) ||
+      await db.panelBinding.findFirst({ where: { subscription: { userId: finding.userId }, remoteUserId: { not: null } } }))
+    throw new AppError(409, "PANEL_CANDIDATE_STALE");
+  await db.panelInventoryFinding.updateMany({ where: { userId: finding.userId, remoteUserId: finding.remoteUserId,
+    code: contactCandidate, adoptionState: "REJECTED", adoptionApproval: { endsWith: ":" + finding.adoptionApproval.split(":").at(-1)! },
+    inventory: { discoveryUserId: finding.userId, panelInstance: panel.instance, panelOrigin: panel.origin } },
+    data: { adoptionState: "REVIEW" } });
+  await db.panelInventory.createMany({ data: { panelInstance: panel.instance, panelOrigin: panel.origin,
+    discoveryUserId: finding.userId, discoveryPolicyId: policy.commandId }, skipDuplicates: true });
+  return { id, status: "REVIEW" };
 }
 
 export async function latestAdoptionInventory(db: Prisma.TransactionClient, panel?: AssignmentPanel) {
