@@ -32,7 +32,7 @@ import { createFulfillmentWorker } from "./fulfillment.worker";
 import { buildAdminApp } from "../admin/admin-app";
 import { as, createEnrolledAdmin } from "../admin/admin.test-helpers";
 import { advancePanelAdoption, cancelInventoryAdoption, queueInventoryAdoption, queuePanelAdoption } from "./panel-adoption";
-import { scheduleIdentityDiscovery } from "./panel-discovery";
+import { scheduleIdentityDiscovery, knownPanelProfile } from "./panel-discovery";
 import { advancePanelInventory } from "./panel-inventory";
 import { processRevision } from "./revision.processor";
 import { enqueuePanelAccess, processPanelAccess, recheckPanelAccess } from "./panel-access-actions";
@@ -2258,12 +2258,12 @@ it.each(["verified","manual","lost","lost-revoked","lost-legacy","existing","rac
   }
 });
 
-it.each(["email","telegram","both","manual","missing","duplicate","conflict","changed","revoked","restart","retry","order","bound","concurrent","incomplete","known","inactive"] as const)(
+it.each(["email","telegram","both","manual","manual-expired","manual-expired-changed","missing","duplicate","conflict","changed","revoked","restart","retry","order","bound","concurrent","incomplete","known","inactive"] as const)(
   "adaptive discovery and positive-only adoption: %s", async mode => {
     const email = "existing@example.org";
     const subjectId = 317001;
     const { instance, origin } = fixture.panel;
-    const policy = { mode: mode === "manual" ? "MANUAL" : "AUTO", interval: "manual", instance, origin,
+    const policy = { mode: mode.startsWith("manual") ? "MANUAL" : "AUTO", interval: "manual", instance, origin,
       commandId: randomUUID(), version: 1, checked: true, since: new Date().toISOString() };
     await prisma.adminOperationalSettings.create({ data: { id: "default", legacyAdoption: policy } });
     const telegram = ["both","telegram","conflict"].includes(mode);
@@ -2292,7 +2292,7 @@ it.each(["email","telegram","both","manual","missing","duplicate","conflict","ch
       if (mode === "revoked") await prisma.adminOperationalSettings.update({ where: { id: "default" },
         data: { legacyAdoption: { ...policy, mode: "OFF", commandId: randomUUID() } } });
       if (mode === "concurrent") await prisma.subscription.create({ data: { userId: user.id } });
-      return Response.json({ response: mode === "changed" ? { ...profile, vlessUuid: randomUUID() } : profile });
+      return Response.json({ response: mode === "changed" || mode === "manual-expired-changed" ? { ...profile, vlessUuid: randomUUID() } : profile });
     } });
     const panel = assignmentPanel(client, { instance, origin, linkOrigin: new URL(profile.subscriptionUrl).origin,
       timeoutMs: 200, allowedSquads: [squad], contactWrites: true });
@@ -2324,18 +2324,21 @@ it.each(["email","telegram","both","manual","missing","duplicate","conflict","ch
     expect(await advancePanelInventory(panel)).toBe(0);
     expect(methods.length).toBe(prior);
     expect(await prisma.panelInventory.count({ where: { discoveryUserId: user.id } })).toBe(1);
-    if (mode === "manual") {
+    if (mode.startsWith("manual")) {
       expect(await advancePanelAdoption(panel)).toBe(0);
       const actor = await createEnrolledAdmin("manual-test@example.org", "ADMIN");
       const finding = await prisma.panelInventoryFinding.findFirstOrThrow({ where: { inventoryId: run.id } });
+      if (mode.startsWith("manual-expired")) await prisma.panelInventoryFinding.update({ where: { id: finding.id },
+        data: { createdAt: new Date(Date.now() - 3600000) } });
       await prisma.$transaction(db => queuePanelAdoption(db, panel, finding.id, actor.userId));
+      expect((await prisma.panelInventoryFinding.findUniqueOrThrow({ where: { id: finding.id } })).adoptionRequestedAt).toBeInstanceOf(Date);
     }
     await Promise.all([advancePanelAdoption(panel),advancePanelAdoption(panel)]);
     expect(await advancePanelAdoption(panel)).toBe(0);
     expect(methods.every(method => method === "GET")).toBe(true);
     const denied: Record<string,string> = { inactive: "PANEL_INACTIVE_PROFILE", known: "PANEL_CONTACT_AMBIGUOUS", missing: "PANEL_NO_VISIBLE_MATCH", duplicate: "PANEL_CONTACT_AMBIGUOUS",
       conflict: "PANEL_CONTACT_AMBIGUOUS", incomplete: "PANEL_LOOKUP_INCOMPLETE", order: "PANEL_ADOPTION_LOCAL_RIGHTS",
-      bound: "PANEL_IDENTITY_CONFLICT", changed: "PANEL_ADOPTION_PROOF_CHANGED", revoked: "PANEL_ADOPTION_PROOF_CHANGED",
+      bound: "PANEL_IDENTITY_CONFLICT", changed: "PANEL_ADOPTION_PROOF_CHANGED", "manual-expired-changed": "PANEL_ADOPTION_PROOF_CHANGED", revoked: "PANEL_ADOPTION_PROOF_CHANGED",
       concurrent: "PANEL_ADOPTION_LOCAL_RIGHTS" };
     const inventory = await prisma.panelInventory.findUniqueOrThrow({ where: { id: run.id }, include: { findings: true } });
     if (denied[mode]) {
@@ -2388,4 +2391,32 @@ it("adaptive discovery requires owner attestation and schedules existing custome
     await scheduleIdentityDiscovery(panel, new Date(Date.now()+25*3600000));
     expect(await prisma.panelInventory.count({ where: { discoveryUserId: null } })).toBe(2);
   } finally { await app.close(); }
+});
+
+it.each(["negative","incomplete","positive"] as const)("fresh targeted discovery supersedes history only on a successful result: %s", async mode => {
+  const directory = legacyDirectory();
+  const { instance, origin } = directory.panel;
+  const policy = { mode: "MANUAL", interval: "manual", instance, origin,
+    commandId: randomUUID(), version: 1, checked: true, since: new Date().toISOString() };
+  await prisma.adminOperationalSettings.create({ data: { id: "default", legacyAdoption: policy } });
+  const old = await prisma.panelInventory.create({ data: {
+    panelInstance: instance, panelOrigin: origin, discoveryUserId: user.id, discoveryPolicyId: policy.commandId,
+    status: "FAILED", createdAt: new Date(Date.now() - 3600000), finishedAt: new Date(),
+    findings: { create: { userId: user.id, remoteUserId: 123n, code: "PANEL_CONTACT_AMBIGUOUS",
+      adoptionState: "REVIEW", adoptionCode: "PANEL_CONTACT_AMBIGUOUS" } },
+  } });
+  const email = "resolved@example.org";
+  await prisma.user.update({ where: { id: user.id }, data: { email, emailVerifiedAt: new Date() } });
+  const panel = { ...directory.panel, searchVisibleContacts: vi.fn(async () => {
+    if (mode === "incomplete") throw new RemnawaveError("invalid_response", null, "Incomplete fixture");
+    return mode === "positive" ? [{ ...directory.profile, email, telegramId: null, adoptionDigest: "fixture" }] : [];
+  }) };
+  expect(await knownPanelProfile(prisma, panel, user.id, true)).toBe(true);
+  expect(await advancePanelInventory(panel)).toBe(1);
+  const finding = await prisma.panelInventoryFinding.findFirstOrThrow({ where: { inventoryId: old.id } });
+  expect(finding.adoptionCode).toBe(mode === "incomplete" ? "PANEL_CONTACT_AMBIGUOUS" : "PANEL_CONTACT_SUPERSEDED");
+  expect(finding.code).toBe("PANEL_CONTACT_AMBIGUOUS");
+  expect(await knownPanelProfile(prisma, panel, user.id, true)).toBe(mode !== "negative");
+  expect(await prisma.auditLog.count({ where: { action: "inventory.contact_superseded" } })).toBe(mode === "incomplete" ? 0 : 1);
+  expect(await prisma.periodGrant.count()).toBe(0);
 });

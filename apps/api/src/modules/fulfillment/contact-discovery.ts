@@ -4,10 +4,11 @@ import type { PanelInventory, PanelInventoryFinding, Prisma } from "@prisma/clie
 import { prisma } from "../../lib/prisma";
 import { dbNow } from "../commerce/offers";
 import { lockStaffWrites } from "../admin/auth/write-lock";
+import { writeAudit } from "../admin/admin.audit";
 import type { AssignmentPanel, PanelUser } from "../remnawave/remnawave.assignment";
 import type { PanelContacts } from "../remnawave/remnawave.client";
 import { RemnawaveError } from "../remnawave/remnawave.errors";
-import { contactPolicy, enabledFor, type ContactPolicy } from "./adoption-policy";
+import { contactPolicy, enabledFor, supersededContact, type ContactPolicy } from "./adoption-policy";
 import { confirmedPanelContacts } from "./panel-contacts";
 import { RevisionReview } from "./revision.queue";
 import { backoffMs } from "./fulfillment.backoff";
@@ -87,16 +88,25 @@ export async function knownConflict(db: Prisma.TransactionClient, panel: Assignm
   ] }, select: { id: true } });
 }
 
+export async function latestContactInventory(db: Prisma.TransactionClient, panel: AssignmentPanel,
+  policy: ContactPolicy, userId: string) {
+  const latest = await db.panelInventory.findFirst({ where: { discoveryUserId: userId,
+    discoveryPolicyId: policy.commandId, panelInstance: panel.instance, panelOrigin: panel.origin },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true, status: true } });
+  return latest?.status === "COMPLETED" ? latest.id : null;
+}
+
 export async function admissionPolicy(db: Prisma.TransactionClient, panel: AssignmentPanel,
   finding: PanelInventoryFinding, now: Date) {
   const policy = await contactPolicy(db);
+  // A fresh staff command renews only the read/verification window for this exact
+  // snapshot. It never renews automatic authority or permits a different profile.
+  const requestedAt = finding.adoptionActorId ? finding.adoptionRequestedAt : finding.createdAt;
   if (!enabledFor(policy, panel) || (!finding.adoptionActorId && policy.mode !== "AUTO") ||
+      !finding.userId || finding.adoptionCode === supersededContact ||
       !finding.adoptionApproval?.startsWith("visible:" + policy.commandId + ":") ||
-      +now - +finding.createdAt >= contactWindow || !panel.contractCurrent?.()) return null;
-  const latest = await db.panelInventory.findFirst({ where: { discoveryUserId: finding.userId!,
-    discoveryPolicyId: policy.commandId, panelInstance: panel.instance, panelOrigin: panel.origin },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true, status: true } });
-  return latest?.id === finding.inventoryId && latest.status === "COMPLETED" ? policy : null;
+      !requestedAt || +requestedAt > +now || +now - +requestedAt >= contactWindow || !panel.contractCurrent?.()) return null;
+  return await latestContactInventory(db, panel, policy, finding.userId) === finding.inventoryId ? policy : null;
 }
 
 export async function inspectContact(panel: AssignmentPanel, finding: PanelInventoryFinding, leaseId: string, contacts: PanelContacts) {
@@ -158,7 +168,10 @@ export async function discover(panel: AssignmentPanel, run: PanelInventory, leas
     await lockStaffWrites(db);
     const at = await dbNow(db);
     const current = await contactPolicy(db);
-    if (!enabledFor(current, panel) || current.commandId !== run.discoveryPolicyId) code = "PANEL_CANDIDATE_STALE";
+    const currentContacts = await confirmedPanelContacts(db, userId, "first-create");
+    if (!enabledFor(current, panel) || current.commandId !== run.discoveryPolicyId ||
+        currentContacts.email !== contacts.email || currentContacts.telegramId !== contacts.telegramId)
+      code = "PANEL_CANDIDATE_STALE";
     if (candidate && !code) {
       if (await db.panelBinding.findFirst({ where: { panelInstance: panel.instance,
         OR: [{ remoteUserId: BigInt(candidate.id) }, { username: candidate.username }] } })) code = "PANEL_IDENTITY_CONFLICT";
@@ -172,6 +185,21 @@ export async function discover(panel: AssignmentPanel, run: PanelInventory, leas
       finishedAt: retry ? null : at, errorCode: code, matched: candidate && !code ? 1 : 0, conflicts: complete || retry ? 0 : 1,
       ...(retry && { failures: { increment: 1 }, dueAt: new Date(+at + backoffMs(run.failures + 1)) }),
     } });
+    // A completed fresh visible result replaces historical targeted findings, not
+    // the independent full-scan veto or the strict proof required for creation.
+    // Failed/incomplete/canceled searches must never clear existing conflicts.
+    if (result.count && (!code || code === "PANEL_NO_VISIBLE_MATCH")) {
+      const replaced = await db.panelInventoryFinding.updateMany({ where: {
+        userId, inventoryId: { not: run.id }, inventory: { discoveryUserId: userId,
+          panelInstance: panel.instance, panelOrigin: panel.origin },
+        AND: [
+          { OR: [{ adoptionState: null }, { adoptionState: { not: "ADOPTED" } }] },
+          { OR: [{ adoptionCode: null }, { adoptionCode: { not: supersededContact } }] },
+        ],
+      }, data: { adoptionState: "REVIEW", adoptionCode: supersededContact, adoptionLeaseId: null, adoptionLeaseUntil: null } });
+      if (replaced.count) await writeAudit(db, { actorId: null, action: "inventory.contact_superseded",
+        entity: "inventory", entityId: run.id, data: { userId, replaced: replaced.count, result: code ?? contactCandidate } });
+    }
     if (result.count && !candidate && seen.size && !retry && code && code !== "PANEL_CANDIDATE_STALE") {
       const reason = code;
       await db.panelInventoryFinding.createMany({ data: [...seen].map(id => ({

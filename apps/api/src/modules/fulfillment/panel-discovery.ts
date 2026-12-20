@@ -1,4 +1,4 @@
-import { contactPolicy, enabledFor } from "./adoption-policy";
+import { contactPolicy, enabledFor, supersededContact } from "./adoption-policy";
 import type { PanelContacts } from "../remnawave/remnawave.client";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
@@ -39,10 +39,14 @@ export async function scheduleIdentityDiscovery(panel: AssignmentPanel, now: Dat
 export async function knownPanelProfile(db: Prisma.TransactionClient, panel: AssignmentPanel, userId: string, initial = false) {
   if (initial && await db.panelInventoryFinding.findFirst({ where: {
     userId, adoptionState: { in: ["QUEUED", "REVIEW"] },
+    OR: [{ adoptionCode: null }, { adoptionCode: { not: supersededContact } }, { inventory: { discoveryUserId: null } }],
   }, select: { id: true } })) return true;
   // An outstanding positive finding vetoes creation, never proves absence.
   if (await db.panelInventoryFinding.findFirst({ where: { userId, inventory: { discoveryUserId: userId,
-    panelInstance: panel.instance, panelOrigin: panel.origin }, OR: [{ adoptionState: null }, { adoptionState: { not: "ADOPTED" } }] }, select: { id: true } })) return true;
+    panelInstance: panel.instance, panelOrigin: panel.origin }, AND: [
+      { OR: [{ adoptionState: null }, { adoptionState: { not: "ADOPTED" } }] },
+      { OR: [{ adoptionCode: null }, { adoptionCode: { not: supersededContact } }] },
+    ] }, select: { id: true } })) return true;
   if (!initial && !panel.discoveryTag) return false;
   const baseline = await db.panelInventory.findFirst({ where: {
     panelInstance: panel.instance, panelOrigin: panel.origin, discoveryUserId: null, discoveryTag: panel.discoveryTag, status: "COMPLETED",

@@ -120,6 +120,7 @@ const domainLabels: Record<string, string> = {
   ROTATE: "Перевыпуск ссылки", UNLINK_ONE: "Отвязка устройства", UNLINK_ALL: "Отвязка всех устройств",
   PANEL_VISIBLE_CANDIDATE: "Совпадение по подтверждённым контактам",
   PANEL_NO_VISIBLE_MATCH: "Среди доступных профилей совпадений нет",
+  PANEL_CONTACT_SUPERSEDED: "Заменено результатом нового адресного поиска",
   PANEL_ALREADY_BOUND: "Профиль уже привязан",
   PANEL_INACTIVE_PROFILE: "Профиль неактивен или срок истёк",
   PANEL_LOOKUP_INCOMPLETE: "Поиск неполный, проверьте доступ и повторите сверку",

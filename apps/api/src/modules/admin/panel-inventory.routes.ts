@@ -4,8 +4,8 @@ import { AppError } from "../../lib/errors";
 import { keysetPage, keysetQuery, keysetWhere, newestFirst } from "../../lib/keyset";
 import { prisma } from "../../lib/prisma";
 import { dbNow } from "../commerce/offers";
-import { contactPolicy, enabledFor } from "../fulfillment/adoption-policy";
-import { contactCandidate, contactWindow } from "../fulfillment/contact-discovery";
+import { contactPolicy, enabledFor, supersededContact } from "../fulfillment/adoption-policy";
+import { contactCandidate, latestContactInventory } from "../fulfillment/contact-discovery";
 import { lockPurchaseAdmission } from "../commerce/purchase-admission";
 import { cancelInventoryAdoption, latestAdoptionInventory, queueInventoryAdoption, queuePanelAdoption } from "../fulfillment/panel-adoption";
 import { inventoryPageSize } from "../fulfillment/panel-inventory";
@@ -87,12 +87,14 @@ export const inventoryRoutes: FastifyPluginAsync<{ panel?: AssignmentPanel }> = 
     });
     const latest = await latestAdoptionInventory(prisma, panel);
     const policy = await contactPolicy(prisma);
-    const targeted = panel && enabledFor(policy, panel) && await prisma.panelInventory.findFirst({ where: {
+    const targetRun = panel && enabledFor(policy, panel) && await prisma.panelInventory.findFirst({ where: {
       id, discoveryPolicyId: policy.commandId, status: "COMPLETED", discoveryUserId: { not: null },
-      finishedAt: { gt: new Date(Date.now() - contactWindow) },
-    }, select: { id: true } });
+      panelInstance: panel.instance, panelOrigin: panel.origin,
+    }, select: { discoveryUserId: true } });
+    const targeted = panel && enabledFor(policy, panel) && targetRun && targetRun.discoveryUserId &&
+      await latestContactInventory(prisma, panel, policy, targetRun.discoveryUserId) === id;
     return keysetPage(scope, rows, limit, row => ({ ...row, remoteUserId: row.remoteUserId.toString(),
-      adoptionAvailable: ((!!targeted && row.code === contactCandidate) ||
+      adoptionAvailable: ((!!targeted && row.code === contactCandidate && row.adoptionCode !== supersededContact) ||
         (id === latest && ["PANEL_CONTACT_CANDIDATE", "PANEL_CONTACT_LOCAL_SUBSCRIPTION"].includes(row.code))) &&
         (row.adoptionState === null || row.adoptionState === "REVIEW"),
     }));

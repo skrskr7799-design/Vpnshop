@@ -1245,6 +1245,7 @@ model PanelInventory {
 }
 
 model PanelInventoryFinding {
+  adoptionRequestedAt DateTime?
   adoptionFailures Int @default(0)
   id           String @id @default(uuid())
   inventoryId  String

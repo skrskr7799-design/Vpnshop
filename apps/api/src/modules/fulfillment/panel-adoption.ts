@@ -1,5 +1,5 @@
-import { contactPolicy, enabledFor } from "./adoption-policy";
-import { knownConflict, admissionPolicy, contactCandidate, contactSnapshot, contactWindow, discoveryError, inspectContact, searchBudget, validPolicy } from "./contact-discovery";
+import { contactPolicy, enabledFor, supersededContact } from "./adoption-policy";
+import { knownConflict, admissionPolicy, contactCandidate, contactSnapshot, latestContactInventory, discoveryError, inspectContact, searchBudget, validPolicy } from "./contact-discovery";
 import { backoffMs } from "./fulfillment.backoff";
 import { lockTerm } from "../subscriptions/term";
 import { RevisionReview } from "./revision.queue";
@@ -28,7 +28,9 @@ export async function queuePanelAdoption(db: Prisma.TransactionClient, panel: As
   if (approval && (!preview?.resolvable || preview.approval !== approval)) throw new AppError(409, "PANEL_ADOPTION_PREVIEW_CHANGED");
   const changed = await db.panelInventoryFinding.updateMany({ where: { id,
     ...(approval && { adoptionPreview: { path: ["approval"], equals: approval } }), OR: [{ adoptionState: null }, { adoptionState: "REVIEW" }] },
-    data: { adoptionState: "QUEUED", adoptionActorId: actorId, adoptionApproval: candidate.code === contactCandidate ? candidate.adoptionApproval : approval ?? null, adoptionLeaseId: null, adoptionLeaseUntil: null, adoptionCode: null } });
+    data: { adoptionState: "QUEUED", adoptionActorId: actorId,
+      ...(candidate.code === contactCandidate && { adoptionRequestedAt: await dbNow(db) }),
+      adoptionApproval: candidate.code === contactCandidate ? candidate.adoptionApproval : approval ?? null, adoptionLeaseId: null, adoptionLeaseUntil: null, adoptionCode: null } });
   if (!changed.count) throw new AppError(409, "PANEL_ADOPTION_ALREADY_REQUESTED");
   return { id, status: "QUEUED" };
 }
@@ -46,8 +48,9 @@ export async function latestAdoptionInventory(db: Prisma.TransactionClient, pane
 async function eligibleFinding(db: Prisma.TransactionClient, panel: AssignmentPanel, finding: PanelInventoryFinding) {
   if (finding.code === contactCandidate && finding.userId) {
     const policy = await contactPolicy(db);
-    return enabledFor(policy, panel) && !!finding.adoptionApproval?.startsWith("visible:" + policy.commandId + ":") &&
-      +(await dbNow(db)) - +finding.createdAt < contactWindow;
+    return enabledFor(policy, panel) && finding.adoptionCode !== supersededContact &&
+      !!finding.adoptionApproval?.startsWith("visible:" + policy.commandId + ":") &&
+      await latestContactInventory(db, panel, policy, finding.userId) === finding.inventoryId;
   }
   return !!finding.userId && ["PANEL_CONTACT_CANDIDATE", "PANEL_CONTACT_LOCAL_SUBSCRIPTION"].includes(finding.code) &&
     await latestAdoptionInventory(db, panel) === finding.inventoryId;

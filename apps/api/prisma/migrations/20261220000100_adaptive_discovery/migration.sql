@@ -10,7 +10,8 @@ CREATE INDEX discovery_due ON "PanelInventory" ("panelInstance","panelOrigin","d
   WHERE status IN ('QUEUED','RUNNING');
 CREATE INDEX discovery_history ON "PanelInventory" ("discoveryUserId","createdAt" DESC)
   WHERE "discoveryUserId" IS NOT NULL;
-ALTER TABLE "PanelInventoryFinding" ADD COLUMN "adoptionFailures" integer NOT NULL DEFAULT 0;
+ALTER TABLE "PanelInventoryFinding" ADD COLUMN "adoptionFailures" integer NOT NULL DEFAULT 0,
+  ADD COLUMN "adoptionRequestedAt" timestamp(3);
 ALTER TABLE "PanelBinding" DROP CONSTRAINT legacy_binding_proof,
   ADD CONSTRAINT legacy_binding_proof CHECK ("legacyCreatedAt" IS NULL OR
     ("remoteUserId" IS NOT NULL AND "remoteUserId" > 0 AND NOT "createDispatched"

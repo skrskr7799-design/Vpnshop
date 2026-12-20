@@ -760,7 +760,7 @@ function InventoryFindingRecords({ rows, actionsAvailable }: { rows: Row[]; acti
         action={eligible ? <ActionRail label={"Действия расхождения · " + shortReference(row.id)} appearance="hybrid" layout="disclosures">
           <Action title={title + " · " + shortReference(row.id)} triggerLabel={title}
             operation="inventory.adopt_candidate" permission="bindings:write" target={row.id} version={0}
-            context="Worker заново сверит подтверждённые контакты и уникальность."/>
+            context="Worker заново сверит подтверждённые контакты, профиль и уникальность. Если данные изменились, потребуется новый поиск."/>
           {preview?.resolvable === true && <Action key={preview.approval} title="Подтвердить принятие с сохранением прав"
             operation="inventory.adopt_candidate" permission="bindings:write" target={row.id} version={0} payload={{ approval: preview.approval }}
             context="Локальные оплаченные периоды сохранятся. При необходимости срок профиля будет увеличен."

@@ -18,6 +18,8 @@ export async function adoptionPolicy(db: Prisma.TransactionClient, panel: Assign
   return result.data;
 }
 
+export const supersededContact = "PANEL_CONTACT_SUPERSEDED";
+
 // The owner accepts operational visibility limits for positive matches only.
 // Old squad-scoped grants never parse as contact-based consent.
 export const contactSettings = z.strictObject({
