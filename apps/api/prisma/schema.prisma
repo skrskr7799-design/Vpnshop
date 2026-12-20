@@ -1031,7 +1031,12 @@ model AdminCommand {
   result      Json
   createdAt   DateTime @default(now())
 
+  // Only managed-create commands carry a proof reference; historical rows stay null.
+  managedConfirmationId String? @unique
+  managedCredentialVersion Int?
+
   @@unique([actorId, operation, targetId, keyHash])
+  @@index([operation, targetId, createdAt, id])
 }
 
 model WorkerHeartbeat {

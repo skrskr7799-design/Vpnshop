@@ -23,7 +23,7 @@ export class Superseded extends Error {}
 export class RevisionReview extends Error {}
 export class LeaseWindowTooShort extends Error {}
 
-const markRevisionWriter = (db: Db) => db.$queryRaw`SELECT set_config('vpnshop.fulfillment_writer', 'revision-v2', true)`;
+const markRevisionWriter = (db: Db) => db.$queryRaw`SELECT set_config('vpnshop.fulfillment_writer', 'revision-v3', true)`;
 const maxWrites = 6;
 export const driftIntervalMs = 60_000;
 
@@ -121,7 +121,7 @@ export function markDispatch(job: RevisionJob, budgetMs: number, changes?:
     await markRevisionWriter(db);
     const reserved = await db.fulfillmentJob.updateMany({
       where: { id: job.id, status: "RUNNING", writes: { lt: maxWrites },
-        ...(changes && "firstCreate" in changes && changes.managed && { verificationEpoch: job.verificationEpoch, writes: 0 }) }, data: { writes: { increment: 1 } },
+        ...(changes && "firstCreate" in changes && (initial || changes.managed) && { verificationEpoch: job.verificationEpoch, writes: 0 }) }, data: { writes: { increment: 1 } },
     });
     if (reserved.count !== 1) throw new RevisionReview("WRITE_BUDGET_EXHAUSTED");
     if (changes && "firstCreate" in changes) {
@@ -131,7 +131,8 @@ export function markDispatch(job: RevisionJob, budgetMs: number, changes?:
       let validUntil: Date | undefined;
       if (desired.reason === initialReason) {
         const approval = initial && await currentInitialAuthority(db, job.userId, desired, now, panel);
-        if (!approval || !panel.contractCurrent?.() || missing !== approval.manual) throw new RevisionReview("PANEL_IDENTITY_UNVERIFIED");
+        if (!approval || !panel.contractCurrent?.() || missing !== approval.manual ||
+            (job.verificationEpoch > 0) !== !!changes.managed) throw new RevisionReview("PANEL_IDENTITY_UNVERIFIED");
         validUntil = approval.validUntil;
         const proof = changes.absence;
         if (changes.managed) {

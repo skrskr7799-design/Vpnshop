@@ -146,7 +146,15 @@ export function registerCommandProtocol(app: FastifyInstance, commands: Commands
       const commandId = randomUUID();
       const output = await entry.run({ db, actor: current.actor, targetId, reason: input.reason ?? "",
         expectedVersion: input.expectedVersion, now: current.now, commandId, transient }, input.command);
-      await db.adminCommand.create({ data: { ...key, id: commandId, fingerprint: fingerprintValue, permission: entry.permission, result: output } });
+      // Persist the consumed proof with the authority, not with the worker-writable audit.
+      // The transaction rolls back both the command and its proof on any later failure.
+      const managedProof = operation === "job.managed_create" ? {
+        managedConfirmationId: input.confirmationId!, managedCredentialVersion: current.credential.version,
+      } : {};
+      if (operation === "job.managed_create" && (!proofExpiry || current.actor.role !== "OWNER"))
+        throw new AppError(403, "STEP_UP_REQUIRED");
+      await db.adminCommand.create({ data: { ...key, id: commandId, fingerprint: fingerprintValue,
+        permission: entry.permission, result: output, ...managedProof } });
       await writeAudit(db, { actorId: actor.userId, role: current.actor.role, permission: entry.permission,
         reason: input.reason, action: operation, entity: operation.split(".")[0]!, entityId: operation === "staff.create" || operation === "user.create" || operation === "user.registration.activate" ? String(output.id) : targetId,
         commandId, correlationId: req.id, outcome: "SUCCEEDED", ip: req.ip, data: output });
