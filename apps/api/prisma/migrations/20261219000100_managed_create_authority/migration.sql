@@ -50,7 +50,7 @@ REVOKE EXECUTE ON FUNCTION public.mzt_managed_create_receipt(text) FROM PUBLIC;
 
 -- Reject the old worker protocol before reserving writes after the upgrade.
 -- This is a compatibility fence, not a sandbox for arbitrary worker SQL.
-CREATE OR REPLACE FUNCTION public.vpnshop_require_lease_writer() RETURNS trigger LANGUAGE plpgsql AS $
+CREATE OR REPLACE FUNCTION public.vpnshop_require_lease_writer() RETURNS trigger LANGUAGE plpgsql AS $lease_writer$
 BEGIN
   IF OLD."assignmentId" IS NOT NULL OR NEW."assignmentId" IS NOT NULL THEN
     IF (current_setting('vpnshop.fulfillment_writer', true) = 'revision-v3' OR
@@ -64,5 +64,5 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$lease_writer$;
 COMMIT;
