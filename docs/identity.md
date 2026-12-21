@@ -102,3 +102,17 @@ Phase 4 заложила email authentication, OIDC и отдельный вхо
 Примените миграцию `20261222000100_identity_lifecycle` и штатный `ops/db/grants.sql`, в том числе после logical restore. Остановите предыдущие API и Worker до переключения. Колонки политик и перехода контакта изначально пусты, прежние заявки остаются ручными, существующие способы входа сохраняются. Таблицы CustomerIdentityLimit и ContactQuarantine не доступны публичному API напрямую. Функция mzt_identity_permissions возвращает ограничения для живой пары пользователь/семейство сессий. mzt_stage_contact фиксирует переход внутри транзакции смены контакта. Срабатывание триггеров проверяет карантин при присвоении адреса и идентификатора.
 
 Не запускайте старый код на новой схеме. Он не учитывает отключённый вход Telegram, переходы и запреты. При аварии остановите запись и восстановите согласованный комплект приложения, БД и конфигурации из проверенной копии. До открытия сервиса сверьте новые платежи, уже отправленные изменения панели, сессии и карантин. Восстановление базы само по себе не откатывает внешние изменения.
+
+### AM-01 corrective safeguards
+
+For an automatic email application whose activation policy changes to manual,
+the mailbox holder still chooses the password. The application is converted
+atomically to manual review with a new reference, not activated or approved
+using the initial claimant's password. The previous token is consumed.
+
+A first verified contact on a confirmed binding can be staged even when
+CONTACT_WRITES is closed, provided the configured panel route matches and the
+Legacy anchor remains valid. This is not authorization for a remote write.
+Replacement of an existing verified contact remains blocked with the gate
+closed. The restricted SQL staging function independently checks the
+effective capability and the existing and proposed Legacy anchor.

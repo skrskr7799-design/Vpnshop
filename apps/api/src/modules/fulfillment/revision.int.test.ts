@@ -2554,6 +2554,12 @@ it("preserves an email-only Legacy anchor through a verified address change with
   const session = (await verifyAccessToken((await createSession(user, {})).accessToken))!;
   vi.stubEnv("REMNAWAVE_CONTACT_WRITES_ENABLED", "true");
   const email = "changed-legacy@example.invalid";
+  const { initialIdentity } = await import("../auth/identity-policy");
+  await expect(prisma.$transaction(db => stageContact(db, session, "email", email))).rejects.toMatchObject({ code: "LINK_CONFLICT" });
+  await prisma.adminOperationalSettings.update({ where: { id: "default" }, data: { identityRules: { ...initialIdentity, changeEmail: true } } });
+  const [forged] = await prisma.$queryRaw<{ ok: boolean }[]>`SELECT mzt_stage_contact(${user.id},${session.sid},
+    ${before.subscriptionId},'email',${email},'legacy:email:forged') AS ok`;
+  expect(forged?.ok).toBe(false);
   await prisma.$transaction(async db => {
     await stageContact(db, session, "email", email);
     await db.user.update({ where: { id: user.id }, data: { email } });
@@ -2660,6 +2666,10 @@ it("stages a bound address under the live owner, quarantines the old address and
   await (await booking()).capture();
   await processRevision((await claimRevision("contact-start", 5000))!, { ...fixture.panel, updateContacts: vi.fn() });
   const email = "new-address@example.invalid";
+  const { initialIdentity } = await import("../auth/identity-policy");
+  const identityRules = { ...initialIdentity, changeEmail: true };
+  await prisma.adminOperationalSettings.upsert({ where: { id: "default" },
+    create: { id: "default", identityRules }, update: { identityRules } });
   const change = () => prisma.$transaction(async db => {
     await stageContact(db, session, "email", email);
     await db.user.update({ where: { id: user.id }, data: { email } });
@@ -2681,4 +2691,21 @@ it("stages a bound address under the live owner, quarantines the old address and
   await processRevision((await claimRevision("contact-verify", 5000))!, { ...fixture.panel, updateContacts: undefined, searchVisibleContacts });
   expect((await prisma.panelBinding.findFirstOrThrow()).contactTransition).toMatchObject({ status: "SYNCED" });
   expect(await prisma.periodGrant.count()).toBe(1);
+});
+
+it("permits first verified Telegram on an email Legacy binding with CONTACT_WRITES closed without replacing the anchor", async () => {
+  const { stageContact } = await import("../auth/contact-transition");
+  const { verifyAccessToken } = await import("../auth/jwt");
+  const { before, panel, existing, writes } = await adoptedEmailFixture(600_000);
+  const session = (await verifyAccessToken((await createSession(user, {})).accessToken))!;
+  vi.stubEnv("REMNAWAVE_CONTACT_WRITES_ENABLED", "false");
+  await prisma.$transaction(async db => {
+    await stageContact(db, session, "telegramId", "739182634");
+    await db.authIdentity.create({ data: { userId: user.id, provider: "TELEGRAM", providerId: "739182634", verifiedAt: new Date() } });
+  });
+  expect(await binding()).toMatchObject({ marker: before.marker, remoteUserId: before.remoteUserId,
+    contactTransition: { status: "PENDING", field: "telegramId", oldHash: null, successor: null } });
+  expect(await subscriptionLink(user.id, panel)).toEqual({ subscriptionUrl: existing.subscriptionUrl });
+  expect(writes).toEqual([]);
+  await expect(prisma.$transaction(db => stageContact(db, session, "telegramId", "739182635"))).rejects.toMatchObject({ code: "LINK_CONFLICT" });
 });

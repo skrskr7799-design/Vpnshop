@@ -12,10 +12,18 @@ export async function stageContact(db: Prisma.TransactionClient, claims: AuthCla
   const b = subscription?.panelBinding;
   if (!b || !b.remoteUserId && !b.createDispatched) return;
   const config = stagingPanelSettings();
-  if (!destination || !b.remoteUserId || config?.REMNAWAVE_CONTACT_WRITES_ENABLED !== "true" ||
+  if (!destination || !b.remoteUserId || !config ||
       config.REMNAWAVE_STAGING_INSTANCE !== b.panelInstance ||
       (config.REMNAWAVE_BINDING_ORIGIN ?? config.REMNAWAVE_STAGING_ORIGIN) !== b.origin)
     throw new AppError(409, "LINK_CONFLICT");
+  if (config.REMNAWAVE_CONTACT_WRITES_ENABLED !== "true") {
+    // A first verified contact may be staged without a remote write. Replacements
+    // remain fail-closed while the write gate is disabled, including detached subjects.
+    const prior = field === "email"
+      ? await db.user.findFirst({ where: { id: userId, emailVerifiedAt: { not: null }, email: { not: null } }, select: { id: true } })
+      : await db.authIdentity.findFirst({ where: { userId, provider: "TELEGRAM", verifiedAt: { not: null } }, select: { id: true } });
+    if (prior) throw new AppError(409, "LINK_CONFLICT");
+  }
   let successor = transitionOf(b)?.successor ?? null;
   if (b.legacyCreatedAt) {
     if (!await legacyOwnerMatches(db, userId, b)) throw new AppError(409, "LINK_CONFLICT");
