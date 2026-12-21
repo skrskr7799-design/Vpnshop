@@ -2424,7 +2424,7 @@ it.each(["negative","incomplete","positive"] as const)("fresh targeted discovery
   expect(await prisma.periodGrant.count()).toBe(0);
 });
 
-it.each(["off","paid","lost","refunded","revoked","duplicate","forbidden","truncated","race","mismatch","discovery","offline"])
+it.each(["off","paid","lost","throttled","refunded","revoked","duplicate","forbidden","truncated","race","mismatch","discovery","offline"])
 ("commercial creation through the HTTP adapter: %s", async mode => commercialFixture(mode));
 
 // Opt-in lab only. Same disposable suite, captures, HTTP adapter and assertions.
@@ -2470,6 +2470,10 @@ async function commercialFixture(mode: string, latency = 0) {
     for await (const part of req) body += part;
     remote = { ...PANEL_USER, ...JSON.parse(body) as Record<string, unknown>, activeInternalSquads: PANEL_USER.activeInternalSquads };
     if (mode === "lost") return res.destroy();
+    if (mode === "throttled") {
+      res.setHeader("Retry-After", "1");
+      return send(null, 429);
+    }
     if (mode === "race") { remote.description = "foreign"; return send(null, 409); }
     if (mode === "mismatch") remote.hwidDeviceLimit = 8;
     send(remote);
@@ -2500,13 +2504,21 @@ async function commercialFixture(mode: string, latency = 0) {
         elapsed: Math.round(performance.now() - started) }));
     };
     await run();
-    if (["lost","race","offline"].includes(mode)) {
+    if (mode === "throttled") {
+      expect(transport.readiness!.current()).toBe(false);
+      const blocked = requests;
+      await expect(transport.getMetadata()).rejects.toMatchObject({ status:429 });
+      expect(requests).toBe(blocked);
+      await new Promise(resolve => setTimeout(resolve, 1100));
+      expect(await transport.readiness!.check({ warn: vi.fn() })).toBe(true);
+    }
+    if (["lost","race","offline","throttled"].includes(mode)) {
       outage = false;
       expect((await jobFor()).status).toBe(mode === "offline" ? "RETRY_WAIT" : "VERIFY_PENDING");
       await due();
       await run("recover");
     }
-    const success = ["paid","lost","offline"].includes(mode);
+    const success = ["paid","lost","offline","throttled"].includes(mode);
     expect(posts).toBe(success || mode === "race" || mode === "mismatch" ? 1 : 0);
     expect((await binding()).remoteUserId).toBe(success ? BigInt(PANEL_USER.id) : null);
     expect((await jobFor()).status).toBe(success ? "CONFIRMED" : "NEEDS_REVIEW");
@@ -2796,8 +2808,24 @@ it("requires fresh OWNER approval after a reserved contact write never reaches t
     expect((await api.command(op, user.id, first.revision, { decision: "RECHECK", transitionId: first.id })).statusCode).toBe(200);
     await run("contact-review-confirm");
     expect(updateContacts).not.toHaveBeenCalled();
-    const latest = (await api.get(path)).json().contactRecovery;
+    let latest = (await api.get(path)).json().contactRecovery;
     expect(latest.reviewId).not.toBe(first.reviewId);
+    for (const scenario of ["expired", "epoch"]) {
+      const previous = latest;
+      if (scenario === "expired") {
+        await prisma.$executeRaw`UPDATE "PanelBinding" SET "contactTransition" =
+          jsonb_set("contactTransition", '{review,expiresAt}', '"2000-01-01T00:00:00.000Z"')
+          WHERE "subscriptionId" = ${original.subscriptionId}`;
+      } else {
+        await prisma.fulfillmentJob.update({ where: { id: (await jobFor()).id }, data: { verificationEpoch: { increment: 1 } } });
+      }
+      expect((await api.command(op, user.id, previous.revision, { ...retry, reviewId: previous.reviewId })).statusCode).toBe(409);
+      await run("contact-review-" + scenario);
+      latest = (await api.get(path)).json().contactRecovery;
+      expect(latest.reviewId).toEqual(expect.any(String));
+      expect(latest.reviewId).not.toBe(previous.reviewId);
+      expect(updateContacts).not.toHaveBeenCalled();
+    }
     expect((await api.command(op, user.id, first.revision, retry)).statusCode).toBe(409);
     const current = { ...retry, reviewId: latest.reviewId };
     vi.stubEnv("REMNAWAVE_CONTACT_WRITES_ENABLED", "false");

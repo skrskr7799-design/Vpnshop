@@ -217,3 +217,63 @@ it("skips a locked prefix, obsolete revisions and future jobs without starving c
   });
   expect((await claimRevision("released", 90_000, true))?.id).toBe("rm0002");
 });
+
+it("keeps calendar and publication work live during a durable panel cooldown", async () => {
+  const { durableCooldown } = await import("../modules/remnawave/panel-cooldown");
+  const { RemnawaveClient } = await import("../modules/remnawave/remnawave.client");
+  const { assignmentPanel } = await import("../modules/remnawave/remnawave.assignment");
+  const instance = randomUUID(), origin = "https://example.invalid";
+  await expect(durableCooldown(instance).block("120")).rejects.toMatchObject({ status:429 });
+  const fetchImpl = vi.fn();
+  const client = new RemnawaveClient({ baseUrl:origin, token:"fixture", cooldown:durableCooldown(instance),
+    installation:{instance,squads:[]}, fetchImpl });
+  const log = { info:vi.fn(),warn:vi.fn(),error:vi.fn() };
+  const consumer = createFulfillmentWorker({ scheduled:true, internalSquadUuids:[], log,
+    panel:assignmentPanel(client,{instance,origin,linkOrigin:origin,timeoutMs:500,allowedSquads:[]}),
+    panelReady:()=>client.readiness!.check(log) });
+  const publish = await publisher();
+  await publish(-100);
+  const owner = await prisma.user.create({ data:{} });
+  await prisma.subscription.create({ data:{ userId:owner.id,nextBoundaryAt:new Date(0) } });
+  expect(await consumer.tick()).toBe(2);
+  expect(await prisma.offerVersion.count()).toBe(1);
+  expect(await prisma.fulfillmentLease.count()).toBe(0);
+  expect(fetchImpl).not.toHaveBeenCalled();
+  await consumer.stop();
+});
+
+it("stops at an ambiguous SMTP result, recovers eligible mail and drains before shutdown", async () => {
+  const { mailTurn } = await import("../lib/periodic");
+  const original = env.MAIL_QUEUE_KEY;
+  env.MAIL_QUEUE_KEY = Buffer.alloc(32,9).toString("base64");
+  try {
+    const sent: string[] = [];
+    for (const subject of ["a","b","c","d"]) {
+      await prisma.$transaction(tx => enqueueMail(tx,{to:"mail@example.invalid",subject,text:"fixture"},new Date(Date.now()+300_000)));
+      await prisma.notificationOutbox.updateMany({where:{dueAt:{gt:new Date(1000)}},data:{dueAt:new Date(subject.charCodeAt(0))}});
+    }
+    await expect(mailTurn(check=>deliverNext(async mail=>{
+      sent.push(mail.subject);
+      if (mail.subject==="b") throw new Error("lost reply");
+    },check),()=>false,4,performance.now())).rejects.toThrow("NOTIFICATION_DELIVERY_RETRY");
+    expect(sent).toEqual(["a","b"]);
+    expect(await deliverNext(vi.fn(),()=>false)).toBe(false);
+    let stopping=false;
+    await mailTurn(check=>deliverNext(async mail=>{ stopping=true; await Promise.resolve(); sent.push(mail.subject); },check),
+      ()=>stopping,4,performance.now());
+    expect(sent).toEqual(["a","b","c"]);
+    await mailTurn(check=>deliverNext(async mail=>{ sent.push(mail.subject); },check),()=>false,4,performance.now());
+    expect(sent).toEqual(["a","b","c","d"]);
+    expect(await prisma.notificationOutbox.findMany()).toMatchObject([{ attempts:1,leaseId:null }]);
+    // Simulate a stopped sender after claim. Only its expired lease may be recovered.
+    await prisma.notificationOutbox.updateMany({ data: { attempts:2, leaseId:randomUUID(), leaseUntil:new Date(0), dueAt:new Date(0) } });
+    await prisma.$transaction(tx=>enqueueMail(tx,{to:"mail@example.invalid",subject:"e",text:"fixture"},new Date(Date.now()+300_000)));
+    const { PermanentMailError } = await import("../modules/mail/outbox");
+    await expect(mailTurn(check=>deliverNext(async mail=>{
+      sent.push(mail.subject);
+      throw new PermanentMailError();
+    },check),()=>false,4,performance.now())).rejects.toThrow("NOTIFICATION_DELIVERY_REJECTED");
+    expect(sent).toEqual(["a","b","c","d","b"]);
+    expect(await prisma.notificationOutbox.findMany()).toMatchObject([{ attempts:0,leaseId:null }]);
+  } finally { env.MAIL_QUEUE_KEY=original; }
+});
