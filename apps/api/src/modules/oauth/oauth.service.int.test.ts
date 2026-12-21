@@ -162,3 +162,18 @@ describe("привязка к вошедшему пользователю", () =
     await expect(linkFor(user.id, "TELEGRAM", telegram("42"))).rejects.toMatchObject({ code: "ACCOUNT_BLOCKED" });
   });
 });
+
+it("manual OAuth registration retains one subject until approval regardless of later signup policy", async () => {
+  const activationRules = { mode: "MANUAL", email: true, telegram: true, google: true };
+  await prisma.adminOperationalSettings.create({ data: { id: "default", activationRules } });
+  const profile = telegram("718264821");
+  await expect(loginWithProfile("TELEGRAM", profile)).rejects.toMatchObject({ code: "ACTIVATION_PENDING" });
+  const pending = await prisma.user.findFirstOrThrow({ where: { activationRequired: true } });
+  await prisma.adminOperationalSettings.update({ where: { id: "default" }, data: {
+    activationRules: { ...activationRules, mode: "AUTO" }, telegramRegistrationEnabled: false } });
+  await expect(loginWithProfile("TELEGRAM", profile)).rejects.toMatchObject({ code: "ACTIVATION_PENDING" });
+  await expect(createSession(pending, {})).rejects.toThrow();
+  await prisma.user.update({ where: { id: pending.id }, data: { activationRequired: false } });
+  expect((await loginWithProfile("TELEGRAM", profile)).id).toBe(pending.id);
+  expect(await prisma.user.count()).toBe(1);
+});

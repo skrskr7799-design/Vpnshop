@@ -2,6 +2,7 @@ import { initialGrant, managedCreate } from "./initial-grant";
 import { lockTerm, termType } from "../subscriptions/term";
 import { adoptionScope, contactSettings } from "../fulfillment/adoption-policy";
 import { wakePublication } from "../../lib/wake";
+import { activationRules, identityRules, initialActivation, initialIdentity, retireIntents } from "../auth/identity-policy";
 import { activationPolicy, lockRegistrationPolicy, lockRegistrationPolicyChange, registrationSettings } from "../auth/registration-policy";
 import { Prisma } from "@prisma/client";
 import { customerPasswordSchema, createPlanSchema, emailField, supportText, updatePlanSchema } from "@vpn/shared";
@@ -18,7 +19,9 @@ import { revokeOwnedFamily, lockIdentityOwner, revokeAllUserSessions, revokeCust
 import { dbNow, lockPlanForEdit, offerTerms, publishPlanTerms, withdrawOffer } from "../commerce/offers";
 import type { AssignmentPanel } from "../remnawave/remnawave.assignment";
 import { enqueuePanelAccess, panelAccessInput, recheckPanelAccess } from "../fulfillment/panel-access-actions";
-import { scheduleRevisionVerification } from "../fulfillment/revision.queue";
+import { revisionWriteLimit, scheduleRevisionVerification } from "../fulfillment/revision.queue";
+import { transitionOf } from "../fulfillment/legacy-binding";
+import { stagingPanelSettings } from "../../config/staging-panel";
 import { appendCompensation } from "../subscriptions/compensation";
 import { hasPendingEvidence } from "../subscriptions/allocation";
 import { releaseStoredHold, storeHold } from "../subscriptions/holds";
@@ -317,6 +320,38 @@ export const storeCommands = {
   }),
   "user.reconcile_access": command("jobs:write", empty, async ctx =>
     scheduleRevisionVerification(ctx.db, versionTarget(ctx), Number(ctx.expectedVersion))),
+  "user.contact_review": command("registration:policy", z.discriminatedUnion("decision", [
+    z.strictObject({ decision: z.literal("RECHECK"), transitionId: id }),
+    z.strictObject({ decision: z.literal("RETRY"), transitionId: id, reviewId: id }),
+  ]), async (ctx, input) => {
+    if (ctx.actor.role !== "OWNER") throw new AppError(403, "FORBIDDEN");
+    const userId = versionTarget(ctx);
+    const owner = await lockIdentityOwner(ctx.db, userId);
+    if (!owner || owner.status !== "ACTIVE" || owner.activationRequired) throw new AppError(409, "LINK_CONFLICT");
+    const subscription = await lockSubscription(ctx.db, userId);
+    if (!subscription) throw new AppError(404, "NOT_FOUND");
+    expectVersion(ctx.expectedVersion, subscription.revision);
+    const binding = await ctx.db.panelBinding.findUnique({ where: { subscriptionId: subscription.id } });
+    const plan = binding && transitionOf(binding);
+    if (!binding || binding.blockedReason || !plan || plan.id !== input.transitionId ||
+        !["REVIEW", "DISPATCHED"].includes(plan.status)) throw new AppError(409, "VERSION_CONFLICT");
+    if (input.decision === "RETRY") {
+      const config = stagingPanelSettings();
+      if (!config || config.REMNAWAVE_CONTACT_WRITES_ENABLED !== "true" ||
+          config.REMNAWAVE_STAGING_INSTANCE !== binding.panelInstance ||
+          (config.REMNAWAVE_BINDING_ORIGIN ?? config.REMNAWAVE_STAGING_ORIGIN) !== binding.origin)
+        throw new AppError(409, "LINK_CONFLICT");
+      const target = await ctx.db.desiredAssignment.findUnique({ where: { subscriptionId_revision: {
+        subscriptionId: subscription.id, revision: subscription.revision,
+      } }, include: { job: true } });
+      if (!target?.job || target.job.writes >= revisionWriteLimit) throw new AppError(409, "LINK_CONFLICT");
+      const [result] = await ctx.db.$queryRaw<{ ok: boolean }[]>`SELECT mzt_rearm_contact(${userId},${ctx.actor.userId},
+        ${ctx.actor.sessionId},${input.transitionId},${input.reviewId},${subscription.revision}::integer) AS ok`;
+      if (!result?.ok) throw new AppError(409, "VERSION_CONFLICT");
+    }
+    const queued = await scheduleRevisionVerification(ctx.db, userId, subscription.revision);
+    return { transitionId: input.transitionId, decision: input.decision, ...queued };
+  }),
   "user.binding_review": command("bindings:write", z.strictObject({
     decision: z.enum(["KEEP_HOLD", "APPROVE_VERIFIED_BINDING", "RECHECK_UNCLAIMED_USERNAME"]), reviewId: z.string().regex(/^[A-Za-z0-9._-]{3,100}$/),
   }), async (ctx, input) => {
@@ -425,6 +460,42 @@ export const storeCommands = {
     });
     return { previous: old?.subscriptionLinkAllowed ?? true, allowed: current.subscriptionLinkAllowed, version: current.version };
   }),
+  "settings.account_policy": command("registration:policy", z.strictObject({
+    ...activationRules.shape, ...identityRules.shape,
+  }), async (ctx, { mode, email, telegram, google, ...rules }) => {
+    const input = { activationRules: { mode, email, telegram, google }, identityRules: rules };
+    if (ctx.actor.role !== "OWNER") throw new AppError(403, "FORBIDDEN");
+    if (ctx.targetId !== "default") throw new AppError(400, "INVALID_TARGET");
+    await lockRegistrationPolicyChange(ctx.db);
+    checkActivationReason(ctx.reason);
+    const previous = await ctx.db.adminOperationalSettings.findUnique({ where: { id: "default" },
+      select: { version: true, activationRules: true, identityRules: true } });
+    expectVersion(ctx.expectedVersion, previous?.version ?? 0);
+    const old = { activationRules: previous?.activationRules ?? initialActivation, identityRules: previous?.identityRules ?? initialIdentity };
+    const current = await ctx.db.adminOperationalSettings.upsert({ where: { id: "default" },
+      create: { id: "default", version: 1, ...input }, update: { version: { increment: 1 }, ...input },
+      select: { version: true, activationRules: true, identityRules: true } });
+    const prior = identityRules.parse(old.identityRules);
+    if (identityRules.keyof().options.some(key => prior[key] && !input.identityRules[key])) await retireIntents(ctx.db);
+    return { previous: old, ...current };
+  }),
+  "user.identity_limits": command("registration:policy", z.strictObject({
+    ...identityRules.shape,
+  }), async (ctx, input) => {
+    if (ctx.actor.role !== "OWNER") throw new AppError(403, "FORBIDDEN");
+    checkActivationReason(ctx.reason);
+    const userId = versionTarget(ctx);
+    await lockRegistrationPolicyChange(ctx.db);
+    if (!await ctx.db.user.findFirst({ where: { id: userId, role: "USER" }, select: { id: true } }))
+      throw new AppError(404, "NOT_FOUND");
+    const previous = await ctx.db.customerIdentityLimit.findUnique({ where: { userId } });
+    expectVersion(ctx.expectedVersion, previous?.version ?? 0);
+    const denied = identityRules.keyof().options.filter(key => input[key]).sort();
+    const current = await ctx.db.customerIdentityLimit.upsert({ where: { userId },
+      create: { userId, version: 1, denied }, update: { denied, version: { increment: 1 } } });
+    if (denied.some(key => !previous?.denied.includes(key))) await retireIntents(ctx.db, userId);
+    return { previous: previous?.denied ?? [], ...current };
+  }),
   "settings.registration_activation": command("registration:policy", z.strictObject({
     allowActivationWithoutReference: z.boolean(),
   }), async (ctx, input) => {
@@ -460,7 +531,7 @@ export const storeCommands = {
     const old = await ctx.db.adminOperationalSettings.findUnique({ where: { id: "default" } });
     expectVersion(ctx.expectedVersion, old?.version ?? 0);
     if (ctx.targetId !== "default") throw new AppError(400, "INVALID_TARGET");
-    return ctx.db.adminOperationalSettings.upsert({ where: { id: "default" }, omit: { legacyAdoption: true },
+    return ctx.db.adminOperationalSettings.upsert({ where: { id: "default" }, omit: { legacyAdoption: true, activationRules: true, identityRules: true },
       create: { id: "default", version: 1, ...input }, update: { version: { increment: 1 }, ...input } }) as Promise<Prisma.InputJsonObject>;
   }),
 };

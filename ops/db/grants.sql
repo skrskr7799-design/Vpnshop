@@ -1,8 +1,17 @@
 \set ON_ERROR_STOP on
 BEGIN;
+REVOKE EXECUTE ON FUNCTION mzt_contact_guard(),mzt_stage_contact(text,text,text,text,text,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION mzt_stage_contact(text,text,text,text,text,text) TO mzt_public;
+REVOKE EXECUTE ON FUNCTION mzt_rearm_contact(text,text,text,text,text,integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION mzt_rearm_contact(text,text,text,text,text,integer) TO mzt_admin;
+REVOKE EXECUTE ON FUNCTION mzt_identity_permissions(text,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION mzt_identity_permissions(text,text) TO mzt_public;
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO mzt_public,mzt_admin,mzt_worker,mzt_billing,mzt_notifications,mzt_backup,mzt_monitor;
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM mzt_public,mzt_admin,mzt_worker,mzt_billing,mzt_notifications,mzt_backup,mzt_monitor;
+GRANT SELECT ("activationRules") ON "AdminOperationalSettings" TO mzt_public;
+GRANT SELECT,INSERT,UPDATE ON "CustomerIdentityLimit" TO mzt_admin;
+GRANT SELECT ("familyId") ON "VerificationToken" TO mzt_admin;
 -- Logical restores omit ACLs. Reapply the PUBLIC denial before granting the intended callers.
 REVOKE EXECUTE ON FUNCTION mzt_lock_offer_plan(text), mzt_lock_order(text),
   mzt_lock_notice_recipient(text), mzt_lock_panel_profile_owner(text), mzt_revoke_customer_passkeys(text) FROM PUBLIC;

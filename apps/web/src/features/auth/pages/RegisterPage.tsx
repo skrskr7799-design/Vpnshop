@@ -40,7 +40,7 @@ export function RegisterPage({ initialEmail = "", onBack }: { initialEmail?: str
         title="Заявка на регистрацию"
         lead={registration.data.emailAvailable === false
           ? "Автоматические письма недоступны. Обратитесь к оператору магазина для ручной активации."
-          : "Подтвердите владение почтой по ссылке из письма и обратитесь к оператору для активации."}
+          : "Откройте ссылку в письме. Для автоматической активации задайте пароль, для ручной обратитесь к оператору."}
       >
         {registration.data.registrationReference && <p>При ручной проверке сообщите оператору номер заявки:
           {" "}<code>{registration.data.registrationReference}</code>.</p>}

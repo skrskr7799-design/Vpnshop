@@ -1,4 +1,6 @@
 import type { AssignmentPanel } from "../../remnawave/remnawave.assignment";
+import { initialIdentity, initialActivation, effective } from "../../auth/identity-policy";
+import { transitionOf } from "../../fulfillment/legacy-binding";
 import { registrationSettings } from "../../auth/registration-policy";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -51,11 +53,30 @@ export function registerStoreRoutes(app: FastifyInstance, execute: Execute, pane
       return execute(req, operation, target(req));
     });
   }
+  app.get("/users/:id/identity-limits", { preHandler: requireAdmin("registration:policy") }, async req => {
+    const userId = (req.params as { id: string }).id;
+    const row = await prisma.customerIdentityLimit.findUnique({ where: { userId } });
+    const settings = await prisma.adminOperationalSettings.findUnique({ where: { id: "default" }, select: { identityRules: true } });
+    const subscription = await prisma.subscription.findUnique({ where: { userId }, include: { panelBinding: true } });
+    const binding = subscription?.panelBinding;
+    const transition = binding && transitionOf(binding);
+    const review = transition?.review;
+    const contactRecovery = subscription && binding && !binding.blockedReason && transition &&
+      ["REVIEW", "DISPATCHED"].includes(transition.status) ? {
+        id: transition.id, revision: subscription.revision,
+        reviewId: transition.status === "REVIEW" && review && review.revision === subscription.revision &&
+          Date.parse(review.expiresAt) > Date.now() ? review.id : undefined,
+      } : undefined;
+    return { denied: row?.denied ?? [], version: row?.version ?? 0, contactState: transition?.status, contactRecovery,
+      effective: effective(settings?.identityRules, row?.denied ?? []) };
+  });
   app.patch("/operations/settings", { preHandler: requireAdmin("settings:write") },
     req => execute(req, "settings.update", "default"));
   app.get("/operations/settings", { preHandler: requireAdmin("settings:write") }, async req => {
     const row = await prisma.adminOperationalSettings.findUnique({ where: { id: "default" } });
     return { ...(row ?? defaultSettings), ...registrationSettings(row), allowActivationWithoutReference: row?.allowActivationWithoutReference === true,
+      identityRules: req.admin?.role === "OWNER" ? row?.identityRules ?? initialIdentity : undefined,
+      activationRules: req.admin?.role === "OWNER" ? row?.activationRules ?? initialActivation : undefined,
       commercialCreation: req.admin?.role === "OWNER" ? row?.commercialCreation : undefined,
       commercialReady: req.admin?.role === "OWNER" && !!panel?.accessWrites && !!panel.updateContacts &&
         !!panel.searchVisibleContacts && panel.allowedSquads?.length === 1,

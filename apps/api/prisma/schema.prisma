@@ -119,6 +119,7 @@ enum SubscriptionLinkPolicy {
 }
 
 model User {
+  identityLimit CustomerIdentityLimit?
   mztName MztName?
   mztNameRequired Boolean @default(false)
   marketingNoticesOptIn Boolean @default(false)
@@ -169,6 +170,7 @@ model User {
 // Один способ входа = одна запись. Почта, Google и Telegram
 // привязываются к одному User, поэтому аккаунты не дублируются.
 model AuthIdentity {
+  loginDetached Boolean @default(false)
   id           String       @id @default(uuid())
   userId       String
   provider     AuthProvider
@@ -213,6 +215,7 @@ model Session {
 
 // Separate claims may exist for the same email. No claim can sign in.
 model PendingRegistration {
+  autoEligible Boolean @default(false)
   mztName MztName?
   emailVerifiedAt DateTime?
   id           String   @id @default(uuid())
@@ -738,6 +741,7 @@ model DesiredAssignment {
 }
 
 model PanelBinding {
+  contactTransition Json?
   commercialReservation Json?
   legacyCreatedAt DateTime?
   subscriptionId String @id
@@ -1070,6 +1074,8 @@ model RefundIntent {
 }
 
 model AdminOperationalSettings {
+  activationRules Json?
+  identityRules Json?
   allowActivationWithoutReference Boolean @default(false)
   legacyAdoption Json?
   commercialCreation Json?
@@ -1345,4 +1351,15 @@ model StaffOperationalRead {
 
   @@id([readerId, eventId])
   @@index([readerId, readAt])
+}
+
+model CustomerIdentityLimit {
+  userId String @id
+  denied String[] @default([])
+  version Int
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model ContactQuarantine {
+  digest String @id
 }

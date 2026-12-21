@@ -375,3 +375,84 @@ it("preserves existing short EMAIL logins but requires verified ownership for SE
   await expect(setEmailPassword(claims,randomUUID(),PASSWORD)).rejects.toMatchObject({code:"EMAIL_NOT_VERIFIED"});
   expect((await login({email,password},ctx)).user.emailVerified).toBe(false);
 });
+
+it("AUTO requires the mailbox holder to choose credentials and consumes the reservation once", async () => {
+  const email = "owner@example.invalid";
+  const activationRules = { mode: "AUTO", google: false, telegram: false, email: false };
+  await prisma.adminOperationalSettings.upsert({ where: { id: "default" },
+    create: { id: "default", activationRules }, update: { activationRules } });
+  await register({ email, password: PASSWORD }, ctx);
+  const token = tokenFrom(lastMail());
+  expect(await verifyEmail(token)).toMatchObject({ passwordRequired: true });
+  expect(await prisma.user.findUnique({ where: { email } })).toBeNull();
+  const chosen = "mailbox-owner-secret";
+  const results = await Promise.allSettled([verifyEmail(token, undefined, chosen), verifyEmail(token, undefined, chosen)]);
+  expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1);
+  await expect(login({ email, password: PASSWORD }, ctx)).rejects.toThrow();
+  expect((await login({ email, password: chosen }, ctx)).user.emailVerified).toBe(true);
+  expect(await prisma.mztName.count({ where: { user: { email } } })).toBe(1);
+});
+
+it("manual requests are never promoted by an AUTO policy change", async () => {
+  const email = "previous@example.invalid";
+  await register({ email, password: PASSWORD }, ctx);
+  const activationRules = { mode: "AUTO", google: true, telegram: true, email: true };
+  await prisma.adminOperationalSettings.upsert({ where: { id: "default" },
+    create: { id: "default", activationRules }, update: { activationRules } });
+  await verifyEmail(tokenFrom(lastMail()), undefined, PASSWORD);
+  expect(await prisma.user.findUnique({ where: { email } })).toBeNull();
+});
+
+it("binds email replacement to a destination, policy, one session and a single commit", async () => {
+  const { sha256 } = await import("../../lib/crypto");
+  const { initialIdentity } = await import("./identity-policy");
+  const email = "before@example.invalid";
+  const next = "after@example.invalid";
+  const user = await createEmailAccount(prisma, { email, emailVerifiedAt: new Date(), passwordHash: await hashPassword(PASSWORD) });
+  const claims = (await verifyAccessToken((await createSession(user, {})).accessToken))!;
+  const other = (await verifyAccessToken((await createSession(user, {})).accessToken))!;
+  const issue = () => prisma.identityProof.create({ data: { target: "EMAIL", familyId: claims.sid,
+    purpose: "CHANGE_EMAIL:" + sha256(next), expiresAt: new Date(Date.now() + 60_000) } });
+  const id = (await issue()).id;
+  await expect(requestEmailVerification(next, ctx, { claims, id })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await prisma.adminOperationalSettings.create({ data: { id: "default", identityRules: { ...initialIdentity, changeEmail: true } } });
+  await expect(requestEmailVerification("other@example.invalid", ctx, { claims, id })).rejects.toMatchObject({ code: "REAUTH_REQUIRED" });
+  await requestEmailVerification(next, ctx, { claims, id });
+  const token = tokenFrom(lastMail());
+  await prisma.customerIdentityLimit.create({ data: { userId: user.id, version: 1, denied: ["changeEmail"] } });
+  await expect(verifyEmail(token, claims)).rejects.toMatchObject({ code: "FORBIDDEN" });
+  expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).email).toBe(email);
+  await prisma.customerIdentityLimit.update({ where: { userId: user.id }, data: { denied: [], version: 2 } });
+  await expect(verifyEmail(token, other)).rejects.toMatchObject({ code: "VERIFICATION_SESSION_REQUIRED" });
+  await verifyEmail(token, claims);
+  await expect(verifyEmail(token, claims)).rejects.toMatchObject({ code: "INVALID_TOKEN" });
+  expect((await prisma.sessionFamily.findUniqueOrThrow({ where: { id: other.sid } })).revokedAt).not.toBeNull();
+  expect((await login({ email: next, password: PASSWORD }, ctx)).user.id).toBe(user.id);
+  await expect(login({ email, password: PASSWORD }, ctx)).rejects.toThrow();
+});
+
+it("converts an AUTO email claim to manual approval using the mailbox holder's credential and a fresh reference", async () => {
+  const email = "auto-to-manual@example.invalid";
+  const activationRules = { mode: "AUTO", google: false, telegram: false, email: true };
+  await prisma.adminOperationalSettings.upsert({ where: { id: "default" },
+    create: { id: "default", activationRules }, update: { activationRules } });
+  const original = await register({ email, password: PASSWORD }, ctx);
+  const token = tokenFrom(lastMail());
+  expect(await verifyEmail(token)).toMatchObject({ passwordRequired: true });
+  await prisma.adminOperationalSettings.update({ where: { id: "default" },
+    data: { activationRules: { ...activationRules, mode: "MANUAL" } } });
+  const chosen = "mailbox-manual-secret";
+  const converted = await verifyEmail(token, undefined, chosen);
+  expect(converted).toMatchObject({ activated: false, passwordRequired: false, registrationReference: expect.any(String) });
+  const reference = converted && "registrationReference" in converted ? converted.registrationReference : undefined;
+  expect(reference).toBeTruthy();
+  expect(reference).not.toBe(original);
+  expect(await prisma.user.findUnique({ where: { email } })).toBeNull();
+  expect(await prisma.pendingRegistration.findFirstOrThrow({ where: { email } })).toMatchObject({
+    autoEligible: false, tokenHash: null, emailVerifiedAt: expect.any(Date),
+  });
+  await expect(verifyEmail(token, undefined, chosen)).rejects.toMatchObject({ code: "INVALID_TOKEN" });
+  await approve(email, reference!);
+  await expect(login({ email, password: PASSWORD }, ctx)).rejects.toThrow();
+  expect((await login({ email, password: chosen }, ctx)).user.emailVerified).toBe(true);
+});

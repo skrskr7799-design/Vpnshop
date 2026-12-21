@@ -13,20 +13,36 @@ export function legacyMarker(userId: string, instance: string, origin: string, i
   ])).digest("hex");
 }
 
+export type Transition = { id: string; field: "email" | "telegramId"; oldHash: string | null; newHash: string;
+  status: "PENDING" | "DISPATCHED" | "SYNCED" | "REVIEW"; successor: string | null;
+  review?: { id: string; revision: number; epoch: number; expiresAt: string } | null };
+export const transitionOf = (b: PanelBinding) => b.contactTransition as Transition | null;
+export function digestContact(field: Transition["field"], value: string | number | null | undefined) {
+  return value === null ? null : createHash("sha256").update(field + ":" + String(value).toLowerCase()).digest("hex");
+}
+
 export async function legacyOwnerMatches(db: Prisma.TransactionClient, userId: string, binding: PanelBinding,
   remote?: PanelUser, inventory?: ReadonlyMap<string, PanelContacts>) {
   if (!binding.legacyCreatedAt || !binding.remoteUserId) return false;
   const contacts = inventory ? inventory.get(userId) : await confirmedPanelContacts(db, userId, "first-create");
-  if (binding.marker.startsWith("legacy:email:")) {
-    if (!contacts?.email || (remote && (remote.email?.toLowerCase() !== contacts.email ||
-        remote.telegramId === undefined || (remote.telegramId !== null && remote.telegramId !== contacts.telegramId)))) return false;
-    return binding.marker === legacyMarker(userId, binding.panelInstance, binding.origin, Number(binding.remoteUserId),
-      binding.username, binding.legacyCreatedAt, contacts.email);
+  const plan = transitionOf(binding);
+  const anchor = plan?.successor ?? binding.marker;
+  const byEmail = binding.marker.startsWith("legacy:email:");
+  const subject = byEmail ? contacts?.email : contacts?.telegramId;
+  if (!subject || !contacts || anchor !== legacyMarker(userId, binding.panelInstance, binding.origin,
+      Number(binding.remoteUserId), binding.username, binding.legacyCreatedAt, subject)) return false;
+  if (!remote) return true;
+  // Accept only the old digest of this particular transition, never a different subject.
+  for (const field of ["email", "telegramId"] as const) {
+    const current = remote[field];
+    if (current === undefined) return false;
+    const expected = contacts[field];
+    if (plan?.field === field && plan.status !== "SYNCED" &&
+        digestContact(field, expected) === plan.newHash && digestContact(field, current) === plan.oldHash) continue;
+    if (current === null && byEmail !== (field === "email")) continue;
+    if (current === null || (typeof current === "string" ? current.toLowerCase() : current) !== expected) return false;
   }
-  if (!contacts?.telegramId || (remote && (remote.telegramId !== contacts.telegramId ||
-      (remote.email !== null && (!remote.email || remote.email.toLowerCase() !== contacts.email))))) return false;
-  return binding.marker === legacyMarker(userId, binding.panelInstance, binding.origin, Number(binding.remoteUserId),
-    binding.username, binding.legacyCreatedAt, contacts.telegramId);
+  return true;
 }
 
 export async function bindingIdentityMatches(db: Prisma.TransactionClient, userId: string,

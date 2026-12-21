@@ -14,6 +14,7 @@ import { processJob } from "../modules/fulfillment/fulfillment.processor";
 import { createFakePanel } from "../modules/remnawave/remnawave.testing";
 import { claimNextJob, renewOwnedLease } from "../modules/fulfillment/fulfillment.queue";
 import { claimRevision } from "../modules/fulfillment/revision.queue";
+import { confirmedPanelContacts } from "../modules/fulfillment/panel-contacts";
 import { processRevision } from "../modules/fulfillment/revision.processor";
 import { writeWorkerHeartbeat } from "../modules/fulfillment/worker-heartbeat";
 import { acceptWebhook, processInbox } from "../modules/payments/inbox";
@@ -158,6 +159,9 @@ it("measures scoped background work against the disposable PostgreSQL database",
   }
 
   await prisma.user.update({ where: { id: subscribers[0]!.id }, data: { emailVerifiedAt: new Date() } });
+  const contacts = await worker("confirmedPanelContacts", "transition-before-dispatch",
+    () => confirmedPanelContacts(prisma, subscribers[0]!.id, "first-create"));
+  expect(contacts.email).toBe(subscribers[0]!.email);
   await worker("scheduleIdentityDiscovery", "verified-identity", () => scheduleIdentityDiscovery(panel, new Date()));
   const inventory = await prisma.panelInventory.findFirstOrThrow();
   expect(await worker("advancePanelInventory", "empty-page-mock", () => advancePanelInventory(panel))).toBe(1);

@@ -317,7 +317,12 @@ const server = createServer(async (req, res) => {
     { key: "panel", state: "UNAVAILABLE", observedAt: null, data: null, reasonCode: panelDisabled ? "PANEL_DISABLED" : "PANEL_UNAVAILABLE" },
   ], alerts: [{ id: "worker", kind: "worker", reasonCode: "WORKER_STALE" },
     ...(!panelDisabled ? [{ id: "panel", kind: "panel", reasonCode: "PANEL_UNAVAILABLE" }] : [])] });
-  if (path === "/api/operations/settings" && admin) return json({ version: activationVersion, allowActivationWithoutReference, registrationEnabled: true,
+  const identityRules = { addEmail: true, changeEmail: false, linkTelegram: true, replaceTelegram: false, linkGoogle: true, unlink: true };
+  if (path === "/api/users/id-customer/identity-limits" && role === "OWNER")
+    return json({ version: 0, denied: [], effective: identityRules });
+  if (path === "/api/operations/settings" && admin) return json({
+    ...(role === "OWNER" && { identityRules, activationRules: { mode: "HYBRID", email: false, google: true, telegram: true } }),
+    version: activationVersion, allowActivationWithoutReference, registrationEnabled: true,
     emailRegistrationEnabled: true, telegramRegistrationEnabled: false, googleRegistrationEnabled: false,
     subscriptionLinkAllowed: true, fulfillmentLagWarnSeconds: 900, paymentLagWarnSeconds: 900 });
   if (path === "/api/operations/adoption/pending") return json(pages([
@@ -1069,6 +1074,7 @@ try {
   assert.ok(await evaluate(text("Конфигурация интеграций")));
   assert.ok(await evaluate(text("Доступность магазина")));
   await until(text("Изменить правила регистрации"));
+  assert.equal(await evaluate(text("Настроить активацию и разрешения")), false, "No command without registration:policy");
   assert.deepEqual(await evaluate(`(() => [...document.querySelectorAll("dl.mz-record-facts.admin-settings-facts > .mz-record-fact > dt")].map(n=>n.textContent))()`),
     ["Новые аккаунты","Email","Telegram","Google"],"Shared registration facts retain saved policy rows");
   const registrationSummary = await evaluate('document.querySelector(".admin-settings-facts").innerText');
@@ -1241,10 +1247,13 @@ try {
   await evaluate('document.querySelector(".admin-list-toolbar button[aria-label=Фильтры]").click()');
   await until('(()=>{const e=document.querySelector(".admin-users-filter select[name=status]");return Boolean(e?.checkVisibility()&&e.classList.contains("mz-select--menu"));})()');
   assert.ok(await evaluate('(()=>{const e=document.querySelector(".admin-users-filter select[name=status]");return e.tagName==="SELECT"&&e.labels.length===1&&getComputedStyle(e).borderTopLeftRadius==="14px"&&(!(CSS.supports("appearance","base-select")&&CSS.supports("selector(select::picker(select))"))||getComputedStyle(e).appearance==="base-select");})()'),"Forma filter picker preserves native label/value and central control geometry");
+  assert.equal(await evaluate('document.querySelector(".admin-users-filter select[name=activation] option[value=PENDING]")?.value'), "PENDING");
   await fill("status", "ACTIVE");
   assert.equal(await evaluate('new FormData(document.querySelector(".admin-users-filter form")).get("status")'),"ACTIVE");
   await click("Применить фильтры");
   await until("new URLSearchParams(location.search).get('status') === 'ACTIVE'");
+  // The router updates history before React commits the active filter indicator.
+  await until('Boolean(document.querySelector(".admin-users-filter[hidden]") && document.querySelector(".admin-list-toolbar button[data-selected=true][aria-expanded=false]"))');
   assert.equal(await evaluate(`Boolean(document.querySelector(".admin-users-filter[hidden]") && document.querySelector(".admin-list-toolbar button[data-selected=true][aria-expanded=false]"))`), true, "Applied filters stay marked after collapse");
   await evaluate(`document.querySelector('.admin-list-toolbar button[aria-label="Поиск записи"]').click()`);
   await evaluate('document.querySelector(".admin-record-search input[name=term]").focus()');
@@ -3468,11 +3477,13 @@ try {
   assert.equal(await evaluate(text(without)), false);
   assert.equal(await evaluate('document.querySelectorAll(".mz-record-action .command > summary").length'),2,"Strict registration commands occupy the action zone");
   await visitActivation("OWNER", "/operations", relax, 1440);
+  await until(text("Настроить активацию и разрешения"));
   await click(relax);
   await confirmActivation();
   await until(text(restore));
   await visitActivation("ADMIN", "/operations?policy=admin", "Ручная активация по email", 360);
   assert.equal(await evaluate(text(restore)), false);
+  assert.equal(await evaluate(text("Настроить активацию и разрешения")), false);
   registrationMultipleClaims=true;
   await visitActivation("ADMIN", "/users/registrations", "Есть несколько заявок на этот адрес", 360);
   assert.equal(await evaluate(text(without)),false);
