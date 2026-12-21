@@ -29,7 +29,12 @@ async function run(){
   await app.ready();
   await new Promise(r=>service.listen(0,"127.0.0.1",r));
   const baseUrl="http://127.0.0.1:"+service.address().port;
-  const cooldown=process.env.TAG==="candidate" ? require("./src/modules/remnawave/panel-cooldown.ts").durableCooldown("lab") : undefined;
+  // This CJS probe instruments its own Prisma client. Use the same durable SQL
+  // as the integrated ESM fixture and include every gate read in the SQL count.
+  const cooldown=process.env.TAG==="candidate" ? require("./src/modules/remnawave/panel-cooldown.ts").panelCooldown(async ms=>{
+    const [row]=await db.$queryRaw`SELECT public.mzt_panel_cooldown('lab',${BigInt(ms)}) AS remaining`;
+    return Number(row.remaining);
+  }) : undefined;
   const client=new RemnawaveClient({cooldown,baseUrl,token:"synthetic",strictErrors:true,timeoutMs:1500,readRetries:0});
   const worker=createFulfillmentWorker({scheduled:true,log:console,panel:{
     instance:"lab",origin:"https://lab.invalid",timeoutMs:1500,syncIntervalMs:3600000,

@@ -1,5 +1,7 @@
 # RM-02 · Worker scheduling
 
+The original study below describes the reviewed build `76e558a1`. See [Extended corrective pass](#extended-corrective-pass) for the current SMTP, throttling and measurement contracts.
+
 ## Pre-implementation budget (0e0ce318)
 
 Run `bash ops/research/rm01/run.sh scheduling full` and `bash ops/research/rm01/run.sh mail-review full`.
@@ -258,3 +260,317 @@ age of ready work, retryable transitions and WAL by operation in RM-03
 before considering changes to data lifecycle. Leave the six-hour soak,
 production-like Single/Split limits and complete API contention matrix for
 RM-05. The local harness is not operational acceptance.
+
+## Extended corrective pass
+
+### Reproduction and scope
+
+Use the RM-01 Linux prerequisites with both historical commits available locally.
+Run from the repository root on a disposable host. The lab launches PostgreSQL 17
+on loopback with a tmpfs, random credentials and no production configuration.
+Each integrated trial gets a fresh database cloned from the same migrated
+template and a fresh Node process. Fixtures run as the lab owner. The regular
+integration suite separately tests runtime roles and restore. Do not run this
+matrix as a routine CI check.
+
+```sh
+bash ops/research/rm01/run.sh integrated quick
+bash ops/research/rm01/run.sh integrated full
+# Use the Results directory printed by the last command.
+python3 ops/research/rm01/summary.py /path/to/results/runs.jsonl
+bash ops/research/rm01/run.sh smtp full
+bash ops/research/rm01/run.sh live full
+CYCLES=12 bash ops/research/rm01/run.sh hot full
+bash ops/research/rm01/run.sh observations quick
+```
+
+`ONLY=10:1000 BUILD=candidate` selects the large integrated case.
+`LARGE_ONLY=1` selects 1000 messages in smtp full. Allow about 21 minutes
+for the whole paced SMTP series. Use only successful trials. The summary
+takes one or more JSONL files, computes medians of run-level statistics
+and retains the worst observed completion age. Never combine overlapping
+trials. Check the number of trials per build. In a shared sandbox use
+independent repetitions and report co-tenancy and outliers.
+
+The integrated fixture seeds a real capture and allocation, drift, one
+expired boundary and a paused projection, a rotation with deferred read-back,
+targeted discovery, a queued inventory, automatic adoption, an offer, a
+201-recipient campaign and AM-01 transitions. It exercises the scheduled
+worker and HTTP adapter. The local server handles reads, creation and
+rotation. Policy requests manual inventory with an explicit initial job.
+The fixture includes the initial discovery record needed for commerce.
+It does not model a daily inventory timer. The timeout profile delays one
+business request by 1100 ms against a 1000 ms deadline and then recovers.
+Metadata and squad probes are local and excluded from HTTP totals.
+Both Fastify probes use real authenticated handlers in process. They exclude
+network and TLS. Sampling is capped at 50 per endpoint.
+
+Each category reports completed handler calls, start lag, service time and
+age at completion in ms (p50/p95/p99/max). Age and lag start at worker launch
+with the seeded backlog. For deferred checks and subsequent campaign batches
+these are elapsed workload ages including intentional waits. They bound
+ready-queue age from above for work made eligible after launch. Projection
+covers local calendar and paused work together. Calendar and paused rows
+measure their subsequent revision processing. Calls/s divides by the entire
+drain including deferred checks. A campaign call processes a batch and an
+action may require more than one call. A single sample cannot estimate a
+population tail. The terminal checks include one paid allocation and
+binding, an adopted finding, publication, campaign completion, a confirmed
+rotation, all REVIEW jobs processed once and two writes on the fixture.
+These bounded observations cannot establish general starvation freedom.
+
+REVIEW setup uses mzt_stage_contact and seeds the already dispatched REVIEW
+state with valid evidence. Each check runs through processRevision, fresh
+search and remote reads. SQL counts include concurrent work on the same
+instrumented client during REVIEW. WAL is the whole cluster insert-LSN
+difference during the run. Dead tuples are a sampled PanelBinding statistics
+delta and can lag or be reduced by vacuum. CPU is process microseconds, RSS
+bytes and PSS KiB at the end, including Vitest and the HTTP fixture. No
+production resource savings are inferred.
+
+### Mail delivery
+
+A nonempty turn starts at most four serial deliveries, with a 1000 ms
+admission window measured from the schedule query. Check again after expiry
+cleanup. Failure, shutdown, no eligible row or exhaustion ends admission.
+The current delivery completes under the existing SMTP and process drain
+limits. The minimum interval between busy turn starts stays 3000 ms even
+with a latched notification. Empty scans still use mailSchedule alone.
+Order is dueAt then id among available rows. The two-minute lease, six
+attempts, 60-second retry delay, permanent rejection and expiry rules remain.
+A lost SMTP acknowledgement can cause duplicate delivery.
+
+The default ceiling per process is a burst of four and nominally 80/min.
+Set the optional query parameter `vpnshopBatch=1` on the SMTP URL secret
+to keep the old one-per-turn limit. Values 1 through 4 are accepted once.
+Configure this before rollout for providers with tighter burst limits.
+It does not enforce a shared provider quota across replicas. Verify the
+provider contract, TLS and actual latency separately. A slower or rejecting
+relay can still outlive token validity. Token lifetimes are unchanged.
+
+### Shared panel backpressure
+
+A 429 invalidates panel admission. A deadline keyed by installation is
+required because a route check, metadata request or API read can receive a
+429 without owning any queued job. A job retry timestamp cannot cover other
+categories or survive independently of that job. The forward migration
+`20261224000100_panel_cooldown` stores one timestamp per affected instance.
+Run migrations and reapply grants before starting the new processes.
+Rollback across the migration requires the established compatible-history
+or backup recovery procedure. Older clients cannot enforce this deadline.
+
+The worker and the two API roles can execute only a bounded monotone
+function for this state. No direct table writes. PUBLIC execution is
+revoked including after logical restore. Each admitted transport attempt
+adds one indexed SQL lookup. A local monotonic deadline skips SQL while
+blocked. No new timer, queue, background poll or lease held for the delay.
+Existing PostgreSQL jobs, retries and Verify-first handle deferred work.
+The adapter never retries 429 inline. A mutation may already have happened.
+Probes may resume later than the deadline according to readiness scheduling.
+Calendar and publications remain local.
+
+Delay seconds have a one-second minimum. A future IMF-fixdate uses the host
+UTC clock. Synchronize host time. Missing, past, malformed and unsupported
+dates use 60 seconds. Saturate above 253402300799000 ms to avoid overflow
+and effectively suspend the installation. Investigate upstream and involve
+the database operator before clearing an erroneous long deadline. A shorter
+response cannot override a longer one. In-flight requests or attempts
+admitted before another process commits the deadline cannot be recalled.
+PostgreSQL read failure prevents dispatch. On failed persistence the process
+retains the fence and retries persistence before new traffic. A crash before
+the first successful commit can lose that local knowledge.
+
+### Release failure diagnostics
+
+Image publication reports an allowlisted image, stage and fixed category.
+Tag, push, digest extraction, pull, inspect, platform, source labels,
+digest membership and local/registry config comparison remain distinct.
+Do not log Docker output, credentials, environment or registry response.
+Verification failure still prevents publication and there is no automatic
+publish retry. These diagnostics cannot reconstruct the cause of run
+50766339669. Reproduce the redaction cases locally with
+`cd ops/scripts && python3 -m unittest test_v2_release.ImageDiagnostics`.
+
+### Corrected integrated measurements
+
+Base is `0e0ce318`, reviewed is `76e558a1`, candidate includes the durable
+gate. Each row summarizes three fresh trials. The API columns give paired
+p95/p99 in milliseconds. In small samples both often select the maximum.
+All times below are ms unless marked otherwise. Repeated tests on a shared
+host include contention from other local checks. Treat small differences
+as descriptive. An earlier pilot activated discovery before seeding
+bindings and counted completed discovery as completed full inventory.
+It was discarded. The final fixture verifies completion of the selected
+customer, the separate full inventory and absence of unfinished scans.
+
+| Delay | Build | Drain | CPU s | RSS/PSS MiB | Customer | Admin | Paid completion | Publication |
+|---|---|---|---|---|---|---|---|---|
+| 10 | base | 10621 | 1.85 | 135/108 | 78/78 | 51/51 | 728 | 85 |
+| 10 | candidate | 10424 | 1.68 | 135/108 | 76/76 | 48/48 | 762 | 90 |
+| 10 | reviewed | 10439 | 1.8 | 134/108 | 68/68 | 45/45 | 818 | 91 |
+| 100 | base | 12244 | 1.86 | 136/109 | 39/39 | 41/41 | 1344 | 86 |
+| 100 | candidate | 11627 | 1.82 | 134/108 | 37/37 | 33/33 | 1379 | 98 |
+| 100 | reviewed | 11639 | 1.75 | 135/109 | 36/36 | 34/34 | 1295 | 86 |
+| 500 | base | 16808 | 1.92 | 141/115 | 52/52 | 35/35 | 3676 | 83 |
+| 500 | candidate | 14119 | 1.68 | 190/165 | 56/56 | 53/53 | 3756 | 80 |
+| 500 | reviewed | 14003 | 1.8 | 189/164 | 61/61 | 51/51 | 3773 | 87 |
+| timeout | candidate | 18582 | 2.37 | 138/113 | 142/142 | 89/89 | 18340 | 133 |
+
+Candidate by category. Lag and service are p50/p95/p99/max. Oldest is the
+maximum observed completion age across three trials. Calls/s includes all
+other categories and waiting time in the denominator.
+
+| Delay | Handler | Lag | Service | Oldest | Calls/s |
+|---|---|---|---|---|---|
+| 10 | action | 895/10181/10181/10181 | 22/45/45/45 | 10261 | 0.192 |
+| 10 | adopted-sync | 4226/4226/4226/4226 | 42/42/42/42 | 4339 | 0.096 |
+| 10 | adoption | 4050/4050/4050/4050 | 114/114/114/114 | 4221 | 0.096 |
+| 10 | calendar | 1266/1266/1266/1266 | 41/41/41/41 | 1401 | 0.096 |
+| 10 | campaign | 1498/3011/3011/3011 | 104/126/126/126 | 3025 | 0.863 |
+| 10 | discovery | 4003/4003/4003/4003 | 46/46/46/46 | 4108 | 0.096 |
+| 10 | inventory | 943/943/943/943 | 37/37/37/37 | 1050 | 0.096 |
+| 10 | paid | 204/204/204/204 | 566/566/566/566 | 849 | 0.096 |
+| 10 | paused | 1317/1317/1317/1317 | 54/54/54/54 | 1459 | 0.096 |
+| 10 | projection | 44/44/44/44 | 28/28/28/28 | 83 | 0.096 |
+| 10 | publication | 73/73/73/73 | 17/17/17/17 | 100 | 0.096 |
+| 10 | review | 1090/1090/1090/1090 | 109/109/109/109 | 1359 | 0.096 |
+| 10 | sync | 1199/1199/1199/1199 | 51/51/51/51 | 1257 | 0.096 |
+| 100 | action | 1492/11397/11397/11397 | 117/231/231/231 | 11583 | 0.172 |
+| 100 | adopted-sync | 5441/5441/5441/5441 | 131/131/131/131 | 5638 | 0.086 |
+| 100 | adoption | 5101/5101/5101/5101 | 284/284/284/284 | 5444 | 0.086 |
+| 100 | calendar | 2856/2856/2856/2856 | 127/127/127/127 | 3058 | 0.086 |
+| 100 | campaign | 2537/3490/3490/3490 | 105/130/130/130 | 3623 | 0.774 |
+| 100 | discovery | 4965/4965/4965/4965 | 137/137/137/137 | 5161 | 0.086 |
+| 100 | inventory | 1724/1724/1724/1724 | 123/123/123/123 | 1899 | 0.086 |
+| 100 | paid | 212/212/212/212 | 1129/1129/1129/1129 | 1401 | 0.086 |
+| 100 | paused | 2991/2991/2991/2991 | 146/146/146/146 | 3410 | 0.086 |
+| 100 | projection | 40/40/40/40 | 30/30/30/30 | 82 | 0.086 |
+| 100 | publication | 71/71/71/71 | 19/19/19/19 | 102 | 0.086 |
+| 100 | review | 2157/2157/2157/2157 | 380/380/380/380 | 2623 | 0.086 |
+| 100 | sync | 2070/2070/2070/2070 | 144/144/144/144 | 2919 | 0.086 |
+| 500 | action | 3871/13454/13454/13454 | 516/1033/1033/1033 | 14012 | 0.142 |
+| 500 | adopted-sync | 11051/11051/11051/11051 | 532/532/532/532 | 11593 | 0.071 |
+| 500 | adoption | 9315/9315/9315/9315 | 1107/1107/1107/1107 | 10490 | 0.071 |
+| 500 | calendar | 8226/8226/8226/8226 | 530/530/530/530 | 8860 | 0.071 |
+| 500 | campaign | 5628/8205/8205/8205 | 101/118/118/118 | 8325 | 0.637 |
+| 500 | discovery | 8767/8767/8767/8767 | 545/545/545/545 | 9405 | 0.071 |
+| 500 | inventory | 4994/4994/4994/4994 | 522/522/522/522 | 5608 | 0.071 |
+| 500 | paid | 207/207/207/207 | 3549/3549/3549/3549 | 3805 | 0.071 |
+| 500 | paused | 10456/10456/10456/10456 | 546/546/546/546 | 11046 | 0.071 |
+| 500 | projection | 36/36/36/36 | 26/26/26/26 | 68 | 0.071 |
+| 500 | publication | 62/62/62/62 | 17/17/17/17 | 84 | 0.071 |
+| 500 | review | 5742/5742/5742/5742 | 1601/1601/1601/1601 | 7448 | 0.071 |
+| 500 | sync | 7556/7556/7556/7556 | 541/541/541/541 | 8216 | 0.071 |
+| timeout | action | 1721/11128/11128/11128 | 31/100/100/100 | 11649 | 0.108 |
+| timeout | adopted-sync | 5157/5157/5157/5157 | 54/54/54/54 | 5681 | 0.054 |
+| timeout | adoption | 4934/4934/4934/4934 | 151/151/151/151 | 5565 | 0.054 |
+| timeout | calendar | 2732/2732/2732/2732 | 62/62/62/62 | 2870 | 0.054 |
+| timeout | campaign | 2437/4019/4019/4019 | 130/378/378/378 | 4242 | 0.484 |
+| timeout | discovery | 4878/4878/4878/4878 | 55/55/55/55 | 5452 | 0.054 |
+| timeout | inventory | 1828/1828/1828/1828 | 54/54/54/54 | 1986 | 0.054 |
+| timeout | paid | 428/17678/17678/17678 | 663/1072/1072/1072 | 21036 | 0.108 |
+| timeout | paused | 2901/2901/2901/2901 | 87/87/87/87 | 3136 | 0.054 |
+| timeout | projection | 74/74/74/74 | 37/37/37/37 | 126 | 0.054 |
+| timeout | publication | 108/108/108/108 | 25/25/25/25 | 149 | 0.054 |
+| timeout | review | 2119/2119/2119/2119 | 141/141/141/141 | 2663 | 0.054 |
+| timeout | sync | 2013/2013/2013/2013 | 55/55/55/55 | 2725 | 0.054 |
+
+### Stable contact REVIEW at 10 ms
+
+WAL and dead tuples cover the whole workload. UPDATE counts cover just the
+transition field in the REVIEW handler. The REVIEW column measures start
+lag. Projection is completion of local work. Follow-up revisions may wait
+behind older scheduled checks even when projection finished early.
+
+| N | Build | Drain | REVIEW p50/p95/p99/max | HTTP / SQL / UPDATE | WAL KiB / dead delta | CPU s | RSS/PSS MiB | Projection / paid / adoption | Customer / admin p99 |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | base | 10621 | 796/796/796/796 | 3/102/1 | 252/10 | 1.85 | 135/108 | 66/728/4331 | 78/51 |
+| 1 | candidate | 10424 | 1090/1090/1090/1090 | 3/105/0 | 251/9 | 1.68 | 135/108 | 73/762/4164 | 76/48 |
+| 1 | reviewed | 10439 | 1164/1164/1164/1164 | 3/152/0 | 501/9 | 1.8 | 134/108 | 71/818/4232 | 68/45 |
+| 10 | candidate | 10826 | 2803/3711/3711/3711 | 30/1108/0 | 289/16 | 2.43 | 192/161 | 107/1067/4542 | 101/107 |
+| 10 | reviewed | 10533 | 2632/3647/3647/3647 | 30/1111/0 | 287/16 | 2.51 | 135/103 | 111/967/4418 | 63/100 |
+| 100 | candidate | 15942 | 9014/14918/15373/15505 | 300/10967/0 | 893/13 | 8.26 | 278/246 | 91/961/4699 | 104/83 |
+| 100 | reviewed | 16641 | 9177/15657/16165/16314 | 300/10597/0 | 884/14 | 8.26 | 278/246 | 90/943/4450 | 68/106 |
+| 1000 | candidate | 150197 | 78455/143091/148404/149711 | 3000/108009/0 | 5354/-1856 | 69.63 | 419/388 | 89/1069/4797 | 120/110 |
+| 1000 | reviewed | 135377 | 66642/127413/133312/134881 | 3000/104914/0 | 5368/-1892 | 62.46 | 423/393 | 101/1125/4803 | 100/150 |
+
+All 48 corrected integrated trials passed, including the single delayed
+request in each of three timeout trials. The two fixture writes were one
+paid creation and one rotation, with at most one outstanding write. The
+timeout profile counts the failed and subsequent paid handler attempts
+separately. Paid completion uses the end of the last attempt. No parallel
+dispatch was introduced. These are synthetic business events only.
+
+At 1000 REVIEWs the median mixed drain increased 10.9% and Node CPU 11.5%
+against the reviewed build. Median REVIEW throughput over the whole run
+fell from 7.387 to 6.658/s. Service p50/p95/p99/max changed from
+111/162/203/367 to 123/202/309/502 ms. The extra 3000 durable checks are
+required to observe throttles published by other processes. Instrumented
+SQL grew by 3095 calls in these windows. The experiment cannot attribute
+the entire increase to SQL. Co-running migration and integration checks,
+GC and instrumentation also affect tails. The 10-review candidate RSS and
+some API p99s were higher. This does not establish memory equivalence.
+Do not cache identity evidence or bypass deadline checks to improve these
+numbers. Requalify the large-queue tail with isolated CPU limits in RM-05.
+
+Worst observed candidate completion ages at 1000 were 102 ms for local
+projection, 128 ms for publication, 1126 ms for paid issuance, 3336 ms for
+the last campaign batch, 4677 ms for Discovery, 4820 ms for Adoption,
+10605 ms for Access and 69543 ms for the 21-page Inventory. The last
+REVIEW finished at 155982 ms. A drift revision finished as late as 136932 ms
+and the follow-up calendar and paused revisions at 156060 and 156208 ms.
+The random IDs influence tie ordering. Local progress does not imply a
+short remote convergence bound. All jobs in the finite fixture progressed.
+Negative dead-tuple deltas include vacuum of setup rows.
+
+### Delivery measurements and SQL controls
+
+| Ready messages | First / p95 / last delivery, s | Prior one-at-a-time lower bound for last start, s |
+|---|---|---|
+| 20 | 0.134 / 12.141 / 12.145 | 57 |
+| 100 | 0.004 / 69.087 / 72.086 | 297 |
+| 500 | 0.005 / 354.350 / 372.376 | 1497 |
+| 1000 | 0.120 / 711.718 / 747.761 | 2997 |
+
+These are single paced observations with the real outbox and mailTurn,
+a loopback sink and a driver enforcing the three-second floor. The first
+1000-message driver completed its send assertions and WAL control but
+the enclosing shell reported a parse error after an in-place script edit.
+Use a fixed checkout throughout each trial. At the measured last delivery
+20.8% of a one-hour reset lifetime and 0.87% of a 24-hour verification
+lifetime had elapsed, assuming immediate enqueue and a healthy relay.
+Deadline slack is conditional on backlog and provider behaviour.
+
+The RM-01 hot full run at 50k gave 0.067 ms paused and 0.068 ms boundary
+median SQL execution across five plans each (0.135 ms sum of medians,
+budget 5 ms) and 0.121 ms claim (budget 3 ms). Four 250k operational view
+plans measured 0.945, 0.985, 0.874 and 0.722 ms (median 0.910, budget 3 ms).
+These are SQL execution measurements, excluding client and pool latency.
+
+### Paired live control and local validation
+
+The separate CJS harness uses its instrumented client for the same SQL
+function. The mixed ESM fixture also exercises the production store loader.
+Three rounds rotated the three build orders. All 110 drift jobs completed
+and 12 injected publications finished per run. Median values follow.
+
+| Build | Drain ms | Dispatch p99 ms | Publication p99 ms | SQL | Wakes | CPU s | RSS/PSS MiB |
+|---|---|---|---|---|---|---|---|
+| base | 15640 | 15358 | 14115 | 4970 | 123 | 3.22 | 172/171 |
+| reviewed | 15718 | 15391 | 688 | 4966 | 13 | 3.23 | 164/164 |
+| candidate | 15718 | 15421 | 649 | 5074 | 13 | 3.30 | 163/162 |
+
+Median sampled lock waits and throttling were zero. The CJS harness initially
+failed to load the ESM store dynamically. Only complete trials using the
+instrumented connection count here.
+
+Local regression runs covered 574 PostgreSQL tests in 28 files including
+restricted roles, payment recovery after a throttled create, local work
+during cooldown, contact evidence expiry and epoch changes, mail failure
+and restart boundaries. The disposable worker-role fixture now removes
+payments and orders before deleting synthetic users. Logical restore
+reapplies the function ACL. Unit, contract, release diagnostics, preflight,
+type, lint and build checks ran separately. Entry gzip bytes were
+135584 JS / 19154 CSS for web and 140012 JS / 25673 CSS for admin. All 31
+protected originals were verified. Keep live provider acceptance, clock
+synchronization and the six-hour resource matrix outside this lab.
