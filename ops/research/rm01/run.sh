@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 mode=${1:-hot}
 profile=${2:-quick}
-case "$mode" in restart|live|mail-review|scheduling|hot|paused|mixed|observations|wal|pool|memory|heartbeat|recovery) ;; *) exit 2 ;; esac
+case "$mode" in smtp|restart|live|mail-review|scheduling|hot|paused|mixed|observations|wal|pool|memory|heartbeat|recovery) ;; *) exit 2 ;; esac
 case "$profile" in quick|full) ;; *) exit 2 ;; esac
 root=$(git rev-parse --show-toplevel)
 here=$(cd "$(dirname "$(realpath "$0")")" && pwd)
@@ -49,7 +49,7 @@ SQL
 size=1000
 [[ $profile == full ]] && size=50000
 case "$mode" in
-  live|mail-review|scheduling)
+  smtp|live|mail-review|scheduling)
     sql <<SQL
 INSERT INTO "User"(id,"updatedAt") SELECT gen_random_uuid(),now() FROM generate_series(1,110);
 INSERT INTO "Subscription"(id,"userId",revision,"nextBoundaryAt") SELECT id,id,1,now()+interval '3 days' FROM "User";
@@ -77,6 +77,7 @@ SQL
       done
       exit 0
     fi
+    if [[ $mode == smtp ]]; then lab+=(PACED=1); mode=mail-review; fi
     "${lab[@]}" MAIL_QUEUE_KEY="$(openssl rand -base64 32)" node --require tsx/cjs <"$here/$mode.cjs" | tee "$out/timing.jsonl" ;;
   hot)
     lo=1

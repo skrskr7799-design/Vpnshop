@@ -17,7 +17,7 @@ export async function enqueueMail(db: Prisma.TransactionClient, mail: Mail, expi
 
 export class PermanentMailError extends Error {}
 
-export async function deliverNext(send: (mail: Mail, id: string) => Promise<void>) {
+export async function deliverNext(send: (mail: Mail, id: string) => Promise<void>, canClaim = () => true) {
   const leaseId = randomUUID();
   // Remaining expired rows keep the deadline due. Never lease one for delivery.
   await prisma.$executeRaw`
@@ -25,6 +25,7 @@ export async function deliverNext(send: (mail: Mail, id: string) => Promise<void
       SELECT id FROM "NotificationOutbox" WHERE "expiresAt" <= ${new Date()}
       ORDER BY "expiresAt", id LIMIT 256 FOR UPDATE SKIP LOCKED
     )`;
+  if (!canClaim()) return false;
   const [entry] = await prisma.$queryRaw<{ id: string; payload: string }[]>`
     WITH candidate AS (
       SELECT id FROM "NotificationOutbox"

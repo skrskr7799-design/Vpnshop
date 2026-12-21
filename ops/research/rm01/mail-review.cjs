@@ -21,6 +21,22 @@ async function run(){
   for(const n of sizes){
     for(let i=0;i<n;i++) await enqueueMail(db,{to:"user@example.invalid",subject:"fixture",text:"x".repeat(256)},new Date(Date.now()+3600000));
     const t=performance.now(),ms=[];
+    if(process.env.PACED){
+      const { mailTurn }=require("./src/lib/periodic.ts");
+      const { mailSchedule }=require("./src/modules/mail/outbox.ts");
+      while(ms.length<n){
+        const start=performance.now();
+        assert(await mailSchedule()<=0);
+        await mailTurn(canClaim=>deliverNext(async mail=>{
+          await transport.sendMail({from:"test@example.invalid",...mail});
+          ms.push(performance.now()-t);
+        },canClaim),()=>false,4,start);
+        if(ms.length<n)await new Promise(r=>setTimeout(r,Math.max(10,Math.ceil(3000-performance.now()+start))));
+      }
+      console.log(JSON.stringify({n,scheduledMs:[ms[0],ms[Math.ceil(n*.95)-1],ms.at(-1)]}));
+      assert(ms.at(-1)<900000);
+      continue;
+    }
     for(let i=0;i<n;i++){
       assert(await deliverNext(mail=>transport.sendMail({from:"test@example.invalid",...mail})));
       ms.push(performance.now()-t);

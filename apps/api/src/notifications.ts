@@ -1,6 +1,6 @@
 import nodemailer from "nodemailer";
 import { env } from "./config/env";
-import { runPeriodic } from "./lib/periodic";
+import { runPeriodic, smtpBatchSize } from "./lib/periodic";
 import { deliverNext, mailSchedule, PermanentMailError } from "./modules/mail/outbox";
 
 if (env.MZT_PROCESS !== "notifications" || !env.SMTP_URL || !env.MAIL_QUEUE_KEY) throw new Error("Invalid notification process configuration");
@@ -11,7 +11,7 @@ const transport = nodemailer.createTransport({
   secure: url.protocol === "smtps:", requireTLS: true, connectionTimeout: 6000, greetingTimeout: 6000, socketTimeout: 8000,
   auth: url.username ? { user: decodeURIComponent(url.username), pass: decodeURIComponent(url.password) } : undefined,
 });
-await runPeriodic("notifications", 3004, () => deliverNext(async (mail, id) => {
+await runPeriodic("notifications", 3004, canClaim => deliverNext(async (mail, id) => {
   try {
     const info = await transport.sendMail({ from: env.MAIL_FROM, ...mail, messageId: `<${id}@vpnshop.local>` });
     if (info.accepted.length === 0) throw new Error("No recipient accepted by mail relay");
@@ -20,4 +20,4 @@ await runPeriodic("notifications", 3004, () => deliverNext(async (mail, id) => {
     if (code && code >= 500 && code < 600) throw new PermanentMailError();
     throw error;
   }
-}), mailSchedule);
+}, canClaim), mailSchedule, smtpBatchSize(url));
