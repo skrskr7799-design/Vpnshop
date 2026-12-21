@@ -435,13 +435,24 @@ const capabilities = Object.keys(accountLabels) as (keyof typeof accountLabels)[
 type Rules = Record<keyof typeof accountLabels, boolean>;
 type Activation = { mode: string; email: boolean; google: boolean; telegram: boolean };
 function IdentityLimits({ id }: { id: string }) {
-  const query = useAdmin<{ denied: string[]; effective: Rules; version: number; contactState?: string }>(`/users/${id}/identity-limits`);
+  const query = useAdmin<{ denied: string[]; effective: Rules; version: number; contactState?: string;
+    contactRecovery?: { id: string; revision: number; reviewId?: string } }>(`/users/${id}/identity-limits`);
   const data = query.data;
   if (!data) return null;
   return <>
     <h3>Управление способами входа</h3>
     {data.contactState && <p>{data.contactState === "SYNCED" ? "Контакты синхронизированы" :
       data.contactState === "REVIEW" ? "Конфликт контактов. Проверьте профиль." : "Ожидается проверка контактов панели"}</p>}
+    {data.contactRecovery && <>
+      <Action key={data.contactRecovery.id + "-check"} title="Перепроверить контакт" operation="user.contact_review"
+        permission="registration:policy" target={id} version={data.contactRecovery.revision}
+        context="Проверка не разрешает повторную отправку контакта."
+        payload={{ transitionId: data.contactRecovery.id, decision: "RECHECK" }}/>
+      {data.contactRecovery.reviewId && <Action key={data.contactRecovery.reviewId} title="Разрешить повторную запись контакта"
+        operation="user.contact_review" permission="registration:policy" target={id} version={data.contactRecovery.revision}
+        context="Worker повторно проверит профиль и отсутствие конфликта перед записью."
+        payload={{ transitionId: data.contactRecovery.id, reviewId: data.contactRecovery.reviewId, decision: "RETRY" }}/>}
+    </>}
     {capabilities.map(key => <p key={key}>{accountLabels[key]} · {data.effective[key] ? "Разрешено политикой" :
       data.denied.includes(key) ? "Индивидуальный запрет" : "Запрет магазина"}</p>)}
     <Action key={data.version} title="Ограничить способы изменения" operation="user.identity_limits"

@@ -18,7 +18,7 @@ import { confirmedPanelContacts, contactChanges } from "./panel-contacts";
 import { backoffMs } from "./fulfillment.backoff";
 import { LeaseLost } from "./fulfillment.queue";
 import {
-  driftIntervalMs, guardedRevision, markDispatch, requestRevisionCheck,
+  driftIntervalMs, guardedRevision, markDispatch, requestRevisionCheck, revisionWriteLimit,
   LeaseWindowTooShort, RevisionReview, settleRevision, Superseded, type RevisionJob,
 } from "./revision.queue";
 
@@ -340,17 +340,26 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
       const field = plan.field;
       const trusted = await contacts();
       const value = trusted[field];
-      const finish = (status: "SYNCED" | "REVIEW") => guardedRevision(job, budget, async db => {
+      const finish = (status: "SYNCED" | "REVIEW", retryable = false) => guardedRevision(job, budget, async (db, _desired, now) => {
+        let review = null;
+        if (retryable) {
+          const latest = await db.fulfillmentJob.findUniqueOrThrow({ where: { id: job.id }, select: { writes: true, verificationEpoch: true } });
+          if (latest.writes < revisionWriteLimit && latest.verificationEpoch === job.verificationEpoch) {
+            const prior = plan.review;
+            review = prior && prior.revision === job.revision && prior.epoch === job.verificationEpoch && Date.parse(prior.expiresAt) > +now
+              ? prior : { id: randomUUID(), revision: job.revision, epoch: job.verificationEpoch, expiresAt: new Date(+now + 300_000).toISOString() };
+          }
+        }
         const changed = await db.panelBinding.updateMany({
           where: { subscriptionId: job.subscriptionId, contactTransition: { path: ["id"], equals: plan.id } },
-          data: { contactTransition: { ...plan, status } },
+          data: { contactTransition: { ...plan, status, review } },
         });
         if (!changed.count) throw new RevisionReview("PANEL_BINDING_CHANGED");
       }, true);
       const other = field === "email" ? "telegramId" : "email";
       const id = user.id;
-      const sameOther = (row: PanelUser) => row[other] === null ||
-        digestContact(other, row[other]) === digestContact(other, trusted[other]);
+      const sameOther = (row: PanelUser) => row[other] !== undefined && (row[other] === null ||
+        digestContact(other, row[other]) === digestContact(other, trusted[other]));
       const lookup = async () => {
         if (!panel.searchVisibleContacts) throw new RevisionReview("PANEL_LOOKUP_INCOMPLETE");
         const hits = await panel.searchVisibleContacts(field, String(value), guard);
@@ -364,9 +373,19 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
         if (!value || digestContact(field, value) !== plan.newHash || !sameOther(user))
           throw new RevisionReview("PANEL_CONTACT_CONFLICT");
         if (current !== plan.newHash) {
-          if (current !== plan.oldHash || plan.status !== "PENDING")
-            throw new RevisionReview("PANEL_CONTACT_CONFLICT");
-          if (!panel.updateContacts || readOnly && !observeImport) {
+          if (current !== plan.oldHash) throw new RevisionReview("PANEL_CONTACT_CONFLICT");
+          if (plan.status !== "PENDING") {
+            // A reserved write is never automatically repeated. Produce short-lived
+            // review evidence only after complete lookup and a second identity read.
+            if (panel.updateContacts && (!readOnly || observeImport) && (!panel.contractCurrent || panel.contractCurrent())) {
+              if (await lookup()) throw new RevisionReview("PANEL_CONTACT_CONFLICT");
+              user = await read(binding);
+              if (!user || user.status !== "ACTIVE" || !sameOther(user) || digestContact(field, user[field]) !== plan.oldHash)
+                throw new RevisionReview("PANEL_CONTACT_CONFLICT");
+              await finish("REVIEW", true);
+            } else if (plan.status !== "REVIEW" || plan.review) await finish("REVIEW");
+            contactConflict = true;
+          } else if (!panel.updateContacts || readOnly && !observeImport) {
             // Keep the verified assignment usable. A closed write gate does not consume consent.
             contactConflict = true;
           } else {
@@ -387,7 +406,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
         if (!(error instanceof RevisionReview && ["PANEL_CONTACT_CONFLICT", "PANEL_LOOKUP_INCOMPLETE"].includes(error.message)))
           throw error;
         // Only contact conflicts are isolated. Ownership, lease and route failures still stop the revision.
-        if (plan.status !== "REVIEW") await finish("REVIEW");
+        if (plan.status !== "REVIEW" || plan.review) await finish("REVIEW");
         contactConflict = true;
       }
     } else if (!plan && !readOnly && user?.status === "ACTIVE" && target.desired.enabled && panel.updateContacts &&

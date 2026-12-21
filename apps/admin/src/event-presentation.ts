@@ -32,6 +32,7 @@ const auditActionNames: Record<string, string> = {
   "settings.legacy_adoption": "Изменение правил принятия профилей",
   "settings.account_policy": "Активация и разрешения",
   "user.identity_limits": "Ограничения клиента",
+  "user.contact_review": "Рассмотрение синхронизации контакта",
   "settings.registration_activation": "Изменение правил ручной активации",
   "settings.registration": "Изменение правил регистрации", "settings.update": "Изменение настроек", "payment.case_review": "Запись результата проверки платежа",
   "user.password.send_reset": "Запрос восстановления пароля",

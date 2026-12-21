@@ -66,6 +66,7 @@ const icons: Readonly<Partial<Record<string, IconName>>> = {
   "settings.legacy_adoption": "key",
   "settings.account_policy": "shield",
   "user.identity_limits": "shield",
+  "user.contact_review": "refresh",
   "settings.registration_activation": "shield",
   "settings.registration": "users",
   "inventory.adopt_candidate": "users",
@@ -119,6 +120,7 @@ export function staffLifecycleReview(operation: string): { next: "ARCHIVED" | "D
 export function commandPresentation(operation: string, payload: Readonly<Record<string, unknown>> = {}): { icon: IconName; danger: boolean; impact?: ActionImpact } {
   if (operation === "settings.registration_activation" || operation === "user.registration.activate" && "activationPolicyVersion" in payload)
     return { icon: operation === "settings.registration_activation" ? "shield" : "check", danger: false, impact: "attention" };
+  if (operation === "user.contact_review") return { icon: "refresh", danger: false, impact: "attention" };
   if (operation === "staff.totp.request") return { icon: "shield", danger: false, impact: "attention" };
   if (operation === "user.account_status" || operation === "staff.status") {
     return payload.status === "ACTIVE" ? { icon: "unlock", danger: false } : { icon: "lock", danger: true };
@@ -206,6 +208,7 @@ const systemGlyphs: Readonly<Partial<Record<string, ComponentType<{ size?: numbe
   "settings.legacy_adoption": KeyIcon,
   "settings.account_policy": ShieldCheckIcon,
   "user.identity_limits": ShieldCheckIcon,
+  "user.contact_review": RefreshIcon,
   "settings.registration_activation": ShieldCheckIcon,
   "settings.registration": UserPlusIcon,
   "inventory.adopt_candidate": UsersIcon,

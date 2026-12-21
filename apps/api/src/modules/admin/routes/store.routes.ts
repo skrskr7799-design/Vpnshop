@@ -1,5 +1,6 @@
 import type { AssignmentPanel } from "../../remnawave/remnawave.assignment";
 import { initialIdentity, initialActivation, effective } from "../../auth/identity-policy";
+import { transitionOf } from "../../fulfillment/legacy-binding";
 import { registrationSettings } from "../../auth/registration-policy";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -56,9 +57,17 @@ export function registerStoreRoutes(app: FastifyInstance, execute: Execute, pane
     const userId = (req.params as { id: string }).id;
     const row = await prisma.customerIdentityLimit.findUnique({ where: { userId } });
     const settings = await prisma.adminOperationalSettings.findUnique({ where: { id: "default" }, select: { identityRules: true } });
-    const subscription = await prisma.subscription.findUnique({ where: { userId }, select: { panelBinding: { select: { contactTransition: true } } } });
-    const transition = subscription?.panelBinding?.contactTransition as { status?: string } | null;
-    return { denied: row?.denied ?? [], version: row?.version ?? 0, contactState: transition?.status,
+    const subscription = await prisma.subscription.findUnique({ where: { userId }, include: { panelBinding: true } });
+    const binding = subscription?.panelBinding;
+    const transition = binding && transitionOf(binding);
+    const review = transition?.review;
+    const contactRecovery = subscription && binding && !binding.blockedReason && transition &&
+      ["REVIEW", "DISPATCHED"].includes(transition.status) ? {
+        id: transition.id, revision: subscription.revision,
+        reviewId: transition.status === "REVIEW" && review && review.revision === subscription.revision &&
+          Date.parse(review.expiresAt) > Date.now() ? review.id : undefined,
+      } : undefined;
+    return { denied: row?.denied ?? [], version: row?.version ?? 0, contactState: transition?.status, contactRecovery,
       effective: effective(settings?.identityRules, row?.denied ?? []) };
   });
   app.patch("/operations/settings", { preHandler: requireAdmin("settings:write") },

@@ -2,6 +2,8 @@
 BEGIN;
 REVOKE EXECUTE ON FUNCTION mzt_contact_guard(),mzt_stage_contact(text,text,text,text,text,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION mzt_stage_contact(text,text,text,text,text,text) TO mzt_public;
+REVOKE EXECUTE ON FUNCTION mzt_rearm_contact(text,text,text,text,text,integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION mzt_rearm_contact(text,text,text,text,text,integer) TO mzt_admin;
 REVOKE EXECUTE ON FUNCTION mzt_identity_permissions(text,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION mzt_identity_permissions(text,text) TO mzt_public;
 REVOKE ALL ON SCHEMA public FROM PUBLIC;

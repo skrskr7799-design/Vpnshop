@@ -14,7 +14,8 @@ export function legacyMarker(userId: string, instance: string, origin: string, i
 }
 
 export type Transition = { id: string; field: "email" | "telegramId"; oldHash: string | null; newHash: string;
-  status: "PENDING" | "DISPATCHED" | "SYNCED" | "REVIEW"; successor: string | null };
+  status: "PENDING" | "DISPATCHED" | "SYNCED" | "REVIEW"; successor: string | null;
+  review?: { id: string; revision: number; epoch: number; expiresAt: string } | null };
 export const transitionOf = (b: PanelBinding) => b.contactTransition as Transition | null;
 export function digestContact(field: Transition["field"], value: string | number | null | undefined) {
   return value === null ? null : createHash("sha256").update(field + ":" + String(value).toLowerCase()).digest("hex");

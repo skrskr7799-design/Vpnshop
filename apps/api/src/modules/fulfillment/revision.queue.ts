@@ -27,7 +27,7 @@ export { RevisionReview };
 export class LeaseWindowTooShort extends Error {}
 
 const markRevisionWriter = (db: Db) => db.$queryRaw`SELECT set_config('vpnshop.fulfillment_writer', 'revision-v3', true)`;
-const maxWrites = 6;
+export const revisionWriteLimit = 6;
 export const driftIntervalMs = 60_000;
 
 export async function claimRevision(owner: string, leaseMs: number, waitForSquadProfile = false) {
@@ -134,7 +134,7 @@ export function markDispatch(job: RevisionJob, budgetMs: number, changes?:
       throw new RevisionReview("PANEL_IDENTITY_CONFLICT");
     await markRevisionWriter(db);
     const reserved = await db.fulfillmentJob.updateMany({
-      where: { id: job.id, status: "RUNNING", writes: { lt: maxWrites },
+      where: { id: job.id, status: "RUNNING", writes: { lt: revisionWriteLimit },
         ...(changes && "firstCreate" in changes && (initial || commercial || changes.managed) && { verificationEpoch: job.verificationEpoch, writes: 0 }) }, data: { writes: { increment: 1 } },
     });
     if (reserved.count !== 1) throw new RevisionReview("WRITE_BUDGET_EXHAUSTED");

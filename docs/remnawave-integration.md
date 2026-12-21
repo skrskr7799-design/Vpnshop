@@ -514,3 +514,17 @@ sequenceDiagram
 При REVIEW проверьте в карточке клиента и на панели владельца, версию панели, видимость профилей, дубль контакта и целостность привязки. Не создавайте новый профиль и не меняйте привязку вручную. Если после проверки на панели уже находится подтверждённое новое значение, штатная повторная сверка может завершить переход. Неустранённое расхождение требует отдельного разбора. Доступные строки API 3.4.11 не гарантируют глобальную полноту при отсутствующем userTraffic, ограниченных правах или конкурентной внешней записи.
 
 Для приёмки используйте выделенные синтетические Managed и Legacy профили. Зафиксируйте срок, ссылку, устройства, группы и HWID. Проверьте отключённую запись, недоступность сети, конфликт нового значения, потерю ответа после PATCH и перезапуск Worker. Убедитесь в сохранности доступа и отсутствии повторной отправки. Отдельно проверьте провайдеры Google и Telegram, доставку письма на старый адрес, ручную активацию и отзыв разрешения OWNER между началом и завершением операции.
+
+### Recovering a reserved contact write
+
+A lost PATCH is never repeated automatically. When read-back still shows the
+previous contact, the worker performs the full exact-contact lookup and a
+second identity read. A review receipt is bound to the transition, assignment
+revision and verification epoch, and expires after five minutes. OWNER may
+request another verification or separately approve retry using Command Protocol,
+step-up, reason and the fresh receipt. Approval only re-arms the same contact
+transition, with a new transition ID; the worker still checks the current
+profile, write gate, visibility and lease before reserving a write. No
+general write or attempt budget is reset. If verification is incomplete,
+the profile differs, the write gate is closed or the budget is exhausted,
+the transition remains blocked for review.

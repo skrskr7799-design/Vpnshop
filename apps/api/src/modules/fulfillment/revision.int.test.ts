@@ -2709,3 +2709,62 @@ it("permits first verified Telegram on an email Legacy binding with CONTACT_WRIT
   expect(writes).toEqual([]);
   await expect(prisma.$transaction(db => stageContact(db, session, "telegramId", "739182635"))).rejects.toMatchObject({ code: "LINK_CONFLICT" });
 });
+
+it("requires fresh OWNER approval after a reserved contact write never reaches the panel", async () => {
+  const { stageContact } = await import("../auth/contact-transition");
+  const { initialIdentity } = await import("../auth/identity-policy");
+  const { verifyAccessToken } = await import("../auth/jwt");
+  const session = (await verifyAccessToken((await createSession(user, {})).accessToken))!;
+  await (await booking()).capture();
+  await processRevision((await claimRevision("contact-review-start", 5000))!, { ...fixture.panel, updateContacts: vi.fn() });
+  await prisma.adminOperationalSettings.update({ where: { id: "default" }, data: { identityRules: { ...initialIdentity, changeEmail: true } } });
+  vi.stubEnv("REMNAWAVE_CONTACT_WRITES_ENABLED", "true");
+  const email = "reviewed-contact@example.invalid";
+  await prisma.$transaction(async db => {
+    await stageContact(db, session, "email", email);
+    await db.user.update({ where: { id: user.id }, data: { email } });
+  });
+  const original = await binding();
+  const searchVisibleContacts = async () => fixture.current?.email === email ? [fixture.current!] : [];
+  const updateContacts = vi.fn(async (_id: number, patch: { email?: string }) => { fixture.change({ ...fixture.current!, ...patch }); });
+  const failBeforeSend = vi.fn(async () => { throw new RemnawaveError("unavailable", null, "not delivered"); });
+  const panel = { ...fixture.panel, updateContacts, searchVisibleContacts };
+  const run = async (name: string) => {
+    await due();
+    await processRevision((await claimRevision(name, 5000))!, panel);
+  };
+  await due();
+  await processRevision((await claimRevision("contact-review-lost", 5000))!, { ...panel, updateContacts: failBeforeSend });
+  expect(failBeforeSend).toHaveBeenCalledTimes(1);
+  await run("contact-review-read");
+  expect(updateContacts).not.toHaveBeenCalled();
+  const owner = await createEnrolledAdmin("contact-review-owner@example.invalid", "OWNER");
+  const staff = await createEnrolledAdmin("contact-review-admin@example.invalid", "ADMIN");
+  const app = await buildAdminApp({ panel: { getMetadata: async () => ({ version: "3.4.11" }) }, assignmentPanel: panel, logger: false });
+  const api = as(app, owner.sessionToken);
+  const path = "/api/users/" + user.id + "/identity-limits";
+  try {
+    const first = (await api.get(path)).json().contactRecovery;
+    expect(first).toMatchObject({ id: expect.any(String), reviewId: expect.any(String), revision: expect.any(Number) });
+    const op = "user.contact_review";
+    const retry = { decision: "RETRY", transitionId: first.id, reviewId: first.reviewId };
+    expect((await as(app, staff.sessionToken).command(op, user.id, first.revision, retry)).statusCode).toBe(403);
+    expect((await api.command(op, user.id, first.revision, { decision: "RECHECK", transitionId: first.id })).statusCode).toBe(200);
+    await run("contact-review-confirm");
+    expect(updateContacts).not.toHaveBeenCalled();
+    const latest = (await api.get(path)).json().contactRecovery;
+    expect(latest.reviewId).not.toBe(first.reviewId);
+    expect((await api.command(op, user.id, first.revision, retry)).statusCode).toBe(409);
+    const current = { ...retry, reviewId: latest.reviewId };
+    vi.stubEnv("REMNAWAVE_CONTACT_WRITES_ENABLED", "false");
+    expect((await api.command(op, user.id, latest.revision, current)).statusCode).toBe(409);
+    vi.stubEnv("REMNAWAVE_CONTACT_WRITES_ENABLED", "true");
+    expect((await api.command(op, user.id, latest.revision, current, { expired: true })).statusCode).toBe(403);
+    expect((await api.command(op, user.id, latest.revision, current)).statusCode).toBe(200);
+    expect((await api.command(op, user.id, latest.revision, current)).statusCode).toBe(409);
+    await run("contact-review-retry");
+    expect(updateContacts).toHaveBeenCalledExactlyOnceWith(922, { email });
+    expect(await binding()).toMatchObject({ marker: original.marker, remoteUserId: original.remoteUserId, contactTransition: { status: "SYNCED" } });
+    expect(await prisma.periodGrant.count()).toBe(1);
+  } finally { await app.close(); }
+});

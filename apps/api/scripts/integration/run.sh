@@ -498,6 +498,9 @@ DO $$ BEGIN
     OR mzt_identity_permissions('another','v210-session') IS NOT NULL
     OR mzt_stage_contact('another','v210-session','wrong','email','foreign@example.invalid',null)
     OR has_function_privilege('mzt_worker','mzt_stage_contact(text,text,text,text,text,text)','EXECUTE')
+    OR has_function_privilege(current_user,'mzt_rearm_contact(text,text,text,text,text,integer)','EXECUTE')
+    OR has_function_privilege('mzt_worker','mzt_rearm_contact(text,text,text,text,text,integer)','EXECUTE')
+    OR NOT has_function_privilege('mzt_admin','mzt_rearm_contact(text,text,text,text,text,integer)','EXECUTE')
     THEN RAISE EXCEPTION 'Invalid account policy ACL after restore'; END IF;
 END $$;
 SET ROLE mzt_admin;
@@ -567,6 +570,7 @@ GRANT UPDATE ("adminEndAt") ON "PeriodGrant" TO vpnshop_suite;
 GRANT SELECT, INSERT, UPDATE, TRUNCATE ON "ServiceHold", "Subscription" TO vpnshop_suite;
 GRANT TRUNCATE ON "FulfillmentLease", "FulfillmentJob" TO vpnshop_suite;
 GRANT EXECUTE ON FUNCTION mzt_stage_contact(text,text,text,text,text,text) TO vpnshop_suite;
+GRANT EXECUTE ON FUNCTION mzt_rearm_contact(text,text,text,text,text,integer) TO vpnshop_suite;
 GRANT EXECUTE ON FUNCTION mzt_identity_permissions(text,text) TO vpnshop_suite;
 GRANT SELECT, INSERT, UPDATE, TRUNCATE ON "CustomerIdentityLimit" TO vpnshop_suite;
 GRANT SELECT, INSERT, UPDATE, TRUNCATE ON "PanelBinding" TO vpnshop_suite;

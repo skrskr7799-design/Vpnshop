@@ -19,7 +19,9 @@ import { revokeOwnedFamily, lockIdentityOwner, revokeAllUserSessions, revokeCust
 import { dbNow, lockPlanForEdit, offerTerms, publishPlanTerms, withdrawOffer } from "../commerce/offers";
 import type { AssignmentPanel } from "../remnawave/remnawave.assignment";
 import { enqueuePanelAccess, panelAccessInput, recheckPanelAccess } from "../fulfillment/panel-access-actions";
-import { scheduleRevisionVerification } from "../fulfillment/revision.queue";
+import { revisionWriteLimit, scheduleRevisionVerification } from "../fulfillment/revision.queue";
+import { transitionOf } from "../fulfillment/legacy-binding";
+import { stagingPanelSettings } from "../../config/staging-panel";
 import { appendCompensation } from "../subscriptions/compensation";
 import { hasPendingEvidence } from "../subscriptions/allocation";
 import { releaseStoredHold, storeHold } from "../subscriptions/holds";
@@ -318,6 +320,36 @@ export const storeCommands = {
   }),
   "user.reconcile_access": command("jobs:write", empty, async ctx =>
     scheduleRevisionVerification(ctx.db, versionTarget(ctx), Number(ctx.expectedVersion))),
+  "user.contact_review": command("registration:policy", z.discriminatedUnion("decision", [
+    z.strictObject({ decision: z.literal("RECHECK"), transitionId: id }),
+    z.strictObject({ decision: z.literal("RETRY"), transitionId: id, reviewId: id }),
+  ]), async (ctx, input) => {
+    if (ctx.actor.role !== "OWNER") throw new AppError(403, "FORBIDDEN");
+    const userId = versionTarget(ctx);
+    const subscription = await lockSubscription(ctx.db, userId);
+    if (!subscription) throw new AppError(404, "NOT_FOUND");
+    expectVersion(ctx.expectedVersion, subscription.revision);
+    const binding = await ctx.db.panelBinding.findUnique({ where: { subscriptionId: subscription.id } });
+    const plan = binding && transitionOf(binding);
+    if (!binding || binding.blockedReason || !plan || plan.id !== input.transitionId ||
+        !["REVIEW", "DISPATCHED"].includes(plan.status)) throw new AppError(409, "VERSION_CONFLICT");
+    if (input.decision === "RETRY") {
+      const config = stagingPanelSettings();
+      if (!config || config.REMNAWAVE_CONTACT_WRITES_ENABLED !== "true" ||
+          config.REMNAWAVE_STAGING_INSTANCE !== binding.panelInstance ||
+          (config.REMNAWAVE_BINDING_ORIGIN ?? config.REMNAWAVE_STAGING_ORIGIN) !== binding.origin)
+        throw new AppError(409, "LINK_CONFLICT");
+      const target = await ctx.db.desiredAssignment.findUnique({ where: { subscriptionId_revision: {
+        subscriptionId: subscription.id, revision: subscription.revision,
+      } }, include: { job: true } });
+      if (!target?.job || target.job.writes >= revisionWriteLimit) throw new AppError(409, "LINK_CONFLICT");
+      const [result] = await ctx.db.$queryRaw<{ ok: boolean }[]>`SELECT mzt_rearm_contact(${userId},${ctx.actor.userId},
+        ${ctx.actor.sessionId},${input.transitionId},${input.reviewId},${subscription.revision}) AS ok`;
+      if (!result?.ok) throw new AppError(409, "VERSION_CONFLICT");
+    }
+    const queued = await scheduleRevisionVerification(ctx.db, userId, subscription.revision);
+    return { transitionId: input.transitionId, decision: input.decision, ...queued };
+  }),
   "user.binding_review": command("bindings:write", z.strictObject({
     decision: z.enum(["KEEP_HOLD", "APPROVE_VERIFIED_BINDING", "RECHECK_UNCLAIMED_USERNAME"]), reviewId: z.string().regex(/^[A-Za-z0-9._-]{3,100}$/),
   }), async (ctx, input) => {
