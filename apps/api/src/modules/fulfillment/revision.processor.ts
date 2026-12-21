@@ -2,7 +2,7 @@ import { commercialAuthority, commercialReceipt, fingerprint } from "./commercia
 import { initialReason, managedReceipt } from "./initial-authority";
 import type { PanelContacts } from "../remnawave/remnawave.client";
 import type { UsernameAbsence } from "../remnawave/remnawave.assignment";
-import { bindingIdentityMatches, digestContact, transitionOf } from "./legacy-binding";
+import { bindingIdentityMatches, digestContact, transitionOf, type Transition } from "./legacy-binding";
 import { mztPanelUsername } from "@vpn/shared";
 import { periodTail } from "../subscriptions/store";
 import { prisma } from "../../lib/prisma";
@@ -341,7 +341,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
       const trusted = await contacts();
       const value = trusted[field];
       const finish = (status: "SYNCED" | "REVIEW", retryable = false) => guardedRevision(job, budget, async (db, _desired, now) => {
-        let review = null;
+        let review: Transition["review"] = null;
         if (retryable) {
           const latest = await db.fulfillmentJob.findUniqueOrThrow({ where: { id: job.id }, select: { writes: true, verificationEpoch: true } });
           if (latest.writes < revisionWriteLimit && latest.verificationEpoch === job.verificationEpoch) {

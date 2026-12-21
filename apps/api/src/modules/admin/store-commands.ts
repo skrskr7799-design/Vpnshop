@@ -326,6 +326,8 @@ export const storeCommands = {
   ]), async (ctx, input) => {
     if (ctx.actor.role !== "OWNER") throw new AppError(403, "FORBIDDEN");
     const userId = versionTarget(ctx);
+    const owner = await lockIdentityOwner(ctx.db, userId);
+    if (!owner || owner.status !== "ACTIVE" || owner.activationRequired) throw new AppError(409, "LINK_CONFLICT");
     const subscription = await lockSubscription(ctx.db, userId);
     if (!subscription) throw new AppError(404, "NOT_FOUND");
     expectVersion(ctx.expectedVersion, subscription.revision);
@@ -344,7 +346,7 @@ export const storeCommands = {
       } }, include: { job: true } });
       if (!target?.job || target.job.writes >= revisionWriteLimit) throw new AppError(409, "LINK_CONFLICT");
       const [result] = await ctx.db.$queryRaw<{ ok: boolean }[]>`SELECT mzt_rearm_contact(${userId},${ctx.actor.userId},
-        ${ctx.actor.sessionId},${input.transitionId},${input.reviewId},${subscription.revision}) AS ok`;
+        ${ctx.actor.sessionId},${input.transitionId},${input.reviewId},${subscription.revision}::integer) AS ok`;
       if (!result?.ok) throw new AppError(409, "VERSION_CONFLICT");
     }
     const queued = await scheduleRevisionVerification(ctx.db, userId, subscription.revision);

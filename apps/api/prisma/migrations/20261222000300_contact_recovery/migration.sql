@@ -8,6 +8,7 @@ BEGIN
    WHERE a.id=admin_session AND u.id=actor AND u.role='OWNER' AND u.status='ACTIVE'
    AND a."revokedAt" IS NULL AND a."expiresAt">timezone('utc',clock_timestamp())
    AND a."idleExpiresAt">timezone('utc',clock_timestamp())) THEN RETURN false; END IF;
+ IF NOT EXISTS(SELECT FROM public."User" u WHERE u.id=customer AND u.status='ACTIVE' AND NOT u."activationRequired") THEN RETURN false; END IF;
  SELECT s.id INTO sub FROM public."Subscription" s WHERE s."userId"=customer AND s.revision=expected_revision
    AND NOT s."legacyUnverified" FOR UPDATE;
  IF NOT FOUND OR EXISTS(SELECT FROM public."FulfillmentLease" l WHERE l."userId"=customer AND l."expiresAt">clock_timestamp())

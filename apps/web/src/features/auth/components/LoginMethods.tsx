@@ -145,6 +145,7 @@ export function LoginMethods({ embedded = false }: { embedded?: boolean } = {}) 
       </li>)}
     </ul>
     {sync && sync !== "SYNCED" && <p>{sync === "REVIEW" ? "Для проверки контакта обратитесь в поддержку." : "Контакт ожидает синхронизации."}</p>}
+    {rules && (rules.addEmail === false || rules.changeEmail === false || rules.linkGoogle === false || rules.linkTelegram === false || rules.replaceTelegram === false) && <p className="mz-muted">Некоторые изменения способов входа недоступны по действующим правилам аккаунта.</p>}
     {methods.data?.telegramDetached && <p className="mz-muted">Прежний Telegram отключён для входа. Можно подключить тот же аккаунт или заменить его, если это разрешено.</p>}
     {rules?.replaceTelegram && enabled.data?.providers.telegram && (methods.data?.telegramDetached || methods.data?.identities.some(i => i.provider === "TELEGRAM")) &&
       <Button variant="secondary" disabled={!usable.length} onClick={() => {
@@ -164,7 +165,7 @@ export function LoginMethods({ embedded = false }: { embedded?: boolean } = {}) 
     {user?.emailVerified && <Button variant="secondary" disabled={!usable.length} onClick={() => beginEmail("SET_PASSWORD")}>Установить пароль</Button>}
     {proofs.data?.confirmations.filter(proof => Object.hasOwn(purposeLabels, proof.purpose)).map(proof =>
       <Button key={proof.id} loading={busy} onClick={() => void execute(() => apply(proof))}>
-        {purposeLabels[proof.purpose]}{!usesEmail(proof.purpose) && " · " + labels[proof.target]}
+        Продолжить: {purposeLabels[proof.purpose]}{!usesEmail(proof.purpose) && " · " + labels[proof.target]}
       </Button>)}</div>
     <Dialog open={action !== null} title={action ? purposeLabels[action.purpose] + " · " + labels[action.target] : ""}
       busy={busy} onClose={() => setAction(null)}>
