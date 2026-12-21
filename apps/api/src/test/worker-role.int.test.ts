@@ -57,6 +57,8 @@ beforeEach(async () => {
     await db.$executeRaw`TRUNCATE "FulfillmentLease", "FulfillmentJob", "DesiredAssignment", "ServiceHold",
       "Adjustment", "PeriodGrant", "OrderAllocation", "Subscription", "RefundIntent", "PaymentTransaction",
       "PanelObservation", "PanelBinding", "AuditLog"`;
+    await db.payment.deleteMany();
+    await db.order.deleteMany();
     await db.user.deleteMany();
     const now = new Date();
     const user = await db.user.create({ data: { email: contacts.email, emailVerifiedAt: now,
