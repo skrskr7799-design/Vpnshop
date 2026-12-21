@@ -1,5 +1,7 @@
 \set ON_ERROR_STOP on
 BEGIN;
+REVOKE EXECUTE ON FUNCTION public.mzt_panel_cooldown(text,bigint) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.mzt_panel_cooldown(text,bigint) TO mzt_worker,mzt_admin,mzt_public;
 REVOKE EXECUTE ON FUNCTION mzt_contact_guard(),mzt_stage_contact(text,text,text,text,text,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION mzt_stage_contact(text,text,text,text,text,text) TO mzt_public;
 REVOKE EXECUTE ON FUNCTION mzt_rearm_contact(text,text,text,text,text,integer) FROM PUBLIC;

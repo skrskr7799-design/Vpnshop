@@ -1,3 +1,4 @@
+import { durableCooldown } from "../modules/remnawave/panel-cooldown";
 import { panelSettings } from "./panel-env";
 import { readSecret } from "./secrets";
 import { z } from "zod";
@@ -49,6 +50,7 @@ export function stagingPanel(timeoutMs: number) {
   if (!config) return undefined;
   const bindingOrigin = config.REMNAWAVE_BINDING_ORIGIN ?? config.REMNAWAVE_STAGING_ORIGIN;
   const transport = {
+    cooldown: durableCooldown(config.REMNAWAVE_STAGING_INSTANCE),
     trustedProxyHeaders: config.REMNAWAVE_TRUSTED_PROXY_HEADERS,
     baseUrl: config.REMNAWAVE_STAGING_ORIGIN, token: config.REMNAWAVE_STAGING_TOKEN,
     apiKey: config.REMNAWAVE_STAGING_API_KEY, strictErrors: true, readRetries: 0, timeoutMs,
