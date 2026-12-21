@@ -539,10 +539,10 @@ def expected_networks(role, v, flags, files):
         services |= {
             "db": {"public-db", "admin-db", "tasks-db", "finance-db", "notifications-db", "monitoring-db", "backup-db", "migration-db"},
             "migrator": {"migration-db"}, "public-api": {"public-api-edge", "public-db", "public-metrics"},
-            "admin-api": {"admin-api-edge", "admin-db", "admin-metrics"}, "admin-local": {"admin-db"}, "worker": {"tasks-db"},
-            "billing": {"finance-db"}, "notifications": {"notifications-db"},
+            "admin-api": {"admin-api-edge", "admin-db", "admin-metrics"}, "admin-local": {"admin-db"}, "worker": {"tasks-db", "worker-metrics"},
+            "billing": {"finance-db"}, "notifications": {"notifications-db", "notifications-metrics"},
             "admin": {"admin-assets"}, "admin-edge": {"admin-ingress", "admin-assets", "admin-api-edge"},
-            "exporter": {"monitoring-db", "monitoring"}, "prometheus": {"monitoring", "public-metrics", "admin-metrics"},
+            "exporter": {"monitoring-db", "monitoring"}, "prometheus": {"monitoring", "public-metrics", "admin-metrics", "worker-metrics", "notifications-metrics"},
             "alertmanager": {"monitoring", "alerting"}, "alert-sink": {"alerting"},
         }
         if "smtp" in flags:
@@ -609,6 +609,11 @@ def validate_topology(conf, role, v, flags, files):
     seen = []
     for name, service in services.items():
         require(set(service.get("networks", {})) == expected[name], f"Unexpected networks on {name}")
+        if name in {"worker", "notifications"}:
+            target = "172.30.78.12" if name == "worker" else "172.30.79.13"
+            require(service["environment"].get("METRICS_HOST") == target and
+                    service["networks"][name + "-metrics"]["ipv4_address"] == target,
+                    f"Incorrect metrics binding for {name}")
         rules = service.get("ports", [])
         require(len(rules) == int(name in publishes), f"Unexpected port publication on {name}")
         for rule in rules:

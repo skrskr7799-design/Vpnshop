@@ -1,3 +1,4 @@
+import { growth, regular, slow, snapshot } from "./lib/operational-metrics";
 import { X509Certificate } from "node:crypto";
 import { readFile, statfs } from "node:fs/promises";
 import { startMetrics } from "./lib/telemetry";
@@ -28,14 +29,17 @@ async function certificateMetric(origin: "public" | "admin") {
   return `mzt_tls_certificate_seconds{origin="${origin}"} ${seconds}`;
 }
 
+const current = snapshot("regular", 5000, regular);
+const history = snapshot("slow", 300_000, slow);
+const storage = snapshot("growth", 900_000, growth);
 async function collect() {
-  let database: Record<string, string | number | bigint> | undefined;
-  try { [database] = await prisma.$queryRaw<Record<string, string | number | bigint>[]>`SELECT * FROM mzt_operational_metrics`; }
-  catch { /* Availability is itself a signal. */ }
+  const database = await current();
+  const historical = await history();
+  const sizes = await storage();
   const volume = await statfs(proofDirectory).catch(() => null);
   return [
-    safeRecord("postgres_up", database ? 1 : 0),
-    ...Object.entries(database ?? {}).map(([name, value]) => safeRecord(name, value)),
+    safeRecord("postgres_up", database.length > 2 ? 1 : 0),
+    ...database, ...historical, ...sizes,
     safeRecord("disk_used_ratio", volume?.blocks ? 1 - volume.bavail / volume.blocks : -1),
     safeRecord("backup_enabled", process.env.BACKUP_MONITOR === "true" ? 1 : 0),
     safeRecord("panel_enabled", process.env.PANEL_MONITOR === "true" ? 1 : 0),

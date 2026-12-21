@@ -282,6 +282,8 @@ dc exec -T db psql -XqAt -U postgres -d vpnshop -v ON_ERROR_STOP=1 < ops/scripts
 python3 ops/scripts/monitor_rule_fixture.py | dc exec -T prometheus promtool test rules /dev/stdin
 dc exec -T alertmanager amtool check-config /etc/alertmanager/alertmanager.yml
 dc exec -T exporter node -e 'fetch("http://172.30.75.12:9100/metrics").then(async r=>process.exit((await r.text()).includes("mzt_postgres_up 1")?0:1)).catch(()=>process.exit(1))'
+dc exec -T worker node -e 'fetch("http://172.30.78.12:9100/metrics").then(async r=>process.exit((await r.text()).includes("mzt_worker_listener_fallback ")?0:1)).catch(()=>process.exit(1))'
+dc exec -T notifications node -e 'fetch("http://172.30.79.13:9100/metrics").then(async r=>process.exit((await r.text()).includes("mzt_smtp_seconds_count ")?0:1)).catch(()=>process.exit(1))'
 dc exec -T exporter test ! -e /run/secrets/admin_tls_key
 dc exec -T exporter node -e '
   fetch("http://172.30.75.12:9100/metrics").then(r=>r.text()).then(body=>{
@@ -383,12 +385,12 @@ if [[ "${MZT_RUNTIME_AUDIT:-0}" == 1 ]]; then
       if (!response.ok) throw Error("Prometheus fixture API failed");
       return (await response.json()).data;
     };
-    const allowed = new Set(["public-api", "admin-api", "postgres-operations"]);
+    const allowed = new Set(["public-api", "admin-api", "postgres-operations", "worker", "notifications"]);
     Promise.all([read("targets?state=active"), read("status/tsdb"), read("rules")]).then(([targets, tsdb, rules]) => {
       const summary = targets.activeTargets.filter(target => allowed.has(target.scrapePool)).map(target => ({
         job: target.scrapePool, status: target.health, scrape_seconds: target.lastScrapeDuration,
       }));
-      if (summary.length !== 3 || summary.some(target => target.status !== "up")) process.exit(1);
+      if (summary.length !== allowed.size || new Set(summary.map(t => t.job)).size !== allowed.size || summary.some(target => target.status !== "up")) process.exit(1);
       const evaluation = rules.groups.map(group => ({ rule_count: group.rules.length, evaluation_seconds: group.evaluationTime }));
       console.log("::notice title=Monitoring targets and series::" + JSON.stringify({
         targets: summary, series: tsdb.headStats.numSeries, rule_groups: evaluation,

@@ -1,3 +1,4 @@
+import { panelHttp } from "../../lib/integration-metrics";
 import { panelCooldown } from "./panel-cooldown";
 import { panelReadiness, supportsPanel } from "./remnawave.compat";
 import { z } from "zod";
@@ -109,6 +110,8 @@ export class RemnawaveClient {
     }
     await this.routeCheck;
   }
+
+  get routeVerified() { return this.routeCurrent(); }
 
   readonly readiness?: ReturnType<typeof panelReadiness>;
 
@@ -341,6 +344,7 @@ export class RemnawaveClient {
     const safePath = stream ? REMNAWAVE_ROUTES.usersStream : filtered ? REMNAWAVE_ROUTES.users : path;
     const strict = stream || filtered || this.config.strictErrors === true;
     const hasBody = body !== undefined;
+    const started = performance.now();
     let res: Response;
     try {
       res = await this.fetchImpl(new URL(path, this.baseUrl), {
@@ -351,10 +355,13 @@ export class RemnawaveClient {
         signal: AbortSignal.timeout(this.config.timeoutMs ?? TIMEOUT_MS),
       });
     } catch (err) {
+      panelHttp.record(started, "transport");
       const reason = err instanceof Error ? err.name : "error";
       throw new RemnawaveError("unavailable", null, `Remnawave ${method} ${safePath}: ${reason}`);
     }
 
+    panelHttp.record(started, res.ok ? "ok" : res.status === 429 ? "limited"
+      : res.status === 401 || res.status === 403 ? "auth" : res.status >= 500 ? "server" : "rejected");
     if (res.status === 429) {
       this.readiness?.observe();
       void res.body?.cancel().catch(() => {});
