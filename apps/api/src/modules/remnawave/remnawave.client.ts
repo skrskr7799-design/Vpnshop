@@ -167,7 +167,7 @@ export class RemnawaveClient {
     return supportsPanel((await this.getMetadata(true)).version, "identityStream");
   }
 
-  async streamContact(field: keyof PanelContacts, value: string, guard: () => Promise<void>) {
+  async streamContact(field: keyof PanelContacts, value: string, guard: () => Promise<void>, progress?: () => void) {
     const invalid = () => new RemnawaveError("invalid_response", null, "Invalid identity stream");
     if (field === "telegramId" ? !/^[1-9][0-9]*$/.test(value) || !Number.isSafeInteger(Number(value))
       : field !== "email" || !z.email().safeParse(value).success) throw invalid();
@@ -177,6 +177,7 @@ export class RemnawaveClient {
       const query = new URLSearchParams({ [field]: value, size: String(streamPageSize) });
       if (lastId) query.set("cursor", String(lastId));
       await guard();
+      if (page > 0) progress?.();
       const { response: { users, hasMore, nextCursor } } = await this.requestOnce({
         method: "GET", path: REMNAWAVE_ROUTES.usersStream + "?" + query, schema: usersStreamSchema,
       });

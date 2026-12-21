@@ -1,3 +1,4 @@
+import { POLL_INTERVAL_MS } from "./fulfillment.constants";
 import { commercialAuthority, requirePayment, type CommercialReceipt } from "./commercial-authority";
 import { lockEntitlementAccount } from "../payments/store";
 import { canUseAccount } from "../subscriptions/allocation";
@@ -230,7 +231,9 @@ export async function settleRevision(job: RevisionJob, panelInstance: string, re
       lastError: status === "CONFIRMED" ? null : superseded ? "REVISION_CHANGED" : refreshed ? "LATE_WRITE_RECHECK" : result.code,
       lockedAt: null, ...(status === "CONFIRMED" && { attempts: 0, completedAt: now }),
     } });
-    await wakeWorker(db);
+    // A distant drift check cannot become due before the next fallback scan.
+    // New projections below publish their own transactional hints.
+    if (status !== "CONFIRMED" || result.delayMs <= POLL_INTERVAL_MS) await wakeWorker(db);
     if (superseded) return false;
     if (result.observed !== undefined) {
       const user = result.observed;
