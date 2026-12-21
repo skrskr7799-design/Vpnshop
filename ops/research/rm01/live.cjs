@@ -29,7 +29,8 @@ async function run(){
   await app.ready();
   await new Promise(r=>service.listen(0,"127.0.0.1",r));
   const baseUrl="http://127.0.0.1:"+service.address().port;
-  const client=new RemnawaveClient({baseUrl,token:"synthetic",strictErrors:true,timeoutMs:1500,readRetries:0});
+  const cooldown=process.env.TAG==="candidate" ? require("./src/modules/remnawave/panel-cooldown.ts").durableCooldown("lab") : undefined;
+  const client=new RemnawaveClient({cooldown,baseUrl,token:"synthetic",strictErrors:true,timeoutMs:1500,readRetries:0});
   const worker=createFulfillmentWorker({scheduled:true,log:console,panel:{
     instance:"lab",origin:"https://lab.invalid",timeoutMs:1500,syncIntervalMs:3600000,
     findUser:name=>client.getUserByUsername(name),

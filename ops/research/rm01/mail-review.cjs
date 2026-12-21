@@ -18,6 +18,7 @@ async function run(){
   await new Promise(r=>relay.listen(0,"127.0.0.1",r));
   const transport=require("nodemailer").createTransport({host:"127.0.0.1",port:relay.address().port,secure:false});
   const sizes=process.env.PROFILE==="full"?[20,100,500,1000]:[20];
+  if(process.env.LARGE_ONLY) sizes.splice(0,sizes.length-1);
   for(const n of sizes){
     for(let i=0;i<n;i++) await enqueueMail(db,{to:"user@example.invalid",subject:"fixture",text:"x".repeat(256)},new Date(Date.now()+3600000));
     const t=performance.now(),ms=[];

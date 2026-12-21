@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 mode=${1:-hot}
 profile=${2:-quick}
-case "$mode" in smtp|restart|live|mail-review|scheduling|hot|paused|mixed|observations|wal|pool|memory|heartbeat|recovery) ;; *) exit 2 ;; esac
+case "$mode" in integrated|smtp|restart|live|mail-review|scheduling|hot|paused|mixed|observations|wal|pool|memory|heartbeat|recovery) ;; *) exit 2 ;; esac
 case "$profile" in quick|full) ;; *) exit 2 ;; esac
 root=$(git rev-parse --show-toplevel)
 here=$(cd "$(dirname "$(realpath "$0")")" && pwd)
@@ -49,6 +49,7 @@ SQL
 size=1000
 [[ $profile == full ]] && size=50000
 case "$mode" in
+  integrated) source "$here/integrated.sh" ;;
   smtp|live|mail-review|scheduling)
     sql <<SQL
 INSERT INTO "User"(id,"updatedAt") SELECT gen_random_uuid(),now() FROM generate_series(1,110);
@@ -63,21 +64,25 @@ INSERT INTO "PanelBinding"("subscriptionId","panelInstance",origin,username,mark
 SELECT id,'lab','https://lab.invalid','stg_'||replace(id,'-',''),'vpnshop:lab:'||id,1,now() FROM "Subscription";
 SQL
       base=0e0ce318df270def50885047888a9c466c83f136
-      mkdir "$out/base"
-      git -C "$root" archive "$base:apps/api" src package.json | tar -x -C "$out/base"
-      ln -s "$PWD/node_modules" "$out/base/node_modules"
+      reviewed=76e558a1c47950e76ad095b6c7da92732e7017a9
+      for tag in base reviewed; do
+        mkdir "$out/$tag"
+        git -C "$root" archive "${!tag}:apps/api" src package.json | tar -x -C "$out/$tag"
+        ln -s "$PWD/node_modules" "$out/$tag/node_modules"
+      done
       for round in 1 2 3; do
-        order=(base candidate)
-        if [[ $round == 2 ]]; then order=(candidate base); fi
+        order=(base reviewed candidate)
+        if [[ $round == 2 ]]; then order=(reviewed candidate base); fi
+        if [[ $round == 3 ]]; then order=(candidate base reviewed); fi
         for tag in "${order[@]}"; do
-          (if [[ $tag == base ]]; then cd "$out/base"; fi
+          (if [[ $tag != candidate ]]; then cd "$out/$tag"; fi
            "${lab[@]}" TAG="$tag" ROUND="$round" node --require tsx/cjs <"$here/live.cjs") | tee -a "$out/live.jsonl"
         done
         if [[ $profile == quick ]]; then break; fi
       done
       exit 0
     fi
-    if [[ $mode == smtp ]]; then lab+=(PACED=1); mode=mail-review; fi
+    if [[ $mode == smtp ]]; then lab+=(PACED=1 LARGE_ONLY="${LARGE_ONLY:-}"); mode=mail-review; fi
     "${lab[@]}" MAIL_QUEUE_KEY="$(openssl rand -base64 32)" node --require tsx/cjs <"$here/$mode.cjs" | tee "$out/timing.jsonl" ;;
   hot)
     lo=1
