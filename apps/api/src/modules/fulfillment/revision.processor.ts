@@ -360,7 +360,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
         }
         const changed = await db.panelBinding.updateMany({
           where: { subscriptionId: job.subscriptionId, contactTransition: { path: ["id"], equals: plan.id } },
-          data: { contactTransition: { ...plan, status, review } },
+          data: { contactTransition: { ...plan, status, review, ...(status === "REVIEW" && plan.status !== status ? { reviewSinceMs: +now } : {}) } },
         });
         if (!changed.count) throw new RevisionReview("PANEL_BINDING_CHANGED");
       }, true);

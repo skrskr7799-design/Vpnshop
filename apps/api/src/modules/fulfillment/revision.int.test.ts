@@ -2789,6 +2789,7 @@ it("requires fresh OWNER approval after a reserved contact write never reaches t
   expect(failBeforeSend).toHaveBeenCalledTimes(1);
   await run("contact-review-read");
   const evidence = (await binding()).contactTransition;
+  expect(evidence).toMatchObject({ reviewSinceMs: expect.any(Number) });
   const repeatedSearch = vi.spyOn(panel, "searchVisibleContacts");
   await run("contact-review-stable");
   expect(repeatedSearch).toHaveBeenCalled();

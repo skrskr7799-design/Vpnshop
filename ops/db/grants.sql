@@ -129,7 +129,7 @@ GRANT SELECT ("processedAt","nextCheckAt","accountId") ON "WebhookEvent" TO mzt_
 GRANT SELECT,UPDATE,DELETE ON "NotificationOutbox" TO mzt_notifications;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO mzt_backup;
 
--- This view is the monitor role's only business data surface. It exposes aggregates.
+-- Monitor access to business data is restricted to aggregate views.
 CREATE OR REPLACE VIEW mzt_operational_metrics WITH (security_barrier=true) AS
 SELECT
   queue.depth AS queue_depth,
@@ -158,6 +158,7 @@ FROM (
   WHERE j.status IN ('PENDING','RETRY_WAIT','VERIFY_PENDING','NEEDS_REVIEW')
 ) queue;
 GRANT SELECT ON mzt_operational_metrics TO mzt_monitor;
+GRANT SELECT ON mzt_runtime_metrics,mzt_mail_metrics,mzt_routine_metrics TO mzt_monitor;
 
 
 -- Browser ceremonies and keys remain isolated across the public/admin DB roles.
