@@ -87,3 +87,29 @@ it("counts validated search progress but lets a stalled page go unready", async 
   await worker.tick();
   expect(worker.status().ready).toBe(true);
 });
+
+it("catches a missed paused hint after an in-flight request crosses the fallback deadline", async () => {
+  const worker = create();
+  f.claim.mockResolvedValue(null);
+  await worker.tick();
+  expect(f.local.mock.calls[0]?.[3]).toBe(true);
+  vi.advanceTimersByTime(59_900);
+  f.claim.mockResolvedValueOnce({});
+  f.revision.mockImplementationOnce(() => vi.advanceTimersByTime(500));
+  await worker.tick();
+  expect(f.local.mock.calls[1]?.[3]).toBe(false);
+  await worker.tick();
+  expect(f.local.mock.calls[2]?.[3]).toBe(true);
+  expect(f.claim).toHaveBeenCalledTimes(2);
+});
+
+it("does not start another claim when a slow operation loses admission", async () => {
+  let current = true;
+  const worker = create({ contractCurrent: () => current });
+  f.revision.mockImplementationOnce(() => { current = false; });
+  await worker.tick();
+  expect(f.claim).toHaveBeenCalledTimes(1);
+  expect(f.access).not.toHaveBeenCalled();
+  expect(f.inventory).not.toHaveBeenCalled();
+  expect(f.adoption).not.toHaveBeenCalled();
+});
