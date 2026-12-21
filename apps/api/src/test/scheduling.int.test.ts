@@ -6,6 +6,7 @@ import { prisma } from "../lib/prisma";
 import { wakePublication, wakeWorker } from "../lib/wake";
 import { publishCandidates } from "../modules/commerce/offer-publications";
 import { createFulfillmentWorker } from "../modules/fulfillment/fulfillment.worker";
+import { claimRevision } from "../modules/fulfillment/revision.queue";
 import { publicationWindow, workerMaintenance } from "../modules/fulfillment/worker-schedule";
 import { deliverNext, enqueueMail, mailSchedule } from "../modules/mail/outbox";
 import { resetDatabase } from "./db";
@@ -177,4 +178,42 @@ it("batches only a dense offer stream and leaves revision and catch-up hints imm
     expect(offers.coalesce("p")).toBe(false);
     expect(offers.delay(10)).toBe(10);
   } finally { vi.useRealTimers(); }
+});
+
+it("bounds expiry cleanup and never dispatches expired or exhausted mail", async () => {
+  const expiresAt = new Date(Date.now() + 300_000);
+  const send = vi.fn();
+  await prisma.notificationOutbox.createMany({ data: [
+    ...Array.from({ length: 257 }, () => ({ payload: "expired", expiresAt: new Date(0) })),
+    { payload: "exhausted", expiresAt, attempts: 6, dueAt: new Date(0), leaseUntil: null },
+  ] });
+  expect(await mailSchedule()).toBeLessThanOrEqual(0);
+  expect(await deliverNext(send)).toBe(false);
+  expect(await prisma.notificationOutbox.count()).toBe(2);
+  expect(await mailSchedule()).toBeLessThanOrEqual(0);
+  expect(await deliverNext(send)).toBe(false);
+  expect(await prisma.notificationOutbox.count()).toBe(1);
+  expect(await mailSchedule()).toBeGreaterThan(250_000);
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("skips a locked prefix, obsolete revisions and future jobs without starving concurrent claims", async () => {
+  const rows = Array.from({ length: 132 }, (_, i) => ({ id: "rm" + String(i).padStart(3, "0") }));
+  await prisma.user.createMany({ data: rows });
+  await prisma.subscription.createMany({ data: rows.map(({ id }) => ({ id, userId: id, revision: 2 })) });
+  const assignments = rows.flatMap(({ id }) => [1, 2].map(revision => ({
+    id: id + revision, subscriptionId: id, revision, enabled: false, reason: "PERIOD_BOUNDARY", createdAt: new Date(),
+  })));
+  await prisma.desiredAssignment.createMany({ data: assignments });
+  await prisma.fulfillmentJob.createMany({ data: assignments.map(({ id, revision }) => ({
+    id, assignmentId: id, nextAttemptAt: new Date(id === "rm1312" ? Date.now() + 90_000 : revision === 1 ? 0 : 1000),
+    status: revision === 1 ? "PENDING" as const : "CONFIRMED" as const,
+  })) });
+  await prisma.$transaction(async db => {
+    await db.$queryRaw`SELECT id FROM "Subscription" WHERE id < 'rm129' FOR UPDATE`;
+    const claimed = await Promise.all(["left", "right"].map(owner => claimRevision(owner, 90_000, true)));
+    expect(claimed.map(job => job?.id).sort()).toEqual(["rm1292", "rm1302"]);
+    expect(await claimRevision("other", 90_000, true)).toBeNull();
+  });
+  expect((await claimRevision("released", 90_000, true))?.id).toBe("rm0002");
 });

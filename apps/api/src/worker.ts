@@ -51,7 +51,11 @@ const heartbeatId = randomUUID();
 async function reportHeartbeat(ready: boolean) {
   try { await writeWorkerHeartbeat(heartbeatId, ready); } catch { probes.log.warn("Worker heartbeat is unavailable"); }
 }
-const heartbeat = setInterval(() => { if (!draining) void reportHeartbeat(worker.status().ready); }, 15_000);
+let reporting: Promise<void> | undefined;
+const heartbeat = setInterval(() => {
+  if (draining || reporting) return;
+  reporting = reportHeartbeat(worker.status().ready).finally(() => { reporting = undefined; });
+}, 15_000);
 heartbeat.unref();
 
 let draining = false;
@@ -64,7 +68,7 @@ async function shutdown() {
   }, config.WORKER_DRAIN_MS);
   try {
     clearInterval(heartbeat);
-    await worker.stop();
+    await Promise.all([worker.stop(), reporting]);
     await reportHeartbeat(false);
     await probes.close();
     await prisma.$disconnect();

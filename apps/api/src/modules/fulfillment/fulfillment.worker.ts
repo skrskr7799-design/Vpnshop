@@ -24,10 +24,17 @@ export function createFulfillmentWorker(options: WorkerOptions) {
   let stopping = false;
   let loop: Promise<void> | undefined;
   const publications = publicationWindow();
-  const wake = new BackgroundWake("mzt_worker_wake", () =>
-    options.log.warn({ reasonCode: "WORKER_LISTEN_FALLBACK" }, "Using bounded polling"), publications.coalesce);
+  let nextPaused = 0;
+  const wake = new BackgroundWake("mzt_worker_wake", () => {
+    nextPaused = 0;
+    options.log.warn({ reasonCode: "WORKER_LISTEN_FALLBACK" }, "Using bounded polling");
+  }, hint => {
+    if (hint === "paused") nextPaused = 0;
+    return publications.coalesce(hint);
+  });
   let nextDelay = pollMs;
   let idleDelay = pollMs;
+  let pausedAfter: string | undefined;
   let nextRoutine = 0;
   let campaignBatch = false;
   let dueAt = Infinity;
@@ -71,7 +78,12 @@ export function createFulfillmentWorker(options: WorkerOptions) {
     if (stopping) return 0;
     let localProcessed = 0;
     if (options.scheduled) {
-      const local = await workerMaintenance(!!options.panel, () => stopping);
+      // Advance the fallback deadline before awaiting SQL so a concurrent wake wins.
+      const scan = !!options.panel && (pausedAfter !== undefined || performance.now() >= nextPaused);
+      if (scan) nextPaused = performance.now() + 60_000;
+      const local = await workerMaintenance(!!options.panel, () => stopping, pausedAfter, scan);
+      if (local.foundPaused) nextPaused = 0;
+      pausedAfter = local.after;
       dueAt = performance.now() + Math.min(local.delay, publications.delay(local.offerMs));
       campaignBatch = local.campaign;
       if (local.fullBatch && local.processed > 0) nextDelay = Math.min(nextDelay, 100);
@@ -148,6 +160,7 @@ export function createFulfillmentWorker(options: WorkerOptions) {
           minimum = Math.min(nextDelay, 50);
         }
       } catch {
+        nextPaused = 0;
         healthy = false;
         minimum = nextDelay = pollMs;
         options.log.error({ reasonCode: "FULFILLMENT_POLL_FAILED" }, "fulfillment polling failed");
