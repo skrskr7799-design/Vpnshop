@@ -430,3 +430,29 @@ it("binds email replacement to a destination, policy, one session and a single c
   expect((await login({ email: next, password: PASSWORD }, ctx)).user.id).toBe(user.id);
   await expect(login({ email, password: PASSWORD }, ctx)).rejects.toThrow();
 });
+
+it("converts an AUTO email claim to manual approval using the mailbox holder's credential and a fresh reference", async () => {
+  const email = "auto-to-manual@example.invalid";
+  const activationRules = { mode: "AUTO", google: false, telegram: false, email: true };
+  await prisma.adminOperationalSettings.upsert({ where: { id: "default" },
+    create: { id: "default", activationRules }, update: { activationRules } });
+  const original = await register({ email, password: PASSWORD }, ctx);
+  const token = tokenFrom(lastMail());
+  expect(await verifyEmail(token)).toMatchObject({ passwordRequired: true });
+  await prisma.adminOperationalSettings.update({ where: { id: "default" },
+    data: { activationRules: { ...activationRules, mode: "MANUAL" } } });
+  const chosen = "mailbox-manual-secret";
+  const converted = await verifyEmail(token, undefined, chosen);
+  expect(converted).toMatchObject({ activated: false, passwordRequired: false, registrationReference: expect.any(String) });
+  const reference = converted && "registrationReference" in converted ? converted.registrationReference : undefined;
+  expect(reference).toBeTruthy();
+  expect(reference).not.toBe(original);
+  expect(await prisma.user.findUnique({ where: { email } })).toBeNull();
+  expect(await prisma.pendingRegistration.findFirstOrThrow({ where: { email } })).toMatchObject({
+    autoEligible: false, tokenHash: null, emailVerifiedAt: expect.any(Date),
+  });
+  await expect(verifyEmail(token, undefined, chosen)).rejects.toMatchObject({ code: "INVALID_TOKEN" });
+  await approve(email, reference!);
+  await expect(login({ email, password: PASSWORD }, ctx)).rejects.toThrow();
+  expect((await login({ email, password: chosen }, ctx)).user.emailVerified).toBe(true);
+});

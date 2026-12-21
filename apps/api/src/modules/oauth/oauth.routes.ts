@@ -100,7 +100,9 @@ export const oauthRoutes: FastifyPluginAsync<{ providers: ProviderMap }> = async
   }));
 
   app.get("/identities", { preHandler: authenticate }, async req => {
-    const rows = await prisma.authIdentity.findMany({ where: { userId: req.auth!.userId, loginDetached: false } });
+    const all = await prisma.authIdentity.findMany({ where: { userId: req.auth!.userId } });
+    const rows = all.filter(row => !row.loginDetached);
+    const telegramDetached = all.some(row => row.provider === "TELEGRAM" && row.loginDetached);
     const usable = rows.filter(row => validIdentity(row, providers)).length;
     const subscription = await prisma.subscription.findUnique({ where: { userId: req.auth!.userId },
       select: { panelBinding: { select: { contactTransition: true } } } });
@@ -111,7 +113,7 @@ export const oauthRoutes: FastifyPluginAsync<{ providers: ProviderMap }> = async
     allowed.replaceTelegram &&= providers.has("telegram");
     allowed.addEmail &&= emailAvailable;
     allowed.changeEmail &&= emailAvailable;
-    return { permissions: allowed, contactState: transition?.status, providers: rows.map(row => row.provider), identities: rows.map(row => ({
+    return { permissions: allowed, contactState: transition?.status, ...(telegramDetached && { telegramDetached }), providers: rows.map(row => row.provider), identities: rows.map(row => ({
       provider: row.provider, verified: !!row.verifiedAt, usable: validIdentity(row, providers),
       canUnlink: allowed.unlink && usable - Number(validIdentity(row, providers)) > 0, addedAt: row.createdAt,
     })) };

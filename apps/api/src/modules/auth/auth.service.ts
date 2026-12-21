@@ -126,9 +126,26 @@ export async function verifyEmail(token: string, claims?: AuthClaims, password?:
         })) throw new AppError(400, "INVALID_TOKEN");
         if (pending.autoEligible) {
           await requireRegistration(db, "email");
-          if (!await automatic(db, "email") || pending.expiresAt <= now || !pending.mztName || await emailInUse(db, pending.email))
+          const auto = await automatic(db, "email");
+          if (pending.expiresAt <= now || !pending.mztName || await emailInUse(db, pending.email))
             throw new AppError(400, "INVALID_TOKEN");
           if (!passwordHash) return { passwordRequired: true, activated: false };
+          if (!auto) {
+            // The mailbox owner chooses the credential even after AUTO becomes MANUAL.
+            // Never approve the original claimant's password or registration reference.
+            const registrationReference = randomUUID();
+            const converted = await db.pendingRegistration.updateMany({
+              where: { id: pending.id, tokenHash, autoEligible: true, expiresAt: { gt: new Date() } },
+              data: { autoEligible: false, passwordHash, approvalHash: sha256(registrationReference),
+                emailVerifiedAt: now, tokenHash: null },
+            });
+            if (converted.count !== 1) throw new AppError(400, "INVALID_TOKEN");
+            await db.pendingRegistration.updateMany({
+              where: { email: pending.email, id: { not: pending.id }, tokenHash: { not: null } },
+              data: { tokenHash: null },
+            });
+            return { activated: false, passwordRequired: false, registrationReference };
+          }
           const consumed = await db.pendingRegistration.deleteMany({ where: { id: pending.id, tokenHash, expiresAt: { gt: new Date() } } });
           if (consumed.count !== 1) throw new AppError(400, "INVALID_TOKEN");
           const user = await createEmailAccount(db, { email: pending.email, passwordHash, emailVerifiedAt: now });

@@ -26,7 +26,7 @@ export function useLoginMethodData() {
   const { data: user } = useMe();
   const scope = ["owner", user?.id, user?.sessionId] as const;
   const methods = useQuery({ queryKey: [...scope, "identities"], queryFn: ({ signal }) =>
-    request<{ identities: Method[]; permissions?: Record<string, boolean>; contactState?: string }>("/auth/oauth/identities", { signal }), retry: false });
+    request<{ identities: Method[]; permissions?: Record<string, boolean>; contactState?: string; telegramDetached?: boolean }>("/auth/oauth/identities", { signal }), retry: false });
   const proofs = useQuery({ queryKey: [...scope, "proofs"], queryFn: ({ signal }) =>
     request<{ confirmations: Proof[] }>("/auth/oauth/reauth", { signal }), retry: false });
   return { methods, proofs };
@@ -38,6 +38,7 @@ export function LoginMethods({ embedded = false }: { embedded?: boolean } = {}) 
   const { methods, proofs } = useLoginMethodData();
   const [action, setAction] = useState<{ target: AuthProvider; purpose: Purpose } | null>(null);
   const [emailProof, setEmailProof] = useState<Proof | null>(null);
+  const [emailDestination, setEmailDestination] = useState("");
   const [sent, setSent] = useState(false);
   const [method, setMethod] = useState<AuthProvider>("EMAIL");
   const [error, setError] = useState<ErrorPresentation | null>(null);
@@ -51,9 +52,10 @@ export function LoginMethods({ embedded = false }: { embedded?: boolean } = {}) 
 
   const reauthMethods = action?.purpose === "UNLINK" ? usable.filter(entry => entry.provider !== action.target) : usable;
 
-  async function apply(proof: Proof) {
+  async function apply(proof: Proof, destination = "") {
     if (usesEmail(proof.purpose)) {
       setAction(null);
+      setEmailDestination(proof.purpose === "CHANGE_EMAIL" ? destination : "");
       setEmailProof(proof);
     } else if (proof.purpose === "LINK" || proof.purpose === "REPLACE") {
       const result = await request<{ authorizeUrl: string }>(`/auth/oauth/${proof.target.toLowerCase()}/link`, {
@@ -88,7 +90,7 @@ export function LoginMethods({ embedded = false }: { embedded?: boolean } = {}) 
         });
       } catch (cause) { setError(proofError(cause)); return; }
       if (result.authorizeUrl) window.location.assign(result.authorizeUrl);
-      else if (result.confirmationId) await apply({ ...action, id: result.confirmationId });
+      else if (result.confirmationId) await apply({ ...action, id: result.confirmationId }, String(data.get("destination") ?? ""));
     });
   }
 
@@ -110,6 +112,7 @@ export function LoginMethods({ embedded = false }: { embedded?: boolean } = {}) 
       if (emailProof.purpose !== "SET_PASSWORD") {
         await request("/auth/email/verify", { method: "POST", body: { confirmationId, email: form.get("email") } });
         setEmailProof(null);
+        setEmailDestination("");
         setSent(true);
         await proofs.refetch();
       } else {
@@ -142,7 +145,8 @@ export function LoginMethods({ embedded = false }: { embedded?: boolean } = {}) 
       </li>)}
     </ul>
     {sync && sync !== "SYNCED" && <p>{sync === "REVIEW" ? "Для проверки контакта обратитесь в поддержку." : "Контакт ожидает синхронизации."}</p>}
-    {rules?.replaceTelegram && enabled.data?.providers.telegram && methods.data?.identities.some(i => i.provider === "TELEGRAM") &&
+    {methods.data?.telegramDetached && <p className="mz-muted">Прежний Telegram отключён для входа. Можно подключить тот же аккаунт или заменить его, если это разрешено.</p>}
+    {rules?.replaceTelegram && enabled.data?.providers.telegram && (methods.data?.telegramDetached || methods.data?.identities.some(i => i.provider === "TELEGRAM")) &&
       <Button variant="secondary" disabled={!usable.length} onClick={() => {
         setAction({ target: "TELEGRAM", purpose: "REPLACE" });
         setMethod(usable[0]?.provider ?? "EMAIL");
@@ -154,7 +158,7 @@ export function LoginMethods({ embedded = false }: { embedded?: boolean } = {}) 
       <Button variant="secondary" key={provider} disabled={!usable.length} onClick={() => {
         setAction({ target: provider.toUpperCase() as AuthProvider, purpose: "LINK" });
         setMethod(usable[0]?.provider ?? "EMAIL");
-      }}>Подключить {labels[provider === "google" ? "GOOGLE" : "TELEGRAM"]}</Button>)}
+      }}>{provider === "telegram" && methods.data?.telegramDetached ? "Подключить прежний Telegram" : "Подключить " + labels[provider === "google" ? "GOOGLE" : "TELEGRAM"]}</Button>)}
     {rules?.addEmail !== false && !user?.emailVerified && enabled.data?.emailAvailable &&
       <Button variant="secondary" disabled={!usable.length} onClick={() => beginEmail("VERIFY_EMAIL")}>{user?.email ? "Подтвердить почту" : "Добавить почту"}</Button>}
     {user?.emailVerified && <Button variant="secondary" disabled={!usable.length} onClick={() => beginEmail("SET_PASSWORD")}>Установить пароль</Button>}
@@ -177,12 +181,12 @@ export function LoginMethods({ embedded = false }: { embedded?: boolean } = {}) 
     </form>}
     </Dialog>
     <Dialog open={emailProof !== null} title={emailProof ? purposeLabels[emailProof.purpose] : ""}
-      busy={busy} onClose={() => { setEmailProof(null); setError(null); setPasswordMismatch(false); }}>
+      busy={busy} onClose={() => { setEmailProof(null); setEmailDestination(""); setError(null); setPasswordMismatch(false); }}>
       {emailProof && <form className="mzt-form" onSubmit={submitEmail}>
         {error && <ErrorSignal presentation={error} appearance="edge" />}
         {emailProof.purpose !== "SET_PASSWORD" ? <label>Электронная почта
-          <Input type="email" name="email" autoComplete="email" defaultValue={emailProof.purpose === "CHANGE_EMAIL" ? "" : user?.email ?? ""}
-            readOnly={emailProof.purpose === "VERIFY_EMAIL" && !!user?.email} required />
+          <Input type="email" name="email" autoComplete="email" defaultValue={emailProof.purpose === "CHANGE_EMAIL" ? emailDestination : user?.email ?? ""}
+            readOnly={emailProof.purpose === "CHANGE_EMAIL" ? !!emailDestination : emailProof.purpose === "VERIFY_EMAIL" && !!user?.email} required />
         </label> : <>
           <p>После сохранения пароля потребуется войти заново на всех устройствах.</p>
           <label>Новый пароль<PasswordInput name="newPassword" autoComplete="new-password" minLength={12} maxLength={128} required /></label>
