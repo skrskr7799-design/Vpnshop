@@ -14,7 +14,7 @@ import stat
 import subprocess
 import sys
 import unicodedata
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 from uuid import UUID
 
 OPS = Path(__file__).resolve().parents[1]
@@ -747,6 +747,9 @@ def secret_format(name, fmt, path, data):
     if fmt == "smtp-url":
         try:
             url = urlsplit(value)
+            limits = parse_qs(url.query, keep_blank_values=True).get("vpnshopBatch", [])
+            require(not limits or (len(limits) == 1 and limits[0] in {"1", "2", "3", "4"}),
+                    f"Invalid SMTP batch limit in {name}")
             require(url.scheme in {"smtp", "smtps"} and url.hostname and not url.fragment and
                     (url.port is None or url.port > 0), f"Invalid SMTP URL in {name}")
         except ValueError:
