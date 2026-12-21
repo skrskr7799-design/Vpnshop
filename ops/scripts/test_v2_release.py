@@ -666,5 +666,42 @@ class CLITests(ReleaseFixtures):
         self.assertEqual(cli.migration_delta(self.history, self.history), [])
 
 
+class ImageDiagnostics(unittest.TestCase):
+    @patch.dict(os.environ, GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="2")
+    def test_publication_failures_are_classified_and_redacted(self):
+        secret = "Authorization: Bearer SECRET_DO_NOT_LOG"
+        digest = "sha256:" + "a" * 64
+        sha = "b" * 40
+        for stage in ("tag", "push", "pull", "inspect", "extract-digest", "verify-digest",
+                      "source-labels", "platform", "local-config", "registry-config", "compare-config"):
+            with self.subTest(stage=stage):
+                meta = {"Config": {"Labels": {"org.opencontainers.image.source": "https://github.com/" + release.REPOSITORY,
+                                              "org.opencontainers.image.revision": secret if stage == "source-labels" else sha}},
+                        "Os": "linux", "Architecture": "arm64" if stage == "platform" else "amd64",
+                        "RepoDigests": [] if stage == "verify-digest" else [release.REGISTRY + "/application@" + digest]}
+                calls = []
+                def stub(cmd, **kw):
+                    self.assertTrue(kw["capture_output"])
+                    step = cmd[1]
+                    if step == "image":
+                        step = "inspect" if "--format" not in cmd else "local-config" if cmd[-1].startswith("mzt-ci") else "registry-config"
+                    calls.append(step)
+                    if step == stage:
+                        raise subprocess.CalledProcessError(1, cmd, secret, "denied " + secret)
+                    if step == "push":
+                        return Mock(stdout=secret if stage == "extract-digest" else "digest: " + digest)
+                    if step == "inspect":
+                        return Mock(stdout=release.json.dumps([meta]))
+                    return Mock(stdout=secret if stage == "compare-config" and step == "registry-config" else digest)
+                stderr = io.StringIO()
+                with patch.object(release, "run", side_effect=stub), contextlib.redirect_stderr(stderr), \
+                        self.assertRaises(release.ReleaseError) as raised:
+                    release.publish_image("application", sha, "fixture")
+                message = stderr.getvalue() + str(raised.exception)
+                self.assertIn("image=application stage=" + stage + " category=", message)
+                self.assertNotIn("SECRET", message)
+                self.assertLessEqual(calls.count("push"), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
