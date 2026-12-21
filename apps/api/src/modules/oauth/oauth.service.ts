@@ -75,6 +75,9 @@ export async function linkProfile(claims: AuthClaims, provider: AuthProvider, pr
         where: { provider_providerId: { provider, providerId: profile.providerId } },
       });
       if (existing && existing.userId !== user.id) throw new AppError(409, "IDENTITY_TAKEN");
+      // REPLACE must introduce a different subject. Re-enabling a detached
+      // subject is LINK, even if the caller independently has REPLACE permission.
+      if (replace && existing) throw new AppError(409, "PROVIDER_ALREADY_LINKED");
       if (existing && !existing.loginDetached) return;
       const previous = await db.authIdentity.findUnique({ where: { userId_provider: { userId: user.id, provider } } });
       if (!existing?.loginDetached && !!previous !== replace) {

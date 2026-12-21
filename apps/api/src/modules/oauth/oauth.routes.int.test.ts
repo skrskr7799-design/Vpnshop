@@ -488,3 +488,45 @@ it.each(["fresh", "missing", "revoked", "occupied", "session"] as const)(
       .toBe(scenario === "fresh" ? "78901" : "12345");
     expect(location(await callback(tgApp, "telegram", query, cookies))).toContain("OAUTH_STATE");
   });
+
+it.each([
+  { replace: false, same: true, link: true, replacement: false, allowed: true },
+  { replace: false, same: false, link: true, replacement: false, allowed: false },
+  { replace: true, same: true, link: false, replacement: true, allowed: false },
+  { replace: true, same: false, link: false, replacement: true, allowed: true },
+  { replace: true, same: true, link: true, replacement: true, allowed: false },
+] as const)("detached Telegram uses independent LINK/REPLACE permissions: %j", async scenario => {
+  const { initialIdentity } = await import("../auth/identity-policy");
+  const user = await createUser();
+  const sid = randomUUID();
+  const expiresAt = new Date(Date.now() + 180_000);
+  const original = await prisma.authIdentity.create({ data: {
+    userId: user.id, provider: "TELEGRAM", providerId: "12345",
+    verifiedAt: new Date(), loginDetached: true,
+  } });
+  await prisma.adminOperationalSettings.create({ data: { id: "default", identityRules: {
+    ...initialIdentity, linkTelegram: scenario.link, replaceTelegram: scenario.replacement,
+  } } });
+  await prisma.sessionFamily.create({ data: { id: sid, userId: user.id, expiresAt } });
+  const proof = await prisma.identityProof.create({ data: {
+    familyId: sid, target: "TELEGRAM", purpose: scenario.replace ? "REPLACE" : "LINK", expiresAt,
+  } });
+  const access = await signAccessToken({ userId: user.id, role: "USER", sid });
+  const begin = await tgApp.inject({ method: "POST", url: "/api/auth/oauth/telegram/link", cookies: { vpn_at: access },
+    headers: { "idempotency-key": randomUUID() }, payload: { confirmationId: proof.id, replace: scenario.replace } });
+  expect(begin.statusCode, begin.body).toBe(200);
+  const url = new URL(begin.json().authorizeUrl);
+  idp.challenge = url.searchParams.get("code_challenge")!;
+  const cookies = { vpn_at: access, ...Object.fromEntries(begin.cookies.map(c => [c.name, c.value])) };
+  const query = "code=abc&state=" + url.searchParams.get("state");
+  const second = Math.ceil(Date.now() / 1000);
+  await new Promise(resolve => setTimeout(resolve, Math.max(0, second * 1000 - Date.now() + 5)));
+  idp.idToken = () => signToken({ sub: "fixture", id: scenario.same ? 12345 : 78901, auth_time: second },
+    "https://oauth.telegram.org", "123456789");
+  const response = await callback(tgApp, "telegram", query, cookies);
+  expect(location(response)).toContain(scenario.allowed ? "linked=telegram" : "error=PROVIDER_ALREADY_LINKED");
+  const current = await prisma.authIdentity.findUniqueOrThrow({ where: { id: original.id } });
+  expect(current.loginDetached).toBe(!scenario.allowed);
+  expect(current.providerId).toBe(scenario.allowed && !scenario.same ? "78901" : "12345");
+  expect(location(await callback(tgApp, "telegram", query, cookies))).toContain("OAUTH_STATE");
+});
