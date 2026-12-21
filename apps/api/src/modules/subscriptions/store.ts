@@ -131,40 +131,51 @@ export async function projectAssignment(db: Db, subscription: Subscription, now:
     where: { id: subscription.id }, data: { revision: assignment.revision, nextBoundaryAt },
   });
   await db.fulfillmentJob.create({ data: { assignmentId: assignment.id, nextAttemptAt: now } });
-  await wakeWorker(db);
+  await wakeWorker(db, assignment.enabled && !assignment.internalSquads.length && !subscription.adoptedProfile && !issued);
   return assignment;
 }
 
-// A missed tick projects the current interval directly; history retains earlier revisions.
+// Shared by the advisory scan and the authoritative locked selection. Old revisions,
+// intentionally empty adopted profiles and dispatched creates never consume page slots.
+export const pausedSource = Prisma.sql`
+  FROM "DesiredAssignment" a
+  JOIN "Subscription" s ON s.id = a."subscriptionId" AND s.revision = a.revision
+  WHERE a.enabled AND cardinality(a."internalSquads") = 0 AND NOT s."adoptedProfile"
+    AND NOT EXISTS (SELECT 1 FROM "PanelBinding" b WHERE b."subscriptionId" = s.id
+      AND (b."remoteUserId" IS NOT NULL OR b."createDispatched"))`;
+
+// Reserve at least half of a mixed pass for calendar transitions. Unused capacity
+// goes to recovery. Each ID is attempted once, including locked and unchanged rows.
 export async function refreshDueAssignments(limit = 20, recoverPausedAssignments = false,
   stopping = () => false, pausedIds?: string[]) {
+  const candidates = recoverPausedAssignments ? pausedIds ?? (await prisma.$queryRaw<{ id: string }[]>`
+    SELECT a.id ${pausedSource} ORDER BY a.id LIMIT ${limit}`).map(row => row.id) : [];
+  const boundaryLimit = pausedIds ? limit - candidates.length : limit - Math.min(candidates.length, Math.floor(limit / 2));
   let processed = 0;
-  // Keep a slot for recovery even during a sustained stream of boundaries.
-  const recover = recoverPausedAssignments && pausedIds?.length !== 0;
-  const boundaryLimit = recover && limit > 1 ? limit - 1 : limit;
-  for (const paused of recover ? [false, true] : [false]) {
-    while (processed < (paused ? limit : boundaryLimit)) {
-      if (stopping()) return processed;
-      const changed = await subscriptionTransaction(async db => {
-        const [subscription] = paused ? await db.$queryRaw<Subscription[]>`
-          SELECT s.* FROM "DesiredAssignment" a
-          JOIN "Subscription" s ON s.id = a."subscriptionId" AND s.revision = a.revision
-          WHERE a.enabled AND cardinality(a."internalSquads") = 0 AND NOT s."adoptedProfile"
-            ${pausedIds ? Prisma.sql`AND a.id = ANY(${pausedIds}::text[])` : Prisma.empty}
-            AND NOT EXISTS (SELECT 1 FROM "PanelBinding" b WHERE b."subscriptionId" = s.id
-              AND (b."remoteUserId" IS NOT NULL OR b."createDispatched"))
-          ORDER BY a.id LIMIT 1 FOR UPDATE OF s SKIP LOCKED` : await db.$queryRaw<Subscription[]>`
-          SELECT s.* FROM "Subscription" s
-          WHERE s."nextBoundaryAt" <= (statement_timestamp() AT TIME ZONE 'UTC')
-            AND s."nextBoundaryAt" <= (clock_timestamp() AT TIME ZONE 'UTC')
-          ORDER BY s."nextBoundaryAt", s.id LIMIT 1 FOR UPDATE SKIP LOCKED`;
-        if (!subscription) return false;
-        await projectAssignment(db, subscription, await dbNow(db), "PERIOD_BOUNDARY");
-        return true;
-      });
-      if (!changed) break;
-      processed++;
-    }
+  while (processed < boundaryLimit && !stopping()) {
+    const changed = await subscriptionTransaction(async db => {
+      const [subscription] = await db.$queryRaw<Subscription[]>`
+        SELECT s.* FROM "Subscription" s
+        WHERE s."nextBoundaryAt" <= (statement_timestamp() AT TIME ZONE 'UTC')
+          AND s."nextBoundaryAt" <= (clock_timestamp() AT TIME ZONE 'UTC')
+        ORDER BY s."nextBoundaryAt", s.id LIMIT 1 FOR UPDATE SKIP LOCKED`;
+      if (!subscription) return false;
+      await projectAssignment(db, subscription, await dbNow(db), "PERIOD_BOUNDARY");
+      return true;
+    });
+    if (!changed) break;
+    processed++;
+  }
+  for (const id of candidates.slice(0, limit - processed)) {
+    if (stopping()) break;
+    const changed = await subscriptionTransaction(async db => {
+      const [subscription] = await db.$queryRaw<Subscription[]>`
+        SELECT s.* ${pausedSource} AND a.id = ${id} FOR UPDATE OF s SKIP LOCKED`;
+      if (!subscription) return false;
+      const projected = await projectAssignment(db, subscription, await dbNow(db), "PERIOD_BOUNDARY");
+      return projected.revision !== subscription.revision;
+    });
+    if (changed) processed++;
   }
   return processed;
 }

@@ -3,7 +3,7 @@ import { prisma } from "../../lib/prisma";
 import { deliverCampaignBatch } from "../admin/audience-campaigns";
 import { publishCandidates } from "../commerce/offer-publications";
 import { schemaReady } from "../health/health.routes";
-import { refreshDueAssignments } from "../subscriptions/store";
+import { pausedSource, refreshDueAssignments } from "../subscriptions/store";
 
 // The first two offers always wake the consumer. Only a sustained stream
 // shares a timer. New subscription, campaign and catch-up hints bypass it.
@@ -45,14 +45,14 @@ type Deadlines = {
 
 // A hint can only cause a read. The locking predicates, clocks and authorization
 // checks in the existing processors still decide whether anything can be done.
-export async function workerMaintenance(panel: boolean, stopping: () => boolean, after?: string) {
+export async function workerMaintenance(panel: boolean, stopping: () => boolean, after?: string, scanPaused = true) {
   const started = performance.now();
   const [row] = await prisma.$queryRaw<Deadlines[]>`
     SELECT ${schemaReady} AS ready, statement_timestamp() AT TIME ZONE 'UTC' AS now,
-      ${panel ? Prisma.sql`ARRAY(
-        SELECT id FROM "DesiredAssignment" WHERE enabled AND cardinality("internalSquads") = 0
-          ${after ? Prisma.sql`AND id > ${after}` : Prisma.empty}
-        ORDER BY id LIMIT 128
+      ${panel && scanPaused ? Prisma.sql`ARRAY(
+        SELECT a.id ${pausedSource}
+          ${after ? Prisma.sql`AND a.id > ${after}` : Prisma.empty}
+        ORDER BY a.id LIMIT 21
       )` : Prisma.sql`ARRAY[]::text[]`} AS paused,
       (SELECT min("nextBoundaryAt") FROM "Subscription") AS boundary,
       (SELECT json_agg(due ORDER BY due."dueAt", due.id) FROM (
@@ -80,15 +80,17 @@ export async function workerMaintenance(panel: boolean, stopping: () => boolean,
   if (!row?.ready) throw new Error("NO_WORKER_SCHEDULE");
   const { now, boundary, publication, campaign, panelDue } = row;
   let processed = 0;
-  // A committed projection already wakes this consumer. Sweep a bounded keyset on
-  // startup, notification and fallback so old or adopted empty groups cannot pin the head.
-  if (!stopping() && (row.paused.length || (boundary && boundary <= now))) {
-    processed += await refreshDueAssignments(20, panel, stopping, row.paused);
+  // One extra ID tells us whether to continue. Never move past an unattempted ID.
+  const due = boundary && boundary <= now;
+  const page = row.paused.slice(0, due ? 10 : 20);
+  if (!stopping() && (page.length || due)) {
+    processed += await refreshDueAssignments(20, panel, stopping, page);
   }
   if (!stopping() && row.offers) processed += await publishCandidates(row.offers, stopping);
   if (!stopping() && campaign) processed += await deliverCampaignBatch();
   const elapsed = performance.now() - started;
   const offerMs = publication ? Math.max(1, +publication - +now - elapsed) : Infinity;
   const next = Math.min(...[boundary, panelDue].flatMap(at => at && at > now ? [+at - +now] : []));
-  return { processed, after: row.paused.length === 128 ? row.paused.at(-1) : undefined, campaign, fullBatch: row.offers?.length === 10, offerMs, delay: Math.max(1, next - elapsed) };
+  return { processed, after: row.paused.length > page.length ? page.at(-1) : undefined,
+    foundPaused: page.length > 0, campaign, fullBatch: row.offers?.length === 10, offerMs, delay: Math.max(1, next - elapsed) };
 }

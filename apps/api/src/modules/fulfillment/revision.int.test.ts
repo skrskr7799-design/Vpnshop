@@ -2781,3 +2781,46 @@ it("requires fresh OWNER approval after a reserved contact write never reaches t
     expect(await prisma.periodGrant.count()).toBe(1);
   } finally { await app.close(); }
 });
+
+it("recovers every current empty assignment across a locked head, mixed boundaries, lost hints and restart", async () => {
+  const now = new Date(), future = new Date(+now + 86_400_000), past = new Date(+now - 60_000);
+  const rows = Array.from({ length: 300 }, (_, i) => ({
+    id: String(i).padStart(3, "0"), adopted: i < 10, due: i >= 160,
+  }));
+  await prisma.user.createMany({ data: rows.map(({ id }) => ({ id })) });
+  await prisma.subscription.createMany({ data: rows.map(({ id, adopted, due }) => ({
+    id, userId: id, revision: 2, adoptedProfile: adopted, nextBoundaryAt: due ? past : future,
+  })) });
+  await prisma.periodGrant.createMany({ data: rows.map(({ id, due }) => ({
+    id, subscriptionId: id, adminCommandId: randomUUID(), serial: 1, calendarVersion: 1,
+    deviceLimit: 3, startAt: new Date(+past - 60_000), endAt: due ? past : future, createdAt: now,
+  })) });
+  await prisma.desiredAssignment.createMany({ data: rows.flatMap(({ id, due }) => [1, 2].map(revision => ({
+    id: revision + id, subscriptionId: id, grantId: id, revision, reason: "PERIOD_BOUNDARY",
+    enabled: true, internalSquads: due && revision === 2 ? [squad] : [], deviceLimit: 3, createdAt: now,
+    expiresAt: due ? past : future, nextBoundaryAt: due ? past : future,
+  }))) });
+  const start = () => createFulfillmentWorker({ scheduled: true, panel: fixture.panel, panelReady: async () => false,
+    internalSquadUuids: [squad], log: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } });
+  let worker = start();
+  // No NOTIFY. A row lock must not cause the rest of the page to be skipped.
+  await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "Subscription" WHERE id = '010' FOR UPDATE`;
+    expect(await worker.tick()).toBe(19);
+    expect(await prisma.subscription.count({ where: { revision: 3, id: { lt: "160" } } })).toBe(9);
+    expect(await prisma.subscription.count({ where: { revision: 3, id: { gte: "160" } } })).toBe(10);
+  });
+  expect(await worker.tick()).toBe(20);
+  expect((await prisma.subscription.findUniqueOrThrow({ where: { id: "029" } })).revision).toBe(3);
+  worker = start();
+  for (let i = 0; i < 14; i++) await worker.tick();
+  expect(await worker.tick()).toBe(0);
+  expect(await start().tick()).toBe(0);
+  expect(await prisma.subscription.count({ where: { revision: 2, adoptedProfile: true, adoptedSquads: { isEmpty: true } } })).toBe(10);
+  expect(await prisma.desiredAssignment.count({ where: { revision: 3, internalSquads: { equals: [squad] } } })).toBe(150);
+  expect(await prisma.desiredAssignment.count({ where: { revision: 3, enabled: false } })).toBe(140);
+  expect(await prisma.desiredAssignment.count()).toBe(890);
+  expect(await prisma.periodGrant.count()).toBe(300);
+  expect(await prisma.fulfillmentJob.count()).toBe(290);
+  expect(fixture.panel.createUser).not.toHaveBeenCalled();
+});

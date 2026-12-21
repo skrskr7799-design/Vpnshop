@@ -1,7 +1,8 @@
 import type { Prisma } from "@prisma/client";
 
 // Constant, non-identifying hints only. Always call inside the durable write transaction.
-export function wakeWorker(tx: Prisma.TransactionClient) {
+export function wakeWorker(tx: Prisma.TransactionClient, paused = false) {
+  if (paused) return tx.$executeRaw`SELECT pg_notify('mzt_worker_wake', 'paused')`;
   return tx.$executeRaw`SELECT pg_notify('mzt_worker_wake', '')`;
 }
 
