@@ -139,8 +139,9 @@ export function createFulfillmentWorker(options: WorkerOptions) {
           if (i + 1 === limit) nextDelay = Math.min(nextDelay, 50);
         }
       } else {
-        // A continuation may have pending revisions even if its own scans are empty.
-        nextDelay = Math.min(nextDelay, 50);
+        // The preceding slice already yielded. Do not charge a second 50 ms
+        // sleep for resuming the cursor before returning to the revision queue.
+        nextDelay = 1;
       }
       if (phase === "access") {
         if (!budget()) return count;

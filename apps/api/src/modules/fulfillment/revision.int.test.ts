@@ -2425,12 +2425,26 @@ it.each(["negative","incomplete","positive"] as const)("fresh targeted discovery
 });
 
 it.each(["off","paid","lost","refunded","revoked","duplicate","forbidden","truncated","race","mismatch","discovery","offline"])
-("commercial creation through the HTTP adapter: %s", async mode => {
+("commercial creation through the HTTP adapter: %s", async mode => commercialFixture(mode));
+
+// Opt-in lab only. Same disposable suite, captures, HTTP adapter and assertions.
+if (process.env.RM02_PAID_LAB === "1") {
+  for (const round of [1, 2, 3]) for (const latency of [10, 50, 100, 250, 500]) {
+    for (const mode of ["paid", "lost"]) {
+      it(`RM02 ${round} ${latency}ms ${mode}`, () => commercialFixture(mode, latency));
+    }
+  }
+}
+
+async function commercialFixture(mode: string, latency = 0) {
+  let requests = 0;
   const { origin, instance } = fixture.panel;
   let posts = 0;
   let remote: Record<string, unknown> | undefined;
   let outage = mode === "offline";
   const server = createServer(async (req, res) => {
+    requests++;
+    if (latency) await new Promise(resolve => setTimeout(resolve, latency));
     const url = new URL(req.url!, "http://localhost");
     const send = (response: unknown, status = 200) => {
       res.writeHead(status, { "content-type": "application/json" });
@@ -2478,13 +2492,19 @@ it.each(["off","paid","lost","refunded","revoked","duplicate","forbidden","trunc
       await prisma.paymentTransaction.create({ data: { ...capture, id: randomUUID(), kind: "REFUND",
         movementKey: randomUUID(), originalMovementKey: capture.movementKey } });
     }
-    const run = async () => processRevision((await claimRevision(randomUUID(), 15000))!, panel);
+    const run = async (stage = "first") => {
+      const started = performance.now();
+      const before = requests;
+      await processRevision((await claimRevision(randomUUID(), 15000))!, panel);
+      if (latency) console.info("RM02_PAID", JSON.stringify({ mode, latency, stage, requests: requests - before,
+        elapsed: Math.round(performance.now() - started) }));
+    };
     await run();
     if (["lost","race","offline"].includes(mode)) {
       outage = false;
       expect((await jobFor()).status).toBe(mode === "offline" ? "RETRY_WAIT" : "VERIFY_PENDING");
       await due();
-      await run();
+      await run("recover");
     }
     const success = ["paid","lost","offline"].includes(mode);
     expect(posts).toBe(success || mode === "race" || mode === "mismatch" ? 1 : 0);
@@ -2494,10 +2514,16 @@ it.each(["off","paid","lost","refunded","revoked","duplicate","forbidden","trunc
       expect(remote).toMatchObject({ email: user.email, expireAt: grant.endAt.toISOString(), hwidDeviceLimit: 5 });
       expect((await binding()).commercialReservation).toMatchObject({ assignmentId: (await jobFor()).assignmentId });
     }
+    if (latency) {
+      await due();
+      await run("sync");
+      expect(posts).toBe(1);
+      expect((await jobFor()).status).toBe("CONFIRMED");
+    }
     expect(await prisma.periodGrant.count()).toBe(1);
     expect(await prisma.orderAllocation.count()).toBe(1);
   } finally { server.closeAllConnections(); server.close(); }
-});
+}
 
 it("commercial creation policy binds OWNER approval to a version, instance and unique issuance squad", async () => {
   const panel = { ...initialPanel(fixture,squad), searchVisibleContacts: vi.fn(), updateContacts: vi.fn() };
