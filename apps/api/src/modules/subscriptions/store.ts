@@ -2,7 +2,7 @@ import { effectiveLimit } from "../subscriptions/device-policy";
 import { AppError } from "../../lib/errors";
 import { wakeWorker } from "../../lib/wake";
 import { randomUUID } from "node:crypto";
-import type { Prisma, Subscription } from "@prisma/client";
+import { Prisma, type Subscription } from "@prisma/client";
 import { stagingPanelSettings } from "../../config/staging-panel";
 import { prisma } from "../../lib/prisma";
 import { dbNow } from "../commerce/offers";
@@ -136,24 +136,35 @@ export async function projectAssignment(db: Db, subscription: Subscription, now:
 }
 
 // A missed tick projects the current interval directly; history retains earlier revisions.
-export async function refreshDueAssignments(limit = 20, recoverPausedAssignments = false, stopping = () => false) {
+export async function refreshDueAssignments(limit = 20, recoverPausedAssignments = false,
+  stopping = () => false, pausedIds?: string[]) {
   let processed = 0;
-  for (; processed < limit; processed++) {
-    if (stopping()) break;
-    const changed = await subscriptionTransaction(async db => {
-      const [subscription] = await db.$queryRaw<Subscription[]>`
-        SELECT s.* FROM "Subscription" s WHERE s."nextBoundaryAt" <= (clock_timestamp() AT TIME ZONE 'UTC')
-        OR (${recoverPausedAssignments} AND EXISTS (
-          SELECT 1 FROM "DesiredAssignment" a WHERE a."subscriptionId" = s.id AND a.revision = s.revision
-            AND NOT s."adoptedProfile" AND a.enabled AND cardinality(a."internalSquads") = 0
-            AND NOT EXISTS (SELECT 1 FROM "PanelBinding" b WHERE b."subscriptionId" = s.id AND (b."remoteUserId" IS NOT NULL OR b."createDispatched"))
-        ))
-        ORDER BY s."nextBoundaryAt", s.id LIMIT 1 FOR UPDATE SKIP LOCKED`;
-      if (!subscription) return false;
-      await projectAssignment(db, subscription, await dbNow(db), "PERIOD_BOUNDARY");
-      return true;
-    });
-    if (!changed) break;
+  // Keep a slot for recovery even during a sustained stream of boundaries.
+  const recover = recoverPausedAssignments && pausedIds?.length !== 0;
+  const boundaryLimit = recover && limit > 1 ? limit - 1 : limit;
+  for (const paused of recover ? [false, true] : [false]) {
+    while (processed < (paused ? limit : boundaryLimit)) {
+      if (stopping()) return processed;
+      const changed = await subscriptionTransaction(async db => {
+        const [subscription] = paused ? await db.$queryRaw<Subscription[]>`
+          SELECT s.* FROM "DesiredAssignment" a
+          JOIN "Subscription" s ON s.id = a."subscriptionId" AND s.revision = a.revision
+          WHERE a.enabled AND cardinality(a."internalSquads") = 0 AND NOT s."adoptedProfile"
+            ${pausedIds ? Prisma.sql`AND a.id = ANY(${pausedIds}::text[])` : Prisma.empty}
+            AND NOT EXISTS (SELECT 1 FROM "PanelBinding" b WHERE b."subscriptionId" = s.id
+              AND (b."remoteUserId" IS NOT NULL OR b."createDispatched"))
+          ORDER BY a.id LIMIT 1 FOR UPDATE OF s SKIP LOCKED` : await db.$queryRaw<Subscription[]>`
+          SELECT s.* FROM "Subscription" s
+          WHERE s."nextBoundaryAt" <= (statement_timestamp() AT TIME ZONE 'UTC')
+            AND s."nextBoundaryAt" <= (clock_timestamp() AT TIME ZONE 'UTC')
+          ORDER BY s."nextBoundaryAt", s.id LIMIT 1 FOR UPDATE SKIP LOCKED`;
+        if (!subscription) return false;
+        await projectAssignment(db, subscription, await dbNow(db), "PERIOD_BOUNDARY");
+        return true;
+      });
+      if (!changed) break;
+      processed++;
+    }
   }
   return processed;
 }

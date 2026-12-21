@@ -699,6 +699,19 @@ it("continues local maintenance and keeps external leases untouched while the co
   expect(await prisma.paymentTransaction.count()).toBe(1);
 });
 
+it("finds a paused assignment on scheduled startup without relying on a delivered wake", async () => {
+  vi.stubEnv("REMNAWAVE_ENABLED", "false");
+  await (await booking()).capture();
+  vi.stubEnv("REMNAWAVE_ENABLED", "true");
+  const worker = createFulfillmentWorker({ scheduled: true, panel: fixture.panel,
+    panelReady: async () => false, internalSquadUuids: [squad], log: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } });
+  expect(await worker.tick()).toBe(1);
+  expect(await worker.tick()).toBe(0);
+  expect(await prisma.desiredAssignment.count()).toBe(2);
+  expect(await prisma.periodGrant.count()).toBe(1);
+  expect(fixture.panel.createUser).not.toHaveBeenCalled();
+});
+
 it("retains a paid obligation while the panel is paused and recovers its squad profile on resume", async () => {
   vi.stubEnv("REMNAWAVE_ENABLED", "false");
   vi.stubEnv("REMNAWAVE_STAGING_TOKEN", "");

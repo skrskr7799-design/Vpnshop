@@ -19,7 +19,12 @@ export class PermanentMailError extends Error {}
 
 export async function deliverNext(send: (mail: Mail, id: string) => Promise<void>) {
   const leaseId = randomUUID();
-  await prisma.notificationOutbox.deleteMany({ where: { expiresAt: { lte: new Date() } } });
+  // Remaining expired rows keep the deadline due. Never lease one for delivery.
+  await prisma.$executeRaw`
+    DELETE FROM "NotificationOutbox" WHERE id IN (
+      SELECT id FROM "NotificationOutbox" WHERE "expiresAt" <= ${new Date()}
+      ORDER BY "expiresAt", id LIMIT 256 FOR UPDATE SKIP LOCKED
+    )`;
   const [entry] = await prisma.$queryRaw<{ id: string; payload: string }[]>`
     WITH candidate AS (
       SELECT id FROM "NotificationOutbox"

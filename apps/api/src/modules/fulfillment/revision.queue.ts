@@ -44,6 +44,7 @@ export async function claimRevision(owner: string, leaseMs: number, waitForSquad
             AND b."remoteUserId" IS NOT NULL AND b."confirmedRevision" IS NOT NULL))
         AND (l."jobId" IS NULL OR l."expiresAt" <= clock_timestamp())
         AND (j.status = 'RUNNING' OR (j.status IN ('PENDING','CONFIRMED','VERIFY_PENDING','RETRY_WAIT')
+          AND j."nextAttemptAt" <= (statement_timestamp() AT TIME ZONE 'UTC')
           AND j."nextAttemptAt" <= (clock_timestamp() AT TIME ZONE 'UTC')))
       ORDER BY j."nextAttemptAt", j.id LIMIT 1 FOR UPDATE OF s, j SKIP LOCKED`;
     if (!row) return null;

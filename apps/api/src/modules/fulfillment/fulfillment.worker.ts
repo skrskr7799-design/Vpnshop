@@ -28,6 +28,7 @@ export function createFulfillmentWorker(options: WorkerOptions) {
     options.log.warn({ reasonCode: "WORKER_LISTEN_FALLBACK" }, "Using bounded polling"), publications.coalesce);
   let nextDelay = pollMs;
   let idleDelay = pollMs;
+  let pausedAfter: string | undefined;
   let nextRoutine = 0;
   let campaignBatch = false;
   let dueAt = Infinity;
@@ -71,7 +72,8 @@ export function createFulfillmentWorker(options: WorkerOptions) {
     if (stopping) return 0;
     let localProcessed = 0;
     if (options.scheduled) {
-      const local = await workerMaintenance(!!options.panel, () => stopping);
+      const local = await workerMaintenance(!!options.panel, () => stopping, pausedAfter);
+      pausedAfter = local.after;
       dueAt = performance.now() + Math.min(local.delay, publications.delay(local.offerMs));
       campaignBatch = local.campaign;
       if (local.fullBatch && local.processed > 0) nextDelay = Math.min(nextDelay, 100);
