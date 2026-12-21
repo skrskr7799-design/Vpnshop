@@ -54,7 +54,7 @@ case "$mode" in
 INSERT INTO "User"(id,"updatedAt") SELECT gen_random_uuid(),now() FROM generate_series(1,110);
 INSERT INTO "Subscription"(id,"userId",revision,"nextBoundaryAt") SELECT id,id,1,now()+interval '3 days' FROM "User";
 INSERT INTO "DesiredAssignment"(id,"subscriptionId",revision,enabled,reason,"createdAt") SELECT id,id,1,false,'PERIOD_BOUNDARY',now() FROM "Subscription";
-INSERT INTO "FulfillmentJob"(id,"assignmentId",status,"nextAttemptAt") SELECT id,id,'CONFIRMED',now()+interval '1 day' FROM "DesiredAssignment";
+INSERT INTO "FulfillmentJob"(id,"assignmentId",status,"completedAt","nextAttemptAt") SELECT id,id,'CONFIRMED',now(),now()+interval '1 day' FROM "DesiredAssignment";
 SQL
     echo "CREATE TABLE rm01_disposable (id int)" | sql
     if [[ $mode == live ]]; then

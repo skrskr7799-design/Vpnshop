@@ -445,6 +445,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
     writeAmbiguous = false;
     const extension = user && target.desired.expiresAt && user.expiresAt > target.desired.expiresAt;
     const settled = await settleRevision(job, panel.instance, {
+      readOnlyMatch: !sentWrite && !contactConflict && !extension,
       legacyBinding, importExtension: !!(panel.importExtensions && extension && !sentWrite && !contactConflict && binding.confirmedRevision === job.revision),
       status: "CONFIRMED", code: contactConflict ? "PANEL_CONTACT_CONFLICT" : extension ? "PANEL_EXTENSION_OBSERVED" : "MATCHED", delayMs: panel.syncIntervalMs ?? driftIntervalMs, observed, observedAt,
       bindingPatch: disableConfirmed ? { disabledByShop: true } : target.desired.enabled ? { disabledByShop: false } : undefined,

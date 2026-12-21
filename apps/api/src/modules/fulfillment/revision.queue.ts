@@ -200,7 +200,7 @@ export function markDispatch(job: RevisionJob, budgetMs: number, changes?:
   }, !!legacy || (!!changes && ("firstCreate" in changes || "contact" in changes)), initial || !!commercial, true);
 }
 
-type Outcome = { legacyBinding?: PanelBinding; status: JobStatus; code: string; delayMs: number; observed?: PanelUser | null;
+type Outcome = { readOnlyMatch?: boolean; legacyBinding?: PanelBinding; status: JobStatus; code: string; delayMs: number; observed?: PanelUser | null;
   observedAt?: Date; importExtension?: boolean; importExpired?: boolean; bindingPatch?: Prisma.PanelBindingUpdateInput };
 
 export async function settleRevision(job: RevisionJob, panelInstance: string, result: Outcome) {
@@ -233,7 +233,10 @@ export async function settleRevision(job: RevisionJob, panelInstance: string, re
     } });
     // A distant drift check cannot become due before the next fallback scan.
     // New projections below publish their own transactional hints.
-    if (status !== "CONFIRMED" || result.delayMs <= POLL_INTERVAL_MS) await wakeWorker(db);
+    const drift = row.completedAt !== null && row.lastError === null && job.attempts === 1 &&
+      status === "CONFIRMED" && result.readOnlyMatch &&
+      result.delayMs > POLL_INTERVAL_MS;
+    if (!drift) await wakeWorker(db);
     if (superseded) return false;
     if (result.observed !== undefined) {
       const user = result.observed;
