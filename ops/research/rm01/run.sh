@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 mode=${1:-hot}
 profile=${2:-quick}
-case "$mode" in integrated|smtp|restart|live|mail-review|scheduling|hot|paused|mixed|observations|wal|pool|memory|heartbeat|recovery) ;; *) exit 2 ;; esac
+case "$mode" in stack|physical|capacity|growth|ten|integrated|smtp|restart|live|mail-review|scheduling|hot|paused|mixed|observations|wal|pool|memory|heartbeat|recovery) ;; *) exit 2 ;; esac
 case "$profile" in quick|full) ;; *) exit 2 ;; esac
 root=$(git rev-parse --show-toplevel)
 here=$(cd "$(dirname "$(realpath "$0")")" && pwd)
@@ -13,11 +13,18 @@ out=$(mktemp -d)
 echo "Results: $out"
 pw=$(openssl rand -hex 24)
 launch=()
+mounts=()
+if [[ $mode == physical ]]; then
+  mounts=(--tmpfs /lab:rw,size=3300m,mode=1777)
+  launch=(-c summarize_wal=on -c archive_mode=on -c 'archive_command=mkdir -p /lab/archive && cp %p /lab/archive/%f')
+fi
+volume=4400
+if [[ $mode == ten ]]; then volume=5200; launch=(-c max_wal_size=128MB); fi
 if [[ $mode == restart ]]; then
   # Keep tmpfs mounted across one clean postmaster restart.
   launch=(sh -c 'docker-entrypoint.sh postgres "$@" & wait "$!"; sleep 5; exec docker-entrypoint.sh postgres "$@"' lab)
 fi
-id=$(docker run -d --rm --tmpfs /var/lib/postgresql/data:rw,size=4400m \
+id=$(docker run -d --rm "${mounts[@]}" --tmpfs /var/lib/postgresql/data:rw,size=${volume}m \
   --cpus 1.5 --memory 5500m -p 127.0.0.1::5432 -e POSTGRES_PASSWORD="$pw" \
   postgres:17-alpine@sha256:526f86d93c6ea08fd3f1fe5605650cacc781b2c6013169a0ad8f42c7d3d84f32 \
   "${launch[@]}" -c max_connections=60 -c shared_buffers=128MB -c work_mem=4MB -c shared_preload_libraries=pg_stat_statements)
@@ -49,6 +56,21 @@ SQL
 size=1000
 [[ $profile == full ]] && size=50000
 case "$mode" in
+  ten) source "$here/observations.sh" ;;
+  physical|stack|capacity|growth)
+    for role in public admin worker billing notifications backup monitor; do
+      echo "CREATE ROLE mzt_$role" | sql
+    done
+    sql < "$root/ops/db/grants.sql"
+    case "$mode" in
+      capacity|physical) source "$here/$mode.sh" ;;
+      growth) source "$here/integrated.sh" ;;
+      stack)
+        source "$here/growth.sh"
+        seed_growth
+        "${lab[@]}" DATABASE_URL="postgresql://mzt_monitor:$pw@127.0.0.1:$port/postgres" \
+          python3 "$here/stack.py" "$id" "$out" "$profile" >"$out/stack.jsonl" ;;
+    esac ;;
   integrated) source "$here/integrated.sh" ;;
   smtp|live|mail-review|scheduling)
     sql <<SQL

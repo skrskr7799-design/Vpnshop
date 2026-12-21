@@ -3,7 +3,7 @@ import { it, expect, vi } from "vitest";
 import { randomUUID as uuid } from "node:crypto";
 import { createServer } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { prisma as db } from "../lib/prisma";
 import { paidOrder, paidScope } from "./revision-panel";
 import { createSession } from "../modules/auth/session.service";
@@ -134,6 +134,12 @@ it("integrated",async()=>{
   const app=await buildApp({panel}),back=await buildTestAdminApp();
   const adminApi=as(back,admin.sessionToken);
   const session=await createSession(paid,{});
+  const variant=process.env.VARIANT;
+  const mail=await import("../modules/mail/outbox");
+  const {mailTurn}=await import("../lib/periodic");
+  if(variant!=="standard")for(let i=0;i<16;i++){
+    await db.$transaction(tx=>mail.enqueueMail(tx,{to:"fixture@example.invalid",subject:"fixture",text:"offline"},future));
+  }
   const started=performance.now(), samples={}, kinds=new Map(rows.map(r=>[r.id,r.kind]));
   kinds.set(paid.id,"paid");
   let reviewHttp=0,reviewSql=0,reviewUpdates=0;
@@ -159,12 +165,20 @@ it("integrated",async()=>{
   timed(subs,"refreshDueAssignments","projection");
   const worker=createFulfillmentWorker({scheduled:true,panel,panelReady:gate,waitForSquadProfile:true,log:console,internalSquadUuids:[squad]});
   const snapshot=async()=> (await db.$queryRaw`SELECT pg_current_wal_insert_lsn()::text AS wal,n_dead_tup::int AS dead FROM pg_stat_user_tables WHERE relname='PanelBinding'`)[0];
-  const initial=await snapshot(),cpu=process.cpuUsage(),api=[],staff=[];
+  const throttle=()=>Number(readFileSync("/sys/fs/cgroup/cpu.stat","utf8").match(/throttled_usec (\d+)/)?.[1]??0);
+  const initial=await snapshot(),cpu=process.cpuUsage(),api=[],staff=[],initialThrottle=throttle(),initialCalls=count.sql;
+  let lockSamples=0;
   let inventoryCount=0;
   try{
+    let sent=0,nextMail=0;
+    if(variant!=="standard")writeFileSync(process.env.PREFIX+".go","");
     worker.start();
     do{
       await sleep(250);
+      if(variant!=="standard" && performance.now()>=nextMail && sent<16){
+        nextMail=performance.now()+3000;
+        await mailTurn(check=>mail.deliverNext(async()=>{sent++},check),()=>false,4,performance.now());
+      }
       if(api.length<50 && (api.length<5 || Math.floor((performance.now()-started)/2000)>=api.length-4)){
         let t=performance.now();
         expect((await app.inject({url:"/api/me/subscription",cookies:{vpn_at:session.accessToken}})).statusCode).toBe(200);
@@ -172,17 +186,22 @@ it("integrated",async()=>{
         expect((await adminApi.get("/api/users/"+paid.id)).statusCode).toBe(200);
         staff.push(performance.now()-t);
       }
+      if(variant!=="standard"){
+        const [locks]=await db.$queryRaw`SELECT count(*)::int AS waiting FROM pg_locks WHERE NOT granted`;
+        lockSamples+=locks.waiting;
+      }
       inventoryCount=await db.panelInventory.count({where:{status:{in:["QUEUED","RUNNING"]}}});
       if(performance.now()-started>(n<100?55000:240000))throw Error("drain timeout "+JSON.stringify({inventoryCount,keys:Object.keys(samples),jobs:await db.fulfillmentJob.groupBy({by:["status","lastError"],_count:true})}));
     }while(await db.audienceCampaign.count({where:{completedAt:null}})||inventoryCount>0 || !samples.adoption || !samples.action || samples.action.length<2 || !samples.review ||
       samples.review.length<n || await db.fulfillmentJob.count({where:{status:{in:["PENDING","RUNNING","RETRY_WAIT","VERIFY_PENDING"]}}}));
     await worker.stop();
     const ms=performance.now()-started;
+    if(variant!=="standard")expect(sent).toBe(16);
     const used=process.cpuUsage(cpu), final=await snapshot();
     const [wal]=await db.$queryRaw`SELECT pg_wal_lsn_diff(${final.wal}::pg_lsn,${initial.wal}::pg_lsn)::float8 AS bytes`;
     const cuts=a=>[.5,.95,.99,1].map(q=>Math.round(a.slice().sort((a,b)=>a-b)[Math.ceil(q*a.length)-1]));
     const summary=Object.fromEntries(Object.entries(samples).map(([k,v])=>[k,[v.length,...[0,1,2].map(i=>cuts(v.map(r=>r[i])))]]));
-    console.log("RM02 "+JSON.stringify({tag:process.env.TAG,mode,n,ms:Math.round(ms),http,writes,peak,reviewHttp,reviewSql,reviewUpdates,
+    console.log("RM02 "+JSON.stringify({variant,sent,sql:count.sql-initialCalls,lockSamples,throttle:throttle()-initialThrottle,tag:process.env.TAG,mode,n,ms:Math.round(ms),http,writes,peak,reviewHttp,reviewSql,reviewUpdates,
       cpu:used.user+used.system,rss:process.memoryUsage().rss,pss:+readFileSync("/proc/self/smaps_rollup","utf8").match(/^Pss:\s+(\d+)/m)[1],
       dead:final.dead-initial.dead,wal:wal.bytes,api:cuts(api),admin:cuts(staff),summary}));
     expect(await db.panelInventory.count({where:{discoveryUserId:null,status:"COMPLETED"}})).toBe(1);

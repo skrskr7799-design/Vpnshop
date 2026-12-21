@@ -6,6 +6,18 @@ if [[ $profile == full ]]; then
 fi
 tags=(candidate)
 if [[ $profile == full ]]; then tags=(base reviewed candidate); fi
+variants=(standard)
+if [[ $mode == growth ]]; then
+  source "$here/growth.sh"
+  tags=(candidate)
+  cases=(10:100)
+  variants=(backup)
+  if [[ $profile == full ]]; then variants=(empty off legacy regular fast backup); fi
+  if [[ ${REVIEW_STRESS:-0} == 1 ]]; then
+    cases=(10:1000)
+    variants=(regular)
+  fi
+fi
 for tag in "${tags[@]}"; do
   mkdir "$out/$tag"
   case "$tag" in
@@ -20,6 +32,9 @@ for tag in "${tags[@]}"; do
   echo 'export { durableCooldown } from "../modules/remnawave/panel-cooldown";' >"$out/$tag/src/test/lab-cooldown.ts"
   if [[ $tag != candidate ]]; then echo "export const durableCooldown = undefined;" >"$out/$tag/src/test/lab-cooldown.ts"; fi
 done
+seeded=false
+for variant in "${variants[@]}"; do
+  if [[ $mode == growth && $variant != empty && $seeded == false ]]; then seed_growth; seeded=true; fi
 for sample in "${cases[@]}"; do
   if [[ -n ${ONLY:-} && $sample != "$ONLY" ]]; then continue; fi
   for round in 1 2 3; do
@@ -29,15 +44,22 @@ for sample in "${cases[@]}"; do
       if [[ $tag != candidate && $sample == timeout:1 ]]; then continue; fi
       name="lab_${tag}_${round}_${sample/:/_}"
       docker exec "$id" createdb -U postgres -T postgres "$name"
+      prefix="$out/${variant}_$name"
+      if [[ $mode == growth && ${REVIEW_STRESS:-0} == 1 ]]; then
+        labdb "$name" <<< 'CREATE EXTENSION IF NOT EXISTS pg_stat_statements'
+      fi
+      if [[ $mode == growth ]]; then monitor_run & monitor_pid=$!; fi
       (cd "$out/$tag"
         "${lab[@]}" DATABASE_URL="${DATABASE_URL%/*}/$name" ADMIN_ENABLED=true ADMIN_ENCRYPTION_KEY="$(openssl rand -base64 32)" \
-         WEB_ORIGIN=http://localhost:5173 SAMPLE="$sample" TAG="$tag" REMNAWAVE_ENABLED=true REMNAWAVE_REVISION_MODE=staging \
+         VARIANT="$variant" PREFIX="$prefix" MAIL_QUEUE_KEY="$(openssl rand -base64 32)" WEB_ORIGIN=http://localhost:5173 SAMPLE="$sample" TAG="$tag" REMNAWAVE_ENABLED=true REMNAWAVE_REVISION_MODE=staging \
          REMNAWAVE_STAGING_ORIGIN=https://panel.example.invalid REMNAWAVE_STAGING_LINK_ORIGIN=https://links.example.invalid \
          REMNAWAVE_STAGING_INSTANCE=staging-test REMNAWAVE_STAGING_TOKEN=synthetic REMNAWAVE_STAGING_SQUADS=11111111-1111-4111-8111-111111111111 \
-         node node_modules/vitest/vitest.mjs run src/test/runtime.test.ts >"$out/$name.log" 2>&1)
-      sed -n 's/^.*RM02 {/{/p' "$out/$name.log" | tee -a "$out/runs.jsonl"
+         node node_modules/vitest/vitest.mjs run src/test/runtime.test.ts >"$prefix.log" 2>&1)
+      if [[ $mode == growth ]]; then touch "$prefix.done"; wait "$monitor_pid"; inspect_run; fi
+      sed -n 's/^.*RM02 {/{/p' "$prefix.log" | tee -a "$out/runs.jsonl"
       docker exec "$id" dropdb -U postgres "$name"
     done
     if [[ $profile == quick ]]; then break; fi
   done
+done
 done

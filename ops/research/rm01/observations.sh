@@ -3,6 +3,7 @@ seed 1 1 >"$out/seed.log"
 sed -n '/^CREATE OR REPLACE VIEW mzt_operational_metrics/,/^) queue;/p' "$root/ops/db/grants.sql" | sql
 sizes=(250000)
 if [[ $profile == full ]]; then sizes+=(1000000 5000000); fi
+if [[ $mode == ten ]]; then sizes+=(10000000); fi
 lo=1
 for hi in "${sizes[@]}"; do
   sql >"$out/$hi.observations" <<SQL
