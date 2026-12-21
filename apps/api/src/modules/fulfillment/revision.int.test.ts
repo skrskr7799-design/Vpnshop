@@ -2750,6 +2750,11 @@ it("requires fresh OWNER approval after a reserved contact write never reaches t
   await processRevision((await claimRevision("contact-review-lost", 5000))!, { ...panel, updateContacts: failBeforeSend });
   expect(failBeforeSend).toHaveBeenCalledTimes(1);
   await run("contact-review-read");
+  const evidence = (await binding()).contactTransition;
+  const repeatedSearch = vi.spyOn(panel, "searchVisibleContacts");
+  await run("contact-review-stable");
+  expect(repeatedSearch).toHaveBeenCalled();
+  expect((await binding()).contactTransition).toEqual(evidence);
   expect(updateContacts).not.toHaveBeenCalled();
   const owner = await createEnrolledAdmin("contact-review-owner@example.invalid", "OWNER");
   const staff = await createEnrolledAdmin("contact-review-admin@example.invalid", "ADMIN");

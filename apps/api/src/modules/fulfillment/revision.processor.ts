@@ -350,6 +350,14 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
               ? prior : { id: randomUUID(), revision: job.revision, epoch: job.verificationEpoch, expiresAt: new Date(+now + 300_000).toISOString() };
           }
         }
+        // The guard above holds owner + subscription + lease. Only reuse the
+        // exact persisted JSON after the fresh lookup, read-back and epoch check.
+        const where = { subscriptionId: job.subscriptionId, contactTransition: { equals: plan } };
+        if (status === "REVIEW" && plan.status === status && plan.review === review) {
+          if (!await db.panelBinding.findFirst({ where, select: { subscriptionId: true } }))
+            throw new RevisionReview("PANEL_BINDING_CHANGED");
+          return;
+        }
         const changed = await db.panelBinding.updateMany({
           where: { subscriptionId: job.subscriptionId, contactTransition: { path: ["id"], equals: plan.id } },
           data: { contactTransition: { ...plan, status, review } },
