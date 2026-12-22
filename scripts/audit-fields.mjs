@@ -44,6 +44,7 @@ assert.ok(!barrel.includes('from "./loading"'), "Structural Loading System must 
 const motion = await readFile(join(root,"packages/ui/src/motion.css"),"utf8");
 const baseStyle = await readFile(join(root,"packages/ui/src/style.css"),"utf8");
 assert.match(motion,/--mz-motion-metrics:\s*900ms/);
+assert.match(motion,/--mz-motion-spatial:\s*500ms/);
 assert.match(motion,/--mz-motion-switch-slide:\s*350ms/);
 assert.match(motion,/--mz-motion-switch-press:\s*150ms/);
 assert.match(motion,/--mz-motion-switch-capsule:\s*400ms/);

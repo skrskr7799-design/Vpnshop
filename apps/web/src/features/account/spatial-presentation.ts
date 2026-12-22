@@ -13,3 +13,16 @@ export function spatialTransform(origin:SpatialOrigin, target:SpatialRect, id:st
   if(x<.2||y<.2||x>1.2||y>1.2)return null;
   return `translate(${a.left-b.left}px, ${a.top-b.top}px) scale(${x}, ${y})`;
 }
+
+/** Return ticket is measured from the actual detail panel, never replayed from
+ * the original PUSH ticket. Validate the inverse against the forward limits. */
+export function spatialReturnTransform(origin:SpatialOrigin,target:SpatialRect,id:string,viewport:{width:number;height:number},now:number,navigation:string):string|null {
+  if(navigation!=="POP" && navigation!=="PUSH")return null;
+  const reverse={...origin,rect:target};
+  if(!spatialTransform(reverse,origin.rect,id,viewport,now,"PUSH"))return null;
+  const a=origin.rect,b=target;
+  return "translate("+(a.left-b.left)+"px, "+(a.top-b.top)+"px) scale("+a.width/b.width+", "+a.height/b.height+")";
+}
+export function headerProgress(top:number):number {
+  return Number.isFinite(top)?Math.max(0,Math.min(1,-top/40)):0;
+}

@@ -9,7 +9,7 @@
   --mz-motion-genesis: 3000ms;
   --mz-motion-genesis-cycles: 1;
   --mz-motion-metrics: 900ms;
-  --mz-motion-spatial: 440ms;
+  --mz-motion-spatial: 500ms;
   --mz-motion-claude-spring: cubic-bezier(.3,1.35,.5,1);
   --mz-motion-switch-slide: 350ms;
   --mz-motion-switch-press: 150ms;

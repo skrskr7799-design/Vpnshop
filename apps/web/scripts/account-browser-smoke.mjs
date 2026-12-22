@@ -1489,6 +1489,8 @@ try {
   await evaluate('window.scrollTo(0,0)');
   await until('document.querySelector(".mzt-spatial-header")?.dataset.compact==="false"');
   const naturalHeaderHeight=await evaluate('document.querySelector(".mzt-spatial-header").offsetHeight');
+  await evaluate('(()=>{const m=document.querySelector(".mzt-spatial-header-marker");window.scrollTo(0,Math.round(scrollY+m.getBoundingClientRect().top+20));})()');
+  await until('(()=>{const p=Number(document.querySelector(".mzt-spatial-header").style.getPropertyValue("--header-progress"));return p>.35&&p<.65;})()');
   await evaluate('window.scrollTo(0,180)');
   await until('document.querySelector(".mzt-spatial-header")?.dataset.compact==="true"');
   assert.equal(await evaluate('document.querySelector(".mzt-spatial-header").offsetHeight'),naturalHeaderHeight,"Compact header retains its layout slot");
@@ -1498,15 +1500,17 @@ try {
   await contextualShot("compact-orders-header");
   await evaluate('window.scrollTo(0,0)');
   await until('document.querySelector(".mzt-spatial-header")?.dataset.compact==="false"');
-  await evaluate(`(()=>{window.__spatialEvidence=[];new MutationObserver(records=>{for(const r of records){const e=r.target;if(e instanceof HTMLElement&&e.matches(".mzt-order-spatial-target")&&e.dataset.spatialMotion==="running"){const surface=e.querySelector(".mzt-spatial-surface"),a=surface?.getAnimations()[0];if(a)window.__spatialEvidence.push({duration:a.effect.getTiming().duration,transform:a.effect.getKeyframes()[0].transform,stable:getComputedStyle(e).transform==="none"&&getComputedStyle(surface).pointerEvents==="none"});}}}).observe(document.body,{subtree:true,attributes:true,attributeFilter:["data-spatial-motion"]});})()`);
+  await evaluate(`(()=>{window.__spatialEvidence=[];new MutationObserver(records=>{for(const r of records){const e=r.target;if(e instanceof HTMLElement&&e.dataset.spatialMotion==="running"){const a=e.getAnimations()[0];if(a)window.__spatialEvidence.push({duration:a.effect.getTiming().duration,transform:a.effect.getKeyframes()[0].transform,direction:e.dataset.spatialDirection,live:Boolean(e.querySelector("h2,h3"))});}}}).observe(document.body,{subtree:true,attributes:true,attributeFilter:["data-spatial-motion"]});})()`);
   await evaluate('document.querySelector(".mz-record-card .mzt-record-link").click()');
   await until('location.pathname==="/account/orders/order-smoke"&&Boolean(document.querySelector(".mzt-order-spatial-target"))');
-  await until('window.__spatialEvidence?.some(e=>e.duration===440&&e.transform.includes("scale")&&e.stable)');
+  await until('window.__spatialEvidence?.some(e=>e.duration===500&&e.transform.includes("scale")&&e.live&&e.direction==="open")');
   await until('!document.querySelector("[data-spatial-motion]")');
   await fit();
   await evaluate('history.back()');
   await until('location.pathname==="/account/orders"&&document.querySelectorAll(".mz-record-card").length===7');
   await until('document.activeElement.id==="account-main"');
+  await until('window.__spatialEvidence?.some(e=>e.duration===500&&e.direction==="close")');
+  await until('!document.querySelector("[data-spatial-motion]")');
   await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
   await evaluate('window.scrollTo(0,0);window.__spatialEvidence=[]');
   await evaluate('document.querySelector(".mz-record-card .mzt-record-link").click()');
