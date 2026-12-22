@@ -16,12 +16,31 @@ export async function lockIdentityOwner(db: Db, userId: string) {
   return user;
 }
 
+function requireCustomer(user: Pick<User, "status" | "role" | "activationRequired">) {
+  if (user.status !== "ACTIVE" || user.role !== "USER" || user.activationRequired) throw new AppError(403, "ACCOUNT_BLOCKED");
+}
+
+// Only the HTTP guard needs this projection. Mutations still revalidate on their own transaction.
+export async function requestFamily(claims: AuthClaims) {
+  const [family] = await prisma.$queryRaw<Array<Pick<User, "status" | "role" | "activationRequired" | "mztNameRequired"> & {
+    id: string; lastSeenAt: Date; passkeyLogin: boolean; loginMethod: AuthProvider | null;
+  }>>`
+    SELECT f.id, f."lastSeenAt", f."passkeyLogin", f."loginMethod"::text,
+      u.status::text, u.role::text, u."activationRequired", u."mztNameRequired"
+    FROM "SessionFamily" f JOIN "User" u ON u.id = f."userId"
+    WHERE f.id = ${claims.sid} AND f."userId" = ${claims.userId}
+      AND f."revokedAt" IS NULL AND f."expiresAt" > ${new Date()}`;
+  if (!family) throw new AppError(401, "UNAUTHENTICATED");
+  requireCustomer(family);
+  return family;
+}
+
 export async function requireLiveFamily(claims: AuthClaims, db: Db = prisma) {
   const family = await db.sessionFamily.findFirst({ where: {
     id: claims.sid, userId: claims.userId, revokedAt: null, expiresAt: { gt: new Date() },
   }, include: { user: true } });
   if (!family) throw new AppError(401, "UNAUTHENTICATED");
-  if (family.user.status !== "ACTIVE" || family.user.role !== "USER" || family.user.activationRequired) throw new AppError(403, "ACCOUNT_BLOCKED");
+  requireCustomer(family.user);
   return family;
 }
 

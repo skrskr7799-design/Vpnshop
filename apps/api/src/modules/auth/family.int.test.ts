@@ -134,3 +134,21 @@ it("shows one masked network from the live token per own family without acceptin
     expect(sessionList.body).not.toMatch(/192\.0\.2|2001:db8:55|203\.0\.113\.88/);
   } finally { await behindEdge.close(); }
 });
+
+it("rechecks the live owner, activation and name gate on the same signed session", async () => {
+  const user = await createUser();
+  const { accessToken } = await createSession(user, { loginMethod: "PASSKEY" });
+  const overview = () => app.inject({ url: "/api/me/subscription", cookies: { vpn_at: accessToken } });
+  expect((await overview()).statusCode).toBe(200);
+  await prisma.user.update({ where: { id: user.id }, data: { mztNameRequired: true } });
+  expect((await access(accessToken)).json()).toMatchObject({
+    loginMethod: "passkey", user: { id: user.id, mztName: null, mztNameRequired: true },
+  });
+  expect((await overview()).statusCode).toBe(403);
+  await prisma.user.update({ where: { id: user.id }, data: { activationRequired: true } });
+  expect((await access(accessToken)).statusCode).toBe(403);
+  await prisma.user.update({ where: { id: user.id }, data: { activationRequired: false, mztNameRequired: false } });
+  const claims = (await verifyAccessToken(accessToken))!;
+  await prisma.sessionFamily.update({ where: { id: claims.sid }, data: { expiresAt: new Date(0) } });
+  expect((await access(accessToken)).statusCode).toBe(401);
+});

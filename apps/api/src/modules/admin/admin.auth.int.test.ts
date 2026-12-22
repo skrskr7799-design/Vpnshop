@@ -320,3 +320,19 @@ describe("HTTP: вход", () => {
     await app.close();
   });
 });
+
+it("reads staff credential state and enrollment anew even without an idle touch", async () => {
+  const staff = await createEnrolledAdmin("projection@example.invalid");
+  const resolve = () => resolveAdminSession(staff.sessionToken, new Date(), false);
+  const first = await resolve();
+  expect(first).toMatchObject({ enrolled: true, requiresTotp: true });
+  const where = { userId: staff.userId };
+  await prisma.staffCredential.update({ where, data: { deactivatedAt: new Date() } });
+  expect(await resolve()).toBeNull();
+  await prisma.staffCredential.update({ where, data: { deactivatedAt: null, temporaryUntil: at(60_000) } });
+  expect(await resolve()).toBeNull();
+  await prisma.staffCredential.update({ where, data: { temporaryUntil: null, version: { increment: 1 } } });
+  expect(await resolve()).toMatchObject({ credentialVersion: first!.credentialVersion + 1 });
+  await prisma.adminTotp.update({ where, data: { confirmedAt: null } });
+  expect(await resolve()).toBeNull();
+});
