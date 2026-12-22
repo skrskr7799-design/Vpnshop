@@ -18,10 +18,22 @@ const tables = [
   "AudienceCampaign","AudienceCampaignRecipient","OfferPublication","CustomerNotice","SupportMessage","SupportEvent",
 ];
 
+// A scrape deadline alone cannot release a PostgreSQL slot. Respect a shorter
+// operator timeout, and restore the session setting on both commit and rollback.
+// Leave 200 ms beyond reporting for an in-flight statement to finish naturally.
+// The timer starts at SQL execution, not while waiting for a pool slot.
+function queryBudget(reportMs: 4000 | 800) {
+  return prisma.$queryRaw`
+    SELECT set_config('statement_timeout',
+      least(nullif(setting::int, 0), ${reportMs + 200}::int)::text, true)
+    FROM pg_settings WHERE name = 'statement_timeout'`;
+}
+
 export async function regular() {
   // Avoid per-scrape compilation of the large current-revision aggregate.
   // SET LOCAL is confined to this transaction, including on a pooled connection.
-  const [, [row]] = await prisma.$transaction([
+  const [, , [row]] = await prisma.$transaction([
+    queryBudget(4000),
     prisma.$executeRaw`SET LOCAL jit = off`,
     prisma.$queryRaw<Row[]>`
     SELECT queue_depth, oldest_ready_seconds, expired_leases, worker_heartbeat_age_seconds,
@@ -36,24 +48,30 @@ export async function regular() {
 }
 
 export async function slow() {
-  const [row] = await prisma.$queryRaw<Row[]>`
-    SELECT payment_backlog, unallocated_captures, panel_drift, r.*,
-      pg_database_size(current_database()) AS database_bytes,
-      temp_bytes AS temp_bytes_total, deadlocks AS deadlocks_total
-    FROM mzt_operational_metrics CROSS JOIN mzt_routine_metrics r
-    CROSS JOIN pg_stat_database WHERE datname=current_database()`;
+  const [, [row]] = await prisma.$transaction([
+    queryBudget(800),
+    prisma.$queryRaw<Row[]>`
+      SELECT payment_backlog, unallocated_captures, panel_drift, r.*,
+        pg_database_size(current_database()) AS database_bytes,
+        temp_bytes AS temp_bytes_total, deadlocks AS deadlocks_total
+      FROM mzt_operational_metrics CROSS JOIN mzt_routine_metrics r
+      CROSS JOIN pg_stat_database WHERE datname=current_database()`,
+  ]);
   if (!row) throw new Error("Missing snapshot");
   return format(row);
 }
 
 export async function growth() {
-  const rows = await prisma.$queryRaw<Array<{ relation: string; bytes: bigint; indexes: bigint; dead: bigint;
-    live: bigint; vacuum: number; analyze: number; hot: bigint; updates: bigint }>>`
-    SELECT relname::text AS relation, pg_table_size(relid) AS bytes, pg_indexes_size(relid) AS indexes,
-      n_dead_tup AS dead, n_live_tup AS live, n_tup_hot_upd AS hot, n_tup_upd AS updates,
-      coalesce(extract(epoch FROM statement_timestamp()-last_autovacuum),-1)::float8 AS vacuum,
-      coalesce(extract(epoch FROM statement_timestamp()-last_autoanalyze),-1)::float8 AS analyze
-    FROM pg_stat_user_tables WHERE schemaname='public' AND relname IN (${Prisma.join(tables)})`;
+  const [, rows] = await prisma.$transaction([
+    queryBudget(800),
+    prisma.$queryRaw<Array<{ relation: string; bytes: bigint; indexes: bigint; dead: bigint;
+      live: bigint; vacuum: number; analyze: number; hot: bigint; updates: bigint }>>`
+      SELECT relname::text AS relation, pg_table_size(relid) AS bytes, pg_indexes_size(relid) AS indexes,
+        n_dead_tup AS dead, n_live_tup AS live, n_tup_hot_upd AS hot, n_tup_upd AS updates,
+        coalesce(extract(epoch FROM statement_timestamp()-last_autovacuum),-1)::float8 AS vacuum,
+        coalesce(extract(epoch FROM statement_timestamp()-last_autoanalyze),-1)::float8 AS analyze
+      FROM pg_stat_user_tables WHERE schemaname='public' AND relname IN (${Prisma.join(tables)})`,
+  ]);
   return rows.flatMap(r => tables.includes(r.relation) ? format({
     table_bytes:r.bytes, index_bytes:r.indexes, dead_tuples_estimate:r.dead, live_tuples_estimate:r.live,
     hot_updates_total:r.hot, updates_total:r.updates, autovacuum_age_seconds:r.vacuum, autoanalyze_age_seconds:r.analyze,

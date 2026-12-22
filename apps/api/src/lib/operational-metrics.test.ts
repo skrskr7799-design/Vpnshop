@@ -3,7 +3,7 @@ import { integrationMetrics } from "./integration-metrics";
 import { snapshot, growth } from "./operational-metrics";
 
 const query = vi.hoisted(() => vi.fn());
-vi.mock("./prisma", () => ({ prisma: { $queryRaw: query } }));
+vi.mock("./prisma", () => ({ prisma: { $queryRaw: query, $transaction: (queries: unknown[]) => Promise.all(queries) } }));
 afterEach(() => { vi.useRealTimers(); });
 
 it("coalesces scrapes, exposes stale time and drops failed groups until retry", async () => {
@@ -34,7 +34,7 @@ it("exports only fixed result categories and cumulative buckets", () => {
 });
 
 it("rejects unexpected relation names before producing labels", async () => {
-  query.mockResolvedValueOnce([{relation:'user@example.invalid"\nleak'}]);
+  query.mockResolvedValueOnce([]).mockResolvedValueOnce([{relation:'user@example.invalid"\nleak'}]);
   expect(await growth()).toEqual([]);
 });
 
@@ -59,4 +59,23 @@ it("bounds slow snapshots without accumulating work or accepting late answers", 
   await vi.advanceTimersByTimeAsync(30000);
   expect(await slow()).toContain("mzt_ok 1");
   expect(read).toHaveBeenCalledTimes(2);
+});
+
+it("preserves the regular reporting deadline while its SQL slot is still occupied", async () => {
+  vi.useFakeTimers();
+  let finish!: (value: string[]) => void;
+  const read = vi.fn(() => new Promise<string[]>(resolve => { finish = resolve; }));
+  const regular = snapshot("regular", 5000, read);
+  let reported = false;
+  const scrape = regular().then(lines => { reported = true; return lines; });
+  await vi.advanceTimersByTimeAsync(3999);
+  expect(reported).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  expect((await scrape)[0]).toBe('mzt_snapshot_up{group="regular"} 0');
+  await vi.advanceTimersByTimeAsync(6000);
+  expect((await regular())[0]).toBe('mzt_snapshot_up{group="regular"} 0');
+  expect(read).toHaveBeenCalledTimes(1);
+  finish(["mzt_late 1"]);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(await regular()).not.toContain("mzt_late 1");
 });
