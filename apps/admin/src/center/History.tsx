@@ -2,6 +2,7 @@ import { Fragment, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { Button } from "@vpn/ui";
 import { Slider, C, V, O, G, S } from "./Figures";
 import { show, states, title, useRead, type Definition, type Series } from "./data";
+import { TimePleat } from "./Completion";
 
 type Samples = (number | null)[];
 const time = (seconds: number) => show(seconds, "epoch");
@@ -311,6 +312,7 @@ function Chart({ s, d }: { s: Series; d: Definition }) {
       )}
       {d.id.endsWith("_events") && (
         <>
+          <TimePleat series={s} />
           <Density s={s} />
           <h3>Счётчик пакетов</h3>
           <small>Приращения за пять минут</small>

@@ -30,7 +30,12 @@ def handle(route):
  if name=="tiles":obj=dict(result={k:[1,3,2,6,8,4,7,3,5,2,6,9] for k in ["public_p95","admin_p95","jobs_ready","database_bytes"]})
  if name=='pulse':obj=dict(result={k:[1]*12+[None,0]+[1]*16 for k in ['public-api','admin-api','worker','postgres-operations']})
  if name=='snapshot':obj=dict(at=now,config=config,values=[dict(id=d['id'],value=values.get(d['id'],now if d['unit']=='epoch' else 1),status='available',lastSuccess=now,observedAt=now) for d in defs])
- if name=='history':obj=dict(status='available',start=now-3600,step=30,points=[None if 40<i<52 else .03+math.exp(-((i-60)/6)**2)*.1+.006*math.cos(i) for i in range(121)])
+ if name=='history':
+  metric=parse_qs(u.query).get('metric',[''])[0]
+  if metric.endswith('_events'):
+   obj=dict(status='available',start=now-12000,step=300,points=[None if i%11==0 else 0 if i%3==0 else i%7+1 for i in range(41)])
+  else:
+   obj=dict(status='available',start=now-3600,step=30,points=[None if 40<i<52 else .03+math.exp(-((i-60)/6)**2)*.1+.006*math.cos(i) for i in range(121)])
  return route.fulfill(json=obj)
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path=os.environ.get('CHROMIUM','/usr/bin/chromium'))
@@ -48,6 +53,11 @@ with sync_playwright() as p:
  for t,sel in enumerate(['.axh','.stp3','.sx','.kpi','.seg40','.scr','.ch2','.tbl','.xrt','.stt']):
   if t!=4:shot(sel,'claude'+str(t))
  shot('article:has(.ax)','claude0')
+ shot('.fd','claude-feed-empty')
+ a.locator('.fd').get_by_role('button',name='Платежи',exact=True).click()
+ a.locator('.fd').get_by_role('button',name='Пауза',exact=True).click()
+ a.locator('.fd').get_by_role('button',name='Продолжить',exact=True).click()
+ a.locator('.fd').get_by_role('button',name='Все',exact=True).click()
  a.locator('.sxc').first.click()
  for i in range(3):
   shot('.sx','expand'+str(i));a.wait_for_timeout(160)
@@ -75,7 +85,15 @@ with sync_playwright() as p:
   a.locator('.oc nav').get_by_text(tab,exact=True).click()
   a.wait_for_timeout(320)
   for sel,shotname in {'background':[('article','telemetry5')],'runtime':[('article','telemetry2'),('article:has-text("Ошибки API")','telemetry1')],'storage':[('article','forma0'),('.seg40','claude4')],'reliability':[('article','telemetry0')]}.get(key,[]):shot(sel,shotname)
+  if key=='runtime':
+   a.get_by_role('slider',name='Сжать паузы').wait_for()
+   shot('.oc-pleat','forma109-original')
+   a.get_by_role('slider',name='Сжать паузы').press('End')
+   shot('.oc-pleat','forma109-compressed')
   if key=='background':
+   shot('.oc-braid','forma110-braided')
+   a.get_by_role('slider',name='Расплести очереди').press('End')
+   shot('.oc-braid','forma110-separated')
    a.get_by_role('slider',name='Поток').press('Home')
    shot('article','bud')
   if key=='storage':

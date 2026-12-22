@@ -696,3 +696,92 @@
   transition: transform 0.4s var(--sp), width 0.4s var(--sp);
   pointer-events: none;
 }
+
+
+/* Forma 109/110: original 300×150 study geometry, real observations. */
+.oc .oc-study {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.oc .oc-study svg,
+.oc .oc-braid > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.oc .oc-lanes {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.oc .oc-lanes li {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+}
+.oc .oc-lanes svg {
+  width: 18px;
+  height: 10px;
+}
+.oc .oc-lanes b {
+  font: 500 12px var(--m);
+  text-align: right;
+}
+/* Claude: feed rows, category dots, prepend motion and hover hold. */
+.oc .fdh {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.oc .fdl {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.oc .fdl li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13.5px;
+  animation: oc-feed-in 0.4s var(--sp);
+}
+.oc .fdl li i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--c);
+}
+.oc .fdl li span {
+  flex: 1;
+  min-width: 0;
+}
+.oc .fdl small {
+  font: 400 11px var(--m);
+  color: var(--mute);
+}
+.oc .fdl span small { display: block; }
+.oc .fdl li > small { max-width: 40%; text-align: right; }
+.oc .fdl .payments { --c: var(--ok); }
+.oc .fdl .fault { --c: var(--bad); }
+.oc .fdl .queue { --c: var(--acc); }
+@keyframes oc-feed-in {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: none; }
+}
+/* Keep intrinsic study widths where the original geometry depended on them. */
+.oc article > .sx { max-width: 340px; }
+.oc article > .scr { max-width: 320px; }
+.oc .kpi > div { overflow-wrap: anywhere; }

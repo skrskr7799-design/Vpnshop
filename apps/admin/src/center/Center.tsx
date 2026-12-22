@@ -33,6 +33,7 @@ import {
   type Values,
 } from "./Figures";
 import { History, Trace } from "./History";
+import { LiveFeed, TaskBraid } from "./Completion";
 import "./center.css";
 
 const sources = ["public-api", "admin-api", "worker", "postgres-operations"];
@@ -280,9 +281,15 @@ function Dashboard({ catalog, snap }: { catalog: Catalog; snap: Snapshot }) {
               <Tiles kpis={kpis} v={v} />
             </article>
             <Expansion rows={["jobs_ready", "database_bytes", "public_p95"].map(get)} v={v} />
+            <LiveFeed snapshot={snap} />
           </>
         )}
-        {tab === "background" && <Garden values={v} />}
+        {tab === "background" && (
+          <>
+            <Garden values={v} />
+            <TaskBraid values={v} />
+          </>
+        )}
         {tab === "reliability" && (
           <>
             <Pulse v={v} strip={false} />
