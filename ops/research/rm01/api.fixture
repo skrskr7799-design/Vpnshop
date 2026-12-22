@@ -128,6 +128,14 @@ it("synthetic api",async()=>{
     for(const width of full?[1,5,10,25,50,100,200]:[1,10])await measure("mix",full?400:20,width,request);
     for(const pace of full?[10,2,1]:[5])await measure("arrival",full?300:20,25,request,pace);
     await measure("recovery",full?100:10,1,request);
+    if(process.env.STUDY==="settle"){
+      const at=performance.now();
+      for(const seconds of [0,15,60]){
+        await sleep(Math.max(0,at+seconds*1000-performance.now()));
+        output({idle:seconds,memory:process.memoryUsage(),
+          pss:+readFileSync("/proc/self/smaps_rollup","utf8").match(/^Pss:\s+(\d+)/m)[1]});
+      }
+    }
     const panel=durableCooldown("offline");
     await measure("cooldown",full?500:10,1,()=>panel.check());
     for(const [key,lock] of [["staff",lockStaffWrites],["merchant",tx=>lockEntitlementAccount(tx,merchant.id)],["term",tx=>lockTerm(tx,user.id)]]){

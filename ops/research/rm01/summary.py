@@ -34,6 +34,20 @@ def api_matrix(folder):
     return {key: vector(values) for key, values in runs.items()}
 
 
+if sys.argv[1:2] == ["--qualification"]:
+    root = Path(sys.argv[2])
+    versions = [api_matrix(root / v) for v in ("primary", "original", "candidate")]
+    primary, original, candidate = versions
+    if original.keys() != candidate.keys() or primary.keys() != original.keys() - {"scrapeMix", "cooldown"}:
+        raise ValueError("Mismatched qualification workloads")
+    print("| Workload | SQL | p95 ms | p99 ms | Ops/s | PSS MiB | Dropped starts |")
+    print("|---" * 7 + "|")
+    for key in candidate:
+        values = [" / ".join(str(round(v[key][i], 2)) if key in v else "NA" for v in versions)
+                  for i in (0, 6, 7, 9, 10, 11)]
+        print("| " + key + " | " + " | ".join(values) + " |")
+    sys.exit()
+
 if sys.argv[1:2] == ["--api"]:
     before, after = map(api_matrix, sys.argv[2:])
     if before.keys() != after.keys():

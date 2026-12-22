@@ -28,6 +28,11 @@ if [[ ${STUDY:-} == overlap ]]; then
   variants=(regular backup)
   tags=(reviewed candidate)
 fi
+if [[ ${STUDY:-} == qualification ]]; then
+  [[ $mode == integrated && $profile == full ]] || exit 2
+  cases=(10:1 50:1 100:1 250:1 500:1 timeout:1)
+  tags=(base candidate)
+fi
 for tag in "${tags[@]}"; do
   mkdir "$out/$tag"
   case "$tag" in
@@ -53,9 +58,10 @@ for sample in "${cases[@]}"; do
   for round in 1 2 3; do
     order=("${tags[@]}")
     if [[ ( ${STUDY:-} == review || ${STUDY:-} == overlap ) && $round == 2 ]]; then order=(candidate reviewed); fi
+    if [[ ${STUDY:-} == qualification && $round == 2 ]]; then order=(candidate base); fi
     for tag in "${order[@]}"; do
       if [[ -n ${BUILD:-} && $tag != "$BUILD" ]]; then continue; fi
-      if [[ $tag == base && $sample != 10:1 && $sample != 100:1 && $sample != 500:1 ]]; then continue; fi
+      if [[ ${STUDY:-} != qualification && $tag == base && $sample != 10:1 && $sample != 100:1 && $sample != 500:1 ]]; then continue; fi
       if [[ $tag != candidate && $sample == timeout:1 ]]; then continue; fi
       name="lab_${tag}_${round}_${sample/:/_}"
       docker exec "$id" createdb -U postgres -T postgres "$name"
