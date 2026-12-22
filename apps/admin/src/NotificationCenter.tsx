@@ -120,12 +120,15 @@ function NotificationPageView({ rows,today,canSelect,busy,mark,close }: {
     </div>}
     <div id={contentId}>
       {!first ? <EmptyState kind="search" density="compact" title="На странице нет событий этого типа"/> :
-        collapsed ? <Card className="admin-notification-stack-preview" data-depth={Math.min(3,visible.length)} aria-label="Сводка событий">
-          <strong>{labels[first.kind] ?? "Событие"}</strong>
+        collapsed ? <div className="admin-notification-stack" data-depth={Math.min(3,visible.length)}>
+          {visible.slice(1,3).reverse().map((row,i)=><div key={row.id} className="admin-notification-stack-layer" data-layer={visible.length>=3?2-i:1} aria-hidden="true"/>)}
+          <Card className="admin-notification-stack-preview" data-depth={Math.min(3,visible.length)} aria-label="Сводка событий">
+          <Button variant="quiet" className="admin-notification-stack-open" disabled={!!busy} aria-label="Развернуть стопку уведомлений" aria-expanded={false} aria-controls={contentId}
+            onClick={()=>setCollapsed(false)}><strong>{labels[first.kind] ?? "Событие"}</strong></Button>
           <span className="admin-meta">{first.reference && "№ "+first.reference+" · "}
             <time dateTime={first.observedAt ?? first.createdAt}>{adminTime(first.observedAt ?? first.createdAt,"compact")}</time></span>
           {visible.length>1 && <span className="admin-meta">Ещё {adminNumber(visible.length-1)} на этой странице</span>}
-        </Card> : <NotificationRows key={JSON.stringify([filter,visible.map(row=>[row.id,row.reference,row.destination])])}
+        </Card></div> : <NotificationRows key={JSON.stringify([filter,visible.map(row=>[row.id,row.reference,row.destination])])}
           rows={visible} today={today} canSelect={canSelect} busy={busy} mark={mark} close={close}/>}
     </div>
   </>;

@@ -5,3 +5,18 @@
 .admin-operation-island-heading svg {flex:none; color:var(--mz-violet);}
 .admin-operation-island-heading h2 {font-size:1rem; margin:0; overflow-wrap:anywhere;}
 .admin-operation-island .admin-meta {margin:0;}
+
+/* Claude island: in-flow so it cannot cover admin actions. Actual observation
+   determines the state; settled polling does not imply successful work. */
+.admin-operation-island {
+  --mz-fill:var(--mz-rail);--mz-outline:var(--mz-control-border);
+  width:100%;max-width:38rem;
+  animation:operation-island-in 550ms var(--mz-motion-claude-spring);
+}
+.admin-operation-island-heading {padding-block:4px;}
+.admin-operation-island[data-observation="watching"] .admin-operation-island-heading svg {color:var(--mz-violet);}
+.admin-operation-island[data-observation="denied"] .admin-operation-island-heading svg,
+.admin-operation-island[data-observation="unavailable"] .admin-operation-island-heading svg {color:var(--mz-muted);}
+@keyframes operation-island-in {from {opacity:0;transform:translateY(8px) scale(.97);} to {opacity:1;transform:none;}}
+@media(prefers-reduced-motion:reduce),(forced-colors:active) {.admin-operation-island {animation:none;}}
+[data-mzt-reduce-motion] .admin-operation-island {animation:none;}

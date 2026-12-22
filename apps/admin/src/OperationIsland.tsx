@@ -17,7 +17,7 @@ export function OperationIsland() {
   const data = query.isError || denied ? undefined : query.data;
   const row = watchedInventory(target,data);
   const inventory = target.kind === "inventory";
-  return <Card className="panel admin-operation-island">
+  return <Card className="panel admin-operation-island" data-observation={denied?"denied":query.isError?"unavailable":ownsPolling?"watching":"settled"}>
     <div className="admin-operation-island-heading"><ActivityIcon size={20}/><h2>Наблюдение за операцией</h2></div>
     {!denied && <p className="admin-meta">{inventory ? "Сверка Remnawave" : "Рассылка"} · {shortReference(target.id)}</p>}
     {denied ? <p role="status">Наблюдение недоступно. Данные скрыты.</p> :
