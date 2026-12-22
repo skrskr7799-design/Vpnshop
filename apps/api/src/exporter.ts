@@ -33,9 +33,7 @@ const current = snapshot("regular", 5000, regular);
 const history = snapshot("slow", 300_000, slow);
 const storage = snapshot("growth", 900_000, growth);
 async function collect() {
-  const database = await current();
-  const historical = await history();
-  const sizes = await storage();
+  const [database, historical, sizes] = await Promise.all([current(), history(), storage()]);
   const volume = await statfs(proofDirectory).catch(() => null);
   return [
     safeRecord("postgres_up", database.length > 2 ? 1 : 0),

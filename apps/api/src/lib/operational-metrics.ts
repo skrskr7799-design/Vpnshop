@@ -19,13 +19,18 @@ const tables = [
 ];
 
 export async function regular() {
-  const [row] = await prisma.$queryRaw<Row[]>`
+  // Avoid per-scrape compilation of the large current-revision aggregate.
+  // SET LOCAL is confined to this transaction, including on a pooled connection.
+  const [, [row]] = await prisma.$transaction([
+    prisma.$executeRaw`SET LOCAL jit = off`,
+    prisma.$queryRaw<Row[]>`
     SELECT queue_depth, oldest_ready_seconds, expired_leases, worker_heartbeat_age_seconds,
       panel_observation_age_seconds, postgres_connections, postgres_max_connections,
       wal_archive_age_seconds, wal_archive_failures, r.*, m.*,
       (SELECT count(*) FROM pg_locks WHERE NOT granted AND database=(SELECT oid FROM pg_database WHERE datname=current_database())) AS lock_waiters,
       (SELECT wal_bytes::float8 FROM pg_stat_wal) AS wal_bytes_total
-    FROM mzt_operational_metrics CROSS JOIN mzt_runtime_metrics r CROSS JOIN mzt_mail_metrics m`;
+    FROM mzt_operational_metrics CROSS JOIN mzt_runtime_metrics r CROSS JOIN mzt_mail_metrics m`,
+  ]);
   if (!row) throw new Error("Missing snapshot");
   return format(row);
 }
@@ -58,20 +63,37 @@ export async function growth() {
 // One in-flight query per group. Failed refreshes cannot masquerade as current data.
 export function snapshot(group: "regular" | "slow" | "growth", period: number, read: () => Promise<string[]>) {
   let next = 0, success = -1, values: string[] = [];
+  const budget = group === "regular" ? 4000 : 800;
   let pending: Promise<void> | undefined;
-  return async () => {
-    if (performance.now() >= next && !pending) {
-      pending = read().then(lines => {
-        values = lines;
-        success = Date.now()/1000;
-        next = performance.now() + period;
-      }).catch(() => {
+
+  function refresh() {
+    // Share the response deadline as well as the query. Timing out a scrape must
+    // never free the slot for a second query while the first is still running.
+    return new Promise<void>(resolve => {
+      const deadline = performance.now() + budget;
+      const failed = () => {
         values = [];
-        next = performance.now() + Math.min(period,30_000);
-      }).finally(() => { pending = undefined; });
-    }
+        next = performance.now() + Math.min(period, 30_000);
+        resolve();
+      };
+      const timer = setTimeout(failed, budget);
+      void Promise.resolve().then(read).then(lines => {
+        if (performance.now() >= deadline || !lines.length) return failed();
+        values = lines;
+        success = Date.now() / 1000;
+        next = performance.now() + period;
+      }).catch(failed).finally(() => {
+        clearTimeout(timer);
+        pending = undefined;
+        resolve();
+      });
+    });
+  }
+
+  return async () => {
+    if (performance.now() >= next && !pending) pending = refresh();
     await pending;
-    return [`mzt_snapshot_up{group="${group}"} ${Number(values.length>0)}`,
+    return [`mzt_snapshot_up{group="${group}"} ${Number(values.length > 0)}`,
       `mzt_snapshot_last_success_timestamp_seconds{group="${group}"} ${success}`, ...values];
   };
 }

@@ -37,3 +37,26 @@ it("rejects unexpected relation names before producing labels", async () => {
   query.mockResolvedValueOnce([{relation:'user@example.invalid"\nleak'}]);
   expect(await growth()).toEqual([]);
 });
+
+it("bounds slow snapshots without accumulating work or accepting late answers", async () => {
+  vi.useFakeTimers();
+  let finish!: (value: string[]) => void;
+  const read = vi.fn().mockImplementationOnce(() => new Promise<string[]>(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce(["mzt_ok 1"]);
+  const slow = snapshot("slow", 300000, read);
+  const fast = snapshot("regular", 5000, async () => ["mzt_live 1"]);
+  const results = Promise.all(Array.from({ length: 10 }, () => slow()));
+  expect(await fast()).toContain("mzt_live 1");
+  await vi.advanceTimersByTimeAsync(800);
+  const missing = ['mzt_snapshot_up{group="slow"} 0', 'mzt_snapshot_last_success_timestamp_seconds{group="slow"} -1'];
+  for (const row of await results) expect(row).toEqual(missing);
+  await vi.advanceTimersByTimeAsync(60000);
+  expect(await slow()).toEqual(missing);
+  expect(read).toHaveBeenCalledTimes(1);
+  finish(["mzt_late 1"]);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(await slow()).toEqual(missing);
+  await vi.advanceTimersByTimeAsync(30000);
+  expect(await slow()).toContain("mzt_ok 1");
+  expect(read).toHaveBeenCalledTimes(2);
+});
