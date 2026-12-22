@@ -151,7 +151,7 @@ export function Ring({ value }: { value: number | null }) {
   );
 }
 export function Errors({ rows, v }: { rows: Definition[]; v: Values }) {
-  const [j, set] = useState(0);
+  const [j, set] = useState(2);
   return (
     <article>
       <h2>Ошибки API · 5xx</h2>
@@ -166,7 +166,7 @@ export function Errors({ rows, v }: { rows: Definition[]; v: Values }) {
             <g key={i} onClick={() => set(i)} opacity={i === j ? 1 : 0.65}>
               <rect y={y - 12} width="336" height="32" fill="transparent" />
               <text x="3" y={y + 7} fontSize="11">
-                {d.dimension?.split("/").pop()}
+                {d.dimension === "/api/me/subscription" ? "Подписка" : d.dimension?.split("/").pop()}
               </text>
               <rect x="78" y={y - 5} width="184" height="16" rx="4" fill="var(--line)" />
               {x != null && (
