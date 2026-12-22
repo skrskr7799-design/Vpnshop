@@ -28,8 +28,8 @@ monitor_run() {
     dump_pid=$!
   fi
   if [[ $variant != empty && $variant != off ]]; then
-    "${lab[@]}" DATABASE_URL="postgresql://mzt_monitor:$pw@127.0.0.1:$port/$name" VARIANT="$variant" PREFIX="$prefix" \
-      node --require tsx/cjs <"$here/scrape.cjs" >"$prefix.scrapes"
+    (cd "$out/$tag" && "${lab[@]}" DATABASE_URL="postgresql://mzt_monitor:$pw@127.0.0.1:$port/$name" SERIAL="$([[ ${BURST:-0} == 1 && $tag == reviewed ]] && echo 1 || echo 0)" VARIANT="$variant" PREFIX="$prefix" \
+      node --require tsx/cjs <"$here/scrape.cjs" >"$prefix.scrapes")
   fi
   if [[ $variant == backup ]]; then wait "$dump_pid"; fi
 }

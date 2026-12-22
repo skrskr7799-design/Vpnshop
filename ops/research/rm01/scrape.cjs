@@ -1,7 +1,7 @@
 const assert=require("node:assert/strict");
 const fs=require("node:fs");
 const sleep=require("node:timers/promises").setTimeout;
-assert.match(process.env.DATABASE_URL,/^postgresql:\/\/mzt_monitor:[a-f0-9]{48}@127\.0\.0\.1:\d+\/lab_candidate_/);
+assert.match(process.env.DATABASE_URL,/^postgresql:\/\/mzt_monitor:[a-f0-9]{48}@127\.0\.0\.1:\d+\/lab_(?:candidate|reviewed)_/);
 const {prisma}=require("./src/lib/prisma.ts");
 const {regular,slow,growth,snapshot}=require("./src/lib/operational-metrics.ts");
 const {PREFIX,VARIANT}=process.env;
@@ -13,8 +13,9 @@ async function test(){
   do{
     let start=performance.now();
     if(VARIANT==="legacy") await baseline();
-    else for(const read of groups){
-      const lines=await read();
+    else if(process.env.SERIAL==="1"){
+      for(const read of groups)assert((await read())[0].endsWith(" 1"));
+    }else for(const lines of await Promise.all(groups.map(read=>read()))){
       assert(lines[0].endsWith(" 1"),lines[0]);
     }
     ticks.push(Math.round(performance.now()-start));

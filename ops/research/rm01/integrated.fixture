@@ -23,12 +23,21 @@ import * as offers from "../modules/commerce/offer-publications";
 import * as campaigns from "../modules/admin/audience-campaigns";
 import * as subs from "../modules/subscriptions/store";
 import { createFulfillmentWorker } from "../modules/fulfillment/fulfillment.worker";
-const count=vi.hoisted(()=>({sql:0,updates:0}));
+const count=vi.hoisted(()=>({sql:0,updates:0,review:false,groups:{}}));
 vi.mock("../lib/prisma",async()=>{
   const {PrismaClient}=await import("@prisma/client");
   const prisma=new PrismaClient({log:[{emit:"event",level:"query"}]});
   prisma.$on("query",e=>{
     count.sql++;
+    if(count.review){
+      const q=e.query;
+      const key=/mzt_panel_cooldown/.test(q)?"cooldown":/PanelObservation/.test(q)?"observation":
+        /FulfillmentLease|mzt_lock|advisory|FOR UPDATE/.test(q)?"guard":/PanelBinding/.test(q)?"binding":
+        /User|Identity|Session|Quarantine/.test(q)?"identity":/UPDATE .*FulfillmentJob/.test(q)?"settle":
+        /DesiredAssignment|FulfillmentJob|Subscription/.test(q)?"revision":/BEGIN|COMMIT|ROLLBACK/.test(q)?"tx":"other";
+      const group=count.groups[key]??=[0,0];
+      group[0]++;group[1]+=e.duration;
+    }
     if(/UPDATE .*"PanelBinding" SET "contactTransition"/.test(e.query))count.updates++;
   });
   return {prisma};
@@ -122,7 +131,7 @@ it("integrated",async()=>{
     send(row);
   });
   await new Promise(r=>server.listen(0,"127.0.0.1",r));
-  const cooldown=process.env.TAG==="candidate"?(await import("./lab-cooldown")).durableCooldown(instance):undefined;
+  const cooldown=(process.env.TAG==="candidate"||process.env.STUDY==="overlap")?(await import("./lab-cooldown")).durableCooldown(instance):undefined;
   const client=new RemnawaveClient({baseUrl:"http://127.0.0.1:"+server.address().port,token:"synthetic",strictErrors:true,readRetries:0,
     installation:{instance,squads:[squad],bindingOrigin:origin},verifyRoute:async()=>{},timeoutMs:1000,cooldown});
   const panel=assignmentPanel(client,{instance,origin,linkOrigin:origin,allowedSquads:[squad],timeoutMs:1000,accessWrites:true,contactWrites:true,
@@ -148,7 +157,9 @@ it("integrated",async()=>{
     vi.spyOn(mod,key).mockImplementation(async(...args)=>{
       const t=performance.now(),before=http,sql=count.sql,updates=count.updates;
       const nested=samples.discovery?.length;
+      count.review=label==="revision" && kinds.get(args[0].userId)==="review";
       const out=await fn(...args);
+      count.review=false;
       if(label==="inventory" && nested!==samples.discovery?.length)return out;
       const end=performance.now();
       if(out===0)return out;
@@ -172,14 +183,15 @@ it("integrated",async()=>{
   try{
     let sent=0,nextMail=0;
     if(variant!=="standard")writeFileSync(process.env.PREFIX+".go","");
+    const burst=process.env.BURST==="1" && process.env.STUDY==="overlap";
     worker.start();
     do{
-      await sleep(250);
+      await sleep(burst?60:250);
       if(variant!=="standard" && performance.now()>=nextMail && sent<16){
         nextMail=performance.now()+3000;
         await mailTurn(check=>mail.deliverNext(async()=>{sent++},check),()=>false,4,performance.now());
       }
-      if(api.length<50 && (api.length<5 || Math.floor((performance.now()-started)/2000)>=api.length-4)){
+      if(burst?api.length<100:api.length<50 && (api.length<5 || Math.floor((performance.now()-started)/2000)>=api.length-4)){
         let t=performance.now();
         expect((await app.inject({url:"/api/me/subscription",cookies:{vpn_at:session.accessToken}})).statusCode).toBe(200);
         api.push(performance.now()-t);t=performance.now();
@@ -192,16 +204,17 @@ it("integrated",async()=>{
       }
       inventoryCount=await db.panelInventory.count({where:{status:{in:["QUEUED","RUNNING"]}}});
       if(performance.now()-started>(n<100?55000:240000))throw Error("drain timeout "+JSON.stringify({inventoryCount,keys:Object.keys(samples),jobs:await db.fulfillmentJob.groupBy({by:["status","lastError"],_count:true})}));
-    }while(await db.audienceCampaign.count({where:{completedAt:null}})||inventoryCount>0 || !samples.adoption || !samples.action || samples.action.length<2 || !samples.review ||
+    }while((burst && api.length<100) || await db.audienceCampaign.count({where:{completedAt:null}})||inventoryCount>0 || !samples.adoption || !samples.action || samples.action.length<2 || !samples.review ||
       samples.review.length<n || await db.fulfillmentJob.count({where:{status:{in:["PENDING","RUNNING","RETRY_WAIT","VERIFY_PENDING"]}}}));
     await worker.stop();
+    if(burst){expect(api).toHaveLength(100);expect(staff).toHaveLength(100)}
     const ms=performance.now()-started;
     if(variant!=="standard")expect(sent).toBe(16);
     const used=process.cpuUsage(cpu), final=await snapshot();
     const [wal]=await db.$queryRaw`SELECT pg_wal_lsn_diff(${final.wal}::pg_lsn,${initial.wal}::pg_lsn)::float8 AS bytes`;
     const cuts=a=>[.5,.95,.99,1].map(q=>Math.round(a.slice().sort((a,b)=>a-b)[Math.ceil(q*a.length)-1]));
     const summary=Object.fromEntries(Object.entries(samples).map(([k,v])=>[k,[v.length,...[0,1,2].map(i=>cuts(v.map(r=>r[i])))]]));
-    console.log("RM02 "+JSON.stringify({variant,sent,sql:count.sql-initialCalls,lockSamples,throttle:throttle()-initialThrottle,tag:process.env.TAG,mode,n,ms:Math.round(ms),http,writes,peak,reviewHttp,reviewSql,reviewUpdates,
+    console.log("RM02 "+JSON.stringify({groups:count.groups,variant,sent,sql:count.sql-initialCalls,lockSamples,throttle:throttle()-initialThrottle,tag:process.env.TAG,mode,n,ms:Math.round(ms),http,writes,peak,reviewHttp,reviewSql,reviewUpdates,
       cpu:used.user+used.system,rss:process.memoryUsage().rss,pss:+readFileSync("/proc/self/smaps_rollup","utf8").match(/^Pss:\s+(\d+)/m)[1],
       dead:final.dead-initial.dead,wal:wal.bytes,api:cuts(api),admin:cuts(staff),summary}));
     expect(await db.panelInventory.count({where:{discoveryUserId:null,status:"COMPLETED"}})).toBe(1);
@@ -219,7 +232,7 @@ it("integrated",async()=>{
     expect(reviewHttp).toBe(3*n);
     expect(samples.review.length).toBe(n);
     for(const key of ["discovery","adoption","inventory","action","sync","paid","publication","calendar","paused","campaign"])expect(samples[key],key).toBeDefined();
-    if(process.env.TAG==="candidate")expect(reviewUpdates).toBe(0);
+    if(process.env.TAG==="candidate"||process.env.STUDY==="overlap")expect(reviewUpdates).toBe(0);
   }finally{
     await worker.stop();server.closeAllConnections();server.close();await app.close();await back.close();await db.$disconnect();
   }

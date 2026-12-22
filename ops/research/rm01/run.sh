@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 mode=${1:-hot}
 profile=${2:-quick}
-case "$mode" in stack|physical|capacity|growth|ten|integrated|smtp|restart|live|mail-review|scheduling|hot|paused|mixed|observations|wal|pool|memory|heartbeat|recovery) ;; *) exit 2 ;; esac
+case "$mode" in api|waits|idle|connections|scale|stack|physical|capacity|growth|ten|integrated|smtp|restart|live|mail-review|scheduling|hot|paused|mixed|observations|wal|pool|memory|heartbeat|recovery) ;; *) exit 2 ;; esac
 case "$profile" in quick|full) ;; *) exit 2 ;; esac
 root=$(git rev-parse --show-toplevel)
 here=$(cd "$(dirname "$(realpath "$0")")" && pwd)
@@ -57,13 +57,13 @@ size=1000
 [[ $profile == full ]] && size=50000
 case "$mode" in
   ten) source "$here/observations.sh" ;;
-  physical|stack|capacity|growth)
+  api|waits|idle|connections|scale|physical|stack|capacity|growth)
     for role in public admin worker billing notifications backup monitor; do
       echo "CREATE ROLE mzt_$role" | sql
     done
     sql < "$root/ops/db/grants.sql"
     case "$mode" in
-      capacity|physical) source "$here/$mode.sh" ;;
+      api|waits|idle|connections|scale|capacity|physical) source "$here/$mode.sh" ;;
       growth) source "$here/integrated.sh" ;;
       stack)
         source "$here/growth.sh"
