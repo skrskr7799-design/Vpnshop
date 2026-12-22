@@ -43,7 +43,10 @@ assert.ok(!barrel.includes('from "./loading"'), "Structural Loading System must 
 // FA-02: enforce FE token consumers and explicit form scope without changing protected sources.
 const motion = await readFile(join(root,"packages/ui/src/motion.css"),"utf8");
 const baseStyle = await readFile(join(root,"packages/ui/src/style.css"),"utf8");
-assert.match(motion,/--mz-motion-metrics:\s*var\(--mz-motion-slide\)/);
+assert.match(motion,/--mz-motion-metrics:\s*900ms/);
+assert.match(motion,/--mz-motion-switch-slide:\s*350ms/);
+assert.match(motion,/--mz-motion-switch-press:\s*150ms/);
+assert.match(motion,/--mz-motion-switch-capsule:\s*400ms/);
 assert.match(baseStyle,/--mz-motion-slide:\s*280ms/);
 for (const [file, rule] of [
   ["loading.css", /animation:\s*mz-local-wait var\(--mz-motion-local-wait\) ease-in-out var\(--mz-motion-local-cycles\)/],

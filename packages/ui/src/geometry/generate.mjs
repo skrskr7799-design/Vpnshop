@@ -64,6 +64,7 @@ function geometryCss(){
   --mzt-geometry-navigation-inner: 19px;
   --mzt-geometry-marker: 2px;
   --mzt-geometry-opening-morph: 4px;
+  --mzt-geometry-switch-thumb: 7px;
   --mzt-geometry-qr: .25rem;
   --mzt-geometry-pill: 999px;
 }

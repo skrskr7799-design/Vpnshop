@@ -1529,9 +1529,10 @@ try {
       const label = document.querySelector(".mz-switch .mz-check-label");
       if (!input || !track || !label) return false;
       const t = track.getBoundingClientRect(), r = input.getBoundingClientRect(), l = label.getBoundingClientRect();
-      return t.width === 48 && t.height === 28 && r.height >= 44 && r.width >= 44
+      return t.width === 58 && t.height === 32 && r.height >= 44 && r.width >= 58
         && l.right <= t.left && t.right <= innerWidth;
     })()`);
+    await until('(()=>{const e=document.querySelector(".mz-switch[data-switch-appearance=capsule]");if(!e)return false;const t=e.querySelector(".mz-switch-track").getBoundingClientRect(),r=e.querySelector("input").getBoundingClientRect();return t.width===92&&t.height===36&&r.height>=44&&r.width>=92&&t.right<=innerWidth;})()');
     await fit();
   }
   await evaluate('document.querySelector(".mz-switch input").click()');
@@ -1553,7 +1554,7 @@ try {
     await fit();
   }
   profileVariant = "default";
-  console.log("MZT switch: native interaction, 48x28 visual track and 44px hit target at 320/375/768/1280 px passed");
+  console.log("MZT switch: native interaction, Claude square 58x32 and capsule 92x36, 44px hit targets passed");
   console.log("Chromium 360 px: checkout retry and UNKNOWN, support, local QR/copy/hide/logout, account states, auth validation/OAuth/registration/verify/reset passed");
   passkeysEnabled = true;
   signedIn = true;
