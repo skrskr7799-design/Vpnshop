@@ -62,7 +62,12 @@ class Fixture:
         synthetic_material(directory)
         self.context = ssl.create_default_context(cafile=str(directory / "fixture-ca" / "cert"))
         revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-        release = {key: f"mzt-ci-{key.removesuffix('_IMAGE').lower()}:{revision}" for key in preflight.IMAGES}
+        image_names = {
+            "APPLICATION_IMAGE": "application", "MIGRATOR_IMAGE": "migrator", "DATABASE_IMAGE": "db",
+            "WEB_IMAGE": "web", "ADMIN_IMAGE": "admin", "EDGE_IMAGE": "edge", "BACKUP_IMAGE": "backup",
+        }
+        require(set(image_names) == preflight.IMAGES, "Candidate image inventory changed")
+        release = {key: f"mzt-ci-{name}:{revision}" for key, name in image_names.items()}
         settings = {
             "PUBLIC_ORIGIN": "https://shop.example.test:18443",
             "ADMIN_HOSTNAME": HOST, "ADMIN_ORIGIN": ORIGIN, "ADMIN_BIND_IP": "127.0.0.1",
@@ -84,6 +89,10 @@ class Fixture:
         preflight.hardened(conf, True)
         preflight.validate_topology(conf, role, values, flags, modules)
         preflight.verify_secrets(conf, role, values, flags, directory, None)
+        # Detect a mismatched build tag before any container is started.
+        for image in sorted(set(service["image"] for service in conf["services"].values()
+                                if service["image"].startswith("mzt-ci-"))):
+            run("docker", "image", "inspect", image, stdout=subprocess.DEVNULL)
         for name, _, _, _, _, owner, _, _ in preflight.schema_inventory():
             if name in conf["secrets"]:
                 run("sudo", "-n", "chown", owner, str(directory / name))
