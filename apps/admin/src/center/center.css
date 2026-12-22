@@ -1,0 +1,668 @@
+.oc .tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs, 14px);
+}
+.oc .tbl th {
+  padding: var(--py, 12px) 8px;
+  text-align: left;
+  font: 500 11px var(--m);
+  color: var(--mute);
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--ink);
+}
+.oc .tbl td {
+  padding: var(--py, 12px) 8px;
+  border-bottom: 1px solid var(--line);
+  transition: padding 0.35s var(--sp);
+}
+.oc .tbl .st {
+  font: 500 11.5px var(--m);
+}
+.oc .tbl .ok {
+  color: var(--ok);
+}
+.oc .tbl .no {
+  color: var(--bad);
+}
+.oc .stt {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: var(--mz-radius);
+  border: 1px solid var(--line);
+  font: 500 12px var(--m);
+}
+.oc .stt i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--c);
+}
+.oc .stt.live i {
+  box-shadow: 0 0 0 0 var(--c);
+  animation: ocpl 2s infinite;
+}
+.oc .scr {
+  position: relative;
+  width: 100%;
+  max-width: 320px;
+  height: 56px;
+  border-radius: var(--mz-radius);
+  background: repeating-linear-gradient(90deg, var(--line) 0 2px, transparent 2px 12px);
+  touch-action: pan-y;
+  cursor: ew-resize;
+}
+.oc .scr .hd {
+  position: absolute;
+  top: -6px;
+  bottom: -6px;
+  width: 8px;
+  margin-left: -4px;
+  border-radius: var(--mz-radius);
+  background: var(--acc);
+}
+.oc .ch2 {
+  width: 100%;
+  max-width: 380px;
+}
+.oc .ar2 {
+  width: 100%;
+  height: auto;
+  margin-top: 10px;
+  overflow: visible;
+  touch-action: pan-y;
+}
+.oc .fl2 {
+  stroke-dasharray: 1;
+  animation: ocdrw 0.9s ease-out;
+}
+.oc .tbl th button {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+.oc .tbl th button:hover {
+  color: var(--acc);
+}
+.oc .tbl .sp {
+  width: 64px;
+  height: 20px;
+  color: var(--acc);
+}
+.oc .sx {
+  position: relative;
+  width: 100%;
+  max-width: 340px;
+  height: 236px;
+  border: 1px solid var(--line);
+  border-radius: var(--mz-radius);
+  background: var(--bg);
+  overflow: hidden;
+}
+.oc .sxl {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+}
+.oc .sxc {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--mz-radius);
+  background: var(--paper);
+  text-align: left;
+}
+.oc .sxc b {
+  font-size: 16px;
+}
+.oc .sxc span {
+  font: 500 14px var(--m);
+  color: var(--mute);
+}
+.oc .sxd {
+  position: absolute;
+  z-index: 3;
+  overflow: hidden;
+  background: var(--ink);
+  color: var(--bg);
+  transition:
+    left 0.5s var(--sp),
+    top 0.5s var(--sp),
+    width 0.5s var(--sp),
+    height 0.5s var(--sp),
+    border-radius 0.5s var(--sp);
+}
+.oc .sxh {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px;
+}
+.oc .sxh b {
+  font-size: 16px;
+  transition: font-size 0.5s var(--sp);
+}
+.oc .sxd.open .sxh b {
+  font-size: 28px;
+}
+.oc .sxh span {
+  font: 500 14px var(--m);
+  opacity: 0.7;
+}
+.oc .sxe {
+  padding: 0 14px;
+  opacity: 0;
+  transform: translateY(10px);
+  transition:
+    opacity 0.3s 0.15s,
+    transform 0.45s var(--sp) 0.15s;
+}
+.oc .sxd.open .sxe {
+  opacity: 1;
+  transform: none;
+}
+.oc .sxe p {
+  margin: 0 0 14px;
+  font-size: 14.5px;
+  opacity: 0.8;
+}
+.oc .sxe .btn {
+  margin-right: 8px;
+  border-color: var(--bg);
+  color: var(--bg);
+}
+.oc .sxe .btn.p {
+  background: var(--acc);
+  border-color: var(--acc);
+  color: var(--on-acc);
+}
+.oc .axh {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 4px;
+}
+.oc .ax {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  max-width: 380px;
+}
+.oc .ax li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 2px;
+  border-bottom: 1px solid var(--line);
+  max-height: 90px;
+  overflow: hidden;
+  transition:
+    max-height 0.4s var(--sp),
+    opacity 0.3s,
+    padding 0.4s;
+}
+.oc .ax li.go {
+  max-height: 0;
+  opacity: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  border-color: transparent;
+}
+.oc .ax li > i {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--c);
+}
+.oc .ax li > span {
+  flex: 1;
+  font-size: 14px;
+  line-height: 1.3;
+}
+.oc .ax small {
+  display: block;
+  font: 400 11.5px var(--m);
+  color: var(--mute);
+}
+.oc .ax button {
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--mz-radius);
+  background: none;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.oc .ax button.ok,
+.oc .ax button.ap {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+.oc .ax .no {
+  width: 34px;
+  padding: 0;
+  border-color: var(--bad);
+  color: var(--bad);
+}
+.oc .ax .un {
+  color: var(--acc);
+  border-color: transparent;
+}
+.oc .stp3 {
+  width: 100%;
+  max-width: 380px;
+}
+.oc .stb {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+  padding: 12px 14px;
+  border-radius: var(--mz-radius);
+  background: color-mix(in srgb, var(--c) 13%, transparent);
+  border: 1px solid color-mix(in srgb, var(--c) 40%, transparent);
+  font-weight: 600;
+  transition:
+    background 0.4s,
+    border-color 0.4s;
+}
+.oc .stb i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--c);
+}
+.oc .sc2 {
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--line);
+}
+.oc .sc2 .t {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.oc .sc2 .t span {
+  margin-left: auto;
+  font: 400 12px var(--m);
+  color: var(--mute);
+}
+.oc .dt2 {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--c);
+}
+.oc .sc2 .bs {
+  display: grid;
+  grid-template-columns: repeat(30, 1fr);
+  gap: 2px;
+  margin-top: 6px;
+}
+.oc .sc2 .bs i {
+  height: 16px;
+  border-radius: var(--mz-radius);
+  background: var(--ok);
+}
+.oc .sc2 .bs i.w {
+  background: var(--acc);
+}
+.oc .sc2 .bs i.b {
+  background: var(--bad);
+}
+.oc .xrt {
+  width: 100%;
+  max-width: 380px;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.oc .xrt th {
+  padding: 0 0 10px;
+  text-align: left;
+  font: 500 10px var(--m);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--mute);
+  border-bottom: 1px solid var(--ink);
+}
+.oc .xrt td {
+  padding: 13px 0;
+  border-bottom: 1px solid var(--line);
+}
+.oc .xrt .x1 {
+  cursor: pointer;
+}
+.oc .xrt .x1 td:first-child::before {
+  content: "›";
+  display: inline-block;
+  width: 16px;
+  color: var(--mute);
+  transition: transform 0.3s var(--sp);
+}
+.oc .xrt .x1.o td:first-child::before {
+  transform: rotate(90deg);
+}
+.oc .xrt .x2 td {
+  padding: 0;
+}
+.oc .xb {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.4s var(--sp);
+}
+.oc .xb > div {
+  overflow: hidden;
+}
+.oc .x1.o + .x2 .xb {
+  grid-template-rows: 1fr;
+}
+.oc .xb p {
+  margin: 0 0 8px;
+  padding-top: 4px;
+  font: 400 12px var(--m);
+  color: var(--mute);
+}
+.oc .xb .btn {
+  margin-bottom: 12px;
+}
+.oc .seg40 {
+  position: relative;
+  width: 180px;
+  height: 180px;
+}
+.oc .seg40 svg {
+  width: 100%;
+  height: 100%;
+}
+.oc .seg40 line {
+  stroke: var(--line);
+  stroke-width: 7;
+  stroke-linecap: round;
+  transition: stroke 0.25s;
+  transition-delay: calc(var(--n) * 14ms);
+}
+.oc .seg40 line.on {
+  stroke: var(--acc);
+}
+.oc .seg40 > div {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  text-align: center;
+}
+.oc .seg40 b {
+  font-size: 34px;
+  line-height: 1;
+  letter-spacing: -0.04em;
+}
+.oc .seg40 small {
+  font: 400 11px var(--m);
+  color: var(--mute);
+}
+.oc .kpi {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+  max-width: 380px;
+}
+.oc .kpi > div {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--mz-radius);
+  background: var(--bg);
+}
+.oc .kpi small {
+  font: 500 10px var(--m);
+  color: var(--mute);
+  text-transform: uppercase;
+}
+.oc .kpi b {
+  display: block;
+  font-size: 22px;
+  letter-spacing: -0.03em;
+}
+.oc .kpi em {
+  font: 500 11px var(--m);
+  font-style: normal;
+  color: var(--ok);
+}
+.oc .kpi svg {
+  display: block;
+  width: 100%;
+  height: 28px;
+  margin-top: 6px;
+}
+.oc .kpi polyline {
+  fill: none;
+  stroke: var(--acc);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+.oc {
+  --sp: cubic-bezier(0.3, 1.35, 0.5, 1);
+  --m: ui-monospace, monospace;
+  --ink: var(--mz-text);
+  --mute: var(--mz-muted);
+  --acc: var(--mz-violet);
+  --on-acc: var(--mz-on-violet);
+  --bad: var(--mz-danger);
+  --ok: var(--mz-success);
+  --paper: var(--mz-surface);
+  --bg: var(--mz-raised);
+  --line: var(--mz-line);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+.oc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.oc article {
+  background: var(--paper);
+  padding: clamp(12px, 2vw, 24px);
+  border: 1px solid var(--line);
+  border-radius: var(--mz-card-radius);
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 14px;
+}
+.oc article > *:not(.seg40) {
+  width: 100%;
+  max-width: none;
+}
+.oc h2,
+.oc h3,
+.oc p {
+  margin: 0;
+}
+.oc h2 {
+  font-size: 1.1rem;
+}
+.oc small,
+.oc p {
+  color: var(--mute);
+  font-size: 0.88rem;
+}
+.oc svg text {
+  fill: currentColor;
+  font-family: var(--m);
+}
+.oc svg {
+  touch-action: pan-y;
+}
+.oc svg rect,
+.oc svg line,
+.oc svg circle {
+  transition:
+    fill 0.25s,
+    stroke 0.25s,
+    opacity 0.25s,
+    stroke-width 0.25s;
+}
+.oc .oc-tools {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.oc nav.oc-tools {
+  margin: 16px 0;
+}
+.oc button:not(.sxc) {
+  color: var(--ink);
+  background: var(--bg);
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+  padding: 8px 12px;
+  font-size: 13px;
+  line-height: 1.3;
+}
+.oc button[aria-pressed="true"],
+.oc button[aria-expanded="true"] {
+  background: var(--acc);
+  color: var(--on-acc);
+}
+.oc button:hover {
+  box-shadow: inset 0 0 0 1px var(--acc);
+}
+.oc .sxc {
+  width: 100%;
+  height: auto;
+  min-height: 56px;
+  color: var(--ink);
+  white-space: normal;
+}
+.oc .sxd {
+  overflow: auto;
+}
+.oc .sxd p {
+  color: inherit;
+}
+.oc .ax li {
+  max-height: none;
+  overflow: visible;
+}
+.oc .sc2 .bs .missing {
+  background: var(--line);
+}
+.oc .kpi em {
+  color: var(--mute);
+}
+.oc .kpi > div,
+.oc .kpi {
+  min-width: 0;
+}
+.oc .oc-range {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font-size: 14px;
+}
+.oc .oc-range input {
+  min-width: 0;
+  flex: 1;
+  accent-color: var(--acc);
+  height: 36px;
+}
+.oc .wide {
+  grid-column: 1/-1;
+}
+.oc .tbl {
+  table-layout: fixed;
+}
+.oc .tbl td:first-child,
+.oc .tbl th:first-child {
+  width: 62%;
+}
+.oc .tbl td button {
+  padding: 6px;
+  text-align: left;
+  justify-content: flex-start;
+  background: none;
+  color: inherit;
+  max-width: calc(100% - 18px);
+}
+.oc .tbl .x2 td {
+  padding: 0;
+  border: none;
+}
+.oc .ch2 {
+  scroll-margin: 96px;
+}
+.oc .scr:focus-visible {
+  outline: 2px solid var(--acc);
+}
+@keyframes ocdrw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@media (max-width: 480px) {
+  .oc .sxc b,
+  .oc .sxc span,
+  .oc .kpi b {
+    font-size: 14px;
+  }
+  .oc .sxd.open .sxh b {
+    font-size: 18px;
+  }
+  .oc .ax li {
+    flex-wrap: wrap;
+  }
+  .oc .tbl td {
+    font-size: 12px;
+  }
+  .oc .kpi > div {
+    padding: 8px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .oc * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+.oc .sxd {
+  border-radius: var(--mz-radius);
+}
+.oc .sxd.open {
+  border-radius: 0;
+}
+.oc .pivot {
+  table-layout: fixed;
+  font-size: 12px;
+}
+.oc .pivot button.heat {
+  padding: 6px;
+  font-size: 12px;
+  background: color-mix(in srgb, var(--acc) calc(35% * var(--share)), var(--bg));
+}
+.oc .pivot button.heat[aria-pressed="true"] {
+  outline: 2px solid var(--acc);
+  color: var(--ink);
+}
+.oc .pivot td {
+  padding: 4px;
+}
