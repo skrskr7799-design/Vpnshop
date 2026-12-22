@@ -915,14 +915,16 @@ try {
   await send("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
   const secretInput=".mzt-secret-copy input";
   assert.notEqual(await evaluate(`document.querySelector(${JSON.stringify(secretInput)}).value`),url,"Secret text starts masked");
-  await click("Показать текст ссылки");
+  await click("Показать");
   await until(`document.querySelector(${JSON.stringify(secretInput)}).value===${JSON.stringify(url)}`);
-  await click("Скрыть текст ссылки");
+  await click("Скрыть");
   await until(`document.querySelector(${JSON.stringify(secretInput)}).value!==${JSON.stringify(url)}`);
   await click("Копировать");
-  await until(text("Скопировано."));
+  await until(text("Скопировано ✓"));
+  assert.ok(await evaluate('Boolean(document.querySelector(".mzt-secret-clipboard[data-copied]"))'),"Actual clipboard success transforms the button");
   const clipboard = await send("Runtime.evaluate", { expression: "navigator.clipboard.readText()", awaitPromise: true, returnByValue: true });
   assert.equal(clipboard.result.value, url);
+  await until('!document.querySelector(".mzt-secret-clipboard[data-copied]") && document.querySelector(".mzt-secret-clipboard")?.textContent.trim()==="Копировать"');
   await send("Runtime.evaluate", { expression: "navigator.clipboard.writeText('')", awaitPromise: true });
   // Actual browser permission denial, not a mocked clipboard promise.
   await send("Browser.setPermission",{permission:{name:"clipboard-write",allowWithoutSanitization:false},setting:"denied",origin});
@@ -931,7 +933,8 @@ try {
     assert.equal(permission.result.value,"denied","Native clipboard write permission denied");
     await click("Копировать");
     await until(text("Не удалось скопировать."));
-    assert.equal(await evaluate(text("Скопировано.")),false);
+    assert.equal(await evaluate(text("Скопировано ✓")),false);
+    assert.equal(await evaluate('Boolean(document.querySelector(".mzt-secret-clipboard[data-copied]"))'),false);
     assert.notEqual(await evaluate(`document.querySelector(${JSON.stringify(secretInput)}).value`),url);
     console.log("CX-07 native clipboard denial keeps text masked and never announces success");
   } finally {
@@ -1303,7 +1306,8 @@ try {
       await until('Boolean(document.querySelector(".mzt-expiry-reminder a[href*=renewal]"))');
       await fit();
       await contextualShot("renewal-reminder",".mzt-expiry-reminder");
-      await click("Скрыть напоминание");
+      assert.match(await evaluate('document.querySelector(".mzt-expiry-clock").textContent'), /через \d+ д \d{2}:\d{2}:\d{2}/);
+      await until('(()=>{const b=document.querySelector(".mzt-expiry-reminder button[aria-label=\\"Скрыть напоминание\\"]");if(!b?.checkVisibility())return false;b.click();return true;})()');
       await until('!document.querySelector(".mzt-expiry-reminder")');
       assert.ok(await evaluate('Boolean(document.querySelector(".mzt-subscription-summary__actions a[href*=renewal]"))'),"Dismissal keeps protected renewal action");
     } else assert.equal(await evaluate('Boolean(document.querySelector(".mzt-expiry-reminder"))'),false);

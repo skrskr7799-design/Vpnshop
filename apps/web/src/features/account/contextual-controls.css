@@ -1,9 +1,46 @@
 .mzt-secret-copy {display:grid;gap:8px;min-width:0;align-content:start;}
 .mzt-secret-copy .mz-field,.mzt-secret-copy .mz-control {min-width:0;width:100%;}
 .mzt-secret-copy p,.mzt-device-capacity p,.mzt-expiry-copy p {margin:0;}
+/* Claude key2: one control surface, with Foundation geometry and 44px hit targets. */
+.mzt-secret-rail {
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;
+  padding:6px;border:1px solid var(--mz-line);border-radius:var(--mzt-geometry-chip);
+  background:var(--mz-base);
+}
+.mzt-secret-rail .mz-control {
+  flex:1 1 7rem;width:0;min-width:0;min-height:44px;padding:6px 8px;
+  border-color:transparent;background:transparent;font:400 .8125rem var(--mz-mono);
+  text-overflow:ellipsis;
+}
+.mzt-secret-rail .mz-button {
+  flex:0 0 auto;min-height:44px;padding:6px 10px;
+  font-size:.8125rem;white-space:nowrap;
+}
+.mzt-secret-clipboard {
+  background:var(--mz-text);border-color:var(--mz-text);color:var(--mz-base);
+  transition:background var(--mz-motion-feedback) var(--mz-motion-ease),color var(--mz-motion-feedback) var(--mz-motion-ease);
+}
+.mzt-secret-clipboard:hover {background:var(--mz-secondary);border-color:var(--mz-secondary);color:var(--mz-base);}
+.mzt-secret-clipboard[data-copied] {background:var(--mz-success);border-color:var(--mz-success);color:var(--mz-base);}
 .mzt-device-capacity {display:grid;gap:6px;min-width:0;}
 .mzt-device-meter {width:100%;min-width:0;height:12px;accent-color:var(--mz-violet);}
-.mzt-expiry-reminder {display:grid;gap:12px;min-width:0;}
-.mzt-expiry-copy {display:flex;align-items:flex-start;gap:10px;min-width:0;}
-.mzt-expiry-copy svg {flex:none;color:var(--mz-violet);}
-.mzt-expiry-copy h2 {font-size:1rem;margin:0 0 4px;overflow-wrap:anywhere;}
+/* Claude eb: contrast, clock, primary renewal and a bottom-up entrance.
+   In-flow slot prevents overlaying the existing mobile command deck. */
+.mzt-expiry-slot {min-width:0;overflow:clip;}
+.mzt-dashboard .mzt-expiry-reminder {
+  display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;
+  --mz-fill:var(--mz-text);--mz-outline:var(--mz-text);
+  color:var(--mz-base);padding:12px;
+  animation:mzt-expiry-enter 600ms cubic-bezier(.3,1.35,.5,1) both;
+}
+.mzt-expiry-copy {flex:1 1 9rem;min-width:0;}
+.mzt-expiry-copy h2 {font-size:.9rem;margin:0 0 4px;overflow-wrap:anywhere;color:inherit;}
+.mzt-expiry-clock {font:400 .78rem var(--mz-mono);font-variant-numeric:tabular-nums;opacity:.85;}
+.mzt-expiry-reminder .mz-button {flex:none;min-height:44px;white-space:nowrap;}
+.mzt-expiry-reminder .mzt-expiry-dismiss {min-width:44px;padding:0;color:inherit;background:transparent;border-color:transparent;font-size:1.25rem;}
+.mzt-expiry-reminder .mzt-expiry-dismiss:hover {background:color-mix(in srgb,var(--mz-base) 10%,transparent);color:inherit;}
+@keyframes mzt-expiry-enter {from {transform:translateY(140%);} to {transform:none;}}
+@media (prefers-reduced-motion:reduce), (forced-colors:active) {
+  .mzt-dashboard .mzt-expiry-reminder {animation:none;}
+}
+[data-mzt-reduce-motion] .mzt-dashboard .mzt-expiry-reminder {animation:none;}
