@@ -692,7 +692,7 @@
   width: var(--ink-width, 0px);
   transform: translateX(var(--ink-x, 0px));
   background: var(--acc);
-  border-radius: 3px;
+  border-radius: var(--mz-radius);
   transition: transform 0.4s var(--sp), width 0.4s var(--sp);
   pointer-events: none;
 }
