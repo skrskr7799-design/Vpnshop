@@ -204,6 +204,7 @@ jobs:
             fi
             cat "$output"
           done
+          node apps/admin/scripts/center-browser-smoke.mjs
 
 
       - name: Upload responsive QA and performance reports (screenshots only when opted in)
