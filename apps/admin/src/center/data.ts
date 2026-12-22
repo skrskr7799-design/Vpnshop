@@ -80,9 +80,15 @@ export function useVisible() {
   }, []);
   return active;
 }
+// Metrics carry Unix seconds, unlike Date.now(). Preserve the shared
+// chronograph formatter and reject values outside its four-digit year domain.
+export function formatEpoch(v: number | null | undefined, role: "audit" | "clock-seconds" = "audit") {
+  if (v == null || !Number.isFinite(v) || v < 0 || v > 253402300799) return "—";
+  return adminTime(new Date(v * 1000).toISOString(), role);
+}
 export function show(v: number | null | undefined, u = "") {
-  if (v == null) return "—";
-  if (u === "epoch") return v <= 8640000000000 ? adminTime(new Date(v * 1000).toISOString()) : "—";
+  if (v == null || !Number.isFinite(v)) return "—";
+  if (u === "epoch") return formatEpoch(v);
   if (u === "flag") return v === 1 ? "Да" : "Нет";
   if (u === "ratio") return show(v * 100, "%");
   if (u === "B" || u === "B/s") {

@@ -1,17 +1,19 @@
 import { useState } from "react";
 import { Button } from "@vpn/ui";
 import { K, O, V, S, Slider, type Values } from "./Figures";
-import { show, states, type Reading, type Series, type Snapshot } from "./data";
+import { formatEpoch, show, states, type Reading, type Series, type Snapshot } from "./data";
+import { useStudyMotion } from "./study-motion";
 import { braidPath, pleat, updateFeed, type FeedKind, type FeedState } from "./completion-model";
 
 export function TimePleat({ series }: { series: Series }) {
-  const [amount, set] = useState(0);
+  const motion = useStudyMotion();
   if (series.step !== 300 || !series.points.length) return null;
-  const { marks, slots, zeros, missing } = pleat(series.points, amount / 100);
+  const { marks, slots, zeros, missing } = pleat(series.points, motion.fraction);
   return (
     <section className="oc-study oc-pleat">
       <h3>Плиссе времени</h3>
-      <svg viewBox="0 0 300 150" role="img" aria-label="Сжатие измеренных нулевых интервалов">
+      <svg viewBox="0 0 300 150" role="img" aria-label="Сжатие измеренных нулевых интервалов"
+        {...motion.pointer} data-fraction={motion.fraction.toFixed(3)}>
         {marks.map(({ x, value, height }, i) => (
           <line key={i} x1={x} x2={x} y1={75 - height} y2={75 + height}
             stroke={value === null ? S : value === 0 ? S : i % 3 === 0 ? O : K}
@@ -19,8 +21,8 @@ export function TimePleat({ series }: { series: Series }) {
             strokeDasharray={value === null ? "3 5" : undefined} />
         ))}
       </svg>
-      <Slider name="Сжать паузы" max={100} value={amount} set={set} />
-      <p>{show(slots * 300, "s")} · нулевые окна {zeros} · пропуски {missing}</p>
+      <Slider name="Сжать паузы" max={100} value={motion.targetPercent} set={motion.set} />
+      <p>{slots * 5} мин · нулевые окна {zeros} · пропуски {missing}</p>
       <small>Каждая черта — пять минут. Сжимаются только измеренные нули, не время наблюдения. Пунктир — нет замера.</small>
     </section>
   );
@@ -32,20 +34,21 @@ const lanes = [
   ["adoption_due", "Принятие", V],
 ] as const;
 export function TaskBraid({ values }: { values: Values }) {
-  const [amount, set] = useState(0);
+  const motion = useStudyMotion();
   return (
     <article className="oc-braid">
       <h2>Переплёт задач</h2>
-      <svg viewBox="0 0 300 150" role="img" aria-label="Три независимые очереди, переплетённое или раздельное представление">
+      <svg viewBox="0 0 300 150" role="img" aria-label="Три независимые очереди, переплетённое или раздельное представление"
+        {...motion.pointer} data-fraction={motion.fraction.toFixed(3)}>
         {lanes.map(([id, , color], lane) => {
           const r = values[id];
           const known = r?.status === "available" && r.value !== null;
-          return <polyline key={id} points={braidPath(lane, amount / 100)} fill="none"
+          return <polyline key={id} points={braidPath(lane, motion.fraction)} fill="none"
             stroke={known ? color : S} strokeWidth="7" strokeLinecap="round" strokeLinejoin="round"
             strokeDasharray={known ? undefined : "2 10"} opacity={known && r.value === 0 ? 0.35 : 1} />;
         })}
       </svg>
-      <Slider name="Расплести очереди" max={100} value={amount} set={set} />
+      <Slider name="Расплести очереди" max={100} value={motion.targetPercent} set={motion.set} />
       <ul className="oc-lanes">
         {lanes.map(([id, label, color]) => (
           <li key={id}>
@@ -93,7 +96,7 @@ export function LiveFeed({ snapshot }: { snapshot: Snapshot }) {
           <li key={item.key} className={item.kind}>
             <i aria-hidden="true" />
             <span>{item.label}<small>{readingText(item.before)} → {readingText(item.reading)}</small></span>
-            <small>{show(item.at, "epoch")}</small>
+            <small title={formatEpoch(item.at)}>{formatEpoch(item.at, "clock-seconds")}</small>
           </li>
         ))}
       </ul>

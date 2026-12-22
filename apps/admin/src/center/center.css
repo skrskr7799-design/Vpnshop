@@ -785,3 +785,21 @@
 .oc article > .sx { max-width: 340px; }
 .oc article > .scr { max-width: 320px; }
 .oc .kpi > div { overflow-wrap: anywhere; }
+
+/* Forma's drawing itself is the original interaction surface. */
+.oc .oc-pleat > svg,
+.oc .oc-braid > svg {
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+.oc .fdl li > small {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.oc .oc-study .oc-range,
+.oc .oc-braid .oc-range {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}

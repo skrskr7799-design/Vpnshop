@@ -17,7 +17,8 @@ const definitions = JSON.parse(execFileSync(join(api, "node_modules/.bin/tsx"), 
 ], { cwd: api, encoding: "utf8" }));
 const profile = await mkdtemp(join(tmpdir(), "mzt-center-"));
 const cfg = { monitoring: true, smtp: true, panel: true };
-const base = Math.floor(Date.now() / 300) * 300;
+const base = Math.floor(Date.now() / 1000 / 300) * 300;
+assert.ok(base > 0 && base < 253402300799, "Fixture must use Unix seconds");
 let snapshotReads = 0, queue = 30, role = "OWNER";
 const requests = [];
 const values = { jobs_ready: 30, access_due: 40, adoption_due: 20, mail_available: 15,
@@ -100,7 +101,7 @@ try {
     assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"), "OC horizontal overflow at "+w);
   }
   async function shot(selector, name) {
-    if (!process.env.MZT_VISUAL_DIR || process.env.MZT_CAPTURE_SCREENSHOTS === "false") return;
+    if (!process.env.MZT_VISUAL_DIR || (process.env.MZT_CAPTURE_SCREENSHOTS === "false" && process.env.MZT_OC_CAPTURE_SCREENSHOTS !== "true")) return;
     await evaluate("document.querySelector("+JSON.stringify(selector)+").scrollIntoView({block:'center',behavior:'instant'})");
     await delay(450);
     const output = join(process.env.MZT_VISUAL_DIR, "oc02");
@@ -137,6 +138,8 @@ try {
   assert.equal(await evaluate("document.querySelectorAll('.oc .fdl li').length"), 0, "Feed category leak");
   await click(".oc .fd button", "Очереди");
   await until("document.querySelectorAll('.oc .fdl li').length === 1");
+  assert.match(await evaluate("document.querySelector('.oc .fdl li > small').textContent"), /^\d{2}:\d{2}:\d{2}$/,
+    "A real snapshot timestamp must not be rendered as a dash");
   for (const w of [320,390,768,1440]) { await width(w); if (w !== 768) await shot(".oc .fd", "feed-"+w); }
 
   await click(".oc nav button", "Запросы");
@@ -144,6 +147,7 @@ try {
   const initial = await evaluate("[...document.querySelectorAll('.oc-pleat line')].map(n=>n.getAttribute('x1')).join(',')");
   await shot(".oc-pleat", "pleat-normal-1440");
   await endRange("Сжать паузы");
+  await until("document.querySelector('.oc-pleat svg').dataset.fraction === '1.000'");
   assert.notEqual(await evaluate("[...document.querySelectorAll('.oc-pleat line')].map(n=>n.getAttribute('x1')).join(',')"), initial);
   assert.ok(await evaluate("Boolean(document.querySelector('.oc-pleat line[stroke-dasharray]'))"), "Missing sample was discarded");
   for (const w of [320,390,768,1440]) { await width(w); if (w !== 768) await shot(".oc-pleat", "pleat-compressed-"+w); }
@@ -154,16 +158,44 @@ try {
   await endRange("Расплести очереди");
   await until("document.querySelector('.oc-braid polyline').getAttribute('points').split(' ').every(p=>p.endsWith(',37.00'))");
   for (const w of [320,390,768,1440]) { await width(w); if (w !== 768) await shot(".oc-braid", "braid-separated-"+w); }
+  // Verify the original drawing click interaction, not just the native range.
+  async function clickDrawing(selector) {
+    const point = await evaluate("(()=>{const e=document.querySelector("+JSON.stringify(selector)+");e.scrollIntoView({block:'center',behavior:'instant'});const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()");
+    await send("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", clickCount: 1, ...point });
+    await send("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", clickCount: 1, ...point });
+  }
+  await clickDrawing(".oc-braid > svg");
+  await until("document.querySelector('.oc-braid > svg').dataset.fraction === '0.000'");
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   await until("matchMedia('(prefers-reduced-motion: reduce)').matches");
+  await clickDrawing(".oc-braid > svg");
+  await until("document.querySelector('.oc-braid > svg').dataset.fraction === '1.000'");
+  await send("Emulation.setEmulatedMedia", { features: [] });
+  // Full view matrix; each view retains the existing card layout and local data.
+  const viewNames = [["Обзор","overview"],["Запросы","runtime"],["Задачи","background"],
+    ["Интеграции","integrations"],["Хранилище","storage"],["Надёжность","reliability"]];
+  for (const [label, id] of viewNames) {
+    await click(".oc nav button", label);
+    await until("new URLSearchParams(location.search).get('view') === "+JSON.stringify(id));
+    await until("Boolean(document.querySelector('.oc .ch2 svg'))");
+    for (const w of [320,360,375,390,430,768,1024,1440,1920]) {
+      await width(w);
+      if (w === 390 || w === 1440) {
+        await evaluate("window.scrollTo(0,0)");
+        await shot(".oc", "view-"+id+"-"+w);
+      }
+    }
+  }
+  console.log("OC-02 full responsive matrix: 54 view/width cases.");
+
   await click(".oc nav button", "Обзор");
   await until("Boolean(document.querySelector('.oc .fd'))");
   assert.equal(await evaluate("document.querySelectorAll('.oc .fdl li').length"), 0, "Feed must not retain an unmounted view");
   await evaluate("Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'))");
   await until("!document.querySelector('.oc-grid')");
   const hidden = requests.length;
-  await delay(300);
-  assert.equal(requests.length, hidden);
+  await delay(32000);
+  assert.equal(requests.length, hidden, "Hidden center issued requests across a full refresh interval");
   await evaluate("delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))");
   await until("Boolean(document.querySelector('.oc-grid'))");
   cfg.monitoring = false;
@@ -176,7 +208,7 @@ try {
   await until("location.pathname !== '/observability'");
   assert.equal(requests.length, denied, "Non-owner requested monitoring data");
   assert.deepEqual(errors, [], "Browser exceptions");
-  console.log("OC-02 real bundle: snapshot change, pause/filter, zero/null compression, braid keyboard, 320/390/768/1440, reduced motion, hidden/OFF/ADMIN passed.");
+  console.log("OC-02 real bundle: snapshot change, timestamps, pause/filter, zero/null compression, braid keyboard/pointer, 54 responsive cases, reduced motion, hidden/OFF/ADMIN passed.");
 } finally {
   browser?.ws.close();
   await browser?.close();

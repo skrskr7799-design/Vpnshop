@@ -186,11 +186,13 @@ export function Errors({ rows, v }: { rows: Definition[]; v: Values }) {
 }
 export function Storage({ rows, v, pick }: { rows: Definition[]; v: Values; pick: (id: string) => void }) {
   const [type, change] = useState("table_bytes_");
-  const [j, set] = useState(0);
+  const [selected, select] = useState<string | null>(null);
   const data = rows
     .filter((d) => d.id.startsWith(type) && v[d.id]?.value != null)
     .sort((a, b) => v[b.id]!.value! - v[a.id]!.value!)
     .slice(0, 4);
+  const j = Math.max(0, data.findIndex((d) => d.id === selected));
+  const set = (i: number) => select(data[i]?.id ?? null);
   const a = data.map((d) => v[d.id]!.value!);
   const total = a.reduce((x, y) => x + y, 0);
   const w = (240 * (a[0] ?? 0)) / total,
@@ -212,7 +214,7 @@ export function Storage({ rows, v, pick }: { rows: Definition[]; v: Values; pick
             aria-pressed={type === t}
             onClick={() => {
               change(t);
-              set(0);
+              select(null);
             }}
           >
             {i ? "Индексы" : "Таблицы"}
@@ -256,7 +258,7 @@ export function Storage({ rows, v, pick }: { rows: Definition[]; v: Values; pick
           )}
         </>
       ) : (
-        <p>Нет размеров</p>
+        <p>{data.length ? "Измеренный размер выбранных объектов — 0 Б" : "Нет размеров"}</p>
       )}
       <small>Доли среди четырёх крупнейших доступных объектов выбранного типа.</small>
     </article>
