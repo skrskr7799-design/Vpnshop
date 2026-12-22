@@ -213,9 +213,20 @@ class Fixture:
             require(all(v is None or v == 0 for v in result["points"]), "History differs from constant empty queue")
             return result
         series = self.wait(history, "No historical samples")
-        pulse = self.request(API + "pulse")["result"]
-        require(all(1 in pulse.get(j, []) for j in ("public-api", "admin-api", "worker", "postgres-operations")),
-                "No observed availability sample")
+        # Instant samples may precede the first completed 30-second range bucket.
+        jobs = ("public-api", "admin-api", "worker", "postgres-operations")
+        def observed_pulse():
+            pulse = self.request(API + "pulse")["result"]
+            for job in jobs:
+                if job in pulse:
+                    require(len(pulse[job]) == 30 and all(v in (None, 0, 1) for v in pulse[job]),
+                            "Invalid availability history: " + job)
+            missing = [job for job in jobs if 1 not in pulse.get(job, [])]
+            if missing:
+                print(json.dumps({"role": self.role, "pulse_pending": missing}), flush=True)
+                return None
+            return pulse
+        self.wait(observed_pulse, "No observed availability sample after bounded scrape warmup")
         tiles = self.request(API + "tiles")["result"]
         require(all(len(a) == 12 for a in tiles.values()), "Invalid KPI history")
         print(json.dumps({"role": self.role, "correlation": "PASS", "ready_jobs": 0,
