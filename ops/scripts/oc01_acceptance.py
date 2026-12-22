@@ -114,7 +114,10 @@ class Fixture:
                     "Unexpected published internal service " + name)
 
     def request(self, path, status=200, *, body=None, method="GET", authenticated=True, cookie=None):
-        headers = {"Host": f"{HOST}:{PORT}", "Origin": ORIGIN, "Content-Type": "application/json"}
+        headers = {"Host": f"{HOST}:{PORT}", "Origin": ORIGIN}
+        # Fastify rejects an empty body advertised as JSON before reaching logout.
+        if body is not None:
+            headers["Content-Type"] = "application/json"
         if cookie is not None:
             headers["Cookie"] = cookie
         elif authenticated and self.cookie:
@@ -306,8 +309,9 @@ class Fixture:
         require(self.request(API + "history?metric=jobs_ready&period=900")["status"] == "disabled", "Monitoring OFF history")
         require(self.request(API + "pulse")["result"] == {} and self.request(API + "tiles")["result"] == {},
                 "Monitoring OFF charts")
+        revoked_cookie = self.cookie
         self.request("/api/auth/logout", 204, method="POST")
-        self.request(API + "snapshot", 401)
+        self.request(API + "snapshot", 401, cookie=revoked_cookie)
         print(json.dumps({"role": self.role, "monitoring_off_and_revocation": "PASS"}), flush=True)
 
     def close(self):
