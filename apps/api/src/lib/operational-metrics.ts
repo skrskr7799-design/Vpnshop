@@ -10,7 +10,7 @@ function format(row: Row, labels = "") {
 }
 
 // Keep the list closed even if an operator creates arbitrary relations.
-const tables = [
+export const tables = [
   "PanelObservation","DesiredAssignment","FulfillmentJob","FulfillmentLease","PanelBinding","Subscription",
   "PanelInventory","PanelInventoryFinding","PanelCooldown","ContactQuarantine","PanelAccessAction",
   "NotificationOutbox","AuditLog","AdminCommand","Order","Payment","PaymentTransaction","OrderAllocation",
