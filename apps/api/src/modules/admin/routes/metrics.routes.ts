@@ -121,6 +121,7 @@ async function snapshot(config: ReturnType<typeof settings>, signal: AbortSignal
   );
   for (const size of sizes) expressions.push(label(size, "mzt_" + size + '{job="postgres-operations"}'));
   const readings = new Map<string, Sample>();
+  const ambiguous = new Set<string>();
   let failed = false;
   if (config.monitoring) {
     try {
@@ -132,7 +133,11 @@ async function snapshot(config: ReturnType<typeof settings>, signal: AbortSignal
         const id = row.metric.oc;
         if (!id || !row.value) throw Error();
         const key = sizes.includes(id) ? id + "_" + row.metric.relation : id;
-        if (readings.has(key)) throw Error();
+        if (readings.has(key) || ambiguous.has(key)) {
+          readings.delete(key);
+          ambiguous.add(key);
+          continue;
+        }
         readings.set(key, row.value);
       }
     } catch {
@@ -149,9 +154,14 @@ async function snapshot(config: ReturnType<typeof settings>, signal: AbortSignal
     const last = grouped ? get(d.group + "_success") : sampled;
     const ok = get("up_" + d.source) === 1;
     const raw = get(d.id);
+    const conflict =
+      ambiguous.has(d.id) ||
+      ambiguous.has("at_" + d.source) ||
+      ambiguous.has("up_" + d.source) ||
+      (grouped && (ambiguous.has(d.group + "_up") || ambiguous.has(d.group + "_success")));
     const status = disabled
       ? "disabled"
-      : failed || !sampled
+      : failed || conflict || !sampled
         ? "unavailable"
         : at - sampled > 2 * (d.source === "worker" ? 10 : 30)
           ? "stale"
@@ -168,8 +178,8 @@ async function snapshot(config: ReturnType<typeof settings>, signal: AbortSignal
       id: d.id,
       status,
       value: status === "available" ? raw : null,
-      observedAt: disabled ? null : sampled,
-      lastSuccess: disabled ? null : grouped ? last : ok && raw !== null ? sampled : null,
+      observedAt: disabled || conflict ? null : sampled,
+      lastSuccess: disabled || conflict ? null : grouped ? last : ok && raw !== null ? sampled : null,
     };
   });
   return { config, at, values };
@@ -185,6 +195,9 @@ function guarded(d: Definition) {
     ") <= " +
     (d.source === "worker" ? 15 : 45) +
     ")";
+  // The deployed contract has one target per job. Never aggregate ambiguous replicas
+  // into apparently valid historical readings, including availability samples.
+  expression += " and on() (count(" + source + ") == 1)";
   if (!d.id.startsWith("up_")) expression += " and on() (" + source + " == 1)";
   if (d.source === db && d.group !== db) {
     const group = '{job="postgres-operations",group="' + d.group + '"}';
@@ -240,6 +253,7 @@ async function tiles(signal: AbortSignal) {
   const end = Math.floor(now() / 300) * 300,
     start = end - 3300;
   const result: Record<string, (number | null)[]> = {};
+  const ambiguous = new Set<string>();
   const expressions = ids.map((id) => label(id, guarded(registry.get(id)!)));
   try {
     const rows = await query(
@@ -254,10 +268,14 @@ async function tiles(signal: AbortSignal) {
       signal,
       true,
     );
-    if (rows.length > 4) throw Error();
     for (const { metric, values } of rows) {
       const key = metric.oc;
-      if (!key || !ids.includes(key) || result[key]) throw Error();
+      if (!key || !ids.includes(key)) throw Error();
+      if (result[key] || ambiguous.has(key)) {
+        ambiguous.add(key);
+        delete result[key];
+        continue;
+      }
       const points = Array(12).fill(null);
       for (const sample of values ?? []) {
         const i = (sample[0] - start) / 300;
@@ -277,10 +295,7 @@ async function pulse(signal: AbortSignal) {
   const result: Record<string, (number | null)[]> = {};
   for (const job of jobs) result[job] = Array(30).fill(null);
   try {
-    const clauses = jobs.map((job) => {
-      const src = 'up{job="' + job + '"}';
-      return "(" + src + " and (time()-timestamp(" + src + ") <= " + (job === "worker" ? 15 : 45) + "))";
-    });
+    const clauses = jobs.map((job) => "(" + guarded(registry.get("up_" + job)!) + ")");
     const rows = await query(
       new URLSearchParams({
         query: clauses.join(" or "),
@@ -293,9 +308,17 @@ async function pulse(signal: AbortSignal) {
       signal,
       true,
     );
+    const seen = new Set<string>();
+    const ambiguous = new Set<string>();
     for (const { metric, values } of rows) {
       const job = metric.job;
       if (!job || !jobs.includes(job)) continue;
+      if (seen.has(job) || ambiguous.has(job)) {
+        ambiguous.add(job);
+        result[job] = Array(30).fill(null);
+        continue;
+      }
+      seen.add(job);
       for (const sample of values ?? []) {
         const i = (sample[0] - start) / 30;
         if (Number.isInteger(i) && i >= 0 && i < 30) result[job]![i] = numeric(sample);

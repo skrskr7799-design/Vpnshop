@@ -15,8 +15,15 @@ export const registry = new Map<string, Definition>();
 
 function add(id: string, expression: string, source: string, unit: string, group = source, dimension?: string) {
   const seconds = group === "growth" ? 900 : group === "slow" ? 300 : source === "worker" ? 10 : 30;
+  // Durable backlog/review/cooldown records remain visible even when dispatch is disabled.
+  // Live observations and transport-specific rates do not.
   const feature =
-    source === "notifications" ? "smtp" : source === "worker" && id.startsWith("panel_") ? "panel" : undefined;
+    source === "notifications" || id === "mail_ready_seconds"
+      ? "smtp"
+      : (source === "worker" && id.startsWith("panel_")) ||
+          ["panel_observation_age_seconds", "discovery_lag_seconds", "inventory_lag_seconds"].includes(id)
+        ? "panel"
+        : undefined;
   registry.set(id, { id, expression, source, unit, seconds, group, dimension, feature });
 }
 

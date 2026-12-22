@@ -1,4 +1,4 @@
-import { Fragment, useState, useEffect, useRef } from "react";
+import { Fragment, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { Button } from "@vpn/ui";
 import { Slider, C, V, O, G, S } from "./Figures";
 import { show, states, title, useRead, type Definition, type Series } from "./data";
@@ -63,7 +63,7 @@ export function Trace({
               pathLength="1"
               fill="none"
               stroke={V}
-              strokeWidth="2"
+              strokeWidth={fill ? 2.5 : 2}
               strokeLinejoin="round"
             />
           )}
@@ -130,8 +130,8 @@ function Spring({ a, start, step, unit }: { a: Samples; start: number; step: num
             {
               Home: 0,
               End: 1,
-              ArrowRight: (i + 1) / (a.length - 1),
-              ArrowLeft: (i - 1) / (a.length - 1),
+              ArrowRight: (i + 1) / Math.max(1, a.length - 1),
+              ArrowLeft: (i - 1) / Math.max(1, a.length - 1),
             } as Record<string, number>
           )[e.key];
           if (value != null) {
@@ -200,6 +200,7 @@ function Chart({ s, d }: { s: Series; d: Definition }) {
   const [u, set] = useState(0),
     [j, zoom] = useState(55),
     [mode, choose] = useState("Ряд");
+  const [cursor, setCursor] = useState<number | null>(null);
   const { points: a, start, step } = s;
   const peak = a.indexOf(Math.max(...a.filter((v) => v != null)));
   const width = 101 - 0.85 * u;
@@ -211,6 +212,8 @@ function Chart({ s, d }: { s: Series; d: Definition }) {
         : 0;
   const r = mode === "Диапазон" ? a.length - l : mode === "Всплеск" ? Math.min(a.length, peak + 6 + j) : a.length;
   const segment = a.slice(l, r);
+  const selected = cursor === null ? null : Math.min(segment.length - 1, cursor);
+  const x = selected === null ? -9 : (300 * selected) / Math.max(1, segment.length - 1);
   return (
     <>
       <div className="oc-tools">
@@ -232,12 +235,25 @@ function Chart({ s, d }: { s: Series; d: Definition }) {
           <svg
             className="ar2"
             viewBox="0 0 300 120"
+            onPointerMove={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              const fraction = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+              setCursor(Math.round(fraction * (segment.length - 1)));
+            }}
+            onPointerLeave={() => setCursor(null)}
             onClick={() => {
               if (mode === "Всплеск") zoom(j > 20 ? 0 : 55);
             }}
           >
             <Trace a={segment} extent={mode === "Всплеск" ? a : undefined} w={300} h={120} pad={15} fill />
+            {selected !== null && <line x1={x} x2={x} y1="0" y2="120" stroke={S} pointerEvents="none" />}
           </svg>
+          <small>
+            {selected === null
+              ? "Наведите на график или используйте шкалу времени"
+              : time(start + (l + selected) * step) + " · " +
+                (segment[selected] == null ? "нет замера" : show(segment[selected], d.unit))}
+          </small>
           <div className="axh">
             <small>{time(start + l * step)}</small>
             <small>{time(start + (r - 1) * step)}</small>
@@ -335,10 +351,26 @@ export function History({
     "history?metric=" + encodeURIComponent(d.id) + "&period=" + p,
     Math.max(30000, d.seconds * 1000),
   );
+  const tabs = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const root = tabs.current;
+    if (!root) return;
+    const sync = () => {
+      const active = root.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+      if (!active) return;
+      root.style.setProperty("--ink-x", active.offsetLeft + "px");
+      root.style.setProperty("--ink-width", active.offsetWidth + "px");
+    };
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(root);
+    for (const button of root.querySelectorAll("button")) observer.observe(button);
+    return () => observer.disconnect();
+  }, [p, d.seconds]);
   return (
     <article tabIndex={-1} className="ch2">
       <h2>{title(d)}</h2>
-      <div className="oc-tools">
+      <div className="oc-period-tabs" ref={tabs}>
         {periods
           .filter((n) => n >= 2 * d.seconds)
           .map((t) => (
@@ -346,6 +378,7 @@ export function History({
               {t === 900 ? "15 мин" : t / 3600 + " ч"}
             </Button>
           ))}
+        <i className="oc-period-ink" aria-hidden="true" />
       </div>
       {!q.isError && q.data?.status === "available" ? (
         <Chart key={d.id + p} d={d} s={q.data} />

@@ -196,12 +196,41 @@ function Dashboard({ catalog, snap }: { catalog: Catalog; snap: Snapshot }) {
   const overview = tab === "overview";
   const kpis = ["public_p95", "admin_p95", "jobs_ready", "database_bytes"].map(get);
   const rows = overview ? kpis : all.filter((d) => view(d) === tab);
-  const issues = all.filter(
-    (d) =>
-      (v[d.id]?.value === 0 &&
-        /^(up_|postgres_up|worker_progress_ready|regular_up|slow_up|growth_up)/.test(d.id)) ||
-      (["jobs_abandoned", "mail_exhausted", "unallocated_captures"].includes(d.id) && (v[d.id]?.value ?? 0) > 0),
-  );
+  const value = (id: string) => v[id]?.value ?? null;
+  const exceeds = (id: string, limit: number) => {
+    const n = value(id);
+    return n !== null && n > limit;
+  };
+  // Current-value portions of existing ops/monitoring/alerts.yml rules.
+  // These are attention signals, not an assertion that an Alertmanager alert is firing.
+  const thresholds: Record<string, number> = {
+    oldest_ready_seconds: 120,
+    worker_heartbeat_age_seconds: 60,
+    panel_cooldown_seconds: 3600,
+    mail_ready_seconds: 900,
+    disk_used_ratio: 0.75,
+  };
+  const issues = all.filter((d) => {
+    const n = value(d.id);
+    if (n === null) return false;
+    if (/^(up_|postgres_up|worker_progress_ready|regular_up|slow_up|growth_up)/.test(d.id)) return n === 0;
+    if (["jobs_abandoned", "mail_exhausted", "unallocated_captures", "payment_backlog", "expired_leases",
+      "contact_reviews", "jobs_review"].includes(d.id)) return n > 0;
+    if (Object.hasOwn(thresholds, d.id)) return exceeds(d.id, thresholds[d.id]!);
+    if (d.id.startsWith("tls_")) return n < 1209600;
+    if (d.id === "postgres_connections") {
+      const max = value("postgres_max_connections");
+      return max !== null && max > 0 && n / max > 0.8;
+    }
+    if (d.id === "panel_observation_age_seconds" || d.id === "panel_drift")
+      return snap.config.panel && value("panel_enabled") === 1 && n > (d.id === "panel_drift" ? 0 : 180);
+    if (value("backup_enabled") === 1) {
+      if (["backup_age_seconds", "logical_backup_age_seconds"].includes(d.id)) return n > 93600;
+      if (d.id === "restore_verification_age_seconds") return n > 2678400;
+      if (d.id === "wal_archive_age_seconds") return n > 300;
+    }
+    return false;
+  });
   const go = (t: View, d?: Definition) => update({ view: t, ...(d && { plot: d.id }) });
   function pick(d: Definition) {
     go(tab, d);
@@ -243,6 +272,7 @@ function Dashboard({ catalog, snap }: { catalog: Catalog; snap: Snapshot }) {
                 ))}
               </ul>
               {!issues.length && <p>Среди полученных показаний нет срабатываний.</p>}
+              <small>Текущие сигналы и ручные проверки, не список активных алертов Alertmanager.</small>
               <small>
                 Нет актуальных значений ·{" "}
                 {snap.values.filter((r) => r.status !== "disabled" && r.status !== "available").length}

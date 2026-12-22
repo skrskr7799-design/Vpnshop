@@ -22,6 +22,10 @@ it("does not create queued reads or cancel a shared flight while referenced", as
 it("bounds definitions and only uses aggregate dimensions", () => {
   expect(Math.max(...periods)).toBe(86400);
   expect(registry.size).toBeLessThan(480);
+  expect(registry.get("panel_observation_age_seconds")?.feature).toBe("panel");
+  expect(registry.get("mail_ready_seconds")?.feature).toBe("smtp");
+  expect(registry.get("mail_available")?.feature).toBeUndefined();
+  expect(registry.get("panel_cooldowns_active")?.feature).toBeUndefined();
   for (const { id, seconds, expression } of registry.values()) {
     expect(id).toMatch(/^[a-zA-Z0-9_-]{1,96}$/);
     expect(seconds).toBeGreaterThanOrEqual(10);

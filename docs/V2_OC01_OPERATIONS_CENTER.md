@@ -92,3 +92,11 @@ Deferred Forma Плиссе времени requires a signal distinguishing sile
 - INCOMPLETE live Single/Split reachability and fault matrix, production-like Prometheus data correlation, customer cookie isolation and independent review. Keep draft pending final checks, technical and visual owner acceptance.
 
 [RM-06](V2_RM06_EXTERNAL_RUNTIME_QUALIFICATION.md) inherits every unclosed RM-05 qualification with unchanged thresholds. The failed numerical envelope and incomplete soaks remain open. Verified upgrade of the signed v2.6.7 distribution remains a separate release gate.
+
+## OC-01 Extended corrective pass
+
+- Live panel observation/discovery/inventory and mail-ready age are disabled according to transport configuration. Durable outstanding jobs, contact reviews, mail queue counts and global cooldown evidence remain observable even when dispatch is disabled; these are not proof of a live integration.
+- Snapshot duplicate keys invalidate only affected readings/source/group. Historical expressions require exactly one active configured target per job at each evaluation. Pulse/tiles reject ambiguous returned series per source/metric. No arbitrary replica aggregation.
+- The supported installed Single/Core CLI always includes the monitoring profile; its derived capability cannot be overwritten by inherited shell variables. Direct manual Compose requires explicit OPERATIONS_MONITORING=true with monitoring enabled. No new deployment mode.
+- Attention includes current-value portions of existing alert rules and explicit review/backlog signals. It does not claim Alertmanager firing state, nor infer an outage from missing evidence.
+- Claude period ink and graph cursor restored; original spring timing, pointer values and gaps retained. Full matched browser comparison, all interactive states and deployed resource qualification are still open. This pass does not close RM-05/RM-06 or authorize release.

@@ -491,6 +491,9 @@ def compose(settings, role, files, secrets, release, project, disposable, *, pro
         env.pop(key, None)
     env.update(v)
     env.pop("V2_BILLING_PROFILE", None)
+    # The installed Single/Core command below explicitly enables monitoring.
+    # Do not inherit an unrelated shell override of the UI capability.
+    env["OPERATIONS_MONITORING"] = str(role != "edge").lower()
     env["V2_LEGACY_COMPOSE"] = str(OPS / "compose.yml")
     env["V2_MONITORING_DIR"] = str(monitoring_dir or OPS / "monitoring")
     path = resources_path or (project_dir / "config" / "resources.env" if project_dir else None)
@@ -628,6 +631,8 @@ def validate_topology(conf, role, v, flags, files):
         web = services["public-api"]["environment"]
         admin = services["admin-api"]["environment"]
         local_admin = services["admin-local"]
+        require(admin.get("OPERATIONS_MONITORING") == "true" and "OPERATIONS_MONITORING" not in web,
+                "Monitoring capability must match the installed Core monitoring profile")
         require(local_admin.get("profiles") == ["admin-cli"] and local_admin.get("entrypoint") == ["node", "dist/admin-local.js"]
                 and not local_admin.get("command") and local_admin.get("healthcheck") == {"disable": True}
                 and not local_admin.get("depends_on") and "ipv4_address" not in local_admin["networks"]["admin-db"]

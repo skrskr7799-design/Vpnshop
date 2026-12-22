@@ -24,7 +24,15 @@ it("guards all operations data, including cached series, with current owner auth
           regular_up: 1,
           jobs_ready: 0,
           ready_lag_seconds: -1,
-        }).map(([oc, v]) => ({ metric: { oc }, value: [at, String(v)] }));
+          panel_observation_age_seconds: 5,
+          mail_ready_seconds: 2,
+          mail_available: 3,
+          "at_public-api": at,
+          "up_public-api": 1,
+          public_p95: 0.1,
+        }).map(([oc, v]) => ({ metric: { oc }, value: [at, String(v)] })).concat([
+          { metric: { oc: "at_public-api" }, value: [at, String(at)] },
+        ]);
     return Response.json({ status: "success", data: { resultType: range ? "matrix" : "vector", result } });
   });
   try {
@@ -34,6 +42,8 @@ it("guards all operations data, including cached series, with current owner auth
     vi.stubEnv("OPERATIONS_MONITORING", "false");
     expect((await get(base + history)).json()).toEqual({ status: "disabled", points: [] });
     vi.stubEnv("OPERATIONS_MONITORING", "true");
+    vi.stubEnv("REMNAWAVE_ENABLED", "false");
+    vi.stubEnv("MAIL_TRANSPORT_ENABLED", "false");
     for (const suffix of ["capabilities", "snapshot", "pulse", "tiles", history]) {
       expect((await app.inject({ method: "GET", url: base + suffix })).statusCode).toBe(401);
       for (const role of ["ADMIN", "SUPPORT"] as const) {
@@ -61,6 +71,10 @@ it("guards all operations data, including cached series, with current owner auth
         expect.objectContaining({ id: "database_bytes", status: "stale", value: null }),
         expect.objectContaining({ id: "jobs_ready", value: 0, status: "available" }),
         expect.objectContaining({ id: "ready_lag_seconds", value: null, status: "unknown" }),
+        expect.objectContaining({ id: "public_p95", value: null, status: "unavailable" }),
+        expect.objectContaining({ id: "panel_observation_age_seconds", value: null, status: "disabled" }),
+        expect.objectContaining({ id: "mail_ready_seconds", value: null, status: "disabled" }),
+        expect.objectContaining({ id: "mail_available", value: 3, status: "available" }),
       ]),
     );
     const data = await Promise.all([get(base + history), get(base + history)]);
@@ -73,6 +87,9 @@ it("guards all operations data, including cached series, with current owner auth
       "http://prometheus:9090/api/v1/query",
       "http://prometheus:9090/api/v1/query_range",
     ]);
+    expect((mock.mock.calls[1]![1].body as URLSearchParams).get("query")).toContain(
+      'count(up{job="postgres-operations"}) == 1',
+    );
     mock.mockRejectedValueOnce(new Error("private detail"));
     const outage = await get(base + history.replace("jobs_ready", "jobs_delayed"));
     expect(outage.json()).toEqual({ status: "unavailable", points: [] });

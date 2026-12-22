@@ -666,3 +666,33 @@
 .oc .pivot td {
   padding: 4px;
 }
+
+/* Claude: ink period selector, original .4s spring and cursor marker. */
+.oc .oc-period-tabs {
+  position: relative;
+  display: flex;
+  gap: clamp(8px, 2vw, 22px);
+  border-bottom: 1px solid var(--line);
+  width: 100%;
+}
+.oc .oc-period-tabs button:not(.sxc) {
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  color: var(--mute);
+  font-weight: 500;
+  transition: color 0.2s;
+}
+.oc .oc-period-tabs button[aria-pressed="true"] { color: var(--ink); }
+.oc .oc-period-ink {
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  height: 3px;
+  width: var(--ink-width, 0px);
+  transform: translateX(var(--ink-x, 0px));
+  background: var(--acc);
+  border-radius: 3px;
+  transition: transform 0.4s var(--sp), width 0.4s var(--sp);
+  pointer-events: none;
+}
