@@ -1,0 +1,24 @@
+/* PP-01: local storefront corrections. Protected account.css and chronograph remain exact. */
+.mzt-private { display:grid; gap:10px; margin-top:12px; max-width:44rem; min-width:0; padding-block-start:12px; border-block-start:1px solid var(--mz-line); }
+.mzt-private > p { margin:0; font-size:.8125rem; }
+.mzt-private-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; min-width:0; }
+.mzt-private-actions .mz-button { min-height:44px; padding-inline:10px; font-size:.8125rem; }
+.mzt-private-qr:not([hidden]) { display:grid; justify-items:center; gap:8px; padding:8px 0 4px; min-width:0; }
+.mzt-private-qr p { margin:0; font-size:.8125rem; text-align:center; }
+.mzt-qr { display:block; width:min(100%, 10rem); height:auto; border-radius:var(--mzt-geometry-qr); }
+
+.mzt-overview-connection .mzt-private { margin:0; padding-block-start:0; border-block-start:0; }
+
+@media(max-width:430px) {
+  .mzt-account-identity .mzt-account-name { grid-template-columns:44px minmax(0,1fr); gap:8px; }
+  .mzt-account-identity .mzt-account-name[data-has-action] { grid-template-columns:44px minmax(0,1fr) 44px; column-gap:8px; row-gap:2px; }
+  .mzt-account-identity .mzt-account-name[data-has-action] > .mz-record-avatar { grid-column:1; grid-row:1; }
+  .mzt-account-identity .mzt-account-name[data-has-action] > .mz-record-identity-body { display:contents; }
+  .mzt-account-identity .mzt-account-name[data-has-action] .mz-record-identity-body > .mz-record-secondary { grid-column:2; grid-row:1; }
+  .mzt-account-identity .mzt-account-name[data-has-action] .mz-record-identity-body > strong { grid-column:2/-1; grid-row:2; min-width:0; font-size:1.125rem; }
+  .mzt-account-identity .mzt-account-name[data-has-action] > .mz-record-identity-action { grid-column:3; grid-row:1; }
+  .mzt-account-identity .mzt-account-name > .mz-record-avatar { inline-size:44px; block-size:44px; font-size:1.5rem; }
+  .mzt-account-identity .mzt-account-avatar { width:52px; height:52px; }
+  .mzt-account-avatar svg { width:36px; height:36px; }
+}
+

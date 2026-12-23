@@ -915,6 +915,7 @@ try {
   const secretGeometry = '(()=>{const rail=document.querySelector(".mzt-secret-rail"),input=rail.querySelector("input"),buttons=[...rail.querySelectorAll("button")],r=rail.getBoundingClientRect(),a=input.getBoundingClientRect();return buttons.length===2&&buttons.every(b=>{const q=b.getBoundingClientRect();return q.width>=44&&q.height>=44&&Math.abs(q.top+q.height/2-a.top-a.height/2)<1&&q.right<=r.right&&getComputedStyle(b).backgroundImage==="none";})&&a.width>0&&rail.scrollWidth<=rail.clientWidth+1;})()';
   for (const width of [320,360,390,768,1440]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width<820 });
+    await until("innerWidth==="+width);
     await fit();
     assert.ok(await evaluate(secretGeometry), "Secret controls fit one row at "+width);
   }
@@ -941,6 +942,7 @@ try {
   assert.equal(clipboard.result.value, url);
   assert.ok(await evaluate(secretGeometry),"Copied feedback retains the same row");
   assert.equal(await evaluate('document.querySelector(".mzt-secret-feedback").textContent'),"Ссылка скопирована");
+  await contextualShot("pp01-copy-success",".mzt-secret-rail");
   await until('!document.querySelector(".mzt-secret-clipboard[data-copied]") && document.querySelector(".mzt-secret-feedback").textContent===""');
   await send("Runtime.evaluate", { expression: "navigator.clipboard.writeText('')", awaitPromise: true });
   // Actual browser permission denial, not a mocked clipboard promise.
@@ -1510,8 +1512,10 @@ try {
   await until('Boolean(document.querySelector(".mzt-overview-connection .mzt-secret-copy input"))');
   assert.ok(await evaluate('!document.querySelector(".mzt-qr")'));
   assert.equal(accessRequests, 4);
+  await contextualShot("pp01-dashboard-masked",".mzt-private");
   await click("Показать QR");
   await until('Boolean(document.querySelector(".mzt-overview-connection .mzt-qr"))');
+  await contextualShot("pp01-dashboard-qr",".mzt-private");
   await fit();
   await evaluate('document.querySelector(".mzt-private-actions button:last-child").scrollIntoView({block:"end",behavior:"instant"})');
   await until('(()=>{const b=document.querySelector(".mzt-private-actions button:last-child").getBoundingClientRect(),nav=document.querySelector(".mz-command-deck").getBoundingClientRect();return b.top>=0&&b.bottom<=nav.top+1;})()');

@@ -218,6 +218,12 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         assert.ok(await evaluate(`(() => {
           const identity=document.querySelector(".mzt-account-identity"),prefs=document.querySelector(".mzt-profile-preferences");
           const selectors=".mzt-account-name,.mzt-account-email,.mzt-preference-section,.mzt-preference-note";
+          const name=identity.querySelector(".mzt-account-name[data-has-action]"),strong=name?.querySelector("strong"),lock=name?.querySelector(".mzt-account-name-lock button");
+          if(innerWidth<=430&&name){
+            if(!strong||!lock||lock.offsetWidth<44||lock.offsetHeight<44||strong.scrollWidth>strong.clientWidth+1)return false;
+            const sr=strong.getBoundingClientRect(),lr=lock.getBoundingClientRect();
+            if(sr.right<lr.right-1||sr.top<lr.bottom-1)return false;
+          }
           return document.querySelectorAll(".mzt-account-identity").length===1 && document.querySelectorAll(".mzt-profile-preferences").length===1 &&
             [...document.querySelectorAll(selectors)].every(n=>n.scrollWidth<=n.clientWidth+1) &&
             identity.scrollWidth<=identity.clientWidth+1 && prefs.scrollWidth<=prefs.clientWidth+1 &&
@@ -699,7 +705,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
       if(site==="web" && ["order","order-refunds"].includes(screen.id)){
         assert.ok(await evaluate(`(() => {
           const section=document.querySelector('[aria-label="Подтверждённые возвраты"]'),card=section?.querySelector(".mz-record-card"),capture=[...document.querySelectorAll(".mzt-history-list .mz-record-facts")].find(node=>node.textContent.includes("Подтверждённое поступление"));
-          return !!card&&card.querySelector("h2")?.textContent.includes("10")&&card.querySelector(".mz-record-facts")?.textContent.includes("Подтверждён")&&!section.closest(".mzt-panel")&&!section.querySelector("button")&&card.scrollWidth<=card.clientWidth+1&&!!capture&&capture.textContent.includes("100");
+          return !!card&&card.querySelector("h2")?.textContent.includes("10")&&card.querySelector(".mz-record-facts")?.textContent.includes("Подтверждён")&&!section.closest(".mzt-panel")&&!section.querySelector("button")&&card.scrollWidth<=card.clientWidth+1&&!!capture&&capture.textContent.includes("100")&&[...card.querySelectorAll(".mz-record-fact"),...capture.querySelectorAll(".mz-record-fact")].every(row=>{const dt=row.querySelector("dt")?.getBoundingClientRect(),dd=row.querySelector("dd")?.getBoundingClientRect();return row.hasAttribute("data-fact-wide")&&dt&&dd&&dt.bottom<=dd.top+1;});
         })()`),"Confirmed refunds are separate from payment controls and captures remain within their attempt at "+width+"px");
       }
       if(site==="admin" && screen.id==="panel-inventory"){
