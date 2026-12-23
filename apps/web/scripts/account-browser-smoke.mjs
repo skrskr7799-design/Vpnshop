@@ -1304,8 +1304,13 @@ try {
     assert.equal(await evaluate(text("Показать ссылку и QR")), state === "EXPIRING");
     if(state==="EXPIRING") {
       await until('Boolean(document.querySelector(".mzt-expiry-reminder a[href*=renewal]"))');
-      await fit();
-      await contextualShot("renewal-reminder",".mzt-expiry-reminder");
+      for (const width of [320,360,390,768,1440]) {
+        await send("Emulation.setDeviceMetricsOverride", { width, height:800, deviceScaleFactor:1, mobile:width<820 });
+        await until('(()=>{const card=document.querySelector(".mzt-expiry-reminder"),a=card?.querySelector("a"),b=card?.querySelector("button");if(!a||!b)return false;const x=a.getBoundingClientRect(),y=b.getBoundingClientRect(),r=card.getBoundingClientRect();return Math.abs((x.top+x.bottom)-(y.top+y.bottom))<2&&y.width>=44&&y.height>=44&&x.right<=y.left&&y.right<=r.right;})()');
+        await fit();
+        await contextualShot("renewal-reminder",".mzt-expiry-reminder");
+      }
+      await send("Emulation.setDeviceMetricsOverride", { width:360, height:800, deviceScaleFactor:1, mobile:true });
       assert.match(await evaluate('document.querySelector(".mzt-expiry-clock").textContent'), /через \d+ д \d{2}:\d{2}:\d{2}/);
       await until('(()=>{const b=document.querySelector(".mzt-expiry-reminder button[aria-label=\\"Скрыть напоминание\\"]");if(!b?.checkVisibility())return false;b.click();return true;})()');
       await until('!document.querySelector(".mzt-expiry-reminder")');

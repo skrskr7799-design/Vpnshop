@@ -15,6 +15,7 @@
   --mz-motion-switch-press: 150ms;
   --mz-motion-switch-capsule: 400ms;
   --mz-motion-switch-color: 250ms;
+  --mz-motion-action-morph: 450ms;
 }
 
 /* Claude “Переключатели: два характера”. Shared native state, two

@@ -1942,13 +1942,13 @@ try {
   await until(`(()=>{const b=${segmentToggle};if(!b?.checkVisibility())return false;if(b.getAttribute("aria-expanded")==="false")b.click();return true;})()`);
   await until(`Boolean((${segmentButton})?.checkVisibility())`);
   const editSegment = value => evaluate(`(()=>{const e=(${segmentButton}).form.elements.namedItem("name");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event("input",{bubbles:true}));return true;})()`);
-  const segmentGeometry = () => evaluate(`(()=>{const b=${segmentButton},s=b.querySelector(".mz-living-action-surface"),r=b.getBoundingClientRect();return {width:r.width,height:r.height,surface:s.getBoundingClientRect().width,radius:getComputedStyle(s).borderTopLeftRadius,phase:b.dataset.executionPhase,busy:b.getAttribute("aria-busy"),disabled:b.disabled,label:b.getAttribute("aria-label")};})()`);
+  const segmentGeometry = () => evaluate(`(()=>{const b=${segmentButton},s=b.querySelector(".mz-living-action-surface"),r=b.getBoundingClientRect();return {width:r.width,height:r.height,surface:s.getBoundingClientRect().width,radius:getComputedStyle(s).borderTopLeftRadius,surfaceHeight:s.getBoundingClientRect().height,phase:b.dataset.executionPhase,busy:b.getAttribute("aria-busy"),disabled:b.disabled,label:b.getAttribute("aria-label")};})()`);
   await editSegment("FE-01 first");
   assert.equal(await evaluate(`(()=>{const b=${segmentButton};window.__fe01Button=b;window.__fe01Form=b.form;return b.form.checkValidity();})()`),true,"Pilot form is valid before submit");
   const segmentIdentity = () => evaluate(`(()=>{const b=${segmentButton};return Boolean(b&&b===window.__fe01Button&&b.form===window.__fe01Form);})()`);
   const readySegment = await segmentGeometry();
   assert.equal(readySegment.phase,"ready");
-  assert.equal(readySegment.radius,"14px");
+  assert.equal(readySegment.radius,"999px");
   assert.ok(readySegment.width>=44&&readySegment.height>=48&&Math.abs(readySegment.surface-readySegment.width)<=1);
   let releaseSegmentSave;
   segmentSaveGate = new Promise(resolve=>{releaseSegmentSave=resolve;});
@@ -1965,11 +1965,14 @@ try {
     assert.equal(await evaluate(`(()=>{(${segmentButton}).form.requestSubmit();return true;})()`),true);
     const pendingSegment = await segmentGeometry();
     assert.deepEqual([pendingSegment.width,pendingSegment.height],[readySegment.width,readySegment.height]);
-    assert.ok(pendingSegment.disabled&&pendingSegment.busy==="true"&&Math.abs(pendingSegment.surface-48)<=1);
+    assert.ok(pendingSegment.disabled&&pendingSegment.busy==="true"&&Math.abs(pendingSegment.surface-54)<=1&&Math.abs(pendingSegment.surfaceHeight-54)<=1);
+    await contextualShot("living-action-working","section[aria-label='Сохранить сегмент']");
   } finally { releaseSegmentSave(); }
   await until(`(${segmentButton})?.dataset.executionPhase==="verified"`);
   assert.equal(await segmentIdentity(),true,"Verified completion must preserve original form and button");
+  await until(`Math.abs((${segmentButton}).querySelector(".mz-living-action-surface").getBoundingClientRect().width-54)<=1`);
   const savedSegment = await segmentGeometry();
+  await contextualShot("living-action-verified","section[aria-label='Сохранить сегмент']");
   assert.deepEqual([savedSegment.width,savedSegment.height],[readySegment.width,readySegment.height]);
   assert.ok(savedSegment.disabled&&savedSegment.busy===null&&savedSegment.label==="Сохранено");
   assert.equal(segmentCreateCalls,1);

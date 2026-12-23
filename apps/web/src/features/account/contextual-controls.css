@@ -28,12 +28,14 @@
    In-flow slot prevents overlaying the existing mobile command deck. */
 .mzt-expiry-slot {min-width:0;overflow:clip;}
 .mzt-dashboard .mzt-expiry-reminder {
-  display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;
+  display:grid;grid-template-columns:minmax(0,1fr) auto 44px;align-items:center;gap:6px;min-width:0;
   --mz-fill:var(--mz-text);--mz-outline:var(--mz-text);
   color:var(--mz-base);padding:12px;
-  animation:mzt-expiry-enter 600ms cubic-bezier(.3,1.35,.5,1) both;
+  animation:mzt-expiry-enter 600ms var(--mz-motion-claude-spring) both;
 }
-.mzt-expiry-copy {flex:1 1 9rem;min-width:0;}
+.mzt-expiry-copy {min-width:0;}
+.mzt-expiry-reminder a.mz-button {padding-inline:10px;font-size:.8125rem;}
+.mzt-expiry-clock {overflow-wrap:anywhere;}
 .mzt-expiry-copy h2 {font-size:.9rem;margin:0 0 4px;overflow-wrap:anywhere;color:inherit;}
 .mzt-expiry-clock {font:400 .78rem var(--mz-mono);font-variant-numeric:tabular-nums;opacity:.85;}
 .mzt-expiry-reminder .mz-button {flex:none;min-height:44px;white-space:nowrap;}

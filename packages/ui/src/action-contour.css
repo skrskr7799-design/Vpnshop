@@ -18,19 +18,23 @@
 
 /* FE-01: only explicitly opted-in ordinary secondary actions. Animate a decorative
    surface inside the stable native button, never its layout box or hit target. */
-.mz-button.mz-living-action.mz-button--secondary[data-morph=true][data-execution-phase] {position:relative;isolation:isolate;background:transparent;border-color:transparent}
-.mz-living-action-surface {position:absolute;inset-block:-1px;left:50%;inline-size:calc(100% + 2px);transform:translateX(-50%);z-index:-1;pointer-events:none;border:1px solid var(--mz-control-border);border-radius:var(--mzt-geometry-control);background:var(--mz-raised);transition:inline-size var(--mz-motion-slide) var(--mz-motion-ease),background-color var(--mz-motion-content),border-color var(--mz-motion-content)}
+.mz-button.mz-living-action.mz-button--secondary[data-morph=true][data-execution-phase] {position:relative;isolation:isolate;background:transparent;border-color:transparent;min-height:54px}
+.mz-living-action-surface {position:absolute;inset-block:-1px;left:50%;inline-size:calc(100% + 2px);transform:translateX(-50%);z-index:-1;pointer-events:none;border:1px solid var(--mz-control-border);border-radius:var(--mzt-geometry-pill);background:var(--mz-raised);transition:inline-size var(--mz-motion-action-morph) var(--mz-motion-claude-spring),background-color 300ms,border-color 300ms}
 .mz-living-action[data-morph=true]:hover:not(:disabled) > .mz-living-action-surface {background:var(--mz-hover)}
 .mz-living-action[data-morph=true]:disabled > .mz-living-action-surface {border-color:var(--mz-line)}
-.mz-living-action[data-morph=true]:is([data-execution-phase=working],[data-execution-phase=verified]) > .mz-living-action-surface {inline-size:min(48px,100%)}
-.mz-living-action[data-morph=true][data-execution-phase=working] > .mz-living-action-surface {background:var(--mz-selected);border-color:var(--mz-control-border)}
-.mz-button.mz-living-action[data-morph=true][data-execution-phase=verified]:disabled {color:var(--mz-success)}
-.mz-living-action[data-morph=true][data-execution-phase=verified] > .mz-living-action-surface {background:var(--mz-success-bg);border-color:var(--mz-success)}
+.mz-living-action[data-morph=true]:is([data-execution-phase=working],[data-execution-phase=verified]) > .mz-living-action-surface {inline-size:min(54px,100%);block-size:54px;inset-block:50% auto;transform:translate(-50%,-50%)}
+.mz-living-action[data-morph=true][data-execution-phase=working] > .mz-living-action-surface {background:var(--mz-base);border-color:var(--mz-control-border)}
+.mz-button.mz-living-action[data-morph=true][data-execution-phase=verified]:disabled {color:var(--mz-base)}
+.mz-living-action[data-morph=true][data-execution-phase=verified] > .mz-living-action-surface {background:var(--mz-success);border-color:var(--mz-success)}
 .mz-living-action[data-morph=true]:is([data-execution-phase=working],[data-execution-phase=verified]) > .mz-living-action-label {opacity:0;pointer-events:none}
 .mz-living-action[data-morph=true][data-execution-phase=verified] > .mz-living-action-label {position:absolute}
 .mz-living-action[data-morph=true][data-execution-phase=working] > .mz-spinner,
 .mz-living-action[data-morph=true][data-execution-phase=verified] > .mz-living-action-icon {grid-area:1 / 2;justify-self:center}
-.mz-living-action[data-morph=true] > .mz-living-action-label {transition:opacity var(--mz-fast)}
+.mz-living-action[data-morph=true] > .mz-living-action-label {transition:opacity 200ms}
+.mz-button.mz-living-action.mz-button--secondary[data-morph=true][data-execution-phase=working]:disabled {color:var(--mz-text)}
+.mz-living-action[data-morph=true][data-execution-phase=working] > .mz-spinner {width:20px;height:20px;animation-duration:700ms}
+@media(prefers-reduced-motion:reduce) {.mz-living-action[data-morph=true][data-execution-phase=working] > .mz-spinner {animation:none}}
+[data-mzt-reduce-motion] .mz-living-action[data-morph=true][data-execution-phase=working] > .mz-spinner {animation:none}
 @media(prefers-reduced-motion:reduce) {
   .mz-living-action[data-morph=true] > :is(.mz-living-action-surface,.mz-living-action-label) {transition:none}
 }

@@ -102,10 +102,11 @@ try {
   }
   async function shot(selector, name) {
     if (!process.env.MZT_VISUAL_DIR || (process.env.MZT_CAPTURE_SCREENSHOTS === "false" && process.env.MZT_OC_CAPTURE_SCREENSHOTS !== "true")) return;
-    await evaluate("document.querySelector("+JSON.stringify(selector)+").scrollIntoView({block:'center',behavior:'instant'})");
+    await evaluate("document.querySelector("+JSON.stringify(selector)+").scrollIntoView({block:"+JSON.stringify(name.startsWith("view-")?"start":"center")+",behavior:'instant'})");
     await delay(450);
     const output = join(process.env.MZT_VISUAL_DIR, "oc02");
     await mkdir(output, { recursive: true });
+    if (name.startsWith("view-")) assert.ok(await evaluate("(()=>{const r=document.querySelector('.oc').getBoundingClientRect();return r.top>=-2&&r.top<innerHeight/2;})()"),"OC view capture must show the start of the section");
     const png = await send("Page.captureScreenshot", { format: "png", fromSurface: true });
     await writeFile(join(output, name+".png"), Buffer.from(png.data, "base64"));
   }
