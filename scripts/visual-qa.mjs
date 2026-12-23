@@ -266,6 +266,8 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
           const row=card.querySelector(".mzt-connection__row"),footer=card.querySelector(".mzt-overview-footer"),support=grid.querySelector(".mzt-overview-support-link");
           if(getComputedStyle(row).backgroundColor!=="rgba(0, 0, 0, 0)" || getComputedStyle(footer).borderTopWidth!=="0px" ||
             getComputedStyle(support).borderTopWidth!=="0px") return false;
+          const reveal=[...card.querySelectorAll("button")].find(b=>b.textContent.trim()==="Показать ссылку");
+          if(reveal&&(!reveal.classList.contains("mz-button--secondary")||reveal.classList.contains("mz-button--primary")||reveal.offsetHeight<44))return false;
           return sameRow === two && [...grid.children,card].every(x=>x.scrollWidth<=x.clientWidth+1) &&
             [...card.querySelectorAll(".mzt-connection__row,.mzt-overview-footer,.mz-button")].filter(x=>x.checkVisibility()).every(x=>x.scrollWidth<=x.clientWidth+1) &&
             !document.querySelector(".mzt-private,.mzt-qr");
@@ -542,6 +544,14 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         })()`);
         const expected=screen.id==="checkout-multi"?[["Итого","270,00 ₽"],["Срок","3 мес."],["В среднем за месяц","≈ 90,00 ₽"],["Устройства","До 5"]]:[["Итого","100,00 ₽"],["Срок","1 мес."],["Устройства","До 3"]];
         assert.deepEqual(result,{pairs:expected,fits:true},`MZT checkout facts at ${width}px (${screen.id}): ${JSON.stringify(result)}`);
+        const priority=await evaluate(`(() => {
+          const sheet=document.querySelector("dialog[open].mzt-checkout-dialog"),facts=sheet?.querySelector(".mzt-checkout-facts"),rows=[...(facts?.querySelectorAll(":scope > .mz-record-fact")??[])];
+          if(rows.length<2)return null;
+          const total=rows[0].querySelector("dd"),other=rows.slice(1).map(r=>r.querySelector("dd"));
+          const actions=sheet.querySelector(".mzt-checkout-actions"),primary=actions?.querySelector(".mz-button--primary"),cancel=actions?.querySelector(".mz-button--quiet");
+          return {total:parseFloat(getComputedStyle(total).fontSize),others:other.map(e=>parseFloat(getComputedStyle(e).fontSize)),fits:total.scrollWidth<=total.clientWidth+1,actions:!!primary&&!!cancel&&primary.offsetHeight>=44&&cancel.offsetHeight>=44};
+        })()`);
+        assert.ok(priority&&priority.fits&&priority.actions&&priority.others.every(size=>priority.total>size),`PP-03 checkout hierarchy at ${width}px: ${JSON.stringify(priority)}`);
       }
       if (site === "web" && ["notices","notices-unread"].includes(screen.id)) {
         const result=await evaluate(`(() => {
@@ -730,6 +740,14 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         })()`),"Scheduled cancellation stays inside its record at "+width+"px");
       }
       if(site==="web" && ["order","order-refunds"].includes(screen.id)){
+        const heading=await evaluate(`(() => {
+          const h=document.querySelector(".mzt-order-summary-heading"),name=h?.querySelector("h2"),price=h?.querySelector(".mzt-price");
+          if(!h||!name||!price)return null;
+          const bounds=h.getBoundingClientRect(),a=name.getBoundingClientRect(),b=price.getBoundingClientRect();
+          return {fits:[name,price].every(e=>e.scrollWidth<=e.clientWidth+1&&e.getBoundingClientRect().right<=bounds.right+1),
+            separate:a.right<=b.left+1||a.bottom<=b.top+1,price:price.textContent,help:!!document.querySelector('.mzt-order-spatial-target a[href^="/account/support?orderId="]')};
+        })()`);
+        assert.ok(heading&&heading.fits&&heading.separate&&heading.price&&heading.help,`PP-03 order heading at ${width}px: ${JSON.stringify(heading)}`);
         assert.ok(await evaluate(`(() => {
           const section=document.querySelector('[aria-label="Подтверждённые возвраты"]'),card=section?.querySelector(".mz-record-card"),capture=[...document.querySelectorAll(".mzt-history-list .mz-record-facts")].find(node=>node.textContent.includes("Подтверждённое поступление"));
           return !!card&&card.querySelector("h2")?.textContent.includes("10")&&card.querySelector(".mz-record-facts")?.textContent.includes("Подтверждён")&&!section.closest(".mzt-panel")&&!section.querySelector("button")&&card.scrollWidth<=card.clientWidth+1&&!!capture&&capture.textContent.includes("100")&&[...card.querySelectorAll(".mz-record-fact"),...capture.querySelectorAll(".mz-record-fact")].every(row=>{const dt=row.querySelector("dt")?.getBoundingClientRect(),dd=row.querySelector("dd")?.getBoundingClientRect();return row.hasAttribute("data-fact-wide")&&dt&&dd&&dt.bottom<=dd.top+1;});

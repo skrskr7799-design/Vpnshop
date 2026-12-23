@@ -293,7 +293,7 @@ export function PlansPage() {
       onChoose={() => { if(!unresolved)setError(null); setChoice(unresolved ?? offer); }}/>)}</div>}
     {unlimited && checkoutBlocked && !choice && <p className="mz-muted">Повтор запроса заблокирован. <Link to="/account/orders">Проверьте список заказов</Link> и обратитесь в поддержку.</p>}
     <BottomSheet className="mzt-checkout-dialog" open={!!choice} title="Проверьте условия" busy={pending !== null} onClose={() => setChoice(undefined)}>
-      {choice && <><h3>{choice.name}</h3><RecordFacts density="balanced" items={[
+      {choice && <><h3>{choice.name}</h3><RecordFacts density="balanced" className="mzt-checkout-facts" items={[
         {key:"total",label:"Итого",value:<strong>{amount(choice.price.amountMinor, choice.price.currency)}</strong>,numeric:true},
         {key:"duration",label:"Срок",value:formatDuration(choice.durationMonths, "month", "compact") ?? "—"},
         ...(choice.durationMonths > 1 ? [{key:"monthly",label:"В среднем за месяц",value:"≈ "+amount(
@@ -420,10 +420,10 @@ function OrderDetail({id}:{id:string}) {
     {refreshFailed && <Button variant="secondary" disabled={pending} onClick={()=>void refreshPayment()}>Обновить данные оплаты</Button>}
     <LoadState pending={query.isPending} error={query.error} retry={query.refetch} layout="detail" label="Загружаем заказ…" />
     {order && !query.isError && <>
-      <Panel className="mzt-order-spatial-target"><span ref={spatial} aria-hidden="true" className="mzt-spatial-surface"/><div className="mzt-feature-row"><div><h2>{titleOf(order.snapshot)}</h2><p className="mz-muted">{formatDuration(order.snapshot.durationMonths, "month", "compact") ?? "—"} · до {deviceCountText(order.snapshot.deviceLimit)}</p></div>
+      <Panel className="mzt-order-spatial-target"><span ref={spatial} aria-hidden="true" className="mzt-spatial-surface"/><div className="mzt-feature-row mzt-order-summary-heading"><div><h2>{titleOf(order.snapshot)}</h2><p className="mz-muted">{formatDuration(order.snapshot.durationMonths, "month", "compact") ?? "—"} · до {deviceCountText(order.snapshot.deviceLimit)}</p></div>
         <p className="mzt-price">{amount(order.snapshot.price.amountMinor, order.snapshot.price.currency)}</p></div>
         <OrderFacts order={order} />
-        <div className="mz-actions"><Link className={buttonClass("secondary")} to={`/account/support?orderId=${order.id}`}><HeadsetIcon size={17} />Помощь с заказом</Link></div>
+        <div className="mz-actions"><Link className={buttonClass(order.canStartPayment && order.allowedChannels.length > 0 ? "quiet" : "secondary")} to={`/account/support?orderId=${order.id}`}><HeadsetIcon size={17} />Помощь с заказом</Link></div>
         {order.allowedChannels.length === 0 && <div className="mzt-notice"><ClockIcon size={18} /><p>Оплата сейчас недоступна.</p></div>}
         {order.canStartPayment && order.allowedChannels.map(channel =>
           <LivingActionButton key={channel} working={pending} disabled={paymentBlocked || refreshFailed || Boolean(unknownChannel && unknownChannel!==channel)} onClick={()=>void startPayment(channel)} label={unknownChannel===channel?"Повторить тот же запрос":channel==="SBP"?"СБП":"Карта"}/>)}

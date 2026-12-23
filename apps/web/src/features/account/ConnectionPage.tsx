@@ -82,7 +82,7 @@ export function ConnectionCard({ compact = false, canChooseTariff = false, discl
     } finally { requestRef.current = null; setPending(false); }
   }
   const status = <StatusView presentation={connection} />;
-  const revealAction = ready && !visible && <Button ref={revealButton} variant={compact ? "primary" : "secondary"} loading={pending} onClick={() => void reveal()}>
+  const revealAction = ready && !visible && <Button ref={revealButton} variant="secondary" loading={pending} onClick={() => void reveal()}>
     <LinkIcon size={17}/>Показать ссылку
   </Button>;
   return <>

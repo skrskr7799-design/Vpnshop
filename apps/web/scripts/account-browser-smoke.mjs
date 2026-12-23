@@ -458,6 +458,7 @@ try {
   await until(text("Создать заказ"));
   await fit();
   assert.deepEqual(await evaluate(`(() => [...document.querySelectorAll("dialog[open] .mz-record-facts > .mz-record-fact")].map(row=>[row.querySelector("dt").textContent,row.querySelector("dd").textContent.replace(/\\s/g," ")]))()`), [["Итого","100,00 ₽"],["Срок","1 мес."],["Устройства","До 3"]], "Checkout uses exact shared facts without invented savings");
+  await contextualShot("pp03-checkout-priority","dialog[open]");
   await send("Accessibility.enable");
   const { nodes } = await send("Accessibility.getFullAXTree");
   assert.ok(nodes.some(node => node.role?.value === "dialog" && node.name?.value === "Проверьте условия"));
