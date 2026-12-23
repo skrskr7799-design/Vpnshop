@@ -350,9 +350,17 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
               ? prior : { id: randomUUID(), revision: job.revision, epoch: job.verificationEpoch, expiresAt: new Date(+now + 300_000).toISOString() };
           }
         }
+        // The guard above holds owner + subscription + lease. Only reuse the
+        // exact persisted JSON after the fresh lookup, read-back and epoch check.
+        const where = { subscriptionId: job.subscriptionId, contactTransition: { equals: plan } };
+        if (status === "REVIEW" && plan.status === status && plan.review === review) {
+          if (!await db.panelBinding.findFirst({ where, select: { subscriptionId: true } }))
+            throw new RevisionReview("PANEL_BINDING_CHANGED");
+          return;
+        }
         const changed = await db.panelBinding.updateMany({
           where: { subscriptionId: job.subscriptionId, contactTransition: { path: ["id"], equals: plan.id } },
-          data: { contactTransition: { ...plan, status, review } },
+          data: { contactTransition: { ...plan, status, review, ...(status === "REVIEW" && plan.status !== status ? { reviewSinceMs: +now } : {}) } },
         });
         if (!changed.count) throw new RevisionReview("PANEL_BINDING_CHANGED");
       }, true);
@@ -437,6 +445,7 @@ export async function processRevision(job: RevisionJob, panel: AssignmentPanel) 
     writeAmbiguous = false;
     const extension = user && target.desired.expiresAt && user.expiresAt > target.desired.expiresAt;
     const settled = await settleRevision(job, panel.instance, {
+      readOnlyMatch: !sentWrite && !contactConflict && !extension,
       legacyBinding, importExtension: !!(panel.importExtensions && extension && !sentWrite && !contactConflict && binding.confirmedRevision === job.revision),
       status: "CONFIRMED", code: contactConflict ? "PANEL_CONTACT_CONFLICT" : extension ? "PANEL_EXTENSION_OBSERVED" : "MATCHED", delayMs: panel.syncIntervalMs ?? driftIntervalMs, observed, observedAt,
       bindingPatch: disableConfirmed ? { disabledByShop: true } : target.desired.enabled ? { disabledByShop: false } : undefined,

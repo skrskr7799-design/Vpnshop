@@ -70,8 +70,10 @@ class ReleaseRehearsal(unittest.TestCase):
             return result(code=int(args[-1] not in self.images))
         if args[:3] == ["docker", "image", "inspect"]:
             if "--format" in args:
-                return result("different-image" if self.fail == "registry-mismatch" and "@" in args[-1]
-                              else self.images.get(args[-1], args[-1]))
+                source = self.images.get(args[-1], args[-1])
+                if self.fail == "registry-mismatch" and "@" in args[-1]:
+                    source = "different-image"
+                return result("sha256:" + hashlib.sha256(source.encode()).hexdigest() + "\n")
             return result(json.dumps([{"Os": "linux", "Architecture": "amd64", "RepoDigests": [args[-1]],
                 "Config": {"Labels": {"org.opencontainers.image.source": f"https://github.com/{bundle.REPOSITORY}",
                                       "org.opencontainers.image.revision": self.sha}}}]))
@@ -212,10 +214,10 @@ class ReleaseRehearsal(unittest.TestCase):
         with patch.object(release, "build_images"):
             release.prepare_plan("first-release", self.plan, False)
         self.fail = "registry-denied"
-        with self.assertRaises(subprocess.CalledProcessError):
+        with self.assertRaisesRegex(release.ImageFailure, "image=application stage=push category=command-failed"):
             release.finalize(self.plan, self.tag, self.notes, self.output)
         self.fail = "registry-mismatch"
-        with self.assertRaisesRegex(bundle.ReleaseError, "differs from tested image"):
+        with self.assertRaisesRegex(release.ImageFailure, "image=application stage=compare-config category=invalid-or-different"):
             release.finalize(self.plan, self.tag, self.notes, self.output)
         self.assertFalse(self.output.exists())
 

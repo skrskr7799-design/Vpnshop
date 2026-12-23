@@ -5,7 +5,7 @@ import { inspectPanel } from "../modules/remnawave/remnawave.compat";
 
 const marker = "vpnshop:primary:123";
 const squad = PANEL_USER.activeInternalSquads[0]!.uuid;
-vi.mock("../lib/prisma", () => ({ prisma: { panelBinding: { findFirst: async () =>
+vi.mock("../lib/prisma", () => ({ prisma: { $queryRaw: async () => [{ remaining: 0n }], panelBinding: { findFirst: async () =>
   ({ panelInstance: "primary", origin: "https://original.test", subscription: { userId: "owner" }, remoteUserId: 7n, marker, username: PANEL_USER.username }) } } }));
 const response = (data: unknown) => Response.json({ response: data });
 beforeEach(() => {

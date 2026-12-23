@@ -114,6 +114,7 @@ services:
       V2_GOOGLE_CONFIGURED: "${V2_GOOGLE_CONFIGURED:-false}"
       V2_TELEGRAM_CONFIGURED: "${V2_TELEGRAM_CONFIGURED:-false}"
       METRICS_HOST: 172.30.77.11
+      OPERATIONS_MONITORING: "${OPERATIONS_MONITORING:-false}"
       MZT_PROCESS: admin
       WEB_ORIGIN: ${PUBLIC_ORIGIN}
       ADMIN_ENABLED: "true"
@@ -141,9 +142,11 @@ services:
     command: [node, dist/worker.js]
     depends_on: {db: {condition: service_healthy}}
     stop_grace_period: 60s
-    environment: {MZT_PROCESS: worker, LOG_LEVEL: "${LOG_LEVEL:-info}", REMNAWAVE_ENABLED: "${REMNAWAVE_ENABLED:-}", DATABASE_URL_FILE: /run/secrets/worker_url, RELEASE_ID: "${APPLICATION_IMAGE}"}
+    environment: {MZT_PROCESS: worker, METRICS_HOST: 172.30.78.12, LOG_LEVEL: "${LOG_LEVEL:-info}", REMNAWAVE_ENABLED: "${REMNAWAVE_ENABLED:-}", DATABASE_URL_FILE: /run/secrets/worker_url, RELEASE_ID: "${APPLICATION_IMAGE}"}
     secrets: [worker_url]
-    networks: [tasks-db]
+    networks:
+      tasks-db:
+      worker-metrics: {ipv4_address: 172.30.78.12}
     healthcheck:
       test: [CMD, /usr/local/bin/mzt-probe, worker]
       interval: 5s
@@ -165,9 +168,11 @@ services:
     <<: *node
     command: [node, dist/notifications.js]
     depends_on: {db: {condition: service_healthy}}
-    environment: {MZT_PROCESS: notifications, LOG_LEVEL: "${LOG_LEVEL:-info}", DATABASE_URL_FILE: /run/secrets/notifications_url, SMTP_URL_FILE: /run/secrets/smtp_url, MAIL_QUEUE_KEY_FILE: /run/secrets/mail_key, RELEASE_ID: "${APPLICATION_IMAGE}"}
+    environment: {MZT_PROCESS: notifications, METRICS_HOST: 172.30.79.13, LOG_LEVEL: "${LOG_LEVEL:-info}", DATABASE_URL_FILE: /run/secrets/notifications_url, SMTP_URL_FILE: /run/secrets/smtp_url, MAIL_QUEUE_KEY_FILE: /run/secrets/mail_key, RELEASE_ID: "${APPLICATION_IMAGE}"}
     secrets: [notifications_url, smtp_url, mail_key]
-    networks: [notifications-db]
+    networks:
+      notifications-db:
+      notifications-metrics: {ipv4_address: 172.30.79.13}
     healthcheck:
       test: [CMD, /usr/local/bin/mzt-probe, notifications]
       interval: 5s
@@ -232,7 +237,7 @@ services:
       - prometheus:/prometheus
       - ${V2_MONITORING_DIR:-./monitoring}/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ${V2_MONITORING_DIR:-./monitoring}/alerts.yml:/etc/prometheus/alerts.yml:ro
-    networks: [monitoring, public-metrics, admin-metrics]
+    networks: [monitoring, public-metrics, admin-metrics, worker-metrics, notifications-metrics]
   alertmanager:
     <<: *hardened
     profiles: [monitoring]
@@ -268,6 +273,12 @@ networks:
   tasks-db: {internal: true}
   finance-db: {internal: true}
   notifications-db: {internal: true}
+  worker-metrics:
+    internal: true
+    ipam: {config: [{subnet: 172.30.78.0/27, ip_range: 172.30.78.16/28}]}
+  notifications-metrics:
+    internal: true
+    ipam: {config: [{subnet: 172.30.79.0/27, ip_range: 172.30.79.16/28}]}
   monitoring-db: {internal: true}
   monitoring:
     internal: true

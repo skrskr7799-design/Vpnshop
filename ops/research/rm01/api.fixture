@@ -1,0 +1,158 @@
+// Installed only in disposable source archives by the existing RM harness.
+import { expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
+import { PrismaClient } from "@prisma/client";
+import { prisma } from "../lib/prisma";
+import { login } from "../modules/auth/auth.service";
+import { hashPassword } from "../modules/auth/password";
+import { checkout } from "../modules/commerce/orders";
+import { createSession } from "../modules/auth/session.service";
+import { buildApp } from "../app";
+import { buildTestAdminApp, createEnrolledAdmin } from "../modules/admin/admin.test-helpers";
+import { paidOrder } from "./revision-panel";
+import { recordLookup } from "../modules/payments/ledger";
+import { allocateCapture } from "../modules/subscriptions/allocation";
+import { durableCooldown } from "../modules/remnawave/panel-cooldown";
+import { regular, slow, growth, snapshot } from "../lib/operational-metrics";
+import { lockEntitlementAccount } from "../modules/payments/store";
+import { lockTerm } from "../modules/subscriptions/term";
+import { lockStaffWrites } from "../modules/admin/auth/write-lock";
+
+const events=vi.hoisted(()=>({sql:0,ms:0,chars:0}));
+vi.mock("../lib/prisma",async()=>{
+  const {PrismaClient}=await import("@prisma/client");
+  const prisma=new PrismaClient({log:[{emit:"event",level:"query"}]});
+  prisma.$on("query",e=>{events.sql++; events.ms+=e.duration; events.chars+=e.query.length});
+  return {prisma};
+});
+const cuts=values=>[.5,.95,.99,1].map(p=>+values.slice().sort((a,b)=>a-b)[Math.ceil(p*values.length)-1].toFixed(3));
+const throttle=()=>Number(readFileSync("/sys/fs/cgroup/cpu.stat","utf8").match(/throttled_usec (\d+)/)?.[1]??0);
+const output=data=>console.log("RM04 "+JSON.stringify(data));
+it("synthetic api",async()=>{
+  expect(process.env.DATABASE_URL).toMatch(/^postgresql:\/\/postgres:[a-f0-9]{48}@127\.0\.0\.1:\d+\/lab_api_\d+\?connection_limit=5$/);
+  await prisma.$queryRaw`SELECT 1 FROM rm01_disposable`;
+  const full=process.env.PROFILE==="full";
+  const db=new PrismaClient({datasourceUrl:process.env.DATABASE_URL.replace("limit=5","limit=1")});
+  const owner=await createEnrolledAdmin("owner@example.invalid","OWNER");
+  const user=await prisma.user.create({data:{email:"customer@example.invalid",emailVerifiedAt:new Date()}});
+  const {merchant,payment,order,version}=await paidOrder(prisma,user,5);
+  const receipt={externalPaymentId:payment.externalId,merchantReference:payment.merchantReference,status:"CONFIRMED",
+    movement:{key:randomUUID(),kind:"CAPTURE",amountMinor:"100",currency:"RUB",providerTime:new Date().toISOString(),originalMovementKey:null}};
+  const app=await buildApp(),admin=await buildTestAdminApp({allowedCidrs:["127.0.0.0/8"]});
+  const token=(await createSession(user,{})).accessToken;
+  const stats=async()=> (await db.$queryRaw`
+    SELECT pg_current_wal_insert_lsn()::text AS lsn, temp_bytes::float8 AS temp,
+      (SELECT sum(total_exec_time) FROM pg_stat_statements WHERE dbid=d.datid AND toplevel) AS sql,
+      (SELECT count(*)::int FROM pg_stat_activity WHERE datid=d.datid) AS connections
+    FROM pg_stat_database d WHERE datname=current_database()`)[0];
+  let id=0;
+  async function get(key){
+    const staff=key.startsWith("admin/");
+    const name=key.slice(key.indexOf("/")).replace(":user",user.id).replace(":order",order.id);
+    const host="127.0."+Math.floor(++id/240)+"."+(id%240+1);
+    return (staff?admin:app).inject({method:"GET",url:"/api"+name,remoteAddress:host,
+      cookies:staff?{vpn_admin:owner.sessionToken}:{vpn_at:token}});
+  }
+  async function measure(key,n,width,action,pace=0){
+    const timings=[],lags=[],codes={};
+    const before=await stats(),startEvents={...events},cpu=process.cpuUsage(),th=throttle();
+    const start=performance.now();
+    let bytes=0,dropped=0;
+    const active=new Set();
+    for(let i=0;i<n;i++){
+      if(pace){
+        const delay=start+i*pace-performance.now();
+        if(delay>0)await sleep(delay);
+        if(active.size>=width){dropped++;continue}
+        lags.push(performance.now()-start-i*pace);
+      }else if(active.size>=width)await Promise.race(active);
+      const t=performance.now();
+      const job=action(i).then(r=>{
+        const code=r?.statusCode??200;
+        codes[code]=(codes[code]??0)+1;
+        bytes+=r?.rawPayload?.length??0;
+        timings.push(performance.now()-t);
+      });
+      active.add(job);
+      job.then(()=>active.delete(job),()=>active.delete(job));
+    }
+    await Promise.all(active);
+    const ms=performance.now()-start,used=process.cpuUsage(cpu),end=await stats();
+    const [wal]=await db.$queryRaw`SELECT pg_wal_lsn_diff(${end.lsn}::pg_lsn,${before.lsn}::pg_lsn)::float8 AS bytes`;
+    output({key,n,width,pace,codes,dropped,bytes,ms,cuts:cuts(timings),lag:lags.length?cuts(lags):null,
+      calls:events.sql-startEvents.sql,queryChars:events.chars-startEvents.chars,prisma:events.ms-startEvents.ms,
+      exec:end.sql-before.sql,wal:wal.bytes,temp:end.temp-before.temp,connections:end.connections,
+      cpu:used.user+used.system,rss:process.memoryUsage().rss,throttle:throttle()-th,
+      pss:+readFileSync("/proc/self/smaps_rollup","utf8").match(/^Pss:\s+(\d+)/m)[1]});
+    expect(codes,key).toEqual({200:n-dropped});
+  }
+  try{
+    await measure("capture",5,5,()=>recordLookup(merchant,receipt));
+    const capture=await prisma.paymentTransaction.findFirstOrThrow();
+    await measure("allocation",5,5,()=>allocateCapture(capture.id));
+    expect(await prisma.orderAllocation.count()).toBe(1);
+    expect(await prisma.periodGrant.count()).toBe(1);
+    const password=randomUUID();
+    await prisma.authIdentity.create({data:{userId:user.id,provider:"EMAIL",providerId:user.email,passwordHash:await hashPassword(password),verifiedAt:new Date()}});
+    await measure("password",full?12:2,2,()=>login({email:user.email,password},{ip:"127.0.0.1"}));
+    const buyers=await Promise.all(Array.from({length:5},()=>prisma.user.create({data:{}})));
+    const idem=randomUUID();
+    await measure("samePurchase",5,5,()=>checkout(user.id,idem,version.id));
+    await measure("differentPurchases",5,5,i=>checkout(buyers[i].id,randomUUID(),version.id));
+    expect(await prisma.order.count()).toBe(7);
+    const routes=[
+      ...["auth/me","auth/sessions","auth/oauth/identities","me/subscription","me/subscription/periods",
+        "me/subscription/management","plans","orders","orders/:order","orders/:order/payments",
+        "me/notices","me/notices/unread","me/support/cases"].map(k=>"web/"+k),
+      ...["me","dashboard","users","users/:user","users/:user/identity-limits","subscriptions","orders",
+        "orders/:order","payments/attempts","payments/transactions","operations/status","operations/inventory",
+        "operations/adoption/pending","support/cases","audit","jobs"].map(k=>"admin/"+k)];
+    if(process.env.TAILS==="1"){
+      // Increase the sample only on endpoints with an inconclusive tail in the initial control.
+      for(const key of ["admin/orders","admin/users/:user/identity-limits","admin/operations/inventory","admin/dashboard"]){
+        expect((await get(key)).statusCode).toBe(200);
+        await measure(key,full?400:20,1,()=>get(key));
+      }
+      return;
+    }
+    for(const key of routes){
+      const start=performance.now(),first=await get(key);
+      output({cold:key,ms:performance.now()-start,status:first.statusCode});
+      expect(first.statusCode,key).toBe(200);
+      await measure(key,full?30:2,1,()=>get(key));
+    }
+    const mix=["web/auth/me","web/me/subscription","admin/me","web/me/notices/unread","admin/users/:user"];
+    const request=i=>get(mix[i%mix.length]);
+    for(const width of full?[1,5,10,25,50,100,200]:[1,10])await measure("mix",full?400:20,width,request);
+    for(const pace of full?[10,2,1]:[5])await measure("arrival",full?300:20,25,request,pace);
+    await measure("recovery",full?100:10,1,request);
+    if(process.env.STUDY==="settle"){
+      const at=performance.now();
+      for(const seconds of [0,15,60]){
+        await sleep(Math.max(0,at+seconds*1000-performance.now()));
+        output({idle:seconds,memory:process.memoryUsage(),
+          pss:+readFileSync("/proc/self/smaps_rollup","utf8").match(/^Pss:\s+(\d+)/m)[1]});
+      }
+    }
+    const panel=durableCooldown("offline");
+    await measure("cooldown",full?500:10,1,()=>panel.check());
+    for(const [key,lock] of [["staff",lockStaffWrites],["merchant",tx=>lockEntitlementAccount(tx,merchant.id)],["term",tx=>lockTerm(tx,user.id)]]){
+      await measure(key,20,5,()=>prisma.$transaction(async tx=>{
+        await lock(tx); await tx.$queryRaw`SELECT 1 FROM pg_sleep(0.004)`;
+      }));
+    }
+    const meter=[snapshot("regular",5000,regular),snapshot("slow",300000,slow),snapshot("growth",900000,growth)];
+    const scrape=async()=>{for(const read of meter)expect((await read())[0]).toMatch(/ 1$/)};
+    await Promise.all([measure("scrapeMix",full?400:20,10,request),scrape()]);
+    const before=performance.now();
+    const blocked=snapshot("slow",300000,async()=>{await prisma.$queryRaw`SELECT 1 FROM pg_sleep(3)`; return ["mzt_test 1"]});
+    const frames=await Promise.all(Array.from({length:10},()=>blocked()));
+    output({blocked:performance.now()-before,status:frames[0][0]});
+    await measure("sessions",20,5,()=>createSession(user,{}));
+    const {lockIdentityOwner,revokeAllUserSessions}=await import("../modules/auth/session.service");
+    await measure("revocation",1,1,()=>prisma.$transaction(async tx=>{await lockIdentityOwner(tx,user.id);await revokeAllUserSessions(user.id,tx)}));
+    expect((await get("web/auth/me")).statusCode).toBe(401);
+  }finally{await app.close(); await admin.close();await db.$disconnect();await prisma.$disconnect()}
+},240000);

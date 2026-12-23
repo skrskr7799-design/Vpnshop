@@ -115,3 +115,26 @@ groups:
         for: 30m
         labels: {severity: warning, group: backup}
         annotations: {summary: "Restore drill proof is missing or expired"}
+  - name: runtime
+    rules:
+      - alert: RuntimeSnapshotUnavailable
+        expr: mzt_snapshot_up == 0 or up{job="worker"} == 0
+        for: 2m
+        labels: {severity: warning, group: fulfillment}
+        annotations: {summary: "Operational snapshot unavailable"}
+      - alert: PanelLongCooldown
+        expr: mzt_panel_cooldown_seconds > 3600
+        for: 1m
+        labels: {severity: warning, group: fulfillment}
+        annotations: {summary: "Panel cooldown above one hour", runbook: "docs/V2_RM03_DATA_GROWTH_OBSERVABILITY.md#cooldown"}
+      - alert: NotificationDelay
+        expr: mzt_mail_ready_seconds > 900 or mzt_mail_exhausted > 0
+        for: 2m
+        labels: {severity: warning, group: fulfillment}
+        annotations: {summary: "Mail delivery delayed or retries exhausted"}
+      - record: mzt_database_growth_bytes_per_second
+        expr: deriv(mzt_database_bytes[1h])
+      - record: mzt_smtp_sends_per_minute
+        expr: rate(mzt_smtp_total{result="ok"}[5m]) * 60
+      - record: mzt_smtp_retries_per_minute
+        expr: rate(mzt_smtp_retries_total[5m]) * 60

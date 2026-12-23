@@ -131,17 +131,54 @@ def reuse(previous, current, exists, ancestor):
             and ancestor(item["source"]) and exists(name, item)}
 
 
+class ImageFailure(ReleaseError):
+    """Only controlled stage and category constants may reach the workflow log."""
+
+    def __init__(self, name, stage, category):
+        image = name if name in IMAGE_KEYS else "unknown"
+        super().__init__(f"Release image={image} stage={stage} category={category}")
+
+
+def docker_output(name, stage, *args):
+    try:
+        return run(["docker", *args], capture_output=True).stdout
+    except subprocess.CalledProcessError as exc:
+        detail = str(exc.stderr or "").lower()
+        category = "command-failed"
+        for marker, label in (("unauthorized", "authorization"), ("denied", "authorization"),
+                              ("too many requests", "rate-limit"), ("timeout", "timeout"),
+                              ("no such image", "missing-image"), ("manifest unknown", "missing-image"),
+                              ("connection refused", "connection"), ("no space left", "disk-full")):
+            if marker in detail:
+                category = label
+                break
+        raise ImageFailure(name, stage, category) from None
+    except (OSError, UnicodeError, subprocess.SubprocessError):
+        raise ImageFailure(name, stage, "execution-failed") from None
+
+
 def verify_registry(name, item):
     reference = item["reference"]
-    if run(["docker", "pull", "--platform", PLATFORM, reference], check=False,
-           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+    try:
+        docker_output(name, "pull", "pull", "--platform", PLATFORM, reference)
+        raw = docker_output(name, "inspect", "image", "inspect", reference)
+        try:
+            inspected = json.loads(raw)[0]
+            labels = inspected["Config"]["Labels"] or {}
+            if inspected["Os"] + "/" + inspected["Architecture"] != PLATFORM:
+                raise ImageFailure(name, "platform", "mismatch")
+            if (labels.get("org.opencontainers.image.source") != f"https://github.com/{REPOSITORY}"
+                    or labels.get("org.opencontainers.image.revision") != item["source"]):
+                raise ImageFailure(name, "source-labels", "mismatch")
+            if reference not in (inspected["RepoDigests"] or []):
+                raise ImageFailure(name, "verify-digest", "mismatch")
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+            raise ImageFailure(name, "inspect", "invalid-metadata") from None
+        return True
+    except ImageFailure as failure:
+        # Planning can still rebuild a missing prior digest. Finalize checks the boolean.
+        print(failure, file=sys.stderr)
         return False
-    inspected = json.loads(run(["docker", "image", "inspect", reference], capture_output=True).stdout)[0]
-    labels = inspected["Config"]["Labels"]
-    return (inspected["Os"] + "/" + inspected["Architecture"] == PLATFORM
-            and labels.get("org.opencontainers.image.source") == f"https://github.com/{REPOSITORY}"
-            and labels.get("org.opencontainers.image.revision") == item["source"]
-            and reference in (inspected["RepoDigests"] or []))
 
 
 def launcher(output):
@@ -279,16 +316,18 @@ def publish_image(name, sha, fingerprint):
     demand(all(matches(r"[1-9][0-9]*", value) for value in (run_id, attempt)),
            "Registry push requires a distinct GitHub run and attempt")
     tag = f"{REGISTRY}/{name}:{sha}-{run_id}-{attempt}"
-    run(["docker", "tag", source, tag])
-    pushed = run(["docker", "push", tag], capture_output=True)
-    candidates = re.findall(r"\bdigest: (sha256:[a-f0-9]{64})\b", pushed.stdout)
-    demand(len(candidates) == 1, "Registry response did not include one digest")
+    docker_output(name, "tag", "tag", source, tag)
+    pushed = docker_output(name, "push", "push", tag)
+    candidates = re.findall(r"\bdigest: (sha256:[a-f0-9]{64})\b", pushed)
+    if len(candidates) != 1:
+        raise ImageFailure(name, "extract-digest", "missing" if not candidates else "ambiguous")
     item = {"fingerprint": fingerprint, "source": sha, "decision": "built",
             "reference": f"{REGISTRY}/{name}@{candidates[0]}"}
     demand(verify_registry(name, item), "Registry image provenance could not be verified")
-    expected_id = run(["docker", "image", "inspect", "--format", "{{.Id}}", source], capture_output=True).stdout
-    actual_id = run(["docker", "image", "inspect", "--format", "{{.Id}}", item["reference"]], capture_output=True).stdout
-    demand(expected_id == actual_id, "Registry image differs from tested image")
+    expected_id = docker_output(name, "local-config", "image", "inspect", "--format", "{{.Id}}", source).strip()
+    actual_id = docker_output(name, "registry-config", "image", "inspect", "--format", "{{.Id}}", item["reference"]).strip()
+    if not re.fullmatch(r"sha256:[a-f0-9]{64}", expected_id) or expected_id != actual_id:
+        raise ImageFailure(name, "compare-config", "invalid-or-different")
     return item
 
 
@@ -327,7 +366,7 @@ def prepare_plan(prior, output, refresh):
     print("Plan: verify reusable registry images", flush=True)
     selected = {} if refresh else reuse(old_images, current, verify_registry, lambda source: is_ancestor(source, sha))
     for name, item in selected.items():
-        run(["docker", "tag", item["reference"], f"mzt-ci-{name}:{sha}"])
+        docker_output(name, "tag", "tag", item["reference"], f"mzt-ci-{name}:{sha}")
     changed = sorted(current.keys() - selected.keys())
     if changed:
         build_images(sha, changed)
@@ -415,5 +454,7 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except ImageFailure as failure:
+        sys.exit(str(failure))
     except (ReleaseError, subprocess.CalledProcessError, OSError, ValueError, KeyError, TypeError):
         sys.exit("VPNShop release preparation failed. Check the source, previous release and registry verification.")

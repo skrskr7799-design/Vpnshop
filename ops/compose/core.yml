@@ -39,6 +39,12 @@ networks:
   tasks-db: {internal: true}
   finance-db: {internal: true}
   notifications-db: {internal: true}
+  worker-metrics:
+    internal: true
+    ipam: {config: [{subnet: 172.30.78.0/27, ip_range: 172.30.78.16/28}]}
+  notifications-metrics:
+    internal: true
+    ipam: {config: [{subnet: 172.30.79.0/27, ip_range: 172.30.79.16/28}]}
   monitoring-db: {internal: true}
   monitoring:
     internal: true

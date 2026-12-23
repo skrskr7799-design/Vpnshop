@@ -42,10 +42,29 @@ export function createFulfillmentWorker(options: WorkerOptions) {
   let lastHeartbeat = 0;
   let healthy = false;
   let nextDiscoveryCheck = 0;
+  // Resume the next category after an overrun. This cursor owns no work.
+  let phase: "revisions" | "access" | "discovery" | "inventory" | "adoption" = "revisions";
 
   function alive() {
     lastHeartbeat = Date.now();
     healthy = true;
+  }
+
+  // Only a successful, caller-supplied ownership/lease guard between pages
+  // counts as progress. A timer renewal alone never moves the stall deadline.
+  const source = options.panel;
+  const panel: AssignmentPanel | undefined = source && Object.create(source);
+  function pageProgress() {
+    if (!healthy || stopping || (source?.contractCurrent && !source.contractCurrent())) return;
+    alive();
+    if (operationStarted) operationStarted = lastHeartbeat;
+  }
+  if (panel && source?.searchVisibleContacts) {
+    panel.searchVisibleContacts = (field, value, check) =>
+      source.searchVisibleContacts!(field, value, check, pageProgress);
+  }
+  if (panel && source?.openIdentitySearch) {
+    panel.openIdentitySearch = check => source.openIdentitySearch!(check, pageProgress);
   }
 
   async function execute(heartbeat: () => Promise<void>, process: (renew: () => Promise<void>) => Promise<void>) {
@@ -95,35 +114,67 @@ export function createFulfillmentWorker(options: WorkerOptions) {
       alive();
       if (!options.panel) return localProcessed;
     }
-    const panel = options.panel;
     if (panel) {
       if (stopping || (options.panelReady && !await options.panelReady())) return localProcessed;
-      let processed = 0;
-      while (!stopping && processed < MAX_JOBS_PER_TICK) {
-        if (panel.contractCurrent && !panel.contractCurrent()) return localProcessed + processed;
-        const job = await claimRevision(owner, leaseMs, options.waitForSquadProfile);
+      const scheduled = options.scheduled;
+      const deadline = scheduled ? performance.now() + 250 : Infinity;
+      const available = () => !stopping && (!panel.contractCurrent || panel.contractCurrent());
+      let count = localProcessed;
+      const budget = () => {
+        if (!available()) return false;
+        if (performance.now() < deadline) return true;
+        nextDelay = Math.min(nextDelay, count > localProcessed ? 1 : 50);
+        return false;
+      };
+      if (phase === "revisions") {
+        // Advance before awaiting: a failing category cannot pin the cursor.
+        phase = "access";
+        const limit = scheduled ? 8 : MAX_JOBS_PER_TICK;
+        for (let i = 0; i < limit && budget(); i++) {
+          const job = await claimRevision(owner, leaseMs, options.waitForSquadProfile);
+          alive();
+          if (!job || stopping) break;
+          await execute(() => renewOwnedLease(job, leaseMs), () => processRevision(job, panel));
+          count++;
+          if (i + 1 === limit) nextDelay = Math.min(nextDelay, 50);
+        }
+      } else {
+        // The preceding slice already yielded. Do not charge a second 50 ms
+        // sleep for resuming the cursor before returning to the revision queue.
+        nextDelay = 1;
+      }
+      if (phase === "access") {
+        if (!budget()) return count;
+        phase = "discovery";
+        count += await processPanelAccess(panel);
         alive();
-        if (!job) break;
-        if (stopping) break; // Lease expires and verify-first resumes in the next process.
-        await execute(() => renewOwnedLease(job, leaseMs), () => processRevision(job, panel));
-        processed++;
       }
-      if (panel.contractCurrent && !panel.contractCurrent()) return localProcessed + processed;
-      if (!stopping) processed += await processPanelAccess(panel);
-      if (panel.contractCurrent && !panel.contractCurrent()) return localProcessed + processed;
-      // Local events must not accelerate external inventory or adoption.
-      if (options.scheduled && Date.now() < nextRoutine) {
-        nextDelay = Math.min(nextDelay, Math.max(1, nextRoutine - Date.now()));
-        return localProcessed + processed;
+      if (phase === "discovery") {
+        if (scheduled && Date.now() < nextRoutine) {
+          phase = "revisions";
+          nextDelay = Math.min(nextDelay, Math.max(1, nextRoutine - Date.now()));
+          return count;
+        }
+        if (!budget()) return count;
+        phase = "inventory";
+        if ((panel.discoveryTag || panel.searchVisibleContacts) && Date.now() >= nextDiscoveryCheck) {
+          nextDiscoveryCheck = Date.now() + 60_000;
+          await scheduleIdentityDiscovery(panel, new Date());
+          alive();
+        }
       }
-      if (!stopping && (panel.discoveryTag || panel.searchVisibleContacts) && Date.now() >= nextDiscoveryCheck) {
-        nextDiscoveryCheck = Date.now() + 60_000;
-        await scheduleIdentityDiscovery(panel, new Date());
+      if (phase === "inventory") {
+        if (!budget()) return count;
+        phase = "adoption";
+        count += await advancePanelInventory(panel);
+        alive();
       }
-      if (!stopping) processed += await advancePanelInventory(panel);
-      if (!stopping) processed += await advancePanelAdoption(panel);
+      if (!budget()) return count;
+      phase = "revisions";
+      count += await advancePanelAdoption(panel);
       nextRoutine = Date.now() + pollMs;
-      return localProcessed + processed;
+      alive();
+      return count;
     }
     const api = options.api;
     if (!api) throw new Error("No legacy processor configured");

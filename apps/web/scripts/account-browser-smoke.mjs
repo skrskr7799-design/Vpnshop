@@ -915,14 +915,16 @@ try {
   await send("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
   const secretInput=".mzt-secret-copy input";
   assert.notEqual(await evaluate(`document.querySelector(${JSON.stringify(secretInput)}).value`),url,"Secret text starts masked");
-  await click("Показать текст ссылки");
+  await click("Показать");
   await until(`document.querySelector(${JSON.stringify(secretInput)}).value===${JSON.stringify(url)}`);
-  await click("Скрыть текст ссылки");
+  await click("Скрыть");
   await until(`document.querySelector(${JSON.stringify(secretInput)}).value!==${JSON.stringify(url)}`);
   await click("Копировать");
-  await until(text("Скопировано."));
+  await until(text("Скопировано ✓"));
+  assert.ok(await evaluate('Boolean(document.querySelector(".mzt-secret-clipboard[data-copied]"))'),"Actual clipboard success transforms the button");
   const clipboard = await send("Runtime.evaluate", { expression: "navigator.clipboard.readText()", awaitPromise: true, returnByValue: true });
   assert.equal(clipboard.result.value, url);
+  await until('!document.querySelector(".mzt-secret-clipboard[data-copied]") && document.querySelector(".mzt-secret-clipboard")?.textContent.trim()==="Копировать"');
   await send("Runtime.evaluate", { expression: "navigator.clipboard.writeText('')", awaitPromise: true });
   // Actual browser permission denial, not a mocked clipboard promise.
   await send("Browser.setPermission",{permission:{name:"clipboard-write",allowWithoutSanitization:false},setting:"denied",origin});
@@ -931,7 +933,8 @@ try {
     assert.equal(permission.result.value,"denied","Native clipboard write permission denied");
     await click("Копировать");
     await until(text("Не удалось скопировать."));
-    assert.equal(await evaluate(text("Скопировано.")),false);
+    assert.equal(await evaluate(text("Скопировано ✓")),false);
+    assert.equal(await evaluate('Boolean(document.querySelector(".mzt-secret-clipboard[data-copied]"))'),false);
     assert.notEqual(await evaluate(`document.querySelector(${JSON.stringify(secretInput)}).value`),url);
     console.log("CX-07 native clipboard denial keeps text masked and never announces success");
   } finally {
@@ -1301,9 +1304,15 @@ try {
     assert.equal(await evaluate(text("Показать ссылку и QR")), state === "EXPIRING");
     if(state==="EXPIRING") {
       await until('Boolean(document.querySelector(".mzt-expiry-reminder a[href*=renewal]"))');
-      await fit();
-      await contextualShot("renewal-reminder",".mzt-expiry-reminder");
-      await click("Скрыть напоминание");
+      for (const width of [320,360,390,768,1440]) {
+        await send("Emulation.setDeviceMetricsOverride", { width, height:800, deviceScaleFactor:1, mobile:width<820 });
+        await until('(()=>{const card=document.querySelector(".mzt-expiry-reminder"),a=card?.querySelector("a"),b=card?.querySelector("button");if(!a||!b)return false;const x=a.getBoundingClientRect(),y=b.getBoundingClientRect(),r=card.getBoundingClientRect();return Math.abs((x.top+x.bottom)-(y.top+y.bottom))<2&&y.width>=44&&y.height>=44&&x.right<=y.left&&y.right<=r.right;})()');
+        await fit();
+        await contextualShot("renewal-reminder",".mzt-expiry-reminder");
+      }
+      await send("Emulation.setDeviceMetricsOverride", { width:360, height:800, deviceScaleFactor:1, mobile:true });
+      assert.match(await evaluate('document.querySelector(".mzt-expiry-clock").textContent'), /через \d+ д \d{2}:\d{2}:\d{2}/);
+      await until('(()=>{const b=document.querySelector(".mzt-expiry-reminder button[aria-label=\\"Скрыть напоминание\\"]");if(!b?.checkVisibility())return false;b.click();return true;})()');
       await until('!document.querySelector(".mzt-expiry-reminder")');
       assert.ok(await evaluate('Boolean(document.querySelector(".mzt-subscription-summary__actions a[href*=renewal]"))'),"Dismissal keeps protected renewal action");
     } else assert.equal(await evaluate('Boolean(document.querySelector(".mzt-expiry-reminder"))'),false);
@@ -1485,6 +1494,8 @@ try {
   await evaluate('window.scrollTo(0,0)');
   await until('document.querySelector(".mzt-spatial-header")?.dataset.compact==="false"');
   const naturalHeaderHeight=await evaluate('document.querySelector(".mzt-spatial-header").offsetHeight');
+  await evaluate('(()=>{const m=document.querySelector(".mzt-spatial-header-marker");window.scrollTo(0,Math.round(scrollY+m.getBoundingClientRect().top+20));})()');
+  await until('(()=>{const p=Number(document.querySelector(".mzt-spatial-header").style.getPropertyValue("--header-progress"));return p>.35&&p<.65;})()');
   await evaluate('window.scrollTo(0,180)');
   await until('document.querySelector(".mzt-spatial-header")?.dataset.compact==="true"');
   assert.equal(await evaluate('document.querySelector(".mzt-spatial-header").offsetHeight'),naturalHeaderHeight,"Compact header retains its layout slot");
@@ -1494,15 +1505,17 @@ try {
   await contextualShot("compact-orders-header");
   await evaluate('window.scrollTo(0,0)');
   await until('document.querySelector(".mzt-spatial-header")?.dataset.compact==="false"');
-  await evaluate(`(()=>{window.__spatialEvidence=[];new MutationObserver(records=>{for(const r of records){const e=r.target;if(e instanceof HTMLElement&&e.matches(".mzt-order-spatial-target")&&e.dataset.spatialMotion==="running"){const surface=e.querySelector(".mzt-spatial-surface"),a=surface?.getAnimations()[0];if(a)window.__spatialEvidence.push({duration:a.effect.getTiming().duration,transform:a.effect.getKeyframes()[0].transform,stable:getComputedStyle(e).transform==="none"&&getComputedStyle(surface).pointerEvents==="none"});}}}).observe(document.body,{subtree:true,attributes:true,attributeFilter:["data-spatial-motion"]});})()`);
+  await evaluate(`(()=>{window.__spatialEvidence=[];new MutationObserver(records=>{for(const r of records){const e=r.target;if(e instanceof HTMLElement&&e.dataset.spatialMotion==="running"){const a=e.getAnimations()[0];if(a)window.__spatialEvidence.push({duration:a.effect.getTiming().duration,transform:a.effect.getKeyframes()[0].transform,direction:e.dataset.spatialDirection,live:Boolean(e.querySelector("h2,h3"))});}}}).observe(document.body,{subtree:true,attributes:true,attributeFilter:["data-spatial-motion"]});})()`);
   await evaluate('document.querySelector(".mz-record-card .mzt-record-link").click()');
   await until('location.pathname==="/account/orders/order-smoke"&&Boolean(document.querySelector(".mzt-order-spatial-target"))');
-  await until('window.__spatialEvidence?.some(e=>e.duration===440&&e.transform.includes("scale")&&e.stable)');
+  await until('window.__spatialEvidence?.some(e=>e.duration===500&&e.transform.includes("scale")&&e.live&&e.direction==="open")');
   await until('!document.querySelector("[data-spatial-motion]")');
   await fit();
   await evaluate('history.back()');
   await until('location.pathname==="/account/orders"&&document.querySelectorAll(".mz-record-card").length===7');
   await until('document.activeElement.id==="account-main"');
+  await until('window.__spatialEvidence?.some(e=>e.duration===500&&e.direction==="close")');
+  await until('!document.querySelector("[data-spatial-motion]")');
   await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
   await evaluate('window.scrollTo(0,0);window.__spatialEvidence=[]');
   await evaluate('document.querySelector(".mz-record-card .mzt-record-link").click()');
@@ -1525,9 +1538,10 @@ try {
       const label = document.querySelector(".mz-switch .mz-check-label");
       if (!input || !track || !label) return false;
       const t = track.getBoundingClientRect(), r = input.getBoundingClientRect(), l = label.getBoundingClientRect();
-      return t.width === 48 && t.height === 28 && r.height >= 44 && r.width >= 44
+      return t.width === 58 && t.height === 32 && r.height >= 44 && r.width >= 58
         && l.right <= t.left && t.right <= innerWidth;
     })()`);
+    await until('(()=>{const e=document.querySelector(".mz-switch[data-switch-appearance=capsule]");if(!e)return false;const t=e.querySelector(".mz-switch-track").getBoundingClientRect(),r=e.querySelector("input").getBoundingClientRect();return t.width===92&&t.height===36&&r.height>=44&&r.width>=92&&t.right<=innerWidth;})()');
     await fit();
   }
   await evaluate('document.querySelector(".mz-switch input").click()');
@@ -1549,7 +1563,7 @@ try {
     await fit();
   }
   profileVariant = "default";
-  console.log("MZT switch: native interaction, 48x28 visual track and 44px hit target at 320/375/768/1280 px passed");
+  console.log("MZT switch: native interaction, Claude square 58x32 and capsule 92x36, 44px hit targets passed");
   console.log("Chromium 360 px: checkout retry and UNKNOWN, support, local QR/copy/hide/logout, account states, auth validation/OAuth/registration/verify/reset passed");
   passkeysEnabled = true;
   signedIn = true;

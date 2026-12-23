@@ -367,8 +367,11 @@ export async function resetPassword({ token, password }: ResetPasswordInput): Pr
 
 // ───────────── Текущий пользователь ─────────────
 export async function getCurrentUser(userId: string): Promise<PublicUser> {
-  const user = await prisma.user.findUnique({ where: { id: userId }, include: { mztName: { select: { name: true } } } });
+  const [user] = await prisma.$queryRaw<Array<Pick<User, "id" | "email" | "emailVerifiedAt" | "role" | "status" | "mztNameRequired"> &
+    { name: string | null }>>`
+    SELECT u.id, u.email, u."emailVerifiedAt", u.role::text, u.status::text, u."mztNameRequired", n.name
+    FROM "User" u LEFT JOIN "MztName" n ON n."userId" = u.id WHERE u.id = ${userId}`;
   if (!user) throw new AppError(401, "UNAUTHENTICATED");
   if (user.status !== "ACTIVE") throw new AppError(403, "ACCOUNT_BLOCKED");
-  return { ...toPublicUser(user), mztName: user.mztName?.name ?? null, mztNameRequired: user.mztNameRequired && !user.mztName };
+  return { ...toPublicUser(user), mztName: user.name, mztNameRequired: user.mztNameRequired && user.name === null };
 }

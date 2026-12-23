@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import type { AdminSession, Prisma, StaffCredential, User } from "@prisma/client";
 import { env } from "../../../config/env";
 import { generateToken, sha256 } from "../../../lib/crypto";
 import { prisma } from "../../../lib/prisma";
@@ -39,19 +39,22 @@ export async function createAdminSession(
 }
 
 export async function resolveAdminSession(token: string, now: Date = new Date(), touch = true): Promise<AdminContext | null> {
-  const session = await prisma.adminSession.findUnique({
-    where: { tokenHash: sha256(token) },
-    include: { user: { select: { id: true, role: true, status: true, totp: { select: { confirmedAt: true } }, staffCredential: {
-      select: { username: true, version: true, contactEmail: true, temporaryUntil: true, deactivatedAt: true },
-    } } } },
-  });
-  if (!session || session.revokedAt || session.expiresAt <= now || session.idleExpiresAt <= now) return null;
-  // Роль и статус проверяются при каждом запросе
-  const credential = session.user.staffCredential;
-  const requiresTotp = requiresFactor(!!session.user.totp?.confirmedAt);
-  if (!credential || credential.temporaryUntil || credential.deactivatedAt || session.user.status !== "ACTIVE" ||
-      !isAdminRole(session.user.role) || session.policy !== env.ADMIN_2FA_POLICY ||
-      requiresTotp && (!session.user.totp?.confirmedAt || !session.factorVerified) || !await policyIsCurrent(prisma)) return null;
+  // Session and its unique owner, credential and optional TOTP in one statement.
+  // Keep the independent current policy check and the guarded sliding touch.
+  type SessionRow = Pick<AdminSession, "id" | "userId" | "lastSeenAt" | "expiresAt" | "policy" | "factorVerified">
+    & Pick<StaffCredential, "username" | "contactEmail" | "version"> & Pick<User, "role"> & { enrolled: boolean };
+  const [session] = await prisma.$queryRaw<SessionRow[]>`
+    SELECT s.id, s."userId", s."lastSeenAt", s."expiresAt", s.policy, s."factorVerified",
+      u.role::text, c.username, c."contactEmail", c.version, t."confirmedAt" IS NOT NULL AS enrolled
+    FROM "AdminSession" s JOIN "User" u ON u.id = s."userId"
+    JOIN "StaffCredential" c ON c."userId" = u.id
+    LEFT JOIN "AdminTotp" t ON t."userId" = u.id
+    WHERE s."tokenHash" = ${sha256(token)} AND s."revokedAt" IS NULL
+      AND s."expiresAt" > ${now} AND s."idleExpiresAt" > ${now}
+      AND c."temporaryUntil" IS NULL AND c."deactivatedAt" IS NULL AND u.status = 'ACTIVE'`;
+  if (!session || !isAdminRole(session.role) || session.policy !== env.ADMIN_2FA_POLICY) return null;
+  const requiresTotp = requiresFactor(session.enrolled);
+  if (requiresTotp && (!session.enrolled || !session.factorVerified) || !await policyIsCurrent(prisma)) return null;
 
   // Скользящее окно бездействия, но не дальше абсолютного предела; пишем не чаще раза в минуту
   if (touch && now.getTime() - session.lastSeenAt.getTime() >= TOUCH_INTERVAL_MS) {
@@ -61,8 +64,8 @@ export async function resolveAdminSession(token: string, now: Date = new Date(),
       data: { lastSeenAt: now, idleExpiresAt: new Date(idle) },
     });
   }
-  return { userId: session.user.id, email: credential.contactEmail, username: credential.username, requiresTotp, enrolled: !!session.user.totp?.confirmedAt,
-    credentialVersion: credential.version, role: session.user.role, sessionId: session.id };
+  return { userId: session.userId, email: session.contactEmail, username: session.username, requiresTotp, enrolled: session.enrolled,
+    credentialVersion: session.version, role: session.role, sessionId: session.id };
 }
 
 export async function revokeAdminSession(token: string, db: Prisma.TransactionClient = prisma): Promise<void> {

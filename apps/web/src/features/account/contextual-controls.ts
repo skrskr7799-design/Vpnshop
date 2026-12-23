@@ -1,4 +1,5 @@
 import { parseDisplayInstant } from "@vpn/shared/format/temporal";
+import { formatCountdownSeconds } from "@vpn/shared/format/duration";
 import type { OwnerSubscription } from "@vpn/shared";
 
 const count = (value: unknown): number | null => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
@@ -15,5 +16,15 @@ export function expiryReminder(summary: OwnerSubscription | undefined, paymentsE
   if (!paymentsEnabled || unavailable || !sub || sub.termType!=="FINITE" || sub.rightStatus!=="ACTIVE") return null;
   const now=parseDisplayInstant(summary?.serverTime), end=parseDisplayInstant(sub.coverageEndsAt);
   if (now===null || end===null || end<=now || end-now>7*86_400_000 || !sub.coverageEndsAt) return null;
-  return { end:sub.coverageEndsAt, days:Math.ceil((end-now)/86_400_000) };
+  return { end:sub.coverageEndsAt, days:Math.ceil((end-now)/86_400_000), remainingMs:end-now, observedAt:now };
+}
+
+/** A partial reveal is only used inside an explicitly opened secret surface. */
+export function revealedSecretText(value:string,count:number) {
+  const n=Math.min(value.length,Math.max(0,Math.floor(count)));
+  return value.slice(0,n)+"•".repeat(value.length-n);
+}
+/** Exact whole-second display. This is not an entitlement decision. */
+export function countdownText(seconds:number) {
+  return formatCountdownSeconds(seconds) ?? "—";
 }

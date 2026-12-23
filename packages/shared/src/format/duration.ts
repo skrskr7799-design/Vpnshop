@@ -18,3 +18,14 @@ export function remaining24HourDays(end: string | null | undefined, reference: s
   const until = parseDisplayInstant(end), now = parseDisplayInstant(reference);
   return until === null || now === null ? null : Math.max(0, Math.ceil((until - now) / 86_400_000));
 }
+
+
+/** Whole-second countdown, not a calendar duration or entitlement decision.
+ * Preserve the established compact day/clock representation. */
+export function formatCountdownSeconds(seconds: number): string | null {
+  if (!Number.isFinite(seconds) || seconds < 0) return null;
+  const n = Math.floor(seconds), day = Math.floor(n / 86400);
+  const pad = (v: number) => String(v).padStart(2, "0");
+  return day + " д " + pad(Math.floor(n % 86400 / 3600)) + ":" +
+    pad(Math.floor(n % 3600 / 60)) + ":" + pad(n % 60);
+}

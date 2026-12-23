@@ -48,6 +48,11 @@ import { Session, useCan, useSession, type Principal } from "./session-context";
 import { AuditRecordDetail, Dashboard, Detail, Facts, jobColumns, jobFilters, List, orderColumns, orderFilters, PlanDetail,
   RequestState, SupportDetail, SupportTicketRecord, sessionQuery, SessionCards, Freshness, type Row, type Page, ticketColumns, ticketFilters, useAdmin, valueText } from "./views";
 
+const Center=lazy(()=>import("./center/Center"));
+function CenterRoute(){
+  const me=useSession()!;
+  return me.user.role==="OWNER"? <Suspense fallback={<QuietLoad label="Загружаем показатели…"/>}><Center key={me.sessionId??me.user.id}/></Suspense>:<Navigate to="/" replace/>;
+}
 const Audiences = lazy(() => import("./Audiences").then(module => ({default:module.Audiences})));
 
 const groups: { title: string; links: [path: string, title: string, permission: string, icon: ComponentType<{ size?: number } >][] }[] = [
@@ -55,7 +60,7 @@ const groups: { title: string; links: [path: string, title: string, permission: 
     ["/orders", "Заказы", "orders:read", ReceiptIcon], ["/payments", "Финансы", "finance:read", WalletIcon],
     ["/subscriptions", "Подписки", "users:read", SubscriptionIcon], ["/plans", "Тарифы", "plans:read", TagIcon]] },
   { title: "Коммуникации", links: [["/support", "Поддержка", "support:read", HeadsetIcon], ["/segments", "Аудитории", "users:write", UsersGroupIcon]] },
-  { title: "Система", links: [["/operations", "Сервисы", "ops:read", ServerIcon], ["/jobs", "Выдача", "jobs:read", QueueIcon],
+  { title: "Система", links: [["/observability", "Operations Center", "owner", MonitorIcon], ["/operations", "Сервисы", "ops:read", ServerIcon], ["/jobs", "Выдача", "jobs:read", QueueIcon],
     ["/audit", "Журнал действий", "audit:read", LogListIcon], ["/staff", "Сотрудники", "staff:read", UserCogIcon], ["/security", "Сессии", "", SessionIcon]] },
 ];
 
@@ -183,7 +188,7 @@ function Shell() {
   const menu = deckState.key === location.key && deckState.open;
   function setMenu(open: boolean) { setDeckState({ key: location.key, open }); }
   const main = useRef<HTMLElement>(null);
-  const visibleGroups = groups.map(group => ({ ...group, links: group.links.filter(([, , perm]) => !perm || session.permissions.includes(perm)) }));
+  const visibleGroups = groups.map(group => ({ ...group, links: group.links.filter(([, , perm]) => perm === "owner" ? session.user.role === "OWNER" : !perm || session.permissions.includes(perm)) }));
   const visibleLinks = visibleGroups.flatMap(group => group.links);
   const deckGroups = visibleGroups.map(group => ({ title: group.title, links: group.links.map(([path, label, , icon]) => ({ path, label, icon, quickLabel: path === "/users" ? "Клиенты" : undefined })) }));
   const active = visibleLinks.find(([path]) => path !== "/" && location.pathname.startsWith(path))?.[1] ?? "Обзор";
@@ -962,6 +967,7 @@ export default function AdminWorkspace() {
         </Detail></Permit>} />
       <Route path="security" element={<OwnSessions />} />
       <Route path="segments" element={<Permit permission="users:write"><Suspense fallback={<QuietLoad label="Загружаем аудитории…"/>}><Audiences /></Suspense></Permit>} />
+      <Route path="observability" element={<CenterRoute />} />
       <Route path="operations" element={<Operations />} />
       <Route path="operations/adoption" element={<Permit permission="jobs:write"><AdoptionQueue /></Permit>} />
       <Route path="operations/inventory" element={<Permit permission="jobs:write"><Inventory /></Permit>} />

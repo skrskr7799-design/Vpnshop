@@ -1,3 +1,4 @@
+import { panelHttp } from "./integration-metrics";
 import { randomUUID } from "node:crypto";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 
@@ -58,6 +59,7 @@ export function addHttpTelemetry(app: FastifyInstance) {
     }
   });
   return () => [
+    panelHttp.render(),
     "# TYPE mzt_http_requests_total counter",
     ...Array.from(requests, ([key, value]) => `mzt_http_requests_total{${key}} ${value}`),
     "# TYPE mzt_http_duration_seconds histogram",
@@ -77,7 +79,7 @@ export function addHttpTelemetry(app: FastifyInstance) {
 export async function startMetrics(read: () => string | Promise<string>) {
   const host = process.env.METRICS_HOST;
   if (!host) return;
-  if (!/^172\.30\.(75\.12|76\.10|77\.11)$/.test(host)) throw new Error("Metrics must bind to the monitoring network");
+  if (!/^172\.30\.(75\.12|76\.10|77\.11|78\.12|79\.13)$/.test(host)) throw new Error("Metrics must bind to the monitoring network");
   const metrics = Fastify({ logger: false, disableRequestLogging: true });
   metrics.get("/metrics", async (_req, reply) => reply.type("text/plain; version=0.0.4; charset=utf-8").send(await read()));
   await metrics.listen({ host, port: 9100 });

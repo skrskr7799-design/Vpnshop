@@ -93,6 +93,17 @@ def synthetic_material(directory):
 
 
 class Deployment(unittest.TestCase):
+    def test_smtp_provider_limit(self):
+        def check(query):
+            value = "smtps://mail.example.test:465?" + query
+            preflight.secret_format("smtp_url", "smtp-url", None, value.encode())
+
+        for query in ("", "vpnshopBatch=1", "other=1&vpnshopBatch=4"):
+            check(query)
+        for query in ("vpnshopBatch=", "vpnshopBatch=5", "vpnshopBatch=0", "vpnshopBatch=1&vpnshopBatch=2"):
+            with self.assertRaises(preflight.Invalid):
+                check(query)
+
     def setUp(self):
         self.temp = TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -163,6 +174,8 @@ class Deployment(unittest.TestCase):
                 if role != "edge":
                     self.assertNotIn("ports", services["db"])
                     self.assertNotIn("ports", services["admin-api"])
+                    self.assertEqual(services["admin-api"]["environment"]["OPERATIONS_MONITORING"], "true")
+                    self.assertNotIn("OPERATIONS_MONITORING", services["public-api"]["environment"])
                     self.assertNotIn("smtp_url", conf["secrets"])
                     self.assertEqual(services["notifications"]["profiles"], ["mail"])
                     self.assertEqual(services["billing"]["profiles"], ["monitoring"])

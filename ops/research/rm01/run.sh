@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 mode=${1:-hot}
 profile=${2:-quick}
-case "$mode" in hot|paused|mixed|observations|wal|pool|memory|heartbeat|recovery) ;; *) exit 2 ;; esac
+case "$mode" in history|isolation|upgrade|api|waits|idle|connections|scale|stack|physical|capacity|growth|ten|integrated|smtp|restart|live|mail-review|scheduling|hot|paused|mixed|observations|wal|pool|memory|heartbeat|recovery) ;; *) exit 2 ;; esac
 case "$profile" in quick|full) ;; *) exit 2 ;; esac
 root=$(git rev-parse --show-toplevel)
 here=$(cd "$(dirname "$(realpath "$0")")" && pwd)
@@ -12,10 +12,22 @@ cd "$root/apps/api"
 out=$(mktemp -d)
 echo "Results: $out"
 pw=$(openssl rand -hex 24)
-id=$(docker run -d --rm --tmpfs /var/lib/postgresql/data:rw,size=4400m \
+launch=()
+mounts=()
+if [[ $mode == physical ]]; then
+  mounts=(--tmpfs /lab:rw,size=3300m,mode=1777)
+  launch=(-c summarize_wal=on -c archive_mode=on -c 'archive_command=mkdir -p /lab/archive && cp %p /lab/archive/%f')
+fi
+volume=4400
+if [[ $mode == ten ]]; then volume=5200; launch=(-c max_wal_size=128MB); fi
+if [[ $mode == restart ]]; then
+  # Keep tmpfs mounted across one clean postmaster restart.
+  launch=(sh -c 'docker-entrypoint.sh postgres "$@" & wait "$!"; sleep 5; exec docker-entrypoint.sh postgres "$@"' lab)
+fi
+id=$(docker run -d --rm "${mounts[@]}" --tmpfs /var/lib/postgresql/data:rw,size=${volume}m \
   --cpus 1.5 --memory 5500m -p 127.0.0.1::5432 -e POSTGRES_PASSWORD="$pw" \
   postgres:17-alpine@sha256:526f86d93c6ea08fd3f1fe5605650cacc781b2c6013169a0ad8f42c7d3d84f32 \
-  -c max_connections=60 -c shared_buffers=128MB -c work_mem=4MB -c shared_preload_libraries=pg_stat_statements)
+  "${launch[@]}" -c max_connections=60 -c shared_buffers=128MB -c work_mem=4MB -c shared_preload_libraries=pg_stat_statements)
 trap 'docker stop -t 3 "$id" >/dev/null' EXIT
 for _ in {1..45}; do
   if docker exec "$id" pg_isready -h 127.0.0.1 -U postgres -q; then break; fi
@@ -44,6 +56,56 @@ SQL
 size=1000
 [[ $profile == full ]] && size=50000
 case "$mode" in
+  ten) source "$here/observations.sh" ;;
+  history|isolation|upgrade|api|waits|idle|connections|scale|physical|stack|capacity|growth)
+    for role in public admin worker billing notifications backup monitor; do
+      echo "CREATE ROLE mzt_$role" | sql
+    done
+    sql < "$root/ops/db/grants.sql"
+    case "$mode" in
+      history|isolation|upgrade|api|waits|idle|connections|scale|capacity|physical) source "$here/$mode.sh" ;;
+      growth) source "$here/integrated.sh" ;;
+      stack)
+        source "$here/growth.sh"
+        seed_growth
+        "${lab[@]}" DATABASE_URL="postgresql://mzt_monitor:$pw@127.0.0.1:$port/postgres" \
+          python3 "$here/stack.py" "$id" "$out" "$profile" >"$out/stack.jsonl" ;;
+    esac ;;
+  integrated) source "$here/integrated.sh" ;;
+  smtp|live|mail-review|scheduling)
+    sql <<SQL
+INSERT INTO "User"(id,"updatedAt") SELECT gen_random_uuid(),now() FROM generate_series(1,110);
+INSERT INTO "Subscription"(id,"userId",revision,"nextBoundaryAt") SELECT id,id,1,now()+interval '3 days' FROM "User";
+INSERT INTO "DesiredAssignment"(id,"subscriptionId",revision,enabled,reason,"createdAt") SELECT id,id,1,false,'PERIOD_BOUNDARY',now() FROM "Subscription";
+INSERT INTO "FulfillmentJob"(id,"assignmentId",status,"completedAt","nextAttemptAt") SELECT id,id,'CONFIRMED',now(),now()+interval '1 day' FROM "DesiredAssignment";
+SQL
+    echo "CREATE TABLE rm01_disposable (id int)" | sql
+    if [[ $mode == live ]]; then
+      sql <<SQL
+INSERT INTO "PanelBinding"("subscriptionId","panelInstance",origin,username,marker,"confirmedRevision","confirmedAt")
+SELECT id,'lab','https://lab.invalid','stg_'||replace(id,'-',''),'vpnshop:lab:'||id,1,now() FROM "Subscription";
+SQL
+      base=0e0ce318df270def50885047888a9c466c83f136
+      reviewed=76e558a1c47950e76ad095b6c7da92732e7017a9
+      for tag in base reviewed; do
+        mkdir "$out/$tag"
+        git -C "$root" archive "${!tag}:apps/api" src package.json | tar -x -C "$out/$tag"
+        ln -s "$PWD/node_modules" "$out/$tag/node_modules"
+      done
+      for round in 1 2 3; do
+        order=(base reviewed candidate)
+        if [[ $round == 2 ]]; then order=(reviewed candidate base); fi
+        if [[ $round == 3 ]]; then order=(candidate base reviewed); fi
+        for tag in "${order[@]}"; do
+          (if [[ $tag != candidate ]]; then cd "$out/$tag"; fi
+           "${lab[@]}" TAG="$tag" ROUND="$round" node --require tsx/cjs <"$here/live.cjs") | tee -a "$out/live.jsonl"
+        done
+        if [[ $profile == quick ]]; then break; fi
+      done
+      exit 0
+    fi
+    if [[ $mode == smtp ]]; then lab+=(PACED=1 LARGE_ONLY="${LARGE_ONLY:-}"); mode=mail-review; fi
+    "${lab[@]}" MAIL_QUEUE_KEY="$(openssl rand -base64 32)" node --require tsx/cjs <"$here/$mode.cjs" | tee "$out/timing.jsonl" ;;
   hot)
     lo=1
     sizes=(0 1000)
@@ -87,6 +149,17 @@ case "$mode" in
       echo "CREATE TABLE rm01_disposable (id int)" | sql
     fi
     "${lab[@]}" MODE="$mode" node --require tsx/cjs <"$here/queues.cjs" >"$out/$mode.jsonl" ;;
+  restart)
+    echo "CREATE TABLE rm01_disposable (id int)" | sql
+    "${lab[@]}" RESTART="$out" node --require tsx/cjs <"$here/paused.cjs" >"$out/restart.jsonl" &
+    consumer=$!
+    for _ in {1..60}; do
+      if [[ -e $out/ready ]]; then break; fi
+      sleep 1
+    done
+    test -e "$out/ready"
+    docker exec -u postgres "$id" pg_ctl -D /var/lib/postgresql/data -m fast -w stop
+    wait "$consumer" ;;
   paused) echo "CREATE TABLE rm01_disposable (id int)" | sql; "${lab[@]}" node --require tsx/cjs <"$here/paused.cjs" >"$out/paused.jsonl" ;;
   recovery) probe DEADLINES=1 >"$out/deadlines.json" ;;
 esac

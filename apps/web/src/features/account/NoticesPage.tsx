@@ -50,7 +50,7 @@ export function NoticePreferences({ embedded = false }: { embedded?: boolean } =
   return <Surface className={embedded ? "mzt-preference-section" : "mzt-panel"} aria-labelledby="notice-preferences-title">
       {embedded ? <h3 className="mzt-preference-heading" id="notice-preferences-title"><BellIcon size={16}/>Уведомления</h3> : <h2 id="notice-preferences-title">Уведомления</h2>}
       <LoadState pending={preferences.isPending} error={preferences.error} retry={preferences.refetch} />
-      {preferences.data && !preferences.isError && <Switch checked={preferences.data.marketing} disabled={consent.isPending}
+      {preferences.data && !preferences.isError && <Switch appearance="capsule" checked={preferences.data.marketing} disabled={consent.isPending}
         onChange={event => consent.mutate(event.target.checked)}>
         <span className="mzt-pref-copy"><strong>Новости и предложения</strong>
           <span className="mz-muted">Разрешить получение новостей и предложений в кабинете</span></span>

@@ -5,9 +5,93 @@
   --mz-motion-local-cycles: 3;
   --mz-motion-opening: 1800ms;
   --mz-motion-opening-cycles: 2;
-  --mz-motion-opening-ease: cubic-bezier(.3,1.35,.5,1);
+  --mz-motion-opening-ease: var(--mz-motion-claude-spring);
   --mz-motion-genesis: 3000ms;
   --mz-motion-genesis-cycles: 1;
-  --mz-motion-metrics: var(--mz-motion-slide);
-  --mz-motion-spatial: 440ms;
+  --mz-motion-metrics: 900ms;
+  --mz-motion-spatial: 500ms;
+  --mz-motion-claude-spring: cubic-bezier(.3,1.35,.5,1);
+  --mz-motion-switch-slide: 350ms;
+  --mz-motion-switch-press: 150ms;
+  --mz-motion-switch-capsule: 400ms;
+  --mz-motion-switch-color: 250ms;
+  --mz-motion-action-morph: 450ms;
+  --mz-motion-island: 550ms;
+  --mz-motion-action-color: 300ms;
+  --mz-motion-action-label: 200ms;
+  --mz-motion-action-spinner: 700ms;
+}
+
+/* Claude “Переключатели: два характера”. Shared native state, two
+   deliberate visual variants; no cloned input or scripted state. */
+.mz-switch[data-switch-appearance="square"] .mz-switch-control {
+  flex-basis:58px;inline-size:58px;
+}
+.mz-switch[data-switch-appearance="square"] .mz-switch-track {
+  inline-size:58px;block-size:32px;border:0;
+  border-radius:var(--mzt-geometry-dense);
+  background:var(--mz-line);
+  transition:background-color var(--mz-motion-switch-color);
+}
+.mz-switch[data-switch-appearance="square"] .mz-switch-track::before {
+  inset-block-start:4px;inset-inline-start:4px;
+  inline-size:24px;block-size:24px;border-radius:var(--mzt-geometry-switch-thumb);
+  background:var(--mz-text);box-shadow:0 1px 3px #0004;
+  transition:inset-inline-start var(--mz-motion-switch-slide) var(--mz-motion-claude-spring),
+    inline-size var(--mz-motion-switch-press),background-color var(--mz-motion-switch-color);
+}
+.mz-switch[data-switch-appearance="square"] .mz-check-input:checked + .mz-switch-track {
+  background:var(--mz-violet);
+}
+.mz-switch[data-switch-appearance="square"] .mz-check-input:checked + .mz-switch-track::before {
+  inset-inline-start:30px;background:var(--mz-on-violet);
+}
+.mz-switch[data-switch-appearance="square"]:active .mz-check-input:not(:disabled) + .mz-switch-track::before {
+  inline-size:32px;
+}
+.mz-switch[data-switch-appearance="square"]:active .mz-check-input:checked:not(:disabled) + .mz-switch-track::before {
+  inset-inline-start:22px;
+}
+.mz-switch[data-switch-appearance="capsule"] .mz-switch-control {
+  flex-basis:92px;inline-size:92px;
+}
+.mz-switch[data-switch-appearance="capsule"] .mz-switch-track {
+  inline-size:92px;block-size:36px;border:1px solid var(--mz-secondary);
+  border-radius:var(--mzt-geometry-pill);background:transparent;
+}
+.mz-switch[data-switch-appearance="capsule"] .mz-switch-track::before {
+  content:"ВЫКЛ";display:grid;place-items:center;inset-block-start:3px;inset-inline-start:3px;
+  inline-size:50px;block-size:28px;border-radius:var(--mzt-geometry-pill);
+  background:var(--mz-text);color:var(--mz-base);font:500 11px var(--mz-mono);
+  transform:translateX(0);
+  transition:transform var(--mz-motion-switch-capsule) var(--mz-motion-claude-spring);
+}
+.mz-switch[data-switch-appearance="capsule"] .mz-check-input:checked + .mz-switch-track {
+  border-color:var(--mz-secondary);background:transparent;
+}
+.mz-switch[data-switch-appearance="capsule"] .mz-check-input:checked + .mz-switch-track::before {
+  content:"ВКЛ";inset-inline-start:3px;transform:translateX(36px);
+  background:var(--mz-violet);color:var(--mz-on-violet);
+}
+.mz-switch[data-switch-appearance="capsule"]:active .mz-check-input:not(:disabled) + .mz-switch-track::before {
+  inline-size:50px;inset-inline-start:3px;
+}
+.mz-switch[data-switch-appearance] .mz-switch-control > .mz-check-input {
+  max-inline-size:none;min-inline-size:0;
+}
+@media (prefers-reduced-motion:reduce), (forced-colors:active) {
+  .mz-switch[data-switch-appearance] .mz-switch-track,
+  .mz-switch[data-switch-appearance] .mz-switch-track::before {transition:none;}
+  .mz-switch[data-switch-appearance="square"]:active .mz-check-input:not(:disabled) + .mz-switch-track::before {inline-size:24px;}
+  .mz-switch[data-switch-appearance="square"]:active .mz-check-input:checked:not(:disabled) + .mz-switch-track::before {inset-inline-start:30px;}
+}
+[data-mzt-reduce-motion] .mz-switch[data-switch-appearance] .mz-switch-track,
+[data-mzt-reduce-motion] .mz-switch[data-switch-appearance] .mz-switch-track::before {transition:none;}
+[data-mzt-reduce-motion] .mz-switch[data-switch-appearance="square"]:active .mz-check-input:not(:disabled) + .mz-switch-track::before {inline-size:24px;}
+[data-mzt-reduce-motion] .mz-switch[data-switch-appearance="square"]:active .mz-check-input:checked:not(:disabled) + .mz-switch-track::before {inset-inline-start:30px;}
+@media (forced-colors:active) {
+  .mz-switch[data-switch-appearance] .mz-switch-track {background:Canvas;border:1px solid ButtonText;}
+  .mz-switch[data-switch-appearance] .mz-switch-track::before {background:ButtonText;color:Canvas;}
+  .mz-switch[data-switch-appearance] .mz-check-input:checked + .mz-switch-track {background:Highlight;border-color:Highlight;}
+  .mz-switch[data-switch-appearance] .mz-check-input:checked + .mz-switch-track::before {background:HighlightText;color:Highlight;}
 }

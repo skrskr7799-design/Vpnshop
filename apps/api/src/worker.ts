@@ -1,4 +1,5 @@
-import { serviceLogger } from "./lib/telemetry";
+import { panelHttp } from "./lib/integration-metrics";
+import { startMetrics, serviceLogger } from "./lib/telemetry";
 import { databaseReady } from "./modules/health/health.routes";
 import { randomUUID } from "node:crypto";
 import Fastify from "fastify";
@@ -79,4 +80,17 @@ async function shutdown() {
 await probes.listen({ host: config.WORKER_HEALTH_HOST, port: config.WORKER_HEALTH_PORT });
 process.on("SIGTERM", shutdown);
 process.on("SIGINT", shutdown);
+await startMetrics(() => {
+  const state = worker.status();
+  const report = staging?.readiness.report;
+  return [
+    panelHttp.render(),
+    "mzt_worker_progress_ready " + Number(state.ready),
+    "mzt_worker_listener_fallback " + Number(state.listener === "fallback"),
+    "mzt_panel_admitted " + Number(staging?.readiness.current() ?? false),
+    "mzt_panel_route_current " + Number(staging?.client.routeVerified ?? false),
+    "mzt_panel_check_ok " + (report ? Number(!report.reason) : -1),
+    "mzt_panel_last_success_timestamp_seconds " + (report?.lastSuccess ? Date.parse(report.lastSuccess)/1000 : -1),
+  ].join("\n") + "\n";
+});
 worker.start();

@@ -475,7 +475,13 @@ docker exec "$container" pg_dump -U postgres --role=mzt_backup --enable-row-secu
 for pass in 1 2; do
   { echo 'SET ROLE vpnshop_migrator;'; cat ../../ops/db/grants.sql; } | sql vpnshop_restored
 done
+sql vpnshop_restored <scripts/integration/runtime-metrics.sql
 sql vpnshop_restored <<'SQL'
+DO $$ BEGIN
+  IF has_function_privilege('mzt_monitor','mzt_panel_cooldown(text,bigint)','EXECUTE') OR
+     NOT has_function_privilege('mzt_worker','mzt_panel_cooldown(text,bigint)','EXECUTE') OR
+     has_table_privilege('mzt_public','"PanelCooldown"','UPDATE') THEN RAISE EXCEPTION 'Invalid restored cooldown ACL'; END IF;
+END $$;
 SET ROLE vpnshop_migrator;
 DO $$
 BEGIN
@@ -572,6 +578,7 @@ GRANT TRUNCATE ON "FulfillmentLease", "FulfillmentJob" TO vpnshop_suite;
 GRANT EXECUTE ON FUNCTION mzt_stage_contact(text,text,text,text,text,text) TO vpnshop_suite;
 GRANT EXECUTE ON FUNCTION mzt_rearm_contact(text,text,text,text,text,integer) TO vpnshop_suite;
 GRANT EXECUTE ON FUNCTION mzt_identity_permissions(text,text) TO vpnshop_suite;
+GRANT EXECUTE ON FUNCTION public.mzt_panel_cooldown(text,bigint) TO vpnshop_suite;
 GRANT SELECT, INSERT, UPDATE, TRUNCATE ON "CustomerIdentityLimit" TO vpnshop_suite;
 GRANT SELECT, INSERT, UPDATE, TRUNCATE ON "PanelBinding" TO vpnshop_suite;
 GRANT SELECT, INSERT, TRUNCATE ON "PanelObservation" TO vpnshop_suite;

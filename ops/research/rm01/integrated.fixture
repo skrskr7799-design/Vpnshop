@@ -1,0 +1,239 @@
+// Copied into an isolated archive. Use real handlers, recording only aggregate timings.
+import { it, expect, vi } from "vitest";
+import { randomUUID as uuid } from "node:crypto";
+import { createServer } from "node:http";
+import { setTimeout as sleep } from "node:timers/promises";
+import { readFileSync, writeFileSync } from "node:fs";
+import { prisma as db } from "../lib/prisma";
+import { paidOrder, paidScope } from "./revision-panel";
+import { createSession } from "../modules/auth/session.service";
+import { recordLookup } from "../modules/payments/ledger";
+import { allocateCapture } from "../modules/subscriptions/allocation";
+import { createEnrolledAdmin, buildTestAdminApp, as } from "../modules/admin/admin.test-helpers";
+import { buildApp } from "../app";
+import { PANEL_USER } from "../modules/remnawave/remnawave.fixtures";
+import { RemnawaveClient } from "../modules/remnawave/remnawave.client";
+import { assignmentPanel } from "../modules/remnawave/remnawave.assignment";
+import * as revisions from "../modules/fulfillment/revision.processor";
+import * as access from "../modules/fulfillment/panel-access-actions";
+import * as discovery from "../modules/fulfillment/contact-discovery";
+import * as inventory from "../modules/fulfillment/panel-inventory";
+import * as adoption from "../modules/fulfillment/panel-adoption";
+import * as offers from "../modules/commerce/offer-publications";
+import * as campaigns from "../modules/admin/audience-campaigns";
+import * as subs from "../modules/subscriptions/store";
+import { createFulfillmentWorker } from "../modules/fulfillment/fulfillment.worker";
+const count=vi.hoisted(()=>({sql:0,updates:0,review:false,groups:{}}));
+vi.mock("../lib/prisma",async()=>{
+  const {PrismaClient}=await import("@prisma/client");
+  const prisma=new PrismaClient({log:[{emit:"event",level:"query"}]});
+  prisma.$on("query",e=>{
+    count.sql++;
+    if(count.review){
+      const q=e.query;
+      const key=/mzt_panel_cooldown/.test(q)?"cooldown":/PanelObservation/.test(q)?"observation":
+        /FulfillmentLease|mzt_lock|advisory|FOR UPDATE/.test(q)?"guard":/PanelBinding/.test(q)?"binding":
+        /User|Identity|Session|Quarantine/.test(q)?"identity":/UPDATE .*FulfillmentJob/.test(q)?"settle":
+        /DesiredAssignment|FulfillmentJob|Subscription/.test(q)?"revision":/BEGIN|COMMIT|ROLLBACK/.test(q)?"tx":"other";
+      const group=count.groups[key]??=[0,0];
+      group[0]++;group[1]+=e.duration;
+    }
+    if(/UPDATE .*"PanelBinding" SET "contactTransition"/.test(e.query))count.updates++;
+  });
+  return {prisma};
+});
+it("integrated",async()=>{
+  expect(process.env.DATABASE_URL).toMatch(/^postgresql:\/\/postgres:[a-f0-9]{48}@127\.0\.0\.1:\d+\/lab_(candidate|reviewed|base)_\d+_(timeout|\d+)_\d+$/);
+  await db.$queryRaw`SELECT 1 FROM rm01_disposable`;
+  const [mode,size]=process.env.SAMPLE.split(":"), n=Number(size);
+  const {instance,origin,squad}=paidScope();
+  const now=new Date(),future=new Date(+now+86400000),past=new Date(+now-60000);
+  const admin=await createEnrolledAdmin("owner@example.invalid","OWNER");
+  const policy={mode:"AUTO",interval:"manual",instance,origin,checked:true,commandId:uuid(),version:1,since:now.toISOString()};
+  const target=await db.user.create({data:{email:"existing@example.invalid",emailVerifiedAt:now}});
+  const paid=await db.user.create({data:{email:"paid@example.invalid",emailVerifiedAt:now}});
+  await db.adminOperationalSettings.create({data:{id:"default",commercialCreation:paidScope(),legacyAdoption:policy,identityRules:{changeEmail:true}}});
+  const {merchant,payment}=await paidOrder(db,paid,5);
+  await db.panelInventory.createMany({data:[{panelInstance:instance,panelOrigin:origin,discoveryPolicyId:policy.commandId,
+    discoveryUserId:paid.id,status:"COMPLETED",finishedAt:now,errorCode:"PANEL_NO_VISIBLE_MATCH"},
+    {panelInstance:instance,panelOrigin:origin,discoveryPolicyId:policy.commandId,discoveryUserId:target.id},
+    {panelInstance:instance,panelOrigin:origin,dueAt:new Date(+now+1)}],skipDuplicates:true});
+  await recordLookup(merchant,{externalPaymentId:payment.externalId,merchantReference:payment.merchantReference,status:"CONFIRMED",
+    movement:{key:uuid(),kind:"CAPTURE",amountMinor:"100",currency:"RUB",providerTime:new Date().toISOString(),originalMovementKey:null}});
+  const allocation=await allocateCapture((await db.paymentTransaction.findFirstOrThrow()).id);expect(allocation.status,allocation.reason).toBe("ALLOCATED");
+  const roles=["sync","access","calendar","paused",...Array(n).fill("review")];
+  const rows=roles.map((kind,i)=>({kind,id:uuid(),remote:100+i,email:"owner"+i+"@example.invalid",username:"existing_"+i,
+    marker:"vpnshop:"+instance+":"+uuid(),end:kind==="calendar"?past:future}));
+  await db.user.createMany({data:rows.map(r=>({id:r.id,email:r.email}))});
+  await db.subscription.createMany({data:rows.map(r=>({id:r.id,userId:r.id,revision:1,nextBoundaryAt:r.end}))});
+  await db.periodGrant.createMany({data:rows.map(r=>({id:r.id,subscriptionId:r.id,adminCommandId:uuid(),serial:1,calendarVersion:1,
+    startAt:new Date(+past-10000),endAt:r.end,createdAt:now,deviceLimit:5}))});
+  await db.desiredAssignment.createMany({data:rows.map(r=>({id:r.id,subscriptionId:r.id,grantId:r.id,revision:1,enabled:true,
+    reason:"PERIOD_BOUNDARY",createdAt:now,deviceLimit:5,expiresAt:r.end,nextBoundaryAt:r.end,internalSquads:r.kind==="paused"?[]:[squad]}))});
+  const bound=rows.filter(r=>r.kind!=="paused"&&r.kind!=="calendar");
+  await db.panelBinding.createMany({data:bound.map(r=>({subscriptionId:r.id,panelInstance:instance,origin,username:r.username,marker:r.marker,
+    remoteUserId:r.remote,confirmedRevision:1,confirmedAt:now,createDispatched:true}))});
+  await db.user.updateMany({where:{id:{in:bound.map(r=>r.id)}},data:{emailVerifiedAt:now}});
+  const review=rows.filter(r=>r.kind==="review");
+  await db.sessionFamily.createMany({data:review.map(r=>({id:r.id,userId:r.id,expiresAt:future}))});
+  const [result]=await db.$queryRaw`SELECT count(*)::int AS n FROM "SessionFamily" f WHERE mzt_stage_contact(f."userId",f.id,f.id,'email','next'||f.id||'@example.invalid',NULL)`;
+  expect(result.n).toBe(n);
+  await db.$executeRaw`UPDATE "User" SET email='next'||id||'@example.invalid' WHERE id IN (SELECT id FROM "SessionFamily")`;
+  // Seed already-dispatched REVIEWs, then exercise the full guarded processor.
+  await db.$executeRaw`UPDATE "PanelBinding" SET "contactTransition"="contactTransition"||jsonb_build_object('status','REVIEW','review',
+    jsonb_build_object('id',gen_random_uuid(),'epoch',0,'revision',1,'expiresAt',clock_timestamp()+interval '5 minutes'))
+    WHERE "contactTransition" IS NOT NULL`;
+  await db.fulfillmentJob.createMany({data:bound.map(r=>({assignmentId:r.id,status:"CONFIRMED",completedAt:now,nextAttemptAt:r.kind==="access"?future:new Date()}))});
+  const plan=await db.plan.create({data:{code:uuid(),name:"Scheduled",deviceLimit:5}});
+  await db.offerPublication.create({data:{planId:plan.id,planRevision:plan.revision,actorId:admin.userId,name:plan.name,deviceLimit:5,
+    durationMonths:1,currency:"RUB",amountMinor:15000,dueAt:now}});
+  const audience=await db.user.createManyAndReturn({data:Array.from({length:201},()=>({id:uuid()}))});
+  await db.audienceCampaign.create({data:{id:uuid(),actorId:admin.userId,segmentId:"all",segmentRevision:0,total:audience.length,marketing:false,
+    title:"Research",body:"Research",recipients:{create:audience.map(u=>({userId:u.id,version:u.updatedAt}))}}});
+  const directory=new Map(bound.map(r=>[r.remote,{...PANEL_USER,id:r.remote,description:r.marker,username:r.username,email:r.email,expireAt:future.toISOString()}]));
+  directory.set(7,{...PANEL_USER,createdAt:"2024-01-01T00:00:00Z",email:target.email,expireAt:future.toISOString()});
+  let http=0,writes=0,slow=mode==="timeout",active=0,peak=0;
+  const server=createServer(async(req,res)=>{
+    const url=new URL(req.url,"http://localhost"),path=url.pathname;
+    const send=(data,status=200)=>{res.writeHead(status,{"Content-Type":"application/json"});res.end(JSON.stringify(status===404?{errorCode:"A063"}:{response:data}))};
+    if(path.endsWith("/metadata"))return send({version:"3.4.11"});
+    if(path.endsWith("/internal-squads/"))return send({internalSquads:[{uuid:squad,name:"main"}]});
+    http++;
+    if(slow){slow=false;await sleep(1100);return send(null,503)}
+    if(req.method!=="GET"){
+      active++;peak=Math.max(active,peak);
+      res.once("finish",()=>{active--});
+    }
+    await sleep(Number(mode)||10);
+    const list=[...directory.values()];
+    if(req.method==="GET"){
+      if(path.endsWith("/users/")){
+        const filters=url.searchParams.get("filters");
+        const hits=filters?list.filter(r=>r.email===JSON.parse(filters)[0].value):list.sort((a,b)=>b.id-a.id);
+        const offset=Number(url.searchParams.get("start"));
+        return send({users:hits.slice(offset,offset+50),total:hits.length});
+      }
+      const row=path.includes("by-username")?list.find(r=>r.username===path.split("/").at(-1)):directory.get(Number(path.split("/").at(-1)));
+      return row?send(row):send(null,404);
+    }
+    let text="";
+    for await(const chunk of req) text+=chunk;
+    const input=JSON.parse(text);
+    writes++;
+    if(path.endsWith("/revoke")){
+      const row=directory.get(Number(path.split("/")[3]));
+      row.shortUuid=input.shortUuid;
+      return send(row);
+    }
+    if(req.method!=="POST"||!path.endsWith("/users/"))return send(null,405);
+    const id=2000+writes,row={...PANEL_USER,...input,id,activeInternalSquads:PANEL_USER.activeInternalSquads};
+    directory.set(id,row);
+    send(row);
+  });
+  await new Promise(r=>server.listen(0,"127.0.0.1",r));
+  const cooldown=(process.env.TAG==="candidate"||process.env.STUDY==="overlap")?(await import("./lab-cooldown")).durableCooldown(instance):undefined;
+  const client=new RemnawaveClient({baseUrl:"http://127.0.0.1:"+server.address().port,token:"synthetic",strictErrors:true,readRetries:0,
+    installation:{instance,squads:[squad],bindingOrigin:origin},verifyRoute:async()=>{},timeoutMs:1000,cooldown});
+  const panel=assignmentPanel(client,{instance,origin,linkOrigin:origin,allowedSquads:[squad],timeoutMs:1000,accessWrites:true,contactWrites:true,
+    syncIntervalMs:3600000,inventoryIntervalMs:100});
+  const gate=()=>client.readiness.check(console);
+  expect(await gate()).toBe(true);
+  const account=rows[1].id;
+  await db.$transaction(tx=>access.enqueuePanelAccess(tx,account,uuid(),{kind:"ROTATE"},false,panel));
+  const app=await buildApp({panel}),back=await buildTestAdminApp();
+  const adminApi=as(back,admin.sessionToken);
+  const session=await createSession(paid,{});
+  const variant=process.env.VARIANT;
+  const mail=await import("../modules/mail/outbox");
+  const {mailTurn}=await import("../lib/periodic");
+  if(variant!=="standard")for(let i=0;i<16;i++){
+    await db.$transaction(tx=>mail.enqueueMail(tx,{to:"fixture@example.invalid",subject:"fixture",text:"offline"},future));
+  }
+  const started=performance.now(), samples={}, kinds=new Map(rows.map(r=>[r.id,r.kind]));
+  kinds.set(paid.id,"paid");
+  let reviewHttp=0,reviewSql=0,reviewUpdates=0;
+  function timed(mod,key,label){
+    const fn=mod[key];
+    vi.spyOn(mod,key).mockImplementation(async(...args)=>{
+      const t=performance.now(),before=http,sql=count.sql,updates=count.updates;
+      const nested=samples.discovery?.length;
+      count.review=label==="revision" && kinds.get(args[0].userId)==="review";
+      const out=await fn(...args);
+      count.review=false;
+      if(label==="inventory" && nested!==samples.discovery?.length)return out;
+      const end=performance.now();
+      if(out===0)return out;
+      const kind=label==="revision"?kinds.get(args[0].userId)??"adopted-sync":label;
+      if(kind==="review"){reviewHttp+=http-before;reviewSql+=count.sql-sql;reviewUpdates+=count.updates-updates}
+      (samples[kind]??=[]).push([t-started,end-t,end-started]);
+      return out;
+    });
+  }
+  timed(revisions,"processRevision","revision");timed(access,"processPanelAccess","action");
+  timed(discovery,"discover","discovery");
+  timed(inventory,"advancePanelInventory","inventory");timed(adoption,"advancePanelAdoption","adoption");
+  timed(offers,"publishCandidates","publication");timed(campaigns,"deliverCampaignBatch","campaign");
+  timed(subs,"refreshDueAssignments","projection");
+  const worker=createFulfillmentWorker({scheduled:true,panel,panelReady:gate,waitForSquadProfile:true,log:console,internalSquadUuids:[squad]});
+  const snapshot=async()=> (await db.$queryRaw`SELECT pg_current_wal_insert_lsn()::text AS wal,n_dead_tup::int AS dead FROM pg_stat_user_tables WHERE relname='PanelBinding'`)[0];
+  const throttle=()=>Number(readFileSync("/sys/fs/cgroup/cpu.stat","utf8").match(/throttled_usec (\d+)/)?.[1]??0);
+  const initial=await snapshot(),cpu=process.cpuUsage(),api=[],staff=[],initialThrottle=throttle(),initialCalls=count.sql;
+  let lockSamples=0;
+  let inventoryCount=0;
+  try{
+    let sent=0,nextMail=0;
+    if(variant!=="standard")writeFileSync(process.env.PREFIX+".go","");
+    const burst=process.env.BURST==="1" && process.env.STUDY==="overlap";
+    worker.start();
+    do{
+      await sleep(burst?60:250);
+      if(variant!=="standard" && performance.now()>=nextMail && sent<16){
+        nextMail=performance.now()+3000;
+        await mailTurn(check=>mail.deliverNext(async()=>{sent++},check),()=>false,4,performance.now());
+      }
+      if(burst?api.length<100:api.length<50 && (api.length<5 || Math.floor((performance.now()-started)/2000)>=api.length-4)){
+        let t=performance.now();
+        expect((await app.inject({url:"/api/me/subscription",cookies:{vpn_at:session.accessToken}})).statusCode).toBe(200);
+        api.push(performance.now()-t);t=performance.now();
+        expect((await adminApi.get("/api/users/"+paid.id)).statusCode).toBe(200);
+        staff.push(performance.now()-t);
+      }
+      if(variant!=="standard"){
+        const [locks]=await db.$queryRaw`SELECT count(*)::int AS waiting FROM pg_locks WHERE NOT granted`;
+        lockSamples+=locks.waiting;
+      }
+      inventoryCount=await db.panelInventory.count({where:{status:{in:["QUEUED","RUNNING"]}}});
+      if(performance.now()-started>(n<100?55000:240000))throw Error("drain timeout "+JSON.stringify({inventoryCount,keys:Object.keys(samples),jobs:await db.fulfillmentJob.groupBy({by:["status","lastError"],_count:true})}));
+    }while((burst && api.length<100) || await db.audienceCampaign.count({where:{completedAt:null}})||inventoryCount>0 || !samples.adoption || !samples.action || samples.action.length<2 || !samples.review ||
+      samples.review.length<n || await db.fulfillmentJob.count({where:{status:{in:["PENDING","RUNNING","RETRY_WAIT","VERIFY_PENDING"]}}}));
+    await worker.stop();
+    if(burst){expect(api).toHaveLength(100);expect(staff).toHaveLength(100)}
+    const ms=performance.now()-started;
+    if(variant!=="standard")expect(sent).toBe(16);
+    const used=process.cpuUsage(cpu), final=await snapshot();
+    const [wal]=await db.$queryRaw`SELECT pg_wal_lsn_diff(${final.wal}::pg_lsn,${initial.wal}::pg_lsn)::float8 AS bytes`;
+    const cuts=a=>[.5,.95,.99,1].map(q=>Math.round(a.slice().sort((a,b)=>a-b)[Math.ceil(q*a.length)-1]));
+    const summary=Object.fromEntries(Object.entries(samples).map(([k,v])=>[k,[v.length,...[0,1,2].map(i=>cuts(v.map(r=>r[i])))]]));
+    console.log("RM02 "+JSON.stringify({groups:count.groups,variant,sent,sql:count.sql-initialCalls,lockSamples,throttle:throttle()-initialThrottle,tag:process.env.TAG,mode,n,ms:Math.round(ms),http,writes,peak,reviewHttp,reviewSql,reviewUpdates,
+      cpu:used.user+used.system,rss:process.memoryUsage().rss,pss:+readFileSync("/proc/self/smaps_rollup","utf8").match(/^Pss:\s+(\d+)/m)[1],
+      dead:final.dead-initial.dead,wal:wal.bytes,api:cuts(api),admin:cuts(staff),summary}));
+    expect(await db.panelInventory.count({where:{discoveryUserId:null,status:"COMPLETED"}})).toBe(1);
+    expect(await db.panelInventory.count({where:{discoveryUserId:target.id,status:"COMPLETED"}})).toBe(1);
+    expect(await db.panelInventory.count({where:{status:{not:"COMPLETED"}}})).toBe(0);
+    expect(await db.offerPublication.count({where:{status:"PUBLISHED"}})).toBe(1);
+    expect(await db.audienceCampaign.count({where:{completedAt:null}})).toBe(0);
+    expect(await db.panelAccessAction.count({where:{status:"CONFIRMED"}})).toBe(1);
+    expect(await db.panelInventoryFinding.count({where:{adoptionState:"ADOPTED"}})).toBe(1);
+    expect(await db.orderAllocation.count()).toBe(1);
+    expect(await db.fulfillmentJob.count({where:{status:"NEEDS_REVIEW",assignment:{subscriptionId:{in:review.map(r=>r.id)}}}})).toBe(0);
+    expect(await db.panelBinding.count({where:{subscription:{userId:paid.id},remoteUserId:{not:null}}})).toBe(1);
+    expect(peak).toBe(1);
+    expect(writes).toBe(2);
+    expect(reviewHttp).toBe(3*n);
+    expect(samples.review.length).toBe(n);
+    for(const key of ["discovery","adoption","inventory","action","sync","paid","publication","calendar","paused","campaign"])expect(samples[key],key).toBeDefined();
+    if(process.env.TAG==="candidate"||process.env.STUDY==="overlap")expect(reviewUpdates).toBe(0);
+  }finally{
+    await worker.stop();server.closeAllConnections();server.close();await app.close();await back.close();await db.$disconnect();
+  }
+},300000);

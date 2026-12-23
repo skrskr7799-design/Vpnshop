@@ -1,3 +1,4 @@
+import { recordMailRetry } from "../../lib/integration-metrics";
 import { schemaReady } from "../health/health.routes";
 import { wakeMail } from "../../lib/wake";
 import { randomUUID } from "node:crypto";
@@ -17,7 +18,7 @@ export async function enqueueMail(db: Prisma.TransactionClient, mail: Mail, expi
 
 export class PermanentMailError extends Error {}
 
-export async function deliverNext(send: (mail: Mail, id: string) => Promise<void>) {
+export async function deliverNext(send: (mail: Mail, id: string) => Promise<void>, canClaim = () => true) {
   const leaseId = randomUUID();
   // Remaining expired rows keep the deadline due. Never lease one for delivery.
   await prisma.$executeRaw`
@@ -25,7 +26,8 @@ export async function deliverNext(send: (mail: Mail, id: string) => Promise<void
       SELECT id FROM "NotificationOutbox" WHERE "expiresAt" <= ${new Date()}
       ORDER BY "expiresAt", id LIMIT 256 FOR UPDATE SKIP LOCKED
     )`;
-  const [entry] = await prisma.$queryRaw<{ id: string; payload: string }[]>`
+  if (!canClaim()) return false;
+  const [entry] = await prisma.$queryRaw<{ id: string; payload: string; attempts: number }[]>`
     WITH candidate AS (
       SELECT id FROM "NotificationOutbox"
       WHERE "expiresAt" > timezone('utc', clock_timestamp()) AND "dueAt" <= timezone('utc', clock_timestamp())
@@ -34,8 +36,9 @@ export async function deliverNext(send: (mail: Mail, id: string) => Promise<void
     )
     UPDATE "NotificationOutbox" n SET "leaseId" = ${leaseId},
       "leaseUntil" = timezone('utc', clock_timestamp()) + interval '2 minutes', attempts = n.attempts + 1
-    FROM candidate WHERE n.id = candidate.id RETURNING n.id, n.payload`;
+    FROM candidate WHERE n.id = candidate.id RETURNING n.id, n.payload, n.attempts`;
   if (!entry) return false;
+  if (entry.attempts > 1) recordMailRetry();
   try {
     await send(JSON.parse(decrypt(entry.payload, mailKey())) as Mail, entry.id);
   } catch (error) {

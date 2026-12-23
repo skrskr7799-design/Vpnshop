@@ -57,6 +57,8 @@ beforeEach(async () => {
     await db.$executeRaw`TRUNCATE "FulfillmentLease", "FulfillmentJob", "DesiredAssignment", "ServiceHold",
       "Adjustment", "PeriodGrant", "OrderAllocation", "Subscription", "RefundIntent", "PaymentTransaction",
       "PanelObservation", "PanelBinding", "AuditLog"`;
+    await db.payment.deleteMany();
+    await db.order.deleteMany();
     await db.user.deleteMany();
     const now = new Date();
     const user = await db.user.create({ data: { email: contacts.email, emailVerifiedAt: now,
@@ -514,4 +516,17 @@ it("commercial creation verifies paid allocation under mzt_worker without exposi
   expect(await prisma.fulfillmentJob.findUnique({ where: { id: work.id } })).toMatchObject({ status: "CONFIRMED", writes: 1 });
   await expect(prisma.panelBinding.update({ where: { subscriptionId: work.subscriptionId },
     data: { commercialReservation: {} } })).rejects.toThrow(/immutable/);
+});
+
+it("shares a monotone throttle across fresh worker clients without direct table privileges", async () => {
+  const { durableCooldown } = await import("../modules/remnawave/panel-cooldown");
+  const scope = randomUUID();
+  await durableCooldown(scope).check();
+  await expect(durableCooldown(scope).block("120")).rejects.toMatchObject({ status:429 });
+  await expect(durableCooldown(scope).block("1")).rejects.toMatchObject({ status:429 });
+  await expect(durableCooldown(scope).check()).rejects.toMatchObject({ status:429 });
+  const [item] = await prisma.$queryRaw<{ ms: bigint }[]>`SELECT mzt_panel_cooldown(${scope},0) AS ms`;
+  expect(item!.ms).toBeGreaterThan(60_000n);
+  await durableCooldown(randomUUID()).check();
+  await expect(prisma.$executeRaw`DELETE FROM "PanelCooldown" WHERE false`).rejects.toMatchObject({ meta:{ code:"42501" } });
 });

@@ -11,12 +11,16 @@ const sample = () => ({
 async function run() {
   const worker = createFulfillmentWorker({
     scheduled: true, waitForSquadProfile: true, log: console,
-    panel: { instance: "lab", origin: "https://example.invalid" },
+    panel: process.env.LAB_PANEL === "off" ? undefined : { instance: "lab", origin: "https://example.invalid" },
   });
   const full = process.env.PROFILE === "full";
   for (const ticks of full ? [15, 20, 20, 20] : [5, 10, 10]) {
     const cpu = process.cpuUsage(), start = performance.now();
     for (let i = 0; i < ticks; i++) {
+      if (process.env.LAB_MONITOR === "on" && i === 0) {
+        const {regular,slow,growth}=require("./src/lib/operational-metrics.ts");
+        await Promise.all([regular(), slow(), growth()]);
+      }
       if (await worker.tick()) throw Error("Expected no work");
     }
     console.log(JSON.stringify({ ticks, elapsed: performance.now() - start, cpu: process.cpuUsage(cpu), ...sample() }));

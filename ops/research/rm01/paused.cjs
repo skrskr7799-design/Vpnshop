@@ -73,6 +73,31 @@ async function main() {
   Object.assign(process.env, { REMNAWAVE_ENABLED: "true", REMNAWAVE_REVISION_MODE: "staging",
     REMNAWAVE_STAGING_ORIGIN: "https://example.invalid", REMNAWAVE_STAGING_LINK_ORIGIN: "https://links.invalid",
     REMNAWAVE_STAGING_TOKEN: "synthetic", REMNAWAVE_STAGING_INSTANCE: "staging-lab", REMNAWAVE_STAGING_SQUADS: squad });
+  if (process.env.RESTART) {
+    const w = worker();
+    const start = Date.now();
+    const until = async check => {
+      while (!await check()) {
+        assert(Date.now()-start<45000);
+        await wait(100);
+      }
+    };
+    try {
+      w.start();
+      await until(()=>w.status().listener==="listening" && w.status().ready);
+      await seed("restart", 25, 0); // no hint and the initial paused scan has already finished
+      require("node:fs").writeFileSync(process.env.RESTART+"/ready","1");
+      await until(()=>w.status().listener==="fallback");
+      const lost=Date.now();
+      await until(()=>!w.status().ready);
+      await until(()=>w.status().ready && w.status().listener==="listening");
+      await until(async()=>await db.subscription.count({where:{revision:2}})===25);
+      assert.equal(await db.periodGrant.count(),25);
+      assert.equal(await db.desiredAssignment.count(),50);
+      console.log(JSON.stringify({recoveredMs:Date.now()-lost,count:25}));
+    } finally { await w.stop(); }
+    return;
+  }
   await seed("a", 150, 0, false, true);
   let n = 0;
   for (const history of full ? [0, 50000, 100000] : [0]) {

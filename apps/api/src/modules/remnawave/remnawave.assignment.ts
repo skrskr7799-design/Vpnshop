@@ -55,8 +55,8 @@ export interface AssignmentPanel {
   disableUser(id: number): Promise<void>;
   enableUser(id: number): Promise<void>;
   readUsersPage?(offset: number, limit: number): Promise<{ users: PanelUser[]; total: number }>;
-  openIdentitySearch?(guard: () => Promise<void>): Promise<((field: keyof PanelContacts, value: string) => Promise<ContactSearch>) | undefined>;
-  searchVisibleContacts?(field: keyof PanelContacts, value: string, guard: () => Promise<void>): Promise<PanelUser[]>;
+  openIdentitySearch?(guard: () => Promise<void>, progress?: () => void): Promise<((field: keyof PanelContacts, value: string) => Promise<ContactSearch>) | undefined>;
+  searchVisibleContacts?(field: keyof PanelContacts, value: string, guard: () => Promise<void>, progress?: () => void): Promise<PanelUser[]>;
   findUsersByContact?(field: "email" | "telegramId", value: string): Promise<ContactSearch>;
   importExtensions?: boolean;
   syncIntervalMs?: number;
@@ -96,7 +96,7 @@ export function assignmentPanel(client: RemnawaveClient, installation: {
     syncIntervalMs: installation.syncIntervalMs,
     importExtensions: installation.importExtensions,
     discoveryTag: installation.discoveryTag,
-    async searchVisibleContacts(field, value, guard) {
+    async searchVisibleContacts(field, value, guard, progress) {
       await guard();
       if (!(client.readiness ? client.readiness.current("identityStream") : await client.supportsIdentityStream()))
         throw new RemnawaveError("invalid_response", null, "Unsupported contact lookup");
@@ -107,6 +107,7 @@ export function assignmentPanel(client: RemnawaveClient, installation: {
       let previous = Infinity;
       for (let start = 0; start < 500; start += size) {
         await guard();
+        if (start > 0) progress?.();
         const page = await client.findUsersByContact(field, value, { start, size });
         total ??= page.total;
         if (total !== page.total || page.users.length !== Math.min(size, total - start)) break;
@@ -120,11 +121,11 @@ export function assignmentPanel(client: RemnawaveClient, installation: {
       }
       throw new RemnawaveError("invalid_response", null, "Incomplete contact pages");
     },
-    async openIdentitySearch(guard) {
+    async openIdentitySearch(guard, progress) {
       await guard();
       if (!await client.supportsIdentityStream()) return undefined;
       return async (field, value) => {
-        const users = await client.streamContact(field, value, guard);
+        const users = await client.streamContact(field, value, guard, progress);
         // Traversal is complete for visible rows only. No attestation of legacy coverage.
         return { users: users.map(normalizePanelUser), total: users.length };
       };

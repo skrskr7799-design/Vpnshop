@@ -1365,3 +1365,8 @@ model CustomerIdentityLimit {
 model ContactQuarantine {
   digest String @id
 }
+
+model PanelCooldown {
+  instance String @id
+  until DateTime @db.Timestamptz(3)
+}

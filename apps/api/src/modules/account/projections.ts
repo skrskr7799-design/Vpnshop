@@ -64,11 +64,11 @@ export async function subscriptionOverview(userId: string, panel?: AssignmentPan
     const remaining = inScope.filter(grant => boundary(grant) > now && boundary(grant) > grant.startAt);
     const active = remaining[0] && remaining[0].startAt <= now ? remaining[0] : null;
     const end = await currentEnd(db, userId, now);
-    const tail = !remaining.length && await db.periodGrant.findFirst({ where: { subscriptionId: sub.id }, orderBy: { serial: "desc" } });
+    const tail = !remaining.length && await db.periodGrant.findFirst({ where: { subscriptionId: sub.id }, orderBy: { serial: "desc" }, select: { id: true } });
     const last = remaining.findLast(grant => grant.orderId !== null);
     const assignment = await db.desiredAssignment.findUnique({ where: { subscriptionId_revision: {
       subscriptionId: sub.id, revision: sub.revision,
-    } }, include: { job: true } });
+    } }, select: { enabled: true, grantId: true, job: { select: { status: true, lastError: true } } } });
     const rightStatus = sub.legacyUnverified ? "LEGACY_REVIEW" : sub.holds.length || sub.panelBinding?.blockedReason ? "HELD"
       : active ? "ACTIVE" : remaining.length ? "SCHEDULED" : tail ? "EXPIRED" : "EMPTY";
     const delivery = await subscriptionDelivery(db, panel, now, sub, rightStatus, active?.id ?? null, assignment);

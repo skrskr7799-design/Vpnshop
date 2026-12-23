@@ -14,7 +14,7 @@ import stat
 import subprocess
 import sys
 import unicodedata
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 from uuid import UUID
 
 OPS = Path(__file__).resolve().parents[1]
@@ -491,6 +491,9 @@ def compose(settings, role, files, secrets, release, project, disposable, *, pro
         env.pop(key, None)
     env.update(v)
     env.pop("V2_BILLING_PROFILE", None)
+    # The installed Single/Core command below explicitly enables monitoring.
+    # Do not inherit an unrelated shell override of the UI capability.
+    env["OPERATIONS_MONITORING"] = str(role != "edge").lower()
     env["V2_LEGACY_COMPOSE"] = str(OPS / "compose.yml")
     env["V2_MONITORING_DIR"] = str(monitoring_dir or OPS / "monitoring")
     path = resources_path or (project_dir / "config" / "resources.env" if project_dir else None)
@@ -539,10 +542,10 @@ def expected_networks(role, v, flags, files):
         services |= {
             "db": {"public-db", "admin-db", "tasks-db", "finance-db", "notifications-db", "monitoring-db", "backup-db", "migration-db"},
             "migrator": {"migration-db"}, "public-api": {"public-api-edge", "public-db", "public-metrics"},
-            "admin-api": {"admin-api-edge", "admin-db", "admin-metrics"}, "admin-local": {"admin-db"}, "worker": {"tasks-db"},
-            "billing": {"finance-db"}, "notifications": {"notifications-db"},
+            "admin-api": {"admin-api-edge", "admin-db", "admin-metrics"}, "admin-local": {"admin-db"}, "worker": {"tasks-db", "worker-metrics"},
+            "billing": {"finance-db"}, "notifications": {"notifications-db", "notifications-metrics"},
             "admin": {"admin-assets"}, "admin-edge": {"admin-ingress", "admin-assets", "admin-api-edge"},
-            "exporter": {"monitoring-db", "monitoring"}, "prometheus": {"monitoring", "public-metrics", "admin-metrics"},
+            "exporter": {"monitoring-db", "monitoring"}, "prometheus": {"monitoring", "public-metrics", "admin-metrics", "worker-metrics", "notifications-metrics"},
             "alertmanager": {"monitoring", "alerting"}, "alert-sink": {"alerting"},
         }
         if "smtp" in flags:
@@ -609,6 +612,11 @@ def validate_topology(conf, role, v, flags, files):
     seen = []
     for name, service in services.items():
         require(set(service.get("networks", {})) == expected[name], f"Unexpected networks on {name}")
+        if name in {"worker", "notifications"}:
+            target = "172.30.78.12" if name == "worker" else "172.30.79.13"
+            require(service["environment"].get("METRICS_HOST") == target and
+                    service["networks"][name + "-metrics"]["ipv4_address"] == target,
+                    f"Incorrect metrics binding for {name}")
         rules = service.get("ports", [])
         require(len(rules) == int(name in publishes), f"Unexpected port publication on {name}")
         for rule in rules:
@@ -623,6 +631,8 @@ def validate_topology(conf, role, v, flags, files):
         web = services["public-api"]["environment"]
         admin = services["admin-api"]["environment"]
         local_admin = services["admin-local"]
+        require(admin.get("OPERATIONS_MONITORING") == "true" and "OPERATIONS_MONITORING" not in web,
+                "Monitoring capability must match the installed Core monitoring profile")
         require(local_admin.get("profiles") == ["admin-cli"] and local_admin.get("entrypoint") == ["node", "dist/admin-local.js"]
                 and not local_admin.get("command") and local_admin.get("healthcheck") == {"disable": True}
                 and not local_admin.get("depends_on") and "ipv4_address" not in local_admin["networks"]["admin-db"]
@@ -747,6 +757,9 @@ def secret_format(name, fmt, path, data):
     if fmt == "smtp-url":
         try:
             url = urlsplit(value)
+            limits = parse_qs(url.query, keep_blank_values=True).get("vpnshopBatch", [])
+            require(not limits or (len(limits) == 1 and limits[0] in {"1", "2", "3", "4"}),
+                    f"Invalid SMTP batch limit in {name}")
             require(url.scheme in {"smtp", "smtps"} and url.hostname and not url.fragment and
                     (url.port is None or url.port > 0), f"Invalid SMTP URL in {name}")
         except ValueError:

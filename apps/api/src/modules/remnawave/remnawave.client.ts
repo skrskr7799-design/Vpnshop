@@ -1,3 +1,5 @@
+import { panelHttp } from "../../lib/integration-metrics";
+import { panelCooldown } from "./panel-cooldown";
 import { panelReadiness, supportsPanel } from "./remnawave.compat";
 import { z } from "zod";
 import { RemnawaveError } from "./remnawave.errors";
@@ -30,6 +32,7 @@ export const REMNAWAVE_ROUTES = {
 } as const;
 
 export type RemnawaveClientConfig = {
+  cooldown?: ReturnType<typeof panelCooldown>;
   baseUrl: string;
   installation?: { instance: string; squads: readonly string[]; bindingOrigin?: string };
   verifyRoute?: () => Promise<void>;
@@ -81,6 +84,7 @@ const TIMEOUT_MS = 30_000;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export class RemnawaveClient {
+  private readonly cooldown: ReturnType<typeof panelCooldown>;
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
 
@@ -107,6 +111,8 @@ export class RemnawaveClient {
     await this.routeCheck;
   }
 
+  get routeVerified() { return this.routeCurrent(); }
+
   readonly readiness?: ReturnType<typeof panelReadiness>;
 
   constructor(private readonly config: RemnawaveClientConfig) {
@@ -115,6 +121,7 @@ export class RemnawaveClient {
     if (installation?.bindingOrigin && installation.bindingOrigin !== config.baseUrl && !config.verifyRoute)
       throw new Error("PANEL_IDENTITY_UNVERIFIED");
     if (installation) this.readiness = panelReadiness(this, installation.squads, config.verifyRoute ? () => this.routeDeadline : undefined);
+    this.cooldown = config.cooldown ?? panelCooldown();
     this.baseUrl = config.baseUrl;
     this.fetchImpl = config.fetchImpl ?? fetch;
   }
@@ -167,7 +174,7 @@ export class RemnawaveClient {
     return supportsPanel((await this.getMetadata(true)).version, "identityStream");
   }
 
-  async streamContact(field: keyof PanelContacts, value: string, guard: () => Promise<void>) {
+  async streamContact(field: keyof PanelContacts, value: string, guard: () => Promise<void>, progress?: () => void) {
     const invalid = () => new RemnawaveError("invalid_response", null, "Invalid identity stream");
     if (field === "telegramId" ? !/^[1-9][0-9]*$/.test(value) || !Number.isSafeInteger(Number(value))
       : field !== "email" || !z.email().safeParse(value).success) throw invalid();
@@ -177,6 +184,7 @@ export class RemnawaveClient {
       const query = new URLSearchParams({ [field]: value, size: String(streamPageSize) });
       if (lastId) query.set("cursor", String(lastId));
       await guard();
+      if (page > 0) progress?.();
       const { response: { users, hasMore, nextCursor } } = await this.requestOnce({
         method: "GET", path: REMNAWAVE_ROUTES.usersStream + "?" + query, schema: usersStreamSchema,
       });
@@ -309,7 +317,7 @@ export class RemnawaveClient {
       try {
         return await this.requestOnce(opts);
       } catch (err) {
-        if (!(err instanceof RemnawaveError) || !err.retryable) throw err;
+        if (!(err instanceof RemnawaveError) || !err.retryable || err.status === 429) throw err;
         lastError = err;
         if (attempt < retries) await sleep((this.config.retryDelayMs ?? 300) * 2 ** attempt);
       }
@@ -322,6 +330,11 @@ export class RemnawaveClient {
     // Never wait for a new proof inside a leased write or a guarded identity lookup.
     const stream = path.startsWith(REMNAWAVE_ROUTES.usersStream + "?");
     if (!this.routeCurrent() && method === "GET" && !stream && !contactPage) await this.proveRoute();
+    try { await this.cooldown.check(); }
+    catch (error) {
+      this.readiness?.observe();
+      throw error;
+    }
     if (!this.routeCurrent()) throw new RemnawaveError("unavailable", null, "PANEL_IDENTITY_UNVERIFIED");
     if (method !== "GET") this.assertWriteReady(access);
     if ((stream || contactPage) && (!this.lastVersion || !supportsPanel(this.lastVersion, "identityStream") ||
@@ -331,6 +344,7 @@ export class RemnawaveClient {
     const safePath = stream ? REMNAWAVE_ROUTES.usersStream : filtered ? REMNAWAVE_ROUTES.users : path;
     const strict = stream || filtered || this.config.strictErrors === true;
     const hasBody = body !== undefined;
+    const started = performance.now();
     let res: Response;
     try {
       res = await this.fetchImpl(new URL(path, this.baseUrl), {
@@ -341,10 +355,18 @@ export class RemnawaveClient {
         signal: AbortSignal.timeout(this.config.timeoutMs ?? TIMEOUT_MS),
       });
     } catch (err) {
+      panelHttp.record(started, "transport");
       const reason = err instanceof Error ? err.name : "error";
       throw new RemnawaveError("unavailable", null, `Remnawave ${method} ${safePath}: ${reason}`);
     }
 
+    panelHttp.record(started, res.ok ? "ok" : res.status === 429 ? "limited"
+      : res.status === 401 || res.status === 403 ? "auth" : res.status >= 500 ? "server" : "rejected");
+    if (res.status === 429) {
+      this.readiness?.observe();
+      void res.body?.cancel().catch(() => {});
+      return this.cooldown.block(res.headers.get("retry-after"));
+    }
     if (res.status === 401 || res.status === 403) {
       this.invalidateRoute();
       this.readiness?.observe();

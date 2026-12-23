@@ -9,6 +9,7 @@ services:
     extends: {file: "${V2_LEGACY_COMPOSE:-compose.yml}", service: admin-api}
     environment:
       <<: *admin-settings
+      OPERATIONS_MONITORING: "${OPERATIONS_MONITORING:-false}"
       ADMIN_COMPENSATION_POLICY: "${ADMIN_COMPENSATION_POLICY:-off}"
   admin-local:
     extends: {file: "${V2_LEGACY_COMPOSE:-compose.yml}", service: admin-api}
