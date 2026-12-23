@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { parseMotionDuration } from "./motion-policy";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { parseMotionDuration, runMotionFrames, motionPreference } from "./motion-policy";
 
 describe("FA-02B CSS motion contract", () => {
   it.each([["280ms", 280], [" .28s ", 280], ["0.28s", 280], ["1800ms", 1800], ["3s", 3000], ["", 0], ["0ms", 0], ["-1s", 0], ["var(--mz-motion-slide)", 0], ["12px", 0], ["1s, 2s", 0]] as const)("parses resolved token %s as %s ms", (value, expected) => {
@@ -9,9 +9,7 @@ describe("FA-02B CSS motion contract", () => {
 
 
 // A small deterministic browser substitute; no timing or real DOM dependency.
-import { afterEach, vi } from "vitest";
-import { runMotionFrames, motionPreference } from "./motion-policy";
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); });
 function fixture() {
   const reduced = Object.assign(new EventTarget(), {matches:false});
   const forced = Object.assign(new EventTarget(), {matches:false});

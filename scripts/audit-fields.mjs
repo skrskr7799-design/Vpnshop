@@ -5,7 +5,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const tags = /<(input|select|textarea|Input|Select|Textarea|Field|PasswordField|PasswordInput|FormField|LivingInput|PrecisionInput|Checkbox|Switch|MessageComposer|EmptyState|SemanticEmptyState|Skeleton|LoadingIndicator|ErrorState|PageStatus|Spinner|LoadState|RequestState|QuietLoad|StructuralSkeleton|LivingRefresh)\b/g;
-const files = [], rawControls = [], implicitLabels = [];
+const files = [], rawControls = [], implicitLabels = [], motionSites = [];
 async function scan(dir) {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     const absolute = join(dir, entry.name);
@@ -13,6 +13,8 @@ async function scan(dir) {
     if (!/\.tsx?$/.test(entry.name) || /\.(test|spec)\./.test(entry.name)) continue;
     const path = relative(root, absolute).replaceAll("\\", "/");
     const source = await readFile(absolute, "utf8"), counts = {};
+    const motion = [...source.matchAll(/\b(requestAnimationFrame|cancelAnimationFrame|runMotionFrames|observeMotionPreference|motionPreference)\s*\(/g)].map(m=>m[1]);
+    if(motion.length)motionSites.push({path,counts:Object.fromEntries([...new Set(motion)].map(key=>[key,motion.filter(v=>v===key).length]))});
     for (const match of source.matchAll(tags)) {
       counts[match[1]] = (counts[match[1]] ?? 0) + 1;
       if (/^(input|select|textarea)$/.test(match[1])) {
@@ -67,9 +69,32 @@ assert.deepEqual(genesisForms.sort(), ["apps/admin/src/session.tsx","apps/web/sr
 const metrics = await readFile(join(root,"packages/ui/src/living-metrics.tsx"),"utf8");
 assert.ok(metrics.includes("metricMotionDuration(node)") && metrics.includes("motionPreference()"));
 console.log("FA-02 shared motion consumers and explicit Genesis scope verified");
+// FA-04: migrated bounded animations must not recreate their own RAF lifecycle.
+// Other motion sites are an inventory, not an automatic defect: scroll and
+// interaction-specific paint scheduling may legitimately remain local.
+const boundedConsumers = [
+  "packages/ui/src/living-metrics.tsx",
+  "apps/web/src/features/account/ContextualControls.tsx",
+  "apps/admin/src/center/study-motion.ts",
+  "apps/admin/src/center/History.tsx",
+];
+for(const path of boundedConsumers) {
+  const source=await readFile(join(root,path),"utf8");
+  assert.match(source,/\brunMotionFrames\s*\(/,path+": use shared bounded lifecycle");
+  assert.doesNotMatch(source,/\b(?:requestAnimationFrame|cancelAnimationFrame)\s*\(/,path+": do not reintroduce local RAF ownership");
+}
+const spatial=await readFile(join(root,"apps/web/src/features/account/SpatialOrders.tsx"),"utf8");
+assert.match(spatial,/\bobserveMotionPreference\s*\(/);
+assert.doesNotMatch(spatial,/new MutationObserver\s*\(/);
+assert.match(motion,/--mz-motion-opening-ease:\s*var\(--mz-motion-claude-spring\)/);
+assert.match(motion,/--mz-motion-action-color:\s*300ms/);
+assert.match(motion,/--mz-motion-action-label:\s*200ms/);
+assert.match(motion,/--mz-motion-action-spinner:\s*700ms/);
+motionSites.sort((a,b)=>a.path.localeCompare(b.path));
+console.log("FA-04 motion ownership:",JSON.stringify(motionSites));
 const totals = {};
 for (const {counts} of files) for (const [tag,count] of Object.entries(counts)) totals[tag] = (totals[tag] ?? 0) + count;
-const report = { scope: "literal JSX tags in non-test TS/TSX; raw and implicit sites are review inventory, not automatic defects", files: files.length, totals, sources: files, rawControls, implicitLabels };
+const report = { scope: "literal JSX tags in non-test TS/TSX; raw and implicit sites are review inventory, not automatic defects", files: files.length, totals, sources: files, rawControls, implicitLabels, motionSites };
 console.log("MZT field/state inventory:", files.length, "source files;", JSON.stringify(totals));
 console.log("Raw controls:", JSON.stringify(rawControls));
 console.log("Implicit label review:", JSON.stringify(implicitLabels));

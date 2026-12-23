@@ -1,4 +1,5 @@
 import { adminTime } from "../format-presentation";
+import { unixSecondsToInstant } from "@vpn/shared/format/temporal";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api, ApiError } from "../api";
@@ -83,8 +84,7 @@ export function useVisible() {
 // Metrics carry Unix seconds, unlike Date.now(). Preserve the shared
 // chronograph formatter and reject values outside its four-digit year domain.
 export function formatEpoch(v: number | null | undefined, role: "audit" | "clock-seconds" = "audit") {
-  if (v == null || !Number.isFinite(v) || v < 0 || v > 253402300799) return "—";
-  return adminTime(new Date(v * 1000).toISOString(), role);
+  return adminTime(unixSecondsToInstant(v), role);
 }
 export function show(v: number | null | undefined, u = "") {
   if (v == null || !Number.isFinite(v)) return "—";

@@ -172,6 +172,13 @@ try {
   await clickDrawing(".oc-braid > svg");
   await until("document.querySelector('.oc-braid > svg').dataset.fraction === '1.000'");
   await send("Emulation.setEmulatedMedia", { features: [] });
+  // MZT's own preference is authoritative too, even with OS motion enabled.
+  await evaluate("document.documentElement.setAttribute('data-mzt-reduce-motion','')");
+  await clickDrawing(".oc-braid > svg");
+  assert.equal(await evaluate("document.querySelector('.oc-braid > svg').dataset.fraction"),"0.000");
+  await clickDrawing(".oc-braid > svg");
+  assert.equal(await evaluate("document.querySelector('.oc-braid > svg').dataset.fraction"),"1.000");
+  await evaluate("document.documentElement.removeAttribute('data-mzt-reduce-motion')");
   // Full view matrix; each view retains the existing card layout and local data.
   const viewNames = [["Обзор","overview"],["Запросы","runtime"],["Задачи","background"],
     ["Интеграции","integrations"],["Хранилище","storage"],["Надёжность","reliability"]];

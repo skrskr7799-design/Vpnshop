@@ -1,4 +1,5 @@
 import { parseDisplayInstant } from "@vpn/shared/format/temporal";
+import { formatCountdownSeconds } from "@vpn/shared/format/duration";
 import type { OwnerSubscription } from "@vpn/shared";
 
 const count = (value: unknown): number | null => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
@@ -25,8 +26,5 @@ export function revealedSecretText(value:string,count:number) {
 }
 /** Exact whole-second display. This is not an entitlement decision. */
 export function countdownText(seconds:number) {
-  if(!Number.isFinite(seconds) || seconds<0)return "—";
-  const n=Math.floor(seconds),day=Math.floor(n/86400);
-  const pad=(v:number)=>String(v).padStart(2,"0");
-  return day+" д "+pad(Math.floor(n%86400/3600))+":"+pad(Math.floor(n%3600/60))+":"+pad(n%60);
+  return formatCountdownSeconds(seconds) ?? "—";
 }
