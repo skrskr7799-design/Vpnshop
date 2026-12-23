@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, Card, FormField, Input, buttonClass } from "@vpn/ui";
+import { Button, Card, FormField, IconButton, Input, buttonClass } from "@vpn/ui";
+import { CheckIcon, CopyIcon, EyeIcon, EyeOffIcon } from "@vpn/ui/atelier";
 import { motionPreference, runMotionFrames } from "@vpn/ui/motion/policy";
 import { Link } from "react-router";
 import { formatInteger } from "@vpn/shared/format/number";
@@ -64,15 +65,18 @@ export function SecretCopyField({ label,value }: { label:string; value:string })
   return <div className="mzt-secret-copy">
     <FormField label={label}>{control=><div className="mzt-secret-rail">
       <Input {...control} readOnly value={display} spellCheck={false} autoComplete="off" aria-busy={shown && count<value.length || undefined}/>
-      <Button variant="quiet" compact aria-label={shown ? "Скрыть текст ссылки" : "Показать текст ссылки"}
+      <IconButton icon={shown ? EyeOffIcon : EyeIcon} label={shown ? "Скрыть текст ссылки" : "Показать текст ссылки"}
+        title={shown ? "Скрыть текст ссылки" : "Показать текст ссылки"}
         aria-pressed={shown} onClick={()=>{
           setCount(0);setShown(!shown);clearFeedback();
-        }}>{shown ? "Скрыть" : "Показать"}</Button>
-      <Button variant="primary" compact className="mzt-secret-clipboard" data-copied={feedback==="success" || undefined}
+        }}/>
+      <Button variant="quiet" compact className="mz-icon-button mzt-secret-clipboard" data-copied={feedback==="success" || undefined}
+        aria-label="Копировать ссылку" title={feedback==="success" ? "Скопировано" : "Копировать ссылку"}
         loading={pending} disabled={pending} onClick={()=>void copy()}>
-        <span role="status">{feedback==="success" ? "Скопировано ✓" : "Копировать"}</span>
+        {!pending && (feedback==="success" ? <CheckIcon size={20}/> : <CopyIcon size={20}/>)}
       </Button>
     </div>}</FormField>
+    <span className="mzt-secret-feedback" role="status">{feedback==="success" ? "Ссылка скопирована" : ""}</span>
     {feedback==="error" && <p role="alert" className="mz-muted">Не удалось скопировать. Покажите текст ссылки и скопируйте вручную.</p>}
   </div>;
 }

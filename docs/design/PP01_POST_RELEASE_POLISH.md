@@ -1,0 +1,9 @@
+# PP-01 · Storefront post-release polish
+
+Base v2.6.8 / 71fac18a0d416c62977130379e819537d04349f4. Owner reports live update successful. Scope: storefront, no Operations Center, API, database, palette or navigation redesign. No merge/release as part of this pass.
+
+Evidence: owner screenshot of expanded credential area on iPhone; Toolchain run 51252136087 visual artifact 17630557048 (48 storefront screens × six widths, synthetic data). Inspected all 48 320px overview frames as contact sheets, not a live authenticated journey or full-size review of all 288 images. Prior screenshot matrix omitted separate authorized QR/clipboard state. Observed cramped credential actions, automatic QR, duplicated divider, profile name wrapping to an isolated letter and refund label split at narrow widths. Existing floating deck intentionally overlays scrolling content; existing 90px + safe-area clearance retained, verify actual reachable actions rather than assuming a global padding fault.
+
+Changes: icon-only eye/copy with 44px targets, native accessible labels, stable grid, honest clipboard feedback (no global primary override); QR explicitly generated/displayed, removed from DOM when closed; one-minute expiry and authorization retained, native parent closure clears credentials and aborts request; screenshot evidence uses synthetic fixtures. Compact dashboard uses a single separator. Narrow identity grants name more space; financial receipt timestamp facts use shared wide layout without hiding information.
+
+Verification: browser regressions for masked/open QR, five widths, actual clipboard write and denial, native disclosure close/reopen, dashboard bottom clearance; existing whole-store smoke and visual matrix remain. Physical Safari, candidate visual review and CI pending. RM-06 and Operations Center work remain deferred.

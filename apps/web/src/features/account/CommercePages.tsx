@@ -432,14 +432,14 @@ function OrderDetail({id}:{id:string}) {
         <h2 className="mzt-section-title"><ReceiptIcon size={19}/>Подтверждённые возвраты</h2>
         <RecordList label="Возвраты по заказу">{order.refunds.map(refund => <li key={refund.id}>
           <RecordCard density="compact" reference="Возврат" title={amount(refund.amountMinor, refund.currency)}
-            body={<RecordFacts density="compact" items={[{key:"confirmed",label:"Подтверждён",value:date(refund.confirmedAt)}]}/>}/>
+            body={<RecordFacts density="compact" items={[{key:"confirmed",label:"Подтверждён",value:date(refund.confirmedAt),wide:true}]}/>}/>
         </li>)}</RecordList>
       </section>}
       <h2 className="mzt-section-title"><CardIcon size={19} />Попытки оплаты</h2>
       <PageList<OwnerPayment> key={order.id} path={path + "/payments"} timeline empty="Платёжных попыток пока нет." render={attempt => <>
         <p><Status registry={paymentAttemptStatus} value={attempt.status} /> · {date(attempt.updatedAt)}</p>
         {attempt.confirmedCaptures.length > 0 && <RecordFacts density="compact" items={attempt.confirmedCaptures.map(fact => ({
-          key:fact.id,label:"Подтверждённое поступление",value:<>{amount(fact.amountMinor, fact.currency)} · {date(fact.confirmedAt)}</>,
+          key:fact.id,label:"Подтверждённое поступление",wide:true,value:<>{amount(fact.amountMinor, fact.currency)} · {date(fact.confirmedAt)}</>,
         }))}/>}
       </>} />
     </>}
