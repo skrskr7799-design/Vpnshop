@@ -11,3 +11,5 @@ Verification: browser regressions for masked/open QR, five widths, actual clipbo
 Initial CI rejected an edit to protected account.css. Restored the exact base file and moved the scoped corrections to post-release-polish.css imported from account.tsx; no guard or protected fingerprint changed. Added visual matrix assertions for narrow identity and receipt facts; candidate evidence remains pending.
 
 Corrective pass: RF-04B rejected the changed QR source slices. Moved the on-demand private disclosure component after ConnectionCard and retained the exact original QR SVG markup with local typed state. All three protected ConnectionPage slices match their original length and FNV-1a fingerprints; no guard/manifest modifications. CI still required.
+
+PP-01 exact head 273b163d426967127946da6290e04a8eb322fd17: all four CI workflows passed. Reviewed all five credential-state images (360px) from Toolchain artifact 17680900650; mask, QR on demand and clipboard check visually confirmed on synthetic Chromium fixtures. Also reviewed 16 representative 390px pages/states for PP-02. Physical Safari remains open.

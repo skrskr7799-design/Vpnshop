@@ -22,3 +22,62 @@
   .mzt-account-avatar svg { width:36px; height:36px; }
 }
 
+
+/* PP-02 — Visual Harmony. Preserve the outer objects, use space for
+   grouping static content, keep actual controls and semantic borders. */
+.mzt-overview-connection .mzt-connection__row {
+  padding:0; gap:var(--mz-space-3); background:transparent;
+}
+.mzt-overview-connection .mzt-overview-footer {
+  border-block-start:0; padding-block-start:0;
+}
+.mzt-overview-orders .mzt-overview-empty {
+  background:transparent; padding:0; gap:var(--mz-space-3);
+}
+.mzt-overview-support .mzt-overview-support-link {
+  border-block-start:0;
+}
+/* One outline for the open native credential group, rather than a trigger
+   card followed by a second card. Closed trigger and focus remain distinct. */
+.mzt-connect-details {
+  border:1px solid transparent; border-radius:var(--mzt-geometry-card); padding-block:0;
+}
+.mzt-connect-details[open] {
+  border-color:var(--mz-line); background:var(--mz-surface);
+}
+.mzt-connect-details[open] > .mz-disclosure-trigger {
+  border-color:transparent; background:transparent;
+}
+.mzt-connect-details[open] > .mz-disclosure-trigger:hover {
+  background:var(--mz-hover);
+}
+.mzt-connect-details[open] > .mz-disclosure-reveal > .mz-disclosure-content > .mzt-connection {
+  margin-block-start:0; padding:var(--mz-space-3); border:0; background:transparent;
+}
+.mzt-connect-details .mzt-connection__row {
+  border-block-start:0; padding-block-start:0; margin-block-start:var(--mz-space-3);
+}
+/* No loss of identity, status or preference copy. The switches and security
+   dock retain their actual control surfaces; this only removes static chrome. */
+.mzt-account-identity .mzt-account-email {
+  border-block-start:0; padding-block-start:0; margin-block-start:var(--mz-space-5);
+}
+.mzt-profile-preferences .mzt-preference-section {
+  gap:var(--mz-space-3); margin-block-start:var(--mz-space-4);
+}
+.mzt-profile-preferences .mzt-preference-section + .mzt-preference-section {
+  border-block-start:0; padding-block-start:0; margin-block-start:var(--mz-space-5);
+}
+.mzt-profile-preferences .mzt-preference-note {
+  padding:0; background:transparent; gap:var(--mz-space-2);
+}
+.mzt-content .mz-record-card .mzt-notice-text { margin:0; }
+@media(max-width:350px) {
+  .mzt-overview-connection .mzt-connection__row,
+  .mzt-overview-orders .mzt-overview-empty { gap:var(--mz-space-2); }
+}
+@media(forced-colors:active) {
+  .mzt-connect-details[open] { border-color:CanvasText; background:Canvas; }
+  .mzt-connect-details[open] > .mz-disclosure-trigger { border-color:ButtonText; color:ButtonText; background:Canvas; }
+  .mzt-connect-details[open] > .mz-disclosure-trigger:hover { background:Canvas; }
+}

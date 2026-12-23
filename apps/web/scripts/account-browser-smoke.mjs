@@ -726,6 +726,7 @@ try {
   await until(text("Новости и предложения"));
   await until('document.querySelectorAll(".mzt-profile-preferences .mz-switch input[role=switch]").length === 2');
   assert.ok(await evaluate('document.querySelectorAll(".mzt-profile-preferences .mzt-preference-section").length === 2 && document.querySelector(".mzt-preference-note").innerText.includes("независимо от этой настройки")'));
+  await contextualShot("pp02-profile-preferences",".mzt-profile-preferences");
   const consentControl = 'document.querySelectorAll(".mzt-profile-preferences .mz-switch input[role=switch]")[1]';
   await until(`Boolean(${consentControl})`);
   await evaluate(`(${consentControl}).click()`);

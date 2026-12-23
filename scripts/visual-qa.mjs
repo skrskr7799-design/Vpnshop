@@ -207,6 +207,10 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         assert.ok(await evaluate(`(() => {
           const button=document.querySelector(".mzt-connect-other"),details=document.querySelector(".mzt-connect-details"),summary=details?.querySelector("summary");
           if(!button||!summary||!details)return false;
+          const connection=details.querySelector(".mzt-connection"), surface=getComputedStyle(details), trigger=getComputedStyle(summary);
+          if(details.open && (!connection || surface.borderTopWidth!=="1px" ||
+            getComputedStyle(connection).borderTopWidth!=="0px" || trigger.borderTopColor!=="rgba(0, 0, 0, 0)" ||
+            connection.scrollWidth>connection.clientWidth+1)) return false;
           return details.open === ${screen.id === "connection-actions-open"} &&
             (button.getAttribute("aria-expanded")==="true")===details.open &&
             [button,summary].every(n=>n.offsetHeight>=44 && n.offsetWidth>=44 && n.scrollWidth<=n.clientWidth+1) &&
@@ -224,6 +228,10 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
             const sr=strong.getBoundingClientRect(),lr=lock.getBoundingClientRect();
             if(sr.right<lr.right-1||sr.top<lr.bottom-1)return false;
           }
+          const email=identity.querySelector(".mzt-account-email"),note=prefs.querySelector(".mzt-preference-note"),groups=[...prefs.querySelectorAll(".mzt-preference-section")];
+          if(!email||!note||groups.length!==2||getComputedStyle(email).borderTopWidth!=="0px"||
+            getComputedStyle(groups[1]).borderTopWidth!=="0px"||getComputedStyle(note).backgroundColor!=="rgba(0, 0, 0, 0)"||
+            groups[1].getBoundingClientRect().top-groups[0].getBoundingClientRect().bottom<16) return false;
           return document.querySelectorAll(".mzt-account-identity").length===1 && document.querySelectorAll(".mzt-profile-preferences").length===1 &&
             [...document.querySelectorAll(selectors)].every(n=>n.scrollWidth<=n.clientWidth+1) &&
             identity.scrollWidth<=identity.clientWidth+1 && prefs.scrollWidth<=prefs.clientWidth+1 &&
@@ -239,6 +247,9 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
           const two = grid.clientWidth >= 576 + gap;
           const sameRow = Math.abs(cards[0].top-cards[1].top)<1;
           const card = document.querySelector(".mzt-overview-connection");
+          const row=card.querySelector(".mzt-connection__row"),footer=card.querySelector(".mzt-overview-footer"),support=grid.querySelector(".mzt-overview-support-link");
+          if(getComputedStyle(row).backgroundColor!=="rgba(0, 0, 0, 0)" || getComputedStyle(footer).borderTopWidth!=="0px" ||
+            getComputedStyle(support).borderTopWidth!=="0px") return false;
           return sameRow === two && [...grid.children,card].every(x=>x.scrollWidth<=x.clientWidth+1) &&
             [...card.querySelectorAll(".mzt-connection__row,.mzt-overview-footer,.mz-button")].filter(x=>x.checkVisibility()).every(x=>x.scrollWidth<=x.clientWidth+1) &&
             !document.querySelector(".mzt-private,.mzt-qr");
