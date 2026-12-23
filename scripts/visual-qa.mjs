@@ -204,18 +204,34 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         })()`),"Stable quick-entry geometry at "+width+"px ("+screen.id+")");
       }
       if (site === "web" && screen.path === "/account/connect") {
-        assert.ok(await evaluate(`(() => {
+        // As with modal placement, measure settled paint, not a transition frame.
+        await until(`(() => {
+          const details=document.querySelector(".mzt-connect-details");
+          return !!details && !details.getAnimations({subtree:true}).some(a=>(a.playState==="running"||a.pending)&&
+            a.effect?.getTiming().iterations!==Infinity);
+        })()`);
+        const connectionState=await evaluate(`(() => {
           const button=document.querySelector(".mzt-connect-other"),details=document.querySelector(".mzt-connect-details"),summary=details?.querySelector("summary");
-          if(!button||!summary||!details)return false;
-          const connection=details.querySelector(".mzt-connection"), surface=getComputedStyle(details), trigger=getComputedStyle(summary);
-          if(details.open && (!connection || surface.borderTopWidth!=="1px" ||
-            getComputedStyle(connection).borderTopWidth!=="0px" || trigger.borderTopColor!=="rgba(0, 0, 0, 0)" ||
-            connection.scrollWidth>connection.clientWidth+1)) return false;
-          return details.open === ${screen.id === "connection-actions-open"} &&
-            (button.getAttribute("aria-expanded")==="true")===details.open &&
-            [button,summary].every(n=>n.offsetHeight>=44 && n.offsetWidth>=44 && n.scrollWidth<=n.clientWidth+1) &&
-            !document.querySelector(".mzt-private,.mzt-qr");
-        })()`), `Web PP-07 connection actions fit and do not expose credentials at ${width}px`);
+          if(!button||!summary||!details)return {missing:true};
+          const connection=details.querySelector(".mzt-connection"),surface=getComputedStyle(details),trigger=getComputedStyle(summary);
+          return {open:details.open,expanded:button.getAttribute("aria-expanded"),privateAbsent:!document.querySelector(".mzt-private,.mzt-qr"),
+            targets:[button,summary].map(n=>({height:n.offsetHeight,width:n.offsetWidth,scroll:n.scrollWidth,client:n.clientWidth})),
+            surfaceBorder:surface.borderTopWidth,triggerBorder:trigger.borderTopColor,
+            connection:connection?{border:getComputedStyle(connection).borderTopWidth,scroll:connection.scrollWidth,client:connection.clientWidth}:null};
+        })()`);
+        const context=`Web PP-07 connection actions at ${width}px (${screen.id}): ${JSON.stringify(connectionState)}`;
+        assert.ok(!connectionState.missing,context);
+        assert.equal(connectionState.open,screen.id === "connection-actions-open",context);
+        assert.equal(connectionState.expanded,String(connectionState.open),context);
+        assert.ok(connectionState.privateAbsent,context);
+        assert.ok(connectionState.targets.every(n=>n.height>=44&&n.width>=44&&n.scroll<=n.client+1),context);
+        if(connectionState.open) {
+          assert.equal(connectionState.surfaceBorder,"1px",context);
+          assert.equal(connectionState.triggerBorder,"rgba(0, 0, 0, 0)",context);
+          assert.ok(connectionState.connection,context);
+          assert.equal(connectionState.connection.border,"0px",context);
+          assert.ok(connectionState.connection.scroll<=connectionState.connection.client+1,context);
+        }
       }
       if (site === "web" && screen.path.startsWith("/account/security")) {
         await until('Boolean(document.querySelector(".mzt-account-identity") && document.querySelectorAll(".mzt-profile-preferences .mz-switch input").length === 2)');
