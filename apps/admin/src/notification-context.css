@@ -15,7 +15,7 @@
 .admin-notification-stack-layer[data-layer="2"] {transform:translateY(20px) scale(.9);}
 .admin-notification-stack-layer[data-layer="1"] {transform:translateY(10px) scale(.95);}
 .admin-notification-stack-preview {display:grid;gap:4px;min-width:0;overflow-wrap:anywhere;margin:0;box-shadow:0 6px 16px #0002;}
-.admin-notification-stack-open.mz-button {justify-content:flex-start;white-space:normal;text-align:start;padding:0;min-height:44px;}
+.admin-notification-stack-open.mz-button {justify-content:flex-start;white-space:normal;text-align:start;min-height:44px;}
 .admin-notification-group {animation:notification-unfold 500ms var(--mz-motion-claude-spring);}
 @keyframes notification-unfold {from {opacity:.6;transform:translateY(-8px);} to {opacity:1;transform:none;}}
 @media(prefers-reduced-motion:reduce),(forced-colors:active) {.admin-notification-group {animation:none;}}

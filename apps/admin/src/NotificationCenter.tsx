@@ -123,7 +123,7 @@ function NotificationPageView({ rows,today,canSelect,busy,mark,close }: {
         collapsed ? <div className="admin-notification-stack" data-depth={Math.min(3,visible.length)}>
           {visible.slice(1,3).reverse().map((row,i)=><div key={row.id} className="admin-notification-stack-layer" data-layer={visible.length>=3?2-i:1} aria-hidden="true"/>)}
           <Card className="admin-notification-stack-preview" data-depth={Math.min(3,visible.length)} aria-label="Сводка событий">
-          <Button variant="quiet" className="admin-notification-stack-open" disabled={!!busy} aria-label="Развернуть стопку уведомлений" aria-expanded={false} aria-controls={contentId}
+          <Button variant="secondary" className="admin-notification-stack-open" disabled={!!busy} aria-label="Развернуть стопку уведомлений" aria-expanded={false} aria-controls={contentId}
             onClick={()=>setCollapsed(false)}><strong>{labels[first.kind] ?? "Событие"}</strong></Button>
           <span className="admin-meta">{first.reference && "№ "+first.reference+" · "}
             <time dateTime={first.observedAt ?? first.createdAt}>{adminTime(first.observedAt ?? first.createdAt,"compact")}</time></span>

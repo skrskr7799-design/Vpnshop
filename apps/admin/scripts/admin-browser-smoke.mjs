@@ -2305,8 +2305,10 @@ try {
   await until('document.querySelector(".admin-notification-stack-preview")?.dataset.depth==="3"');
   await fit();
   await contextualShot("notification-stack");
-  await click("Развернуть события");
+  assert.equal(await evaluate('document.querySelectorAll(".admin-notification-stack-layer").length'),2);
+  await until('(()=>{const b=document.querySelector(".admin-notification-stack-open");if(!b?.checkVisibility()||b.disabled)return false;b.click();return true;})()');
   await until('document.querySelectorAll(".mz-notification-row").length===3');
+  assert.equal(await evaluate('document.querySelectorAll(".admin-notification-stack-layer").length'),0);
   assert.equal(noticeReads,0,"Filtering and stacking never acknowledge events");
   mixedNoticeFixture=false;
   // CX-02A: selection reveals context without issuing a write.
