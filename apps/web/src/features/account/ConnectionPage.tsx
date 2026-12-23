@@ -37,35 +37,6 @@ export function makeQr(value: string) {
   return { path, size: cells + 8 };
 }
 
-/** Exists only during authorized disclosure. Generate QR on demand. */
-function PrivateConnection({ value, onHide }: { value: string; onHide: () => void }) {
-  const id = useId();
-  const [qr, setQr] = useState<ReturnType<typeof makeQr> | null>(null);
-  const [qrError, setQrError] = useState(false);
-  function toggleQr() {
-    setQrError(false);
-    if (qr) { setQr(null); return; }
-    try { setQr(makeQr(value)); }
-    catch { setQrError(true); }
-  }
-  return <div className="mzt-private">
-    <p className="mz-muted">Ссылка даёт доступ к вашей подписке. Данные скроются через минуту.</p>
-    <SecretCopyField label="Ссылка подписки" value={value}/>
-    <div className="mzt-private-actions">
-      <Button variant="secondary" className="mzt-private-qr-toggle" aria-expanded={Boolean(qr)} aria-controls={id} onClick={toggleQr}>
-        <QrCodeIcon size={17}/>{qr ? "Скрыть QR" : "Показать QR"}
-      </Button>
-      <Button variant="quiet" onClick={onHide}>Скрыть данные</Button>
-    </div>
-    {qrError && <p role="alert" className="mz-muted">Не удалось создать QR-код. Используйте ссылку подписки.</p>}
-    <div className="mzt-private-qr" id={id} hidden={!qr}>
-      {qr && <><svg className="mzt-qr" role="img" aria-label="QR-код подписки" viewBox={`0 0 ${qr.size} ${qr.size}`}>
-        <rect width="100%" height="100%" fill="white"/><path fill="black" d={qr.path}/>
-      </svg><p className="mz-muted">Отсканируйте код на другом устройстве.</p></>}
-    </div>
-  </div>;
-}
-
 export function ConnectionCard({ compact = false, canChooseTariff = false, disclosureOpen = true }: { compact?: boolean; canChooseTariff?: boolean; disclosureOpen?: boolean }) {
   const query = useOwner<OwnerSubscription>("/me/subscription", summary => discoveryRefreshInterval(summary) || (summary?.subscription ? 10_000 : false));
   const sub = query.data?.subscription;
@@ -141,6 +112,36 @@ export function ConnectionCard({ compact = false, canChooseTariff = false, discl
       }}/>}
     </Card>}
   </>;
+}
+
+/** Exists only during authorized disclosure. Generate QR on demand. */
+function PrivateConnection({ value, onHide }: { value: string; onHide: () => void }) {
+  const id = useId();
+  const [visible, setVisible] = useState<{ qr: ReturnType<typeof makeQr> } | null>(null);
+  const [qrError, setQrError] = useState(false);
+  function toggleQr() {
+    setQrError(false);
+    if (visible) { setVisible(null); return; }
+    try { setVisible({ qr: makeQr(value) }); }
+    catch { setQrError(true); }
+  }
+  return <div className="mzt-private">
+    <p className="mz-muted">Ссылка даёт доступ к вашей подписке. Данные скроются через минуту.</p>
+    <SecretCopyField label="Ссылка подписки" value={value}/>
+    <div className="mzt-private-actions">
+      <Button variant="secondary" className="mzt-private-qr-toggle" aria-expanded={Boolean(visible)} aria-controls={id} onClick={toggleQr}>
+        <QrCodeIcon size={17}/>{visible ? "Скрыть QR" : "Показать QR"}
+      </Button>
+      <Button variant="quiet" onClick={onHide}>Скрыть данные</Button>
+    </div>
+    {qrError && <p role="alert" className="mz-muted">Не удалось создать QR-код. Используйте ссылку подписки.</p>}
+    <div className="mzt-private-qr" id={id} hidden={!visible}>
+      {visible && <><svg className="mzt-qr" role="img" aria-label="QR-код подписки"
+            viewBox={`0 0 ${visible.qr.size} ${visible.qr.size}`}>
+            <rect width="100%" height="100%" fill="white" /><path fill="black" d={visible.qr.path} />
+          </svg><p className="mz-muted">Отсканируйте код на другом устройстве.</p></>}
+    </div>
+  </div>;
 }
 
 const platforms = {

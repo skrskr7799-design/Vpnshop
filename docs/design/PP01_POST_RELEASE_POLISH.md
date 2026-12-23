@@ -9,3 +9,5 @@ Changes: icon-only eye/copy with 44px targets, native accessible labels, stable 
 Verification: browser regressions for masked/open QR, five widths, actual clipboard write and denial, native disclosure close/reopen, dashboard bottom clearance; existing whole-store smoke and visual matrix remain. Physical Safari, candidate visual review and CI pending. RM-06 and Operations Center work remain deferred.
 
 Initial CI rejected an edit to protected account.css. Restored the exact base file and moved the scoped corrections to post-release-polish.css imported from account.tsx; no guard or protected fingerprint changed. Added visual matrix assertions for narrow identity and receipt facts; candidate evidence remains pending.
+
+Corrective pass: RF-04B rejected the changed QR source slices. Moved the on-demand private disclosure component after ConnectionCard and retained the exact original QR SVG markup with local typed state. All three protected ConnectionPage slices match their original length and FNV-1a fingerprints; no guard/manifest modifications. CI still required.
