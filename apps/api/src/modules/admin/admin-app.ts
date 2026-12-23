@@ -1,3 +1,4 @@
+import { metricsRoutes } from "./routes/metrics.routes";
 import { inventoryCommands, inventoryRoutes } from "./panel-inventory.routes";
 import { audienceCommands, audienceRoutes } from "./audience";
 import { addHttpTelemetry, serviceLogger, telemetryRequestId, startMetrics } from "../../lib/telemetry";
@@ -79,6 +80,7 @@ export async function buildAdminApp(options: AdminAppOptions) {
   // Чужому адресу админка отвечает как несуществующая
   app.addHook("onRequest", async (req) => {
     if (req.routeOptions.url === "/health" || req.routeOptions.url === "/ready") return;
+    if (req.raw.socket.localAddress?.replace(/^::ffff:/, "") === "172.30.77.11") throw new AppError(404, "NOT_FOUND");
     if (!ipAllowed(req.ip)) throw new AppError(404, "NOT_FOUND");
   });
   // CSRF: изменяющие запросы только с нашего фронта (вдобавок к SameSite=Strict)
@@ -100,6 +102,7 @@ export async function buildAdminApp(options: AdminAppOptions) {
       await api.register(healthRoutes);
       await api.register(adminAuthRoutes);
       await api.register(staffPasskeyRoutes, { prefix: "/auth/staff-passkeys" });
+      await api.register(metricsRoutes);
       await api.register(adminDashboardRoutes, { panel: options.panel });
       await api.register(adminPlansRoutes);
       await api.register(audienceRoutes);

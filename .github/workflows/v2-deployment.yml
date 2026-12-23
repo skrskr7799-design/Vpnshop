@@ -32,7 +32,7 @@ jobs:
   smoke:
     name: V2 Single and TLS transport smoke
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -47,6 +47,17 @@ jobs:
         run: PYTHONDONTWRITEBYTECODE=1 python3 ops/scripts/v2_tls_smoke.py
       - name: Start the disposable Single deployment and verify local backup
         run: MZT_V2_SMOKE=1 MZT_V2_CLI_SMOKE=1 MZT_V2_MICRO=1 MZT_RUNTIME_AUDIT=1 MZT_PROBE_OUTAGE=1 ops/scripts/smoke.sh
+      - name: OC-01 deployed monitoring acceptance (Single and Split Core)
+        run: |
+          set -o pipefail
+          PYTHONDONTWRITEBYTECODE=1 python3 ops/scripts/oc01_acceptance.py 2>&1 | tee "$RUNNER_TEMP/oc01-acceptance.log"
+      - name: Upload isolated OC-01 acceptance measurements
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: oc01-acceptance-${{ github.sha }}
+          path: ${{ runner.temp }}/oc01-acceptance.log
+          if-no-files-found: ignore
   artifacts:
     name: Test release selection, CLI recovery and deploy artifacts
     runs-on: ubuntu-24.04

@@ -803,10 +803,10 @@ try {
   // Exercise the actual QueryClient reconnect read, without remounting the dashboard.
   const kpi = ".admin-balance-kpis .mz-metric:first-child";
   await until(`document.querySelector('${kpi} .mz-metric-actual')?.textContent==="18"`);
-  // Production CSS may serialize 280ms as .28s. Compare the time, not its spelling.
+  // Claude original 900ms cubic ease-out. Compare resolved time, not spelling.
   const metricDuration = await evaluate(`getComputedStyle(document.querySelector('${kpi} .mz-metric-animated')).getPropertyValue("--mz-motion-metrics").trim()`);
   assert.match(metricDuration, /^(?:\d+(?:\.\d+)?|\.\d+)(?:ms|s)$/, "Living Metrics resolves a concrete CSS time");
-  assert.equal(Number.parseFloat(metricDuration) * (metricDuration.endsWith("ms") ? 1 : 1000), 280, "Living Metrics resolves the shared slide duration in milliseconds");
+  assert.equal(Number.parseFloat(metricDuration) * (metricDuration.endsWith("ms") ? 1 : 1000), 900, "Living Metrics resolves the original 900ms duration");
   await evaluate(`document.querySelector('${kpi}').scrollIntoView({block:"center",behavior:"instant"})`);
   await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"no-preference"}]});
   await evaluate(`window.__metricValues=[];window.__metricNode=document.querySelector('${kpi} .mz-metric-animated');window.__metricObserver=new MutationObserver(()=>window.__metricValues.push(Number(window.__metricNode.textContent)));window.__metricObserver.observe(window.__metricNode,{childList:true,characterData:true,subtree:true})`);
@@ -969,6 +969,16 @@ try {
   await until('document.querySelector(".admin-operation-island progress")?.value===51',240);
   assert.ok(inventoryFetches>beforeWatchRead,"Explicit observation reads actual inventory after leaving its source route");
   await contextualShot("operation-island",".admin-operation-island");
+  const islandToggle='document.querySelector(".admin-operation-island-toggle")';
+  await evaluate(islandToggle+'.click()');
+  await until('document.querySelector(".admin-operation-island")?.dataset.expanded==="false"&&document.querySelector(".admin-operation-island-detail").hidden');
+  await until('document.querySelector(".admin-operation-island").getBoundingClientRect().width<=211');
+  await fit();
+  await contextualShot("operation-island-compact",".admin-operation-island");
+  await evaluate(islandToggle+'.click()');
+  await until('document.querySelector(".admin-operation-island")?.dataset.expanded==="true"&&!document.querySelector(".admin-operation-island-detail").hidden');
+  await until('document.querySelector(".admin-operation-island progress")?.checkVisibility()');
+  await fit();
   inventoryOffset=50;
   await click("Закрыть наблюдение");
   await until('!document.querySelector(".admin-operation-island")');
@@ -1088,8 +1098,8 @@ try {
       return controls.length === 4 && controls.every(input => {
         const r = input.getBoundingClientRect(), label = input.closest("label"), text = label.querySelector(".mz-check-label").getBoundingClientRect();
         const track = label.querySelector(".mz-switch-track").getBoundingClientRect();
-        return input.type === "checkbox" && input.labels.length === 1 && r.width >= 48 && r.height >= 44 &&
-          track.width === 48 && track.height === 28 && label.getBoundingClientRect().height >= 44 &&
+        return input.type === "checkbox" && input.labels.length === 1 && r.width >= 58 && r.height >= 44 &&
+          track.width === 58 && track.height === 32 && label.getBoundingClientRect().height >= 44 &&
           text.right <= track.left && track.right <= innerWidth;
       });
     })()`);
@@ -1129,14 +1139,14 @@ try {
   for(const checked of [true,false]){
     assert.equal((await thumb()).checked,checked);
     await send("Input.dispatchMouseEvent",{type:"mousePressed",x:switchPoint.x,y:switchPoint.y,button:"left",clickCount:1});
-    await until('getComputedStyle(document.querySelector("input[name=registrationEnabled]").nextElementSibling,"::before").width==="28px"');
-    assert.deepEqual(await thumb(),{width:"28px",start:checked?"15px":"3px",checked});
+    await until('(()=>{const s=getComputedStyle(document.querySelector("input[name=registrationEnabled]").nextElementSibling,"::before");return s.width==="32px"&&s.insetInlineStart==="'+(checked?"22px":"4px")+'";})()');
+    assert.deepEqual(await thumb(),{width:"32px",start:checked?"22px":"4px",checked});
     await send("Input.dispatchMouseEvent",{type:"mouseReleased",x:switchPoint.x,y:switchPoint.y,button:"left",clickCount:1});
-    await until('getComputedStyle(document.querySelector("input[name=registrationEnabled]").nextElementSibling,"::before").width==="20px"');
+    await until('(()=>{const s=getComputedStyle(document.querySelector("input[name=registrationEnabled]").nextElementSibling,"::before");return s.width==="24px"&&s.insetInlineStart==="'+(checked?"4px":"30px")+'";})()');
     assert.deepEqual(await registrationState("registrationEnabled"),[!checked,!checked]);
   }
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
-  console.log("MZT registration switches: four native booleans, 48x28 tracks, 44px targets, saved summary and six responsive widths passed");
+  console.log("MZT registration switches: four native booleans, Claude 58x32 tracks, 44px targets, saved summary and six responsive widths passed");
   for (const width of [320, 360, 390, 768]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: true });
     await until('document.querySelector(".admin-settings .mz-section-capsule-rail").checkVisibility()');
@@ -1942,13 +1952,13 @@ try {
   await until(`(()=>{const b=${segmentToggle};if(!b?.checkVisibility())return false;if(b.getAttribute("aria-expanded")==="false")b.click();return true;})()`);
   await until(`Boolean((${segmentButton})?.checkVisibility())`);
   const editSegment = value => evaluate(`(()=>{const e=(${segmentButton}).form.elements.namedItem("name");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event("input",{bubbles:true}));return true;})()`);
-  const segmentGeometry = () => evaluate(`(()=>{const b=${segmentButton},s=b.querySelector(".mz-living-action-surface"),r=b.getBoundingClientRect();return {width:r.width,height:r.height,surface:s.getBoundingClientRect().width,radius:getComputedStyle(s).borderTopLeftRadius,phase:b.dataset.executionPhase,busy:b.getAttribute("aria-busy"),disabled:b.disabled,label:b.getAttribute("aria-label")};})()`);
+  const segmentGeometry = () => evaluate(`(()=>{const b=${segmentButton},s=b.querySelector(".mz-living-action-surface"),r=b.getBoundingClientRect();return {width:r.width,height:r.height,surface:s.getBoundingClientRect().width,radius:getComputedStyle(s).borderTopLeftRadius,surfaceHeight:s.getBoundingClientRect().height,phase:b.dataset.executionPhase,busy:b.getAttribute("aria-busy"),disabled:b.disabled,label:b.getAttribute("aria-label")};})()`);
   await editSegment("FE-01 first");
   assert.equal(await evaluate(`(()=>{const b=${segmentButton};window.__fe01Button=b;window.__fe01Form=b.form;return b.form.checkValidity();})()`),true,"Pilot form is valid before submit");
   const segmentIdentity = () => evaluate(`(()=>{const b=${segmentButton};return Boolean(b&&b===window.__fe01Button&&b.form===window.__fe01Form);})()`);
   const readySegment = await segmentGeometry();
   assert.equal(readySegment.phase,"ready");
-  assert.equal(readySegment.radius,"14px");
+  assert.equal(readySegment.radius,"999px");
   assert.ok(readySegment.width>=44&&readySegment.height>=48&&Math.abs(readySegment.surface-readySegment.width)<=1);
   let releaseSegmentSave;
   segmentSaveGate = new Promise(resolve=>{releaseSegmentSave=resolve;});
@@ -1965,11 +1975,14 @@ try {
     assert.equal(await evaluate(`(()=>{(${segmentButton}).form.requestSubmit();return true;})()`),true);
     const pendingSegment = await segmentGeometry();
     assert.deepEqual([pendingSegment.width,pendingSegment.height],[readySegment.width,readySegment.height]);
-    assert.ok(pendingSegment.disabled&&pendingSegment.busy==="true"&&Math.abs(pendingSegment.surface-48)<=1);
+    assert.ok(pendingSegment.disabled&&pendingSegment.busy==="true"&&Math.abs(pendingSegment.surface-54)<=1&&Math.abs(pendingSegment.surfaceHeight-54)<=1);
+    await contextualShot("living-action-working","section[aria-label='Сохранить сегмент']");
   } finally { releaseSegmentSave(); }
   await until(`(${segmentButton})?.dataset.executionPhase==="verified"`);
   assert.equal(await segmentIdentity(),true,"Verified completion must preserve original form and button");
+  await until(`Math.abs((${segmentButton}).querySelector(".mz-living-action-surface").getBoundingClientRect().width-54)<=1`);
   const savedSegment = await segmentGeometry();
+  await contextualShot("living-action-verified","section[aria-label='Сохранить сегмент']");
   assert.deepEqual([savedSegment.width,savedSegment.height],[readySegment.width,readySegment.height]);
   assert.ok(savedSegment.disabled&&savedSegment.busy===null&&savedSegment.label==="Сохранено");
   assert.equal(segmentCreateCalls,1);
@@ -2305,8 +2318,10 @@ try {
   await until('document.querySelector(".admin-notification-stack-preview")?.dataset.depth==="3"');
   await fit();
   await contextualShot("notification-stack");
-  await click("Развернуть события");
+  assert.equal(await evaluate('document.querySelectorAll(".admin-notification-stack-layer").length'),2);
+  await until('(()=>{const b=document.querySelector(".admin-notification-stack-open");if(!b?.checkVisibility()||b.disabled)return false;b.click();return true;})()');
   await until('document.querySelectorAll(".mz-notification-row").length===3');
+  assert.equal(await evaluate('document.querySelectorAll(".admin-notification-stack-layer").length'),0);
   assert.equal(noticeReads,0,"Filtering and stacking never acknowledge events");
   mixedNoticeFixture=false;
   // CX-02A: selection reveals context without issuing a write.

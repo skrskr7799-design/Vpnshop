@@ -1,5 +1,5 @@
 import { describe,expect,it } from "vitest";
-import { deviceCapacity,expiryReminder } from "./contextual-controls";
+import { countdownText,deviceCapacity,expiryReminder,revealedSecretText } from "./contextual-controls";
 import type { OwnerSubscription } from "@vpn/shared";
 const summary=(end:string, rightStatus="ACTIVE", termType="FINITE")=>({
   serverTime:"2026-12-17T00:00:00Z",subscription:{coverageEndsAt:end,rightStatus,termType}
@@ -30,4 +30,16 @@ describe("CX-04 device limit and renewal evidence",()=>{
     expect(expiryReminder(summary("2026-12-19T00:00:00Z","ACTIVE","UNLIMITED"),true,false)).toBeNull();
     expect(expiryReminder(summary("bad"),true,false)).toBeNull();
   });
+});
+
+it("preserves original secret reveal order without exposing the remaining suffix",()=>{
+  expect(revealedSecretText("abcdef",0)).toBe("••••••");
+  expect(revealedSecretText("abcdef",3)).toBe("abc•••");
+  expect(revealedSecretText("abcdef",999)).toBe("abcdef");
+});
+it("uses exact remaining time from server and a nonnegative countdown",()=>{
+  expect(expiryReminder(summary("2026-12-19T04:12:09Z"),true,false)?.remainingMs).toBe(187929000);
+  expect(countdownText(187929)).toBe("2 д 04:12:09");
+  expect(countdownText(0)).toBe("0 д 00:00:00");
+  expect(countdownText(-1)).toBe("—");
 });

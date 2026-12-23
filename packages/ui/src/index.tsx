@@ -191,8 +191,8 @@ export function Checkbox({ children, className = "", ...props }: CheckProps) {
     <span className="mz-check-label">{children}</span></label>;
 }
 /** Native checkbox semantics and form submission, with a dedicated visual track. */
-export function Switch({ children, className = "", ...props }: CheckProps) {
-  return <label className="mz-check mz-switch">
+export function Switch({ children, className = "", appearance = "square", ...props }: CheckProps & { appearance?: "square" | "capsule" }) {
+  return <label className="mz-check mz-switch" data-switch-appearance={appearance}>
     <span className="mz-check-label">{children}</span>
     <span className="mz-switch-control"><input {...props} className={"mz-check-input " + className} type="checkbox" role="switch" />
       <span className="mz-switch-track" aria-hidden="true" /></span>

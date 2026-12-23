@@ -134,6 +134,12 @@ describe("MZT UI semantics", () => {
     expect(html).toContain('name="reduceMotion"');
     expect(html).toContain('class="mz-switch-track" aria-hidden="true"');
     expect(html).toContain("Уменьшить анимацию");
+    expect(html).toContain('data-switch-appearance="square"');
+    const capsule = renderToStaticMarkup(<Switch appearance="capsule" name="marketing" defaultChecked disabled>Новости</Switch>);
+    expect(capsule).toContain('data-switch-appearance="capsule"');
+    expect(capsule).toContain('name="marketing"');
+    expect(capsule).toContain('checked=""');
+    expect(capsule).toContain('disabled=""');
   });
   it("renders shared conversation with native list structure and escaped plain text", () => {
     const html = renderToStaticMarkup(<Conversation><ConversationMessage author="STAFF" sender="Поддержка" outgoing={false}

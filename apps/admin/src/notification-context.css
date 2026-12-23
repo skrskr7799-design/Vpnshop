@@ -10,6 +10,13 @@
 /* An explicit compact view, not another notification queue. */
 .admin-notification-feed-controls {display:grid; gap:8px; min-width:0; margin-block:8px 12px;}
 .admin-notification-feed-controls .admin-meta {margin:0;}
-.admin-notification-stack-preview {display:grid; gap:4px; min-width:0; overflow-wrap:anywhere; margin-block-end:12px;}
-.admin-notification-stack-preview[data-depth="2"] {box-shadow:0 4px 0 -1px var(--mz-line);}
-.admin-notification-stack-preview[data-depth="3"] {box-shadow:0 4px 0 -1px var(--mz-line),0 8px 0 -3px var(--mz-line);}
+.admin-notification-stack {position:relative;isolation:isolate;min-width:0;padding-block-end:20px;}
+.admin-notification-stack-layer {position:absolute;inset:0 0 20px;background:var(--mz-surface);border:1px solid var(--mz-line);border-radius:var(--mzt-geometry-menu);box-shadow:0 6px 16px #0002;pointer-events:none;}
+.admin-notification-stack-layer[data-layer="2"] {transform:translateY(20px) scale(.9);}
+.admin-notification-stack-layer[data-layer="1"] {transform:translateY(10px) scale(.95);}
+.admin-notification-stack-preview {display:grid;gap:4px;min-width:0;overflow-wrap:anywhere;margin:0;box-shadow:0 6px 16px #0002;}
+.admin-notification-stack-open.mz-button {justify-content:flex-start;white-space:normal;text-align:start;min-height:44px;}
+.admin-notification-group {animation:notification-unfold 500ms var(--mz-motion-claude-spring);}
+@keyframes notification-unfold {from {opacity:.6;transform:translateY(-8px);} to {opacity:1;transform:none;}}
+@media(prefers-reduced-motion:reduce),(forced-colors:active) {.admin-notification-group {animation:none;}}
+[data-mzt-reduce-motion] .admin-notification-group {animation:none;}

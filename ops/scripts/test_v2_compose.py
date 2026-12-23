@@ -174,6 +174,8 @@ class Deployment(unittest.TestCase):
                 if role != "edge":
                     self.assertNotIn("ports", services["db"])
                     self.assertNotIn("ports", services["admin-api"])
+                    self.assertEqual(services["admin-api"]["environment"]["OPERATIONS_MONITORING"], "true")
+                    self.assertNotIn("OPERATIONS_MONITORING", services["public-api"]["environment"])
                     self.assertNotIn("smtp_url", conf["secrets"])
                     self.assertEqual(services["notifications"]["profiles"], ["mail"])
                     self.assertEqual(services["billing"]["profiles"], ["monitoring"])

@@ -73,3 +73,11 @@ export function instantOffsetLabel(value: TemporalValue, timeZone?: string): str
     return null;
   }
 }
+
+
+/** Explicit nonnegative Unix seconds at the monitoring boundary. Do not
+ * guess whether an input is milliseconds or seconds. Four-digit ISO years only. */
+export function unixSecondsToInstant(value: number | null | undefined): string | null {
+  if (value == null || !Number.isFinite(value) || value < 0 || value > 253402300799) return null;
+  return new Date(value * 1000).toISOString();
+}
