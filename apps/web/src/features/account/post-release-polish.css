@@ -92,17 +92,17 @@
 /* PP-03 — Typography & Actions. Existing Foundation type and action
    semantics; no new palette, font, or protected hero styling. */
 .mzt-overview-connection > .mz-button--secondary { justify-content:center; }
-.mzt-checkout-facts > .mz-record-fact:first-child {
+.mzt-checkout-dialog .mz-record-facts > .mz-record-fact:first-child {
   align-items:center;
   padding-block:var(--mz-space-2);
   margin-block-end:var(--mz-space-1);
 }
-.mzt-checkout-facts > .mz-record-fact:first-child dd {
+.mzt-checkout-dialog .mz-record-facts > .mz-record-fact:first-child dd {
   font-size:clamp(1.125rem, 1rem + .6vw, 1.5rem);
   line-height:1.3;
   color:var(--mz-text);
 }
-.mzt-checkout-facts > .mz-record-fact:first-child dd strong { font-weight:650; }
+.mzt-checkout-dialog .mz-record-facts > .mz-record-fact:first-child dd strong { font-weight:650; }
 .mzt-checkout-dialog .mzt-checkout-note { line-height:1.55; }
 .mzt-order-summary-heading {
   align-items:baseline; gap:var(--mz-space-2) var(--mz-space-4);

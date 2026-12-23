@@ -10,3 +10,6 @@ Baseline 7a646210fb7369a28b04d4e9c5807e23242368ae, four workflows PASS. Scope cu
 - Preserve existing visual QA assertions, add checks for actual checkout amount hierarchy, action roles, dashboard secondary disclosure and order name/price layout at all existing widths; capture checkout. Candidate CI and visual comparison pending. Physical Safari and RM-06 remain open. No merge/release.
 
 PP-04 interaction work must follow exact-head green CI and candidate visual review.
+
+## Corrective pass
+Toolchain run 51400274208 stopped at the Record Source Guard (`Checkout must use shared Facts`): the additional class attribute interrupted the exact source anchor, although RecordFacts remained in use. Restored the original JSX invocation and scoped the CSS and visual test to the existing checkout dialog and shared facts class. No guard or acceptance criterion changed. The exact failing predicate now passes by source inspection; full CI and visual acceptance remain pending.

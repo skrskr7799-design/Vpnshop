@@ -545,7 +545,7 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         const expected=screen.id==="checkout-multi"?[["Итого","270,00 ₽"],["Срок","3 мес."],["В среднем за месяц","≈ 90,00 ₽"],["Устройства","До 5"]]:[["Итого","100,00 ₽"],["Срок","1 мес."],["Устройства","До 3"]];
         assert.deepEqual(result,{pairs:expected,fits:true},`MZT checkout facts at ${width}px (${screen.id}): ${JSON.stringify(result)}`);
         const priority=await evaluate(`(() => {
-          const sheet=document.querySelector("dialog[open].mzt-checkout-dialog"),facts=sheet?.querySelector(".mzt-checkout-facts"),rows=[...(facts?.querySelectorAll(":scope > .mz-record-fact")??[])];
+          const sheet=document.querySelector("dialog[open].mzt-checkout-dialog"),facts=sheet?.querySelector(".mz-record-facts"),rows=[...(facts?.querySelectorAll(":scope > .mz-record-fact")??[])];
           if(rows.length<2)return null;
           const total=rows[0].querySelector("dd"),other=rows.slice(1).map(r=>r.querySelector("dd"));
           const actions=sheet.querySelector(".mzt-checkout-actions"),primary=actions?.querySelector(".mz-button--primary"),cancel=actions?.querySelector(".mz-button--quiet");

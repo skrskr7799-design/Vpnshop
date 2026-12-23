@@ -293,7 +293,7 @@ export function PlansPage() {
       onChoose={() => { if(!unresolved)setError(null); setChoice(unresolved ?? offer); }}/>)}</div>}
     {unlimited && checkoutBlocked && !choice && <p className="mz-muted">Повтор запроса заблокирован. <Link to="/account/orders">Проверьте список заказов</Link> и обратитесь в поддержку.</p>}
     <BottomSheet className="mzt-checkout-dialog" open={!!choice} title="Проверьте условия" busy={pending !== null} onClose={() => setChoice(undefined)}>
-      {choice && <><h3>{choice.name}</h3><RecordFacts density="balanced" className="mzt-checkout-facts" items={[
+      {choice && <><h3>{choice.name}</h3><RecordFacts density="balanced" items={[
         {key:"total",label:"Итого",value:<strong>{amount(choice.price.amountMinor, choice.price.currency)}</strong>,numeric:true},
         {key:"duration",label:"Срок",value:formatDuration(choice.durationMonths, "month", "compact") ?? "—"},
         ...(choice.durationMonths > 1 ? [{key:"monthly",label:"В среднем за месяц",value:"≈ "+amount(
