@@ -20,3 +20,24 @@
 @keyframes operation-island-in {from {opacity:0;transform:translateY(8px) scale(.97);} to {opacity:1;transform:none;}}
 @media(prefers-reduced-motion:reduce),(forced-colors:active) {.admin-operation-island {animation:none;}}
 [data-mzt-reduce-motion] .admin-operation-island {animation:none;}
+
+/* Original Claude island width motion, tied to a real observation and user
+   expansion. In-flow detail remains reachable, no overlay or fake success. */
+.admin-operation-island {
+  inline-size:min(100%,300px);
+  max-inline-size:100%;
+  transition:inline-size var(--mz-motion-island) var(--mz-motion-claude-spring);
+}
+.admin-operation-island[data-expanded="false"] {inline-size:min(100%,210px);}
+.admin-operation-island-heading {padding:0;}
+.admin-operation-island-heading h2 {width:100%;min-width:0;}
+.admin-operation-island-toggle.mz-button {
+  width:100%;min-height:44px;justify-content:space-between;white-space:normal;
+  text-align:start;border-radius:var(--mzt-geometry-pill);padding-inline:10px;
+}
+.admin-operation-island-toggle span:first-of-type {flex:1;min-width:0;overflow-wrap:anywhere;}
+.admin-operation-island-detail:not([hidden]) {display:grid;gap:10px;min-width:0;}
+.admin-operation-island-detail[hidden] {display:none;}
+.admin-operation-island .mz-actions {flex-wrap:wrap;}
+@media(prefers-reduced-motion:reduce),(forced-colors:active) {.admin-operation-island {transition:none;}}
+[data-mzt-reduce-motion] .admin-operation-island {transition:none;}

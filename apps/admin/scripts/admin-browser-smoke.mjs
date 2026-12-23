@@ -969,6 +969,16 @@ try {
   await until('document.querySelector(".admin-operation-island progress")?.value===51',240);
   assert.ok(inventoryFetches>beforeWatchRead,"Explicit observation reads actual inventory after leaving its source route");
   await contextualShot("operation-island",".admin-operation-island");
+  const islandToggle='document.querySelector(".admin-operation-island-toggle")';
+  await evaluate(islandToggle+'.click()');
+  await until('document.querySelector(".admin-operation-island")?.dataset.expanded==="false"&&document.querySelector(".admin-operation-island-detail").hidden');
+  await until('document.querySelector(".admin-operation-island").getBoundingClientRect().width<=211');
+  await fit();
+  await contextualShot("operation-island-compact",".admin-operation-island");
+  await evaluate(islandToggle+'.click()');
+  await until('document.querySelector(".admin-operation-island")?.dataset.expanded==="true"&&!document.querySelector(".admin-operation-island-detail").hidden');
+  await until('document.querySelector(".admin-operation-island progress")?.checkVisibility()');
+  await fit();
   inventoryOffset=50;
   await click("Закрыть наблюдение");
   await until('!document.querySelector(".admin-operation-island")');
