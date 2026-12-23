@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, type MouseEvent } from "react";
 import { Link, useLocation, useNavigationType } from "react-router";
 import { PageHeader } from "@vpn/ui";
 import { ArrowRightIcon } from "@vpn/ui/atelier";
-import { motionPreference, parseMotionDuration } from "@vpn/ui/motion/policy";
+import { motionPreference, observeMotionPreference, parseMotionDuration } from "@vpn/ui/motion/policy";
 import { headerProgress, spatialReturnTransform, spatialTransform, type SpatialOrigin } from "./spatial-presentation";
 import "./spatial-orders.css";
 
@@ -14,7 +14,8 @@ function ticket(card:Element,id:string):SpatialOrigin {
   return {id,rect:{left,top,width,height},...viewport(),created:performance.now()};
 }
 function play(card:HTMLElement,transform:string,direction:"open"|"close"){
-  if(!motionPreference().allowed()||typeof card.animate!=="function")return;
+  const preference=motionPreference();
+  if(!preference.allowed()||typeof card.animate!=="function")return;
   const style=getComputedStyle(card);
   const duration=parseMotionDuration(style.getPropertyValue("--mz-motion-spatial"));
   if(!duration||duration>500)return;
@@ -25,22 +26,19 @@ function play(card:HTMLElement,transform:string,direction:"open"|"close"){
   } catch {return;}
   card.dataset.spatialMotion="running";
   card.dataset.spatialDirection=direction;
-  const reduced=matchMedia("(prefers-reduced-motion: reduce)"),forced=matchMedia("(forced-colors: active)");
-  const project=new MutationObserver(()=>{if(!motionPreference().allowed())stop();});
+  let stopped=false;
+  const unsubscribe=observeMotionPreference(preference,()=>{if(!preference.allowed())stop();});
   function stop(){
+    if(stopped)return;
+    stopped=true;
     animation.cancel();
     delete card.dataset.spatialMotion;
     delete card.dataset.spatialDirection;
     for(const event of ["pointerdown","keydown","focusin","wheel","touchmove","resize","pagehide"])window.removeEventListener(event,stop,true);
-    document.removeEventListener("visibilitychange",stop);
-    reduced.removeEventListener("change",stop);forced.removeEventListener("change",stop);
-    project.disconnect();animation.onfinish=null;
+    unsubscribe();animation.onfinish=null;
   }
   animation.onfinish=stop;
   for(const event of ["pointerdown","keydown","focusin","wheel","touchmove","resize","pagehide"])window.addEventListener(event,stop,{capture:true,passive:true});
-  document.addEventListener("visibilitychange",stop);
-  reduced.addEventListener("change",stop);forced.addEventListener("change",stop);
-  project.observe(document.documentElement,{attributes:true,attributeFilter:["data-mzt-reduce-motion"]});
   return stop;
 }
 
@@ -102,25 +100,23 @@ export function OrdersPageHeader(){
     if(!element)return;
     const media=matchMedia("(max-width:819px)");
     let frame=0;
+    const preference=motionPreference();
     const paint=()=>{
       frame=0;
       const raw=media.matches?headerProgress(marker.current?.getBoundingClientRect().top??0):0;
-      const p=motionPreference().allowed()?raw:Number(raw>=1);
+      const p=preference.allowed()?raw:Number(raw>=1);
       element.style.setProperty("--header-progress",String(p));
       element.dataset.compact=String(p>=1);
     };
     const update=()=>{if(!frame)frame=requestAnimationFrame(paint);};
-    const preference=motionPreference();
     paint();
     window.addEventListener("scroll",update,{passive:true});
     window.addEventListener("resize",update,{passive:true});
     media.addEventListener("change",update);
-    preference.reduced.addEventListener("change",update);
-    const project=new MutationObserver(update);
-    project.observe(document.documentElement,{attributes:true,attributeFilter:["data-mzt-reduce-motion"]});
+    const unsubscribe=observeMotionPreference(preference,update);
     return ()=>{
       cancelAnimationFrame(frame);window.removeEventListener("scroll",update);window.removeEventListener("resize",update);
-      media.removeEventListener("change",update);preference.reduced.removeEventListener("change",update);project.disconnect();
+      media.removeEventListener("change",update);unsubscribe();
     };
   },[]);
   return <><span ref={marker} className="mzt-spatial-header-marker" aria-hidden="true"/>

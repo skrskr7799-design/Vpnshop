@@ -452,7 +452,7 @@
   vector-effect: non-scaling-stroke;
 }
 .oc {
-  --sp: cubic-bezier(0.3, 1.35, 0.5, 1);
+  --sp: var(--mz-motion-claude-spring);
   --m: ui-monospace, monospace;
   --ink: var(--mz-text);
   --mute: var(--mz-muted);

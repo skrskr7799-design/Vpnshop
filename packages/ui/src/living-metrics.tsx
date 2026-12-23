@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import { metricMotionDuration, motionPreference } from "./motion-policy";
+import { metricMotionDuration, motionPreference, runMotionFrames } from "./motion-policy";
 
 export const metricCount = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
@@ -22,7 +22,8 @@ export function LivingMetric({ value, format }: { value: number; format: (value:
     const node = visual.current;
     if (!node) return;
     const final = format(value);
-    const { reduced, allowed: motionAllowed } = motionPreference();
+    const preference = motionPreference();
+    const motionAllowed = preference.allowed;
     const paint = (text: string) => {
       // Assigning the same textContent still replaces the DOM text node.
       if (node.textContent !== text) node.textContent = text;
@@ -33,37 +34,15 @@ export function LivingMetric({ value, format }: { value: number; format: (value:
       rect.bottom <= 0 || rect.top >= window.innerHeight || rect.right <= 0 || rect.left >= window.innerWidth) return;
     const duration = metricMotionDuration(node);
     if (!duration) return;
-    let frame = 0;
-    let active = true;
     const start = performance.now();
     paint(format(from));
-    const visibility = () => { if (document.visibilityState !== "visible") finish(); };
-    const stop = () => {
-      if (!active) return;
-      active = false;
-      cancelAnimationFrame(frame);
-      document.removeEventListener("visibilitychange", visibility);
-      reduced.removeEventListener("change", finish);
-    };
-    const finish = () => {
-      if (!active) return;
-      stop();
-      paint(final);
-    };
-    const step = (now: number) => {
-      if (!active) return;
-      if (!motionAllowed()) { finish(); return; }
+    // Disposal does not write a stale final value on a new committed count.
+    return runMotionFrames(now => {
       const progress = Math.min(1, Math.max(0, (now - start) / duration));
-      if (progress >= 1) { finish(); return; }
+      if (progress >= 1) return false;
       paint(format(interpolateMetric(from, value, progress)));
-      frame = requestAnimationFrame(step);
-    };
-    document.addEventListener("visibilitychange", visibility);
-    reduced.addEventListener("change", finish);
-    frame = requestAnimationFrame(step);
-    // On a new committed value, its own layout effect paints the new result.
-    // Do not write a stale final value during cleanup or after unmount.
-    return stop;
+      return true;
+    }, () => paint(final), preference);
   }, [value, format]);
   return <span className="mz-living-metric" data-metric-value={value}>
     <span className="mz-visually-hidden mz-metric-actual">{format(value)}</span>

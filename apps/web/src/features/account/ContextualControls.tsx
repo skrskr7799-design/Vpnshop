@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, Card, FormField, Input, buttonClass } from "@vpn/ui";
-import { motionPreference } from "@vpn/ui/motion/policy";
+import { motionPreference, runMotionFrames } from "@vpn/ui/motion/policy";
 import { Link } from "react-router";
 import { formatInteger } from "@vpn/shared/format/number";
 import { date } from "./account";
@@ -34,28 +34,17 @@ export function SecretCopyField({ label,value }: { label:string; value:string })
     const preference=motionPreference();
     if(!preference.allowed()){setCount(value.length);return;}
     const start=performance.now();
-    let frame=0;
     // Original Claude cadence: three characters per 28 ms. Bound very long
     // URLs to 1.5 seconds and never animate before explicit authorization.
     const duration=Math.min(1500,Math.ceil(value.length/3)*28);
-    const finish=()=>{cancelAnimationFrame(frame);setCount(value.length);};
-    const step=(now:number)=>{
-      if(!preference.allowed() || now-start>=duration){finish();return;}
+    return runMotionFrames(now=>{
+      if(now-start>=duration)return false;
       const next=duration<Math.ceil(value.length/3)*28
         ? Math.floor((now-start)/duration*value.length)
         : Math.floor((now-start)/28)*3;
       setCount(Math.min(value.length,next));
-      frame=requestAnimationFrame(step);
-    };
-    const visibility=()=>{if(document.hidden)finish();};
-    document.addEventListener("visibilitychange",visibility);
-    preference.reduced.addEventListener("change",finish);
-    frame=requestAnimationFrame(step);
-    return ()=>{
-      cancelAnimationFrame(frame);
-      document.removeEventListener("visibilitychange",visibility);
-      preference.reduced.removeEventListener("change",finish);
-    };
+      return true;
+    },()=>setCount(value.length),preference);
   },[shown,value]);
   async function copy() {
     if(busy.current)return;

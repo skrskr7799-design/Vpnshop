@@ -5,7 +5,7 @@
   --mz-motion-local-cycles: 3;
   --mz-motion-opening: 1800ms;
   --mz-motion-opening-cycles: 2;
-  --mz-motion-opening-ease: cubic-bezier(.3,1.35,.5,1);
+  --mz-motion-opening-ease: var(--mz-motion-claude-spring);
   --mz-motion-genesis: 3000ms;
   --mz-motion-genesis-cycles: 1;
   --mz-motion-metrics: 900ms;
@@ -17,6 +17,9 @@
   --mz-motion-switch-color: 250ms;
   --mz-motion-action-morph: 450ms;
   --mz-motion-island: 550ms;
+  --mz-motion-action-color: 300ms;
+  --mz-motion-action-label: 200ms;
+  --mz-motion-action-spinner: 700ms;
 }
 
 /* Claude “Переключатели: два характера”. Shared native state, two

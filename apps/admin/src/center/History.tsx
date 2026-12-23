@@ -1,5 +1,6 @@
 import { Fragment, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { Button } from "@vpn/ui";
+import { runMotionFrames } from "@vpn/ui/motion/policy";
 import { Slider, C, V, O, G, S } from "./Figures";
 import { show, states, title, useRead, type Definition, type Series } from "./data";
 import { TimePleat } from "./Completion";
@@ -76,7 +77,7 @@ export function Trace({
 function Spring({ a, start, step, unit }: { a: Samples; start: number; step: number; unit: string }) {
   const target = useRef(0.3),
     head = useRef<HTMLElement>(null),
-    frame = useRef(0),
+    cancelMotion = useRef<(() => void) | null>(null),
     pos = useRef(0.3),
     speed = useRef(0);
   const [fraction, set] = useState(0.3);
@@ -84,35 +85,32 @@ function Spring({ a, start, step, unit }: { a: Samples; start: number; step: num
   function move(value: number) {
     target.current = Math.min(1, Math.max(0, value));
     set(target.current);
-    if (frame.current) return;
+    if (cancelMotion.current) return;
     let last = performance.now() - 16;
-    function tick(t: number) {
-      if (!head.current) return;
+    let settled = false;
+    const cancel = runMotionFrames(t => {
+      if (!head.current) return false;
       if (t - last >= 16) {
         last = t;
         speed.current = (speed.current + (target.current - pos.current) * 0.12) * 0.78;
         pos.current += speed.current;
-        if (
-          matchMedia("(prefers-reduced-motion:reduce)").matches ||
-          Math.abs(pos.current - target.current) + Math.abs(speed.current) < 0.0001
-        ) {
-          pos.current = target.current;
-          speed.current = 0;
-          frame.current = 0;
-        }
+        if (Math.abs(pos.current - target.current) + Math.abs(speed.current) < 0.0001) return false;
         head.current.style.left = pos.current * 100 + "%";
       }
-      if (frame.current) frame.current = requestAnimationFrame(tick);
-    }
-    frame.current = requestAnimationFrame(tick);
+      return true;
+    }, () => {
+      settled = true;
+      cancelMotion.current = null;
+      pos.current = target.current;
+      speed.current = 0;
+      if (head.current) head.current.style.left = pos.current * 100 + "%";
+    });
+    if (!settled) cancelMotion.current = cancel;
   }
-  useEffect(
-    () => () => {
-      cancelAnimationFrame(frame.current);
-      frame.current = 0;
-    },
-    [],
-  );
+  useEffect(() => () => {
+    cancelMotion.current?.();
+    cancelMotion.current = null;
+  }, []);
   const text = time(start + i * step) + " · " + (a[i] == null ? "нет замера" : show(a[i], unit));
   return (
     <>

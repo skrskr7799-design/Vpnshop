@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { runMotionFrames } from "@vpn/ui/motion/policy";
 
 const clamp = (n: number) => Math.min(1, Math.max(0, n));
 
@@ -8,45 +9,47 @@ export function useStudyMotion() {
   const [fraction, display] = useState(0);
   const [targetPercent, targetDisplay] = useState(0);
   const value = useRef(0), target = useRef(0), velocity = useRef(0);
-  const frame = useRef(0), stamp = useRef(0);
+  const cancelMotion = useRef<(() => void) | null>(null), stamp = useRef(0);
   const drag = useRef<{ x: number; start: number; width: number; moved: boolean } | null>(null);
   function publish() {
     display(clamp(value.current));
   }
   function stop() {
-    cancelAnimationFrame(frame.current);
-    frame.current = 0;
+    cancelMotion.current?.();
+    cancelMotion.current = null;
+  }
+  function settle() {
+    cancelMotion.current = null;
+    value.current = target.current;
+    velocity.current = 0;
+    publish();
   }
   function tick(ms: number) {
-    frame.current = 0;
     const dt = Math.min(.032, (ms - stamp.current) / 1000 || .016);
     stamp.current = ms;
     velocity.current += (target.current - value.current) * 220 * dt;
     velocity.current *= Math.exp(-19 * dt);
     value.current += velocity.current * dt;
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches ||
-        Math.abs(value.current - target.current) + Math.abs(velocity.current) < .001) {
-      value.current = target.current;
-      velocity.current = 0;
-    } else frame.current = requestAnimationFrame(tick);
+    if (Math.abs(value.current - target.current) + Math.abs(velocity.current) < .001) return false;
     publish();
+    return true;
   }
   function aim(q: number, instant = false) {
     target.current = clamp(q);
     targetDisplay(Math.round(target.current * 100));
-    if (instant || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (instant) {
       stop();
-      velocity.current = 0;
-      value.current = target.current;
-      publish();
-    } else if (!frame.current) {
+      settle();
+    } else if (!cancelMotion.current) {
       stamp.current = performance.now();
-      frame.current = requestAnimationFrame(tick);
+      let settled = false;
+      const cancel = runMotionFrames(tick, () => { settled = true; settle(); });
+      if (!settled) cancelMotion.current = cancel;
     }
   }
   useEffect(() => () => {
-    cancelAnimationFrame(frame.current);
-    frame.current = 0;
+    cancelMotion.current?.();
+    cancelMotion.current = null;
     drag.current = null;
   }, []);
   const pointer = {
