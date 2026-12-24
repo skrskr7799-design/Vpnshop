@@ -31,7 +31,14 @@ export function createReadAdmission(realm: Realm, now = () => Math.floor(perform
   const handlers = new ResourceLane({active:realm==="public"?8:4,waiting:0,waitMs:1});
   const earlySeen = new WeakSet<FastifyRequest>(), actorSeen = new WeakSet<FastifyRequest>();
   const handlerSeen = new WeakSet<FastifyRequest>();
-  const counts = {aggregateDenied:0,sourceDenied:0,actorDenied:0,actorAdmitted:0,handlerDenied:0};
+  const decisions = {
+    aggregate: {admitted:0,quota:0,capacity:0},
+    source: {admitted:0,quota:0,capacity:0},
+    actor: {admitted:0,quota:0,capacity:0},
+  };
+  function record(stage: keyof typeof decisions, decision: Decision) {
+    decisions[stage][decision.allowed ? "admitted" : decision.reason]++;
+  }
 
   function deny(reply: FastifyReply, decision: Extract<Decision,{allowed:false}>): never {
     reply.header("Retry-After",String(Math.max(1,Math.ceil(decision.retryAfterMs/1000))));
@@ -43,9 +50,11 @@ export function createReadAdmission(realm: Realm, now = () => Math.floor(perform
     earlySeen.add(req);
     const at=now();
     const total=aggregate.take("all",at);
-    if(!total.allowed){counts.aggregateDenied++;deny(reply,total);}
+    record("aggregate",total);
+    if(!total.allowed)deny(reply,total);
     const source=sources.take(resolvedSourceKey(req.ip),at);
-    if(!source.allowed){counts.sourceDenied++;deny(reply,source);}
+    record("source",source);
+    if(!source.allowed)deny(reply,source);
   }
   async function actor(req: FastifyRequest, reply: FastifyReply) {
     if(actorSeen.has(req))return;
@@ -53,8 +62,8 @@ export function createReadAdmission(realm: Realm, now = () => Math.floor(perform
     const key=verifiedActorKey(realm,req);
     if(!key)throw new AppError(401,"UNAUTHENTICATED");
     const decision=actors.take(key,now());
-    if(!decision.allowed){counts.actorDenied++;deny(reply,decision);}
-    counts.actorAdmitted++;
+    record("actor",decision);
+    if(!decision.allowed)deny(reply,decision);
   }
   function observe(route: RouteOptions) {
     const methods=Array.isArray(route.method)?route.method:[route.method];
@@ -74,11 +83,13 @@ export function createReadAdmission(realm: Realm, now = () => Math.floor(perform
       handlerSeen.add(req);
       const result=await handlers.run(()=>handler.call(this,req,reply));
       if(!result.admitted){
-        counts.handlerDenied++;
         throw new AppError(503,"ADMISSION_CAPACITY",1);
       }
       return result.value;
     };
   }
-  return {observe,snapshot:()=>({counts:{...counts},sourceKeys:sources.size,actorKeys:actors.size,handlers:handlers.snapshot()})};
+  return {observe,snapshot:()=>({decisions:{aggregate:{...decisions.aggregate},source:{...decisions.source},actor:{...decisions.actor}},
+    sourceKeys:sources.size,sourceLimit:sources.capacity,actorKeys:actors.size,actorLimit:actors.capacity,handlers:handlers.snapshot()})};
 }
+
+export type ReadAdmissionSnapshot = ReturnType<ReturnType<typeof createReadAdmission>["snapshot"]>;

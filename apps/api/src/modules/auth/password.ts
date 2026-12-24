@@ -15,6 +15,9 @@ let passwordAdmission: ResourceLane | undefined = configuredSlots.data
   ? new ResourceLane({ active: configuredSlots.data, waiting: 0, waitMs: 1 })
   : undefined;
 
+// Observation only; no native work, credentials or dynamic keys in the snapshot.
+export function passwordAdmissionSnapshot() { return passwordAdmission?.snapshot() ?? null; }
+
 async function runPasswordWork<T>(task: () => Promise<T>): Promise<T> {
   const lane = passwordAdmission;
   if (!lane) return task();

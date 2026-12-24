@@ -15,6 +15,8 @@ import { runtimeMetadata } from "../../config/product";
 import { env, isProd } from "../../config/env";
 import { AppError } from "../../lib/errors";
 import { createReadAdmission } from "../../lib/read-admission";
+import { renderAdmissionMetrics } from "../../lib/admission-metrics";
+import { passwordAdmissionSnapshot } from "../auth/password";
 import { registerErrorHandler } from "../../lib/error-handler";
 import { registerCommandProtocol } from "./commands";
 import { staffCommands, staffRoutes } from "./staff";
@@ -37,6 +39,7 @@ export type AdminAppOptions = DashboardDeps & {
   /** Disposable research only; never configured in the deployed entrypoint. */
   researchRouteObserver?: (route: RouteOptions) => void;
   researchAdmissionClock?: () => number;
+  researchMetricsObserver?: (scrape: () => string) => void;
   assignmentPanel?: AssignmentPanel;
   /** Для тестов: переопределяет ADMIN_ALLOWED_CIDRS */
   allowedCidrs?: string[];
@@ -46,7 +49,7 @@ export type AdminAppOptions = DashboardDeps & {
 
 // Отдельный сервер админки: своя кука, свой origin, свой порт. Публичный API этих маршрутов не содержит вообще.
 export async function buildAdminApp(options: AdminAppOptions) {
-  if ((options.researchRouteObserver || options.researchAdmissionClock) && env.NODE_ENV !== "test") throw new Error("Research route observer is test-only");
+  if ((options.researchRouteObserver || options.researchAdmissionClock || options.researchMetricsObserver) && env.NODE_ENV !== "test") throw new Error("Research route observer is test-only");
   const cidrs = options.allowedCidrs ?? env.ADMIN_ALLOWED_CIDRS;
   const origin = new URL(env.ADMIN_ORIGIN);
   if (isProd && (!cidrs.length || origin.protocol !== "https:" || origin.origin !== env.ADMIN_ORIGIN ||
@@ -67,11 +70,11 @@ export async function buildAdminApp(options: AdminAppOptions) {
     genReqId: telemetryRequestId,
   });
   if (options.researchRouteObserver) app.addHook("onRoute", options.researchRouteObserver);
-  if (env.READ_ADMISSION_MODE === "verified-read-v1") {
-    const admission = createReadAdmission("admin", options.researchAdmissionClock);
-    app.addHook("onRoute", admission.observe);
-  }
-  const metrics = addHttpTelemetry(app);
+  const admission = env.READ_ADMISSION_MODE === "verified-read-v1"
+    ? createReadAdmission("admin", options.researchAdmissionClock) : null;
+  if (admission) app.addHook("onRoute", admission.observe);
+  const metrics = addHttpTelemetry(app, () => renderAdmissionMetrics(admission?.snapshot() ?? null, passwordAdmissionSnapshot()));
+  options.researchMetricsObserver?.(metrics);
   app.addHook("onListen", async () => startMetrics(metrics));
   registerErrorHandler(app);
   setDrain(app);

@@ -28,14 +28,16 @@ export function observeOAuthCallback(req: FastifyRequest, provider: "google" | "
   req.log.info({ requestId: req.id, provider, mode, checkpoint, result }, "oauth_callback_observation");
 }
 
-export function addHttpTelemetry(app: FastifyInstance) {
+export function addHttpTelemetry(app: FastifyInstance, extraMetrics: () => string = () => "") {
   const requests = new Map<string, number>();
   const histogram = new Map<string, Histogram>();
   let persistenceFailures = 0;
   let webhookRequests = 0;
+  const selectedStatus = {429:0,503:0};
   app.addHook("onResponse", async (req, reply) => {
     const route = req.routeOptions.url ?? "unmatched";
     const kind = category(route);
+    if (reply.statusCode === 429 || reply.statusCode === 503) selectedStatus[reply.statusCode]++;
     const result = reply.statusCode >= 500 ? "5xx" : reply.statusCode >= 400 ? "4xx" : "ok";
     const correlation = req.headers["x-request-id"];
     const correlationId = typeof correlation === "string" && /^[a-f0-9]{32}$/.test(correlation) ? correlation : req.id;
@@ -73,6 +75,10 @@ export function addHttpTelemetry(app: FastifyInstance) {
     `mzt_webhook_requests_total ${webhookRequests}`,
     "# TYPE mzt_webhook_persistence_failures_total counter",
     `mzt_webhook_persistence_failures_total ${persistenceFailures}`,
+    "# TYPE mzt_http_selected_status_total counter",
+    `mzt_http_selected_status_total{status="429"} ${selectedStatus[429]}`,
+    `mzt_http_selected_status_total{status="503"} ${selectedStatus[503]}`,
+    extraMetrics(),
   ].join("\n") + "\n";
 }
 

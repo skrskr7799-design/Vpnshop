@@ -36,6 +36,7 @@ export class AdmissionBudget {
   }
 
   get size() { return this.buckets.size; }
+  get capacity() { return this.policy.maxKeys; }
 
   take(key: string, nowMs: number): Decision {
     if (!key || key.length > 256 || !Number.isSafeInteger(nowMs) || nowMs < 0) {

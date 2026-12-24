@@ -33,7 +33,7 @@ export class ResourceLane {
   }
 
   snapshot() {
-    return {active:this.active,waiting:this.queue.length,peakActive:this.peakActive,peakWaiting:this.peakWaiting,
+    return {active:this.active,waiting:this.queue.length,activeLimit:this.limits.active,peakActive:this.peakActive,peakWaiting:this.peakWaiting,
       started:this.started,completed:this.completed,closed:this.closed,refusals:{...this.refusals}};
   }
 
