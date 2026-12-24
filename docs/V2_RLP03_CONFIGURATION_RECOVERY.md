@@ -10,3 +10,5 @@ Baseline f4b635167167af55323502aee7b1580663e684fb, all six workflows green. Owne
 
 ## Corrective pass — clock ownership
 Exact 8d5eb15ae807fe30d4761781e665a8d99b3f890f: resource research, production probe, deployment, infrastructure and rehearsal PASS; both Toolchain jobs 51571320634 and 51571335145 stopped at shared TS2304 (performance not declared in ES2023-only shared tsconfig). Shared Retry-After functions now require caller-provided clock values; browser call sites use Date.now()/performance.now(), tests use deterministic numeric timestamps including exact expiry. No browser or Node global types added to shared, no compiler relaxation, no changed admission policy or mutation semantics. Full exact-head CI remains required.
+
+RLP-03A corrected 5894eb08f63a8fbfd14b3ee7aac579c93166f49f: all seven workflows PASS (51577506790,51577506939,51577519053,51577518649,51577518370,51577518399,51577518340). Shared clock ownership fix accepted.

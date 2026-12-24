@@ -1130,7 +1130,7 @@ class Deployment:
                  "LINK_MODE", "ADMIN_ACCESS_MODE", "RESOURCE_PROFILE", "MZT_ENABLE_LOCAL_BACKUP",
                  "MZT_ENABLE_OFFSITE", "MZT_ENABLE_SMTP_EGRESS", "REMNAWAVE_ENABLED",
                  "REMNAWAVE_REVISION_MODE", "REMNAWAVE_TRUSTED_PROXY_HEADERS", "MZT_ENABLE_PANEL_EGRESS",
-                 "PUBLIC_PASSWORD_ADMISSION_SLOTS", "ADMIN_PASSWORD_ADMISSION_SLOTS"}
+                 "PUBLIC_PASSWORD_ADMISSION_SLOTS", "ADMIN_PASSWORD_ADMISSION_SLOTS", "READ_ADMISSION_MODE"}
         changes = {}
         for old, new in zip(self.config_paths(former), self.config_paths(candidate)):
             previous = api.read_settings(old)
@@ -2582,6 +2582,8 @@ class ConfigurationEditor:
                   "Activation requires service recreation; full-stack resource qualification is still required.")
         self.value("PUBLIC_PASSWORD_ADMISSION_SLOTS", "Public password slots", "0", ("0", "1", "2"))
         self.value("ADMIN_PASSWORD_ADMISSION_SLOTS", "Admin password slots", "0", ("0", "1", "2"))
+        if hasattr(self.api, "READ_ADMISSION"):
+            self.value("READ_ADMISSION_MODE", "Verified read admission (experimental)", "legacy", ("legacy", "verified-read-v1"))
 
     def mail(self):
         if self.value("MZT_ENABLE_SMTP_EGRESS", "SMTP egress (1=on, 0=off)", "0", ("0", "1")) == "1":

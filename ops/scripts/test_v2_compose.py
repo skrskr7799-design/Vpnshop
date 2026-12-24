@@ -493,6 +493,19 @@ class Deployment(unittest.TestCase):
                 self.rejects(role, base | {"PUBLIC_PASSWORD_ADMISSION_SLOTS": invalid}, "Invalid PUBLIC_PASSWORD_ADMISSION_SLOTS")
         self.rejects("edge", CONFIG["edge", "private"] | {"ADMIN_PASSWORD_ADMISSION_SLOTS": "1"}, "unsupported")
 
+    def test_verified_read_admission_is_explicit_and_role_scoped(self):
+        for role in ("single", "core"):
+            base = CONFIG[role, "private"]
+            defaults = self.render(role, base)
+            enabled = self.render(role, base | {"READ_ADMISSION_MODE": "verified-read-v1"})
+            for service in ("public-api", "admin-api"):
+                self.assertEqual(defaults["services"][service]["environment"]["READ_ADMISSION_MODE"], "legacy")
+                self.assertEqual(enabled["services"][service]["environment"]["READ_ADMISSION_MODE"], "verified-read-v1")
+            for service in ("worker", "db"):
+                self.assertNotIn("READ_ADMISSION_MODE", enabled["services"][service].get("environment", {}))
+            self.rejects(role, base | {"READ_ADMISSION_MODE": "true"}, "Invalid READ_ADMISSION_MODE")
+        self.rejects("edge", CONFIG["edge", "private"] | {"READ_ADMISSION_MODE": "verified-read-v1"}, "unsupported")
+
     def test_product_config_has_one_authority_and_validates_dependencies(self):
         base = CONFIG["single", "private"]
         brand = 'Бренд "Север"'
