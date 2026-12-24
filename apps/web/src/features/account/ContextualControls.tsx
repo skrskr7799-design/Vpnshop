@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button, Card, FormField, IconButton, Input, buttonClass } from "@vpn/ui";
 import { CheckIcon, CopyIcon, EyeIcon, EyeOffIcon } from "@vpn/ui/atelier";
 import { motionPreference, runMotionFrames } from "@vpn/ui/motion/policy";
@@ -18,6 +18,13 @@ export function SecretCopyField({ label,value }: { label:string; value:string })
   const busy=useRef(false);
   const copyReset=useRef<ReturnType<typeof setTimeout>|null>(null);
   const mounted=useRef(false);
+  const copyButton=useRef<HTMLButtonElement>(null);
+  const restoreCopyFocus=useRef(false);
+  useLayoutEffect(()=>{
+    if(pending || !restoreCopyFocus.current)return;
+    restoreCopyFocus.current=false;
+    if(document.activeElement===document.body)copyButton.current?.focus();
+  },[pending]);
   function clearFeedback() {
     if (copyReset.current!==null) clearTimeout(copyReset.current);
     copyReset.current=null;
@@ -49,7 +56,7 @@ export function SecretCopyField({ label,value }: { label:string; value:string })
   },[shown,value]);
   async function copy() {
     if(busy.current)return;
-    busy.current=true;setPending(true);clearFeedback();
+    busy.current=true;restoreCopyFocus.current=document.activeElement===copyButton.current;setPending(true);clearFeedback();
     try {
       await navigator.clipboard.writeText(value);
       if(!mounted.current)return;
@@ -68,9 +75,9 @@ export function SecretCopyField({ label,value }: { label:string; value:string })
       <IconButton icon={shown ? EyeOffIcon : EyeIcon} label={shown ? "Скрыть текст ссылки" : "Показать текст ссылки"}
         title={shown ? "Скрыть текст ссылки" : "Показать текст ссылки"}
         aria-pressed={shown} onClick={()=>{
-          setCount(0);setShown(!shown);clearFeedback();
+          setCount(0);setShown(current=>!current);clearFeedback();
         }}/>
-      <Button variant="quiet" compact className="mz-icon-button mzt-secret-clipboard" data-copied={feedback==="success" || undefined}
+      <Button ref={copyButton} variant="quiet" compact className="mz-icon-button mzt-secret-clipboard" data-copied={feedback==="success" || undefined}
         aria-label="Копировать ссылку" title={feedback==="success" ? "Скопировано" : "Копировать ссылку"}
         loading={pending} disabled={pending} onClick={()=>void copy()}>
         {!pending && (feedback==="success" ? <CheckIcon size={20}/> : <CopyIcon size={20}/>)}

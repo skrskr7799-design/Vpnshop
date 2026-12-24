@@ -17,7 +17,7 @@ import { panelAccessStatus } from "@vpn/ui/status/registry/access";
 import { connectionPresentation } from "./status-presentation";
 import { Button, Card, ConfirmDialog, ConfirmationBridge, LivingActionStatus, IconButton, InfoTip, PageHeader, PlatformSelector, type PlatformChoice, buttonClass } from "@vpn/ui";
 import qrcode from "qrcode-generator";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { Link } from "react-router";
 import { useProductConfig } from "../../config";
 import type { OwnerDevices, OwnerSubscription, PanelAccessManagement } from "@vpn/shared";
@@ -47,6 +47,9 @@ export function ConnectionCard({ compact = false, canChooseTariff = false, discl
   const [message, setMessage] = useState<ErrorPresentation | null>(null);
   const requestRef = useRef<AbortController>(null);
   const revealButton = useRef<HTMLButtonElement>(null);
+  const privateRoot = useRef<HTMLDivElement>(null);
+  const focusDisclosure = useRef(false);
+  const restoreRevealFocus = useRef(false);
   const delivery = sub ? displayDelivery(sub) : null;
   const allowed = sub?.linkAllowed !== false;
   const ready = disclosureOpen && allowed && !rotationPending && !query.isError && delivery === "READY" && sub?.rightStatus === "ACTIVE";
@@ -55,19 +58,37 @@ export function ConnectionCard({ compact = false, canChooseTariff = false, discl
   const visible = ready && revealed?.id === periodId ? revealed : null;
   useEffect(() => {
     setRevealed(current => ready && current?.id === periodId ? current : null);
-    const hide = () => { requestRef.current?.abort(); setRevealed(null); };
+    const hide = () => { focusDisclosure.current=false; restoreRevealFocus.current=false; requestRef.current?.abort(); setRevealed(null); };
     window.addEventListener("pagehide", hide);
     return () => { window.removeEventListener("pagehide", hide); requestRef.current?.abort(); };
   }, [ready, periodId]);
+  // Restore focus only for an intentional handoff or expiry of a focused
+  // private control. Never steal focus from another action while awaiting I/O.
+  useLayoutEffect(() => {
+    if (visible) {
+      if (focusDisclosure.current && document.activeElement===document.body) {
+        privateRoot.current?.querySelector<HTMLButtonElement>(".mzt-secret-rail button[aria-pressed]")?.focus();
+      }
+      focusDisclosure.current=false;
+    } else {
+      if (restoreRevealFocus.current && ready) revealButton.current?.focus();
+      restoreRevealFocus.current=false;
+      if (!ready) focusDisclosure.current=false;
+    }
+  }, [visible,ready]);
   useEffect(() => {
     if (!visible) return;
-    const t = setTimeout(() => setRevealed(null), 60_000);
+    const t = setTimeout(() => {
+      restoreRevealFocus.current=Boolean(privateRoot.current?.contains(document.activeElement));
+      setRevealed(null);
+    }, 60_000);
     return () => clearTimeout(t);
   }, [visible]);
   async function reveal() {
     if (!periodId || !ready || requestRef.current) return;
     const controller = new AbortController();
     requestRef.current = controller;
+    focusDisclosure.current=document.activeElement===revealButton.current;
     setPending(true); setMessage(null);
     try {
       const { subscriptionUrl: url } = await request<{ subscriptionUrl: string }>("/me/subscription/access", { method: "POST", body: {}, signal: controller.signal });
@@ -75,6 +96,7 @@ export function ConnectionCard({ compact = false, canChooseTariff = false, discl
       if (controller.signal.aborted) return;
       setRevealed({ id: periodId, url });
     } catch (err) {
+      focusDisclosure.current=false;
       if (controller.signal.aborted) return;
       setRevealed(null);
       setMessage(accountError(err, "read"));
@@ -106,16 +128,16 @@ export function ConnectionCard({ compact = false, canChooseTariff = false, discl
       </div>
       {compact && <>{revealAction}<div className="mzt-overview-footer">{status}{!sub && canChooseTariff && <Link className="mzt-inline-link" to="/account/plans">Выбрать тариф <ArrowRightIcon size={15}/></Link>}</div></>}
       {message && <ErrorSignal presentation={message} />}
-      {visible && <PrivateConnection key={visible.id} value={visible.url} onHide={() => {
+      {visible && <PrivateConnection key={visible.id} value={visible.url} rootRef={privateRoot} onHide={() => {
+        restoreRevealFocus.current=true;
         setRevealed(null);
-        requestAnimationFrame(() => revealButton.current?.focus());
       }}/>}
     </Card>}
   </>;
 }
 
 /** Exists only during authorized disclosure. Generate QR on demand. */
-function PrivateConnection({ value, onHide }: { value: string; onHide: () => void }) {
+function PrivateConnection({ value, onHide, rootRef }: { value: string; onHide: () => void; rootRef: Ref<HTMLDivElement> }) {
   const id = useId();
   const [visible, setVisible] = useState<{ qr: ReturnType<typeof makeQr> } | null>(null);
   const [qrError, setQrError] = useState(false);
@@ -125,7 +147,7 @@ function PrivateConnection({ value, onHide }: { value: string; onHide: () => voi
     try { setVisible({ qr: makeQr(value) }); }
     catch { setQrError(true); }
   }
-  return <div className="mzt-private">
+  return <div className="mzt-private" ref={rootRef}>
     <p className="mz-muted">Ссылка даёт доступ к вашей подписке. Данные скроются через минуту.</p>
     <SecretCopyField label="Ссылка подписки" value={value}/>
     <div className="mzt-private-actions">

@@ -65,6 +65,7 @@ let deviceRequests = 0;
 let managementCalls=0, managementKey, managementBody, managementAction, failManagementRead=false;
 let holdManagementResponse;
 let accessRequests = 0;
+let holdAccessResponse = false, completedAccessResponses = 0;
 let slowOverview = false;
 let longSessionFacts = false;
 let otherSessionFixture = false;
@@ -283,7 +284,12 @@ const server = createServer(async (req, res) => {
     } });
   }
   if (path === "/api/me/subscription/periods") return json(page([period]));
-  if (path === "/api/me/subscription/access") { accessRequests++; return json({ subscriptionUrl: url }); }
+  if (path === "/api/me/subscription/access") {
+    accessRequests++;
+    for(let i=0;holdAccessResponse&&i<200;i++)await delay(50);
+    completedAccessResponses++;
+    return json({subscriptionUrl:url});
+  }
   if (path === "/api/me/support/cases" && req.method === "GET") return json(page(ticket ? [ticket] : []));
   if (path.endsWith("/read") && req.method === "POST") {
     req.resume();
@@ -911,8 +917,25 @@ try {
   // Route remount resets local QR disclosure; only the submitted access attempt survives.
   await click("Подключить другое устройство");
   await until(text("Показать ссылку"));
-  await click("Показать ссылку");
+  const revealControl=`[...document.querySelectorAll(".mzt-connect-details button")].find(b=>b.textContent.trim()==="Показать ссылку")`;
+  const beforeCancelled=accessRequests, completedBefore=completedAccessResponses;
+  holdAccessResponse=true;
+  try {
+    await evaluate(`(()=>{const b=${revealControl};b.click();b.click();})()`);
+    for(let i=0;accessRequests===beforeCancelled&&i<100;i++)await delay(20);
+    assert.equal(accessRequests,beforeCancelled+1,"Rapid disclosure clicks share one request");
+    await evaluate('document.querySelector(".mzt-connect-details > summary").click()');
+    await until('!document.querySelector(".mzt-connect-details").open');
+    await evaluate('document.querySelector(".mzt-connect-details > summary").click()');
+    await until('document.querySelector(".mzt-connect-details").open');
+  } finally {holdAccessResponse=false;}
+  for(let i=0;completedAccessResponses===completedBefore&&i<100;i++)await delay(20);
+  assert.equal(completedAccessResponses,completedBefore+1);
+  await until(`Boolean((${revealControl})&&! (${revealControl}).disabled)`);
+  assert.ok(await evaluate('!document.querySelector(".mzt-private,.mzt-qr")'),"Late response after closure cannot disclose a secret");
+  await evaluate(`(()=>{const b=${revealControl};b.focus();b.click();})()`);
   await until('Boolean(document.querySelector(".mzt-secret-copy input"))');
+  await until('document.activeElement.matches(".mzt-secret-rail button[aria-pressed]")');
   assert.ok(await evaluate('!document.querySelector(".mzt-qr")'), "QR is not created until requested");
   const secretGeometry = '(()=>{const rail=document.querySelector(".mzt-secret-rail"),input=rail.querySelector("input"),buttons=[...rail.querySelectorAll("button")],r=rail.getBoundingClientRect(),a=input.getBoundingClientRect();return buttons.length===2&&buttons.every(b=>{const q=b.getBoundingClientRect();return q.width>=44&&q.height>=44&&Math.abs(q.top+q.height/2-a.top-a.height/2)<1&&q.right<=r.right&&getComputedStyle(b).backgroundImage==="none";})&&a.width>0&&rail.scrollWidth<=rail.clientWidth+1;})()';
   for (const width of [320,360,390,768,1440]) {
@@ -923,22 +946,43 @@ try {
   }
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
   await contextualShot("pp01-secret-masked",".mzt-private");
+  const qrSize='(()=>{const r=document.querySelector(".mzt-private-qr-toggle").getBoundingClientRect();return [r.width,r.height]})()';
+  const qrClosedSize=await evaluate(qrSize);
   await click("Показать QR");
   await until('Boolean(document.querySelector("svg.mzt-qr path"))');
+  assert.deepEqual(await evaluate(qrSize),qrClosedSize,"QR command retains its slot on open");
   await contextualShot("pp01-qr-open",".mzt-private");
   await click("Скрыть QR");
   await until('!document.querySelector(".mzt-qr")');
+  assert.deepEqual(await evaluate(qrSize),qrClosedSize,"QR command retains its slot on close");
   await fit();
   await send("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
   const secretInput=".mzt-secret-copy input";
   assert.notEqual(await evaluate(`document.querySelector(${JSON.stringify(secretInput)}).value`),url,"Secret text starts masked");
+  await evaluate('(()=>{const b=document.querySelector(".mzt-secret-rail button[aria-pressed]");b.click();b.click();})()');
+  await until('document.querySelector(".mzt-secret-rail button[aria-pressed]").getAttribute("aria-pressed")==="false"');
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(secretInput)}).value`),"••••••••••••••••","Rapid eye toggles end masked");
   await evaluate(`document.querySelector('.mzt-secret-rail button[aria-label="Показать текст ссылки"]').click()`);
   await until(`document.querySelector(${JSON.stringify(secretInput)}).value===${JSON.stringify(url)}`);
   assert.ok(await evaluate(secretGeometry),"Long revealed text does not move the actions");
   await evaluate(`document.querySelector('.mzt-secret-rail button[aria-label="Скрыть текст ссылки"]').click()`);
   await until(`document.querySelector(${JSON.stringify(secretInput)}).value!==${JSON.stringify(url)}`);
-  await evaluate('document.querySelector(".mzt-secret-clipboard").click()');
-  await until('Boolean(document.querySelector(".mzt-secret-clipboard[data-copied]"))');
+  // Gate the actual native clipboard call, not its outcome, to inspect the
+  // pending state and verify that rapid repeats never cause duplicate writes.
+  await evaluate(`(()=>{const clipboard=navigator.clipboard,native=clipboard.writeText.bind(clipboard);
+    window.__pp04CopyCalls=0;clipboard.writeText=value=>{window.__pp04CopyCalls++;return new Promise((resolve,reject)=>{
+      window.__pp04ReleaseCopy=()=>native(value).then(resolve,reject);
+    });};const b=document.querySelector(".mzt-secret-clipboard");b.focus();b.click();b.click();})()`);
+  try {
+    await until('document.querySelector(".mzt-secret-clipboard").disabled');
+    assert.equal(await evaluate('window.__pp04CopyCalls'),1);
+    assert.ok(await evaluate(secretGeometry),"Pending clipboard retains icon slot");
+    await evaluate('window.__pp04ReleaseCopy()');
+    await until('Boolean(document.querySelector(".mzt-secret-clipboard[data-copied]"))');
+    await until('document.activeElement.matches(".mzt-secret-clipboard")');
+  } finally {
+    await evaluate('delete navigator.clipboard.writeText;delete window.__pp04ReleaseCopy;delete window.__pp04CopyCalls;');
+  }
   assert.ok(await evaluate('Boolean(document.querySelector(".mzt-secret-clipboard[data-copied]"))'),"Actual clipboard success transforms the button");
   const clipboard = await send("Runtime.evaluate", { expression: "navigator.clipboard.readText()", awaitPromise: true, returnByValue: true });
   assert.equal(clipboard.result.value, url);
@@ -1509,11 +1553,11 @@ try {
   await until(text("Подключить устройство"));
   registeredDevices = 1;
   subscriptionState = "ACTIVE";
-  assert.equal(accessRequests, 3);
+  assert.equal(accessRequests, 4);
   await click("Показать ссылку");
   await until('Boolean(document.querySelector(".mzt-overview-connection .mzt-secret-copy input"))');
   assert.ok(await evaluate('!document.querySelector(".mzt-qr")'));
-  assert.equal(accessRequests, 4);
+  assert.equal(accessRequests, 5);
   await contextualShot("pp01-dashboard-masked",".mzt-private");
   await click("Показать QR");
   await until('Boolean(document.querySelector(".mzt-overview-connection .mzt-qr"))');

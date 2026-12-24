@@ -13,3 +13,5 @@ PP-04 interaction work must follow exact-head green CI and candidate visual revi
 
 ## Corrective pass
 Toolchain run 51400274208 stopped at the Record Source Guard (`Checkout must use shared Facts`): the additional class attribute interrupted the exact source anchor, although RecordFacts remained in use. Restored the original JSX invocation and scoped the CSS and visual test to the existing checkout dialog and shared facts class. No guard or acceptance criterion changed. The exact failing predicate now passes by source inspection; full CI and visual acceptance remain pending.
+
+Exact corrected PP-03 head ea57ad6fd3abad0a2850ffc64d913b282850e465: all four workflows PASS. Reviewed eight 390px viewport images from artifact 17694589656: dashboard, checkout single/multi, order/refunds, verified profile, connection and unread notice. Checkout hierarchy and dashboard secondary action visible; expanded connection body is below the captured viewport. Physical Safari remains open.

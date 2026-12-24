@@ -115,3 +115,7 @@
 #connect-platform-guide .mzt-steps { line-height:1.55; }
 .mzt-profile-preferences .mzt-pref-copy > .mz-muted { font-size:.8125rem; line-height:1.5; }
 .mzt-content .mz-record-body .mzt-notice-text { line-height:1.55; }
+
+/* PP-04: keep the QR command in the same slot when its label changes.
+   A narrow layout may wrap the action group, but not because QR opened. */
+.mzt-private-actions .mzt-private-qr-toggle { min-inline-size:min(100%,9rem); }
