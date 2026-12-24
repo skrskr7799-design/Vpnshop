@@ -60,7 +60,7 @@ In External mode on loopback the editor shows a probe command and recent `untrus
 
 ## Operator workspace
 
-Run `sudo vpnshop menu` for the role-aware interactive manager, or `sudo vpnshop menu --plain` for a line-oriented SSH interface. Existing direct commands retain their behavior. `sudo vpnshop configure --plain` keeps the same section and field workflow without fullscreen navigation. See [CLI-01 design and acceptance](V2_CLI_MODERNIZATION.md).
+Run `sudo vpnshop menu` for the role-aware interactive manager, or `sudo vpnshop menu --plain` for a line-oriented SSH interface. Maintenance routes signed updates, rollback, configuration checks, restore and service actions through the existing confirmations and recovery journal. Existing direct commands retain their behavior. `sudo vpnshop configure --plain` keeps the same section and field workflow without fullscreen navigation. See [MZT Control design and acceptance](V2_CLI_MODERNIZATION.md).
 
 ## Configuration lifecycle
 

@@ -61,6 +61,11 @@ def safe_line(label, value):
     print(TerminalUI().record(label, value), flush=True)
 
 
+def report_section(title):
+    if TerminalUI().rich():
+        print("\n\033[1;35m" + terminal_text(title).upper() + "\033[0m", flush=True)
+
+
 def notify(message, color="32"):
     terminal = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.environ.get("VPNSHOP_PLAIN") != "1"
     print(f"\033[{color}m{message}\033[0m" if terminal else message, flush=True)
@@ -1172,8 +1177,10 @@ class Deployment:
         inactive_rows = candidate.inactive_containers()
         inactive = {service for _, service, *_ in inactive_rows}
         affected |= mounts | drift.keys() | inactive
+        report_section("Configuration changes")
         if source_revision:
             self.describe_config_diff(candidate.api, source_revision, revision)
+        report_section("Runtime impact")
         safe_line("Material changes", ", ".join(sorted(material_changes)) or "none")
         safe_line("Running drift", ", ".join(sorted(drift.keys() | inactive)) or "none")
         safe_line("Affected services", ", ".join(sorted(affected)) or "none")
@@ -1410,12 +1417,14 @@ class Deployment:
                    "VPNShop installation or CLI already exists. Use up, update or the documented legacy cutover.")
             with tempfile.TemporaryDirectory(prefix=".install-", dir=self.root.parent) as tmp:
                 directory = Path(tmp)
-                tag, archive = source.fetch(selection, directory, pinned=pinned, attest=attest)
-                staged = directory / "release"
-                staged.mkdir(mode=0o700)
-                values, _, _ = unpack(archive, staged)
-                demand(values["VPNSHOP_VERSION"] == tag, "Archive and release version differ")
-                self.check_existing_project(role)
+                with progress("Fetch verified release", operation="Install"):
+                    tag, archive = source.fetch(selection, directory, pinned=pinned, attest=attest)
+                with progress("Validate archive and existing project", operation="Install"):
+                    staged = directory / "release"
+                    staged.mkdir(mode=0o700)
+                    values, _, _ = unpack(archive, staged)
+                    demand(values["VPNSHOP_VERSION"] == tag, "Archive and release version differ")
+                    self.check_existing_project(role)
                 new = type(self)(directory / "layout", self.binary)
                 for item in (new.root, new.state, new.releases, new.secrets, new.config.parent, new.backups):
                     item.mkdir(mode=0o700)
@@ -1423,12 +1432,14 @@ class Deployment:
                 os.replace(staged, release)
                 atomic(new.config, (release / f"templates/env.{role}.example").read_bytes())
                 atomic(new.state / "role", (role + "\n").encode())
-                new.generate(role, release)
-                new.switch("current", release)
-                new.log("install", None, tag, "prepared")
-                os.replace(new.root, self.root)
-                sync_directory(self.root.parent)
-                self.copy_cli(self.releases / tag)
+                with progress("Prepare role configuration and generated files", operation="Install"):
+                    new.generate(role, release)
+                    new.switch("current", release)
+                    new.log("install", None, tag, "prepared")
+                with progress("Publish installation and verified launcher", operation="Install"):
+                    os.replace(new.root, self.root)
+                    sync_directory(self.root.parent)
+                    self.copy_cli(self.releases / tag)
                 notify(f"Installed {tag} for {role}. Edit config/.env or use vpnshop configure on supported releases.")
                 safe_line("Next", "Provision files required by the selected mode, run vpnshop config check, then vpnshop up.")
 
@@ -1961,6 +1972,7 @@ class Deployment:
 
     def status(self, *, doctor=False):
         results = DiagnosticChecks()
+        report_section("Installation")
         role = results.check("Role", lambda: self.role)
         release = results.check("Release", lambda: self.pointer("current"),
                                 render=lambda path: path.name)
@@ -1981,6 +1993,7 @@ class Deployment:
         backups = results.check("Last backup", lambda: sorted(p.name for p in self.backups.iterdir() if matches(BACKUP_ID, p.name)),
                                 render=lambda values: values[-1] if values else "none")
         results.check("Last operation", self.describe_last_operation)
+        report_section("Runtime and containers")
         if doctor:
             for utility in ("docker", "curl", "openssl", "ip", "ss"):
                 safe_line("Tool " + utility, "available" if shutil.which(utility) else "NOT AVAILABLE")
@@ -2013,6 +2026,7 @@ class Deployment:
         if role == "edge":
             safe_line("PostgreSQL server", "NOT APPLICABLE")
 
+        report_section("Configuration and network")
         if release:
             results.check("Git SHA", lambda: manifest(release)[0]["GIT_SHA"])
         model = None
@@ -2035,6 +2049,7 @@ class Deployment:
             results.unavailable("Configured listeners", "valid settings required")
             safe_line("External access", "NOT CHECKED: verify from an intended remote client or proxy")
 
+        report_section("Readiness and integrity")
         runtime = None
         if model and docker and (not doctor or compose):
             runtime = results.check("Compose rendering", lambda: Runtime(self, release, read_only=True, validate_mounts=False),
@@ -2051,6 +2066,7 @@ class Deployment:
         if doctor and docker and role:
             results.check("Docker subnet overlaps", lambda: self.check_network_overlaps(role, runtime, interfaces))
             self.diagnose_resources(results, workloads or (), runtime)
+        report_section("Result")
         safe_line("Status", "no failed checks" if results.good else "WARNING: incomplete or degraded")
         return 0 if results.good else 1
 
@@ -2703,11 +2719,78 @@ class ConfigurationEditor:
 
     def review_edits(self):
         keys = self.changed_keys()
+        report_section("Session changes")
         safe_line("Session changes", str(len(keys)))
         for key in keys:
             safe_line("Edited", terminal_text(key))
         safe_line("Credential replacements", str(len(self.panel_files)))
         safe_line("Impact", "Review & Apply runs the existing preflight and service-impact preview before confirmation.")
+
+    def section_fields(self, section):
+        """Editable leaves of the current topology; transitions stay guided.
+
+        Changes of identity, transport mode, access policy, integration
+        activation and credentials require the existing dependency workflow.
+        A leaf edit still goes through normal draft preflight and apply.
+        """
+        fields = []
+        def leaf(key, title, default="", choices=(), optional=False):
+            fields.append((key, title, default, choices, optional))
+        if section in ("p", "a"):
+            scope = "PUBLIC" if section == "p" else "ADMIN"
+            mode = self.settings.get(scope + "_INGRESS_MODE", "direct")
+            if self.settings.get("PUBLIC_HOST" if scope == "PUBLIC" else "ADMIN_HOSTNAME"):
+                if mode == "external-http":
+                    leaf(scope + "_HTTP_PORT", "Internal HTTP port", "18080" if scope == "PUBLIC" else "18081")
+                elif mode in ("direct", "external-https"):
+                    leaf(scope + "_TLS_PORT", "Listener TLS port", "443")
+                # Trusted proxy and client ACL edits stay guided so the
+                # socket-peer observation and trust-boundary advice remain.
+        elif section == "l" and self.settings.get("LINK_MODE") in ("private", "public"):
+            if self.role != "edge":
+                mode = self.settings["LINK_MODE"]
+                leaf("CORE_API_PORT", "Core transport port", "3000" if mode == "private" else "8443")
+        elif section == "w" and self.settings.get("REMNAWAVE_ENABLED") == "true":
+            leaf("REMNAWAVE_SYNC_INTERVAL_SECONDS", "Sync interval (seconds)", "60")
+            leaf("REMNAWAVE_INVENTORY_INTERVAL_SECONDS", "Inventory interval (seconds)", "10")
+        elif section == "m" and self.settings.get("MZT_ENABLE_SMTP_EGRESS") == "1":
+            leaf("MAIL_FROM", "Sender identity")
+        elif section == "b":
+            leaf("MZT_ENABLE_LOCAL_BACKUP", "Local logical backup", "1", ("0", "1"))
+            if self.settings.get("MZT_ENABLE_OFFSITE") == "1":
+                leaf("BACKUP_MONITOR", "Monitor off-site backup", "false", ("false", "true"))
+        return fields
+
+    def edit_section(self, ui, section, title, guided):
+        fields = self.section_fields(section)
+        # Preserve the established scripted/plain sequence, even on legacy
+        # releases. Rich terminals can choose a single leaf or guided setup.
+        if not ui.rich() or not fields:
+            guided()
+            return
+        entries = [MenuEntry("g", "Guided setup", "Review dependent fields together, including changes of mode", "Setup")]
+        for index, (key, label, default, choices, optional) in enumerate(fields, 1):
+            # Avoid previewing arbitrary configuration values, even for
+            # ostensibly non-secret leaves. The explicit field prompt is
+            # the same one the guided editor already uses.
+            badge = "set" if self.settings.get(key) else "default" if default else "unset"
+            entries.append(MenuEntry(str(index), label, "Edit only this setting in the current topology", "Fields", badge))
+        entries.append(MenuEntry("b", "Back", "Return without changing this section", "Navigation"))
+        while True:
+            choice = ui.choose(title, (f"{self.role.upper()}  /  Draft only",),
+                               entries, "Mode and identity changes use guided setup. All edits require normal validation.",
+                               self.input, "Select field · g guided · b back: ", escape="b").lower()
+            if choice == "b":
+                return
+            if choice == "g":
+                guided()
+                return
+            selected = next((field for index, field in enumerate(fields, 1) if choice == str(index)), None)
+            if selected:
+                key, label, default, choices, optional = selected
+                self.value(key, label, default, choices, optional=optional)
+                return
+            safe_line("Input", "Choose a listed field.")
 
     def quick_edit(self, ui):
         # Only explicit independent fields use this path. Ingress, Remnawave
@@ -2797,7 +2880,7 @@ class ConfigurationEditor:
                     former = self.settings.copy(), self.resources.copy(), self.panel_files.copy()
                     safe_line("Section", menu[selection][0].title)
                     try:
-                        menu[selection][1]()
+                        self.edit_section(ui, selection, menu[selection][0].title, menu[selection][1])
                     except LeaveConfigurationSection:
                         self.settings, self.resources, self.panel_files = former
                         safe_line("Section", "Edits in this section discarded. Other sections are unchanged.")
@@ -2825,10 +2908,113 @@ class ConfigurationEditor:
             notify("Configuration editing discarded. The draft and running services were unchanged.", "33")
 
 
+def maintenance_menu(ui, role, release, pending):
+    """Return argv for an explicitly selected operation, never execute it.
+
+    Re-read/validate all state in the existing dispatcher, with no --yes
+    option or shortcut around the operation's real authorization prompts.
+    """
+    entries = []
+    commands = {}
+    def option(key, title, detail, group, argv=None):
+        entries.append(MenuEntry(key, title, detail, group))
+        if argv is not None:
+            commands[key] = argv
+    if not release:
+        option("g", "Installation guide", "Choose the deployment role and follow signed-release installation instructions", "Guide")
+    elif pending:
+        if pending.get("operation") == "restore" and pending.get("phase") == RESTORE_REVIEW:
+            option("f", "Finish reconciled restore", "Requires reconciliation of account, payment and external state", "Recovery")
+        else:
+            option("r", "Resume interrupted operation", "Resume the recorded journal through its existing confirmation", "Recovery", ["recover"])
+            if pending.get("operation", "").startswith("config-"):
+                can_cancel = pending.get("fromConfig") and pending.get("phase") != "config-verified"
+            else:
+                can_cancel = pending.get("switched") is False
+            if can_cancel:
+                option("c", "Attempt cancellation", "Existing recovery checks decide whether returning to the original state is safe",
+                       "Recovery", ["recover", "--cancel"])
+        option("g", "Recovery guide", "Read status and the release recovery notes before acting", "Guide")
+    else:
+        option("p", "Preview signed update", "Resolve target and check archive, provenance and compatibility", "Release")
+        option("u", "Update release", "Run normal verified update with existing impact review and confirmation", "Release")
+        option("r", "Rollback release", "Existing migration and Core/Edge compatibility checks remain mandatory", "Release")
+        if role != "edge":
+            option("s", "Restore backup", "Replaces the active dataset only after backup verification and typed ID", "Database")
+        option("c", "Check draft", "Read-only preflight, listener and ownership checks", "Configuration", ["config", "check"])
+        option("a", "Apply saved draft", "Review affected services and confirm convergence", "Configuration", ["config", "apply"])
+        option("v", "Rollback configuration", "Restore the previous recorded revision through existing checks", "Configuration", ["config", "rollback"])
+        option("t", "Start or reconcile services", "Run the normal up command and check readiness", "Services")
+        option("d", "Stop services", "Stops the project; storefront and administration may become unavailable", "Services")
+        option("n", "Restart services", "Restart all or one existing service through the normal lifecycle", "Services")
+        option("g", "Lifecycle guide", "Commands for installation, service control and administrative recovery", "Guide")
+    option("b", "Back", "Return without starting an operation", "Navigation")
+    while True:
+        key = ui.choose("Maintenance", ((f"{role.upper()}  /  {release.name}" if release else "No installation recorded"),
+                        ("Pending: " + pending["phase"] if pending else "Choose an operation; no automatic apply")),
+                        entries, "Confirmations, locks and recovery checks remain authoritative.",
+                        tty_read, "Select action · b back: ", escape="b").strip().lower()
+        if key == "b":
+            return None
+        if key == "g":
+            safe_line("Installation", "sudo vpnshop install VERSION --role single|core|edge --attest --configure")
+            safe_line("Preview", "sudo vpnshop update VERSION --dry-run --attest")
+            safe_line("Service control", "sudo vpnshop up / down / restart SERVICE")
+            safe_line("Recovery", "sudo vpnshop status, then sudo vpnshop recover. Follow the release notes.")
+            safe_line("Admin recovery", "Use the dedicated vpnshop admin commands and credential recovery runbook.")
+            return None
+        if key in commands:
+            return commands[key]
+        if not release or key not in {entry.key for entry in entries}:
+            safe_line("Input", "Choose a listed action.")
+            continue
+        if key in ("p", "u") and not pending:
+            target = tty_read("Release version (e.g. v2.6.9 or latest; blank cancels): ").strip()
+            if not target:
+                return None
+            if target != "latest":
+                version(target)
+            return ["update", target, "--attest"] + (["--dry-run"] if key == "p" else [])
+        if key == "r" and not pending:
+            argv = ["rollback"]
+            if role != "single":
+                order = tty_read("Reviewed Core/Edge order (core-first / edge-first / auto; blank cancels): ").strip()
+                if not order:
+                    return None
+                demand(order in ("core-first", "edge-first", "auto"), "Choose a listed rollout order")
+                if order != "auto":
+                    argv += ["--order", order]
+            return argv
+        if key == "s" and not pending:
+            tag = tty_read("Approved backup ID (blank cancels): ").strip()
+            if not tag:
+                return None
+            demand(matches(BACKUP_ID, tag), "Invalid backup ID")
+            return ["restore", tag]
+        if key in ("t", "d", "n") and not pending:
+            if key == "n":
+                service = tty_read("Service name (all for entire project; blank cancels): ").strip()
+                if not service:
+                    return None
+                demand(matches(r"[a-z][a-z0-9-]{0,63}", service), "Invalid service name")
+                ask("Type yes to restart the selected services.")
+                return ["restart"] + ([] if service == "all" else [service])
+            ask("Type yes to " + ("start/reconcile the project." if key == "t" else "stop the project."))
+            return ["up" if key == "t" else "down"]
+        if key == "f" and pending:
+            tag = tty_read("Restore confirmation ID from status (blank cancels): ").strip()
+            if not tag:
+                return None
+            demand(matches(r"mzt_restore_[0-9a-f]{12}", tag), "Invalid restore confirmation ID")
+            return ["restore-finish", tag]
+        safe_line("Input", "Choose a listed action.")
+
+
 def control_menu(deployment, *, plain=False, source_factory=ReleaseSource):
     """Optional manager. Reuse the existing dispatcher, never invoke a shell."""
     ui = TerminalUI(plain=plain)
     selected = None
+    last_result = 0
     while True:
         try:
             release = deployment.pointer("current", required=False)
@@ -2852,33 +3038,39 @@ def control_menu(deployment, *, plain=False, source_factory=ReleaseSource):
             if role != "edge":
                 entries.append(MenuEntry("6","Create backup","Create a local PostgreSQL backup","Maintenance"))
                 commands["6"]=["backup"]
-        entries.extend([MenuEntry("7","Update & recovery guide","Verified commands; nothing is executed","Maintenance"),
+        entries.extend([MenuEntry("7","Maintenance & recovery","Guided release, configuration and recovery operations","Maintenance"),
                         MenuEntry("q","Exit","Return to the shell","Navigation")])
         key = ui.choose("Operator workspace",meta,entries,
                         "Existing commands and confirmations remain authoritative.",
                         tty_read,"Select action · q exit: ",default=selected,escape="q").strip().lower()
         selected = key
         if key == "q":
-            return 0
+            return last_result
         if key == "7":
-            safe_line("Preview", "sudo vpnshop update VERSION --dry-run --attest")
-            safe_line("Backup", "sudo vpnshop backup (Single/Core)")
-            safe_line("Update", "sudo vpnshop update VERSION --attest")
-            safe_line("Interrupted operation", "sudo vpnshop status, then sudo vpnshop recover")
-            safe_line("Recovery", "Do not roll back across incompatible database migrations. Follow release notes.")
+            argv = maintenance_menu(ui, role, release, pending)
+            if argv is not None:
+                child = parser().parse_args(argv)
+                cli_requirements(child)
+                result = execute(child, deployment, source_factory)
+                if result:
+                    return result
         elif key in commands:
             if key == "6":
                 ask("Type yes to create a local database backup.")
             child = parser().parse_args(commands[key])
             cli_requirements(child)
             result = execute(child, deployment, source_factory)
-            if result:
+            if key in ("1", "2"):
+                last_result = result or 0
+                if result:
+                    safe_line("Diagnostic result", "Some checks failed. You can review recovery actions in the workspace.")
+            elif result:
                 return result
         else:
             safe_line("Input","Choose a listed action.")
             continue
         if tty_read("Press Enter to return to the workspace, or q to exit: ").strip().lower() == "q":
-            return 0
+            return last_result
 
 
 def parser():
@@ -3025,7 +3217,8 @@ def mutate(args, deployment, source_factory):
         deployment.rollback(args)
     elif args.command == "backup":
         demand(deployment.role != "edge", "This Edge has no local PostgreSQL database")
-        deployment.backup(Runtime(deployment, current, allow_pull=True))
+        with progress("Create and verify encrypted database backup", operation="Backup"):
+            deployment.backup(Runtime(deployment, current, allow_pull=True))
     elif args.command == "restore":
         deployment.restore(args.backup)
     elif args.command == "compose":
