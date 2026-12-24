@@ -1,0 +1,27 @@
+import { afterEach, expect, it, vi } from "vitest";
+const native = vi.hoisted(()=>({
+  hash: vi.fn(async (_plain:string,_options:unknown)=>"fixture-hash"),
+  verify: vi.fn(async (_hash:string,_plain:string)=>true),
+}));
+vi.mock("@node-rs/argon2",()=>native);
+afterEach(()=>{vi.unstubAllEnvs();vi.resetModules();vi.clearAllMocks();});
+
+it("configured startup lane admits one native call and refuses the next until completion",async()=>{
+  vi.stubEnv("PASSWORD_ADMISSION_SLOTS","1");
+  vi.resetModules();
+  const password=await import("./password");
+  await password.verifyAgainstDummy("fixture");
+  let release!: (value:boolean)=>void;
+  const held=new Promise<boolean>(resolve=>{release=resolve;});
+  native.verify.mockImplementationOnce(()=>held);
+  const pending=password.verifyPassword("fixture-hash","fixture");
+  const denied=password.hashPassword("fixture");
+  try{
+    await expect(denied).rejects.toMatchObject({statusCode:503,code:"ADMISSION_CAPACITY",retryAfterSeconds:1});
+    expect(native.hash).toHaveBeenCalledTimes(1);
+    release(true);
+    expect(await pending).toBe(true);
+    expect(await password.hashPassword("fixture")).toBe("fixture-hash");
+    expect(native.hash).toHaveBeenCalledTimes(2);
+  }finally{release(true);await Promise.allSettled([pending,denied]);}
+});

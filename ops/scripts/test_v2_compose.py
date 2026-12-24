@@ -478,6 +478,21 @@ class Deployment(unittest.TestCase):
         self.rejects("single", CONFIG["single", "private"] | {"PASSKEY_CUSTOMER_ENABLED": "1"}, "Invalid PASSKEY")
         self.rejects("edge", CONFIG["edge", "private"] | {"PASSKEY_STAFF_ENABLED": "true"}, "unsupported")
 
+    def test_password_admission_is_opt_in_and_role_scoped(self):
+        for role in ("single", "core"):
+            base = CONFIG[role, "private"]
+            defaults = self.render(role, base)
+            for service in ("public-api", "admin-api"):
+                self.assertEqual(defaults["services"][service]["environment"]["PASSWORD_ADMISSION_SLOTS"], "0")
+            cfg = self.render(role, base | {"PUBLIC_PASSWORD_ADMISSION_SLOTS": "2", "ADMIN_PASSWORD_ADMISSION_SLOTS": "1"})
+            self.assertEqual(cfg["services"]["public-api"]["environment"]["PASSWORD_ADMISSION_SLOTS"], "2")
+            self.assertEqual(cfg["services"]["admin-api"]["environment"]["PASSWORD_ADMISSION_SLOTS"], "1")
+            for service in ("worker", "db"):
+                self.assertNotIn("PASSWORD_ADMISSION_SLOTS", cfg["services"][service].get("environment", {}))
+            for invalid in ("3", "-1", "1.0", "true"):
+                self.rejects(role, base | {"PUBLIC_PASSWORD_ADMISSION_SLOTS": invalid}, "Invalid PUBLIC_PASSWORD_ADMISSION_SLOTS")
+        self.rejects("edge", CONFIG["edge", "private"] | {"ADMIN_PASSWORD_ADMISSION_SLOTS": "1"}, "unsupported")
+
     def test_product_config_has_one_authority_and_validates_dependencies(self):
         base = CONFIG["single", "private"]
         brand = 'Бренд "Север"'

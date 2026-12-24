@@ -1129,7 +1129,8 @@ class Deployment:
                  "PUBLIC_TLS_PORT", "ADMIN_TLS_PORT", "PUBLIC_HTTP_PORT", "ADMIN_HTTP_PORT",
                  "LINK_MODE", "ADMIN_ACCESS_MODE", "RESOURCE_PROFILE", "MZT_ENABLE_LOCAL_BACKUP",
                  "MZT_ENABLE_OFFSITE", "MZT_ENABLE_SMTP_EGRESS", "REMNAWAVE_ENABLED",
-                 "REMNAWAVE_REVISION_MODE", "REMNAWAVE_TRUSTED_PROXY_HEADERS", "MZT_ENABLE_PANEL_EGRESS"}
+                 "REMNAWAVE_REVISION_MODE", "REMNAWAVE_TRUSTED_PROXY_HEADERS", "MZT_ENABLE_PANEL_EGRESS",
+                 "PUBLIC_PASSWORD_ADMISSION_SLOTS", "ADMIN_PASSWORD_ADMISSION_SLOTS"}
         changes = {}
         for old, new in zip(self.config_paths(former), self.config_paths(candidate)):
             previous = api.read_settings(old)
@@ -2576,6 +2577,12 @@ class ConfigurationEditor:
     def profile(self):
         self.value("RESOURCE_PROFILE", "Resource profile", "auto", ("auto", *self.api.RESOURCE_PROFILES), data=self.resources)
 
+    def admission(self):
+        safe_line("Password admission", "Experimental per-process native slots. 0 preserves legacy behavior. "
+                  "Activation requires service recreation; full-stack resource qualification is still required.")
+        self.value("PUBLIC_PASSWORD_ADMISSION_SLOTS", "Public password slots", "0", ("0", "1", "2"))
+        self.value("ADMIN_PASSWORD_ADMISSION_SLOTS", "Admin password slots", "0", ("0", "1", "2"))
+
     def mail(self):
         if self.value("MZT_ENABLE_SMTP_EGRESS", "SMTP egress (1=on, 0=off)", "0", ("0", "1")) == "1":
             self.value("MAIL_FROM", "Sender identity")
@@ -2694,6 +2701,8 @@ class ConfigurationEditor:
             if hasattr(self.api, "management_origin"):
                 menu["w"] = ("Remnawave", self.panel)
             menu.update(r=("resources", self.profile), m=("mail", self.mail), b=("backups", self.backup))
+            if hasattr(self.api, "PASSWORD_ADMISSION"):
+                menu["g"] = ("password admission", self.admission)
         active = self.deployment.config_state()["active"]
         can_apply = not draft_only and active is not None
         safe_line("Deployment role", self.role)

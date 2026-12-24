@@ -2,17 +2,24 @@ import { hash, verify } from "@node-rs/argon2";
 import { generateToken } from "../../lib/crypto";
 import { ResourceLane } from "../../lib/resource-lane";
 import { AppError } from "../../lib/errors";
+import { passwordAdmissionSlots } from "../../config/password-admission";
 
 // argon2id, параметры по минимуму OWASP: 19 MiB памяти, 2 прохода, 1 поток.
 const OPTIONS = { memoryCost: 19456, timeCost: 2, parallelism: 1 };
 
-// The native boundary is shared by customer, staff, reauth and password writes
-// in this process. Until policy activation is implemented, it is pass-through.
-let passwordAdmission: ResourceLane | undefined;
+// Immutable startup policy, per process. The production default is still off.
+// Standalone administrative tools use the same native boundary if configured.
+const configuredSlots = passwordAdmissionSlots.safeParse(process.env.PASSWORD_ADMISSION_SLOTS);
+if (!configuredSlots.success) throw new Error("Invalid PASSWORD_ADMISSION_SLOTS");
+let passwordAdmission: ResourceLane | undefined = configuredSlots.data
+  ? new ResourceLane({ active: configuredSlots.data, waiting: 0, waitMs: 1 })
+  : undefined;
 
 async function runPasswordWork<T>(task: () => Promise<T>): Promise<T> {
   const lane = passwordAdmission;
   if (!lane) return task();
+  // Enabled mode does not compete with the single startup dummy hash.
+  await dummyHash;
   const result = await lane.run(task);
   if (!result.admitted) throw new AppError(503, "ADMISSION_CAPACITY", 1);
   return result.value;
@@ -35,7 +42,7 @@ export async function verifyPassword(hashed: string, plain: string): Promise<boo
 
 // Хэш-пустышка: при входе с несуществующим email делаем такую же работу,
 // чтобы время ответа не выдавало, есть ли аккаунт.
-const dummyHash = hashPassword(generateToken());
+const dummyHash = hash(generateToken(), OPTIONS);
 
 export async function verifyAgainstDummy(plain: string): Promise<void> {
   await verifyPassword(await dummyHash, plain);
