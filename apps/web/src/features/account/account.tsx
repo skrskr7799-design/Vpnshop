@@ -38,9 +38,9 @@ export function useOwner<T>(path: string | null, refetchInterval?: number | ((da
     enabled: !!data && !!path, retry: false,
     refetchInterval: query => pacedReadInterval(typeof refetchInterval === "function"
       ? query.state.status === "error" ? false : refetchInterval(query.state.data)
-      : refetchInterval, query.state.error),
-    refetchOnWindowFocus: query => retryAfterRemaining(query.state.error) === 0,
-    refetchOnReconnect: query => retryAfterRemaining(query.state.error) === 0,
+      : refetchInterval, query.state.error, performance.now()),
+    refetchOnWindowFocus: query => retryAfterRemaining(query.state.error, performance.now()) === 0,
+    refetchOnReconnect: query => retryAfterRemaining(query.state.error, performance.now()) === 0,
   });
 }
 

@@ -70,9 +70,9 @@ function Guard() {
     queryKey: ["admin-me"], queryFn: async ({ signal }) => {
       try { return await api<Principal>("/me", { signal }); }
       catch (error) { if (error instanceof ApiError && error.status === 401) return null; throw error; }
-    }, retry: false, refetchInterval: query => pacedReadInterval(30_000, query.state.error),
-    refetchOnWindowFocus: query => retryAfterRemaining(query.state.error) === 0,
-    refetchOnReconnect: query => retryAfterRemaining(query.state.error) === 0,
+    }, retry: false, refetchInterval: query => pacedReadInterval(30_000, query.state.error, performance.now()),
+    refetchOnWindowFocus: query => retryAfterRemaining(query.state.error, performance.now()) === 0,
+    refetchOnReconnect: query => retryAfterRemaining(query.state.error, performance.now()) === 0,
   });
   if (me.isPending) return <WorkspaceOpening />;
   if (me.isError) return <SignatureScene brand={<BrandMark />}>

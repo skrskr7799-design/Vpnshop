@@ -18,7 +18,7 @@ export async function api<T>(path: string, options: {
   if (response.status === 204) return undefined as T;
   const data = await response.json().catch(() => null);
   if (!response.ok) throw new ApiError(response.status, data?.error?.code ?? "UNAVAILABLE", response.headers.get("X-Passkey-Request-Id") ?? undefined,
-    retryAfterDeadline(response.status, data?.error?.code ?? "UNAVAILABLE", response.headers.get("Retry-After")));
+    retryAfterDeadline(response.status, data?.error?.code ?? "UNAVAILABLE", response.headers.get("Retry-After"), Date.now(), performance.now()));
   return data as T;
 }
 

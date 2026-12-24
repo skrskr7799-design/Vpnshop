@@ -61,7 +61,7 @@ async function rawRequest<T>(path: string, opts: RequestOptions): Promise<T> {
     error?: { code?: string; issues?: ApiError["issues"] };
   } | null;
   throw new ApiError(res.status, payload?.error?.code ?? "UNKNOWN", payload?.error?.issues, res.headers.get("X-Passkey-Request-Id") ?? undefined,
-    retryAfterDeadline(res.status, payload?.error?.code ?? "UNKNOWN", res.headers.get("Retry-After")));
+    retryAfterDeadline(res.status, payload?.error?.code ?? "UNKNOWN", res.headers.get("Retry-After"), Date.now(), performance.now()));
 }
 
 // ───────────── Обновление сессии ─────────────

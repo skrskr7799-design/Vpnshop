@@ -2,7 +2,7 @@
 // state. No timers, cross-tab storage, request replay or inferred write outcome.
 const MAX_SECONDS = 86400;
 export function retryAfterDeadline(status: number, code: string, header: string | null,
-  wallNow = Date.now(), monotonicNow = performance.now()): number | undefined {
+  wallNow: number, monotonicNow: number): number | undefined {
   if (status !== 429 && !(status === 503 && code === "ADMISSION_CAPACITY")) return undefined;
   const text = header?.trim();
   if (!text || text.length > 64) return undefined;
@@ -18,7 +18,7 @@ export function retryAfterDeadline(status: number, code: string, header: string 
   return monotonicNow + delay;
 }
 
-export function retryAfterRemaining(error: unknown, now = performance.now()): number {
+export function retryAfterRemaining(error: unknown, now: number): number {
   if (!error || typeof error !== "object" || !("retryAt" in error) ||
       typeof error.retryAt !== "number" || !Number.isFinite(error.retryAt)) return 0;
   return Math.max(0, Math.ceil(error.retryAt - now));
@@ -26,6 +26,6 @@ export function retryAfterRemaining(error: unknown, now = performance.now()): nu
 
 // A disabled poll stays disabled. Never shorten an existing polling interval.
 // React Query owns scheduling; no automatic retry of a failed mutation.
-export function pacedReadInterval(interval: number | false | undefined, error: unknown): number | false | undefined {
-  return typeof interval === "number" ? Math.max(interval, retryAfterRemaining(error)) : interval;
+export function pacedReadInterval(interval: number | false | undefined, error: unknown, now: number): number | false | undefined {
+  return typeof interval === "number" ? Math.max(interval, retryAfterRemaining(error, now)) : interval;
 }
