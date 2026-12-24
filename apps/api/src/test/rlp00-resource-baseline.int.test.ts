@@ -77,7 +77,7 @@ const source = (i: number) => "198.51.100." + (i + 1);
 it("RLP-00B measures authenticated source fairness and actual route inventory", async () => {
   await resetDatabase(); // asserts the existing disposable DB marker/role
   emit({ kind: "environment", ...environment() });
-  const users = [];
+  const users: string[] = [];
   for (let i = 0; i < 20; i++) {
     const user = await createUser();
     users.push((await createSession(user, {})).accessToken);
