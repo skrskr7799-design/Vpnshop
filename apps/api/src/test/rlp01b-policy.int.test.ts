@@ -122,3 +122,29 @@ it("RLP-01B real admin pilot retains IP/session guard and shares HEAD/GET source
     expect(pilot.stats.actorDenied).toBe(2);
   }finally{await app.close();}
 });
+
+it("RLP-01B pilot exposes capacity exhaustion distinctly from quota and recovers after refill", async () => {
+  await resetDatabase();
+  const token=(await createSession(await createUser(),{})).accessToken;
+  let now=0;
+  const pilot=identityReadPilot("public",()=>now,2,1);
+  const app=await buildApp({researchRouteObserver:pilot.observe});
+  const read=(i:number)=>app.inject({url:"/api/auth/me",remoteAddress:"198.51.100."+i,cookies:{vpn_at:token}});
+  try {
+    // Fill only the isolated source-key store, without production traffic.
+    for(let i=1;i<=64;i++)expect((await read(i)).statusCode).toBe(i<=2?200:429);
+    expect(pilot.source.size).toBe(64);
+    const blocked=await read(65);
+    expect(blocked.statusCode).toBe(503);
+    expect(blocked.json()).toEqual({error:{code:"ADMISSION_CAPACITY"}});
+    expect(blocked.headers["retry-after"]).toBe("1");
+    expect(pilot.source.size).toBe(64);
+    const quota=await read(1);
+    expect(quota.statusCode).toBe(429);
+    expect(quota.json()).toEqual({error:{code:"RATE_LIMIT_EXCEEDED"}});
+    expect(quota.headers["retry-after"]).toBe("1");
+    now=60_000;
+    expect((await read(65)).statusCode).toBe(200);
+    expect(pilot.source.size).toBe(64);
+  } finally {await app.close();}
+});

@@ -5,8 +5,8 @@ import { adminErrors } from "./admin";
 import { lookupError } from "./core";
 describe("contextual error registry baseline", () => {
   it("tracks expanded contextual definitions", () => {
-    expect([authErrors, accountErrors, adminErrors].map(x => Object.keys(x).length)).toEqual([49,49,97]);
-    expect(new Set([authErrors,accountErrors,adminErrors].flatMap(x => Object.keys(x))).size).toBe(156);
+    expect([authErrors, accountErrors, adminErrors].map(x => Object.keys(x).length)).toEqual([50,50,98]);
+    expect(new Set([authErrors,accountErrors,adminErrors].flatMap(x => Object.keys(x))).size).toBe(157);
     expect(adminErrors.REGISTRATION_REFERENCE_REQUIRED).toMatchObject({kind:"restriction",recovery:"refresh"});
     expect(adminErrors.INITIAL_GRANT_UNAVAILABLE).toMatchObject({kind:"restriction",recovery:"refresh"});
     expect(accountErrors.SUBSCRIPTION_UNLIMITED).toMatchObject({kind:"restriction",recovery:"refresh"});
@@ -73,5 +73,24 @@ describe("MF-01E3B generic service availability by intent", () => {
       .toMatchObject({ description: accountErrors.DEVICES_UNAVAILABLE.description, recovery: "wait" });
     expect(lookupError(accountErrors, "DRAINING", { audience: "customer", intent: "read" }).description)
       .toContain("Сервис обновляется");
+  });
+});
+
+describe("RLP admission error contract", () => {
+  it("distinguishes capacity from request quota without asserting mutation outcome", () => {
+    for (const [registry, audience] of [[authErrors,"customer"],[accountErrors,"customer"],[adminErrors,"admin"]] as const) {
+      expect(lookupError(registry,"ADMISSION_CAPACITY",{audience,intent:"read"})).toMatchObject({
+        kind:"availability",recovery:"wait",outcome:"not-applicable",
+      });
+      expect(lookupError(registry,"RATE_LIMIT_EXCEEDED",{audience,intent:"read"})).toMatchObject({
+        kind:"restriction",recovery:"wait",outcome:"not-applicable",
+      });
+      expect(lookupError(registry,"ADMISSION_CAPACITY",{audience,intent:"authentication"})).toMatchObject({
+        kind:"availability",recovery:"wait",
+      });
+      expect(lookupError(registry,"ADMISSION_CAPACITY",{audience,intent:"mutation"})).toMatchObject({
+        outcome:"unknown",recovery:"check-result",tone:"waiting",
+      });
+    }
   });
 });

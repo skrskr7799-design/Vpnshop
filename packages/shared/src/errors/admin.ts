@@ -67,6 +67,7 @@ export const adminErrors = {
   OFFER_NOT_FOUND: { kind: "restriction", tone: "neutral", recovery: "refresh", title: "Запись недоступна", description: "Предложение не найдено. Обновите данные." },
   PLAN_INACTIVE: { kind: "restriction", tone: "neutral", recovery: "none", title: "Действие недоступно", description: "Тариф неактивен. Проверьте его состояние." },
   RATE_LIMIT_EXCEEDED: { kind: "restriction", tone: "attention", recovery: "wait", title: "Слишком много попыток", description: "Лимит запросов достигнут. Подождите перед следующей попыткой." },
+  ADMISSION_CAPACITY: { kind: "availability", tone: "attention", recovery: "wait", title: "Сервис временно занят", description: "Сейчас сервис обрабатывает много запросов. Подождите немного и повторите." },
   ALREADY_ENROLLED: { kind: "conflict", tone: "attention", recovery: "refresh", title: "Условия изменились", description: "Двухфакторная защита уже настроена. Обновите данные." },
   ACCOUNT_LOCKED: { kind: "restriction", tone: "attention", recovery: "wait", title: "Слишком много попыток", description: "Подтверждение временно ограничено. Подождите перед следующей попыткой." },
   ENROLLMENT_NOT_STARTED: { kind: "authentication", tone: "attention", recovery: "restart", title: "Требуется подтверждение", description: "Настройка двухфакторной защиты не начата или уже завершена. Проверьте её состояние." },

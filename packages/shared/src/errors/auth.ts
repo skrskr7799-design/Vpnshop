@@ -41,6 +41,7 @@ export const authErrors = {
   EMAIL_UPDATE_UNAVAILABLE: { kind: "restriction", tone: "neutral", recovery: "none", title: "Действие недоступно", description: "Изменение адреса почты сейчас недоступно." },
   INVALID_PROVIDER: { kind: "restriction", tone: "neutral", recovery: "none", title: "Действие недоступно", description: "Этот способ входа недоступен. Выберите другой." },
   RATE_LIMIT_EXCEEDED: { kind: "restriction", tone: "attention", recovery: "wait", title: "Слишком много попыток", description: "Подождите перед следующей попыткой." },
+  ADMISSION_CAPACITY: { kind: "availability", tone: "attention", recovery: "wait", title: "Сервис временно занят", description: "Сейчас сервис обрабатывает много запросов. Подождите немного и повторите." },
   ALREADY_SIGNED_IN: { kind: "conflict", tone: "attention", recovery: "refresh", title: "Условия изменились", description: "В этом браузере уже есть действующий сеанс. Проверьте текущий аккаунт." },
   LAST_LOGIN_METHOD: { kind: "restriction", tone: "neutral", recovery: "none", title: "Действие недоступно", description: "Нельзя отключить последний доступный способ входа. Сначала подключите другой." },
   REFRESH_RACE: { kind: "conflict", tone: "waiting", recovery: "check-result", title: "Требуется проверка", description: "Сеанс обновляется. Проверьте состояние входа." },

@@ -43,6 +43,7 @@ export const accountErrors = {
   PLAN_NOT_FOUND: { kind: "restriction", tone: "neutral", recovery: "refresh", title: "Запись недоступна", description: "Тариф недоступен. Откройте список тарифов." },
   PLAN_INACTIVE: { kind: "restriction", tone: "neutral", recovery: "none", title: "Действие недоступно", description: "Этот тариф сейчас недоступен для покупки." },
   RATE_LIMIT_EXCEEDED: { kind: "restriction", tone: "attention", recovery: "wait", title: "Слишком много попыток", description: "Подождите перед следующим запросом." },
+  ADMISSION_CAPACITY: { kind: "availability", tone: "attention", recovery: "wait", title: "Сервис временно занят", description: "Сейчас сервис обрабатывает много запросов. Подождите немного и повторите." },
   UNAUTHENTICATED: { kind: "authentication", tone: "working", recovery: "reauthenticate", title: "Требуется вход", description: "Войдите снова, чтобы продолжить." },
   ACCOUNT_BLOCKED: { kind: "restriction", tone: "neutral", recovery: "none", title: "Действие недоступно", description: "Аккаунт заблокирован. Обратитесь в поддержку." },
   BAD_REQUEST: { kind: "validation", tone: "attention", recovery: "correct-input", title: "Проверьте данные", description: "Запрос не удалось обработать. Проверьте введённые данные." },
