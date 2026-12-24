@@ -17,7 +17,7 @@ import { panelAccessStatus } from "@vpn/ui/status/registry/access";
 import { connectionPresentation } from "./status-presentation";
 import { Button, Card, ConfirmDialog, ConfirmationBridge, LivingActionStatus, IconButton, InfoTip, PageHeader, PlatformSelector, type PlatformChoice, buttonClass } from "@vpn/ui";
 import qrcode from "qrcode-generator";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { Link } from "react-router";
 import { useProductConfig } from "../../config";
 import type { OwnerDevices, OwnerSubscription, PanelAccessManagement } from "@vpn/shared";
@@ -37,44 +37,66 @@ export function makeQr(value: string) {
   return { path, size: cells + 8 };
 }
 
-export function ConnectionCard({ compact = false, canChooseTariff = false }: { compact?: boolean; canChooseTariff?: boolean }) {
+export function ConnectionCard({ compact = false, canChooseTariff = false, disclosureOpen = true }: { compact?: boolean; canChooseTariff?: boolean; disclosureOpen?: boolean }) {
   const query = useOwner<OwnerSubscription>("/me/subscription", summary => discoveryRefreshInterval(summary) || (summary?.subscription ? 10_000 : false));
   const sub = query.data?.subscription;
   const access = useOwner<PanelAccessManagement>(sub?.rightStatus === "ACTIVE" ? "/me/subscription/management" : null, 10_000);
   const rotationPending = access.data?.actions.some(action => action.kind === "ROTATE" && ["QUEUED", "DISPATCHED", "REVIEW"].includes(action.status));
-  const [revealed, setRevealed] = useState<{ id: string; url: string; qr: ReturnType<typeof makeQr> } | null>(null);
+  const [revealed, setRevealed] = useState<{ id: string; url: string } | null>(null);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<ErrorPresentation | null>(null);
   const requestRef = useRef<AbortController>(null);
   const revealButton = useRef<HTMLButtonElement>(null);
+  const privateRoot = useRef<HTMLDivElement>(null);
+  const focusDisclosure = useRef(false);
+  const restoreRevealFocus = useRef(false);
   const delivery = sub ? displayDelivery(sub) : null;
   const allowed = sub?.linkAllowed !== false;
-  const ready = allowed && !rotationPending && !query.isError && delivery === "READY" && sub?.rightStatus === "ACTIVE";
+  const ready = disclosureOpen && allowed && !rotationPending && !query.isError && delivery === "READY" && sub?.rightStatus === "ACTIVE";
   const connection = connectionPresentation(sub?.rightStatus, delivery, Boolean(rotationPending), allowed, ready);
   const periodId = sub?.currentPeriod?.id;
   const visible = ready && revealed?.id === periodId ? revealed : null;
   useEffect(() => {
     setRevealed(current => ready && current?.id === periodId ? current : null);
-    const hide = () => setRevealed(null);
+    const hide = () => { focusDisclosure.current=false; restoreRevealFocus.current=false; requestRef.current?.abort(); setRevealed(null); };
     window.addEventListener("pagehide", hide);
     return () => { window.removeEventListener("pagehide", hide); requestRef.current?.abort(); };
   }, [ready, periodId]);
+  // Restore focus only for an intentional handoff or expiry of a focused
+  // private control. Never steal focus from another action while awaiting I/O.
+  useLayoutEffect(() => {
+    if (visible) {
+      if (focusDisclosure.current && document.activeElement===document.body) {
+        privateRoot.current?.querySelector<HTMLButtonElement>(".mzt-secret-rail button[aria-pressed]")?.focus();
+      }
+      focusDisclosure.current=false;
+    } else {
+      if (restoreRevealFocus.current && ready) revealButton.current?.focus();
+      restoreRevealFocus.current=false;
+      if (!ready) focusDisclosure.current=false;
+    }
+  }, [visible,ready]);
   useEffect(() => {
     if (!visible) return;
-    const t = setTimeout(() => setRevealed(null), 60_000);
+    const t = setTimeout(() => {
+      restoreRevealFocus.current=Boolean(privateRoot.current?.contains(document.activeElement));
+      setRevealed(null);
+    }, 60_000);
     return () => clearTimeout(t);
   }, [visible]);
   async function reveal() {
     if (!periodId || !ready || requestRef.current) return;
     const controller = new AbortController();
     requestRef.current = controller;
+    focusDisclosure.current=document.activeElement===revealButton.current;
     setPending(true); setMessage(null);
     try {
       const { subscriptionUrl: url } = await request<{ subscriptionUrl: string }>("/me/subscription/access", { method: "POST", body: {}, signal: controller.signal });
       if (new URL(url).protocol !== "https:") throw new Error();
       if (controller.signal.aborted) return;
-      setRevealed({ id: periodId, url, qr: makeQr(url) });
+      setRevealed({ id: periodId, url });
     } catch (err) {
+      focusDisclosure.current=false;
       if (controller.signal.aborted) return;
       setRevealed(null);
       setMessage(accountError(err, "read"));
@@ -82,8 +104,8 @@ export function ConnectionCard({ compact = false, canChooseTariff = false }: { c
     } finally { requestRef.current = null; setPending(false); }
   }
   const status = <StatusView presentation={connection} />;
-  const revealAction = ready && !visible && <Button ref={revealButton} variant={compact ? "primary" : "secondary"} loading={pending} onClick={() => void reveal()}>
-    <QrCodeIcon size={17}/>Показать ссылку и QR
+  const revealAction = ready && !visible && <Button ref={revealButton} variant="secondary" loading={pending} onClick={() => void reveal()}>
+    <LinkIcon size={17}/>Показать ссылку
   </Button>;
   return <>
     {!compact && <LoadState pending={query.isPending} error={query.error} retry={query.refetch} layout="detail" label="Загружаем сведения о подключении…" />}
@@ -106,22 +128,42 @@ export function ConnectionCard({ compact = false, canChooseTariff = false }: { c
       </div>
       {compact && <>{revealAction}<div className="mzt-overview-footer">{status}{!sub && canChooseTariff && <Link className="mzt-inline-link" to="/account/plans">Выбрать тариф <ArrowRightIcon size={15}/></Link>}</div></>}
       {message && <ErrorSignal presentation={message} />}
-      {visible && <div className="mzt-private">
-        <p className="mz-muted">Ссылка даёт доступ к вашей подписке. Она скроется через минуту.</p>
-        <div className="mzt-private__data">
-          <SecretCopyField label="Ссылка подписки" value={visible.url} />
-          <svg className="mzt-qr" role="img" aria-label="QR-код подписки"
-            viewBox={`0 0 ${visible.qr.size} ${visible.qr.size}`}>
-            <rect width="100%" height="100%" fill="white" /><path fill="black" d={visible.qr.path} />
-          </svg>
-        </div>
-        <div><Button variant="secondary" onClick={() => {
-          setRevealed(null);
-          requestAnimationFrame(() => revealButton.current?.focus());
-        }}>Скрыть</Button></div>
-      </div>}
+      {visible && <PrivateConnection key={visible.id} value={visible.url} rootRef={privateRoot} onHide={() => {
+        restoreRevealFocus.current=true;
+        setRevealed(null);
+      }}/>}
     </Card>}
   </>;
+}
+
+/** Exists only during authorized disclosure. Generate QR on demand. */
+function PrivateConnection({ value, onHide, rootRef }: { value: string; onHide: () => void; rootRef: Ref<HTMLDivElement> }) {
+  const id = useId();
+  const [visible, setVisible] = useState<{ qr: ReturnType<typeof makeQr> } | null>(null);
+  const [qrError, setQrError] = useState(false);
+  function toggleQr() {
+    setQrError(false);
+    if (visible) { setVisible(null); return; }
+    try { setVisible({ qr: makeQr(value) }); }
+    catch { setQrError(true); }
+  }
+  return <div className="mzt-private" ref={rootRef}>
+    <p className="mz-muted">Ссылка даёт доступ к вашей подписке. Данные скроются через минуту.</p>
+    <SecretCopyField label="Ссылка подписки" value={value}/>
+    <div className="mzt-private-actions">
+      <Button variant="secondary" className="mzt-private-qr-toggle" aria-expanded={Boolean(visible)} aria-controls={id} onClick={toggleQr}>
+        <QrCodeIcon size={17}/>{visible ? "Скрыть QR" : "Показать QR"}
+      </Button>
+      <Button variant="quiet" onClick={onHide}>Скрыть данные</Button>
+    </div>
+    {qrError && <p role="alert" className="mz-muted">Не удалось создать QR-код. Используйте ссылку подписки.</p>}
+    <div className="mzt-private-qr" id={id} hidden={!visible}>
+      {visible && <><svg className="mzt-qr" role="img" aria-label="QR-код подписки"
+            viewBox={`0 0 ${visible.qr.size} ${visible.qr.size}`}>
+            <rect width="100%" height="100%" fill="white" /><path fill="black" d={visible.qr.path} />
+          </svg><p className="mz-muted">Отсканируйте код на другом устройстве.</p></>}
+    </div>
+  </div>;
 }
 
 const platforms = {
@@ -311,7 +353,7 @@ export function ConnectionPage() {
           <span>Подключить другое устройство</span>
           <ArrowRightIcon size={16}/>
         </Button>
-        {otherDevice && qrOpen && <p className="mz-muted">Откройте ссылку и QR ниже и отсканируйте код с нужного устройства.</p>}
+        {otherDevice && qrOpen && <p className="mz-muted">Откройте данные подключения ниже, затем нажмите «Показать QR».</p>}
       </div>
     </Card>
     <details className="mz-disclosure mz-disclosure--info mzt-disclosure mzt-connect-details" open={qrOpen}
@@ -321,7 +363,7 @@ export function ConnectionPage() {
         <span className="mz-disclosure-label"><span>Ссылка и QR-код</span><small>Данные для подключения</small></span>
         <span className="mz-disclosure-chevron"><ChevronDownIcon size={16}/></span>
       </summary>
-      <div className="mz-disclosure-reveal" id="connect-credentials"><div className="mz-disclosure-content"><ConnectionCard/></div></div>
+      <div className="mz-disclosure-reveal" id="connect-credentials"><div className="mz-disclosure-content"><ConnectionCard disclosureOpen={qrOpen}/></div></div>
     </details>
     <RegisteredDevices enabled={Boolean(subscription && displayDelivery(subscription) === "READY")} />
     {paymentsEnabled && subscription && subscription.termType !== "UNLIMITED" && ["ACTIVE", "EXPIRED"].includes(subscription.rightStatus) &&

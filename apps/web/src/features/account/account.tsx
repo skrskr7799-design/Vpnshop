@@ -27,6 +27,7 @@ import "@vpn/ui/loading/style.css";
 import "./account.css";
 import "./account-stability.css";
 import "./account-deck.css";
+import "./post-release-polish.css";
 
 export function useOwner<T>(path: string | null, refetchInterval?: number | ((data: T | undefined) => number | false)) {
   const { data } = useMe();

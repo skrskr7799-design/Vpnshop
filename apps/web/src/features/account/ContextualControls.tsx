@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import { Button, Card, FormField, Input, buttonClass } from "@vpn/ui";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Button, Card, FormField, IconButton, Input, buttonClass } from "@vpn/ui";
+import { CheckIcon, CopyIcon, EyeIcon, EyeOffIcon } from "@vpn/ui/atelier";
 import { motionPreference, runMotionFrames } from "@vpn/ui/motion/policy";
 import { Link } from "react-router";
 import { formatInteger } from "@vpn/shared/format/number";
@@ -17,6 +18,13 @@ export function SecretCopyField({ label,value }: { label:string; value:string })
   const busy=useRef(false);
   const copyReset=useRef<ReturnType<typeof setTimeout>|null>(null);
   const mounted=useRef(false);
+  const copyButton=useRef<HTMLButtonElement>(null);
+  const restoreCopyFocus=useRef(false);
+  useLayoutEffect(()=>{
+    if(pending || !restoreCopyFocus.current)return;
+    restoreCopyFocus.current=false;
+    if(document.activeElement===document.body)copyButton.current?.focus();
+  },[pending]);
   function clearFeedback() {
     if (copyReset.current!==null) clearTimeout(copyReset.current);
     copyReset.current=null;
@@ -48,7 +56,7 @@ export function SecretCopyField({ label,value }: { label:string; value:string })
   },[shown,value]);
   async function copy() {
     if(busy.current)return;
-    busy.current=true;setPending(true);clearFeedback();
+    busy.current=true;restoreCopyFocus.current=document.activeElement===copyButton.current;setPending(true);clearFeedback();
     try {
       await navigator.clipboard.writeText(value);
       if(!mounted.current)return;
@@ -64,15 +72,18 @@ export function SecretCopyField({ label,value }: { label:string; value:string })
   return <div className="mzt-secret-copy">
     <FormField label={label}>{control=><div className="mzt-secret-rail">
       <Input {...control} readOnly value={display} spellCheck={false} autoComplete="off" aria-busy={shown && count<value.length || undefined}/>
-      <Button variant="quiet" compact aria-label={shown ? "Скрыть текст ссылки" : "Показать текст ссылки"}
+      <IconButton icon={shown ? EyeOffIcon : EyeIcon} label={shown ? "Скрыть текст ссылки" : "Показать текст ссылки"}
+        title={shown ? "Скрыть текст ссылки" : "Показать текст ссылки"}
         aria-pressed={shown} onClick={()=>{
-          setCount(0);setShown(!shown);clearFeedback();
-        }}>{shown ? "Скрыть" : "Показать"}</Button>
-      <Button variant="primary" compact className="mzt-secret-clipboard" data-copied={feedback==="success" || undefined}
+          setCount(0);setShown(current=>!current);clearFeedback();
+        }}/>
+      <Button ref={copyButton} variant="quiet" compact className="mz-icon-button mzt-secret-clipboard" data-copied={feedback==="success" || undefined}
+        aria-label="Копировать ссылку" title={feedback==="success" ? "Скопировано" : "Копировать ссылку"}
         loading={pending} disabled={pending} onClick={()=>void copy()}>
-        <span role="status">{feedback==="success" ? "Скопировано ✓" : "Копировать"}</span>
+        {!pending && (feedback==="success" ? <CheckIcon size={20}/> : <CopyIcon size={20}/>)}
       </Button>
     </div>}</FormField>
+    <span className="mzt-secret-feedback" role="status">{feedback==="success" ? "Ссылка скопирована" : ""}</span>
     {feedback==="error" && <p role="alert" className="mz-muted">Не удалось скопировать. Покажите текст ссылки и скопируйте вручную.</p>}
   </div>;
 }

@@ -420,10 +420,10 @@ function OrderDetail({id}:{id:string}) {
     {refreshFailed && <Button variant="secondary" disabled={pending} onClick={()=>void refreshPayment()}>Обновить данные оплаты</Button>}
     <LoadState pending={query.isPending} error={query.error} retry={query.refetch} layout="detail" label="Загружаем заказ…" />
     {order && !query.isError && <>
-      <Panel className="mzt-order-spatial-target"><span ref={spatial} aria-hidden="true" className="mzt-spatial-surface"/><div className="mzt-feature-row"><div><h2>{titleOf(order.snapshot)}</h2><p className="mz-muted">{formatDuration(order.snapshot.durationMonths, "month", "compact") ?? "—"} · до {deviceCountText(order.snapshot.deviceLimit)}</p></div>
+      <Panel className="mzt-order-spatial-target"><span ref={spatial} aria-hidden="true" className="mzt-spatial-surface"/><div className="mzt-feature-row mzt-order-summary-heading"><div><h2>{titleOf(order.snapshot)}</h2><p className="mz-muted">{formatDuration(order.snapshot.durationMonths, "month", "compact") ?? "—"} · до {deviceCountText(order.snapshot.deviceLimit)}</p></div>
         <p className="mzt-price">{amount(order.snapshot.price.amountMinor, order.snapshot.price.currency)}</p></div>
         <OrderFacts order={order} />
-        <div className="mz-actions"><Link className={buttonClass("secondary")} to={`/account/support?orderId=${order.id}`}><HeadsetIcon size={17} />Помощь с заказом</Link></div>
+        <div className="mz-actions"><Link className={buttonClass(order.canStartPayment && order.allowedChannels.length > 0 ? "quiet" : "secondary")} to={`/account/support?orderId=${order.id}`}><HeadsetIcon size={17} />Помощь с заказом</Link></div>
         {order.allowedChannels.length === 0 && <div className="mzt-notice"><ClockIcon size={18} /><p>Оплата сейчас недоступна.</p></div>}
         {order.canStartPayment && order.allowedChannels.map(channel =>
           <LivingActionButton key={channel} working={pending} disabled={paymentBlocked || refreshFailed || Boolean(unknownChannel && unknownChannel!==channel)} onClick={()=>void startPayment(channel)} label={unknownChannel===channel?"Повторить тот же запрос":channel==="SBP"?"СБП":"Карта"}/>)}
@@ -432,14 +432,14 @@ function OrderDetail({id}:{id:string}) {
         <h2 className="mzt-section-title"><ReceiptIcon size={19}/>Подтверждённые возвраты</h2>
         <RecordList label="Возвраты по заказу">{order.refunds.map(refund => <li key={refund.id}>
           <RecordCard density="compact" reference="Возврат" title={amount(refund.amountMinor, refund.currency)}
-            body={<RecordFacts density="compact" items={[{key:"confirmed",label:"Подтверждён",value:date(refund.confirmedAt)}]}/>}/>
+            body={<RecordFacts density="compact" items={[{key:"confirmed",label:"Подтверждён",value:date(refund.confirmedAt),wide:true}]}/>}/>
         </li>)}</RecordList>
       </section>}
       <h2 className="mzt-section-title"><CardIcon size={19} />Попытки оплаты</h2>
       <PageList<OwnerPayment> key={order.id} path={path + "/payments"} timeline empty="Платёжных попыток пока нет." render={attempt => <>
         <p><Status registry={paymentAttemptStatus} value={attempt.status} /> · {date(attempt.updatedAt)}</p>
         {attempt.confirmedCaptures.length > 0 && <RecordFacts density="compact" items={attempt.confirmedCaptures.map(fact => ({
-          key:fact.id,label:"Подтверждённое поступление",value:<>{amount(fact.amountMinor, fact.currency)} · {date(fact.confirmedAt)}</>,
+          key:fact.id,label:"Подтверждённое поступление",wide:true,value:<>{amount(fact.amountMinor, fact.currency)} · {date(fact.confirmedAt)}</>,
         }))}/>}
       </>} />
     </>}

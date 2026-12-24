@@ -1,27 +1,29 @@
 .mzt-secret-copy {display:grid;gap:8px;min-width:0;align-content:start;}
 .mzt-secret-copy .mz-field,.mzt-secret-copy .mz-control {min-width:0;width:100%;}
 .mzt-secret-copy p,.mzt-device-capacity p,.mzt-expiry-copy p {margin:0;}
-/* Claude key2: one control surface, with Foundation geometry and 44px hit targets. */
+/* One surface, stable slots: long URLs and feedback cannot move actions. */
 .mzt-secret-rail {
-  display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;
-  padding:6px;border:1px solid var(--mz-line);border-radius:var(--mzt-geometry-chip);
+  display:grid;grid-template-columns:minmax(0,1fr) 44px 44px;align-items:center;gap:4px;min-width:0;
+  padding:4px;border:1px solid var(--mz-line);border-radius:var(--mzt-geometry-chip);
   background:var(--mz-base);
 }
 .mzt-secret-rail .mz-control {
-  flex:1 1 7rem;width:0;min-width:0;min-height:44px;padding:6px 8px;
-  border-color:transparent;background:transparent;font:400 .8125rem var(--mz-mono);
+  width:100%;min-width:0;min-height:44px;padding:6px 8px;
+  border-color:transparent;background:transparent;font:400 .875rem var(--mz-mono);
   text-overflow:ellipsis;
 }
-.mzt-secret-rail .mz-button {
-  flex:0 0 auto;min-height:44px;padding:6px 10px;
-  font-size:.8125rem;white-space:nowrap;
+.mzt-secret-rail .mz-icon-button {
+  width:44px;min-width:44px;min-height:44px;padding:0;justify-content:center;color:var(--mz-secondary);
 }
-.mzt-secret-clipboard {
-  background:var(--mz-text);border-color:var(--mz-text);color:var(--mz-base);
-  transition:background var(--mz-motion-feedback) var(--mz-motion-ease),color var(--mz-motion-feedback) var(--mz-motion-ease);
+.mzt-secret-rail .mz-icon-button:hover:not(:disabled) {color:var(--mz-text);background:var(--mz-hover);}
+.mzt-secret-rail .mzt-secret-clipboard[data-copied] {color:var(--mz-success);background:var(--mz-raised);}
+.mzt-secret-feedback {position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
+@media(max-width:819px) { .mzt-secret-rail .mz-control {font-size:16px;} }
+@media(forced-colors:active) {
+  .mzt-secret-rail {border-color:ButtonText;}
+  .mzt-secret-rail .mz-icon-button {color:ButtonText;}
+  .mzt-secret-rail .mzt-secret-clipboard[data-copied] {color:Highlight;}
 }
-.mzt-secret-clipboard:hover {background:var(--mz-secondary);border-color:var(--mz-secondary);color:var(--mz-base);}
-.mzt-secret-clipboard[data-copied] {background:var(--mz-success);border-color:var(--mz-success);color:var(--mz-base);}
 .mzt-device-capacity {display:grid;gap:6px;min-width:0;}
 .mzt-device-meter {width:100%;min-width:0;height:12px;accent-color:var(--mz-violet);}
 /* Claude eb: contrast, clock, primary renewal and a bottom-up entrance.

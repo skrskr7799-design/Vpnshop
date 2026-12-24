@@ -204,20 +204,50 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         })()`),"Stable quick-entry geometry at "+width+"px ("+screen.id+")");
       }
       if (site === "web" && screen.path === "/account/connect") {
-        assert.ok(await evaluate(`(() => {
+        // As with modal placement, measure settled paint, not a transition frame.
+        await until(`(() => {
+          const details=document.querySelector(".mzt-connect-details");
+          return !!details && !details.getAnimations({subtree:true}).some(a=>(a.playState==="running"||a.pending)&&
+            a.effect?.getTiming().iterations!==Infinity);
+        })()`);
+        const connectionState=await evaluate(`(() => {
           const button=document.querySelector(".mzt-connect-other"),details=document.querySelector(".mzt-connect-details"),summary=details?.querySelector("summary");
-          if(!button||!summary||!details)return false;
-          return details.open === ${screen.id === "connection-actions-open"} &&
-            (button.getAttribute("aria-expanded")==="true")===details.open &&
-            [button,summary].every(n=>n.offsetHeight>=44 && n.offsetWidth>=44 && n.scrollWidth<=n.clientWidth+1) &&
-            !document.querySelector(".mzt-private,.mzt-qr");
-        })()`), `Web PP-07 connection actions fit and do not expose credentials at ${width}px`);
+          if(!button||!summary||!details)return {missing:true};
+          const connection=details.querySelector(".mzt-connection"),surface=getComputedStyle(details),trigger=getComputedStyle(summary);
+          return {open:details.open,expanded:button.getAttribute("aria-expanded"),privateAbsent:!document.querySelector(".mzt-private,.mzt-qr"),
+            targets:[button,summary].map(n=>({height:n.offsetHeight,width:n.offsetWidth,scroll:n.scrollWidth,client:n.clientWidth})),
+            surfaceBorder:surface.borderTopWidth,triggerBorder:trigger.borderTopColor,
+            connection:connection?{border:getComputedStyle(connection).borderTopWidth,scroll:connection.scrollWidth,client:connection.clientWidth}:null};
+        })()`);
+        const context=`Web PP-07 connection actions at ${width}px (${screen.id}): ${JSON.stringify(connectionState)}`;
+        assert.ok(!connectionState.missing,context);
+        assert.equal(connectionState.open,screen.id === "connection-actions-open",context);
+        assert.equal(connectionState.expanded,String(connectionState.open),context);
+        assert.ok(connectionState.privateAbsent,context);
+        assert.ok(connectionState.targets.every(n=>n.height>=44&&n.width>=44&&n.scroll<=n.client+1),context);
+        if(connectionState.open) {
+          assert.equal(connectionState.surfaceBorder,"1px",context);
+          assert.equal(connectionState.triggerBorder,"rgba(0, 0, 0, 0)",context);
+          assert.ok(connectionState.connection,context);
+          assert.equal(connectionState.connection.border,"0px",context);
+          assert.ok(connectionState.connection.scroll<=connectionState.connection.client+1,context);
+        }
       }
       if (site === "web" && screen.path.startsWith("/account/security")) {
         await until('Boolean(document.querySelector(".mzt-account-identity") && document.querySelectorAll(".mzt-profile-preferences .mz-switch input").length === 2)');
         assert.ok(await evaluate(`(() => {
           const identity=document.querySelector(".mzt-account-identity"),prefs=document.querySelector(".mzt-profile-preferences");
           const selectors=".mzt-account-name,.mzt-account-email,.mzt-preference-section,.mzt-preference-note";
+          const name=identity.querySelector(".mzt-account-name[data-has-action]"),strong=name?.querySelector("strong"),lock=name?.querySelector(".mzt-account-name-lock button");
+          if(innerWidth<=430&&name){
+            if(!strong||!lock||lock.offsetWidth<44||lock.offsetHeight<44||strong.scrollWidth>strong.clientWidth+1)return false;
+            const sr=strong.getBoundingClientRect(),lr=lock.getBoundingClientRect();
+            if(sr.right<lr.right-1||sr.top<lr.bottom-1)return false;
+          }
+          const email=identity.querySelector(".mzt-account-email"),note=prefs.querySelector(".mzt-preference-note"),groups=[...prefs.querySelectorAll(".mzt-preference-section")];
+          if(!email||!note||groups.length!==2||getComputedStyle(email).borderTopWidth!=="0px"||
+            getComputedStyle(groups[1]).borderTopWidth!=="0px"||getComputedStyle(note).backgroundColor!=="rgba(0, 0, 0, 0)"||
+            groups[1].getBoundingClientRect().top-groups[0].getBoundingClientRect().bottom<16) return false;
           return document.querySelectorAll(".mzt-account-identity").length===1 && document.querySelectorAll(".mzt-profile-preferences").length===1 &&
             [...document.querySelectorAll(selectors)].every(n=>n.scrollWidth<=n.clientWidth+1) &&
             identity.scrollWidth<=identity.clientWidth+1 && prefs.scrollWidth<=prefs.clientWidth+1 &&
@@ -233,6 +263,11 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
           const two = grid.clientWidth >= 576 + gap;
           const sameRow = Math.abs(cards[0].top-cards[1].top)<1;
           const card = document.querySelector(".mzt-overview-connection");
+          const row=card.querySelector(".mzt-connection__row"),footer=card.querySelector(".mzt-overview-footer"),support=grid.querySelector(".mzt-overview-support-link");
+          if(getComputedStyle(row).backgroundColor!=="rgba(0, 0, 0, 0)" || getComputedStyle(footer).borderTopWidth!=="0px" ||
+            getComputedStyle(support).borderTopWidth!=="0px") return false;
+          const reveal=[...card.querySelectorAll("button")].find(b=>b.textContent.trim()==="Показать ссылку");
+          if(reveal&&(!reveal.classList.contains("mz-button--secondary")||reveal.classList.contains("mz-button--primary")||reveal.offsetHeight<44))return false;
           return sameRow === two && [...grid.children,card].every(x=>x.scrollWidth<=x.clientWidth+1) &&
             [...card.querySelectorAll(".mzt-connection__row,.mzt-overview-footer,.mz-button")].filter(x=>x.checkVisibility()).every(x=>x.scrollWidth<=x.clientWidth+1) &&
             !document.querySelector(".mzt-private,.mzt-qr");
@@ -509,6 +544,14 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         })()`);
         const expected=screen.id==="checkout-multi"?[["Итого","270,00 ₽"],["Срок","3 мес."],["В среднем за месяц","≈ 90,00 ₽"],["Устройства","До 5"]]:[["Итого","100,00 ₽"],["Срок","1 мес."],["Устройства","До 3"]];
         assert.deepEqual(result,{pairs:expected,fits:true},`MZT checkout facts at ${width}px (${screen.id}): ${JSON.stringify(result)}`);
+        const priority=await evaluate(`(() => {
+          const sheet=document.querySelector("dialog[open].mzt-checkout-dialog"),facts=sheet?.querySelector(".mz-record-facts"),rows=[...(facts?.querySelectorAll(":scope > .mz-record-fact")??[])];
+          if(rows.length<2)return null;
+          const total=rows[0].querySelector("dd"),other=rows.slice(1).map(r=>r.querySelector("dd"));
+          const actions=sheet.querySelector(".mzt-checkout-actions"),primary=actions?.querySelector(".mz-button--primary"),cancel=actions?.querySelector(".mz-button--quiet");
+          return {total:parseFloat(getComputedStyle(total).fontSize),others:other.map(e=>parseFloat(getComputedStyle(e).fontSize)),fits:total.scrollWidth<=total.clientWidth+1,actions:!!primary&&!!cancel&&primary.offsetHeight>=44&&cancel.offsetHeight>=44};
+        })()`);
+        assert.ok(priority&&priority.fits&&priority.actions&&priority.others.every(size=>priority.total>size),`PP-03 checkout hierarchy at ${width}px: ${JSON.stringify(priority)}`);
       }
       if (site === "web" && ["notices","notices-unread"].includes(screen.id)) {
         const result=await evaluate(`(() => {
@@ -697,9 +740,17 @@ export async function visualQa({ site, dist, send, evaluate, until, origin, scre
         })()`),"Scheduled cancellation stays inside its record at "+width+"px");
       }
       if(site==="web" && ["order","order-refunds"].includes(screen.id)){
+        const heading=await evaluate(`(() => {
+          const h=document.querySelector(".mzt-order-summary-heading"),name=h?.querySelector("h2"),price=h?.querySelector(".mzt-price");
+          if(!h||!name||!price)return null;
+          const bounds=h.getBoundingClientRect(),a=name.getBoundingClientRect(),b=price.getBoundingClientRect();
+          return {fits:[name,price].every(e=>e.scrollWidth<=e.clientWidth+1&&e.getBoundingClientRect().right<=bounds.right+1),
+            separate:a.right<=b.left+1||a.bottom<=b.top+1,price:price.textContent,help:!!document.querySelector('.mzt-order-spatial-target a[href^="/account/support?orderId="]')};
+        })()`);
+        assert.ok(heading&&heading.fits&&heading.separate&&heading.price&&heading.help,`PP-03 order heading at ${width}px: ${JSON.stringify(heading)}`);
         assert.ok(await evaluate(`(() => {
           const section=document.querySelector('[aria-label="Подтверждённые возвраты"]'),card=section?.querySelector(".mz-record-card"),capture=[...document.querySelectorAll(".mzt-history-list .mz-record-facts")].find(node=>node.textContent.includes("Подтверждённое поступление"));
-          return !!card&&card.querySelector("h2")?.textContent.includes("10")&&card.querySelector(".mz-record-facts")?.textContent.includes("Подтверждён")&&!section.closest(".mzt-panel")&&!section.querySelector("button")&&card.scrollWidth<=card.clientWidth+1&&!!capture&&capture.textContent.includes("100");
+          return !!card&&card.querySelector("h2")?.textContent.includes("10")&&card.querySelector(".mz-record-facts")?.textContent.includes("Подтверждён")&&!section.closest(".mzt-panel")&&!section.querySelector("button")&&card.scrollWidth<=card.clientWidth+1&&!!capture&&capture.textContent.includes("100")&&[...card.querySelectorAll(".mz-record-fact"),...capture.querySelectorAll(".mz-record-fact")].every(row=>{const dt=row.querySelector("dt")?.getBoundingClientRect(),dd=row.querySelector("dd")?.getBoundingClientRect();return row.hasAttribute("data-fact-wide")&&dt&&dd&&dt.bottom<=dd.top+1;});
         })()`),"Confirmed refunds are separate from payment controls and captures remain within their attempt at "+width+"px");
       }
       if(site==="admin" && screen.id==="panel-inventory"){
