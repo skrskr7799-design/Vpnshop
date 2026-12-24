@@ -28,6 +28,9 @@ if "REPOSITORY" not in globals():
         json, manifest, matches, os, Path, private_regular, re, stat, sync_directory, tarfile, tree_id, unpack, version,
     )
 
+if "TerminalUI" not in globals():
+    from vpnshop_terminal import MenuEntry, TerminalUI, terminal_text
+
 MARKER = "writers-stopped-isolated-target"
 ACTIVE_PROFILES = {"monitoring"}
 APP_WRITERS = ("public-api", "admin-api", "worker", "billing", "notifications")
@@ -55,11 +58,11 @@ def clock():
 
 
 def safe_line(label, value):
-    print(f"{label:<24} {value}", flush=True)
+    print(TerminalUI().record(label, value), flush=True)
 
 
 def notify(message, color="32"):
-    terminal = sys.stdout.isatty() and "NO_COLOR" not in os.environ
+    terminal = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.environ.get("VPNSHOP_PLAIN") != "1"
     print(f"\033[{color}m{message}\033[0m" if terminal else message, flush=True)
 
 
@@ -182,8 +185,7 @@ def progress(label, *, interval=10, operation="Update"):
     finally:
         stop.set()
         worker.join()
-        if operation == "Up":
-            safe_line(operation, f"{label} · {result}")
+        safe_line(operation, f"{label} · {result}")
 
 
 
@@ -2691,36 +2693,109 @@ class ConfigurationEditor:
         safe_line("Missing operator files", ", ".join(missing) or "none detected")
         safe_line("Next", "Run vpnshop config check for full validation and vpnshop up to start the installation.")
 
-    def run(self, *, draft_only=False):
+    def changed_keys(self):
+        # Compare in-memory drafts only. Never render arbitrary values or file
+        # contents, including prepared credentials, in the presentation layer.
+        return sorted({key for original, candidate in (
+            (self.initial_settings, self.settings), (self.initial_resources, self.resources))
+            for key in original.keys() | candidate.keys()
+            if original.get(key, "") != candidate.get(key, "")})
+
+    def review_edits(self):
+        keys = self.changed_keys()
+        safe_line("Session changes", str(len(keys)))
+        for key in keys:
+            safe_line("Edited", terminal_text(key))
+        safe_line("Credential replacements", str(len(self.panel_files)))
+        safe_line("Impact", "Review & Apply runs the existing preflight and service-impact preview before confirmation.")
+
+    def quick_edit(self, ui):
+        # Only explicit independent fields use this path. Ingress, Remnawave
+        # and mail dependency changes keep their existing guided workflows.
+        fields = {
+            "r": ("RESOURCE_PROFILE", "Resource profile", "auto", ("auto", *self.api.RESOURCE_PROFILES), self.resources),
+        }
+        if hasattr(self.api, "PASSWORD_ADMISSION"):
+            fields.update(
+                p=("PUBLIC_PASSWORD_ADMISSION_SLOTS", "Public password slots", "0", ("0", "1", "2"), self.settings),
+                a=("ADMIN_PASSWORD_ADMISSION_SLOTS", "Admin password slots", "0", ("0", "1", "2"), self.settings),
+            )
+            if hasattr(self.api, "READ_ADMISSION"):
+                fields["g"] = ("READ_ADMISSION_MODE", "Verified read admission", "legacy", ("legacy", "verified-read-v1"), self.settings)
+        rows = [MenuEntry(key, field[1], "Edit this field only", "Independent settings",
+                          str(field[4].get(field[0]) or field[2]) if (field[4].get(field[0]) or field[2]) in field[3] else "unrecognized")
+                for key, field in fields.items()]
+        rows.append(MenuEntry("b", "Back", "Return without changing a field", "Navigation"))
+        while True:
+            selection = ui.choose("Quick edit", (f"{self.role.upper()}  /  Draft only",), rows,
+                                  "Only these independent settings support direct editing.",
+                                  self.input, "Select field · b back · q discard: ", escape="b").lower()
+            if selection == "q":
+                raise CancelConfiguration()
+            if selection == "b":
+                return
+            field = fields.get(selection)
+            if field:
+                key, label, default, choices, data = field
+                self.value(key, label, default, choices, data=data)
+                return
+            safe_line("Input", "Choose a listed field.")
+
+    def run(self, *, draft_only=False, plain=False):
+        ui = TerminalUI(plain=plain)
         menu = {}
+        def section(key, title, detail, group, action):
+            menu[key] = (MenuEntry(key,title,detail,group),action)
         if self.role != "core":
-            menu["p"] = ("storefront", lambda: self.ingress("PUBLIC"))
+            section("p", "Storefront", "Browser origin, listener and trusted proxy", "Connection", lambda: self.ingress("PUBLIC"))
         if self.role != "edge":
-            menu["a"] = ("administration", lambda: self.ingress("ADMIN"))
+            section("a", "Administration", "Admin ingress and client access policy", "Connection", lambda: self.ingress("ADMIN"))
         if self.role != "single":
-            menu["l"] = ("Core–Edge link", self.link)
+            section("l", "Core–Edge link", "Private transport or authenticated TLS", "Connection", self.link)
         if self.role != "edge":
             if hasattr(self.api, "management_origin"):
-                menu["w"] = ("Remnawave", self.panel)
-            menu.update(r=("resources", self.profile), m=("mail", self.mail), b=("backups", self.backup))
+                section("w", "Remnawave", "Panel binding, sync and credentials", "Integrations", self.panel)
+            section("m", "Mail", "SMTP egress and sender identity", "Integrations", self.mail)
+            section("r", "Resources", "CPU and memory profile", "Runtime", self.profile)
             if hasattr(self.api, "PASSWORD_ADMISSION"):
-                menu["g"] = ("password admission", self.admission)
+                section("g", "Admission policy", "Password slots and verified read mode", "Runtime", self.admission)
+            section("b", "Backups", "Local and off-site policy", "Runtime", self.backup)
+            section("f", "Quick edit", "Choose a single independent setting", "Runtime", lambda: self.quick_edit(ui))
         active = self.deployment.config_state()["active"]
         can_apply = not draft_only and active is not None
-        safe_line("Deployment role", self.role)
-        if active and not self.deployment.draft_matches(active):
+        preexisting = bool(active and not self.deployment.draft_matches(active))
+        if preexisting:
             safe_line("Editable draft", "It already contains unapplied edits. Review & Apply compares the entire draft with the applied revision.")
         safe_line("Navigation", "Use /back to discard edits in the open section and return to the menu. Use q to discard the session.")
-        options = " · ".join(f"{key} {label}" for key, (label, _) in menu.items())
-        prompt = options + " · s save draft" + (" · y review & apply" if can_apply else "") + " · q discard: "
+        actions = [MenuEntry("v", "Review session edits", "See changed field names; no secrets or writes", "Draft actions"),
+                   MenuEntry("s", "Save draft", "Write draft files; do not restart services", "Draft actions")]
+        if can_apply:
+            actions.append(MenuEntry("y", "Review & apply", "Preflight, affected services and confirmation", "Draft actions"))
+        actions.append(MenuEntry("q", "Discard session", "Leave without saving this session", "Draft actions"))
+        prompt = "Select section · s save draft" + (" · y review & apply" if can_apply else "") + " · q discard: "
+        selected = None
         try:
             while True:
+                meta = (f"{self.role.upper()}  /  {self.release.name}",
+                        ("Applied baseline recorded" if can_apply else "Draft only") +
+                        ("  ·  prior unapplied edits" if preexisting else ""),
+                        f"{len(self.changed_keys())} fields changed  ·  {len(self.panel_files)} credential replacements")
                 try:
-                    selection = self.input(prompt).lower()
+                    selection = ui.choose("Configuration", meta, [entry for entry,_ in menu.values()] + actions,
+                                          "Edits remain in memory until Save draft or Review & apply.",
+                                          self.input,prompt,default=selected,escape="q").lower()
                 except LeaveConfigurationSection:
                     continue
-                if selection in menu:
+                selected = selection
+                if selection == "q":
+                    raise CancelConfiguration()
+                if selection == "v":
+                    self.review_edits()
+                    if ui.rich():
+                        self.input("Press Enter to return to configuration: ")
+                elif selection in menu:
                     former = self.settings.copy(), self.resources.copy(), self.panel_files.copy()
+                    safe_line("Section", menu[selection][0].title)
                     try:
                         menu[selection][1]()
                     except LeaveConfigurationSection:
@@ -2750,6 +2825,62 @@ class ConfigurationEditor:
             notify("Configuration editing discarded. The draft and running services were unchanged.", "33")
 
 
+def control_menu(deployment, *, plain=False, source_factory=ReleaseSource):
+    """Optional manager. Reuse the existing dispatcher, never invoke a shell."""
+    ui = TerminalUI(plain=plain)
+    selected = None
+    while True:
+        try:
+            release = deployment.pointer("current", required=False)
+            role = deployment.role if release else None
+            pending = deployment.read_pending() if release else None
+            meta = (f"{role.upper()}  /  {release.name}" if release else "No installation recorded",
+                    "Pending operation: " + pending["phase"] if pending else "Live status is not checked until you open Status")
+        except (ReleaseError, OSError, KeyError, ValueError, TypeError):
+            release = role = None
+            pending = None
+            meta = ("Installation state needs review", "Open Status or Doctor before changing anything")
+        entries = [MenuEntry("1","Status","Installed release, containers and active configuration","Overview"),
+                   MenuEntry("2","Doctor","Read-only infrastructure and readiness diagnostics","Overview")]
+        commands = {"1":["status"],"2":["doctor"]}
+        if release and not pending:
+            entries += [MenuEntry("3","Configure","Role-aware settings and draft editor","Configuration"),
+                        MenuEntry("4","Review draft","Existing read-only preflight and affected services","Configuration"),
+                        MenuEntry("5","Configuration history","Applied revision history","Configuration")]
+            commands.update({"3":["configure"] + (["--plain"] if plain else []),
+                             "4":["config","diff"],"5":["config","history"]})
+            if role != "edge":
+                entries.append(MenuEntry("6","Create backup","Create a local PostgreSQL backup","Maintenance"))
+                commands["6"]=["backup"]
+        entries.extend([MenuEntry("7","Update & recovery guide","Verified commands; nothing is executed","Maintenance"),
+                        MenuEntry("q","Exit","Return to the shell","Navigation")])
+        key = ui.choose("Operator workspace",meta,entries,
+                        "Existing commands and confirmations remain authoritative.",
+                        tty_read,"Select action · q exit: ",default=selected,escape="q").strip().lower()
+        selected = key
+        if key == "q":
+            return 0
+        if key == "7":
+            safe_line("Preview", "sudo vpnshop update VERSION --dry-run --attest")
+            safe_line("Backup", "sudo vpnshop backup (Single/Core)")
+            safe_line("Update", "sudo vpnshop update VERSION --attest")
+            safe_line("Interrupted operation", "sudo vpnshop status, then sudo vpnshop recover")
+            safe_line("Recovery", "Do not roll back across incompatible database migrations. Follow release notes.")
+        elif key in commands:
+            if key == "6":
+                ask("Type yes to create a local database backup.")
+            child = parser().parse_args(commands[key])
+            cli_requirements(child)
+            result = execute(child, deployment, source_factory)
+            if result:
+                return result
+        else:
+            safe_line("Input","Choose a listed action.")
+            continue
+        if tty_read("Press Enter to return to the workspace, or q to exit: ").strip().lower() == "q":
+            return 0
+
+
 def parser():
     result = argparse.ArgumentParser(prog="vpnshop", description="MZT / VPNSHOP deployment CLI")
     commands = result.add_subparsers(dest="command", required=True)
@@ -2776,7 +2907,10 @@ def parser():
     for name in ("up", "down", "status", "doctor", "backup", "version", "help"):
         add(name)
     add("restart").add_argument("service", nargs="?")
-    add("configure").add_argument("--draft-only", action="store_true", help="edit and save without offering to apply")
+    config_editor = add("configure")
+    config_editor.add_argument("--draft-only", action="store_true", help="edit and save without offering to apply")
+    config_editor.add_argument("--plain", action="store_true", help="use the line-oriented SSH menu")
+    add("menu", help="open the interactive operator workspace").add_argument("--plain", action="store_true", help="use the line-oriented SSH menu")
     add("restore").add_argument("backup")
     add("restore-finish").add_argument("restore_id")
     add("compose").add_argument("compose_args", nargs=argparse.REMAINDER)
@@ -2810,6 +2944,8 @@ def execute(args, deployment, source_factory=ReleaseSource):
         current = deployment.pointer("current", required=False)
         print(f"vpnshop CLI 2 (PASS 02) · {current.name if current else 'not installed'}")
         return 0
+    if args.command == "menu":
+        return control_menu(deployment, plain=args.plain, source_factory=source_factory)
     if args.command == "install":
         if args.configure:
             try:
@@ -2826,7 +2962,7 @@ def execute(args, deployment, source_factory=ReleaseSource):
                 ConfigurationEditor(deployment, deployment.pointer("current")).run(draft_only=True)
         return 0
     if args.command in {"status", "doctor"}:
-        notify("MZT / VPNSHOP", "35")
+        notify("MZT CONTROL  /  " + args.command.upper() if TerminalUI().rich() else "MZT / VPNSHOP", "35")
         return deployment.status(doctor=args.command == "doctor")
     if args.command == "down":
         checked_dir(deployment.root)
@@ -2876,7 +3012,7 @@ def mutate(args, deployment, source_factory):
     if args.command == "admin":
         deployment.local_admin(args)
     elif args.command == "configure":
-        ConfigurationEditor(deployment, current).run(draft_only=args.draft_only)
+        ConfigurationEditor(deployment, current).run(draft_only=args.draft_only, plain=getattr(args,"plain",False))
     elif args.command == "config":
         deployment.config_change(current, rollback=args.config_action == "rollback", yes=args.yes)
     elif args.command == "up":
@@ -2905,18 +3041,24 @@ def mutate(args, deployment, source_factory):
     return 0
 
 
+def cli_requirements(args):
+    if args.command != "version":
+        demand(os.geteuid() == 0, "Run administrative VPNShop commands with sudo/root")
+        required = () if args.command in {"status", "doctor", "menu"} else ("docker",) if args.command == "down" else (
+            "docker", "curl", "tar", "sha256sum", "openssl", "flock")
+        for name in required:
+            demand(shutil.which(name), f"Required tool is unavailable: {name}")
+
+
 def main(argv=None):
     cli = parser()
     args = cli.parse_args(argv)
     if args.command == "help":
         cli.print_help()
         return 0
-    if args.command != "version":
-        demand(os.geteuid() == 0, "Run administrative VPNShop commands with sudo/root")
-        required = () if args.command in {"status", "doctor"} else ("docker",) if args.command == "down" else (
-            "docker", "curl", "tar", "sha256sum", "openssl", "flock")
-        for name in required:
-            demand(shutil.which(name), f"Required tool is unavailable: {name}")
+    cli_requirements(args)
+    if getattr(args, "plain", False):
+        os.environ["VPNSHOP_PLAIN"] = "1"
     return execute(args, Deployment())
 
 

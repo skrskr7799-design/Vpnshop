@@ -1086,5 +1086,110 @@ class ConfigurationTests(unittest.TestCase):
         self.deployment.check_release_launcher(self.release)
         self.assertFalse(self.deployment.release_has_config_lifecycle(self.release))
 
+class TerminalPresentationTests(unittest.TestCase):
+    def test_plain_menu_is_readable_narrow_and_escapes_untrusted_metadata(self):
+        from vpnshop_terminal import TerminalUI, MenuEntry, display_width
+        ui=TerminalUI(plain=True)
+        entries=[MenuEntry("p","Storefront","Listener and proxy settings","Connection"),
+                 MenuEntry("q","Discard session","No changes are written","Draft actions")]
+        with patch("vpnshop_terminal.shutil.get_terminal_size",return_value=os.terminal_size((32,12))), \
+             contextlib.redirect_stdout(io.StringIO()) as stream:
+            key=ui.choose("Operator workspace",("single\x1b[2J",),entries,"Select a section.",
+                          lambda prompt: "q","Select section · q discard: ")
+        rendered=stream.getvalue()
+        self.assertEqual(key,"q")
+        self.assertNotIn("\x1b",rendered)
+        self.assertIn("Storefront",rendered)
+        self.assertIn("Discard session",rendered)
+        self.assertTrue(all(display_width(line)<=32 for line in rendered.splitlines()))
+
+    def test_reports_are_plain_when_noninteractive_and_progress_has_real_outcome(self):
+        from vpnshop_terminal import TerminalUI
+        self.assertEqual(TerminalUI(plain=True).record("Release","v2.6.9"),"Release                  v2.6.9")
+        output=[]
+        with patch.object(cli,"safe_line",side_effect=lambda label,message:output.append((label,message))):
+            with cli.progress("Fetch candidate",operation="Update"):
+                pass
+            with self.assertRaises(cli.ReleaseError):
+                with cli.progress("Verify candidate",operation="Update"):
+                    raise cli.ReleaseError("fixture-private-data")
+        self.assertIn(("Update","Fetch candidate · OK"),output)
+        self.assertIn(("Update","Verify candidate · FAILED"),output)
+        self.assertNotIn("fixture-private-data",str(output))
+
+    def test_rich_menu_keys_select_but_never_execute(self):
+        import curses
+        from vpnshop_terminal import TerminalUI, MenuEntry
+        rows=[MenuEntry("p","Storefront",group="Connection"), MenuEntry("a","Administration",group="Connection"),
+              MenuEntry("q","Discard session",group="Draft")]
+        for keys, expected in (((curses.KEY_DOWN,"\n"),"a"), (("q","\n"),"q"),
+                               (("\x1b",curses.KEY_UP,"\n"),"a")):
+            with self.subTest(keys=keys):
+                screen=Mock()
+                screen.getmaxyx.return_value=(24,80)
+                screen.get_wch.side_effect=keys
+                with patch.object(curses,"curs_set"),patch.object(curses,"has_colors",return_value=False):
+                    result=TerminalUI._screen(screen,curses,"Configuration",("Single",),rows,"Draft only",None,"q")
+                self.assertEqual(result,expected)
+                self.assertEqual(screen.get_wch.call_count,len(keys))
+
+    def test_real_pty_arrow_menu_and_restore_terminal(self):
+        import fcntl, struct, termios
+        from vpnshop_terminal import TerminalUI, MenuEntry
+        def interact():
+            os.environ["TERM"]="xterm-256color"
+            os.environ.pop("NO_COLOR",None)
+            os.environ.pop("VPNSHOP_PLAIN",None)
+            fcntl.ioctl(1,termios.TIOCSWINSZ,struct.pack("HHHH",24,80,0,0))
+            before=termios.tcgetattr(0)
+            ui=TerminalUI()
+            assert ui.rich()
+            chosen=ui.choose("Configuration",("Single",),[MenuEntry("p","Storefront"),MenuEntry("a","Administration"),
+                MenuEntry("q","Discard session")],"Draft only",lambda _: "fallback","Select",escape="q")
+            assert chosen=="a",chosen
+            assert termios.tcgetattr(0)==before
+            print("PTY choice confirmed",flush=True)
+        # Existing helper checks the actual child exit status and transcript.
+        # curses keypad transmits application-mode Down (SS3).
+        transcript=OperationsTests.terminal(self,[(b"MZT CONTROL",b"\x1bOB\n")],interact)
+        self.assertIn(b"PTY choice confirmed",transcript)
+
+    def test_menu_dispatches_existing_read_only_command_only(self):
+        depot=SimpleNamespace(pointer=lambda *a,**k: Path("v2.6.9"),role="single",read_pending=lambda:None)
+        with patch.object(cli,"tty_read",side_effect=["4","q"]),patch.object(cli,"cli_requirements") as checks, \
+             patch.object(cli,"execute",return_value=0) as execute,contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.control_menu(depot,plain=True),0)
+        args=execute.call_args.args[0]
+        self.assertEqual((args.command,args.config_action),("config","diff"))
+        self.assertIs(execute.call_args.args[1],depot)
+        checks.assert_called_once_with(args)
+
+    def test_pending_operation_never_offers_mutation_shortcuts(self):
+        depot=SimpleNamespace(pointer=lambda *a,**k: Path("v2.6.9"),role="single",
+                              read_pending=lambda:{"phase":"config-applying"})
+        with patch.object(cli,"tty_read",side_effect=["3","q"]),patch.object(cli,"execute") as execute, \
+             contextlib.redirect_stdout(io.StringIO()) as stream:
+            self.assertEqual(cli.control_menu(depot,plain=True),0)
+        execute.assert_not_called()
+        self.assertIn("config-applying",stream.getvalue())
+        self.assertNotIn("Create backup",stream.getvalue())
+
+    def test_quick_edit_changes_only_one_independent_field_and_q_discards(self):
+        with TemporaryDirectory() as folder:
+            root=Path(folder)
+            deployment=cli.Deployment(root,root/"vpnshop")
+            for path in (deployment.config.parent,deployment.state,deployment.secrets):
+                path.mkdir(parents=True,exist_ok=True)
+            cli.atomic(deployment.state/"role",b"single\n")
+            cli.atomic(deployment.config,b"PUBLIC_PASSWORD_ADMISSION_SLOTS=0\nADMIN_PASSWORD_ADMISSION_SLOTS=0\n")
+            with patch.object(cli,"module",return_value=preflight),patch.object(cli,"tty_read",
+                    side_effect=["f","p","2","q"]),contextlib.redirect_stdout(io.StringIO()):
+                editor=cli.ConfigurationEditor(deployment,root/"v2.6.9")
+                editor.run(draft_only=True,plain=True)
+            self.assertEqual(editor.settings["PUBLIC_PASSWORD_ADMISSION_SLOTS"],"2")
+            self.assertEqual(editor.settings["ADMIN_PASSWORD_ADMISSION_SLOTS"],"0")
+            self.assertIn("PUBLIC_PASSWORD_ADMISSION_SLOTS=0",deployment.config.read_text())
+
+
 if __name__ == "__main__":
     unittest.main()
