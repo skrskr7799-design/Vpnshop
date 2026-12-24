@@ -278,6 +278,52 @@ def metrics(fixture, enabled, counts=None):
         emit(role=fixture.role, enabled=enabled, phase="scrape", realm=realm, series=n, quota=None if counts is None else denied)
 
 
+def diagnostic_pressure(fixture, enabled, cookie):
+    # Separate bounded experiment: non-selected anonymous traffic and probes
+    # share the resolved source at the real edge. Never spoof an address.
+    # Record the release gate independently of successful test execution.
+    time.sleep(61)
+    expect(fixture, "public", "/api/ready")
+    before = fixture.transactions()
+    started = time.monotonic()
+    def ordinary(_):
+        status, _, headers, ms = request(fixture, "public", "/api/config")
+        require(status in (200, 429), "Unexpected status during ordinary source pressure")
+        if status == 429:
+            require(headers.get("Retry-After", "").isdigit(), "Missing legacy Retry-After")
+        return status, ms
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(ordinary, range(135)))
+    counts = Counter(status for status, _ in results)
+    health = request(fixture, "public", "/api/health")[0]
+    ready = request(fixture, "public", "/api/ready")[0]
+    selected = request(fixture, "public", "/api/auth/me", cookie=cookie)[0]
+    require(health in (200, 429) and ready in (200, 429) and selected in (200, 429),
+            "Unexpected probe or selected response under source pressure")
+    if enabled:
+        require(selected == 200, "Selected live actor starved by legacy anonymous source limit")
+    # Verify actual process/DB health from a distinct, local probe source.
+    local = fixture.dc("exec", "-T", "public-api", "node", "-e",
+        'Promise.all(["health","ready"].map(async p=>(await fetch("http://127.0.0.1:3000/api/"+p,{signal:AbortSignal.timeout(3000)})).status))'
+        '.then(x=>console.log(JSON.stringify(x))).catch(()=>process.exit(1))',
+        capture_output=True).stdout.strip()
+    local_status = json.loads(local)
+    require(local_status == [200, 200], "Local API/DB probe unhealthy under bounded source pressure")
+    fixture.worker_ready()
+    gate = "FAIL" if 429 in (health, ready) else "PASS_SAME_SOURCE_CASE" if counts[429] else "INCONCLUSIVE"
+    emit(role=fixture.role, enabled=enabled, phase="diagnostic_pressure", gate=gate,
+         ordinary_counts=dict(counts), edge_health=health, edge_ready=ready,
+         selected_live_actor=selected, local_probes=local_status,
+         seconds=round(time.monotonic()-started,3), db_transactions=fixture.transactions()-before,
+         latency_by_status={code:distribution([ms for st,ms in results if st == code]) for code in counts})
+    time.sleep(61)
+    expect(fixture, "public", "/api/health")
+    expect(fixture, "public", "/api/ready")
+    expect(fixture, "public", "/api/auth/me", cookie=cookie)
+    fixture.worker_ready()
+    emit(role=fixture.role, enabled=enabled, phase="diagnostic_recovery", result="PASS")
+
+
 def exercise(fixture, enabled):
     fixture.login()
     expect(fixture, "public", "/api/ready")
@@ -347,6 +393,7 @@ def exercise(fixture, enabled):
     expect(fixture, "public", "/api/auth/logout", 204, method="POST", cookie=cookies[1])
     expect(fixture, "public", "/api/auth/me", 401, cookie=cookies[1])
     emit(role=fixture.role, enabled=enabled, phase="functional", result="PASS")
+    diagnostic_pressure(fixture, enabled, cookies[0])
 
 
 def main():
@@ -398,7 +445,7 @@ def main():
                         finally:
                             if role == "core":
                                 run("sudo","-n","ip","address","del",CORE_IP+"/32","dev","lo")
-    emit(phase="complete", result="PASS", scope="short enabled/default same-host Single and private Split")
+    emit(phase="complete", result="PASS", scope="short enabled/default same-host Single and private Split; separate diagnostic gate per case")
 
 
 def expect_ready(fixture):
