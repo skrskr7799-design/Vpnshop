@@ -10,7 +10,7 @@ import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
 import ipaddr from "ipaddr.js";
-import Fastify from "fastify";
+import Fastify, { type RouteOptions } from "fastify";
 import { runtimeMetadata } from "../../config/product";
 import { env, isProd } from "../../config/env";
 import { AppError } from "../../lib/errors";
@@ -33,6 +33,8 @@ import { adminPlansRoutes } from "./routes/plans.routes";
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 export type AdminAppOptions = DashboardDeps & {
+  /** Disposable research only; never configured in the deployed entrypoint. */
+  researchRouteObserver?: (route: RouteOptions) => void;
   assignmentPanel?: AssignmentPanel;
   /** Для тестов: переопределяет ADMIN_ALLOWED_CIDRS */
   allowedCidrs?: string[];
@@ -42,6 +44,7 @@ export type AdminAppOptions = DashboardDeps & {
 
 // Отдельный сервер админки: своя кука, свой origin, свой порт. Публичный API этих маршрутов не содержит вообще.
 export async function buildAdminApp(options: AdminAppOptions) {
+  if (options.researchRouteObserver && env.NODE_ENV !== "test") throw new Error("Research route observer is test-only");
   const cidrs = options.allowedCidrs ?? env.ADMIN_ALLOWED_CIDRS;
   const origin = new URL(env.ADMIN_ORIGIN);
   if (isProd && (!cidrs.length || origin.protocol !== "https:" || origin.origin !== env.ADMIN_ORIGIN ||
@@ -61,6 +64,7 @@ export async function buildAdminApp(options: AdminAppOptions) {
     logger: options.logger === false ? false : serviceLogger("admin-api"),
     genReqId: telemetryRequestId,
   });
+  if (options.researchRouteObserver) app.addHook("onRoute", options.researchRouteObserver);
   const metrics = addHttpTelemetry(app);
   app.addHook("onListen", async () => startMetrics(metrics));
   registerErrorHandler(app);

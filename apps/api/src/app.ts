@@ -7,7 +7,7 @@ import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
-import Fastify from "fastify";
+import Fastify, { type RouteOptions } from "fastify";
 import { paymentRestriction, publicConfig } from "./config/product";
 import { env } from "./config/env";
 import { AppError } from "./lib/errors";
@@ -24,7 +24,8 @@ import type { PaymentProviderAdapter } from "./modules/payments/provider";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
-export async function buildApp(options: { payments?: PaymentProviderAdapter; panel?: AssignmentPanel } = {}) {
+export async function buildApp(options: { payments?: PaymentProviderAdapter; panel?: AssignmentPanel; researchRouteObserver?: (route: RouteOptions) => void } = {}) {
+  if (options.researchRouteObserver && env.NODE_ENV !== "test") throw new Error("Research route observer is test-only");
   const payments = paymentFixture(options.payments);
   if (env.PAYMENTS_ENABLED && env.NODE_ENV !== "test") throw new Error("Payments require an admitted provider contract");
   const providers = loadProviders();
@@ -49,6 +50,7 @@ export async function buildApp(options: { payments?: PaymentProviderAdapter; pan
     genReqId: telemetryRequestId,
   });
 
+  if (options.researchRouteObserver) app.addHook("onRoute", options.researchRouteObserver);
   const metrics = addHttpTelemetry(app);
   app.addHook("onListen", async () => startMetrics(metrics));
   setDrain(app);
