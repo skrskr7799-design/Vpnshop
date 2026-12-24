@@ -5,6 +5,10 @@ import { AppError } from "./errors";
 export function registerErrorHandler(app: FastifyInstance): void {
   app.setErrorHandler((error, req, reply) => {
     if (error instanceof AppError) {
+      if (error.statusCode === 503 && error.code === "ADMISSION_CAPACITY" &&
+          Number.isSafeInteger(error.retryAfterSeconds) && error.retryAfterSeconds! >= 1 && error.retryAfterSeconds! <= 60) {
+        reply.header("Retry-After", String(error.retryAfterSeconds));
+      }
       return reply.code(error.statusCode).send({ error: { code: error.code } });
     }
     if (error instanceof ZodError) {
