@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import type { FastifyInstance } from "fastify";
 import { prisma } from "../../lib/prisma";
+import { createDiagnosticAdmission, diagnosticProfile } from "../../lib/diagnostic-admission";
 
 export const schemaFloor = "20261213000100_legacy_adoption";
 
@@ -26,10 +27,19 @@ export function setDrain(app: FastifyInstance) {
 }
 declare module "fastify" { interface FastifyInstance { draining?: boolean } }
 
-export async function healthRoutes(app: FastifyInstance) {
-  app.get("/health", async () => ({ status: "ok" }));
-  app.get("/ready", async (_req, reply) => {
-    const ready = !app.draining && await databaseReady();
-    return reply.code(ready ? 200 : 503).send({ status: ready ? "ready" : "unavailable" });
-  });
+// One factory per API process. Admin registers the same closure twice,
+// retaining one shared bounded policy across its root and /api aliases.
+export function createHealthRoutes(now?: () => number) {
+  const admission = createDiagnosticAdmission(now);
+  return async function healthRoutes(app: FastifyInstance) {
+    const config = () => ({config:{rateLimit:false as const,diagnosticAdmission:diagnosticProfile}});
+    app.get("/health", config(), async (req, reply) => {
+      admission.admit("health", req, reply);
+      return { status: "ok" };
+    });
+    app.get("/ready", config(), async (req, reply) => {
+      const ready = await admission.ready(req, reply, async () => !app.draining && await databaseReady());
+      return reply.code(ready ? 200 : 503).send({ status: ready ? "ready" : "unavailable" });
+    });
+  };
 }

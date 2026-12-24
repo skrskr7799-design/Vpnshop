@@ -42,8 +42,8 @@ it("RLP-03B real configured read scope gives independent accounts shared per-act
     expect(moved.statusCode).toBe(429);
     expect(moved.headers["retry-after"]).toBe("1");
     expect((await read(app,"invalid")).statusCode).toBe(401);
-    // Legacy routes still have their own existing limiter, not an exemption.
-    for(let i=0;i<120;i++)expect((await app.inject({url:"/api/health",remoteAddress:"192.0.2.1"})).statusCode).toBe(200);
+    // RLP-05C: probes are now independently bounded, not exempt.
+    for(let i=0;i<12;i++)expect((await app.inject({url:"/api/health",remoteAddress:"192.0.2.1"})).statusCode).toBe(200);
     expect((await app.inject({url:"/api/health",remoteAddress:"192.0.2.1"})).statusCode).toBe(429);
     now=1000;
     expect((await read(app,extra)).statusCode).toBe(200);

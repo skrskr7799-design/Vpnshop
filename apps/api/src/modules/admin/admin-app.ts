@@ -2,7 +2,7 @@ import { metricsRoutes } from "./routes/metrics.routes";
 import { inventoryCommands, inventoryRoutes } from "./panel-inventory.routes";
 import { audienceCommands, audienceRoutes } from "./audience";
 import { addHttpTelemetry, serviceLogger, telemetryRequestId, startMetrics } from "../../lib/telemetry";
-import { healthRoutes, setDrain } from "../health/health.routes";
+import { createHealthRoutes, setDrain } from "../health/health.routes";
 import { staffNotificationRoutes } from "./routes/notification.routes";
 import { staffSupportRoutes } from "../support/support.routes";
 import cookie from "@fastify/cookie";
@@ -88,6 +88,7 @@ export async function buildAdminApp(options: AdminAppOptions) {
   const publicInternet = options.allowedCidrs === undefined && explicitPublicAdminAccess(env.ADMIN_ACCESS_MODE, cidrs);
   const ipAllowed = createIpGuard(publicInternet ? [] : cidrs);
 
+  const healthRoutes = createHealthRoutes(options.researchAdmissionClock);
   await app.register(healthRoutes);
 
   // Чужому адресу админка отвечает как несуществующая

@@ -159,7 +159,8 @@ it("RLP-00B measures authenticated source fairness and actual route inventory", 
       if (topology === "shared" && count > 120) {
         const health = await app.inject({ url: "/api/health", remoteAddress: shared });
         const independent = await app.inject({ url: "/api/health", remoteAddress: "203.0.113.2" });
-        expect(health.statusCode).toBe(429);
+        // Historical baseline at earlier SHA was 429; RLP-05C corrects only probes.
+        expect(health.statusCode).toBe(200);
         expect(independent.statusCode).toBe(200);
         emit({ kind: "probe", sameSource: health.statusCode, independentSource: independent.statusCode });
       }
@@ -176,7 +177,7 @@ it("RLP-00B measures authenticated source fairness and actual route inventory", 
     const result = await measure("admin-single-source", 320, 8, async () => (await staffRead(shared)).statusCode);
     expect(result.elapsedMs).toBeLessThan(55_000);
     expect(result.codes).toEqual({ 200: 300, 429: 20 });
-    expect((await admin.inject({ url: "/health", remoteAddress: shared })).statusCode).toBe(429);
+    expect((await admin.inject({ url: "/health", remoteAddress: shared })).statusCode).toBe(200);
     expect((await admin.inject({ url: "/health", remoteAddress: "203.0.113.2" })).statusCode).toBe(200);
   } finally { await admin.close(); }
 }, 120_000);

@@ -10,7 +10,14 @@ const { createFulfillmentWorker } = require("./src/modules/fulfillment/fulfillme
 const { RemnawaveClient } = require("./src/modules/remnawave/remnawave.client.ts");
 const { wakeWorker,wakePublication } = require("./src/lib/wake.ts");
 const app = require("fastify")();
-app.register(require("./src/modules/health/health.routes.ts").healthRoutes,{prefix:"/api"});
+// Preserve the historical RM-01 synthetic 100 ms SQL sampling fixture, not
+// production HTTP admission. Deployed probes use createHealthRoutes and are
+// tested separately by RLP-05 under bounded request rates.
+const { databaseReady }=require("./src/modules/health/health.routes.ts");
+app.get("/api/ready",async (_req,reply)=>{
+  const ready=await databaseReady();
+  return reply.code(ready?200:503).send({status:ready?"ready":"unavailable"});
+});
 const full=process.env.PROFILE==="full", total=full?110:12;
 const cuts = a=>[.5,.95,.99,1].map(q=>Math.round(a.slice().sort((x,y)=>x-y)[Math.ceil(q*a.length)-1]));
 const startCpu=()=>process.cpuUsage();

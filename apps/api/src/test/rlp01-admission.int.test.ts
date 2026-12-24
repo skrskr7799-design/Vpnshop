@@ -25,7 +25,7 @@ it("RLP-01A inventories declared policies from actual registered routes", async 
     for (const [realm, inventory] of [["public", pub], ["admin", staff]] as const) {
       const rows = inventory.list();
       expect(rows.length).toBeGreaterThan(20);
-      expect(rows.every(row => row.policy.kind === "default" || row.policy.kind === "custom")).toBe(true);
+      expect(rows.every(row => row.policy.kind === "default" || row.policy.kind === "custom" || row.policy.kind === "diagnostic")).toBe(true);
       const find = (method: string, template: string) => rows.find(r => r.method === method && r.template === template)?.policy;
       expect(find("GET", realm === "public" ? "/api/auth/me" : "/api/me")).toEqual({
         kind: "default", max: realm === "public" ? 120 : 300, window: "1 minute",
@@ -34,11 +34,11 @@ it("RLP-01A inventories declared policies from actual registered routes", async 
       if (realm === "public") {
         expect(find("POST", "/api/me/subscription/access")).toEqual({ kind: "custom", max: 10, window: "1 minute" });
         expect(find("POST", "/webhooks/platega/:account")).toEqual({ kind: "custom", max: 120, window: "1 minute" });
-        expect(find("GET", "/api/health")).toBeDefined();
+        expect(find("GET", "/api/health")).toEqual({kind:"diagnostic",profile:"probe-v1"});
       } else {
         expect(find("POST", "/api/auth/step-up")).toEqual({ kind: "custom", max: 8, window: "1 minute" });
-        expect(find("GET", "/health")).toBeDefined();
-        expect(find("GET", "/api/health")).toBeDefined();
+        expect(find("GET", "/health")).toEqual({kind:"diagnostic",profile:"probe-v1"});
+        expect(find("GET", "/api/health")).toEqual({kind:"diagnostic",profile:"probe-v1"});
       }
       console.log("RLP01 " + JSON.stringify({ kind: "declaredRoutes", realm, count: rows.length, rows }));
     }

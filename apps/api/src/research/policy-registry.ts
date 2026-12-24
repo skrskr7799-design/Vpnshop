@@ -1,11 +1,13 @@
 // RLP-01B: frozen declared-policy inventory from accepted RLP-01A CI.
 // Classification is a review aid, NOT permission evidence or an active policy.
 // Every row is explicit; no prefix-based runtime fallback, dynamic keys or limits.
+// RLP-05C deliberately revises only the 12 diagnostic declarations; other rows remain frozen.
 import type { RouteEntry } from "./route-inventory";
 import type { Realm } from "./admission-prototype";
+import { diagnosticProfile } from "../lib/diagnostic-admission";
 
 export type OperationClass = "access" | "account-read" | "audience" | "commerce" | "credential" | "factor" | "identity-management" | "identity-read" | "metrics" | "notification" | "oauth" | "operations" | "passkey" | "probe" | "provider-ingress" | "public-config" | "session" | "staff-command" | "staff-read" | "staff-write" | "support" | "transport";
-type FrozenRow = readonly [Realm, string, string, "default" | "custom", number, string, OperationClass];
+type FrozenRow = readonly [Realm, string, string, "default" | "custom" | "diagnostic", number, string, OperationClass];
 const rows: readonly FrozenRow[] = [
   ["public","DELETE","/api/auth/oauth/identities/:provider","custom",10,"1 minute","oauth"],
   ["public","DELETE","/api/auth/passkeys/:id","custom",8,"1 minute","passkey"],
@@ -20,7 +22,7 @@ const rows: readonly FrozenRow[] = [
   ["public","GET","/api/auth/passkeys/capability","default",120,"1 minute","passkey"],
   ["public","GET","/api/auth/sessions","default",120,"1 minute","session"],
   ["public","GET","/api/config","default",120,"1 minute","public-config"],
-  ["public","GET","/api/health","default",120,"1 minute","probe"],
+  ["public","GET","/api/health","diagnostic",60,"1 minute","probe"],
   ["public","GET","/api/me/notices","default",120,"1 minute","notification"],
   ["public","GET","/api/me/notices/preferences","default",120,"1 minute","notification"],
   ["public","GET","/api/me/notices/unread","default",120,"1 minute","notification"],
@@ -36,7 +38,7 @@ const rows: readonly FrozenRow[] = [
   ["public","GET","/api/orders/:id/payments","default",120,"1 minute","commerce"],
   ["public","GET","/api/orders/:id/payments/:paymentId","default",120,"1 minute","commerce"],
   ["public","GET","/api/plans","default",120,"1 minute","public-config"],
-  ["public","GET","/api/ready","default",120,"1 minute","probe"],
+  ["public","GET","/api/ready","diagnostic",30,"1 minute","probe"],
   ["public","HEAD","/api/auth/me","default",120,"1 minute","identity-read"],
   ["public","HEAD","/api/auth/oauth/:provider/callback","custom",30,"1 minute","oauth"],
   ["public","HEAD","/api/auth/oauth/:provider/start","custom",30,"1 minute","oauth"],
@@ -48,7 +50,7 @@ const rows: readonly FrozenRow[] = [
   ["public","HEAD","/api/auth/passkeys/capability","default",120,"1 minute","passkey"],
   ["public","HEAD","/api/auth/sessions","default",120,"1 minute","session"],
   ["public","HEAD","/api/config","default",120,"1 minute","public-config"],
-  ["public","HEAD","/api/health","default",120,"1 minute","probe"],
+  ["public","HEAD","/api/health","diagnostic",60,"1 minute","probe"],
   ["public","HEAD","/api/me/notices","default",120,"1 minute","notification"],
   ["public","HEAD","/api/me/notices/preferences","default",120,"1 minute","notification"],
   ["public","HEAD","/api/me/notices/unread","default",120,"1 minute","notification"],
@@ -64,7 +66,7 @@ const rows: readonly FrozenRow[] = [
   ["public","HEAD","/api/orders/:id/payments","default",120,"1 minute","commerce"],
   ["public","HEAD","/api/orders/:id/payments/:paymentId","default",120,"1 minute","commerce"],
   ["public","HEAD","/api/plans","default",120,"1 minute","public-config"],
-  ["public","HEAD","/api/ready","default",120,"1 minute","probe"],
+  ["public","HEAD","/api/ready","diagnostic",30,"1 minute","probe"],
   ["public","OPTIONS","*","default",120,"1 minute","transport"],
   ["public","PATCH","/api/auth/passkeys/:id","custom",12,"1 minute","passkey"],
   ["public","POST","/api/auth/email/password","custom",8,"1 hour","credential"],
@@ -108,7 +110,7 @@ const rows: readonly FrozenRow[] = [
   ["admin","GET","/api/commands/:id","default",300,"1 minute","staff-command"],
   ["admin","GET","/api/config","default",300,"1 minute","public-config"],
   ["admin","GET","/api/dashboard","default",300,"1 minute","staff-read"],
-  ["admin","GET","/api/health","default",300,"1 minute","probe"],
+  ["admin","GET","/api/health","diagnostic",60,"1 minute","probe"],
   ["admin","GET","/api/jobs","default",300,"1 minute","staff-read"],
   ["admin","GET","/api/jobs/:id","default",300,"1 minute","staff-read"],
   ["admin","GET","/api/me","default",300,"1 minute","identity-read"],
@@ -135,7 +137,7 @@ const rows: readonly FrozenRow[] = [
   ["admin","GET","/api/plans","default",300,"1 minute","staff-read"],
   ["admin","GET","/api/plans/:id/publications","default",300,"1 minute","staff-read"],
   ["admin","GET","/api/plans/:id/versions","default",300,"1 minute","staff-read"],
-  ["admin","GET","/api/ready","default",300,"1 minute","probe"],
+  ["admin","GET","/api/ready","diagnostic",30,"1 minute","probe"],
   ["admin","GET","/api/segments","default",300,"1 minute","audience"],
   ["admin","GET","/api/segments/campaign","default",300,"1 minute","audience"],
   ["admin","GET","/api/segments/campaign/:id","default",300,"1 minute","audience"],
@@ -161,8 +163,8 @@ const rows: readonly FrozenRow[] = [
   ["admin","GET","/api/users/:id/periods","default",300,"1 minute","staff-read"],
   ["admin","GET","/api/users/:id/sessions","default",300,"1 minute","staff-read"],
   ["admin","GET","/api/users/registrations","default",300,"1 minute","staff-read"],
-  ["admin","GET","/health","default",300,"1 minute","probe"],
-  ["admin","GET","/ready","default",300,"1 minute","probe"],
+  ["admin","GET","/health","diagnostic",60,"1 minute","probe"],
+  ["admin","GET","/ready","diagnostic",30,"1 minute","probe"],
   ["admin","HEAD","/api/audit","default",300,"1 minute","staff-read"],
   ["admin","HEAD","/api/audit/:id","default",300,"1 minute","staff-read"],
   ["admin","HEAD","/api/auth/sessions","default",300,"1 minute","session"],
@@ -172,7 +174,7 @@ const rows: readonly FrozenRow[] = [
   ["admin","HEAD","/api/commands/:id","default",300,"1 minute","staff-command"],
   ["admin","HEAD","/api/config","default",300,"1 minute","public-config"],
   ["admin","HEAD","/api/dashboard","default",300,"1 minute","staff-read"],
-  ["admin","HEAD","/api/health","default",300,"1 minute","probe"],
+  ["admin","HEAD","/api/health","diagnostic",60,"1 minute","probe"],
   ["admin","HEAD","/api/jobs","default",300,"1 minute","staff-read"],
   ["admin","HEAD","/api/jobs/:id","default",300,"1 minute","staff-read"],
   ["admin","HEAD","/api/me","default",300,"1 minute","identity-read"],
@@ -199,7 +201,7 @@ const rows: readonly FrozenRow[] = [
   ["admin","HEAD","/api/plans","default",300,"1 minute","staff-read"],
   ["admin","HEAD","/api/plans/:id/publications","default",300,"1 minute","staff-read"],
   ["admin","HEAD","/api/plans/:id/versions","default",300,"1 minute","staff-read"],
-  ["admin","HEAD","/api/ready","default",300,"1 minute","probe"],
+  ["admin","HEAD","/api/ready","diagnostic",30,"1 minute","probe"],
   ["admin","HEAD","/api/segments","default",300,"1 minute","audience"],
   ["admin","HEAD","/api/segments/campaign","default",300,"1 minute","audience"],
   ["admin","HEAD","/api/segments/campaign/:id","default",300,"1 minute","audience"],
@@ -225,8 +227,8 @@ const rows: readonly FrozenRow[] = [
   ["admin","HEAD","/api/users/:id/periods","default",300,"1 minute","staff-read"],
   ["admin","HEAD","/api/users/:id/sessions","default",300,"1 minute","staff-read"],
   ["admin","HEAD","/api/users/registrations","default",300,"1 minute","staff-read"],
-  ["admin","HEAD","/health","default",300,"1 minute","probe"],
-  ["admin","HEAD","/ready","default",300,"1 minute","probe"],
+  ["admin","HEAD","/health","diagnostic",60,"1 minute","probe"],
+  ["admin","HEAD","/ready","diagnostic",30,"1 minute","probe"],
   ["admin","OPTIONS","*","default",300,"1 minute","transport"],
   ["admin","PATCH","/api/auth/staff-passkeys/:id","custom",12,"1 minute","passkey"],
   ["admin","PATCH","/api/operations/settings","default",300,"1 minute","operations"],
@@ -276,7 +278,7 @@ const registry = new Map<string, RegisteredPolicy>();
 for (const [realm,method,template,kind,max,window,operation] of rows) {
   const id = key(realm,method,template);
   if (registry.has(id)) throw new Error("Duplicate frozen policy");
-  registry.set(id,{realm,method,template,policy:{kind,max,window},operation});
+  registry.set(id,{realm,method,template,policy:kind === "diagnostic" ? {kind,profile:diagnosticProfile} : {kind,max,window},operation});
 }
 export function registeredPolicy(realm: Realm, method: string, template: string): RegisteredPolicy | undefined {
   return registry.get(key(realm,method,template));

@@ -17,7 +17,7 @@ import { passwordAdmissionSnapshot } from "./modules/auth/password";
 import { registerErrorHandler } from "./lib/error-handler";
 import { authRoutes } from "./modules/auth/auth.routes";
 import { commerceRoutes } from "./modules/commerce/commerce.routes";
-import { healthRoutes, setDrain } from "./modules/health/health.routes";
+import { createHealthRoutes, setDrain } from "./modules/health/health.routes";
 import { ownerNoticeRoutes } from "./modules/notifications/customer-notices";
 import { oauthRoutes } from "./modules/oauth/oauth.routes";
 import { loadProviders } from "./modules/oauth/providers";
@@ -82,7 +82,7 @@ export async function buildApp(options: { payments?: PaymentProviderAdapter; pan
       });
 
       api.get("/config", async (_req, reply) => reply.header("Cache-Control", "no-store").send(await configuration()));
-      await api.register(healthRoutes);
+      await api.register(createHealthRoutes(options.researchAdmissionClock));
       await api.register(ownerSupportRoutes);
       await api.register(ownerNoticeRoutes);
       await api.register(commerceRoutes, { payments, panel, restriction });

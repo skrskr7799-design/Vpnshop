@@ -56,7 +56,7 @@ it("RLP-01B matched real public identity route preserves other actors during asy
   const shared="192.0.2.1";
   const baseline=await buildApp();
   const pilot=identityReadPilot("public",()=>0);
-  const candidate=await buildApp({researchRouteObserver:pilot.observe});
+  const candidate=await buildApp({researchRouteObserver:pilot.observe,researchAdmissionClock:()=>0});
   const read=(app:typeof baseline,token:string,method:"GET"|"HEAD"="GET",remoteAddress=shared)=>
     app.inject({url:"/api/auth/me",method,remoteAddress,cookies:{vpn_at:token},
       headers:{"x-user-id":users[19]!.id,"x-forwarded-for":"198.51.100.1"}});
@@ -92,10 +92,11 @@ it("RLP-01B matched real public identity route preserves other actors during asy
     await revokeAllUserSessions(users[0]!.id);
     expect((await read(candidate,tokens[0]!)).statusCode).toBe(401);
     expect(pilot.stats.actorDenied).toBe(47);
-    // Ordinary routes keep their legacy budget. Deliberately saturate health
-    // independently: the pilot is not yet an exemption or whole-service cap.
-    for(let n=0;n<120;n++)expect((await candidate.inject({url:"/api/health",remoteAddress:shared})).statusCode).toBe(200);
-    expect((await candidate.inject({url:"/api/health",remoteAddress:shared})).statusCode).toBe(429);
+    // RLP-05C: diagnostics have a separate bounded policy, not an exemption.
+    for(let n=0;n<12;n++)expect((await candidate.inject({url:"/api/health",remoteAddress:shared})).statusCode).toBe(200);
+    const denied=await candidate.inject({url:"/api/health",remoteAddress:shared});
+    expect(denied.statusCode).toBe(429);
+    expect(denied.json()).toEqual({error:{code:"RATE_LIMIT_EXCEEDED"}});
     console.log("RLP01B "+JSON.stringify({kind:"asymmetric",offered:326,baseline:old,candidate:next}));
   } finally {await baseline.close();await candidate.close();}
 },120_000);
@@ -147,4 +148,18 @@ it("RLP-01B pilot exposes capacity exhaustion distinctly from quota and recovers
     expect((await read(65)).statusCode).toBe(200);
     expect(pilot.source.size).toBe(64);
   } finally {await app.close();}
+});
+
+it("RLP-05C actual admin root/API aliases share bounded diagnostics and keep the CIDR guard", async()=>{
+  await checkTestDatabase();
+  const app=await buildAdminApp({logger:false,allowedCidrs:["192.0.2.0/24"],researchAdmissionClock:()=>0});
+  const get=(url:string,remoteAddress="192.0.2.1",method:"GET"|"HEAD"="GET")=>app.inject({url,remoteAddress,method});
+  try{
+    for(let i=0;i<12;i++)expect((await get(i%2?"/api/health":"/health","192.0.2.1",i%2?"HEAD":"GET")).statusCode).toBe(200);
+    expect((await get("/health")).statusCode).toBe(429);
+    expect((await get("/api/health")).statusCode).toBe(429);
+    expect((await get("/api/health","198.51.100.1")).statusCode).toBe(404);
+    expect((await get("/health","127.0.0.1")).statusCode).toBe(200);
+    expect((await get("/api/config")).statusCode).toBe(200);
+  }finally{await app.close();}
 });
