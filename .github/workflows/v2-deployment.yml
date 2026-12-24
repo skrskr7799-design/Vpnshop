@@ -58,6 +58,28 @@ jobs:
           name: oc01-acceptance-${{ github.sha }}
           path: ${{ runner.temp }}/oc01-acceptance.log
           if-no-files-found: ignore
+  rlp05:
+    if: (github.head_ref || github.ref_name) == 'work/rlp-00-rate-limit-research'
+    name: RLP-05A enabled deployment acceptance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Build exact disposable candidate
+        run: PYTHONDONTWRITEBYTECODE=1 python3 ops/scripts/v2_release.py build-candidate
+      - name: Exercise matched legacy and enabled deployments
+        run: |
+          set -o pipefail
+          PYTHONDONTWRITEBYTECODE=1 python3 ops/scripts/rlp05_acceptance.py 2>&1 | tee "$RUNNER_TEMP/rlp05-acceptance.log"
+      - name: Upload aggregate acceptance evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: rlp05-acceptance-${{ github.sha }}
+          path: ${{ runner.temp }}/rlp05-acceptance.log
+          if-no-files-found: ignore
   artifacts:
     name: Test release selection, CLI recovery and deploy artifacts
     runs-on: ubuntu-24.04

@@ -52,7 +52,7 @@ class LocalTLS(http.client.HTTPSConnection):
 
 
 class Fixture:
-    def __init__(self, role, folder):
+    def __init__(self, role, folder, *, settings_overrides=None):
         self.role = role
         self.cookie = ""
         self.folder = folder
@@ -80,6 +80,7 @@ class Fixture:
                             MZT_ENABLE_SMTP_EGRESS="1", MAIL_FROM="OC01 <fixture@example.invalid>")
         else:
             settings.update(CORE_LISTEN_IP=CORE_IP, EDGE_PEER_IP="100.92.0.2", LINK_MODE="private")
+        settings.update(settings_overrides or {})
         resources = folder / "resources.env"
         resources.write_text("RESOURCE_PROFILE=micro\n")
         values, modules, flags = preflight.design(role, settings, directory)
