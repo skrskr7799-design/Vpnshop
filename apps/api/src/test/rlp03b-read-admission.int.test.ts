@@ -25,7 +25,8 @@ it("RLP-03B real configured read scope gives independent accounts shared per-act
   for(const user of users)tokens.push((await createSession(user,{})).accessToken);
   const extra=(await createSession(users[0]!,{})).accessToken;
   let now=0;
-  const app=await enabled(()=>buildApp({researchAdmissionClock:()=>now}));
+  let scrape!:()=>string;
+  const app=await enabled(()=>buildApp({researchAdmissionClock:()=>now,researchMetricsObserver:read=>{scrape=read;}}));
   try{
     let noisy=0,others=0;
     for(let i=0;i<60;i++){
@@ -48,6 +49,18 @@ it("RLP-03B real configured read scope gives independent accounts shared per-act
     expect((await read(app,extra)).statusCode).toBe(200);
     await revokeAllUserSessions(users[0]!.id);
     expect((await read(app,extra)).statusCode).toBe(401);
+    const metrics=scrape();
+    expect(metrics).toContain('mzt_admission_policy_enabled{policy="verified_read"} 1');
+    expect(metrics).toContain('mzt_admission_read_decisions_total{stage="aggregate",outcome="admitted"} 330');
+    expect(metrics).toContain('mzt_admission_read_decisions_total{stage="actor",outcome="admitted"} 297');
+    expect(metrics).toContain('mzt_admission_read_decisions_total{stage="actor",outcome="quota"} 31');
+    expect(metrics).toContain('mzt_admission_read_bucket_keys{scope="actor"} 20');
+    expect(metrics).toContain('mzt_admission_lane_completed_total{lane="read_handler"} 297');
+    expect(metrics).toContain('mzt_http_selected_status_total{status="429"} 32');
+    expect(metrics).not.toContain(tokens[0]!);
+    expect(metrics).not.toContain(users[0]!.id);
+    expect(metrics).not.toContain("192.0.2.1");
+    expect(scrape()).toBe(metrics);
     console.log("RLP03B "+JSON.stringify({kind:"verified-reads",noisy,others,zeroOtherActors:0}));
   }finally{await app.close();}
 },120000);
@@ -67,7 +80,8 @@ it("RLP-03B configured handler capacity rejects before underlying work and prese
       return original.call(this,req,reply);
     };
   }
-  const app=await enabled(()=>buildApp({researchRouteObserver:hold,researchAdmissionClock:()=>0}));
+  let scrape!:()=>string;
+  const app=await enabled(()=>buildApp({researchRouteObserver:hold,researchAdmissionClock:()=>0,researchMetricsObserver:read=>{scrape=read;}}));
   const jobs:Promise<number>[]=[];
   try{
     for(let i=0;i<8;i++)jobs.push(read(app,token).then(res=>res.statusCode));
@@ -78,10 +92,15 @@ it("RLP-03B configured handler capacity rejects before underlying work and prese
     expect(refused.json()).toEqual({error:{code:"ADMISSION_CAPACITY"}});
     expect(refused.headers["retry-after"]).toBe("1");
     expect(entered).toBe(8);
+    expect(scrape()).toContain('mzt_admission_lane_active{lane="read_handler"} 8');
+    expect(scrape()).toContain('mzt_admission_lane_refusals_total{lane="read_handler",reason="full"} 1');
+    expect(scrape()).toContain('mzt_http_selected_status_total{status="503"} 1');
     expect((await app.inject({url:"/api/health",remoteAddress:"192.0.2.1"})).statusCode).toBe(200);
     release();
     expect(await Promise.all(jobs)).toEqual(Array(8).fill(200));
     expect((await read(app,token)).statusCode).toBe(200);
+    expect(scrape()).toContain('mzt_admission_lane_active{lane="read_handler"} 0');
+    expect(scrape()).toContain('mzt_admission_lane_completed_total{lane="read_handler"} 9');
   }finally{release();await Promise.allSettled(jobs);await app.close();}
 },120000);
 

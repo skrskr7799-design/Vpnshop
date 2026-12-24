@@ -50,3 +50,20 @@ it("records a bounded OAuth observation even when callbacks carry sensitive URL 
     });
   } finally { await app.close(); stream.end(); }
 });
+
+it("counts all HTTP 429 and 503 separately without changing legacy 4xx/5xx metrics",async()=>{
+  const app=Fastify({logger:false});
+  const scrape=addHttpTelemetry(app);
+  app.get("/quota",async(_req,reply)=>reply.code(429).send({}));
+  app.get("/busy",async(_req,reply)=>reply.code(503).send({}));
+  app.get("/invalid",async(_req,reply)=>reply.code(400).send({}));
+  try{
+    for(const url of ["/quota","/quota","/busy","/invalid"])await app.inject({url});
+    const output=scrape();
+    expect(output).toContain('mzt_http_selected_status_total{status="429"} 2');
+    expect(output).toContain('mzt_http_selected_status_total{status="503"} 1');
+    expect(output).toContain('mzt_http_requests_total{route="/quota",method="GET",result="4xx"} 2');
+    expect(output).toContain('mzt_http_requests_total{route="/busy",method="GET",result="5xx"} 1');
+    expect(scrape()).toBe(output);
+  }finally{await app.close();}
+});
