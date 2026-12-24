@@ -54,14 +54,19 @@ export async function withPasswordAdmissionForResearch<T>(
   if (passwordAdmission) throw new Error("Password admission is already configured");
   const lane = new ResourceLane({ active, waiting: 0, waitMs: 1 });
   passwordAdmission = lane;
+  let result: T;
+  let drained = false;
   try {
-    return await run(lane);
+    result = await run(lane);
   } finally {
     lane.close();
-    if (lane.snapshot().active !== 0) {
-      // Fail closed in the research process instead of replacing live permits.
-      throw new Error("Password admission scope returned with active work");
-    }
-    passwordAdmission = undefined;
+    drained = lane.snapshot().active === 0;
+    // Preserve the original exception and keep a closed lane installed if
+    // the research callback failed to drain its work.
+    if (drained) passwordAdmission = undefined;
   }
+  // A successful callback must not leave live permits behind. Throw outside
+  // finally so this invariant cannot mask an exception from the callback.
+  if (!drained) throw new Error("Password admission scope returned with active work");
+  return result;
 }
