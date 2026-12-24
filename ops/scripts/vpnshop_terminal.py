@@ -148,9 +148,9 @@ class TerminalUI:
                 raise curses.error("Terminal too small for menu")
             right = width - 2
 
-            def put(y, x, value, style="normal"):
+            def put(y, x, value, style="normal", limit=None):
                 if 0 <= y < height - 1 and x < right:
-                    screen.addstr(y, x, clip_text(value, right - x), colors[style])
+                    screen.addstr(y, x, clip_text(value, min(right-x, limit) if limit is not None else right-x), colors[style])
 
             screen.erase()
             put(1, 2, "MZT CONTROL", "title")
@@ -163,7 +163,10 @@ class TerminalUI:
             bottom = height - 4
             # At wide sizes show descriptions and section labels. At short
             # sizes retain a scrollable single row per action.
-            detailed = height >= 25
+            split = width >= 78
+            detailed = height >= 25 and not split
+            start_row = row
+            divider = min(44,width//2+2)
             capacity = max(1, (bottom - row) // (2 if detailed else 1))
             first = min(first, selected)
             first = max(first, selected - capacity + 1)
@@ -174,14 +177,28 @@ class TerminalUI:
                 caption = f"{lead} {entry.key:>2}  {entry.title}"
                 if entry.badge:
                     caption += "  ·  " + entry.badge
-                put(row, 2, caption, "active" if selected == i else "normal")
+                put(row, 2, caption, "active" if selected == i else "normal", divider-5 if split else None)
                 row += 1
                 if detailed:
                     detail = entry.group + (" / " if entry.group and entry.detail else "") + entry.detail
                     put(row, 9, detail, "muted")
                     row += 1
             chosen=entries[selected]
-            put(height - 4, 2, chosen.group + (" / " if chosen.group and chosen.detail else "") + chosen.detail, "muted")
+            if split:
+                # Context column rather than boxes, lines or duplicate chrome.
+                x=divider+2
+                panel_width=right-x
+                put(start_row,x,chosen.group.upper(),"title")
+                put(start_row+2,x,chosen.title,"active")
+                details=textwrap.wrap(terminal_text(chosen.detail),width=max(1,panel_width))
+                for offset,detail in enumerate(details[:max(0,bottom-start_row-6)]):
+                    put(start_row+4+offset,x,detail,"muted")
+                after=start_row+6+len(details)
+                if after+1<bottom:
+                    put(after,x,"Shortcut","muted")
+                    put(after+1,x,f"{chosen.key.upper()}  +  Enter","title")
+            else:
+                put(height - 4, 2, chosen.group + (" / " if chosen.group and chosen.detail else "") + chosen.detail, "muted")
             put(height - 3, 2, hint, "muted")
             put(height - 2, 2, f"↑ ↓ Move · Enter Select · Esc Exit  {selected+1}/{len(entries)}", "title")
             screen.refresh()

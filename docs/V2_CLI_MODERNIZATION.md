@@ -3,7 +3,7 @@ Base: exact RLP-05C head `7402c90d0a7d8bab3b0ae08ee6e50d0779134eb5`, PR #34, ver
 
 ## Design
 
-A sparse, borderless terminal workspace with the MZT lavender accent (256-color approximation), semantic text badges, contextual descriptions, and no forced background. Interactive terminals at least 44×13 receive a scrollable, keyboard-driven workspace; arrows, Home/End and letter/number shortcuts highlight a choice, Enter executes the selected command, Escape highlights Back/Exit and still requires Enter. The terminal is restored before every field, hidden credential prompt, operation or confirmation. There is no shell interpolation, terminal control sequence from configuration values, automatic destructive action, guessed health or fake progress.
+A sparse, borderless terminal workspace with the MZT lavender accent (256-color approximation), semantic text badges, contextual descriptions, and no forced background. Interactive terminals at least 44×13 receive a scrollable, keyboard-driven workspace; wide terminals show a separate context column with selected action, category and shortcut, while narrow terminals keep a single column; arrows, Home/End and letter/number shortcuts highlight a choice, Enter executes the selected command, Escape highlights Back/Exit and still requires Enter. The terminal is restored before every field, hidden credential prompt, operation or confirmation. There is no shell interpolation, terminal control sequence from configuration values, automatic destructive action, guessed health or fake progress.
 
 ```sh
 sudo vpnshop menu
