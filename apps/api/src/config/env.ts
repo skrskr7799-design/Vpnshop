@@ -3,6 +3,7 @@ import { exactHttpsOrigin, explicitPublicAdminAccess, isRestrictedPeer } from ".
 import { productSettings } from "./product";
 import { z } from "zod";
 import { passwordAdmissionSlots } from "./password-admission";
+import { readAdmissionMode } from "./read-admission";
 import { passkeyConfigurationIsValid, passkeySettings } from "../modules/passkeys/passkey-config";
 
 // Пустая строка в .env (VAR=) считается «не задано»
@@ -16,6 +17,7 @@ const schema = z
     ...productSettings,
     ...passkeySettings,
     PASSWORD_ADMISSION_SLOTS: passwordAdmissionSlots,
+    READ_ADMISSION_MODE: readAdmissionMode,
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
     HOST: z.string().default("0.0.0.0"),
     PORT: z.coerce.number().int().positive().default(3000),

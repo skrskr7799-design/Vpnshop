@@ -11,6 +11,7 @@ import Fastify, { type RouteOptions } from "fastify";
 import { paymentRestriction, publicConfig } from "./config/product";
 import { env } from "./config/env";
 import { AppError } from "./lib/errors";
+import { createReadAdmission } from "./lib/read-admission";
 import { registerErrorHandler } from "./lib/error-handler";
 import { authRoutes } from "./modules/auth/auth.routes";
 import { commerceRoutes } from "./modules/commerce/commerce.routes";
@@ -24,8 +25,8 @@ import type { PaymentProviderAdapter } from "./modules/payments/provider";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
-export async function buildApp(options: { payments?: PaymentProviderAdapter; panel?: AssignmentPanel; researchRouteObserver?: (route: RouteOptions) => void } = {}) {
-  if (options.researchRouteObserver && env.NODE_ENV !== "test") throw new Error("Research route observer is test-only");
+export async function buildApp(options: { payments?: PaymentProviderAdapter; panel?: AssignmentPanel; researchRouteObserver?: (route: RouteOptions) => void; researchAdmissionClock?: () => number } = {}) {
+  if ((options.researchRouteObserver || options.researchAdmissionClock) && env.NODE_ENV !== "test") throw new Error("Research route observer is test-only");
   const payments = paymentFixture(options.payments);
   if (env.PAYMENTS_ENABLED && env.NODE_ENV !== "test") throw new Error("Payments require an admitted provider contract");
   const providers = loadProviders();
@@ -51,6 +52,10 @@ export async function buildApp(options: { payments?: PaymentProviderAdapter; pan
   });
 
   if (options.researchRouteObserver) app.addHook("onRoute", options.researchRouteObserver);
+  if (env.READ_ADMISSION_MODE === "verified-read-v1") {
+    const admission = createReadAdmission("public", options.researchAdmissionClock);
+    app.addHook("onRoute", admission.observe);
+  }
   const metrics = addHttpTelemetry(app);
   app.addHook("onListen", async () => startMetrics(metrics));
   setDrain(app);
