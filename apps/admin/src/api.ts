@@ -1,8 +1,9 @@
+import { retryAfterDeadline } from "@vpn/shared/retry-after";
 import { adminErrors } from "@vpn/shared/errors/admin";
 import { lookupError, unknownError, type ErrorPresentation, type ErrorRegistry } from "@vpn/shared/errors/core";
 
 export class ApiError extends Error {
-  constructor(readonly status: number, readonly code: string, readonly requestId?: string) { super(code); }
+  constructor(readonly status: number, readonly code: string, readonly requestId?: string, readonly retryAt?: number) { super(code); }
 }
 
 export async function api<T>(path: string, options: {
@@ -16,7 +17,8 @@ export async function api<T>(path: string, options: {
   });
   if (response.status === 204) return undefined as T;
   const data = await response.json().catch(() => null);
-  if (!response.ok) throw new ApiError(response.status, data?.error?.code ?? "UNAVAILABLE", response.headers.get("X-Passkey-Request-Id") ?? undefined);
+  if (!response.ok) throw new ApiError(response.status, data?.error?.code ?? "UNAVAILABLE", response.headers.get("X-Passkey-Request-Id") ?? undefined,
+    retryAfterDeadline(response.status, data?.error?.code ?? "UNAVAILABLE", response.headers.get("Retry-After")));
   return data as T;
 }
 

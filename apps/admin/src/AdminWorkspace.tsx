@@ -1,3 +1,4 @@
+import { pacedReadInterval, retryAfterRemaining } from "@vpn/shared/retry-after";
 import { ReadListToolbar, readDenied } from "./ReadListToolbar";
 import { MobileCommandDeck } from "@vpn/ui/mobile-command-deck";
 import { DashboardIcon, UsersIcon, ReceiptIcon, WalletIcon, SubscriptionIcon, TagIcon, HeadsetIcon, UsersGroupIcon, ServerIcon, QueueIcon, LogListIcon, UserCogIcon, SessionIcon, SearchIcon, LogOutIcon, ClockIcon, MonitorIcon, ShieldIcon, MessageCircleIcon, HistoryIcon, ArrowRightIcon, ArrowLeftIcon, TerminalSquareIcon, UserPlusIcon, FingerprintIcon } from "@vpn/ui/atelier";
@@ -69,7 +70,9 @@ function Guard() {
     queryKey: ["admin-me"], queryFn: async ({ signal }) => {
       try { return await api<Principal>("/me", { signal }); }
       catch (error) { if (error instanceof ApiError && error.status === 401) return null; throw error; }
-    }, retry: false, refetchInterval: 30_000,
+    }, retry: false, refetchInterval: query => pacedReadInterval(30_000, query.state.error),
+    refetchOnWindowFocus: query => retryAfterRemaining(query.state.error) === 0,
+    refetchOnReconnect: query => retryAfterRemaining(query.state.error) === 0,
   });
   if (me.isPending) return <WorkspaceOpening />;
   if (me.isError) return <SignatureScene brand={<BrandMark />}>

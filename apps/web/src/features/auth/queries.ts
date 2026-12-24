@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../api/ApiError";
+import { pacedReadInterval, retryAfterRemaining } from "@vpn/shared/retry-after";
 import { bindPrivateSession, resetPrivateRequests } from "../../api/client";
 import { authApi, fetchMe, getLogoutState, logoutHidden, publishSessionEvent, setLogoutState, subscribeLogout } from "./api";
 import { loadDashboard, loginMutationKey, rememberEntryMethod } from "./entry";
@@ -15,7 +16,10 @@ export function clearAccountCache(queryClient: QueryClient) {
 }
 
 export function useMe() {
-  return useQuery({ queryKey: meQueryKey, queryFn: ({ signal }) => fetchMe(signal), staleTime: 0, retry: false, refetchInterval: 30_000 });
+  return useQuery({ queryKey: meQueryKey, queryFn: ({ signal }) => fetchMe(signal), staleTime: 0, retry: false,
+    refetchInterval: query => pacedReadInterval(30_000, query.state.error),
+    refetchOnWindowFocus: query => retryAfterRemaining(query.state.error) === 0,
+    refetchOnReconnect: query => retryAfterRemaining(query.state.error) === 0 });
 }
 
 export function useConfirmedLogin<Input>(onEntry: () => Promise<void>, authenticate: (input: Input) => Promise<{ sessionId: string }>) {

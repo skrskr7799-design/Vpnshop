@@ -18,3 +18,5 @@ RLP-02B moves exact accepted ResourceLane implementation into lib, retains resea
 
 ### RLP-02B corrective pass
 Exact f7761c4b37ef2c49a43029fb95c5819decfde553: both Toolchain workflows failed only at oxlint `Unsafe finally block` in the test-only password admission scope; constrained research, deployment, infrastructure and release rehearsal passed. Cleanup now closes the lane and clears it only when drained; a successful callback with active permits throws after finally, and an original callback exception propagates without being masked. A non-drained closed lane remains installed (fail closed). No policy, crypto, assertion, registry or lint rule changes. Exact-head full CI pending.
+
+RLP-02B corrected f4b635167167af55323502aee7b1580663e684fb: all six workflows PASS (51565135811,51565135812,51565146049,51565146082,51565146053,51565146103). Proceed to opt-in configuration and read pacing; native test results and original resource experiments unchanged.

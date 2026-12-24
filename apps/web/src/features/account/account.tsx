@@ -16,6 +16,7 @@ import "@vpn/ui/records/style.css";
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { request } from "../../api/client";
+import { pacedReadInterval, retryAfterRemaining } from "@vpn/shared/retry-after";
 import { accountError } from "./errors";
 import { AccessRecoveryProvider, AccessRecoveryNotice } from "./access-recovery";
 import { ErrorSignal } from "@vpn/ui/error-signal";
@@ -35,7 +36,11 @@ export function useOwner<T>(path: string | null, refetchInterval?: number | ((da
     queryKey: ["owner", data?.id, data?.sessionId, path],
     queryFn: path ? ({ signal }) => request<T>(path, { signal }) : skipToken,
     enabled: !!data && !!path, retry: false,
-    refetchInterval: typeof refetchInterval === "function" ? query => query.state.status === "error" ? false : refetchInterval(query.state.data) : refetchInterval,
+    refetchInterval: query => pacedReadInterval(typeof refetchInterval === "function"
+      ? query.state.status === "error" ? false : refetchInterval(query.state.data)
+      : refetchInterval, query.state.error),
+    refetchOnWindowFocus: query => retryAfterRemaining(query.state.error) === 0,
+    refetchOnReconnect: query => retryAfterRemaining(query.state.error) === 0,
   });
 }
 

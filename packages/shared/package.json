@@ -22,7 +22,8 @@
     "./format/temporal": "./src/format/temporal.ts",
     "./format/language": "./src/format/language.ts",
     "./format/duration": "./src/format/duration.ts",
-    "./format/units": "./src/format/units.ts"
+    "./format/units": "./src/format/units.ts",
+    "./retry-after": "./src/retry-after.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

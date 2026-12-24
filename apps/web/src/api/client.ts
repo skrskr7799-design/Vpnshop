@@ -1,4 +1,5 @@
 import { ApiError } from "./ApiError";
+import { retryAfterDeadline } from "@vpn/shared/retry-after";
 
 const API_PREFIX = "/api";
 const REFRESH_LOCK_NAME = "vpn-session-refresh";
@@ -59,7 +60,8 @@ async function rawRequest<T>(path: string, opts: RequestOptions): Promise<T> {
   const payload = (await res.json().catch(() => null)) as {
     error?: { code?: string; issues?: ApiError["issues"] };
   } | null;
-  throw new ApiError(res.status, payload?.error?.code ?? "UNKNOWN", payload?.error?.issues, res.headers.get("X-Passkey-Request-Id") ?? undefined);
+  throw new ApiError(res.status, payload?.error?.code ?? "UNKNOWN", payload?.error?.issues, res.headers.get("X-Passkey-Request-Id") ?? undefined,
+    retryAfterDeadline(res.status, payload?.error?.code ?? "UNKNOWN", res.headers.get("Retry-After")));
 }
 
 // ───────────── Обновление сессии ─────────────
