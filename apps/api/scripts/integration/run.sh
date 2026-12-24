@@ -26,16 +26,37 @@ trap cleanup EXIT
 password=$(openssl rand -hex 20)
 export VPNSHOP_TEST_MARKER
 VPNSHOP_TEST_MARKER=$(openssl rand -hex 16)
+# The research workflow uses a fresh owned DB, never the ordinary CI service.
+# Both this process and PostgreSQL must be descendants of the verified slice.
+research_parent=()
+if [[ -n "${VPNSHOP_RLP_CGROUP:-}" ]]; then
+  [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
+  [[ "$VPNSHOP_RLP_CGROUP" == rlp00.slice && -z "${VPNSHOP_SERVICE_ID:-}" ]]
+  [[ "$(docker info -f '{{.CgroupDriver}}')" == systemd && "$(docker info -f '{{.CgroupVersion}}')" == 2 ]]
+  [[ "$(awk -F: '$1=="0"{print $3}' /proc/self/cgroup)" == /rlp00.slice/* ]]
+  read -r quota period </sys/fs/cgroup/rlp00.slice/cpu.max
+  [[ "$quota" =~ ^[0-9]+$ && "$period" =~ ^[0-9]+$ ]]
+  (( quota == 2 * period ))
+  [[ "$(cat /sys/fs/cgroup/rlp00.slice/memory.max)" == 4294967296 ]]
+  [[ "$(cat /sys/fs/cgroup/rlp00.slice/memory.swap.max)" == 0 ]]
+  research_parent=(--cgroup-parent rlp00.slice)
+fi
 if [[ -n "${VPNSHOP_SERVICE_ID:-}" ]]; then
   [[ "${GITHUB_ACTIONS:-}" == true && "$VPNSHOP_SERVICE_ID" =~ ^[a-f0-9]{64}$ ]]
   container=$VPNSHOP_SERVICE_ID
 else
-  owned_container=$(docker run -d --rm --publish 127.0.0.1::5432 \
+  owned_container=$(docker run -d --rm "${research_parent[@]}" --publish 127.0.0.1::5432 \
     -e "POSTGRES_PASSWORD=$password" -e VPNSHOP_DISPOSABLE=integration \
     postgres:17-alpine@sha256:526f86d93c6ea08fd3f1fe5605650cacc781b2c6013169a0ad8f42c7d3d84f32)
   container=$owned_container
 fi
 [[ "$(docker exec "$container" printenv VPNSHOP_DISPOSABLE)" == integration ]]
+if [[ -n "${VPNSHOP_RLP_CGROUP:-}" ]]; then
+  pg_pid=$(docker inspect -f '{{.State.Pid}}' "$container")
+  [[ "$pg_pid" =~ ^[1-9][0-9]*$ ]]
+  [[ "$(awk -F: '$1=="0"{print $3}' "/proc/$pg_pid/cgroup")" == /rlp00.slice/* ]]
+  echo "RLP00: verified API test process and fresh PostgreSQL under shared 2 CPU / 4 GiB / no swap cgroup."
+fi
 port=$(docker inspect --format '{{(index (index .NetworkSettings.Ports "5432/tcp") 0).HostPort}}' "$container")
 [[ "$port" =~ ^[0-9]+$ ]]
 for _ in {1..45}; do

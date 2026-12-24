@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { availableParallelism, totalmem } from "node:os";
 import { monitorEventLoopDelay, performance } from "node:perf_hooks";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -14,7 +14,13 @@ import { createUser } from "./factories";
 
 // Bounded, in-process injections into disposable CI instances only.
 // Never bind a socket, use a production URL, log a token or contact a provider.
-const emit = (record: object) => console.log("RLP00 " + JSON.stringify(record));
+const emit = (record: object) => {
+  const line = JSON.stringify(record);
+  console.log("RLP00 " + line);
+  if (process.env.VPNSHOP_RLP_CGROUP === "rlp00.slice" && process.env.RLP00_OUTPUT) {
+    appendFileSync(process.env.RLP00_OUTPUT, line + "\n", { mode: 0o600 });
+  }
+};
 const round = (n: number) => Math.round(n * 1000) / 1000;
 const quantiles = (samples: number[]) => {
   if (!samples.length) return null;
@@ -29,13 +35,26 @@ function memory() {
   const pss = readOptional("/proc/self/smaps_rollup")?.match(/^Pss:\s+(\d+) kB$/m);
   return { rss: m.rss, heapUsed: m.heapUsed, external: m.external, pssKiB: pss ? Number(pss[1]) : null };
 }
+const groupPath = "/sys/fs/cgroup/rlp00.slice";
+function groupSample() {
+  if (process.env.VPNSHOP_RLP_CGROUP !== "rlp00.slice") return null;
+  const read = (name: string) => readOptional(groupPath + "/" + name);
+  return { cpu: read("cpu.stat"), memoryCurrent: Number(read("memory.current")), memoryEvents: read("memory.events"),
+    memoryPressure: read("memory.pressure"), cpuPressure: read("cpu.pressure") };
+}
 function environment() {
   return { node: process.version, availableCPUs: availableParallelism(), hostMemoryBytes: totalmem(),
     cgroupCpuMax: readOptional("/sys/fs/cgroup/cpu.max"), cgroupMemoryMax: readOptional("/sys/fs/cgroup/memory.max"),
-    uvThreadpoolSize: process.env.UV_THREADPOOL_SIZE ?? "default" };
+    uvThreadpoolSize: process.env.UV_THREADPOOL_SIZE ?? "default",
+    sharedEnvelope: process.env.VPNSHOP_RLP_CGROUP === "rlp00.slice" ? {
+      member: readOptional("/proc/self/cgroup")?.split("\n").some(line => line.startsWith("0::/rlp00.slice/")) ?? false,
+      cpuMax: readOptional(groupPath + "/cpu.max"), memoryMax: readOptional(groupPath + "/memory.max"),
+      swapMax: readOptional(groupPath + "/memory.swap.max"),
+    } : null };
 }
 async function measure(name: string, count: number, width: number, action: (i: number) => Promise<number>) {
-  const initial = memory();
+  const initial = memory(), initialGroup = groupSample();
+  let peakGroupMemory = initialGroup?.memoryCurrent ?? null;
   let peakRss = initial.rss, peakHeap = initial.heapUsed;
   const sample = () => {
     const m = process.memoryUsage();
@@ -43,7 +62,13 @@ async function measure(name: string, count: number, width: number, action: (i: n
   };
   const lag = monitorEventLoopDelay({ resolution: 10 });
   lag.enable();
-  const timer = setInterval(sample, 20);
+  const timer = setInterval(() => {
+    sample();
+    if (peakGroupMemory !== null) {
+      const current = readOptional(groupPath + "/memory.current");
+      if (current !== null) peakGroupMemory = Math.max(peakGroupMemory, Number(current));
+    }
+  }, 20);
   const cpu = process.cpuUsage(), started = performance.now();
   const timings = new Map<number, number[]>();
   let next = 0;
@@ -66,7 +91,7 @@ async function measure(name: string, count: number, width: number, action: (i: n
     latencyMs: Object.fromEntries([...timings].map(([status, values]) => [status, quantiles(values)])),
     cpuMs: round((used.user + used.system) / 1000),
     eventLoopP99Ms: lag.count ? round(lag.percentile(99) / 1e6) : null,
-    initial, peakRss, peakHeap, final: memory() };
+    initial, peakRss, peakHeap, final: memory(), initialGroup, peakGroupMemory, finalGroup: groupSample() };
   emit(result);
   expect(Object.values(codes).reduce((a, b) => a + b, 0)).toBe(count);
   return result;
@@ -76,7 +101,16 @@ const source = (i: number) => "198.51.100." + (i + 1);
 
 it("RLP-00B measures authenticated source fairness and actual route inventory", async () => {
   await resetDatabase(); // asserts the existing disposable DB marker/role
-  emit({ kind: "environment", ...environment() });
+  const host = environment();
+  if (process.env.VPNSHOP_RLP_CGROUP === "rlp00.slice") {
+    expect(host.sharedEnvelope?.member).toBe(true);
+    const cpu = host.sharedEnvelope?.cpuMax?.split(/\s+/).map(Number);
+    expect(cpu).toHaveLength(2);
+    expect(cpu![0]).toBe(2 * cpu![1]!);
+    expect(host.sharedEnvelope?.memoryMax).toBe("4294967296");
+    expect(host.sharedEnvelope?.swapMax).toBe("0");
+  }
+  emit({ kind: "environment", ...host });
   const users: string[] = [];
   for (let i = 0; i < 20; i++) {
     const user = await createUser();
@@ -162,6 +196,46 @@ it("RLP-00B characterizes native password verification cost without changing par
         return 200;
       });
       expect(result.codes).toEqual({ 200: 16 });
+    }
+  }
+}, 120_000);
+
+it("RLP-00B measures authenticated reads competing with native password work", async () => {
+  await resetDatabase();
+  const tokens: string[] = [];
+  for (let i = 0; i < 8; i++) tokens.push((await createSession(await createUser(), {})).accessToken);
+  const plain = "isolated-rlp-overlap-password";
+  const hash = await hashPassword(plain);
+  expect(await verifyPassword(hash, plain)).toBe(true);
+  await verifyAgainstDummy(plain);
+  // Alternate order to expose warmup/GC sensitivity; no production requests,
+  // real provider traffic, or full login/credential mutation in this fixture.
+  for (const [repeat, widths] of [[1, [0, 1, 2, 4, 8]], [2, [8, 4, 2, 1, 0]]] as const) {
+    for (const width of widths) {
+      const app = await buildApp();
+      try {
+        await app.ready();
+        const read = async (i: number) => {
+          const actor = i % tokens.length;
+          return (await app.inject({ url: "/api/auth/me", remoteAddress: source(actor),
+            cookies: { vpn_at: tokens[actor]! } })).statusCode;
+        };
+        for (let i = 0; i < tokens.length; i++) expect(await read(i)).toBe(200);
+        const label = "overlap-" + width + "-r" + repeat;
+        await sleep(100);
+        const started = performance.now();
+        const reads = measure(label + "-reads", 240, 8, read);
+        const hashes = width ? measure(label + "-hash", 64, width, async i => {
+          if (i % 2) await verifyAgainstDummy(plain);
+          else expect(await verifyPassword(hash, plain)).toBe(true);
+          return 200;
+        }) : Promise.resolve(null);
+        const [readResult, hashResult] = await Promise.all([reads, hashes]);
+        expect(readResult.codes).toEqual({ 200: 240 });
+        if (hashResult) expect(hashResult.codes).toEqual({ 200: 64 });
+        emit({ kind: "overlap", label, elapsedMs: round(performance.now() - started), readMs: readResult.elapsedMs,
+          hashMs: hashResult?.elapsedMs ?? null });
+      } finally { await app.close(); }
     }
   }
 }, 120_000);

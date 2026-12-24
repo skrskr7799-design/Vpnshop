@@ -70,3 +70,35 @@ Exact RLP-00A head 87ea5d3d342557eae5ced4d7edd2b96b5c459020: all four workflows 
 Added RLP-00B integration fixture using existing checkTestDatabase/resetDatabase guard, real Public/Admin builders and live session validation against the disposable PostgreSQL suite. 20 customer sessions, 1/5/10/20 actors and 1/2 tabs, shared vs distinct source and explicitly trusted Fastify proxy; fixed 14 requests per tab, width 8, fresh app per case, actual /api/auth/me reads, exact counts by response code, min/max/zero admitted per actor. Admin enrolled OWNER /api/me 320 reads; health source isolation. Static runtime route trees with config metadata for public/admin, including auto HEAD/OPTIONS and aliases as printed by Fastify; not a normalized complete effective-policy manifest yet. No socket binding, provider or production network traffic. Native hash verification/dummy path width 1/2/4/8, two repeats of 16, CPU/RSS/PSS/heap and event-loop delay samples. Report lines prefixed RLP00 in CI logs, no tokens/addresses/DB URL or request bodies. Numeric latency quantiles p50/p95/p99/max separated by status; 20ms memory sampling can miss transient peaks. Environment CPU/memory cgroup metadata recorded. Test elapsed time is bounded to one limiter window for exact counts; no invented performance SLO assertions. Synthetic compressed bursts, not actual browser journeys or paced external load; shared CI runner, combined-role fixture DB, no hard 2vCPU/4GiB isolation, no production pool-wait attribution, no full network/Single/Split, no restart/fault qualification. Actual resource evidence pending CI; no limits or production behavior changed. Next analyze both exact runs, derive candidate budgets only after measured constrained workload, and use the existing RM research tooling for isolated Single/Split rather than claim qualification from these samples.
 
 Corrective pass: Toolchain 51517150681 stopped at workspace typecheck (TS7034/TS7005 in the synthetic access-token array captured by the read helper). Declared users as string[] to match createSession().accessToken. No test assertions, measurement scenarios, resource limits, production code or TypeScript strictness changed. Integration measurements remain pending exact-head CI.
+
+## 9. Exact real-app baseline and constrained next experiment (2026-12-24)
+
+Corrected head 12eb98b09fe9c5e7a8eaba0d22bbdade56ac1300, all four workflows PASS (51519044653, 51519049620, 51519049634, 51519049644). Toolchain jobs 159218198000 and 159218214995 each passed all 579 PostgreSQL integration tests in 30 files, including both RLP resource tests. Node v24.22.3, four available CPUs, 16,760,320,000 bytes host memory, no root cgroup limit reported, default native threadpool. All HTTP counts and per-actor min/max identical in both runs.
+
+| Compressed authenticated reads | HTTP 200 | HTTP 429 | Per actor admitted | 200 p99 range ms |
+|---|---:|---:|---:|---:|
+| Shared 1 x 1 |14|0|14|31.175–31.273|
+| Shared 5 x 1 |70|0|14|7.642–8.067|
+| Shared 10 x 1 |120|20|12|10.711–13.222|
+| Shared 20 x 1 |120|160|6|34.478–41.433|
+| Shared 5 x 2 |120|20|24|10.168–10.958|
+| Shared 10 x 2 |120|160|12|25.133–39.340|
+| Distinct 20 x 1 |280|0|14|8.693–8.982|
+| Trusted proxy 20 x 1 |280|0|14|10.317–10.531|
+| Admin single source |300|20|300|12.495–13.271|
+
+Shared source health 429 / independent health 200 in all four saturated public cases; admin /health same behavior. No unexpected status. Fairness under evenly interleaved arrivals does not prove protection from asymmetric arrivals or starvation. Registered route trees confirm realm and explicit aliases, not a complete normalized effective-policy manifest: printRoutes config metadata did not expose effective route policy in these logs. Keep that gate open.
+
+| Native submitted width | Mean checks/s (4 samples) | p95 min–max ms | Max observed incremental RSS MiB |
+|---|---:|---:|---:|
+|1|170.4|5.806–7.300|19.2|
+|2|246.2|7.224–11.403|38.3|
+|4|305.8|13.700–15.439|76.1|
+|8|314.4|23.782–28.729|76.2|
+
+Width eight raises mean throughput only 2.8% vs four, increases tails; consistent with native executor contention, not direct measurement of executor active threads. n=16 per sample, p95 and p99 both equal sample maximum at that n. RSS sampled at 20ms and completion; absolute process RSS includes preceding test fixtures/heap, not isolated production RSS or a native peak guarantee. Distinct read 280-case duration 108–142ms; not sustainable throughput. No final caps from this evidence.
+
+### RLP-00B constrained follow-up (new candidate, not run yet)
+Reuse existing full guarded disposable PostgreSQL suite under a new branch-only GitHub-hosted systemd slice. CPU quota 2×period, memory 4294967296 bytes, swap zero; verify actual process and DB cgroup memberships, Docker systemd v2 driver, refuse existing slice/service DB, verify limits inside test process. Standard CI, migrations, fixture privileges, tests and check-results remain mandatory; research option only adds parent to fresh owned container. New workflow uses pinned existing actions, read-only repo token, no production credentials. Upload aggregate JSONL and before/after slice counters, require complete study and no slice OOM events. Driver/test process and database share envelope; Docker daemon/host and unmodeled deployed services outside. Combined-role disposable DB, not production role/pool or full Single/Split. Preserve old RM-04 gates and RM-06 deferral. This narrows CPU/memory uncertainty but cannot qualify entire deployment.
+
+Add ten alternating-order overlap trials (two repeats of native submitted widths 0/1/2/4/8) with eight verified customer sessions, 240 ordinary reads, width eight, distinct sources and optional 64 native verifications. Fresh app per trial, warm all actors, no provider writes; same real password/dummy cryptographic functions, no actual login endpoint admission. Record read and hash latency separately, process and slice samples. CPU/memory deltas in concurrently executing measures overlap and must not be added or attributed to individual lanes. Closed-loop short test, not a sustained or paced traffic capacity measurement; actual overlap depends on completion times. All expected HTTP 200 verified; no numeric SLO invented. Existing unconstrained run also exercises overlap. Next compare exact two runner environments and choose only experimental admission candidates; deployment defaults, normalized policy inventory, actual proxy/edge topology and resource qualification remain open.
