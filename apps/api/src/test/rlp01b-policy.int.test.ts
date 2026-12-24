@@ -152,7 +152,7 @@ it("RLP-01B pilot exposes capacity exhaustion distinctly from quota and recovers
 
 it("RLP-05C actual admin root/API aliases share bounded diagnostics and keep the CIDR guard", async()=>{
   await checkTestDatabase();
-  const app=await buildAdminApp({logger:false,allowedCidrs:["192.0.2.0/24"],researchAdmissionClock:()=>0});
+  const app=await buildAdminApp({panel:{getMetadata:async()=>({version:"3.4.9"})},logger:false,allowedCidrs:["192.0.2.0/24"],researchAdmissionClock:()=>0});
   const get=(url:string,remoteAddress="192.0.2.1",method:"GET"|"HEAD"="GET")=>app.inject({url,remoteAddress,method});
   try{
     for(let i=0;i<12;i++)expect((await get(i%2?"/api/health":"/health","192.0.2.1",i%2?"HEAD":"GET")).statusCode).toBe(200);
