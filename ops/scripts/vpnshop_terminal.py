@@ -61,7 +61,7 @@ def terminal_style(value, tone="text", *, bold=False):
 
 def record_tone(label, value):
     # Presentation only; never changes diagnostic result or exit status.
-    if label == "Stage stopped" or label.startswith("Failed (") or value.startswith(("ERROR:", "Requires attention")) or "DIFFERS from rendered limits" in value:
+    if label == "Stage stopped" or label.startswith("Failed (") or value.startswith(("ERROR:", "Requires attention", "Operation incomplete")) or "DIFFERS from rendered limits" in value:
         return "error"
     if label == "Confirmation" or label.startswith("Attention (") or value.startswith(("WARNING:", "No failed checks; review observations")) or value in {"starting", "restarting", "paused", "dead", "unapplied changes"}:
         return "warning"
@@ -171,15 +171,23 @@ class TerminalUI:
         if label in {"Install", "Update", "Up", "Backup"}:
             # These labels are the existing progress() emission points, not
             # arbitrary subprocess output. Preserve the complete phase text.
-            if value.endswith(" · OK"):
+            if re.search(r" · OK(?: · [0-9]+s)?$", value):
                 marker, tone = "✓", "ok"
-            elif value.endswith(" · FAILED"):
+            elif re.search(r" · FAILED(?: · [0-9]+s)?$", value):
                 marker, tone = "×", "error"
             elif " · still running (" in value or " · SKIPPED (" in value:
                 marker, tone = "·", "unchecked"
+            elif re.fullmatch(r"Image [0-9]+/[0-9]+ already present · .+", value):
+                marker, tone = "✓", "ok"
             else:
                 marker, tone = "·", "label"
-            return self.phase_row(marker, label + " · " + value, tone, indent=2)
+            return self.phase_row(marker, value, tone, indent=2)
+        if label == "Image progress":
+            # This counter is unique required images confirmed available,
+            # never transfer bytes, layer percentages, or an ETA.
+            count = re.match(r"([0-9]+)/([0-9]+) available", value)
+            complete = count and count[1] == count[2]
+            return self.phase_row("✓" if complete else "◉", value, "ok" if complete else "title", indent=2)
         return None
 
     def record(self, label, value):
@@ -199,10 +207,13 @@ class TerminalUI:
         tone = record_tone(label, value)
         def paint(line):
             return terminal_style(line, tone, bold=tone in {"warning", "error"})
-        if width >= 70 and display_width(label) <= 24:
-            prefix = label + " " * (25-display_width(label))
-            lines = textwrap.wrap(value, width=width-25, break_long_words=True, break_on_hyphens=False) or [""]
-            return terminal_style(prefix, "label") + ("\n" + " "*25).join(paint(line) for line in lines)
+        # Keep more room for values on phone-sized terminals; very long
+        # labels stack instead of being clipped or stealing the value column.
+        column = min(25, max(15, width // 4))
+        if width >= 54 and display_width(label) < column:
+            prefix = label + " " * (column-display_width(label))
+            lines = textwrap.wrap(value, width=width-column, break_long_words=True, break_on_hyphens=False) or [""]
+            return terminal_style(prefix, "label") + ("\n" + " "*column).join(paint(line) for line in lines)
         lines = textwrap.wrap(value, width=width-2, break_long_words=True, break_on_hyphens=False) or [""]
         return terminal_style(label, "label") + "\n" + "\n".join("  " + paint(line) for line in lines)
 

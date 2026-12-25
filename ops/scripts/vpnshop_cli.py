@@ -174,6 +174,7 @@ def progress(label, *, interval=10, operation="Update"):
     """Report elapsed waiting without streaming subprocess or network bodies."""
     stop = Event()
     started = monotonic()
+    rich = TerminalUI().rich()
     safe_line(operation, label)
 
     def heartbeat():
@@ -191,7 +192,8 @@ def progress(label, *, interval=10, operation="Update"):
     finally:
         stop.set()
         worker.join()
-        safe_line(operation, f"{label} · {result}")
+        elapsed = f" · {int(monotonic() - started)}s" if rich else ""
+        safe_line(operation, f"{label} · {result}{elapsed}")
 
 
 
@@ -209,6 +211,7 @@ class LifecycleReport:
         self.started = self.stage_started = monotonic()
         self.done = 0
         self.active = None
+        self.attention = {}
 
     def advance(self, label):
         if not self.enabled:
@@ -226,20 +229,33 @@ class LifecycleReport:
             safe_line("Stage complete", f"{self.active} · {int(monotonic() - self.stage_started)}s")
             self.active = None
 
-    def finish(self, outcome):
+    def note(self, kind, label):
+        if self.enabled and kind == "Attention":
+            self.attention[label] = None
+
+    def finish(self, outcome, *, details=(), next_step=None):
         if not self.enabled:
             return
         self.complete_stage()
+        report_section(f"{self.operation} summary")
+        for label, value in details:
+            safe_line(label, value)
         safe_line(f"{self.operation} progress", f"{self.done}/{self.total} stages complete")
         safe_line("Result", outcome)
         safe_line("Elapsed", f"{int(monotonic() - self.started)}s")
+        self.recommendations(next_step)
+
+    def recommendations(self, next_step=None):
+        report_recommendations(self.attention, next_step)
 
     def stopped(self):
         if not self.enabled:
             return
         if self.active is not None:
             safe_line("Stage stopped", f"{self.active} · {int(monotonic() - self.stage_started)}s")
+        report_section(f"{self.operation} summary")
         safe_line("Completed stages", f"{self.done}/{self.total}")
+        safe_line("Result", "Operation incomplete")
         safe_line("Elapsed", f"{int(monotonic() - self.started)}s")
 
 
@@ -264,7 +280,7 @@ class UpdateReport(LifecycleReport):
             safe_line("Current release", "NOT CHECKED: use vpnshop status")
         else:
             safe_line("Current release", current.name if current else "none")
-        safe_line("Next", "Run vpnshop status; if an operation is pending, follow vpnshop recover guidance.")
+        self.recommendations("Run sudo vpnshop status; if an operation is pending, follow vpnshop recover guidance.")
 
 
 def ask(prompt, *, yes=False, phrase="yes", retry=False):
@@ -787,6 +803,25 @@ ADMIN_2FA_WARNING = "WARNING: public administrative access with 2FA disabled"
 ADMIN_2FA_FINDING = "Public administrative access with 2FA disabled"
 
 
+def report_recommendations(attention, next_step=None, *, include_findings=True):
+    """Shared, read-only guidance from observed findings, never automatic fixes."""
+    if not attention and not next_step:
+        return
+    report_section("Recommendations")
+    if include_findings and attention:
+        safe_line(f"Attention ({len(attention)})", " · ".join(attention))
+    if next_step:
+        safe_line("Next", next_step)
+    if ADMIN_2FA_FINDING in attention:
+        safe_line("Admin security", "For public admin access, review ADMIN_2FA_POLICY=required; inspect changes with sudo vpnshop config diff. Do not apply without reviewing access.")
+
+
+def warning_stream(results):
+    # Preserve stderr exactly for plain, redirected or unsupported terminals.
+    return (redirect_stderr(DiagnosticWarningStream(sys.stderr, results))
+            if TerminalUI().rich() and sys.stderr.isatty() else nullcontext())
+
+
 class DiagnosticWarningStream:
     """Dedupe only the exact preflight warning, preserving all other stderr.
 
@@ -811,7 +846,7 @@ class DiagnosticWarningStream:
                 return len(value)
             self.seen = True
             if self.stream.isatty():
-                self.stream.write(terminal_style(ADMIN_2FA_WARNING, "warning", bold=True) + ("\n" if value.endswith("\n") else ""))
+                self.stream.write(TerminalUI().notification(ADMIN_2FA_WARNING, "warning") + ("\n" if value.endswith("\n") else ""))
                 return len(value)
         return self.stream.write(value)
 
@@ -895,18 +930,22 @@ class DiagnosticChecks:
                     states[state] = states.get(state, 0) + 1
             safe_line("Container states", " · ".join(f"{count} {state}" for state, count in sorted(states.items(),
                       key=lambda item: (item[0] != "running", item[0]))) or "no regular project containers")
-        if self.pending:
-            if self.pending["operation"] == "restore" and self.pending["phase"] == RESTORE_REVIEW:
-                safe_line("Next", "Review restore reconciliation; follow the restore-finish guidance above.")
-            else:
-                safe_line("Next", "Review the pending operation and vpnshop recover guidance before other changes.")
-        elif not self.good:
-            safe_line("Next", "Review the failed records above." if doctor else
-                      "Review the failed records above; run vpnshop doctor for deeper local checks.")
-        elif self.findings["Attention"]:
-            safe_line("Next", "Review the attention records above before making changes.")
         safe_line("Remote access", "not verified by this command")
         safe_line("Elapsed", f"{int(monotonic() - self.started)}s")
+        next_step = None
+        if self.pending:
+            if self.pending["operation"] == "restore" and self.pending["phase"] == RESTORE_REVIEW:
+                next_step = "Review restore reconciliation; follow the restore-finish guidance above."
+            else:
+                next_step = "Review the pending operation and vpnshop recover guidance before other changes."
+        elif not self.good:
+            next_step = ("Review the failed records above." if doctor else
+                         "Review the failed records above; run vpnshop doctor for deeper local checks.")
+        elif self.findings["Attention"]:
+            next_step = "Review the attention records above before making changes."
+        elif self.findings["Not checked"]:
+            next_step = "Verify outstanding items and remote access from the intended client."
+        report_recommendations(self.findings["Attention"], next_step, include_findings=False)
 
 
 def check_tcp_listener(ip, port):
@@ -1020,6 +1059,17 @@ class Runtime:
 
         startup = operation == "Up"
         cached_count = pulled_count = 0
+        total = len(references)
+        rich_progress = show_progress and TerminalUI().rich()
+
+        last_image_progress = None
+
+        def image_progress():
+            nonlocal last_image_progress
+            counts = cached_count, pulled_count
+            if rich_progress and counts != last_image_progress:
+                safe_line("Image progress", f"{cached_count + pulled_count}/{total} available · {cached_count} cached · {pulled_count} pulled")
+                last_image_progress = counts
         if startup:
             with progress("Check required images", operation=operation):
                 original_count = len(references)
@@ -1027,6 +1077,7 @@ class Runtime:
                 cached_count = original_count - len(references)
             if not references:
                 safe_line(operation, "Pull images · SKIPPED (all required images already present)")
+            image_progress()
         for index, reference in enumerate(references, 1):
             associated = tuple(name for name in sorted(definitions) if definitions[name]["image"] == reference)
             position = f"{index}/{len(references)}"
@@ -1041,8 +1092,10 @@ class Runtime:
                 with pulling:
                     call(["docker", "pull", reference], timeout=900, stage="pull", services=associated)
                 pulled_count += 1
+                image_progress()
             except OperationError as failure:
                 raise OperationError("pull", ", ".join(associated), failure.code, str(failure).partition(": ")[2]) from None
+        image_progress()
         return {"cached": cached_count, "pulled": pulled_count}
 
     def compose(self, *args, timeout=180, input=None, stdin=None, stdout=subprocess.PIPE, check=True, stage=None, services=()):
@@ -1927,11 +1980,12 @@ class Deployment:
     def install(self, selection, role, source, *, pinned=None, attest=False):
         report = LifecycleReport("Install", 4)
         try:
-            return self._install(selection, role, source, report, pinned=pinned, attest=attest)
+            with warning_stream(report):
+                return self._install(selection, role, source, report, pinned=pinned, attest=attest)
         except BaseException:
             if report.enabled:
                 report.stopped()
-                safe_line("Next", "Check installation state before retrying; if installed, use vpnshop status.")
+                report.recommendations("Check installation state before retrying; if installed, use vpnshop status.")
             raise
 
     def _install(self, selection, role, source, report, *, pinned=None, attest=False):
@@ -1976,12 +2030,13 @@ class Deployment:
                     os.replace(new.root, self.root)
                     sync_directory(self.root.parent)
                     self.copy_cli(self.releases / tag)
-                if report.enabled:
-                    safe_line("Release", tag)
-                    safe_line("Role", role)
-                    report.finish("Installation prepared")
                 notify(f"Installed {tag} for {role}. Edit config/.env or use vpnshop configure on supported releases.")
-                safe_line("Next", "Provision files required by the selected mode, run vpnshop config check, then vpnshop up.")
+                next_step = "Provision files required by the selected mode, run vpnshop config check, then vpnshop up."
+                if report.enabled:
+                    report.finish("Installation prepared", details=(("Release", tag), ("Role", role),
+                                  ("Service readiness", "not verified; services not started")), next_step=next_step)
+                else:
+                    safe_line("Next", next_step)
 
     def check_existing_project(self, role):
         label = f"label=com.docker.compose.project=vpnshop-{role}"
@@ -2216,7 +2271,8 @@ class Deployment:
     def update(self, args, source):
         report = UpdateReport(dry_run=args.dry_run)
         try:
-            return self._update(args, source, report)
+            with warning_stream(report):
+                return self._update(args, source, report)
         except BaseException:
             report.failed(self)
             raise
@@ -2266,13 +2322,17 @@ class Deployment:
             if tag == former.name:
                 self.retain(staged, tag)
                 notify("Current release matches the candidate.")
-                report.finish("Already on the requested release; no deployment stages run.")
+                report.finish("Already on the requested release; no deployment stages run.",
+                              details=(("Release", tag), ("Service readiness", "not reverified by this update")),
+                              next_step="Run sudo vpnshop status or doctor for live diagnostics.")
                 return
             demand(tuple(map(int, tag[1:].split("."))) > tuple(map(int, former.name[1:].split("."))),
                    "Use rollback for a previous release")
             if args.dry_run:
                 notify("Dry run complete. Registry pulls and deployment changes were skipped.", "33")
-                report.finish("Preview complete; deployment not attempted.")
+                report.finish("Preview complete; deployment not attempted.",
+                              details=(("Release", f"{former.name} → {tag}"), ("Service readiness", "not changed by preview")),
+                              next_step="Review the plan before applying the update.")
                 return
             report.advance("Confirm rollout")
             ask("Type yes to apply this update.", yes=args.yes)
@@ -2296,14 +2356,14 @@ class Deployment:
             self.set_pending(pending, "prepared")
             self.resume_update(pending, report=report)
             if report.enabled:
-                report_section("Update summary")
-                safe_line("Release", f"{former.name} → {tag}")
-                safe_line("Manifest images", f"{len(changes)} changed · {len(IMAGE_KEYS) - len(changes)} unchanged")
-                safe_line("Preflight images", f"{image_counts['pulled']} pulled · {image_counts['cached']} already present")
-                safe_line("Safety backup", pending.get("backup") or ("not applicable to Edge" if self.role == "edge" else "not required by this transition"))
-                safe_line("Service reconciliation", "completed; exact container restarts not counted")
-                safe_line("Local readiness", "verified; remote ingress not checked")
-                report.finish("Update complete")
+                report.finish("Update complete", details=(
+                    ("Release", f"{former.name} → {tag}"),
+                    ("Manifest images", f"{len(changes)} changed · {len(IMAGE_KEYS) - len(changes)} unchanged"),
+                    ("Preflight images", f"{image_counts['pulled']} pulled · {image_counts['cached']} already present"),
+                    ("Safety backup", pending.get("backup") or ("not applicable to Edge" if self.role == "edge" else "not required by this transition")),
+                    ("Service reconciliation", "completed; exact container restarts not counted"),
+                    ("Local readiness", "verified; remote ingress not checked"),
+                ), next_step="Run sudo vpnshop status and sudo vpnshop doctor; verify ingress from an intended remote client.")
 
     def rollback(self, args):
         former, target = self.pointer("current"), self.pointer("previous")
@@ -2546,7 +2606,7 @@ class Deployment:
 
     def status(self, *, doctor=False):
         results = DiagnosticChecks()
-        with redirect_stderr(DiagnosticWarningStream(sys.stderr, results)) if results.rich and sys.stderr.isatty() else nullcontext():
+        with warning_stream(results):
             return self._diagnostic_status(results, doctor=doctor)
 
     def _diagnostic_status(self, results, *, doctor):

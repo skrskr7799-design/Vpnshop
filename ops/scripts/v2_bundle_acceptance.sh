@@ -462,6 +462,15 @@ update_candidate() {
     grep -F '8/8 stages complete' "$tmp/update-rich-pty"
     grep -F 'Update complete' "$tmp/update-rich-pty"
     grep -F 'Verify service readiness' "$tmp/update-rich-pty"
+    grep -F 'UPDATE SUMMARY' "$tmp/update-rich-pty"
+    grep -F 'RECOMMENDATIONS' "$tmp/update-rich-pty"
+    grep -E '[0-9]+/[0-9]+ available · [0-9]+ cached · [0-9]+ pulled' "$tmp/update-rich-pty"
+    grep -E 'OK · [0-9]+s' "$tmp/update-rich-pty"
+    # The actual source-free candidate launcher runs here, not the predecessor.
+    if grep -F 'Update · Verify service readiness' "$tmp/update-rich-pty"; then
+      echo '::error::Redundant operation label returned in rich update'
+      exit 1
+    fi
     return
   fi
   if ! sudo -n python3 "$harness" run --archive "$bundle" "$cli" update "$candidate" --yes \
@@ -667,6 +676,8 @@ if ! $patch; then
     python3 "$harness" run --archive "$bundle" "$cli" update "$candidate" --dry-run | tee "$tmp/update-preview-pty"
   grep -F '2/2 stages complete' "$tmp/update-preview-pty"
   grep -F 'Preview complete; deployment not attempted.' "$tmp/update-preview-pty"
+  grep -F 'UPDATE SUMMARY' "$tmp/update-preview-pty"
+  grep -F 'RECOMMENDATIONS' "$tmp/update-preview-pty"
   deployment_snapshot web >"$tmp/preview-unchanged"
   cmp "$tmp/unchanged" "$tmp/preview-unchanged"
   update_candidate rich
@@ -910,6 +921,9 @@ python3 "$harness" preview-pty sudo -n env -u NO_COLOR -u VPNSHOP_PLAIN TERM=xte
 grep -F 'MZT CONTROL / INSTALL' "$tmp/install-rich-pty"
 grep -F '4/4 stages complete' "$tmp/install-rich-pty"
 grep -F 'Installation prepared' "$tmp/install-rich-pty"
+grep -F 'INSTALL SUMMARY' "$tmp/install-rich-pty"
+grep -F 'not verified; services not started' "$tmp/install-rich-pty"
+grep -F 'RECOMMENDATIONS' "$tmp/install-rich-pty"
 sudo -n grep -Fx edge "$root/state/role"
 [[ $(sudo -n readlink "$root/current") == "releases/$candidate" ]]
 [[ $(sudo -n sha256sum "$cli" | cut -d ' ' -f1) == "$(sha256sum "$tmp/candidate/vpnshop.sh" | cut -d ' ' -f1)" ]]
