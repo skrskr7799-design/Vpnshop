@@ -368,6 +368,311 @@ def project_containers(project, env=None):
     return rows
 
 
+# Cleanup never trusts a name alone. The exact release namespace, repository
+# digest, full Docker object ID and all container references form the plan.
+STORAGE_IMAGE_ID = r"sha256:[0-9a-f]{64}"
+STORAGE_REPOSITORY = "ghcr.io/" + REPOSITORY.lower()
+STORAGE_DIGEST = re.escape(STORAGE_REPOSITORY) + r"/(" + "|".join(IMAGE_KEYS) + r")@sha256:" + HEX
+STORAGE_TAG = re.escape(STORAGE_REPOSITORY) + r"/(" + "|".join(IMAGE_KEYS) + r"):[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}"
+STORAGE_STATELESS = {"web": "web", "admin": "admin", "public-edge": "edge", "admin-edge": "edge",
+                     "core-gateway": "edge", "public-api": "application", "admin-api": "application",
+                     "worker": "application", "notifications": "application", "billing": "application",
+                     "exporter": "application"}
+
+
+STORAGE_SOCKET = ContextVar("storage_socket", default=None)
+
+
+def storage_call(args, **kwargs):
+    endpoint = STORAGE_SOCKET.get()
+    demand(endpoint is not None, "Docker storage endpoint has not been verified")
+    environment = {key: value for key, value in os.environ.items()
+                   if key not in {"DOCKER_CONTEXT", "DOCKER_HOST", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH"}}
+    return call(["docker", "--host", endpoint, *args[1:]], env=environment, **kwargs)
+
+
+def storage_ids(kind):
+    output = storage_call(["docker", kind, "ls", "--all", "--quiet", "--no-trunc"], timeout=60).stdout.decode()
+    pattern = STORAGE_IMAGE_ID if kind == "image" else HEX
+    ids = set(output.split())
+    demand(all(matches(pattern, identity) for identity in ids), "Invalid Docker storage inventory")
+    return sorted(ids)
+
+
+def storage_inspect(kind, ids):
+    # Select fields before they leave Docker; never collect env, commands,
+    # credential values, or whole label/mount inventories.
+    fields = ((".Id", ".RepoTags", ".RepoDigests", ".Size") if kind == "image" else
+              (".Id", ".Image", ".State.Status", ".HostConfig.ReadonlyRootfs",
+               '(index .Config.Labels "com.docker.compose.project")',
+               '(index .Config.Labels "com.docker.compose.project.working_dir")',
+               '(index .Config.Labels "com.docker.compose.service")',
+               '(index .Config.Labels "com.docker.compose.oneoff")'))
+    template = "\t".join("{{json " + field + "}}" for field in fields)
+    if kind == "container":
+        # Only flags/types, never the source/destination of a mounted secret.
+        template += '\t[{{range $i,$m := .Mounts}}{{if $i}},{{end}}[{{json $m.Type}},{{json $m.RW}}]{{end}}]'
+    records = {}
+    for start in range(0, len(ids), 64):
+        output = storage_call(["docker", kind, "inspect", "--format", template, *ids[start:start+64]],
+                      timeout=60).stdout.decode()
+        for line in output.splitlines():
+            values = [json.loads(field) for field in line.split("\t")]
+            demand(len(values) == (4 if kind == "image" else 9), "Invalid Docker storage inspect record")
+            identity = values[0]
+            demand(identity in ids and identity not in records, "Unexpected storage object identity")
+            if kind == "image":
+                _, tags, digests, size = values
+                demand(all(items is None or (isinstance(items, list) and all(isinstance(item, str) for item in items))
+                           for items in (tags, digests)) and type(size) is int and size >= 0,
+                       "Invalid Docker image metadata")
+                records[identity] = (tuple(sorted(tags or [])), tuple(sorted(digests or [])), size)
+            else:
+                _, image, state, readonly, project, directory, service, oneoff, mounts = values
+                project, directory, service, oneoff = ("" if item is None else item
+                                                      for item in (project, directory, service, oneoff))
+                demand(matches(STORAGE_IMAGE_ID, image) and isinstance(state, str) and type(readonly) is bool
+                       and all(isinstance(item, str) for item in (project, directory, service, oneoff))
+                       and isinstance(mounts, list) and all(isinstance(mount, list) and len(mount) == 2
+                           and isinstance(mount[0], str) and type(mount[1]) is bool for mount in mounts),
+                       "Invalid Docker container metadata")
+                records[identity] = (image, state, readonly, project, directory, service, oneoff,
+                                     tuple(sorted(tuple(mount) for mount in mounts)))
+    demand(set(records) == set(ids), "Docker storage inventory changed; retry cleanup preview")
+    return records
+
+
+def storage_usage():
+    template = "\t".join("{{json ." + key + "}}" for key in ("Type", "TotalCount", "Active", "Size", "Reclaimable"))
+    output = storage_call(["docker", "system", "df", "--format", template], timeout=120).stdout.decode()
+    expected = {"Images", "Containers", "Local Volumes", "Build Cache"}
+    rows = {}
+    for line in output.splitlines():
+        kind, *values = (json.loads(field) for field in line.split("\t"))
+        demand(kind in expected and kind not in rows and len(values) == 4, "Unexpected Docker storage category")
+        demand(all(isinstance(value, str) and len(value) <= 80 and
+                   matches(r"[0-9A-Za-z. %()/-]+", value) for value in values), "Invalid Docker storage usage")
+        rows[kind] = f"{values[2]} · {values[0]} total, {values[1]} active · reclaimable {values[3]}"
+    demand(set(rows) == expected, "Docker storage report incomplete")
+    return rows
+
+
+def storage_show_usage(rows, title):
+    report_section(title)
+    safe_line("Storage scope", "Docker host totals; reclaimable includes other projects")
+    for kind, value in rows.items():
+        safe_line(kind, value)
+
+
+def storage_owned(image, protected):
+    tags, digests, _ = image
+    # Require immutable positive ownership. Retain untagged/unknown/local-only
+    # images, foreign aliases and any alias of a protected digest.
+    return bool(digests and all(matches(STORAGE_DIGEST, ref) for ref in digests)
+                and all(matches(STORAGE_TAG, ref) for ref in tags)
+                and not any(ref.rsplit("@", 1)[-1] in protected for ref in digests))
+
+
+def storage_protection(deployment):
+    current = deployment.pointer("current")
+    former = deployment.pointer("previous", required=False)
+    targets = {current.name: current}
+    if former:
+        targets[former.name] = former
+    last = deployment.state / "last-successful-release"
+    if os.path.lexists(last):
+        name = version(private_regular(last))
+        targets[name] = checked_dir(deployment.releases / name)
+    refs = set()
+    for name, target in targets.items():
+        values = manifest(target)[0]
+        demand(values["VPNSHOP_VERSION"] == name, "Release protection manifest/version mismatch")
+        refs.update(values[key].rsplit("@", 1)[-1] for key in IMAGE_KEYS.values())
+    return tuple(sorted(targets)), frozenset(refs)
+
+
+def storage_plan(deployment, *, images, containers):
+    protected = storage_protection(deployment)
+    known = storage_inspect("image", storage_ids("image"))
+    all_containers = storage_inspect("container", storage_ids("container"))
+    # Image aliases may change after a release was pulled. Protect by digest
+    # across repositories and by the actual image ID used by every container.
+    owned = {identity: row for identity, row in known.items() if storage_owned(row, protected[1])}
+    removable = {}
+    if containers:
+        for identity, row in all_containers.items():
+            image, state, readonly, project, directory, service, oneoff, mounts = row
+            logical = STORAGE_STATELESS.get(service)
+            if (state == "exited" and readonly and project == deployment.project
+                    and directory == str(deployment.root) and oneoff.lower() == "false"
+                    and logical and image in owned
+                    and all(ref.startswith(f"{STORAGE_REPOSITORY}/{logical}@") for ref in owned[image][1])
+                    and all(kind in {"bind", "tmpfs"} and not writable for kind, writable in mounts)):
+                removable[identity] = row
+    used = {row[0] for identity, row in all_containers.items() if identity not in removable}
+    candidates = {identity: row for identity, row in owned.items() if identity not in used} if images else {}
+    return protected, removable, candidates
+
+
+def storage_show_plan(plan):
+    protected, containers, images = plan
+    report_section("Cleanup plan")
+    safe_line("Protected releases", ", ".join(protected[0]))
+    safe_line("Stopped containers", len(containers))
+    for identity, row in containers.items():
+        safe_line("Container", f"{row[5]} · {identity} · exited, read-only")
+    safe_line("Unused image candidates", len(images))
+    for identity, (_, digests, size) in images.items():
+        safe_line("Image", f"{identity} · {size / (1024 * 1024):.1f} MiB · " + ", ".join(digests))
+    safe_line("Candidate image size", f"{sum(row[2] for row in images.values()) / (1024 * 1024):.1f} MiB (shared layers; not actual reclaimable space)")
+    safe_line("Excluded", "current/rollback, referenced or foreign images, unknown ownership, database, data mounts, volumes, backups")
+
+
+def storage_local_endpoint():
+    # This is destructive maintenance using local release metadata, not a way
+    # to clean an arbitrarily selected remote Docker daemon.
+    allowed = {"unix:///var/run/docker.sock", "unix:///run/docker.sock"}
+    override = os.environ.get("DOCKER_HOST")
+    demand(not override or override in allowed, "Cleanup requires the local Docker socket")
+    endpoint = call(["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], timeout=15).stdout.decode().strip()
+    demand(endpoint in allowed, "Cleanup requires the local Docker socket")
+    token = STORAGE_SOCKET.set(endpoint)
+    try:
+        template = "{{json .DockerRootDir}}\t{{json .ID}}"
+        output = storage_call(["docker", "info", "--format", template], timeout=15).stdout.decode().strip()
+        root, daemon = (json.loads(field) for field in output.split("\t"))
+        demand(isinstance(root, str) and Path(root).is_absolute() and Path(root).is_dir()
+               and isinstance(daemon, str) and bool(daemon), "Docker data filesystem or identity is not available locally")
+        return endpoint, root, daemon
+    finally:
+        STORAGE_SOCKET.reset(token)
+
+
+def storage_filesystem(root):
+    usage = shutil.disk_usage(root)
+    safe_line("Docker filesystem", f"{usage.free / (1024 ** 3):.2f} GiB free of {usage.total / (1024 ** 3):.2f} GiB")
+    return usage.free
+
+
+def storage_after(root, free):
+    storage_show_usage(storage_usage(), "Storage after cleanup")
+    current = storage_filesystem(root)
+    safe_line("Observed free-space change", f"{(current - free) / (1024 ** 2):+.1f} MiB (includes concurrent host activity)")
+
+
+def storage_cleanup(deployment, args):
+    demand(not deployment.read_pending(), "An operation is interrupted. Run vpnshop status and vpnshop recover.")
+    demand(args.image_id is None or (args.images_only and matches(STORAGE_IMAGE_ID, args.image_id)),
+           "--image-id requires --images-only and a full sha256 image ID")
+    demand(args.container_id is None or (args.containers_only and matches(HEX, args.container_id)),
+           "--container-id requires --containers-only and a full container ID")
+    endpoint = storage_local_endpoint()
+    token = STORAGE_SOCKET.set(endpoint[0])
+    try:
+        return storage_cleanup_local(deployment, args, endpoint)
+    finally:
+        STORAGE_SOCKET.reset(token)
+
+
+def storage_cleanup_local(deployment, args, endpoint):
+    root = endpoint[1]
+    usage = storage_usage()
+    storage_show_usage(usage, "Storage before cleanup")
+    free = storage_filesystem(root)
+    if args.build_cache_only:
+        report_section("Build cache")
+        safe_line("Scope", "Host-wide dangling build cache older than 7 days; not limited to VPNShop")
+        safe_line("Estimate", "Docker reports aggregate reclaimable cache, not the exact age-filtered amount")
+        if not args.apply:
+            safe_line("Result", "Preview only; no objects deleted")
+            return 0
+        ask("Type cache to delete host-wide dangling build cache older than seven days.", phrase="cache")
+        demand(storage_local_endpoint() == endpoint, "Docker endpoint changed after confirmation; nothing deleted.")
+        result = storage_call(["docker", "builder", "prune", "--filter", "until=168h", "--force"], timeout=300)
+        reclaimed = [line for line in result.stdout.decode().splitlines()
+                     if matches(r"Total reclaimed space: [0-9.]+[A-Za-z]+", line)]
+        safe_line("Cache result", reclaimed[-1] if reclaimed else "completed; see measured storage totals")
+        storage_after(root, free)
+        return 0
+    images, containers = not args.containers_only, not args.images_only
+    def selected_plan():
+        protected, candidates, image_candidates = storage_plan(deployment, images=images, containers=containers)
+        if args.container_id:
+            candidates = {identity: row for identity, row in candidates.items() if identity == args.container_id}
+        if args.image_id:
+            image_candidates = {identity: row for identity, row in image_candidates.items() if identity == args.image_id}
+        return protected, candidates, image_candidates
+
+    plan = selected_plan()
+    storage_show_plan(plan)
+    if not args.apply:
+        safe_line("Result", "Preview only; no objects deleted")
+        return 0
+    if not plan[1] and not plan[2]:
+        safe_line("Result", "No eligible objects; nothing deleted")
+        return 0
+    ask("Review the exact candidate IDs above. Type cleanup to remove only these objects.", phrase="cleanup")
+    demand(storage_local_endpoint() == endpoint and selected_plan() == plan,
+           "Cleanup plan changed after confirmation; run preview again. Nothing deleted.")
+    removed_containers = removed_images = 0
+    skipped = 0
+    report_section("Cleanup execution")
+    try:
+        for identity, expected in plan[1].items():
+            # Revalidate just before mutation; never stop a workload or remove
+            # volumes. Docker's non-forced remove rejects a newly running object.
+            image = storage_inspect("image", [expected[0]]).get(expected[0])
+            logical = STORAGE_STATELESS[expected[5]]
+            if (storage_inspect("container", [identity]).get(identity) != expected
+                    or not storage_owned(image, plan[0][1])
+                    or not all(ref.startswith(f"{STORAGE_REPOSITORY}/{logical}@") for ref in image[1])):
+                skipped += 1
+                safe_line("Skipped container", identity + " · no longer eligible")
+                continue
+            result = storage_call(["docker", "container", "rm", identity], check=False, timeout=60)
+            if result.returncode:
+                skipped += 1
+                safe_line("Skipped container", identity + " · Docker refused removal")
+            else:
+                removed_containers += 1
+                safe_line("Removed container", identity)
+        # A refused container removal can keep its image live. Rebuild the plan
+        # but never silently add objects that were absent from the confirmed plan.
+        fresh = storage_plan(deployment, images=images, containers=False)
+        demand(fresh[0] == plan[0], "Protected releases changed; image cleanup stopped.")
+        for identity, expected in plan[2].items():
+            if fresh[2].get(identity) != expected or storage_inspect("image", [identity]).get(identity) != expected:
+                skipped += 1
+                safe_line("Skipped image", identity + " · no longer eligible")
+                continue
+            used = storage_call(["docker", "container", "ls", "--all", "--quiet", "--no-trunc",
+                         "--filter", "ancestor=" + identity], timeout=60).stdout.decode().split()
+            demand(all(matches(HEX, item) for item in used), "Invalid Docker ancestor inventory")
+            if used:
+                skipped += 1
+                safe_line("Skipped image", identity + " · container reference found")
+                continue
+            # --no-prune protects unrelated untagged parent images. No force or
+            # system/image/volume/container prune is ever used for this operation.
+            result = storage_call(["docker", "image", "rm", "--no-prune", identity], check=False, timeout=120)
+            if result.returncode or identity in storage_ids("image"):
+                skipped += 1
+                safe_line("Skipped image", identity + " · retained or Docker refused removal")
+            else:
+                removed_images += 1
+                safe_line("Removed image", identity)
+    except (ReleaseError, OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+        safe_line("Cleanup stopped", "Inventory or Docker changed; any prior successful removals remain in effect")
+        raise
+    finally:
+        report_section("Cleanup result")
+        safe_line("Removed containers", removed_containers)
+        safe_line("Removed images", removed_images)
+        safe_line("Skipped candidates", skipped)
+    storage_after(root, free)
+    return int(bool(skipped))
+
+
 def tcp_address(address):
     local = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(address, address)
     return f"[{local}]" if ":" in local else local
@@ -3206,6 +3511,29 @@ def maintenance_menu(ui, role, release, pending):
         safe_line("Input", "Choose a listed action.")
 
 
+def storage_menu(ui):
+    entries = [
+        MenuEntry("p", "Preview cleanup", "Inspect Docker usage and exact eligible objects without deleting", "Storage"),
+        MenuEntry("a", "Clean old containers and images", "Preview, then type cleanup to approve the listed objects", "Storage"),
+        MenuEntry("i", "Clean unused images only", "Keep every container, current and rollback images", "Storage"),
+        MenuEntry("c", "Clean old stopped containers only", "Keep every image; never remove data mounts", "Storage"),
+        MenuEntry("b", "Preview build cache", "Host-wide cache totals; separate from VPNShop objects", "Build cache"),
+        MenuEntry("k", "Clean dangling build cache", "Host-wide cache older than seven days; separate typed confirmation", "Build cache"),
+        MenuEntry("q", "Back", "No changes", "Navigation"),
+    ]
+    choices = {"p": [], "a": ["--apply"], "i": ["--apply", "--images-only"],
+               "c": ["--apply", "--containers-only"], "b": ["--build-cache-only"],
+               "k": ["--build-cache-only", "--apply"]}
+    while True:
+        key = ui.choose("Storage maintenance", ("Preview first; no automatic deletion",), entries,
+                        "Current and rollback releases are protected.", tty_read, "Select action · q back: ", escape="q").strip().lower()
+        if key == "q":
+            return None
+        if key in choices:
+            return ["cleanup", *choices[key]]
+        safe_line("Input", "Choose a listed action.")
+
+
 def control_menu(deployment, *, plain=False, source_factory=ReleaseSource):
     """Optional manager. Reuse the existing dispatcher, never invoke a shell."""
     ui = TerminalUI(plain=plain)
@@ -3234,15 +3562,25 @@ def control_menu(deployment, *, plain=False, source_factory=ReleaseSource):
             if role != "edge":
                 entries.append(MenuEntry("6","Create backup","Create a local PostgreSQL backup","Maintenance"))
                 commands["6"]=["backup"]
-        entries.extend([MenuEntry("7","Maintenance & recovery","Guided release, configuration and recovery operations","Maintenance"),
-                        MenuEntry("q","Exit","Return to the shell","Navigation")])
+        entries.append(MenuEntry("7","Maintenance & recovery","Guided release, configuration and recovery operations","Maintenance"))
+        if release and not pending:
+            entries.append(MenuEntry("8", "Storage maintenance", "Preview and safely remove obsolete Docker objects", "Maintenance"))
+        entries.append(MenuEntry("q","Exit","Return to the shell","Navigation"))
         key = ui.choose("Operator workspace",meta,entries,
                         "Existing commands and confirmations remain authoritative.",
                         tty_read,"Select action · q exit: ",default=selected,escape="q").strip().lower()
         selected = key
         if key == "q":
             return last_result
-        if key == "7":
+        if key == "8" and release and not pending:
+            argv = storage_menu(ui)
+            if argv is not None:
+                child = parser().parse_args(argv)
+                cli_requirements(child)
+                result = execute(child, deployment, source_factory)
+                if result:
+                    return result
+        elif key == "7":
             argv = maintenance_menu(ui, role, release, pending)
             if argv is not None:
                 child = parser().parse_args(argv)
@@ -3294,6 +3632,16 @@ def parser():
             command.add_argument("--order", choices=["core-first", "edge-first"])
     for name in ("up", "down", "status", "doctor", "backup", "version", "help"):
         add(name)
+    cleanup = add("cleanup", help="preview safe Docker storage maintenance")
+    execution = cleanup.add_mutually_exclusive_group()
+    execution.add_argument("--apply", action="store_true", help="require a typed confirmation after preview")
+    execution.add_argument("--dry-run", action="store_true", help="preview only (default)")
+    scope = cleanup.add_mutually_exclusive_group()
+    scope.add_argument("--images-only", action="store_true")
+    scope.add_argument("--containers-only", action="store_true")
+    scope.add_argument("--build-cache-only", action="store_true", help="separate host-wide dangling cache scope")
+    cleanup.add_argument("--image-id", help="select one eligible full sha256 ID with --images-only")
+    cleanup.add_argument("--container-id", help="select one eligible full container ID with --containers-only")
     add("restart").add_argument("service", nargs="?")
     config_editor = add("configure")
     config_editor.add_argument("--draft-only", action="store_true", help="edit and save without offering to apply")
@@ -3358,6 +3706,9 @@ def execute(args, deployment, source_factory=ReleaseSource):
         with deployment.lock():
             return mutate(args, deployment, source_factory)
     deployment.verify_layout()
+    if args.command == "cleanup":
+        with deployment.lock():
+            return storage_cleanup(deployment, args)
     if args.command == "config" and args.config_action in {"show", "check", "diff", "history"}:
         deployment.show_config(deployment.pointer("current"), args.config_action)
         return 0
@@ -3433,7 +3784,7 @@ def mutate(args, deployment, source_factory):
 def cli_requirements(args):
     if args.command != "version":
         demand(os.geteuid() == 0, "Run administrative VPNShop commands with sudo/root")
-        required = () if args.command in {"status", "doctor", "menu"} else ("docker",) if args.command == "down" else (
+        required = () if args.command in {"status", "doctor", "menu"} else ("docker",) if args.command in {"down", "cleanup"} else (
             "docker", "curl", "tar", "sha256sum", "openssl", "flock")
         for name in required:
             demand(shutil.which(name), f"Required tool is unavailable: {name}")

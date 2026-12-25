@@ -1110,4 +1110,61 @@ worker_before_drain=$(container worker)
 vp down
 [[ $(docker inspect --format '{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}' "$worker_before_drain") == "exited 0 false" ]]
 end
+# Exercise the real, source-free cleanup command on synthetic old objects,
+# only after the rest of this disposable runner's deployment tests are done.
+if ! $patch && ! $runtime_probe; then
+  heading "CLI storage maintenance: preview, scoped removal and protection"
+  docker ps -aq --no-trunc --filter label=com.docker.compose.project=vpnshop-single | sort >"$tmp/storage-project-before"
+  docker volume ls -q | sort >"$tmp/storage-volumes-before"
+  current_web=$(sudo -n sed -n 's/^WEB_IMAGE=//p' "$root/current/release.env")
+  current_web_id=$(docker image inspect --format '{{.Id}}' "$current_web")
+  # Create a unique image in the isolated local registry, never push to GHCR.
+  seed=$(docker create --network none --entrypoint /bin/true "$current_web")
+  fixture_target=localhost:443/skrskr7799-design/vpnshop/web:cli06-acceptance
+  docker commit --change "LABEL mzt.storage.acceptance=$GITHUB_RUN_ID" "$seed" "$fixture_target" >/dev/null
+  docker rm "$seed" >/dev/null
+  digest=$(docker push "$fixture_target" | sed -nE 's/.*digest: (sha256:[a-f0-9]{64}).*/\1/p')
+  [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
+  fixture_ref="ghcr.io/skrskr7799-design/vpnshop/web@$digest"
+  docker pull "$fixture_ref" >/dev/null
+  docker image rm "$fixture_target" >/dev/null
+  loopback_ref="localhost:443/skrskr7799-design/vpnshop/web@$digest"
+  if docker image inspect "$loopback_ref" >/dev/null 2>&1; then
+    docker image rm "$loopback_ref" >/dev/null
+  fi
+  fixture_id=$(docker image inspect --format '{{.Id}}' "$fixture_ref")
+  [[ $fixture_id != "$current_web_id" && $fixture_id =~ ^sha256:[a-f0-9]{64}$ ]]
+  own_id=$(docker create --read-only --network none --entrypoint /bin/true \
+    --label com.docker.compose.project=vpnshop-single --label com.docker.compose.project.working_dir="$root" \
+    --label com.docker.compose.service=web --label com.docker.compose.oneoff=False "$fixture_ref")
+  docker start -a "$own_id"
+  foreign_id=$(docker create --read-only --network none --entrypoint /bin/true \
+    --label com.docker.compose.project=foreign "$fixture_ref")
+  vp cleanup --containers-only --container-id "$own_id" | tee "$tmp/storage-preview"
+  grep -F "$own_id" "$tmp/storage-preview"
+  grep -F 'Preview only; no objects deleted' "$tmp/storage-preview"
+  docker container inspect "$own_id" "$foreign_id" >/dev/null
+  python3 "$harness" confirm "Type cleanup to remove" cleanup sudo -n "$cli" \
+    cleanup --containers-only --container-id "$own_id" --apply
+  if docker container inspect "$own_id" >/dev/null 2>&1; then echo "::error::Old fixture container retained"; exit 1; fi
+  docker container inspect "$foreign_id" >/dev/null
+  vp cleanup --images-only --image-id "$fixture_id" --apply | grep -F 'No eligible objects; nothing deleted'
+  docker image inspect "$fixture_ref" >/dev/null
+  docker rm "$foreign_id" >/dev/null
+  # A non-VPNShop tag is a positive ownership conflict, even on the same ID.
+  docker image tag "$fixture_ref" cli06-foreign:hold
+  vp cleanup --images-only --image-id "$fixture_id" --apply | grep -F 'No eligible objects; nothing deleted'
+  docker image rm cli06-foreign:hold >/dev/null
+  vp cleanup --images-only --image-id "$current_web_id" --apply | grep -F 'No eligible objects; nothing deleted'
+  vp cleanup --images-only --image-id "$fixture_id" | grep -F "$fixture_id"
+  python3 "$harness" confirm "Type cleanup to remove" cleanup sudo -n "$cli" \
+    cleanup --images-only --image-id "$fixture_id" --apply
+  if docker image inspect "$fixture_id" >/dev/null 2>&1; then echo "::error::Old fixture image retained"; exit 1; fi
+  docker image inspect "$current_web_id" >/dev/null
+  docker ps -aq --no-trunc --filter label=com.docker.compose.project=vpnshop-single | sort >"$tmp/storage-project-after"
+  docker volume ls -q | sort >"$tmp/storage-volumes-after"
+  cmp "$tmp/storage-project-before" "$tmp/storage-project-after"
+  cmp "$tmp/storage-volumes-before" "$tmp/storage-volumes-after"
+  end
+fi
 echo "Standalone install, upgrade, lifecycle, recovery and Direct/External listeners verified."

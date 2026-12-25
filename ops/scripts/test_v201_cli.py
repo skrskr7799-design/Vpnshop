@@ -1347,6 +1347,204 @@ class UpdatePresentationTests(unittest.TestCase):
             self.assertEqual(runtime.ensure_images(show_progress=True), {"cached": 1, "pulled": 1})
 
 
+class StorageMaintenanceTests(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name)
+        self.deployment = cli.Deployment(root, root / "vpnshop")
+        for directory in (root, self.deployment.state, self.deployment.releases, self.deployment.secrets,
+                          self.deployment.backups, self.deployment.config.parent):
+            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        cli.atomic(self.deployment.state / "role", b"single\n")
+        self.refs = {}
+        for release, digest in (("v2.7.0", "a"), ("v2.6.9", "b"), ("v2.6.8", "c")):
+            path = self.deployment.releases / release
+            path.mkdir(mode=0o700)
+            self.refs[release] = dict({"VPNSHOP_VERSION": release},
+                **{key: f"{cli.STORAGE_REPOSITORY}/{kind}@sha256:{digest * 64}" for kind, key in cli.IMAGE_KEYS.items()})
+        self.manifest = patch.object(cli, "manifest", side_effect=lambda path: (self.refs[path.name], {}, {}))
+        self.manifest.start()
+        self.addCleanup(self.manifest.stop)
+        self.deployment.switch("current", self.deployment.releases / "v2.7.0")
+        self.deployment.switch("previous", self.deployment.releases / "v2.6.9")
+        cli.atomic(self.deployment.state / "last-successful-release", b"v2.6.8\n")
+        self.images = {}
+        self.containers = {}
+        self.calls = []
+        self.refuse = set()
+        self.add_image("a", "a")  # current
+        self.add_image("b", "b")  # previous
+        self.add_image("c", "c")  # last successful
+        self.add_image("d", "d")  # eligible old, used by eligible container
+        self.add_image("e", "e")  # eligible unused
+        self.add_image("f", "f", tags=["foreign:latest"])  # foreign alias
+        self.add_image("1", "1")  # foreign container attachment
+        self.add_image("2", "2")  # writable/data volume
+        self.add_image("3", "3")  # database service
+        self.add_image("4", "4", digests=[])  # no immutable ownership proof
+        self.add_image("5", "5")  # running
+        self.add_image("6", "6")  # other installation
+        self.add_image("7", "a")  # same protected digest with other image ID
+        self.add_container("d", "d")
+        self.add_container("1", "1", project="unrelated")
+        self.add_container("2", "2", mounts=[["volume", False]])
+        self.add_container("3", "3", service="db")
+        self.add_container("5", "5", state="running")
+        self.add_container("6", "6", directory="/srv/other")
+        self.add_container("a", "a")  # stopped current image
+        self.add_container("b", "b")  # stopped rollback image
+        self.add_container("c", "c")  # stopped last successful image
+
+    def add_image(self, identity, digest, tags=None, digests=None):
+        identity = "sha256:" + identity * 64
+        ref = f"{cli.STORAGE_REPOSITORY}/web@sha256:{digest * 64}"
+        self.images[identity] = [identity, tags or [], [ref] if digests is None else digests, 1024 ** 2]
+
+    def add_container(self, identity, image, *, state="exited", project="vpnshop-single", directory=None,
+                      service="web", mounts=None, readonly=True, oneoff="False"):
+        identity *= 64
+        self.containers[identity] = [identity, "sha256:" + image * 64, state, readonly, project,
+                                     directory or str(self.deployment.root), service, oneoff, mounts or []]
+
+    def fake_docker(self, args, **kwargs):
+        if args[1:2] == ["--host"]:
+            self.assertEqual(args[2], "unix:///var/run/docker.sock")
+            self.assertNotIn("DOCKER_CONTEXT", kwargs["env"])
+            self.assertNotIn("DOCKER_HOST", kwargs["env"])
+            args = [args[0], *args[3:]]
+        else:
+            self.assertEqual(args[1:3], ["context", "inspect"])
+        self.calls.append(args)
+        command = args[1:3]
+        def response(value="", status=0):
+            return SimpleNamespace(stdout=value.encode(), stderr=b"", returncode=status)
+        if command == ["context", "inspect"]:
+            return response("unix:///var/run/docker.sock")
+        if args[1] == "info":
+            return response(json.dumps(str(self.deployment.root)) + "\t" + json.dumps("fixture-daemon"))
+        if command == ["system", "df"]:
+            return response("\n".join("\t".join(json.dumps(x) for x in
+                (kind, "1", "0", "1MB", "1MB (100%)"))
+                for kind in ("Images", "Containers", "Local Volumes", "Build Cache")))
+        if command == ["builder", "prune"]:
+            return response("Total reclaimed space: 1MB\n")
+        objects = self.images if args[1] == "image" else self.containers
+        if args[2] == "ls":
+            identities = objects
+            if "--filter" in args:
+                image = args[-1].removeprefix("ancestor=")
+                identities = [identity for identity, fields in objects.items() if fields[1] == image]
+            return response("\n".join(identities))
+        if args[2] == "inspect":
+            return response("\n".join("\t".join(json.dumps(field) for field in objects[identity])
+                                        for identity in args[5:]))
+        if args[2] == "rm":
+            identity = args[-1]
+            if identity in self.refuse:
+                return response(status=1)
+            del objects[identity]
+            return response(identity)
+        raise AssertionError("Unexpected Docker call " + str(args[:3]))
+
+    def run_cleanup(self, *args, confirm=None):
+        with patch.object(cli, "call", side_effect=self.fake_docker), \
+             patch.object(cli, "ask", side_effect=confirm) as approval, \
+             patch.dict(os.environ, {"DOCKER_HOST": "", "DOCKER_CONTEXT": ""}), \
+             contextlib.redirect_stdout(io.StringIO()) as output:
+            result = cli.execute(cli.parser().parse_args(["cleanup", *args]), self.deployment)
+        return result, output.getvalue(), approval.call_args_list
+
+    def rm_calls(self):
+        return [command for command in self.calls if command[2:3] == ["rm"] or command[1:3] == ["builder", "prune"]]
+
+    def test_preview_is_read_only_and_combined_removal_uses_only_confirmed_exact_ids(self):
+        old_images, old_containers = set(self.images), set(self.containers)
+        result, output, approval = self.run_cleanup()
+        self.assertEqual((result, approval, self.rm_calls()), (0, [], []))
+        self.assertIn("Preview only; no objects deleted", output)
+        self.assertIn("v2.6.8, v2.6.9, v2.7.0", output)
+        self.assertIn("shared layers", output)
+        self.assertEqual((set(self.images), set(self.containers)), (old_images, old_containers))
+        result, output, approval = self.run_cleanup("--apply")
+        self.assertEqual(result, 0)
+        self.assertEqual(approval[0].kwargs["phrase"], "cleanup")
+        self.assertEqual(self.rm_calls(), [["docker", "container", "rm", "d" * 64],
+                           ["docker", "image", "rm", "--no-prune", "sha256:" + "d" * 64],
+                           ["docker", "image", "rm", "--no-prune", "sha256:" + "e" * 64]])
+        self.assertEqual(set(self.images), old_images - {"sha256:" + x * 64 for x in ("d", "e")})
+        self.assertEqual(set(self.containers), old_containers - {"d" * 64})
+        self.assertIn("Removed containers", output)
+        self.assertIn("Observed free-space change", output)
+
+    def test_independent_scopes_and_refused_container_keep_image(self):
+        self.refuse.add("d" * 64)
+        result, output, _ = self.run_cleanup("--apply")
+        self.assertEqual(result, 1)
+        self.assertIn("sha256:" + "d" * 64, self.images)
+        self.assertIn("d" * 64, self.containers)
+        self.assertIn("Skipped image", output)
+        self.assertNotIn(["docker", "image", "rm", "--no-prune", "sha256:" + "d" * 64], self.rm_calls())
+        self.refuse.clear()
+        self.calls.clear()
+        self.run_cleanup("--apply", "--images-only")
+        self.assertEqual(self.rm_calls(), [])
+        self.run_cleanup("--apply", "--containers-only")
+        self.assertEqual(self.rm_calls(), [["docker", "container", "rm", "d" * 64]])
+        self.assertIn("sha256:" + "d" * 64, self.images)
+
+    def test_plan_mutation_and_rejection_abort_before_removal(self):
+        def mutate(*args, **kwargs):
+            self.add_container("e", "e", project="foreign")
+        with self.assertRaisesRegex(cli.ReleaseError, "plan changed"):
+            self.run_cleanup("--apply", confirm=mutate)
+        self.assertEqual(self.rm_calls(), [])
+        with self.assertRaisesRegex(cli.ReleaseError, "cancelled"):
+            self.run_cleanup("--apply", confirm=cli.ReleaseError("cancelled"))
+        self.assertEqual(self.rm_calls(), [])
+
+    def test_cache_is_separate_explicit_scope_and_pending_blocks_every_scope(self):
+        self.assertEqual(self.run_cleanup("--build-cache-only")[2], [])
+        self.assertEqual(self.rm_calls(), [])
+        result, output, approval = self.run_cleanup("--build-cache-only", "--apply")
+        self.assertEqual(result, 0)
+        self.assertIn("Host-wide", output)
+        self.assertEqual(approval[0].kwargs["phrase"], "cache")
+        self.assertEqual(self.rm_calls(), [["docker", "builder", "prune", "--filter", "until=168h", "--force"]])
+        self.deployment.set_pending({"operation": "update", "source": "v2.6.9", "target": "v2.7.0"}, "starting")
+        self.calls.clear()
+        for arguments in ((), ("--apply",), ("--build-cache-only", "--apply")):
+            with self.assertRaisesRegex(cli.ReleaseError, "operation is interrupted"):
+                self.run_cleanup(*arguments)
+        self.assertEqual(self.calls, [])
+
+    def test_malformed_inventory_fails_closed_and_remote_docker_rejected(self):
+        self.images["sha256:" + "d" * 64][2] = "unknown payload"
+        with self.assertRaisesRegex(cli.ReleaseError, "Invalid Docker image metadata"):
+            self.run_cleanup("--apply")
+        self.assertEqual(self.rm_calls(), [])
+        with patch.dict(os.environ, {"DOCKER_HOST": "tcp://remote:2375"}), \
+             patch.object(cli, "call") as docker, self.assertRaisesRegex(cli.ReleaseError, "local Docker socket"):
+            cli.storage_local_endpoint()
+        docker.assert_not_called()
+
+    def test_targeted_cleanup_never_promotes_ineligible_objects(self):
+        self.run_cleanup("--apply", "--images-only", "--image-id", "sha256:" + "a" * 64)
+        self.run_cleanup("--apply", "--containers-only", "--container-id", "a" * 64)
+        self.assertFalse(self.rm_calls())
+        self.run_cleanup("--apply", "--images-only", "--image-id", "sha256:" + "e" * 64)
+        self.assertEqual(self.rm_calls(), [["docker", "image", "rm", "--no-prune", "sha256:" + "e" * 64]])
+        with self.assertRaisesRegex(cli.ReleaseError, "--image-id requires"):
+            self.run_cleanup("--apply", "--image-id", "sha256:" + "d" * 64)
+
+    def test_storage_menu_routes_to_selected_scope_without_automatic_yes(self):
+        ui = Mock()
+        for choice, argv in (("p", ["cleanup"]), ("a", ["cleanup", "--apply"]),
+            ("i", ["cleanup", "--apply", "--images-only"]), ("k", ["cleanup", "--build-cache-only", "--apply"]), ("q", None)):
+            ui.choose.return_value = choice
+            self.assertEqual(cli.storage_menu(ui), argv)
+
+
 class TerminalPresentationTests(unittest.TestCase):
     def test_plain_menu_is_readable_narrow_and_escapes_untrusted_metadata(self):
         from vpnshop_terminal import TerminalUI, MenuEntry, display_width
