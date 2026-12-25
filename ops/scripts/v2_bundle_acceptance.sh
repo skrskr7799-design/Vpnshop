@@ -623,6 +623,14 @@ if $runtime_probe; then
   vp status | tee "$tmp/candidate-status"
   grep -E '^Billing runtime +retained' "$tmp/candidate-status"
   vp doctor
+  # Real installed launcher; the optional view cannot prompt in redirected output.
+  vp doctor --interactive </dev/null >"$tmp/interactive-doctor"
+  grep -F 'no failed checks' "$tmp/interactive-doctor"
+  sudo -n sha256sum "$root/state/history.log" >"$tmp/history-before"
+  vp history --category release --limit 5 --interactive </dev/null >"$tmp/operations-history"
+  grep -F 'historical results, not live status' "$tmp/operations-history"
+  grep -F 'update' "$tmp/operations-history"
+  sudo -n sha256sum "$root/state/history.log" | cmp "$tmp/history-before" -
 fi
 if $patch; then
   vp version | grep -F "$candidate"
@@ -680,6 +688,16 @@ if ! $patch; then
   grep -F 'RECOMMENDATIONS' "$tmp/update-preview-pty"
   deployment_snapshot web >"$tmp/preview-unchanged"
   cmp "$tmp/unchanged" "$tmp/preview-unchanged"
+  # New explicit preview runs exactly the same verified planner via the
+  # installed source-free CLI, then exposes the rendered role-specific impact.
+  sudo -n python3 "$harness" run --archive "$bundle" "$cli" preview "$candidate" --interactive </dev/null | tee "$tmp/explicit-preview"
+  grep -F 'no deployment attempted' "$tmp/explicit-preview"
+  grep -F 'image reference changed' "$tmp/explicit-preview"
+  grep -F 'not predicted' "$tmp/explicit-preview"
+  grep -F 'Current image' "$tmp/explicit-preview"
+  deployment_snapshot web >"$tmp/explicit-preview-unchanged"
+  cmp "$tmp/unchanged" "$tmp/explicit-preview-unchanged"
+  [[ ! -e "$root/state/pending-update" ]]
   update_candidate rich
   assert_web "$candidate"
   [[ $(container web) != "$old_web" ]]
