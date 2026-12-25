@@ -1102,6 +1102,130 @@ class ConfigurationTests(unittest.TestCase):
         self.deployment.check_release_launcher(self.release)
         self.assertFalse(self.deployment.release_has_config_lifecycle(self.release))
 
+class UpdatePresentationTests(unittest.TestCase):
+    def run_update(self, *, rich, dry=False, fail=False, role="single", db_change=False, selection="v2.7.1", reject=False):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            deployment = cli.Deployment(root, root / "vpnshop")
+            for directory in (deployment.state, deployment.releases):
+                directory.mkdir(mode=0o700)
+            cli.atomic(deployment.state / "role", (role + "\n").encode())
+            former = deployment.releases / "v2.7.0"
+            former.mkdir(mode=0o700)
+            (former / "NOTES.md").write_text("Fixture release notes\n")
+            (former / "vpnshop.sh").write_text(cli.CONFIG_LIFECYCLE)
+            deployment.switch("current", former)
+            values = {key: "old-" + key for key in cli.IMAGE_KEYS.values()}
+            current, candidate = Mock(), Mock()
+            current.values = values
+            candidate.values = values if selection == former.name else values | {cli.IMAGE_KEYS["application"]: "new-app"}
+            if db_change:
+                candidate.values[cli.IMAGE_KEYS["db"]] = "new-db"
+            for runtime in (current, candidate):
+                runtime.history = {"migration": "checksum"}
+                runtime.inventory.return_value = (runtime.history, 10, 170000)
+                runtime.containers.return_value = {"db": {"State": "running"}}
+            candidate.metadata = {"coordination": "coordinated"}
+            candidate.ensure_images.return_value = {"pulled": 1, "cached": 2}
+            candidate.check_owners_read_only.return_value = "OK"
+            if fail:
+                candidate.verify_live.side_effect = cli.ReleaseError("fixture private body")
+            def stage(_, source, directory, args):
+                staged = directory / "release"
+                staged.mkdir(mode=0o700)
+                (staged / "NOTES.md").write_text("Fixture release notes\n")
+                (staged / "vpnshop.sh").write_text(cli.CONFIG_LIFECYCLE)
+                return staged, selection
+            def manifest(path):
+                return ({"VPNSHOP_VERSION": path.name, "MIGRATION_TREE": "tree"}, {}, {})
+            records = []
+            arguments = ["update", selection, "--yes"] + (["--dry-run"] if dry else [])
+            args = cli.parser().parse_args(arguments)
+            with patch.object(cli.TerminalUI, "rich", return_value=rich), \
+                 patch.object(cli, "safe_line", side_effect=lambda label, value: records.append((label, value))), \
+                 patch.object(cli, "manifest", side_effect=manifest), \
+                 patch.object(cli, "Runtime", side_effect=lambda _, path, **kw: current if path == former else candidate), \
+                 patch.object(deployment, "stage", side_effect=stage), \
+                 patch.object(deployment, "verify_layout"), \
+                 patch.object(deployment, "min_space"), \
+                 patch.object(deployment, "record_existing_config"), \
+                 patch.object(deployment, "backup", return_value="fixture-backup"), \
+                 patch.object(deployment, "backup_record"), \
+                 patch.object(cli, "ask", side_effect=cli.ReleaseError("Operation was not confirmed") if reject else None) as ask, \
+                 contextlib.redirect_stdout(io.StringIO()) as output:
+                if fail or reject:
+                    with self.assertRaises(cli.ReleaseError):
+                        cli.execute(args, deployment, source_factory=Mock())
+                else:
+                    self.assertEqual(cli.execute(args, deployment, source_factory=Mock()), 0)
+                if dry or reject:
+                    self.assertEqual(deployment.pointer("current"), former)
+                    candidate.ensure_images.assert_not_called()
+                    candidate.start.assert_not_called()
+                    self.assertIsNone(deployment.read_pending())
+                    self.assertFalse(deployment.binary.exists())
+                elif fail:
+                    self.assertEqual(deployment.read_pending()["phase"], "starting")
+                    self.assertEqual(deployment.pointer("current").name, selection)
+                    self.assertFalse(deployment.binary.exists())
+                else:
+                    self.assertIsNone(deployment.read_pending())
+                    self.assertEqual(deployment.pointer("current").name, selection)
+                    if selection != former.name:
+                        self.assertEqual(deployment.pointer("previous"), former)
+                        self.assertEqual(deployment.binary.read_text(), cli.CONFIG_LIFECYCLE)
+                        candidate.verify_live.assert_called_once()
+                if dry:
+                    ask.assert_not_called()
+                return records, output.getvalue()
+
+    def test_update_rich_preserves_plain_records_and_shows_real_stage_and_image_totals(self):
+        plain, _ = self.run_update(rich=False)
+        rich, output = self.run_update(rich=True)
+        iterator = iter(rich)
+        self.assertTrue(all(any(item == previous for item in iterator) for previous in plain))
+        self.assertIn(("Update progress", "■■■■■■■■  8/8 stages complete"), rich)
+        self.assertIn(("Manifest images", "1 changed · 6 unchanged"), rich)
+        self.assertIn(("Preflight images", "1 pulled · 2 already present"), rich)
+        self.assertIn(("Local readiness", "verified; remote ingress not checked"), rich)
+        self.assertIn("Fixture release notes", output)
+        self.assertFalse(any(label == "Update progress" for label, _ in plain))
+
+    def test_preview_and_already_current_stop_at_planning(self):
+        rich, _ = self.run_update(rich=True, dry=True)
+        self.assertIn(("Update progress", "■■  2/2 stages complete"), rich)
+        self.assertIn(("Result", "Preview complete; deployment not attempted."), rich)
+        rich, _ = self.run_update(rich=True, selection="v2.7.0")
+        self.assertIn(("Update progress", "■■······  2/8 stages complete"), rich)
+        self.assertNotIn(("Result", "Update complete"), rich)
+
+    def test_failed_readiness_reports_journal_and_never_claims_completion(self):
+        rich, output = self.run_update(rich=True, fail=True)
+        self.assertIn(("Completed stages", "6/8"), rich)
+        self.assertIn(("Recovery journal", "update · starting"), rich)
+        self.assertIn(("Current release", "v2.7.1"), rich)
+        self.assertNotIn(("Result", "Update complete"), rich)
+        self.assertNotIn("fixture private body", str(rich) + output)
+
+    def test_confirmation_rejection_and_edge_and_backup_are_truthful(self):
+        rejected, _ = self.run_update(rich=True, reject=True)
+        self.assertIn(("Completed stages", "2/8"), rejected)
+        self.assertIn(("Recovery journal", "none"), rejected)
+        edge, _ = self.run_update(rich=True, role="edge")
+        self.assertIn(("Safety backup", "not applicable to Edge"), edge)
+        backup, _ = self.run_update(rich=True, db_change=True)
+        self.assertIn(("Safety backup", "fixture-backup"), backup)
+        self.assertIn(("Update progress", "■■■■■■■■  8/8 stages complete"), backup)
+
+    def test_image_counts_are_unique_and_only_successful_pulls_count(self):
+        runtime = object.__new__(cli.Runtime)
+        runtime.config = {"services": {"api": {"image": "same"}, "worker": {"image": "same"}, "web": {"image": "new"}}}
+        def fake(args, **kwargs):
+            return SimpleNamespace(returncode=int(args[1] == "image" and args[-1] == "new"), stdout=b"", stderr=b"")
+        with patch.object(cli, "call", side_effect=fake), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(runtime.ensure_images(show_progress=True), {"cached": 1, "pulled": 1})
+
+
 class TerminalPresentationTests(unittest.TestCase):
     def test_plain_menu_is_readable_narrow_and_escapes_untrusted_metadata(self):
         from vpnshop_terminal import TerminalUI, MenuEntry, display_width

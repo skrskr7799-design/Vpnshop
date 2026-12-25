@@ -194,6 +194,69 @@ def progress(label, *, interval=10, operation="Update"):
 
 
 
+
+class UpdateReport:
+    """Supplement the existing transcript; only an interactive TTY gets stages.
+
+    The bar counts completed groups, not elapsed work or downloaded bytes.
+    No timing, progress or recovery state is persisted by the presentation.
+    """
+    def __init__(self, *, dry_run=False):
+        self.enabled = TerminalUI().rich()
+        self.total = 2 if dry_run else 8
+        self.started = self.stage_started = monotonic()
+        self.done = 0
+        self.active = None
+
+    def advance(self, label):
+        if not self.enabled:
+            return
+        self.complete_stage()
+        self.active = label
+        self.stage_started = monotonic()
+        bar = "■" * self.done + "·" * (self.total - self.done)
+        if self.done == 0:
+            report_section("Update progress")
+        safe_line(f"Stage {self.done + 1}/{self.total}", f"{bar}  {label}")
+
+    def complete_stage(self):
+        if self.active is not None:
+            self.done += 1
+            safe_line("Stage complete", f"{self.active} · {int(monotonic() - self.stage_started)}s")
+            self.active = None
+
+    def finish(self, outcome):
+        if not self.enabled:
+            return
+        self.complete_stage()
+        bar = "■" * self.done + "·" * (self.total - self.done)
+        safe_line("Update progress", f"{bar}  {self.done}/{self.total} stages complete")
+        safe_line("Result", outcome)
+        safe_line("Elapsed", f"{int(monotonic() - self.started)}s")
+
+    def failed(self, deployment):
+        if not self.enabled:
+            return
+        if self.active is not None:
+            safe_line("Stage stopped", f"{self.active} · {int(monotonic() - self.stage_started)}s")
+        safe_line("Completed stages", f"{self.done}/{self.total}")
+        safe_line("Elapsed", f"{int(monotonic() - self.started)}s")
+        try:
+            pending = deployment.read_pending()
+        except Exception:
+            pending = None
+            safe_line("Recovery journal", "NOT CHECKED: use vpnshop status")
+        else:
+            safe_line("Recovery journal", f"{pending['operation']} · {pending['phase']}" if pending else "none")
+        try:
+            current = deployment.pointer("current", required=False)
+        except Exception:
+            safe_line("Current release", "NOT CHECKED: use vpnshop status")
+        else:
+            safe_line("Current release", current.name if current else "none")
+        safe_line("Next", "Run vpnshop status; if an operation is pending, follow vpnshop recover guidance.")
+
+
 def ask(prompt, *, yes=False, phrase="yes", retry=False):
     if yes:
         return
@@ -503,15 +566,19 @@ class Runtime:
             return call(["docker", "image", "inspect", reference], check=False).returncode == 0
 
         startup = operation == "Up"
+        cached_count = pulled_count = 0
         if startup:
             with progress("Check required images", operation=operation):
+                original_count = len(references)
                 references = [reference for reference in references if not cached(reference)]
+                cached_count = original_count - len(references)
             if not references:
                 safe_line(operation, "Pull images · SKIPPED (all required images already present)")
         for index, reference in enumerate(references, 1):
             associated = tuple(name for name in sorted(definitions) if definitions[name]["image"] == reference)
             position = f"{index}/{len(references)}"
             if not startup and cached(reference):
+                cached_count += 1
                 if show_progress:
                     safe_line(operation, f"Image {position} already present · {', '.join(associated)}")
                 continue
@@ -520,8 +587,10 @@ class Runtime:
             try:
                 with pulling:
                     call(["docker", "pull", reference], timeout=900, stage="pull", services=associated)
+                pulled_count += 1
             except OperationError as failure:
                 raise OperationError("pull", ", ".join(associated), failure.code, str(failure).partition(": ")[2]) from None
+        return {"cached": cached_count, "pulled": pulled_count}
 
     def compose(self, *args, timeout=180, input=None, stdin=None, stdout=subprocess.PIPE, check=True, stage=None, services=()):
         return call(self.command + list(args), env=self.env, timeout=timeout, input=input, stdin=stdin,
@@ -1674,10 +1743,20 @@ class Deployment:
         return encrypted, info
 
     def update(self, args, source):
+        report = UpdateReport(dry_run=args.dry_run)
+        try:
+            return self._update(args, source, report)
+        except BaseException:
+            report.failed(self)
+            raise
+
+    def _update(self, args, source, report):
+        report.advance("Acquire verified release")
         former = self.pointer("current")
         with tempfile.TemporaryDirectory(prefix=".candidate-", dir=self.root) as tmp:
             with progress("Fetch release and verify archive"):
                 staged, tag = self.stage(args.selection, source, Path(tmp), args)
+            report.advance("Validate configuration and rollout plan")
             with progress("Validate current and candidate configuration"):
                 current = Runtime(self, former, read_only=True)
                 candidate = Runtime(self, staged, read_only=True)
@@ -1712,12 +1791,15 @@ class Deployment:
             if tag == former.name:
                 self.retain(staged, tag)
                 notify("Current release matches the candidate.")
+                report.finish("Already on the requested release; no deployment stages run.")
                 return
             demand(tuple(map(int, tag[1:].split("."))) > tuple(map(int, former.name[1:].split("."))),
                    "Use rollback for a previous release")
             if args.dry_run:
                 notify("Dry run complete. Registry pulls and deployment changes were skipped.", "33")
+                report.finish("Preview complete; deployment not attempted.")
                 return
+            report.advance("Confirm rollout")
             ask("Type yes to apply this update.", yes=args.yes)
             if schema_changes or database_change:
                 ask("Database changes may require a forward fix or restore. Type the target release to authorize.",
@@ -1725,17 +1807,28 @@ class Deployment:
             if candidate.metadata["coordination"] == "coordinated" and self.role != "single":
                 ask("Follow the coordinated Core/Edge sequence in NOTES.md.",
                     phrase=tag, retry=True)
+            report.advance("Prepare images and verify ownership")
             with progress("Check required images"):
-                candidate.ensure_images(show_progress=True)
+                image_counts = candidate.ensure_images(show_progress=True)
             with progress("Verify secret ownership for the candidate"):
                 candidate.validate_owners()
+            report.advance("Record configuration and recovery journal")
             self.record_existing_config(former)
             self.retain(staged, tag)
             pending = {"operation": "update", "source": former.name, "target": tag, "backup": None,
                        "startedAt": clock().isoformat(), "migrations": additions if schema_changes else [],
                        "databaseImageChange": database_change, "changed": changes, "switched": False}
             self.set_pending(pending, "prepared")
-            self.resume_update(pending)
+            self.resume_update(pending, report=report)
+            if report.enabled:
+                report_section("Update summary")
+                safe_line("Release", f"{former.name} → {tag}")
+                safe_line("Manifest images", f"{len(changes)} changed · {len(IMAGE_KEYS) - len(changes)} unchanged")
+                safe_line("Preflight images", f"{image_counts['pulled']} pulled · {image_counts['cached']} already present")
+                safe_line("Safety backup", pending.get("backup") or ("not applicable to Edge" if self.role == "edge" else "not required by this transition"))
+                safe_line("Service reconciliation", "completed; exact container restarts not counted")
+                safe_line("Local readiness", "verified; remote ingress not checked")
+                report.finish("Update complete")
 
     def rollback(self, args):
         former, target = self.pointer("current"), self.pointer("previous")
@@ -1763,7 +1856,9 @@ class Deployment:
         self.set_pending(pending, "prepared")
         self.resume_update(pending)
 
-    def resume_update(self, pending):
+    def resume_update(self, pending, *, report=None):
+        if report is not None:
+            report.advance("Validate target and switch release")
         former, target = (checked_dir(self.releases / pending[key]) for key in ("source", "target"))
         selected = self.pointer("current")
         demand(selected in (former, target), "Current pointer no longer matches pending update")
@@ -1800,10 +1895,14 @@ class Deployment:
         if self.role != "edge":
             with progress("Reconcile monitoring view"):
                 candidate.reconcile_monitor_view()
+        if report is not None:
+            report.advance("Reconcile services and verify readiness")
         with progress("Reconcile Compose services"):
             candidate.start()
         with progress("Verify service readiness"):
             candidate.verify_live()
+        if report is not None:
+            report.advance("Install launcher and finalize recovery journal")
         # Keep the configuration-aware launcher when downgrading to a Direct-only
         # release; use the target's own preflight and artifact checks throughout.
         if self.release_has_config_lifecycle(target) or not self.config_state()["active"]:
