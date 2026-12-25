@@ -819,6 +819,22 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(editor.settings["READ_ADMISSION_MODE"], "verified-read-v1")
         self.assertIn("READ_ADMISSION_MODE=verified-read-v1", editor.contents()[0])
 
+    def test_admission_editor_defaults_and_explicit_legacy(self):
+        cli.atomic(self.deployment.state / "role", b"single\n")
+        cli.atomic(self.deployment.config, b"BRAND_NAME=MZT\n")
+        with patch.object(cli, "module", return_value=preflight), \
+             patch.object(cli, "tty_read", side_effect=["", "", ""]):
+            editor = cli.ConfigurationEditor(self.deployment, self.release)
+            editor.admission()
+        self.assertEqual(editor.settings["PUBLIC_PASSWORD_ADMISSION_SLOTS"], "1")
+        self.assertEqual(editor.settings["ADMIN_PASSWORD_ADMISSION_SLOTS"], "1")
+        self.assertEqual(editor.settings["READ_ADMISSION_MODE"], "verified-read-v1")
+        with patch.object(cli, "tty_read", side_effect=["0", "0", "legacy"]):
+            editor.admission()
+        self.assertEqual(editor.settings["PUBLIC_PASSWORD_ADMISSION_SLOTS"], "0")
+        self.assertEqual(editor.settings["ADMIN_PASSWORD_ADMISSION_SLOTS"], "0")
+        self.assertEqual(editor.settings["READ_ADMISSION_MODE"], "legacy")
+
     def test_configure_discard_keeps_both_draft_files_and_avoids_apply(self):
         before = self.deployment.draft_contents()
         cli.atomic(self.deployment.state / "role", b"single\n")

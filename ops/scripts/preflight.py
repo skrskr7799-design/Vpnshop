@@ -37,6 +37,8 @@ PRODUCT = PRODUCT_FLAGS | PRODUCT_LINKS | {"BRAND_NAME", "SUPPORT_EMAIL", "LOG_L
 PASSKEYS = {"PASSKEY_CUSTOMER_ENABLED", "PASSKEY_STAFF_ENABLED"}
 PASSWORD_ADMISSION = {"PUBLIC_PASSWORD_ADMISSION_SLOTS", "ADMIN_PASSWORD_ADMISSION_SLOTS"}
 READ_ADMISSION = {"READ_ADMISSION_MODE"}
+PASSWORD_ADMISSION_DEFAULT = "1"
+READ_ADMISSION_DEFAULT = "verified-read-v1"
 APPS = {"REMNAWAVE_TRUSTED_PROXY_HEADERS", "REMNAWAVE_BINDING_ORIGIN", "REMNAWAVE_USE_API_KEY", "PUBLIC_ORIGIN", "ADMIN_HOSTNAME", "ADMIN_ORIGIN", "ADMIN_BIND_IP", "ADMIN_CLIENT_CIDRS", "ADMIN_TLS_PORT",
         "ADMIN_ACCESS_MODE", "ADMIN_2FA_POLICY", "ADMIN_COMPENSATION_POLICY", "ADMIN_SESSION_HOURS", "ADMIN_IDLE_MINUTES", "CHECKOUT_TTL_MINUTES", "MAIL_FROM",
         "GOOGLE_AUTH_ENABLED", "TELEGRAM_AUTH_ENABLED", "GOOGLE_CLIENT_ID", "TELEGRAM_CLIENT_ID", "TELEGRAM_OIDC_VERIFIED", "REMNAWAVE_REVISION_MODE", "REMNAWAVE_ACCESS_WRITES_ENABLED", "REMNAWAVE_CONTACT_WRITES_ENABLED", "REMNAWAVE_EXTENSION_IMPORT_ENABLED", "REMNAWAVE_PROFILE_ADOPTION_ENABLED", "REMNAWAVE_SYNC_INTERVAL_SECONDS", "REMNAWAVE_INVENTORY_INTERVAL_SECONDS", "REMNAWAVE_TRUSTED_DISCOVERY_TAG",
@@ -237,10 +239,10 @@ def design(role, raw, secrets, *, check_unmounted_oauth=True):
             require(public.hostname == v["PUBLIC_HOST"], "Public host and origin differ")
         require(admin.hostname == v.get("ADMIN_HOSTNAME") and public.hostname != admin.hostname, "Admin origin must use its own hostname")
         for field in PASSWORD_ADMISSION:
-            require(raw.get(field, "0") in {"0", "1", "2"}, f"Invalid {field}: choose 0, 1 or 2")
-            v[field] = raw.get(field, "0")
-        require(raw.get("READ_ADMISSION_MODE", "legacy") in {"legacy", "verified-read-v1"}, "Invalid READ_ADMISSION_MODE")
-        v["READ_ADMISSION_MODE"] = raw.get("READ_ADMISSION_MODE", "legacy")
+            require(raw.get(field, PASSWORD_ADMISSION_DEFAULT) in {"0", "1", "2"}, f"Invalid {field}: choose 0, 1 or 2")
+            v[field] = raw.get(field, PASSWORD_ADMISSION_DEFAULT)
+        require(raw.get("READ_ADMISSION_MODE", READ_ADMISSION_DEFAULT) in {"legacy", "verified-read-v1"}, "Invalid READ_ADMISSION_MODE")
+        v["READ_ADMISSION_MODE"] = raw.get("READ_ADMISSION_MODE", READ_ADMISSION_DEFAULT)
         for flag in PASSKEYS:
             v[flag] = str(enabled(v, flag, "true", "false") if flag in v else False).lower()
         if any(v[flag] == "true" for flag in PASSKEYS):

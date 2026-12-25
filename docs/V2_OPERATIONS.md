@@ -62,6 +62,8 @@ In External mode on loopback the editor shows a probe command and recent `untrus
 
 Run `sudo vpnshop menu` for the role-aware interactive manager, or `sudo vpnshop menu --plain` for a line-oriented SSH interface. Maintenance routes signed updates, rollback, configuration checks, restore and service actions through the existing confirmations and recovery journal. Existing direct commands retain their behavior. `sudo vpnshop configure --plain` keeps the same section and field workflow without fullscreen navigation. See [MZT Control design and acceptance](V2_CLI_MODERNIZATION.md).
 
+**Admission defaults (v2.7.0).** Single/Core use one native password slot per Public/Admin API and `verified-read-v1` for selected authenticated reads when the settings are absent. Explicit `PUBLIC_PASSWORD_ADMISSION_SLOTS=0`, `ADMIN_PASSWORD_ADMISSION_SLOTS=0` and `READ_ADMISSION_MODE=legacy` restore the prior policy. The mode remains limited in scope and longer external qualification is deferred. Edge has no such settings. Use Configure → Admission policy, review and apply; a change recreates affected API services. Prior releases lacking the settings require their removal before rollback using the existing compatible configuration workflow. See [admission activation and evidence](V2_RLP06_DEFAULT_ACTIVATION.md).
+
 ## Configuration lifecycle
 
 Edit `/opt/vpnshop/config/.env` and, to choose the resource profile, `/opt/vpnshop/config/resources.env`. These files are the draft. The CLI records the last internally verified configuration in protected state. It compares the expected service configuration with live Compose labels, image and container status. `status` reports the draft and running state separately.

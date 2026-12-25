@@ -59,7 +59,7 @@ jobs:
           path: ${{ runner.temp }}/oc01-acceptance.log
           if-no-files-found: ignore
   rlp05:
-    if: (github.head_ref || github.ref_name) == 'work/rlp-00-rate-limit-research'
+    if: (github.head_ref || github.ref_name) == 'work/rlp-00-rate-limit-research' || (github.head_ref || github.ref_name) == 'work/rlp-default-activation'
     name: RLP-05A enabled deployment acceptance
     runs-on: ubuntu-24.04
     timeout-minutes: 65

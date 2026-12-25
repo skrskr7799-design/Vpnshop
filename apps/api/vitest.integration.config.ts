@@ -16,6 +16,11 @@ export default defineConfig({
     testTimeout: 20_000,
     env: {
       NODE_ENV: "test",
+      // Preserve the historic legacy-contract fixtures (including explicit
+      // scoped research activation). Defaults are separately verified by
+      // config parser tests and the deployed RLP-05 absent-settings case.
+      PASSWORD_ADMISSION_SLOTS: "0",
+      READ_ADMISSION_MODE: "legacy",
       ADMIN_ENABLED: "true",
       ADMIN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
       DATABASE_URL: url.href,

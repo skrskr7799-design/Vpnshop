@@ -2598,10 +2598,10 @@ class ConfigurationEditor:
     def admission(self):
         safe_line("Password admission", "Experimental per-process native slots. 0 preserves legacy behavior. "
                   "Activation requires service recreation; full-stack resource qualification is still required.")
-        self.value("PUBLIC_PASSWORD_ADMISSION_SLOTS", "Public password slots", "0", ("0", "1", "2"))
-        self.value("ADMIN_PASSWORD_ADMISSION_SLOTS", "Admin password slots", "0", ("0", "1", "2"))
+        self.value("PUBLIC_PASSWORD_ADMISSION_SLOTS", "Public password slots", getattr(self.api, "PASSWORD_ADMISSION_DEFAULT", "0"), ("0", "1", "2"))
+        self.value("ADMIN_PASSWORD_ADMISSION_SLOTS", "Admin password slots", getattr(self.api, "PASSWORD_ADMISSION_DEFAULT", "0"), ("0", "1", "2"))
         if hasattr(self.api, "READ_ADMISSION"):
-            self.value("READ_ADMISSION_MODE", "Verified read admission (experimental)", "legacy", ("legacy", "verified-read-v1"))
+            self.value("READ_ADMISSION_MODE", "Verified read admission (experimental)", getattr(self.api, "READ_ADMISSION_DEFAULT", "legacy"), ("legacy", "verified-read-v1"))
 
     def mail(self):
         if self.value("MZT_ENABLE_SMTP_EGRESS", "SMTP egress (1=on, 0=off)", "0", ("0", "1")) == "1":
@@ -2800,11 +2800,11 @@ class ConfigurationEditor:
         }
         if hasattr(self.api, "PASSWORD_ADMISSION"):
             fields.update(
-                p=("PUBLIC_PASSWORD_ADMISSION_SLOTS", "Public password slots", "0", ("0", "1", "2"), self.settings),
-                a=("ADMIN_PASSWORD_ADMISSION_SLOTS", "Admin password slots", "0", ("0", "1", "2"), self.settings),
+                p=("PUBLIC_PASSWORD_ADMISSION_SLOTS", "Public password slots", getattr(self.api, "PASSWORD_ADMISSION_DEFAULT", "0"), ("0", "1", "2"), self.settings),
+                a=("ADMIN_PASSWORD_ADMISSION_SLOTS", "Admin password slots", getattr(self.api, "PASSWORD_ADMISSION_DEFAULT", "0"), ("0", "1", "2"), self.settings),
             )
             if hasattr(self.api, "READ_ADMISSION"):
-                fields["g"] = ("READ_ADMISSION_MODE", "Verified read admission", "legacy", ("legacy", "verified-read-v1"), self.settings)
+                fields["g"] = ("READ_ADMISSION_MODE", "Verified read admission", getattr(self.api, "READ_ADMISSION_DEFAULT", "legacy"), ("legacy", "verified-read-v1"), self.settings)
         rows = [MenuEntry(key, field[1], "Edit this field only", "Independent settings",
                           str(field[4].get(field[0]) or field[2]) if (field[4].get(field[0]) or field[2]) in field[3] else "unrecognized")
                 for key, field in fields.items()]
