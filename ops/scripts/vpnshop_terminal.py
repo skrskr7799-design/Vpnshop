@@ -61,13 +61,13 @@ def terminal_style(value, tone="text", *, bold=False):
 
 def record_tone(label, value):
     # Presentation only; never changes diagnostic result or exit status.
-    if label.startswith("Failed (") or value.startswith(("ERROR:", "Requires attention")) or "DIFFERS from rendered limits" in value:
+    if label == "Stage stopped" or label.startswith("Failed (") or value.startswith(("ERROR:", "Requires attention")) or "DIFFERS from rendered limits" in value:
         return "error"
-    if label.startswith("Attention (") or value.startswith(("WARNING:", "No failed checks; review observations")) or value in {"starting", "restarting", "paused", "dead", "unapplied changes"}:
+    if label == "Confirmation" or label.startswith("Attention (") or value.startswith(("WARNING:", "No failed checks; review observations")) or value in {"starting", "restarting", "paused", "dead", "unapplied changes"}:
         return "warning"
     if label.startswith("Not checked (") or "NOT CHECKED" in value or value.startswith(("NOT APPLICABLE", "not verified", "No failed checks; some checks not performed")):
         return "unchecked"
-    if value in {"OK", "healthy", "running", "ready", "no failed checks", "No failed checks", "matches applied", "accepting connections"} or value.startswith("OK:"):
+    if value in {"OK", "healthy", "running", "ready", "no failed checks", "No failed checks", "matches applied", "accepting connections", "Update complete", "Installation prepared"} or value.startswith("OK:"):
         return "ok"
     return "text"
 
@@ -129,6 +129,59 @@ class TerminalUI:
             row += "\n  " + terminal_style("DIFFERS from rendered limits", "error")
         return row
 
+    def notification(self, message, tone):
+        if not self.rich():
+            return message
+        return "\n".join(terminal_style(line, tone, bold=tone in {"title", "warning", "error"})
+                         for line in textwrap.wrap(terminal_text(message), width=self.width(),
+                                                   break_long_words=True, break_on_hyphens=False) or [""])
+
+    def stage_scale(self, done, total, *, active=False):
+        # Fixed stage count, not a time/byte percentage. No cursor movement:
+        # the SSH transcript is readable even during asynchronous heartbeats.
+        marks = [terminal_style("●", "ok") for _ in range(done)]
+        if done < total and active:
+            marks.append(terminal_style("◉", "title", bold=True))
+        marks.extend(terminal_style("○", "label") for _ in range(total - len(marks)))
+        return " ".join(marks) + "   " + terminal_style(f"{done}/{total} stages complete", "label")
+
+    def phase_row(self, marker, value, tone, *, indent=0):
+        prefix = " " * indent
+        lines = textwrap.wrap(value, width=self.width()-indent-2,
+                              break_long_words=True, break_on_hyphens=False) or [""]
+        return prefix + terminal_style(marker, tone, bold=True) + " " + ("\n" + prefix + "  ").join(
+            terminal_style(line, "error" if tone == "error" else "text") for line in lines)
+
+    def progress_record(self, label, value):
+        stage = re.fullmatch(r"Stage ([0-9]+)/([0-9]+)", label)
+        if stage:
+            current, total = map(int, stage.groups())
+            if 1 <= current <= total <= 8:
+                return "\n" + self.stage_scale(current-1, total, active=True) + "\n" + self.phase_row("◉", label + " · " + value, "title")
+        if label in {"Update progress", "Install progress", "Completed stages"}:
+            counts = re.fullmatch(r"([0-9]+)/([0-9]+)(?: stages complete)?", value)
+            if counts:
+                done, total = map(int, counts.groups())
+                if 0 <= done <= total <= 8:
+                    return self.stage_scale(done, total)
+        if label == "Stage complete":
+            return self.phase_row("✓", value, "ok")
+        if label == "Stage stopped":
+            return self.phase_row("×", value, "error")
+        if label in {"Install", "Update", "Up", "Backup"}:
+            # These labels are the existing progress() emission points, not
+            # arbitrary subprocess output. Preserve the complete phase text.
+            if value.endswith(" · OK"):
+                marker, tone = "✓", "ok"
+            elif value.endswith(" · FAILED"):
+                marker, tone = "×", "error"
+            elif " · still running (" in value or " · SKIPPED (" in value:
+                marker, tone = "·", "unchecked"
+            else:
+                marker, tone = "·", "label"
+            return self.phase_row(marker, label + " · " + value, tone, indent=2)
+        return None
+
     def record(self, label, value):
         # Keep pipelines, redirected output, NO_COLOR and unsupported terminals
         # byte-compatible with the original line-oriented reports.
@@ -136,6 +189,9 @@ class TerminalUI:
             return f"{label:<24} {value}"
         width = self.width()
         label, value = terminal_text(label), terminal_text(value)
+        stage = self.progress_record(label, value)
+        if stage is not None:
+            return stage
         if label.startswith("Resources "):
             resource = self.resource_row(label, value)
             if resource is not None:

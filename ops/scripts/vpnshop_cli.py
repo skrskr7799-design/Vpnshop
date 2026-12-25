@@ -68,8 +68,8 @@ def report_section(title):
 
 
 def notify(message, color="32"):
-    terminal = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.environ.get("VPNSHOP_PLAIN") != "1"
-    print(f"\033[{color}m{message}\033[0m" if terminal else message, flush=True)
+    tone = {"32": "ok", "33": "warning", "35": "title"}.get(color, "text")
+    print(TerminalUI().notification(message, tone), flush=True)
 
 
 class OperationError(ReleaseError):
@@ -196,15 +196,16 @@ def progress(label, *, interval=10, operation="Update"):
 
 
 
-class UpdateReport:
+class LifecycleReport:
     """Supplement the existing transcript; only an interactive TTY gets stages.
 
     The bar counts completed groups, not elapsed work or downloaded bytes.
     No timing, progress or recovery state is persisted by the presentation.
     """
-    def __init__(self, *, dry_run=False):
+    def __init__(self, operation, total):
         self.enabled = TerminalUI().rich()
-        self.total = 2 if dry_run else 8
+        self.operation = operation
+        self.total = total
         self.started = self.stage_started = monotonic()
         self.done = 0
         self.active = None
@@ -215,10 +216,9 @@ class UpdateReport:
         self.complete_stage()
         self.active = label
         self.stage_started = monotonic()
-        bar = "■" * self.done + "·" * (self.total - self.done)
         if self.done == 0:
-            report_section("Update progress")
-        safe_line(f"Stage {self.done + 1}/{self.total}", f"{bar}  {label}")
+            report_section(f"MZT CONTROL / {self.operation}")
+        safe_line(f"Stage {self.done + 1}/{self.total}", label)
 
     def complete_stage(self):
         if self.active is not None:
@@ -230,18 +230,27 @@ class UpdateReport:
         if not self.enabled:
             return
         self.complete_stage()
-        bar = "■" * self.done + "·" * (self.total - self.done)
-        safe_line("Update progress", f"{bar}  {self.done}/{self.total} stages complete")
+        safe_line(f"{self.operation} progress", f"{self.done}/{self.total} stages complete")
         safe_line("Result", outcome)
         safe_line("Elapsed", f"{int(monotonic() - self.started)}s")
 
-    def failed(self, deployment):
+    def stopped(self):
         if not self.enabled:
             return
         if self.active is not None:
             safe_line("Stage stopped", f"{self.active} · {int(monotonic() - self.stage_started)}s")
         safe_line("Completed stages", f"{self.done}/{self.total}")
         safe_line("Elapsed", f"{int(monotonic() - self.started)}s")
+
+
+class UpdateReport(LifecycleReport):
+    def __init__(self, *, dry_run=False):
+        super().__init__("Update", 2 if dry_run else 8)
+
+    def failed(self, deployment):
+        if not self.enabled:
+            return
+        self.stopped()
         try:
             pending = deployment.read_pending()
         except Exception:
@@ -263,13 +272,15 @@ def ask(prompt, *, yes=False, phrase="yes", retry=False):
         return
     if retry:
         while True:
-            answer = tty_read(f"{prompt}\nType {phrase!r} to continue, or 'cancel' to abort: ")
+            confirmation = f"{prompt}\nType {phrase!r} to continue, or 'cancel' to abort: "
+            ui = TerminalUI()
+            answer = tty_read(terminal_style(confirmation, "warning", bold=True) if ui.rich() else confirmation)
             if answer == phrase:
                 return
             if answer == "cancel":
                 raise ReleaseError("Update cancelled. No deployment changes were made.")
             safe_line("Confirmation", "Input did not match the required version.")
-    print(prompt, flush=True)
+    print(TerminalUI().notification(prompt, "warning"), flush=True)
     try:
         with open("/dev/tty", encoding="utf-8") as terminal:
             confirmed = terminal.readline().strip()
@@ -1914,6 +1925,16 @@ class Deployment:
         sync_directory(self.root)
 
     def install(self, selection, role, source, *, pinned=None, attest=False):
+        report = LifecycleReport("Install", 4)
+        try:
+            return self._install(selection, role, source, report, pinned=pinned, attest=attest)
+        except BaseException:
+            if report.enabled:
+                report.stopped()
+                safe_line("Next", "Check installation state before retrying; if installed, use vpnshop status.")
+            raise
+
+    def _install(self, selection, role, source, report, *, pinned=None, attest=False):
         checked_dir(self.root.parent)
         checked_dir(self.binary.parent)
         lock_path = self.root.parent / (self.root.name + ".install.lock")
@@ -1928,14 +1949,17 @@ class Deployment:
                    "VPNShop installation or CLI already exists. Use up, update or the documented legacy cutover.")
             with tempfile.TemporaryDirectory(prefix=".install-", dir=self.root.parent) as tmp:
                 directory = Path(tmp)
+                report.advance("Acquire verified release")
                 with progress("Fetch verified release", operation="Install"):
                     tag, archive = source.fetch(selection, directory, pinned=pinned, attest=attest)
+                report.advance("Validate archive and existing project")
                 with progress("Validate archive and existing project", operation="Install"):
                     staged = directory / "release"
                     staged.mkdir(mode=0o700)
                     values, _, _ = unpack(archive, staged)
                     demand(values["VPNSHOP_VERSION"] == tag, "Archive and release version differ")
                     self.check_existing_project(role)
+                report.advance("Prepare installation and role configuration")
                 new = type(self)(directory / "layout", self.binary)
                 for item in (new.root, new.state, new.releases, new.secrets, new.config.parent, new.backups):
                     item.mkdir(mode=0o700)
@@ -1947,10 +1971,15 @@ class Deployment:
                     new.generate(role, release)
                     new.switch("current", release)
                     new.log("install", None, tag, "prepared")
+                report.advance("Publish installation and verified launcher")
                 with progress("Publish installation and verified launcher", operation="Install"):
                     os.replace(new.root, self.root)
                     sync_directory(self.root.parent)
                     self.copy_cli(self.releases / tag)
+                if report.enabled:
+                    safe_line("Release", tag)
+                    safe_line("Role", role)
+                    report.finish("Installation prepared")
                 notify(f"Installed {tag} for {role}. Edit config/.env or use vpnshop configure on supported releases.")
                 safe_line("Next", "Provision files required by the selected mode, run vpnshop config check, then vpnshop up.")
 
@@ -2229,7 +2258,11 @@ class Deployment:
                 safe_line("Secret ownership", candidate.check_owners_read_only())
             notes = (staged / "NOTES.md").read_text()
             # Only release notes, with terminal control characters removed.
-            print("".join(c for c in notes if c in "\n\t" or 32 <= ord(c) < 127 or ord(c) > 159), flush=True)
+            notes = "".join(c for c in notes if c in "\n\t" or 32 <= ord(c) < 127 or ord(c) > 159)
+            if report.enabled:
+                report_section("Release notes")
+                notes = terminal_style(notes, "text")
+            print(notes, flush=True)
             if tag == former.name:
                 self.retain(staged, tag)
                 notify("Current release matches the candidate.")
