@@ -7,6 +7,8 @@ import ipaddress
 import json
 import os
 import pty
+import re
+import sys
 from pathlib import Path
 import socket
 import select
@@ -1047,7 +1049,7 @@ class ConfigurationTests(unittest.TestCase):
         self.assertRegex(display, r"public-api internal readiness +ready")
         self.assertIn("CPU 0.75 cores · RAM 256 MiB", display)
 
-    def diagnostic_presentation(self, *, rich, doctor=True, degraded=False, pending=False, edge=False):
+    def diagnostic_presentation(self, *, rich, doctor=True, degraded=False, pending=False, edge=False, public_without_2fa=False):
         role = "edge" if edge else "single"
         cli.atomic(self.deployment.state / "role", (role + "\n").encode())
         model = {"PUBLIC_HOST": "shop.example.test", "ADMIN_HOSTNAME": "admin.example.test",
@@ -1055,6 +1057,9 @@ class ConfigurationTests(unittest.TestCase):
                  "PUBLIC_TLS_PORT": "18443", "ADMIN_TLS_PORT": "18444", "ADMIN_ACCESS_MODE": "local",
                  "ADMIN_2FA_POLICY": "required", "PUBLIC_INGRESS_MODE": "external-http",
                  "V2_PUBLIC_INGRESS_PORT": "18080"}
+        if public_without_2fa:
+            model["ADMIN_ACCESS_MODE"] = "public"
+            model["ADMIN_2FA_POLICY"] = "disabled"
         workloads = [["b" * 64, "public-edge", "running", "False"],
                      ["f" * 64, "setup", "exited", "True"]]
         if not edge:
@@ -1167,6 +1172,38 @@ class ConfigurationTests(unittest.TestCase):
             output.assert_any_call("Attention (1)", "Certificate")
             output.assert_any_call("Not checked (1)", "Route")
             self.assertFalse(any(c.args[0].startswith("Failed (") for c in output.call_args_list))
+
+    def test_public_admin_without_2fa_is_reported_once_without_new_probes(self):
+        for doctor in (False, True):
+            plain, rich = (self.diagnostic_presentation(rich=style, doctor=doctor, public_without_2fa=True)
+                           for style in (False, True))
+            self.assertEqual((plain[0], rich[0]), (0, 0))
+            self.assertEqual(plain[2:], rich[2:])
+            warnings = next(value for label, value in rich[1] if label.startswith("Attention ("))
+            self.assertEqual(warnings.split(" · ").count(cli.ADMIN_2FA_FINDING), 1)
+            self.assertIn(("Outcome", "No failed checks; review observations"), rich[1])
+            self.assertIn(("Admin 2FA policy", "disabled"), rich[1])
+        _, edge, _, _ = self.diagnostic_presentation(rich=True, edge=True, public_without_2fa=True)
+        self.assertNotIn(cli.ADMIN_2FA_FINDING, str(edge))
+
+    def test_warning_stream_deduplicates_only_exact_warning_and_preserves_stderr(self):
+        class TTY(io.StringIO):
+            def isatty(self):
+                return True
+        stream = TTY()
+        with patch.object(cli.TerminalUI, "rich", return_value=True):
+            results = cli.DiagnosticChecks()
+            proxy = cli.DiagnosticWarningStream(stream, results)
+            with contextlib.redirect_stderr(proxy):
+                print(cli.ADMIN_2FA_WARNING, file=sys.stderr)
+                print("unrelated warning", file=sys.stderr)
+                print(cli.ADMIN_2FA_WARNING, file=sys.stderr)
+                sys.stderr.write(cli.ADMIN_2FA_WARNING + "\n")
+                print("other diagnostic", file=sys.stderr)
+            self.assertEqual(stream.getvalue().count(cli.ADMIN_2FA_WARNING), 1)
+            self.assertIn("unrelated warning\nother diagnostic\n", stream.getvalue())
+            self.assertEqual(list(results.findings["Attention"]), [cli.ADMIN_2FA_FINDING])
+            self.assertTrue(results.good)
 
     def test_tcp_port_collision_considers_ipv4_ipv6_wildcards_and_port(self):
         def bind(ip, port=443):
@@ -1537,6 +1574,48 @@ class StorageMaintenanceTests(unittest.TestCase):
         with self.assertRaisesRegex(cli.ReleaseError, "--image-id requires"):
             self.run_cleanup("--apply", "--image-id", "sha256:" + "d" * 64)
 
+    def test_rich_cleanup_preview_compact_details_and_full_approval(self):
+        stripped = lambda output: re.sub(r"\x1b\[[0-9;]*m", "", output)
+        d, e = "sha256:" + "d"*64, "sha256:" + "e"*64
+        with patch.object(cli.TerminalUI, "rich", return_value=True), \
+             patch.object(cli.TerminalUI, "width", return_value=70):
+            result, output, approval = self.run_cleanup()
+            compact = stripped(output)
+            self.assertEqual((result, approval, self.rm_calls()), (0, [], []))
+            self.assertIn("ELIGIBLE UNUSED IMAGES", compact)
+            self.assertIn("dddddddddddd", compact)
+            self.assertNotIn("d"*64, compact)
+            self.assertIn("vpnshop cleanup --details", compact)
+            self.assertIn("shared layers", compact)
+            self.assertIn("% free", compact)
+            compact_calls = list(self.calls)
+            self.calls.clear()
+            result, output, approval = self.run_cleanup("--details")
+            self.assertEqual((result, approval, self.rm_calls()), (0, [], []))
+            self.assertEqual(compact_calls, self.calls)
+            full = stripped(output)
+            for identity in (d,e):
+                self.assertIn(identity, re.sub(r"\s+", "", full))
+            seen = []
+            def confirm(*args, **kwargs):
+                seen.append(stripped(sys.stdout.getvalue()))
+                self.assertEqual(kwargs["phrase"], "cleanup")
+                self.assertEqual(self.rm_calls(), [])
+            result, output, approval = self.run_cleanup("--apply", confirm=confirm)
+            self.assertEqual(result, 0)
+            for identity in (d,e):
+                self.assertIn(identity, re.sub(r"\s+", "", seen[0]))
+            self.assertEqual(self.rm_calls(), [["docker", "container", "rm", "d"*64],
+                             ["docker", "image", "rm", "--no-prune", d],
+                             ["docker", "image", "rm", "--no-prune", e]])
+
+    def test_short_id_collisions_expand_without_using_short_ids_for_mutation(self):
+        first = "sha256:" + "1"*63 + "a"
+        second = "sha256:" + "1"*63 + "b"
+        self.assertEqual(cli.storage_short_id(first, (first, second)), first.removeprefix("sha256:"))
+        self.assertEqual(cli.storage_short_id(second, (first, second)), second.removeprefix("sha256:"))
+        self.assertEqual(cli.storage_short_id(first, (first,)), "1"*12)
+
     def test_storage_menu_routes_to_selected_scope_without_automatic_yes(self):
         ui = Mock()
         for choice, argv in (("p", ["cleanup"]), ("a", ["cleanup", "--apply"]),
@@ -1546,6 +1625,39 @@ class StorageMaintenanceTests(unittest.TestCase):
 
 
 class TerminalPresentationTests(unittest.TestCase):
+    def test_rich_semantic_status_colors_and_adaptive_resource_rows(self):
+        from vpnshop_terminal import TerminalUI
+        ui = TerminalUI()
+        strip = lambda value: re.sub(r"\x1b\[[0-9;]*m", "", value)
+        with patch.object(ui, "rich", return_value=True), patch.dict(os.environ, {"TERM": "xterm-256color"}):
+            for width in (44, 70, 80):
+                with patch.object(ui, "width", return_value=width):
+                    for label, value, tone in (("Status", "no failed checks", 114),
+                        ("Attention (1)", cli.ADMIN_2FA_FINDING, 179),
+                        ("Not checked (1)", "Runtime ownership", 109),
+                        ("Failed (1)", "Resources db", 203),
+                        ("Git SHA", "a"*40, 252)):
+                        rendered = ui.record(label, value)
+                        self.assertIn(f"38;5;{tone}m", rendered)
+                        self.assertTrue(all(len(line) <= width for line in strip(rendered).splitlines()))
+                    row = strip(ui.record("Resources admin-api", "CPU 0.75 cores · RAM 512 MiB"))
+                    self.assertIn("admin-api", row)
+                    self.assertIn("0.75", row)
+                    self.assertIn("512", row)
+                    self.assertNotIn("Resources", row)
+                    self.assertTrue(all(len(line) <= width for line in row.splitlines()))
+                    invalid = strip(ui.record("Resources db", "CPU no container limit · RAM no container limit · DIFFERS from rendered limits"))
+                    self.assertIn("unlimited", invalid)
+                    self.assertIn("DIFFERS from rendered limits", invalid)
+                    self.assertIn("CPU (cores)", strip(ui.resource_header()))
+                    self.assertIn("RAM (MiB)", strip(ui.resource_header()))
+                    table = strip(ui.table_row(("application, migrator, backup", "a"*64, "120.0"), (15,12,12)))
+                    self.assertTrue(all(len(line)<=width for line in table.splitlines()))
+                    self.assertEqual(sum(line.count("a") for line in table.splitlines()), 64 + "application, migrator, backup".count("a"))
+        plain = TerminalUI(plain=True)
+        self.assertEqual(plain.record("Resources db", "CPU 1 cores · RAM 1024 MiB"),
+                         f"{'Resources db':<24} CPU 1 cores · RAM 1024 MiB")
+
     def test_plain_menu_is_readable_narrow_and_escapes_untrusted_metadata(self):
         from vpnshop_terminal import TerminalUI, MenuEntry, display_width
         ui=TerminalUI(plain=True)

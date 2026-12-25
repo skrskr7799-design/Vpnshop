@@ -1,7 +1,7 @@
 """VPNShop host operations. Bundled with the Bash launcher for a source-free install."""
 import argparse
 import base64
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager, nullcontext, redirect_stderr
 from contextvars import ContextVar
 from datetime import datetime, timezone
 import getpass
@@ -29,7 +29,7 @@ if "REPOSITORY" not in globals():
     )
 
 if "TerminalUI" not in globals():
-    from vpnshop_terminal import MenuEntry, TerminalUI, terminal_text
+    from vpnshop_terminal import MenuEntry, TerminalUI, terminal_text, terminal_style
 
 MARKER = "writers-stopped-isolated-target"
 ACTIVE_PROFILES = {"monitoring"}
@@ -62,8 +62,9 @@ def safe_line(label, value):
 
 
 def report_section(title):
-    if TerminalUI().rich():
-        print("\n\033[1;35m" + terminal_text(title).upper() + "\033[0m", flush=True)
+    ui = TerminalUI()
+    if ui.rich():
+        print("\n" + ui.section(title), flush=True)
 
 
 def notify(message, color="32"):
@@ -514,18 +515,48 @@ def storage_plan(deployment, *, images, containers):
     return protected, removable, candidates
 
 
-def storage_show_plan(plan):
+def storage_short_id(identity, identities):
+    # Display only, never an eligible CLI target. Expand on collisions.
+    value = identity.removeprefix("sha256:")
+    others = [other.removeprefix("sha256:") for other in identities if other != identity]
+    length = 12
+    while length < len(value) and any(other.startswith(value[:length]) for other in others):
+        length += 1
+    return value[:length]
+
+
+def storage_show_plan(plan, *, details=False):
     protected, containers, images = plan
+    ui = TerminalUI()
+    compact = ui.rich() and not details
     report_section("Cleanup plan")
     safe_line("Protected releases", ", ".join(protected[0]))
     safe_line("Stopped containers", len(containers))
-    for identity, row in containers.items():
-        safe_line("Container", f"{row[5]} · {identity} · exited, read-only")
+    if not compact:
+        for identity, row in containers.items():
+            safe_line("Container", f"{row[5]} · {identity} · exited, read-only")
     safe_line("Unused image candidates", len(images))
-    for identity, (_, digests, size) in images.items():
-        safe_line("Image", f"{identity} · {size / (1024 * 1024):.1f} MiB · " + ", ".join(digests))
-    safe_line("Candidate image size", f"{sum(row[2] for row in images.values()) / (1024 * 1024):.1f} MiB (shared layers; not actual reclaimable space)")
-    safe_line("Excluded", "current/rollback, referenced or foreign images, unknown ownership, database, data mounts, volumes, backups")
+    if compact:
+        safe_line("Candidate image size", f"{sum(row[2] for row in images.values()) / (1024 * 1024):.1f} MiB (shared layers; not actual reclaimable space)")
+        if containers:
+            report_section("Eligible stopped containers")
+            print(ui.table_row(("Service", "Short ID", "State"), (15, 12, 12), header=True), flush=True)
+            for identity, row in containers.items():
+                print(ui.table_row((row[5], storage_short_id(identity, containers), "exited / ro"), (15, 12, 12)), flush=True)
+        if images:
+            report_section("Eligible unused images")
+            print(ui.table_row(("Image", "Short ID", "Size (MiB)"), (15, 12, 12), header=True), flush=True)
+            for identity, (_, digests, size) in images.items():
+                names = sorted({ref.split("@", 1)[0].rsplit("/", 1)[-1] for ref in digests})
+                print(ui.table_row((", ".join(names), storage_short_id(identity, images), f"{size / (1024 * 1024):.1f}"), (15, 12, 12)), flush=True)
+        if containers or images:
+            safe_line("Details", "vpnshop cleanup --details; full IDs and digests shown before approval")
+    else:
+        for identity, (_, digests, size) in images.items():
+            safe_line("Image", f"{identity} · {size / (1024 * 1024):.1f} MiB · " + ", ".join(digests))
+        safe_line("Candidate image size", f"{sum(row[2] for row in images.values()) / (1024 * 1024):.1f} MiB (shared layers; not actual reclaimable space)")
+    safe_line("Excluded", "current/rollback, referenced or foreign images, unknown ownership, database containers, data mounts, volumes, backups"
+              if ui.rich() else "current/rollback, referenced or foreign images, unknown ownership, database, data mounts, volumes, backups")
 
 
 def storage_local_endpoint():
@@ -550,7 +581,10 @@ def storage_local_endpoint():
 
 def storage_filesystem(root):
     usage = shutil.disk_usage(root)
-    safe_line("Docker filesystem", f"{usage.free / (1024 ** 3):.2f} GiB free of {usage.total / (1024 ** 3):.2f} GiB")
+    value = f"{usage.free / (1024 ** 3):.2f} GiB free of {usage.total / (1024 ** 3):.2f} GiB"
+    if TerminalUI().rich() and usage.total:
+        value += f" ({100 * usage.free / usage.total:.0f}% free)"
+    safe_line("Docker filesystem", value)
     return usage.free
 
 
@@ -604,7 +638,9 @@ def storage_cleanup_local(deployment, args, endpoint):
         return protected, candidates, image_candidates
 
     plan = selected_plan()
-    storage_show_plan(plan)
+    # Exact identities are mandatory before a destructive confirmation.
+    # Noninteractive output remains full regardless of --details.
+    storage_show_plan(plan, details=args.apply or args.details)
     if not args.apply:
         safe_line("Result", "Preview only; no objects deleted")
         return 0
@@ -734,6 +770,42 @@ def docker_network_overlaps(project, expected, interfaces):
     return sorted({f"{own_name} {subnet} overlaps {other_name} {other}"
                    for own_name, subnet in own for other_name, other in foreign
                    if subnet.version == other.version and subnet.overlaps(other)})
+
+
+ADMIN_2FA_WARNING = "WARNING: public administrative access with 2FA disabled"
+ADMIN_2FA_FINDING = "Public administrative access with 2FA disabled"
+
+
+class DiagnosticWarningStream:
+    """Dedupe only the exact preflight warning, preserving all other stderr.
+
+    Installed preflight modules emit it during design and runtime rendering.
+    They may be from older releases, so their API and behavior remain unchanged.
+    Python print writes the message and newline separately; support either form.
+    """
+    def __init__(self, stream, results):
+        self.stream, self.results = stream, results
+        self.seen = False
+        self.skip_newline = False
+
+    def write(self, value):
+        if self.skip_newline:
+            self.skip_newline = False
+            if value == "\n":
+                return len(value)
+        if value in {ADMIN_2FA_WARNING, ADMIN_2FA_WARNING + "\n"}:
+            self.results.note("Attention", ADMIN_2FA_FINDING)
+            if self.seen:
+                self.skip_newline = not value.endswith("\n")
+                return len(value)
+            self.seen = True
+            if self.stream.isatty():
+                self.stream.write(terminal_style(ADMIN_2FA_WARNING, "warning", bold=True) + ("\n" if value.endswith("\n") else ""))
+                return len(value)
+        return self.stream.write(value)
+
+    def __getattr__(self, key):
+        return getattr(self.stream, key)
 
 
 class DiagnosticChecks:
@@ -2441,6 +2513,10 @@ class Deployment:
 
     def status(self, *, doctor=False):
         results = DiagnosticChecks()
+        with redirect_stderr(DiagnosticWarningStream(sys.stderr, results)) if results.rich and sys.stderr.isatty() else nullcontext():
+            return self._diagnostic_status(results, doctor=doctor)
+
+    def _diagnostic_status(self, results, *, doctor):
         report_section("Installation")
         role = results.check("Role", lambda: self.role)
         release = results.check("Release", lambda: self.pointer("current"),
@@ -2524,6 +2600,8 @@ class Deployment:
             if role != "edge":
                 safe_line("Admin access", settings["ADMIN_ACCESS_MODE"])
                 safe_line("Admin 2FA policy", settings["ADMIN_2FA_POLICY"])
+                if settings["ADMIN_ACCESS_MODE"] == "public" and settings["ADMIN_2FA_POLICY"] == "disabled":
+                    results.note("Attention", ADMIN_2FA_FINDING)
         interfaces = results.check("Host interfaces", host_interfaces, render=lambda value: (
             len(value) if value is not None else "NOT CHECKED: ip is unavailable"),
             interpret=True) if doctor else None
@@ -2752,6 +2830,9 @@ class Deployment:
             results.check("Payment follow-up", payment_followup, interpret=True)
 
     def diagnose_resources(self, results, workloads, runtime):
+        if results.rich and any(oneoff.lower() != "true" for _, _, _, oneoff in workloads):
+            report_section("Container resource limits")
+            print(TerminalUI().resource_header(), flush=True)
         for identity, name, _, oneoff in workloads:
             if oneoff.lower() == "true":
                 continue
@@ -3545,29 +3626,29 @@ def control_menu(deployment, *, plain=False, source_factory=ReleaseSource):
             role = deployment.role if release else None
             pending = deployment.read_pending() if release else None
             meta = (f"{role.upper()}  /  {release.name}" if release else "No installation recorded",
-                    "Pending operation: " + pending["phase"] if pending else "Live status is not checked until you open Status")
+                    "Pending operation: " + pending["phase"] if pending else "Open Status to check live health")
         except (ReleaseError, OSError, KeyError, ValueError, TypeError):
             release = role = None
             pending = None
             meta = ("Installation state needs review", "Open Status or Doctor before changing anything")
-        entries = [MenuEntry("1","Status","Installed release, containers and active configuration","Overview"),
-                   MenuEntry("2","Doctor","Read-only infrastructure and readiness diagnostics","Overview")]
+        entries = [MenuEntry("1","Status","Release, containers, configuration","Overview"),
+                   MenuEntry("2","Doctor","Read-only readiness checks","Overview")]
         commands = {"1":["status"],"2":["doctor"]}
         if release and not pending:
-            entries += [MenuEntry("3","Configure","Role-aware settings and draft editor","Configuration"),
-                        MenuEntry("4","Review draft","Existing read-only preflight and affected services","Configuration"),
+            entries += [MenuEntry("3","Configure","Role-aware settings and drafts","Configuration"),
+                        MenuEntry("4","Review draft","Read-only preflight, affected services","Configuration"),
                         MenuEntry("5","Configuration history","Applied revision history","Configuration")]
             commands.update({"3":["configure"] + (["--plain"] if plain else []),
                              "4":["config","diff"],"5":["config","history"]})
             if role != "edge":
                 entries.append(MenuEntry("6","Create backup","Create a local PostgreSQL backup","Maintenance"))
                 commands["6"]=["backup"]
-        entries.append(MenuEntry("7","Maintenance & recovery","Guided release, configuration and recovery operations","Maintenance"))
+        entries.append(MenuEntry("7","Maintenance & recovery","Release, config and recovery","Maintenance"))
         if release and not pending:
-            entries.append(MenuEntry("8", "Storage maintenance", "Preview and safely remove obsolete Docker objects", "Maintenance"))
+            entries.append(MenuEntry("8", "Storage maintenance", "Preview / safe Docker cleanup", "Maintenance"))
         entries.append(MenuEntry("q","Exit","Return to the shell","Navigation"))
         key = ui.choose("Operator workspace",meta,entries,
-                        "Existing commands and confirmations remain authoritative.",
+                        "Existing confirmations still apply.",
                         tty_read,"Select action · q exit: ",default=selected,escape="q").strip().lower()
         selected = key
         if key == "q":
@@ -3642,6 +3723,7 @@ def parser():
     scope.add_argument("--build-cache-only", action="store_true", help="separate host-wide dangling cache scope")
     cleanup.add_argument("--image-id", help="select one eligible full sha256 ID with --images-only")
     cleanup.add_argument("--container-id", help="select one eligible full container ID with --containers-only")
+    cleanup.add_argument("--details", action="store_true", help="show full candidate IDs and repository digests in preview")
     add("restart").add_argument("service", nargs="?")
     config_editor = add("configure")
     config_editor.add_argument("--draft-only", action="store_true", help="edit and save without offering to apply")

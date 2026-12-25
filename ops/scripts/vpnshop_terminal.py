@@ -5,6 +5,7 @@ A selected menu key is returned to the existing command dispatcher.
 """
 from dataclasses import dataclass
 import os
+import re
 import shutil
 import sys
 import textwrap
@@ -44,6 +45,33 @@ def clip_text(value, width):
     return "".join(result) + ("…" if width else "")
 
 
+# Deliberate foreground colors; never replace the user's background. The
+# default terminal foreground can be bright green (real handset SSH case).
+_PALETTE = {"title": (183, 35), "label": (246, 90), "text": (252, 37),
+            "ok": (114, 32), "warning": (179, 33), "error": (203, 31),
+            "unchecked": (109, 36)}
+
+
+def terminal_style(value, tone="text", *, bold=False):
+    color256, basic = _PALETTE[tone]
+    extended = "256color" in os.environ.get("TERM", "") or os.environ.get("COLORTERM") in {"truecolor", "24bit"}
+    code = f"38;5;{color256}" if extended else str(basic)
+    return f"\033[{'1;' if bold else ''}{code}m{value}\033[0m"
+
+
+def record_tone(label, value):
+    # Presentation only; never changes diagnostic result or exit status.
+    if label.startswith("Failed (") or value.startswith(("ERROR:", "Requires attention")) or "DIFFERS from rendered limits" in value:
+        return "error"
+    if label.startswith("Attention (") or value.startswith(("WARNING:", "No failed checks; review observations")) or value in {"starting", "restarting", "paused", "dead", "unapplied changes"}:
+        return "warning"
+    if label.startswith("Not checked (") or "NOT CHECKED" in value or value.startswith(("NOT APPLICABLE", "not verified", "No failed checks; some checks not performed")):
+        return "unchecked"
+    if value in {"OK", "healthy", "running", "ready", "no failed checks", "No failed checks", "matches applied", "accepting connections"} or value.startswith("OK:"):
+        return "ok"
+    return "text"
+
+
 class TerminalUI:
     """Frame-free, role-aware menus with a conservative line-mode fallback."""
     def __init__(self, *, plain=False):
@@ -60,22 +88,67 @@ class TerminalUI:
         except (AttributeError, OSError, ValueError):
             return False
 
+    def width(self):
+        try:
+            return max(44, min(120, os.get_terminal_size(sys.stdout.fileno()).columns))
+        except (AttributeError, OSError, ValueError):
+            return 80
+
+    def section(self, title):
+        return terminal_style(terminal_text(title).upper(), "title", bold=True)
+
+    def table_row(self, cells, widths, *, tone="text", header=False):
+        # Keep every cell visible, including aliases and colliding ID prefixes.
+        # Wrap within columns so that no values are silently truncated.
+        cells = tuple(terminal_text(cell) for cell in cells)
+        style = "label" if header else tone
+        wrapped = [textwrap.wrap(cell, width=width, break_long_words=True, break_on_hyphens=False) or [""]
+                   for cell, width in zip(cells, widths)]
+        rows = []
+        for index in range(max(map(len, wrapped))):
+            parts = [lines[index] if index < len(lines) else "" for lines in wrapped]
+            line = "  ".join(cell + " " * max(0, width-display_width(cell))
+                             for cell, width in zip(parts, widths)).rstrip()
+            rows.append(terminal_style(line, style, bold=header))
+        return "\n".join(rows)
+
+    def resource_header(self):
+        return self.table_row(("Service", "CPU (cores)", "RAM (MiB)"), (16, 11, 12), header=True)
+
+    def resource_row(self, label, value):
+        match = re.fullmatch(r"CPU (no container limit|[0-9.]+ cores) · RAM (no container limit|[0-9.]+ MiB)( · DIFFERS from rendered limits)?", value)
+        if not match:
+            # Preserve explicit failures and error messages as normal records.
+            return None
+        cpu, ram, differs = match.groups()
+        cpu = "unlimited" if cpu == "no container limit" else cpu.removesuffix(" cores")
+        ram = "unlimited" if ram == "no container limit" else ram.removesuffix(" MiB")
+        row = self.table_row((label.removeprefix("Resources "), cpu, ram), (16, 11, 12),
+                             tone="error" if differs else "text")
+        if differs:
+            row += "\n  " + terminal_style("DIFFERS from rendered limits", "error")
+        return row
+
     def record(self, label, value):
         # Keep pipelines, redirected output, NO_COLOR and unsupported terminals
         # byte-compatible with the original line-oriented reports.
         if not self.rich():
             return f"{label:<24} {value}"
-        try:
-            width = max(44, min(120, os.get_terminal_size(sys.stdout.fileno()).columns))
-        except (AttributeError, OSError, ValueError):
-            return f"{label:<24} {value}"
+        width = self.width()
         label, value = terminal_text(label), terminal_text(value)
+        if label.startswith("Resources "):
+            resource = self.resource_row(label, value)
+            if resource is not None:
+                return resource
+        tone = record_tone(label, value)
+        def paint(line):
+            return terminal_style(line, tone, bold=tone in {"warning", "error"})
         if width >= 70 and display_width(label) <= 24:
-            prefix = f"{label:<24} "
+            prefix = label + " " * (25-display_width(label))
             lines = textwrap.wrap(value, width=width-25, break_long_words=True, break_on_hyphens=False) or [""]
-            return "\033[2m" + prefix + "\033[0m" + ("\n" + " "*25).join(lines)
-        lines = textwrap.fill(value, width=width-2, initial_indent="  ", subsequent_indent="  ")
-        return "\033[2m" + label + "\033[0m\n" + lines
+            return terminal_style(prefix, "label") + ("\n" + " "*25).join(paint(line) for line in lines)
+        lines = textwrap.wrap(value, width=width-2, break_long_words=True, break_on_hyphens=False) or [""]
+        return terminal_style(label, "label") + "\n" + "\n".join("  " + paint(line) for line in lines)
 
     def line(self, title, meta, entries, hint):
         width = max(24, min(100, shutil.get_terminal_size((80, 24)).columns or 80))
@@ -136,6 +209,12 @@ class TerminalUI:
                 curses.init_pair(1, purple, -1)
                 colors["title"] = curses.color_pair(1) | curses.A_BOLD
                 colors["active"] = curses.color_pair(1) | curses.A_BOLD
+                neutral = 252 if curses.COLORS >= 256 else curses.COLOR_WHITE
+                muted = 246 if curses.COLORS >= 256 else curses.COLOR_WHITE
+                curses.init_pair(2, neutral, -1)
+                curses.init_pair(3, muted, -1)
+                colors["normal"] = curses.color_pair(2)
+                colors["muted"] = curses.color_pair(3) | (curses.A_DIM if curses.COLORS < 256 else 0)
             except curses.error:
                 pass
 
@@ -180,8 +259,7 @@ class TerminalUI:
                 put(row, 2, caption, "active" if selected == i else "normal", divider-5 if split else None)
                 row += 1
                 if detailed:
-                    detail = entry.group + (" / " if entry.group and entry.detail else "") + entry.detail
-                    put(row, 9, detail, "muted")
+                    put(row, 9, entry.detail, "muted")
                     row += 1
             chosen=entries[selected]
             if split:
@@ -200,7 +278,9 @@ class TerminalUI:
             else:
                 put(height - 4, 2, chosen.group + (" / " if chosen.group and chosen.detail else "") + chosen.detail, "muted")
             put(height - 3, 2, hint, "muted")
-            put(height - 2, 2, f"↑ ↓ Move · Enter Select · Esc Exit  {selected+1}/{len(entries)}", "title")
+            footer = (f"↑ ↓ Move · Enter Select · Esc Exit  {selected+1}/{len(entries)}" if width >= 55
+                      else f"↑↓ Move · Enter · Esc  {selected+1}/{len(entries)}")
+            put(height - 2, 2, footer, "title")
             screen.refresh()
             key = screen.get_wch()
             if key in (curses.KEY_UP, "k"):
