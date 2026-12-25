@@ -61,6 +61,9 @@ def terminal_style(value, tone="text", *, bold=False):
 
 def record_tone(label, value):
     # Presentation only; never changes diagnostic result or exit status.
+    if label in {"Category", "Recorded result", "Manifest difference"}:
+        return {"Failed": "error", "failed": "error", "Attention": "warning", "Not checked": "unchecked",
+                "ok": "ok", "reverted": "warning", "changed reference": "warning", "none": "ok"}.get(value, "text")
     if label == "Stage stopped" or label.startswith("Failed (") or value.startswith(("ERROR:", "Requires attention", "Operation incomplete")) or "DIFFERS from rendered limits" in value:
         return "error"
     if label == "Confirmation" or label.startswith("Attention (") or value.startswith(("WARNING:", "No failed checks; review observations")) or value in {"starting", "restarting", "paused", "dead", "unapplied changes"}:
@@ -341,7 +344,7 @@ class TerminalUI:
                 after=start_row+6+len(details)
                 if after+1<bottom:
                     put(after,x,"Shortcut","muted")
-                    put(after+1,x,f"{chosen.key.upper()}  +  Enter","title")
+                    put(after+1,x,(f"{chosen.key.upper()}  +  Enter" if len(chosen.key) == 1 else "↑ ↓  +  Enter"),"title")
             else:
                 put(height - 4, 2, chosen.group + (" / " if chosen.group and chosen.detail else "") + chosen.detail, "muted")
             put(height - 3, 2, hint, "muted")

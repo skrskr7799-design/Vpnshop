@@ -1049,7 +1049,7 @@ class ConfigurationTests(unittest.TestCase):
         self.assertRegex(display, r"public-api internal readiness +ready")
         self.assertIn("CPU 0.75 cores · RAM 256 MiB", display)
 
-    def diagnostic_presentation(self, *, rich, doctor=True, degraded=False, pending=False, edge=False, public_without_2fa=False):
+    def diagnostic_presentation(self, *, rich, doctor=True, degraded=False, pending=False, edge=False, public_without_2fa=False, interactive=False):
         role = "edge" if edge else "single"
         cli.atomic(self.deployment.state / "role", (role + "\n").encode())
         model = {"PUBLIC_HOST": "shop.example.test", "ADMIN_HOSTNAME": "admin.example.test",
@@ -1120,7 +1120,8 @@ class ConfigurationTests(unittest.TestCase):
              patch.object(cli.shutil, "which", return_value="/usr/bin/tool"), \
              patch.object(cli.shutil, "disk_usage", return_value=SimpleNamespace(free=100*1024*1024)), \
              contextlib.redirect_stdout(io.StringIO()):
-            result = cli.execute(cli.parser().parse_args(["doctor" if doctor else "status"]), self.deployment)
+            result = cli.execute(cli.parser().parse_args(["doctor" if doctor else "status"] +
+                (["--interactive"] if interactive else [])), self.deployment)
             history = calls.call_args_list
         return result, records, history, runtime.mock_calls
 
@@ -1149,6 +1150,17 @@ class ConfigurationTests(unittest.TestCase):
                     else:
                         self.assertFalse(any(k.startswith("Failed (") for k, v in rich[1]))
                         self.assertTrue(summary["Outcome"].startswith("No failed checks"))
+
+    def test_interactive_doctor_reuses_exact_probe_snapshot_and_exit_code(self):
+        for degraded in (False, True):
+            plain = self.diagnostic_presentation(rich=False, degraded=degraded, public_without_2fa=True)
+            review = self.diagnostic_presentation(rich=False, degraded=degraded, public_without_2fa=True, interactive=True)
+            self.assertEqual(plain[0], review[0])
+            self.assertEqual(plain[2:], review[2:])
+            self.assertEqual(plain[1], review[1][:len(plain[1])])
+            self.assertIn(("Finding", cli.ADMIN_2FA_FINDING), review[1])
+            self.assertTrue(any(k == "Next step" and "config diff" in v for k, v in review[1]))
+            self.assertTrue(any(k == "Category" and v == "Not checked" for k, v in review[1]))
 
     def test_edge_and_pending_summary_never_invents_database_failure(self):
         result, records, _, _ = self.diagnostic_presentation(rich=True, edge=True, pending=True)
@@ -1261,7 +1273,7 @@ class ConfigurationTests(unittest.TestCase):
         self.assertFalse(self.deployment.release_has_config_lifecycle(self.release))
 
 class UpdatePresentationTests(unittest.TestCase):
-    def run_update(self, *, rich, dry=False, fail=False, role="single", db_change=False, selection="v2.7.1", reject=False):
+    def run_update(self, *, rich, dry=False, fail=False, role="single", db_change=False, selection="v2.7.1", reject=False, preview=False):
         with TemporaryDirectory() as folder:
             root = Path(folder)
             deployment = cli.Deployment(root, root / "vpnshop")
@@ -1283,6 +1295,8 @@ class UpdatePresentationTests(unittest.TestCase):
                 runtime.history = {"migration": "checksum"}
                 runtime.inventory.return_value = (runtime.history, 10, 170000)
                 runtime.containers.return_value = {"db": {"State": "running"}}
+            current.services = {"web": {"image": "old"}, "side": {"image": "same", "environment": {"secret": "PRIVATEVALUE"}}}
+            candidate.services = {"web": {"image": "new"}, "side": {"image": "same", "environment": {"secret": "NEWPRIVATEVALUE"}}}
             candidate.metadata = {"coordination": "coordinated"}
             candidate.ensure_images.return_value = {"pulled": 1, "cached": 2}
             candidate.check_owners_read_only.return_value = "OK"
@@ -1298,6 +1312,9 @@ class UpdatePresentationTests(unittest.TestCase):
                 return ({"VPNSHOP_VERSION": path.name, "MIGRATION_TREE": "tree"}, {}, {})
             records = []
             arguments = ["update", selection, "--yes"] + (["--dry-run"] if dry else [])
+            if preview:
+                arguments = ["preview", selection]
+                dry = True
             args = cli.parser().parse_args(arguments)
             with patch.object(cli.TerminalUI, "rich", return_value=rich), \
                  patch.object(cli, "safe_line", side_effect=lambda label, value: records.append((label, value))), \
@@ -1322,6 +1339,9 @@ class UpdatePresentationTests(unittest.TestCase):
                     candidate.start.assert_not_called()
                     self.assertIsNone(deployment.read_pending())
                     self.assertFalse(deployment.binary.exists())
+                    if preview:
+                        self.assertFalse((deployment.state / "history.log").exists())
+                        self.assertEqual(list(deployment.releases.iterdir()), [former])
                 elif fail:
                     self.assertEqual(deployment.read_pending()["phase"], "starting")
                     self.assertEqual(deployment.pointer("current").name, selection)
@@ -1359,6 +1379,41 @@ class UpdatePresentationTests(unittest.TestCase):
         rich, _ = self.run_update(rich=True, selection="v2.7.0")
         self.assertIn(("Update progress", "2/8 stages complete"), rich)
         self.assertNotIn(("Result", "Update complete"), rich)
+
+    def test_release_preview_uses_existing_plan_and_reports_only_rendered_differences(self):
+        for role in ("single", "core", "edge"):
+            with self.subTest(role=role):
+                records, output = self.run_update(rich=True, preview=True, role=role, db_change=True)
+                self.assertIn(("Service web", "image reference changed"), records)
+                self.assertIn(("Service side", "other rendered service configuration differs"), records)
+                self.assertIn(("Restart counts", "not predicted by manifest or rendered service differences"), records)
+                self.assertIn(("Database impact", "not applicable to Edge" if role == "edge" else
+                               "writer drain and verified backup required"), records)
+                self.assertNotIn("PRIVATEVALUE", str(records) + output)
+                self.assertIn(("Result", "Preview complete; deployment not attempted."), records)
+        records, _ = self.run_update(rich=True, preview=True, selection="v2.7.0")
+        self.assertTrue(any(k == "Result" and "Already on" in v for k, v in records))
+
+    def test_preview_browser_runs_after_planner_releases_lock(self):
+        events = []
+        @contextlib.contextmanager
+        def lock():
+            events.append("locked")
+            yield
+            events.append("unlocked")
+        deployment = Mock()
+        deployment.lock.side_effect = lock
+        def plan(args, depot, source):
+            self.assertTrue(args.dry_run)
+            self.assertFalse(args.yes)
+            self.assertEqual(args.command, "update")
+            args.preview_snapshot = [("web", "old", "new")]
+            events.append("planned")
+            return 0
+        with patch.object(cli, "mutate", side_effect=plan), \
+             patch.object(cli, "review_release_preview", side_effect=lambda snapshot: events.append(snapshot)):
+            self.assertEqual(cli.execute(cli.parser().parse_args(["preview", "v2.7.4", "--interactive"]), deployment), 0)
+        self.assertEqual(events, ["locked", "planned", "unlocked", [("web", "old", "new")]])
 
     def test_failed_readiness_reports_journal_and_never_claims_completion(self):
         rich, output = self.run_update(rich=True, fail=True)
@@ -1688,6 +1743,75 @@ class StorageMaintenanceTests(unittest.TestCase):
             self.assertEqual(cli.storage_menu(ui), argv)
 
 
+class OperationHistoryTests(unittest.TestCase):
+    def test_history_uses_existing_journal_filters_bounds_and_never_writes(self):
+        with TemporaryDirectory() as folder:
+            deployment = cli.Deployment(Path(folder))
+            deployment.state.mkdir(mode=0o700)
+            deployment.log("update", "v2.7.2", "v2.7.3", "ok", changed=["web"])
+            deployment.log("backup", "v2.7.3", "v2.7.3", "ok", "20261225T180000Z-abcdef123456")
+            deployment.log("config-apply", "v2.7.3", "v2.7.3", "failed", reason="OPERATION_ERROR", stage="preflight")
+            path = deployment.state / "history.log"
+            with path.open("ab") as stream:
+                stream.write(b'not-json\n{"at":"2026-12-25T18:00:00Z","operation":"restart","result":"ok","secret":"PRIVATEVALUE"}\n')
+                stream.write(b'{"at":')
+            original = path.read_bytes()
+            rows, skipped, bounded = cli.read_operation_history(path)
+            self.assertEqual([r["operation"] for r in rows], ["restart", "config-apply", "backup", "update"])
+            self.assertEqual(skipped, 2)
+            self.assertFalse(bounded)
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                args = cli.parser().parse_args(["history", "--category", "backup", "--limit", "1"])
+                self.assertEqual(cli.execute(args, deployment), 0)
+            self.assertIn("20261225T180000Z-abcdef123456", output.getvalue())
+            self.assertNotIn("PRIVATEVALUE", output.getvalue() + str(rows))
+            self.assertNotIn("config-apply", output.getvalue())
+            self.assertEqual(path.read_bytes(), original)
+            with patch.object(cli, "HISTORY_BYTES", 100):
+                _, _, bounded = cli.read_operation_history(path)
+                self.assertTrue(bounded)
+            path.chmod(0o644)
+            with self.assertRaises(cli.ReleaseError):
+                cli.read_operation_history(path)
+            path.unlink()
+            self.assertEqual(cli.read_operation_history(path), ([], 0, False))
+            path.symlink_to("/dev/null")
+            with self.assertRaises(OSError):
+                cli.read_operation_history(path)
+
+    def test_doctor_and_history_real_terminal_line_mode(self):
+        def interact():
+            os.environ["VPNSHOP_PLAIN"] = "1"
+            results = cli.DiagnosticChecks(interactive=True)
+            results.record("Editable draft", "unapplied changes")
+            results.note("Attention", "Editable draft")
+            results.review()
+            rows = [{"at":"2026-12-25T18:00:00Z","operation":"backup","result":"ok"}]
+            cli.show_operation_history(rows, 0, False, category="all", limit=30, interactive=True)
+            cli.review_release_preview([("web", "old-ref", "new-ref")])
+            print("REVIEW COMPLETE", flush=True)
+        transcript = OperationsTests.terminal(self, [
+            (b"Finding number", b"1\n"), (b"Enter to review findings", b"q\n"),
+            (b"Select entry or filter", b"1\n"), (b"Enter to return", b"q\n"),
+            (b"Select image", b"1\n"), (b"Enter to return", b"q\n")], interact)
+        self.assertIn(b"config diff", transcript)
+        self.assertIn(b"Historical record", transcript)
+        self.assertIn(b"new-ref", transcript)
+        self.assertIn(b"REVIEW COMPLETE", transcript)
+
+    def test_history_interactive_filters_and_selects_without_shell(self):
+        rows = [{"at":"2026-12-25T18:00:00Z","operation":"backup","result":"ok"},
+                {"at":"2026-12-25T17:00:00Z","operation":"update","result":"failed"}]
+        with patch.object(cli.sys.stdin, "isatty", return_value=True), \
+             patch.object(cli.sys.stdout, "isatty", return_value=True), \
+             patch.object(cli.TerminalUI, "choose", side_effect=["b", "1", "q"]) as choose, \
+             patch.object(cli, "tty_read", return_value=""), patch.object(cli, "safe_line") as output:
+            cli.show_operation_history(rows, 0, False, category="all", limit=30, interactive=True)
+            self.assertEqual(choose.call_count, 3)
+            output.assert_any_call("Operation", "backup")
+            self.assertNotIn(("Operation", "update"), [c.args for c in output.call_args_list])
+
+
 class TerminalPresentationTests(unittest.TestCase):
     def test_rich_semantic_status_colors_and_adaptive_resource_rows(self):
         from vpnshop_terminal import TerminalUI
@@ -1939,7 +2063,7 @@ class TerminalPresentationTests(unittest.TestCase):
         self.assertIn("Some checks failed", output.getvalue())
 
     def test_maintenance_routes_signed_update_and_preserves_confirmation(self):
-        for choice, expected in (("p", ["update", "v2.7.0", "--attest", "--dry-run"]),
+        for choice, expected in (("p", ["preview", "v2.7.0", "--attest", "--interactive"]),
                                  ("u", ["update", "v2.7.0", "--attest"])):
             with self.subTest(choice=choice):
                 ui = Mock()

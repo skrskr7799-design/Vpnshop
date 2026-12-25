@@ -856,16 +856,18 @@ class DiagnosticWarningStream:
 
 class DiagnosticChecks:
     """Stream the original evidence while indexing actionable local findings."""
-    def __init__(self):
+    def __init__(self, *, interactive=False):
         self.good = True
         self.rich = TerminalUI().rich()
+        self.interactive = interactive
+        self.evidence = {}
         self.findings = {"Failed": {}, "Attention": {}, "Not checked": {}}
         self.pending = None
         self.workloads = None
         self.started = monotonic() if self.rich else None
 
     def note(self, kind, label):
-        if self.rich:
+        if self.rich or self.interactive:
             self.findings[kind][label] = None
 
     def fail(self, label):
@@ -874,9 +876,13 @@ class DiagnosticChecks:
 
     def record(self, label, value, *, interpret=False):
         safe_line(label, value)
+        # Store the displayed observation only, never additional probes or raw
+        # diagnostic objects. The detail browser uses the same snapshot.
+        if self.interactive:
+            self.evidence[label] = terminal_text(value)
         # Interpret only the controlled diagnostic messages at explicit call
         # sites, never arbitrary configuration, versions or history text.
-        if interpret and self.rich and isinstance(value, str):
+        if interpret and (self.rich or self.interactive) and isinstance(value, str):
             if value.startswith("WARNING:"):
                 self.note("Attention", label)
             elif "NOT CHECKED" in value:
@@ -899,7 +905,7 @@ class DiagnosticChecks:
         return None
 
     def unavailable(self, label, reason, *, error=False):
-        safe_line(label, ("ERROR: " if error else "NOT CHECKED: ") + reason)
+        self.record(label, ("ERROR: " if error else "NOT CHECKED: ") + reason)
         if error:
             self.fail(label)
         else:
@@ -946,6 +952,75 @@ class DiagnosticChecks:
         elif self.findings["Not checked"]:
             next_step = "Verify outstanding items and remote access from the intended client."
         report_recommendations(self.findings["Attention"], next_step, include_findings=False)
+
+    def review(self):
+        # No fixes, no repeat probes, even when selecting the same finding.
+        rows = [(kind, label) for kind, labels in self.findings.items() for label in labels
+                if kind != "Attention" or label not in self.findings["Failed"]]
+        ui = TerminalUI()
+        counts = tuple(sum(kind == k for kind, _ in rows) for k in self.findings)
+        meta = (f"{counts[0]} failed · {counts[1]} attention · {counts[2]} not checked",
+                "Snapshot only; no changes are applied.")
+        if not rows:
+            safe_line("Doctor review", "No indexed findings. Remote access remains unverified.")
+            return
+        def detail(kind, label):
+            report_section("Finding detail")
+            safe_line("Finding", terminal_text(label))
+            safe_line("Category", kind)
+            evidence, guidance = diagnostic_guidance(kind, label)
+            safe_line("Observed", self.evidence.get(label, evidence))
+            safe_line("Next step", guidance)
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            for kind, label in rows:
+                detail(kind, label)
+            return
+        choices = [MenuEntry(str(i), label, self.evidence.get(label, diagnostic_guidance(kind, label)[0]),
+                             kind, kind) for i, (kind, label) in enumerate(rows, 1)]
+        choices.append(MenuEntry("q", "Back", "Keep the original diagnostic transcript", "Navigation"))
+        selected = None
+        while True:
+            key = ui.choose("Doctor findings", meta, choices, "Read only · select a finding to inspect",
+                            tty_read, "Finding number · q back: ", default=selected, escape="q").strip().lower()
+            if key == "q":
+                return
+            if key not in {c.key for c in choices}:
+                safe_line("Input", "Choose a listed finding.")
+                continue
+            selected = key
+            detail(*rows[int(key)-1])
+            if tty_read("Enter to review findings · q back: ").strip().lower() == "q":
+                return
+
+
+def diagnostic_guidance(kind, label):
+    if label == ADMIN_2FA_FINDING:
+        return ("Public administrative access; ADMIN_2FA_POLICY=disabled.",
+                "Review ADMIN_2FA_POLICY=required and sudo vpnshop config diff; review access before applying.")
+    if label == "Editable draft":
+        return ("Editable configuration differs from the applied revision.",
+                "Run sudo vpnshop config diff to inspect the draft. Do not apply until reviewed.")
+    if label == "Pending":
+        return ("An operation journal is present.", "Read the pending operation above and follow recovery guidance before changes.")
+    if label.startswith("Tool "):
+        return ("Required diagnostic utility is unavailable.", "Check whether the named utility is installed; rerun Doctor after correction.")
+    if label.endswith("external access") or label == "External access":
+        return ("External access was not tested.", "Verify access from the intended remote client or proxy.")
+    if kind == "Not checked":
+        return ("The check did not establish a result.",
+                "Review prerequisites in the transcript. For external access, verify from the intended client.")
+    if label.startswith("Container "):
+        return ("Container state or health needs review.", "Review the container record and relevant service logs; do not restart blindly.")
+    if label in {"PostgreSQL migrations", "PostgreSQL server"}:
+        return ("Database check needs investigation.", "Review database connectivity and recorded migration history. Do not update or restore blindly.")
+    if label.endswith((" served TLS", " file")):
+        return ("Certificate check needs review.", "Review the intended certificate, expiry and listener mapping; keep approved material for recovery.")
+    if label.endswith((" listener", " interface")):
+        return ("Local listener or interface check needs review.", "Verify the configured bind address, port and host interface before restarting services.")
+    if label == "Running configuration":
+        return ("Running services differ from the rendered configuration.", "Run sudo vpnshop config diff and inspect existing applied configuration before reconciliation.")
+    return ("See the matching record in the original transcript.",
+            "Review the observed evidence above before changing configuration or services.")
 
 
 def check_tcp_listener(ip, port):
@@ -1560,11 +1635,190 @@ SELECT 'verified';""")
                         decoded.kill()
 
 
+def release_preview_details(current, candidate, tag, former, role, schema_changes, database_change):
+    """Derived from the verified candidate and already rendered Compose models."""
+    report_section("Release impact")
+    safe_line("Preview scope", f"{role.upper()} · {former} → {tag}; no deployment attempted")
+    safe_line("Database impact", ("not applicable to Edge" if role == "edge" else
+                                 "writer drain and verified backup required" if schema_changes or database_change else
+                                 "no database image or migration change in this transition"))
+    safe_line("Downtime", "not estimated; Compose reconciliation and readiness may interrupt access")
+    safe_line("Restart counts", "not predicted by manifest or rendered service differences")
+    for name in sorted(current.services.keys() | candidate.services.keys()):
+        before, after = current.services.get(name), candidate.services.get(name)
+        if before is None:
+            change = "added to rendered configuration"
+        elif after is None:
+            change = "removed from rendered configuration"
+        elif before.get("image") != after.get("image"):
+            change = "image reference changed"
+        elif before != after:
+            change = "other rendered service configuration differs"
+        else:
+            change = "same rendered service configuration"
+        safe_line("Service " + terminal_text(name), change)
+    safe_line("Verification", "review release notes and existing confirmations; live readiness not tested")
+    return [(name, terminal_text(current.values[key]), terminal_text(candidate.values[key]))
+            for name, key in IMAGE_KEYS.items()]
+
+
+def review_release_preview(snapshot):
+    """Browse verified manifest references after the planning lock is released."""
+    if not snapshot:
+        return
+    ui = TerminalUI()
+    def detail(row):
+        name, before, after = row
+        safe_line("Component", name)
+        safe_line("Current image", before)
+        safe_line("Candidate image", after)
+        safe_line("Manifest difference", "none" if before == after else "changed reference")
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        for row in snapshot:
+            detail(row)
+        return
+    choices = [MenuEntry(str(i), name, "Same reference" if before == after else "Changed reference", "Manifest images")
+               for i, (name, before, after) in enumerate(snapshot, 1)]
+    choices.append(MenuEntry("q", "Back", "Return to the shell without applying", "Navigation"))
+    selected = None
+    while True:
+        key = ui.choose("Release preview", ("Verified planning snapshot · no deployment attempted",
+                                           "Image references do not predict container restarts."), choices,
+                        "Read only · select a component to inspect its references", tty_read,
+                        "Select image · q back: ", default=selected, escape="q").strip().lower()
+        if key == "q":
+            return
+        if key in {choice.key for choice in choices}:
+            selected = key
+            detail(snapshot[int(key)-1])
+            if tty_read("Enter to return · q back: ").strip().lower() == "q":
+                return
+        else:
+            safe_line("Input", "Choose a listed component.")
+
+
 def migration_delta(actual, expected):
     demand(all(expected.get(name) == digest for name, digest in actual.items()) and
            sorted(expected)[:len(actual)] == sorted(actual),
            "PostgreSQL migration checksums or order are incompatible with this release")
     return sorted(expected.keys() - actual.keys())
+
+
+HISTORY_BYTES = 1024 * 1024
+HISTORY_LIMIT = 100
+HISTORY_GROUPS = {
+    "release": {"install", "update", "rollback", "recover", "cancel-update", "cancel-rollback"},
+    "backup": {"backup", "restore", "restore-finish", "cancel-restore"},
+    "config": {"config-apply", "config-rollback", "cancel-config-apply", "cancel-config-rollback"},
+    "services": {"up", "down", "restart"},
+}
+
+
+def history_group(operation):
+    return next((group for group, operations in HISTORY_GROUPS.items() if operation in operations), "other")
+
+
+def read_operation_history(path):
+    """Read a bounded snapshot of the existing private append-only journal.
+    No raw JSON, secrets, unrecognized fields or unbounded reads reach the UI.
+    """
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return [], 0, False
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        demand(stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid() and not info.st_mode & 0o077,
+               "Operation history must be private, regular and owned by the operator")
+        start = max(0, info.st_size - HISTORY_BYTES)
+        stream.seek(start)
+        raw = stream.read(min(info.st_size, HISTORY_BYTES))
+    lines = raw.splitlines()
+    if start and lines:
+        lines.pop(0)  # may be partial; don't parse a truncated earlier entry
+    rows, skipped = [], 0
+    if raw and not raw.endswith(b"\n") and lines:
+        lines.pop()
+        skipped += 1  # concurrently appended or interrupted last record
+    def field(event, key, pattern):
+        value = event.get(key)
+        return value if isinstance(value, str) and re.fullmatch(pattern, value) else None
+    for line in reversed(lines):
+        try:
+            event = json.loads(line)
+            if not isinstance(event, dict):
+                raise ValueError
+            at = field(event, "at", r"[0-9T: .+Z-]{10,40}")
+            operation = field(event, "operation", r"[a-z][a-z0-9-]{0,63}")
+            result = field(event, "result", r"[a-z][a-z0-9-]{0,31}")
+            if not (at and operation and result):
+                raise ValueError
+            row = {"at": at, "operation": operation, "result": result}
+            for key, pattern in (("from", r"v[0-9]+\.[0-9]+\.[0-9]+"),
+                                 ("to", r"v[0-9]+\.[0-9]+\.[0-9]+"),
+                                 ("backup", BACKUP_ID), ("stage", r"[A-Za-z0-9_. -]{1,80}"),
+                                 ("service", r"[a-z][a-z0-9-]{0,63}"),
+                                 ("reason", r"[A-Za-z0-9_.-]{1,100}"),
+                                 ("configFrom", CONFIG_REVISION), ("configTo", CONFIG_REVISION)):
+                if value := field(event, key, pattern):
+                    row[key] = value
+            changes = event.get("changed")
+            if isinstance(changes, list):
+                row["changed"] = ", ".join(value for value in changes[:100] if isinstance(value, str)
+                                              and re.fullmatch(r"[a-z][a-z0-9-]{0,63}", value))
+            rows.append(row)
+        except (ValueError, TypeError, RecursionError):
+            skipped += 1
+    return rows, skipped, bool(start)
+
+
+def show_operation_history(rows, skipped, bounded, *, category, limit, interactive):
+    ui = TerminalUI()
+    def selected(group):
+        return [row for row in rows if group == "all" or history_group(row["operation"]) == group]
+    def scope(group):
+        count = len(selected(group))
+        return (f"{min(count, limit)} shown / {count} matching in {'last 1 MiB' if bounded else 'journal'}",
+                f"{skipped} incomplete or invalid record(s) skipped · historical results, not live status")
+    def detail(row):
+        report_section("Operation detail")
+        for key, label in (("at", "Recorded UTC"), ("operation", "Operation"), ("result", "Recorded result"),
+                           ("from", "From release"), ("to", "To release"), ("backup", "Backup ID"),
+                           ("changed", "Recorded components"), ("stage", "Stage"), ("service", "Service"),
+                           ("reason", "Recorded code"), ("configFrom", "Previous revision"),
+                           ("configTo", "Target revision")):
+            if row.get(key):
+                safe_line(label, row[key])
+        safe_line("Scope", "Historical record; not a current health or rollback guarantee.")
+    if not interactive or not (sys.stdin.isatty() and sys.stdout.isatty()):
+        safe_line("Operations history", category)
+        for item in scope(category):
+            safe_line("Journal", item)
+        for row in selected(category)[:limit]:
+            safe_line("Entry", f"{row['at']} · {row['operation']} · {row['result']}")
+            detail(row)
+        return
+    group = category
+    while True:
+        visible = selected(group)[:limit]
+        choices = [MenuEntry(str(i), f"{r['operation']} · {r['result']}", r["at"], "Records")
+                   for i, r in enumerate(visible, 1)]
+        choices.extend(MenuEntry(key, title, "", "Filter") for key, title in
+                       (("a", "All operations"), ("r", "Release"), ("b", "Backup / restore"),
+                        ("c", "Configuration"), ("s", "Services"), ("o", "Other"), ("q", "Back")))
+        key = ui.choose("Operations history", scope(group), choices, "Read only · select a record or filter",
+                        tty_read, "Select entry or filter · q back: ", escape="q").strip().lower()
+        if key == "q":
+            return
+        groups = {"a": "all", "r": "release", "b": "backup", "c": "config", "s": "services", "o": "other"}
+        if key in groups:
+            group = groups[key]
+        elif key in {str(i) for i in range(1, len(visible)+1)}:
+            detail(visible[int(key)-1])
+            if tty_read("Enter to return · q back: ").strip().lower() == "q":
+                return
+        else:
+            safe_line("Input", "Choose a listed record or filter.")
 
 
 class Deployment:
@@ -2312,6 +2566,9 @@ class Deployment:
                 safe_line("Rollback", "requires an exact compatible migration history")
             if args.dry_run:
                 safe_line("Secret ownership", candidate.check_owners_read_only())
+                if getattr(args, "preview_details", False):
+                    args.preview_snapshot = release_preview_details(current, candidate, tag, former.name, self.role,
+                                                                    schema_changes, database_change)
             notes = (staged / "NOTES.md").read_text()
             # Only release notes, with terminal control characters removed.
             notes = "".join(c for c in notes if c in "\n\t" or 32 <= ord(c) < 127 or ord(c) > 159)
@@ -2320,7 +2577,16 @@ class Deployment:
                 notes = terminal_style(notes, "text")
             print(notes, flush=True)
             if tag == former.name:
-                self.retain(staged, tag)
+                if getattr(args, "preview_details", False):
+                    # Validate same-version identity without retaining or writing.
+                    retained = self.releases / tag
+                    def identities(root):
+                        return {str(path.relative_to(root)): digest_file(path)
+                                for path in root.rglob("*") if path.is_file()}
+                    demand(identities(checked_dir(retained)) == identities(staged),
+                           "That release version already has different contents")
+                else:
+                    self.retain(staged, tag)
                 notify("Current release matches the candidate.")
                 report.finish("Already on the requested release; no deployment stages run.",
                               details=(("Release", tag), ("Service readiness", "not reverified by this update")),
@@ -2604,10 +2870,13 @@ class Deployment:
                 ask("Type yes to resume the recorded operation.", yes=args.yes)
                 self.resume_update(pending)
 
-    def status(self, *, doctor=False):
-        results = DiagnosticChecks()
+    def status(self, *, doctor=False, interactive=False):
+        results = DiagnosticChecks(interactive=interactive)
         with warning_stream(results):
-            return self._diagnostic_status(results, doctor=doctor)
+            result = self._diagnostic_status(results, doctor=doctor)
+        if interactive:
+            results.review()
+        return result
 
     def _diagnostic_status(self, results, *, doctor):
         report_section("Installation")
@@ -2654,6 +2923,8 @@ class Deployment:
                 if oneoff.lower() != "true":
                     safe_line(f"Container {name}", state)
                     if state in {"restarting", "paused", "dead"}:
+                        if results.interactive:
+                            results.evidence[f"Container {name}"] = state
                         results.note("Attention", f"Container {name}")
                     if state == "running":
                         health = results.check(f"Container {name} health", lambda: container_health(identity))
@@ -2725,6 +2996,12 @@ class Deployment:
         report_section("Result")
         safe_line("Status", "no failed checks" if results.good else "WARNING: incomplete or degraded")
         return 0 if results.good else 1
+
+    def history(self, *, category="all", limit=30, interactive=False):
+        checked_dir(self.root)
+        checked_dir(self.state)
+        rows, skipped, bounded = read_operation_history(self.state / "history.log")
+        show_operation_history(rows, skipped, bounded, category=category, limit=limit, interactive=interactive)
 
     def describe_last_operation(self):
         path = self.state / "history.log"
@@ -3649,7 +3926,7 @@ def maintenance_menu(ui, role, release, pending):
                 return None
             if target != "latest":
                 version(target)
-            return ["update", target, "--attest"] + (["--dry-run"] if key == "p" else [])
+            return ["preview", target, "--attest", "--interactive"] if key == "p" else ["update", target, "--attest"]
         if key == "r" and not pending:
             argv = ["rollback"]
             if role != "single":
@@ -3727,6 +4004,11 @@ def control_menu(deployment, *, plain=False, source_factory=ReleaseSource):
         entries = [MenuEntry("1","Status","Release, containers, configuration","Overview"),
                    MenuEntry("2","Doctor","Read-only readiness checks","Overview")]
         commands = {"1":["status"],"2":["doctor"]}
+        entries.append(MenuEntry("9","Interactive Doctor","Inspect findings from one local diagnostic snapshot","Overview"))
+        commands["9"] = ["doctor", "--interactive"]
+        if release:
+            entries.append(MenuEntry("h","Operations history","Read-only release, backup, config and service journal","Overview"))
+            commands["h"] = ["history", "--interactive"]
         if release and not pending:
             entries += [MenuEntry("3","Configure","Role-aware settings and drafts","Configuration"),
                         MenuEntry("4","Review draft","Read-only preflight, affected services","Configuration"),
@@ -3768,7 +4050,7 @@ def control_menu(deployment, *, plain=False, source_factory=ReleaseSource):
             child = parser().parse_args(commands[key])
             cli_requirements(child)
             result = execute(child, deployment, source_factory)
-            if key in ("1", "2"):
+            if key in ("1", "2", "9"):
                 last_result = result or 0
                 if result:
                     safe_line("Diagnostic result", "Some checks failed. You can review recovery actions in the workspace.")
@@ -3804,8 +4086,21 @@ def parser():
             command.add_argument("--cancel", action="store_true")
         else:
             command.add_argument("--order", choices=["core-first", "edge-first"])
-    for name in ("up", "down", "status", "doctor", "backup", "version", "help"):
+    for name in ("up", "down", "status", "backup", "version", "help"):
         add(name)
+    doctor = add("doctor")
+    doctor.add_argument("--interactive", action="store_true", help="inspect the findings from this read-only snapshot")
+    history = add("history", help="read the existing local operations journal")
+    history.add_argument("--category", choices=["all", *HISTORY_GROUPS, "other"], default="all")
+    history.add_argument("--limit", type=int, choices=range(1, HISTORY_LIMIT+1), default=30, metavar="1..100")
+    history.add_argument("--interactive", action="store_true", help="browse and filter the same journal snapshot")
+    preview = add("preview", help="verify a candidate release and show impact without applying")
+    preview.add_argument("selection", metavar="version|latest")
+    preview.add_argument("--github-token-file", type=Path)
+    preview.add_argument("--sha256", metavar="ARCHIVE_SHA256")
+    preview.add_argument("--attest", action="store_true", help="require GitHub Actions provenance verification")
+    preview.add_argument("--interactive", action="store_true", help="browse the verified manifest references after planning")
+    preview.set_defaults(dry_run=True, yes=False, preview_details=True)
     cleanup = add("cleanup", help="preview safe Docker storage maintenance")
     execution = cleanup.add_mutually_exclusive_group()
     execution.add_argument("--apply", action="store_true", help="require a typed confirmation after preview")
@@ -3874,7 +4169,18 @@ def execute(args, deployment, source_factory=ReleaseSource):
         return 0
     if args.command in {"status", "doctor"}:
         notify("MZT CONTROL  /  " + args.command.upper() if TerminalUI().rich() else "MZT / VPNSHOP", "35")
-        return deployment.status(doctor=args.command == "doctor")
+        return deployment.status(doctor=args.command == "doctor", interactive=getattr(args, "interactive", False))
+    if args.command == "history":
+        deployment.history(category=args.category, limit=args.limit, interactive=args.interactive)
+        return 0
+    if args.command == "preview":
+        # Reuse the exact update planning path including lock, pending-state,
+        # archive verification and compatibility gates, with no apply option.
+        plan = argparse.Namespace(**(vars(args) | {"command": "update", "preview_snapshot": None}))
+        result = execute(plan, deployment, source_factory)
+        if args.interactive and result == 0:
+            review_release_preview(plan.preview_snapshot)
+        return result
     if args.command == "down":
         checked_dir(deployment.root)
         checked_dir(deployment.state)
@@ -3959,7 +4265,7 @@ def mutate(args, deployment, source_factory):
 def cli_requirements(args):
     if args.command != "version":
         demand(os.geteuid() == 0, "Run administrative VPNShop commands with sudo/root")
-        required = () if args.command in {"status", "doctor", "menu"} else ("docker",) if args.command in {"down", "cleanup"} else (
+        required = () if args.command in {"status", "doctor", "menu", "history"} else ("docker",) if args.command in {"down", "cleanup"} else (
             "docker", "curl", "tar", "sha256sum", "openssl", "flock")
         for name in required:
             demand(shutil.which(name), f"Required tool is unavailable: {name}")
