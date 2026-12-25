@@ -1342,7 +1342,7 @@ class UpdatePresentationTests(unittest.TestCase):
         rich, output = self.run_update(rich=True)
         iterator = iter(rich)
         self.assertTrue(all(any(item == previous for item in iterator) for previous in plain))
-        self.assertIn(("Update progress", "■■■■■■■■  8/8 stages complete"), rich)
+        self.assertIn(("Update progress", "8/8 stages complete"), rich)
         self.assertIn(("Manifest images", "1 changed · 6 unchanged"), rich)
         self.assertIn(("Preflight images", "1 pulled · 2 already present"), rich)
         self.assertIn(("Local readiness", "verified; remote ingress not checked"), rich)
@@ -1351,10 +1351,10 @@ class UpdatePresentationTests(unittest.TestCase):
 
     def test_preview_and_already_current_stop_at_planning(self):
         rich, _ = self.run_update(rich=True, dry=True)
-        self.assertIn(("Update progress", "■■  2/2 stages complete"), rich)
+        self.assertIn(("Update progress", "2/2 stages complete"), rich)
         self.assertIn(("Result", "Preview complete; deployment not attempted."), rich)
         rich, _ = self.run_update(rich=True, selection="v2.7.0")
-        self.assertIn(("Update progress", "■■······  2/8 stages complete"), rich)
+        self.assertIn(("Update progress", "2/8 stages complete"), rich)
         self.assertNotIn(("Result", "Update complete"), rich)
 
     def test_failed_readiness_reports_journal_and_never_claims_completion(self):
@@ -1373,7 +1373,7 @@ class UpdatePresentationTests(unittest.TestCase):
         self.assertIn(("Safety backup", "not applicable to Edge"), edge)
         backup, _ = self.run_update(rich=True, db_change=True)
         self.assertIn(("Safety backup", "fixture-backup"), backup)
-        self.assertIn(("Update progress", "■■■■■■■■  8/8 stages complete"), backup)
+        self.assertIn(("Update progress", "8/8 stages complete"), backup)
 
     def test_image_counts_are_unique_and_only_successful_pulls_count(self):
         runtime = object.__new__(cli.Runtime)
@@ -1382,6 +1382,64 @@ class UpdatePresentationTests(unittest.TestCase):
             return SimpleNamespace(returncode=int(args[1] == "image" and args[-1] == "new"), stdout=b"", stderr=b"")
         with patch.object(cli, "call", side_effect=fake), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(runtime.ensure_images(show_progress=True), {"cached": 1, "pulled": 1})
+
+
+class InstallPresentationTests(unittest.TestCase):
+    def run_install(self, rich, fail_at=None):
+        with TemporaryDirectory() as folder:
+            base = Path(folder)
+            deployment = cli.Deployment(base / "installation", base / "vpnshop")
+            source = Mock()
+            source.fetch.return_value = ("v2.7.2", base / "archive")
+            def unpack(archive, staged):
+                (staged / "templates").mkdir()
+                (staged / "templates/env.edge.example").write_text("FIXTURE=true\n")
+                (staged / "vpnshop.sh").write_text("fixture launcher")
+                return {"VPNSHOP_VERSION": "v2.7.2"}, {}, {}
+            records = []
+            with patch.object(cli.TerminalUI, "rich", return_value=rich), \
+                 patch.object(cli, "safe_line", side_effect=lambda label, value: records.append((label, value))), \
+                 patch.object(cli, "unpack", side_effect=unpack), \
+                 patch.object(cli.Deployment, "check_existing_project") as check, \
+                 patch.object(cli.Deployment, "generate") as generate, \
+                 patch.object(cli.Deployment, "copy_cli", autospec=True, side_effect=cli.Deployment.copy_cli) as copy, \
+                 contextlib.redirect_stdout(io.StringIO()):
+                if fail_at == "fetch":
+                    source.fetch.side_effect = cli.ReleaseError("private fixture failure")
+                elif fail_at == "copy":
+                    copy.side_effect = cli.ReleaseError("private fixture failure")
+                if fail_at:
+                    with self.assertRaisesRegex(cli.ReleaseError, "private fixture failure"):
+                        deployment.install("v2.7.2", "edge", source)
+                    self.assertFalse(deployment.binary.exists())
+                    self.assertEqual(deployment.root.exists(), fail_at == "copy")
+                else:
+                    deployment.install("v2.7.2", "edge", source)
+                    self.assertEqual(deployment.binary.read_text(), "fixture launcher")
+                    self.assertEqual(deployment.role, "edge")
+                    self.assertEqual(os.readlink(deployment.root / "current"), "releases/v2.7.2")
+                    check.assert_called_once_with("edge")
+                    generate.assert_called_once()
+                    copy.assert_called_once()
+                return records
+
+    def test_install_real_layout_has_four_truthful_stages_and_preserves_plain(self):
+        plain, rich = self.run_install(False), self.run_install(True)
+        iterator = iter(rich)
+        self.assertTrue(all(any(item == previous for item in iterator) for previous in plain))
+        self.assertEqual([l for l,_ in rich if re.fullmatch(r"Stage [0-9]/4", l)],
+                         ["Stage 1/4", "Stage 2/4", "Stage 3/4", "Stage 4/4"])
+        self.assertIn(("Install progress", "4/4 stages complete"), rich)
+        self.assertIn(("Result", "Installation prepared"), rich)
+        self.assertFalse(any(l == "Install progress" for l,_ in plain))
+
+    def test_install_fetch_and_partial_publish_failures_do_not_claim_success(self):
+        for fail_at, expected in (("fetch", "0/4"), ("copy", "3/4")):
+            with self.subTest(fail_at=fail_at):
+                records = self.run_install(True, fail_at)
+                self.assertIn(("Completed stages", expected), records)
+                self.assertNotIn(("Result", "Installation prepared"), records)
+                self.assertNotIn("private fixture failure", str(records))
 
 
 class StorageMaintenanceTests(unittest.TestCase):
@@ -1657,6 +1715,34 @@ class TerminalPresentationTests(unittest.TestCase):
         plain = TerminalUI(plain=True)
         self.assertEqual(plain.record("Resources db", "CPU 1 cores · RAM 1024 MiB"),
                          f"{'Resources db':<24} CPU 1 cores · RAM 1024 MiB")
+
+    def test_lifecycle_scale_and_notifications_use_shared_palette(self):
+        from vpnshop_terminal import TerminalUI, display_width
+        ui = TerminalUI()
+        strip = lambda value: re.sub(r"\x1b\[[0-9;]*m", "", value)
+        with patch.object(ui, "rich", return_value=True), patch.dict(os.environ, {"TERM": "xterm-256color"}):
+            for width in (44, 74, 80):
+                with patch.object(ui, "width", return_value=width):
+                    stage = ui.record("Stage 4/8", "Prepare images and verify ownership")
+                    for symbol, color in (("●",114), ("◉",183), ("○",246)):
+                        self.assertIn(symbol, strip(stage))
+                        self.assertIn(f"38;5;{color}m", stage)
+                    self.assertEqual(strip(stage).count("●"), 3)
+                    self.assertEqual(strip(stage).splitlines()[1].count("◉"), 1)
+                    self.assertIn("3/8 stages complete", strip(stage))
+                    self.assertIn("Stage 4/8", strip(stage))
+                    self.assertIn("38;5;203m", ui.record("Stage stopped", "Verify readiness · 7s"))
+                    self.assertIn("38;5;203m", ui.record("Update", "Verify readiness · FAILED"))
+                    self.assertIn("38;5;114m", ui.record("Install", "Publish launcher · OK"))
+                    self.assertIn("38;5;109m", ui.record("Install", "Fetch · still running (10s)"))
+                    self.assertIn("38;5;179m", ui.notification("Confirmation required", "warning"))
+                    self.assertNotIn("◉", strip(ui.record("Install progress", "4/4 stages complete")))
+                    self.assertEqual(strip(ui.record("Install progress", "4/4 stages complete")).count("●"), 4)
+                    for line in strip(stage).splitlines():
+                        self.assertLessEqual(display_width(line), width)
+        plain = TerminalUI(plain=True)
+        self.assertEqual(plain.record("Update", "Fetch · FAILED"), f"{'Update':<24} Fetch · FAILED")
+        self.assertEqual(plain.notification("Confirmed", "ok"), "Confirmed")
 
     def test_plain_menu_is_readable_narrow_and_escapes_untrusted_metadata(self):
         from vpnshop_terminal import TerminalUI, MenuEntry, display_width

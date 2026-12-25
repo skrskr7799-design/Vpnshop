@@ -455,6 +455,15 @@ db_identity() {
   docker inspect "$(container db)" | jq -c '.[0] | {Id, started: .State.StartedAt, mounts: (.Mounts | sort_by(.Destination))}'
 }
 update_candidate() {
+  if [[ ${1:-plain} == rich ]]; then
+    python3 "$harness" preview-pty sudo -n env -u NO_COLOR -u VPNSHOP_PLAIN TERM=xterm-256color \
+      python3 "$harness" run --archive "$bundle" "$cli" update "$candidate" --yes | tee "$tmp/update-rich-pty"
+    grep -F 'MZT CONTROL / UPDATE' "$tmp/update-rich-pty"
+    grep -F '8/8 stages complete' "$tmp/update-rich-pty"
+    grep -F 'Update complete' "$tmp/update-rich-pty"
+    grep -F 'Verify service readiness' "$tmp/update-rich-pty"
+    return
+  fi
   if ! sudo -n python3 "$harness" run --archive "$bundle" "$cli" update "$candidate" --yes \
       >"$tmp/update-launcher.log" 2>&1; then
     cat "$tmp/update-launcher.log"
@@ -652,7 +661,15 @@ if ! $patch; then
   bundle="$tmp/compatible/vpnshop-deploy-$candidate.tar.gz"
   deployment_snapshot web >"$tmp/unchanged"
   old_web=$(container web)
-  update_candidate
+  # Use the installed candidate's actual launcher in a handset-width PTY
+  # for planning and the existing compatible update, preserving the snapshot.
+  python3 "$harness" preview-pty sudo -n env -u NO_COLOR -u VPNSHOP_PLAIN TERM=xterm-256color \
+    python3 "$harness" run --archive "$bundle" "$cli" update "$candidate" --dry-run | tee "$tmp/update-preview-pty"
+  grep -F '2/2 stages complete' "$tmp/update-preview-pty"
+  grep -F 'Preview complete; deployment not attempted.' "$tmp/update-preview-pty"
+  deployment_snapshot web >"$tmp/preview-unchanged"
+  cmp "$tmp/unchanged" "$tmp/preview-unchanged"
+  update_candidate rich
   assert_web "$candidate"
   [[ $(container web) != "$old_web" ]]
   deployment_snapshot web >"$tmp/updated"
@@ -883,6 +900,23 @@ docker network ls -q --filter label=com.docker.compose.project=vpnshop-single | 
 docker volume ls -q --filter label=com.docker.compose.project=vpnshop-single | xargs -r docker volume rm >/dev/null
 sudo -n mv "$root" "$tmp/previous-install"
 sudo -n rm "$cli"
+
+heading "Clean Edge preparation with a handset-width terminal"
+# Disposable CI runner, no Edge services are started. Preserve existing
+# Single install --configure acceptance separately.
+[[ -z $(docker ps -aq --filter label=com.docker.compose.project=vpnshop-edge) ]]
+python3 "$harness" preview-pty sudo -n env -u NO_COLOR -u VPNSHOP_PLAIN TERM=xterm-256color \
+  python3 "$harness" run --archive "$bundle" "$tmp/candidate/vpnshop.sh" install "$candidate" --role edge | tee "$tmp/install-rich-pty"
+grep -F 'MZT CONTROL / INSTALL' "$tmp/install-rich-pty"
+grep -F '4/4 stages complete' "$tmp/install-rich-pty"
+grep -F 'Installation prepared' "$tmp/install-rich-pty"
+sudo -n grep -Fx edge "$root/state/role"
+[[ $(sudo -n readlink "$root/current") == "releases/$candidate" ]]
+[[ $(sudo -n sha256sum "$cli" | cut -d ' ' -f1) == "$(sha256sum "$tmp/candidate/vpnshop.sh" | cut -d ' ' -f1)" ]]
+[[ -z $(docker ps -aq --filter label=com.docker.compose.project=vpnshop-edge) ]]
+sudo -n mv "$root" "$tmp/rich-edge-install"
+sudo -n rm "$cli"
+end
 
 heading "Clean candidate install and initial configure with a real terminal"
 sudo -n setfacl -m d:u::rwx,d:g::rwx,d:o::rwx /opt
