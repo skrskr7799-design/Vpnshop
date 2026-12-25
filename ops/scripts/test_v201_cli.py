@@ -1047,6 +1047,127 @@ class ConfigurationTests(unittest.TestCase):
         self.assertRegex(display, r"public-api internal readiness +ready")
         self.assertIn("CPU 0.75 cores · RAM 256 MiB", display)
 
+    def diagnostic_presentation(self, *, rich, doctor=True, degraded=False, pending=False, edge=False):
+        role = "edge" if edge else "single"
+        cli.atomic(self.deployment.state / "role", (role + "\n").encode())
+        model = {"PUBLIC_HOST": "shop.example.test", "ADMIN_HOSTNAME": "admin.example.test",
+                 "PUBLIC_BIND_IP": "127.0.0.1", "ADMIN_BIND_IP": "127.0.0.1",
+                 "PUBLIC_TLS_PORT": "18443", "ADMIN_TLS_PORT": "18444", "ADMIN_ACCESS_MODE": "local",
+                 "ADMIN_2FA_POLICY": "required", "PUBLIC_INGRESS_MODE": "external-http",
+                 "V2_PUBLIC_INGRESS_PORT": "18080"}
+        workloads = [["b" * 64, "public-edge", "running", "False"],
+                     ["f" * 64, "setup", "exited", "True"]]
+        if not edge:
+            workloads += [["a" * 64, "db", "running", "False"],
+                          ["c" * 64, "public-api", "running", "False"],
+                          ["d" * 64, "billing", "exited", "False"]]
+        runtime = Mock()
+        runtime.role = role
+        runtime.settings = model
+        runtime.flags = set()
+        runtime.services = {"public-edge": {"cpus": 0.75, "mem_limit": 268435456}}
+        if not edge:
+            runtime.services["db"] = {"cpus": 0.75, "mem_limit": 268435456}
+            runtime.services["public-api"] = {"cpus": 0.75, "mem_limit": 268435456, "environment": {}}
+        runtime.env = {"VPNSHOP_RESOURCE_PROFILE": "small"}
+        runtime.resolve_billing.return_value = "not-applicable" if edge else ("unknown" if degraded else "empty")
+        runtime.containers.return_value = {}
+        runtime.drift.return_value = {"public-edge": "b" * 64} if degraded else {}
+        runtime.unexpected_live.return_value = []
+        runtime.check_owners_read_only.return_value = "NOT CHECKED: namespace mapping is verified at deployment time"
+        runtime.history = {"migration": "checksum"}
+        runtime.inventory.return_value = ({"old": "checksum"} if degraded else runtime.history, 1, 170000)
+        runtime.check_attachments.return_value = "OK: checked 1/1 active services (running only)"
+        runtime.listeners.return_value = {"public-edge": [("127.0.0.1", 18080)]}
+        runtime.active.return_value = list(runtime.services)
+        runtime.listener_collisions.return_value = ([], [], False)
+        runtime.ingress_endpoint.return_value = ("127.0.0.1", 18080, "shop.example.test", "external-http")
+        runtime.sql.side_effect = ["128MB shared_buffers, 4MB work_mem", "t" if degraded else "f"]
+        runtime.config = {"networks": {}}
+        runtime.secrets = self.deployment.secrets
+        if pending:
+            self.deployment.set_pending({"operation": "update", "source": self.release.name,
+                                         "target": self.release.name}, "starting")
+        records = []
+        def docker(args, **kwargs):
+            if "NanoCpus" in " ".join(args):
+                return SimpleNamespace(stdout=b"750000000 0 0 268435456")
+            if args[1:2] == ["version"] or args[1:2] == ["compose"]:
+                return SimpleNamespace(stdout=b"24.0.0")
+            return SimpleNamespace(stdout=b"")
+        history = []
+        with patch.object(cli.TerminalUI, "rich", return_value=rich), \
+             patch.object(cli, "safe_line", side_effect=lambda label, value: records.append((label, value))), \
+             patch.object(cli, "manifest", return_value=({"GIT_SHA": "a" * 40, "VPNSHOP_VERSION": self.release.name}, {}, {})), \
+             patch.object(self.deployment, "diagnostic_settings", return_value=(preflight, model, {"admin-tls"})), \
+             patch.object(self.deployment, "verify_config_material"), \
+             patch.object(cli, "Runtime", return_value=runtime), \
+             patch.object(cli, "project_containers", return_value=workloads), \
+             patch.object(cli, "call", side_effect=docker) as calls, \
+             patch.object(cli, "host_interfaces", return_value={"lo": [ipaddress.ip_interface("127.0.0.1/8")]}), \
+             patch.object(cli, "observed_ingress_peers", return_value=[]), \
+             patch.object(cli, "container_health", return_value="starting" if degraded else "healthy"), \
+             patch.object(cli, "probe_container_readiness"), \
+             patch.object(cli, "check_tcp_listener"), \
+             patch.object(cli, "served_certificate"), \
+             patch.object(cli, "certificate_expiry", return_value="WARNING: expires within 14 days" if degraded else "valid"), \
+             patch.object(cli, "docker_network_overlaps", return_value=[]), \
+             patch.object(cli.shutil, "which", return_value="/usr/bin/tool"), \
+             patch.object(cli.shutil, "disk_usage", return_value=SimpleNamespace(free=100*1024*1024)), \
+             contextlib.redirect_stdout(io.StringIO()):
+            result = cli.execute(cli.parser().parse_args(["doctor" if doctor else "status"]), self.deployment)
+            history = calls.call_args_list
+        return result, records, history, runtime.mock_calls
+
+    def test_diagnostic_summary_keeps_original_records_and_no_extra_probes(self):
+        for doctor in (False, True):
+            for degraded in (False, True):
+                with self.subTest(doctor=doctor, degraded=degraded):
+                    plain, rich = (self.diagnostic_presentation(rich=style, doctor=doctor, degraded=degraded)
+                                   for style in (False, True))
+                    self.assertEqual(plain[0], rich[0])
+                    self.assertEqual(plain[0], int(degraded))
+                    self.assertEqual(plain[2:], rich[2:])
+                    iterator = iter(rich[1])
+                    self.assertTrue(all(any(item == previous for item in iterator) for previous in plain[1]))
+                    summary = dict(rich[1])
+                    self.assertIn(("Container states", "3 running · 1 exited"), rich[1])
+                    self.assertIn(("Remote access", "not verified by this command"), rich[1])
+                    self.assertNotIn("Outcome", dict(plain[1]))
+                    if degraded:
+                        self.assertIn("Running configuration", summary["Failed (2)"])
+                        self.assertIn("PostgreSQL migrations", summary["Failed (2)"])
+                        self.assertIn("Container public-api health", next(v for k, v in rich[1] if k.startswith("Attention (")))
+                        self.assertIn("Billing financial state", next(v for k, v in rich[1] if k.startswith("Not checked (")))
+                        if doctor:
+                            self.assertIn("Payment follow-up", next(v for k, v in rich[1] if k.startswith("Attention (")))
+                    else:
+                        self.assertFalse(any(k.startswith("Failed (") for k, v in rich[1]))
+                        self.assertTrue(summary["Outcome"].startswith("No failed checks"))
+
+    def test_edge_and_pending_summary_never_invents_database_failure(self):
+        result, records, _, _ = self.diagnostic_presentation(rich=True, edge=True, pending=True)
+        self.assertEqual(result, 1)
+        self.assertIn(("Failed (1)", "Pending"), records)
+        self.assertIn(("PostgreSQL server", "NOT APPLICABLE"), records)
+        self.assertIn(("Container states", "1 running"), records)
+        self.assertIn("vpnshop recover", dict(records)["Next"])
+        self.assertIn("NOT APPLICABLE", dict(records)["PostgreSQL server"])
+
+    def test_diagnostic_index_does_not_interpret_arbitrary_data_or_change_warning_exit(self):
+        with patch.object(cli.TerminalUI, "rich", return_value=True), \
+             patch.object(cli, "safe_line") as output, contextlib.redirect_stdout(io.StringIO()):
+            results = cli.DiagnosticChecks()
+            results.check("Release", lambda: "ERROR: arbitrary metadata")
+            results.check("Certificate", lambda: "WARNING: soon", interpret=True)
+            results.check("Route", lambda: "NOT CHECKED: ACL", interpret=True)
+            results.check("Database", lambda: "NOT APPLICABLE", interpret=True)
+            results.summary(doctor=True)
+            self.assertTrue(results.good)
+            output.assert_any_call("Attention (1)", "Certificate")
+            output.assert_any_call("Not checked (1)", "Route")
+            self.assertFalse(any(c.args[0].startswith("Failed (") for c in output.call_args_list))
+
     def test_tcp_port_collision_considers_ipv4_ipv6_wildcards_and_port(self):
         def bind(ip, port=443):
             return ipaddress.ip_address(ip), port
@@ -1101,6 +1222,328 @@ class ConfigurationTests(unittest.TestCase):
         cli.atomic(self.deployment.binary, cli.CONFIG_LIFECYCLE.encode())
         self.deployment.check_release_launcher(self.release)
         self.assertFalse(self.deployment.release_has_config_lifecycle(self.release))
+
+class UpdatePresentationTests(unittest.TestCase):
+    def run_update(self, *, rich, dry=False, fail=False, role="single", db_change=False, selection="v2.7.1", reject=False):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            deployment = cli.Deployment(root, root / "vpnshop")
+            for directory in (deployment.state, deployment.releases):
+                directory.mkdir(mode=0o700)
+            cli.atomic(deployment.state / "role", (role + "\n").encode())
+            former = deployment.releases / "v2.7.0"
+            former.mkdir(mode=0o700)
+            (former / "NOTES.md").write_text("Fixture release notes\n")
+            (former / "vpnshop.sh").write_text(cli.CONFIG_LIFECYCLE)
+            deployment.switch("current", former)
+            values = {key: "old-" + key for key in cli.IMAGE_KEYS.values()}
+            current, candidate = Mock(), Mock()
+            current.values = values
+            candidate.values = values if selection == former.name else values | {cli.IMAGE_KEYS["application"]: "new-app"}
+            if db_change:
+                candidate.values[cli.IMAGE_KEYS["db"]] = "new-db"
+            for runtime in (current, candidate):
+                runtime.history = {"migration": "checksum"}
+                runtime.inventory.return_value = (runtime.history, 10, 170000)
+                runtime.containers.return_value = {"db": {"State": "running"}}
+            candidate.metadata = {"coordination": "coordinated"}
+            candidate.ensure_images.return_value = {"pulled": 1, "cached": 2}
+            candidate.check_owners_read_only.return_value = "OK"
+            if fail:
+                candidate.verify_live.side_effect = cli.ReleaseError("fixture private body")
+            def stage(_, source, directory, args):
+                staged = directory / "release"
+                staged.mkdir(mode=0o700)
+                (staged / "NOTES.md").write_text("Fixture release notes\n")
+                (staged / "vpnshop.sh").write_text(cli.CONFIG_LIFECYCLE)
+                return staged, selection
+            def manifest(path):
+                return ({"VPNSHOP_VERSION": path.name, "MIGRATION_TREE": "tree"}, {}, {})
+            records = []
+            arguments = ["update", selection, "--yes"] + (["--dry-run"] if dry else [])
+            args = cli.parser().parse_args(arguments)
+            with patch.object(cli.TerminalUI, "rich", return_value=rich), \
+                 patch.object(cli, "safe_line", side_effect=lambda label, value: records.append((label, value))), \
+                 patch.object(cli, "manifest", side_effect=manifest), \
+                 patch.object(cli, "Runtime", side_effect=lambda _, path, **kw: current if path == former else candidate), \
+                 patch.object(deployment, "stage", side_effect=stage), \
+                 patch.object(deployment, "verify_layout"), \
+                 patch.object(deployment, "min_space"), \
+                 patch.object(deployment, "record_existing_config"), \
+                 patch.object(deployment, "backup", return_value="fixture-backup"), \
+                 patch.object(deployment, "backup_record"), \
+                 patch.object(cli, "ask", side_effect=cli.ReleaseError("Operation was not confirmed") if reject else None) as ask, \
+                 contextlib.redirect_stdout(io.StringIO()) as output:
+                if fail or reject:
+                    with self.assertRaises(cli.ReleaseError):
+                        cli.execute(args, deployment, source_factory=Mock())
+                else:
+                    self.assertEqual(cli.execute(args, deployment, source_factory=Mock()), 0)
+                if dry or reject:
+                    self.assertEqual(deployment.pointer("current"), former)
+                    candidate.ensure_images.assert_not_called()
+                    candidate.start.assert_not_called()
+                    self.assertIsNone(deployment.read_pending())
+                    self.assertFalse(deployment.binary.exists())
+                elif fail:
+                    self.assertEqual(deployment.read_pending()["phase"], "starting")
+                    self.assertEqual(deployment.pointer("current").name, selection)
+                    self.assertFalse(deployment.binary.exists())
+                else:
+                    self.assertIsNone(deployment.read_pending())
+                    self.assertEqual(deployment.pointer("current").name, selection)
+                    if selection != former.name:
+                        self.assertEqual(deployment.pointer("previous"), former)
+                        self.assertEqual(deployment.binary.read_text(), cli.CONFIG_LIFECYCLE)
+                        candidate.verify_live.assert_called_once()
+                if dry:
+                    ask.assert_not_called()
+                return records, output.getvalue()
+
+    def test_update_rich_preserves_plain_records_and_shows_real_stage_and_image_totals(self):
+        plain, _ = self.run_update(rich=False)
+        rich, output = self.run_update(rich=True)
+        iterator = iter(rich)
+        self.assertTrue(all(any(item == previous for item in iterator) for previous in plain))
+        self.assertIn(("Update progress", "■■■■■■■■  8/8 stages complete"), rich)
+        self.assertIn(("Manifest images", "1 changed · 6 unchanged"), rich)
+        self.assertIn(("Preflight images", "1 pulled · 2 already present"), rich)
+        self.assertIn(("Local readiness", "verified; remote ingress not checked"), rich)
+        self.assertIn("Fixture release notes", output)
+        self.assertFalse(any(label == "Update progress" for label, _ in plain))
+
+    def test_preview_and_already_current_stop_at_planning(self):
+        rich, _ = self.run_update(rich=True, dry=True)
+        self.assertIn(("Update progress", "■■  2/2 stages complete"), rich)
+        self.assertIn(("Result", "Preview complete; deployment not attempted."), rich)
+        rich, _ = self.run_update(rich=True, selection="v2.7.0")
+        self.assertIn(("Update progress", "■■······  2/8 stages complete"), rich)
+        self.assertNotIn(("Result", "Update complete"), rich)
+
+    def test_failed_readiness_reports_journal_and_never_claims_completion(self):
+        rich, output = self.run_update(rich=True, fail=True)
+        self.assertIn(("Completed stages", "6/8"), rich)
+        self.assertIn(("Recovery journal", "update · starting"), rich)
+        self.assertIn(("Current release", "v2.7.1"), rich)
+        self.assertNotIn(("Result", "Update complete"), rich)
+        self.assertNotIn("fixture private body", str(rich) + output)
+
+    def test_confirmation_rejection_and_edge_and_backup_are_truthful(self):
+        rejected, _ = self.run_update(rich=True, reject=True)
+        self.assertIn(("Completed stages", "2/8"), rejected)
+        self.assertIn(("Recovery journal", "none"), rejected)
+        edge, _ = self.run_update(rich=True, role="edge")
+        self.assertIn(("Safety backup", "not applicable to Edge"), edge)
+        backup, _ = self.run_update(rich=True, db_change=True)
+        self.assertIn(("Safety backup", "fixture-backup"), backup)
+        self.assertIn(("Update progress", "■■■■■■■■  8/8 stages complete"), backup)
+
+    def test_image_counts_are_unique_and_only_successful_pulls_count(self):
+        runtime = object.__new__(cli.Runtime)
+        runtime.config = {"services": {"api": {"image": "same"}, "worker": {"image": "same"}, "web": {"image": "new"}}}
+        def fake(args, **kwargs):
+            return SimpleNamespace(returncode=int(args[1] == "image" and args[-1] == "new"), stdout=b"", stderr=b"")
+        with patch.object(cli, "call", side_effect=fake), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(runtime.ensure_images(show_progress=True), {"cached": 1, "pulled": 1})
+
+
+class StorageMaintenanceTests(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name)
+        self.deployment = cli.Deployment(root, root / "vpnshop")
+        for directory in (root, self.deployment.state, self.deployment.releases, self.deployment.secrets,
+                          self.deployment.backups, self.deployment.config.parent):
+            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        cli.atomic(self.deployment.state / "role", b"single\n")
+        self.refs = {}
+        for release, digest in (("v2.7.0", "a"), ("v2.6.9", "b"), ("v2.6.8", "c")):
+            path = self.deployment.releases / release
+            path.mkdir(mode=0o700)
+            self.refs[release] = dict({"VPNSHOP_VERSION": release},
+                **{key: f"{cli.STORAGE_REPOSITORY}/{kind}@sha256:{digest * 64}" for kind, key in cli.IMAGE_KEYS.items()})
+        self.manifest = patch.object(cli, "manifest", side_effect=lambda path: (self.refs[path.name], {}, {}))
+        self.manifest.start()
+        self.addCleanup(self.manifest.stop)
+        self.deployment.switch("current", self.deployment.releases / "v2.7.0")
+        self.deployment.switch("previous", self.deployment.releases / "v2.6.9")
+        cli.atomic(self.deployment.state / "last-successful-release", b"v2.6.8\n")
+        self.images = {}
+        self.containers = {}
+        self.calls = []
+        self.refuse = set()
+        self.add_image("a", "a")  # current
+        self.add_image("b", "b")  # previous
+        self.add_image("c", "c")  # last successful
+        self.add_image("d", "d")  # eligible old, used by eligible container
+        self.add_image("e", "e")  # eligible unused
+        self.add_image("f", "f", tags=["foreign:latest"])  # foreign alias
+        self.add_image("1", "1")  # foreign container attachment
+        self.add_image("2", "2")  # writable/data volume
+        self.add_image("3", "3")  # database service
+        self.add_image("4", "4", digests=[])  # no immutable ownership proof
+        self.add_image("5", "5")  # running
+        self.add_image("6", "6")  # other installation
+        self.add_image("7", "a")  # same protected digest with other image ID
+        self.add_container("d", "d")
+        self.add_container("1", "1", project="unrelated")
+        self.add_container("2", "2", mounts=[["volume", False]])
+        self.add_container("3", "3", service="db")
+        self.add_container("5", "5", state="running")
+        self.add_container("6", "6", directory="/srv/other")
+        self.add_container("a", "a")  # stopped current image
+        self.add_container("b", "b")  # stopped rollback image
+        self.add_container("c", "c")  # stopped last successful image
+
+    def add_image(self, identity, digest, tags=None, digests=None):
+        identity = "sha256:" + identity * 64
+        ref = f"{cli.STORAGE_REPOSITORY}/web@sha256:{digest * 64}"
+        self.images[identity] = [identity, tags or [], [ref] if digests is None else digests, 1024 ** 2]
+
+    def add_container(self, identity, image, *, state="exited", project="vpnshop-single", directory=None,
+                      service="web", mounts=None, readonly=True, oneoff="False"):
+        identity *= 64
+        self.containers[identity] = [identity, "sha256:" + image * 64, state, readonly, project,
+                                     directory or str(self.deployment.root), service, oneoff, mounts or []]
+
+    def fake_docker(self, args, **kwargs):
+        if args[1:2] == ["--host"]:
+            self.assertEqual(args[2], "unix:///var/run/docker.sock")
+            self.assertNotIn("DOCKER_CONTEXT", kwargs["env"])
+            self.assertNotIn("DOCKER_HOST", kwargs["env"])
+            args = [args[0], *args[3:]]
+        else:
+            self.assertEqual(args[1:3], ["context", "inspect"])
+        self.calls.append(args)
+        command = args[1:3]
+        def response(value="", status=0):
+            return SimpleNamespace(stdout=value.encode(), stderr=b"", returncode=status)
+        if command == ["context", "inspect"]:
+            return response("unix:///var/run/docker.sock")
+        if args[1] == "info":
+            return response(json.dumps(str(self.deployment.root)) + "\t" + json.dumps("fixture-daemon"))
+        if command == ["system", "df"]:
+            return response("\n".join("\t".join(json.dumps(x) for x in
+                (kind, "1", "0", "1MB", "1MB (100%)"))
+                for kind in ("Images", "Containers", "Local Volumes", "Build Cache")))
+        if command == ["builder", "prune"]:
+            return response("Total reclaimed space: 1MB\n")
+        objects = self.images if args[1] == "image" else self.containers
+        if args[2] == "ls":
+            identities = objects
+            if "--filter" in args:
+                image = args[-1].removeprefix("ancestor=")
+                identities = [identity for identity, fields in objects.items() if fields[1] == image]
+            return response("\n".join(identities))
+        if args[2] == "inspect":
+            return response("\n".join("\t".join(json.dumps(field) for field in objects[identity])
+                                        for identity in args[5:]))
+        if args[2] == "rm":
+            identity = args[-1]
+            if identity in self.refuse:
+                return response(status=1)
+            del objects[identity]
+            return response(identity)
+        raise AssertionError("Unexpected Docker call " + str(args[:3]))
+
+    def run_cleanup(self, *args, confirm=None):
+        with patch.object(cli, "call", side_effect=self.fake_docker), \
+             patch.object(cli, "ask", side_effect=confirm) as approval, \
+             patch.dict(os.environ, {"DOCKER_HOST": "", "DOCKER_CONTEXT": ""}), \
+             contextlib.redirect_stdout(io.StringIO()) as output:
+            result = cli.execute(cli.parser().parse_args(["cleanup", *args]), self.deployment)
+        return result, output.getvalue(), approval.call_args_list
+
+    def rm_calls(self):
+        return [command for command in self.calls if command[2:3] == ["rm"] or command[1:3] == ["builder", "prune"]]
+
+    def test_preview_is_read_only_and_combined_removal_uses_only_confirmed_exact_ids(self):
+        old_images, old_containers = set(self.images), set(self.containers)
+        result, output, approval = self.run_cleanup()
+        self.assertEqual((result, approval, self.rm_calls()), (0, [], []))
+        self.assertIn("Preview only; no objects deleted", output)
+        self.assertIn("v2.6.8, v2.6.9, v2.7.0", output)
+        self.assertIn("shared layers", output)
+        self.assertEqual((set(self.images), set(self.containers)), (old_images, old_containers))
+        result, output, approval = self.run_cleanup("--apply")
+        self.assertEqual(result, 0)
+        self.assertEqual(approval[0].kwargs["phrase"], "cleanup")
+        self.assertEqual(self.rm_calls(), [["docker", "container", "rm", "d" * 64],
+                           ["docker", "image", "rm", "--no-prune", "sha256:" + "d" * 64],
+                           ["docker", "image", "rm", "--no-prune", "sha256:" + "e" * 64]])
+        self.assertEqual(set(self.images), old_images - {"sha256:" + x * 64 for x in ("d", "e")})
+        self.assertEqual(set(self.containers), old_containers - {"d" * 64})
+        self.assertIn("Removed containers", output)
+        self.assertIn("Observed free-space change", output)
+
+    def test_independent_scopes_and_refused_container_keep_image(self):
+        self.refuse.add("d" * 64)
+        result, output, _ = self.run_cleanup("--apply")
+        self.assertEqual(result, 1)
+        self.assertIn("sha256:" + "d" * 64, self.images)
+        self.assertIn("d" * 64, self.containers)
+        self.assertIn("Skipped image", output)
+        self.assertNotIn(["docker", "image", "rm", "--no-prune", "sha256:" + "d" * 64], self.rm_calls())
+        self.refuse.clear()
+        self.calls.clear()
+        self.run_cleanup("--apply", "--images-only")
+        self.assertEqual(self.rm_calls(), [])
+        self.run_cleanup("--apply", "--containers-only")
+        self.assertEqual(self.rm_calls(), [["docker", "container", "rm", "d" * 64]])
+        self.assertIn("sha256:" + "d" * 64, self.images)
+
+    def test_plan_mutation_and_rejection_abort_before_removal(self):
+        def mutate(*args, **kwargs):
+            self.add_container("e", "e", project="foreign")
+        with self.assertRaisesRegex(cli.ReleaseError, "plan changed"):
+            self.run_cleanup("--apply", confirm=mutate)
+        self.assertEqual(self.rm_calls(), [])
+        with self.assertRaisesRegex(cli.ReleaseError, "cancelled"):
+            self.run_cleanup("--apply", confirm=cli.ReleaseError("cancelled"))
+        self.assertEqual(self.rm_calls(), [])
+
+    def test_cache_is_separate_explicit_scope_and_pending_blocks_every_scope(self):
+        self.assertEqual(self.run_cleanup("--build-cache-only")[2], [])
+        self.assertEqual(self.rm_calls(), [])
+        result, output, approval = self.run_cleanup("--build-cache-only", "--apply")
+        self.assertEqual(result, 0)
+        self.assertIn("Host-wide", output)
+        self.assertEqual(approval[0].kwargs["phrase"], "cache")
+        self.assertEqual(self.rm_calls(), [["docker", "builder", "prune", "--filter", "until=168h", "--force"]])
+        self.deployment.set_pending({"operation": "update", "source": "v2.6.9", "target": "v2.7.0"}, "starting")
+        self.calls.clear()
+        for arguments in ((), ("--apply",), ("--build-cache-only", "--apply")):
+            with self.assertRaisesRegex(cli.ReleaseError, "operation is interrupted"):
+                self.run_cleanup(*arguments)
+        self.assertEqual(self.calls, [])
+
+    def test_malformed_inventory_fails_closed_and_remote_docker_rejected(self):
+        self.images["sha256:" + "d" * 64][2] = "unknown payload"
+        with self.assertRaisesRegex(cli.ReleaseError, "Invalid Docker image metadata"):
+            self.run_cleanup("--apply")
+        self.assertEqual(self.rm_calls(), [])
+        with patch.dict(os.environ, {"DOCKER_HOST": "tcp://remote:2375"}), \
+             patch.object(cli, "call") as docker, self.assertRaisesRegex(cli.ReleaseError, "local Docker socket"):
+            cli.storage_local_endpoint()
+        docker.assert_not_called()
+
+    def test_targeted_cleanup_never_promotes_ineligible_objects(self):
+        self.run_cleanup("--apply", "--images-only", "--image-id", "sha256:" + "a" * 64)
+        self.run_cleanup("--apply", "--containers-only", "--container-id", "a" * 64)
+        self.assertFalse(self.rm_calls())
+        self.run_cleanup("--apply", "--images-only", "--image-id", "sha256:" + "e" * 64)
+        self.assertEqual(self.rm_calls(), [["docker", "image", "rm", "--no-prune", "sha256:" + "e" * 64]])
+        with self.assertRaisesRegex(cli.ReleaseError, "--image-id requires"):
+            self.run_cleanup("--apply", "--image-id", "sha256:" + "d" * 64)
+
+    def test_storage_menu_routes_to_selected_scope_without_automatic_yes(self):
+        ui = Mock()
+        for choice, argv in (("p", ["cleanup"]), ("a", ["cleanup", "--apply"]),
+            ("i", ["cleanup", "--apply", "--images-only"]), ("k", ["cleanup", "--build-cache-only", "--apply"]), ("q", None)):
+            ui.choose.return_value = choice
+            self.assertEqual(cli.storage_menu(ui), argv)
+
 
 class TerminalPresentationTests(unittest.TestCase):
     def test_plain_menu_is_readable_narrow_and_escapes_untrusted_metadata(self):

@@ -194,6 +194,69 @@ def progress(label, *, interval=10, operation="Update"):
 
 
 
+
+class UpdateReport:
+    """Supplement the existing transcript; only an interactive TTY gets stages.
+
+    The bar counts completed groups, not elapsed work or downloaded bytes.
+    No timing, progress or recovery state is persisted by the presentation.
+    """
+    def __init__(self, *, dry_run=False):
+        self.enabled = TerminalUI().rich()
+        self.total = 2 if dry_run else 8
+        self.started = self.stage_started = monotonic()
+        self.done = 0
+        self.active = None
+
+    def advance(self, label):
+        if not self.enabled:
+            return
+        self.complete_stage()
+        self.active = label
+        self.stage_started = monotonic()
+        bar = "■" * self.done + "·" * (self.total - self.done)
+        if self.done == 0:
+            report_section("Update progress")
+        safe_line(f"Stage {self.done + 1}/{self.total}", f"{bar}  {label}")
+
+    def complete_stage(self):
+        if self.active is not None:
+            self.done += 1
+            safe_line("Stage complete", f"{self.active} · {int(monotonic() - self.stage_started)}s")
+            self.active = None
+
+    def finish(self, outcome):
+        if not self.enabled:
+            return
+        self.complete_stage()
+        bar = "■" * self.done + "·" * (self.total - self.done)
+        safe_line("Update progress", f"{bar}  {self.done}/{self.total} stages complete")
+        safe_line("Result", outcome)
+        safe_line("Elapsed", f"{int(monotonic() - self.started)}s")
+
+    def failed(self, deployment):
+        if not self.enabled:
+            return
+        if self.active is not None:
+            safe_line("Stage stopped", f"{self.active} · {int(monotonic() - self.stage_started)}s")
+        safe_line("Completed stages", f"{self.done}/{self.total}")
+        safe_line("Elapsed", f"{int(monotonic() - self.started)}s")
+        try:
+            pending = deployment.read_pending()
+        except Exception:
+            pending = None
+            safe_line("Recovery journal", "NOT CHECKED: use vpnshop status")
+        else:
+            safe_line("Recovery journal", f"{pending['operation']} · {pending['phase']}" if pending else "none")
+        try:
+            current = deployment.pointer("current", required=False)
+        except Exception:
+            safe_line("Current release", "NOT CHECKED: use vpnshop status")
+        else:
+            safe_line("Current release", current.name if current else "none")
+        safe_line("Next", "Run vpnshop status; if an operation is pending, follow vpnshop recover guidance.")
+
+
 def ask(prompt, *, yes=False, phrase="yes", retry=False):
     if yes:
         return
@@ -305,6 +368,311 @@ def project_containers(project, env=None):
     return rows
 
 
+# Cleanup never trusts a name alone. The exact release namespace, repository
+# digest, full Docker object ID and all container references form the plan.
+STORAGE_IMAGE_ID = r"sha256:[0-9a-f]{64}"
+STORAGE_REPOSITORY = "ghcr.io/" + REPOSITORY.lower()
+STORAGE_DIGEST = re.escape(STORAGE_REPOSITORY) + r"/(" + "|".join(IMAGE_KEYS) + r")@sha256:" + HEX
+STORAGE_TAG = re.escape(STORAGE_REPOSITORY) + r"/(" + "|".join(IMAGE_KEYS) + r"):[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}"
+STORAGE_STATELESS = {"web": "web", "admin": "admin", "public-edge": "edge", "admin-edge": "edge",
+                     "core-gateway": "edge", "public-api": "application", "admin-api": "application",
+                     "worker": "application", "notifications": "application", "billing": "application",
+                     "exporter": "application"}
+
+
+STORAGE_SOCKET = ContextVar("storage_socket", default=None)
+
+
+def storage_call(args, **kwargs):
+    endpoint = STORAGE_SOCKET.get()
+    demand(endpoint is not None, "Docker storage endpoint has not been verified")
+    environment = {key: value for key, value in os.environ.items()
+                   if key not in {"DOCKER_CONTEXT", "DOCKER_HOST", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH"}}
+    return call(["docker", "--host", endpoint, *args[1:]], env=environment, **kwargs)
+
+
+def storage_ids(kind):
+    output = storage_call(["docker", kind, "ls", "--all", "--quiet", "--no-trunc"], timeout=60).stdout.decode()
+    pattern = STORAGE_IMAGE_ID if kind == "image" else HEX
+    ids = set(output.split())
+    demand(all(matches(pattern, identity) for identity in ids), "Invalid Docker storage inventory")
+    return sorted(ids)
+
+
+def storage_inspect(kind, ids):
+    # Select fields before they leave Docker; never collect env, commands,
+    # credential values, or whole label/mount inventories.
+    fields = ((".Id", ".RepoTags", ".RepoDigests", ".Size") if kind == "image" else
+              (".Id", ".Image", ".State.Status", ".HostConfig.ReadonlyRootfs",
+               '(index .Config.Labels "com.docker.compose.project")',
+               '(index .Config.Labels "com.docker.compose.project.working_dir")',
+               '(index .Config.Labels "com.docker.compose.service")',
+               '(index .Config.Labels "com.docker.compose.oneoff")'))
+    template = "\t".join("{{json " + field + "}}" for field in fields)
+    if kind == "container":
+        # Only flags/types, never the source/destination of a mounted secret.
+        template += '\t[{{range $i,$m := .Mounts}}{{if $i}},{{end}}[{{json $m.Type}},{{json $m.RW}}]{{end}}]'
+    records = {}
+    for start in range(0, len(ids), 64):
+        output = storage_call(["docker", kind, "inspect", "--format", template, *ids[start:start+64]],
+                      timeout=60).stdout.decode()
+        for line in output.splitlines():
+            values = [json.loads(field) for field in line.split("\t")]
+            demand(len(values) == (4 if kind == "image" else 9), "Invalid Docker storage inspect record")
+            identity = values[0]
+            demand(identity in ids and identity not in records, "Unexpected storage object identity")
+            if kind == "image":
+                _, tags, digests, size = values
+                demand(all(items is None or (isinstance(items, list) and all(isinstance(item, str) for item in items))
+                           for items in (tags, digests)) and type(size) is int and size >= 0,
+                       "Invalid Docker image metadata")
+                records[identity] = (tuple(sorted(tags or [])), tuple(sorted(digests or [])), size)
+            else:
+                _, image, state, readonly, project, directory, service, oneoff, mounts = values
+                project, directory, service, oneoff = ("" if item is None else item
+                                                      for item in (project, directory, service, oneoff))
+                demand(matches(STORAGE_IMAGE_ID, image) and isinstance(state, str) and type(readonly) is bool
+                       and all(isinstance(item, str) for item in (project, directory, service, oneoff))
+                       and isinstance(mounts, list) and all(isinstance(mount, list) and len(mount) == 2
+                           and isinstance(mount[0], str) and type(mount[1]) is bool for mount in mounts),
+                       "Invalid Docker container metadata")
+                records[identity] = (image, state, readonly, project, directory, service, oneoff,
+                                     tuple(sorted(tuple(mount) for mount in mounts)))
+    demand(set(records) == set(ids), "Docker storage inventory changed; retry cleanup preview")
+    return records
+
+
+def storage_usage():
+    template = "\t".join("{{json ." + key + "}}" for key in ("Type", "TotalCount", "Active", "Size", "Reclaimable"))
+    output = storage_call(["docker", "system", "df", "--format", template], timeout=120).stdout.decode()
+    expected = {"Images", "Containers", "Local Volumes", "Build Cache"}
+    rows = {}
+    for line in output.splitlines():
+        kind, *values = (json.loads(field) for field in line.split("\t"))
+        demand(kind in expected and kind not in rows and len(values) == 4, "Unexpected Docker storage category")
+        demand(all(isinstance(value, str) and len(value) <= 80 and
+                   matches(r"[0-9A-Za-z. %()/-]+", value) for value in values), "Invalid Docker storage usage")
+        rows[kind] = f"{values[2]} · {values[0]} total, {values[1]} active · reclaimable {values[3]}"
+    demand(set(rows) == expected, "Docker storage report incomplete")
+    return rows
+
+
+def storage_show_usage(rows, title):
+    report_section(title)
+    safe_line("Storage scope", "Docker host totals; reclaimable includes other projects")
+    for kind, value in rows.items():
+        safe_line(kind, value)
+
+
+def storage_owned(image, protected):
+    tags, digests, _ = image
+    # Require immutable positive ownership. Retain untagged/unknown/local-only
+    # images, foreign aliases and any alias of a protected digest.
+    return bool(digests and all(matches(STORAGE_DIGEST, ref) for ref in digests)
+                and all(matches(STORAGE_TAG, ref) for ref in tags)
+                and not any(ref.rsplit("@", 1)[-1] in protected for ref in digests))
+
+
+def storage_protection(deployment):
+    current = deployment.pointer("current")
+    former = deployment.pointer("previous", required=False)
+    targets = {current.name: current}
+    if former:
+        targets[former.name] = former
+    last = deployment.state / "last-successful-release"
+    if os.path.lexists(last):
+        name = version(private_regular(last))
+        targets[name] = checked_dir(deployment.releases / name)
+    refs = set()
+    for name, target in targets.items():
+        values = manifest(target)[0]
+        demand(values["VPNSHOP_VERSION"] == name, "Release protection manifest/version mismatch")
+        refs.update(values[key].rsplit("@", 1)[-1] for key in IMAGE_KEYS.values())
+    return tuple(sorted(targets)), frozenset(refs)
+
+
+def storage_plan(deployment, *, images, containers):
+    protected = storage_protection(deployment)
+    known = storage_inspect("image", storage_ids("image"))
+    all_containers = storage_inspect("container", storage_ids("container"))
+    # Image aliases may change after a release was pulled. Protect by digest
+    # across repositories and by the actual image ID used by every container.
+    owned = {identity: row for identity, row in known.items() if storage_owned(row, protected[1])}
+    removable = {}
+    if containers:
+        for identity, row in all_containers.items():
+            image, state, readonly, project, directory, service, oneoff, mounts = row
+            logical = STORAGE_STATELESS.get(service)
+            if (state == "exited" and readonly and project == deployment.project
+                    and directory == str(deployment.root) and oneoff.lower() == "false"
+                    and logical and image in owned
+                    and all(ref.startswith(f"{STORAGE_REPOSITORY}/{logical}@") for ref in owned[image][1])
+                    and all(kind in {"bind", "tmpfs"} and not writable for kind, writable in mounts)):
+                removable[identity] = row
+    used = {row[0] for identity, row in all_containers.items() if identity not in removable}
+    candidates = {identity: row for identity, row in owned.items() if identity not in used} if images else {}
+    return protected, removable, candidates
+
+
+def storage_show_plan(plan):
+    protected, containers, images = plan
+    report_section("Cleanup plan")
+    safe_line("Protected releases", ", ".join(protected[0]))
+    safe_line("Stopped containers", len(containers))
+    for identity, row in containers.items():
+        safe_line("Container", f"{row[5]} · {identity} · exited, read-only")
+    safe_line("Unused image candidates", len(images))
+    for identity, (_, digests, size) in images.items():
+        safe_line("Image", f"{identity} · {size / (1024 * 1024):.1f} MiB · " + ", ".join(digests))
+    safe_line("Candidate image size", f"{sum(row[2] for row in images.values()) / (1024 * 1024):.1f} MiB (shared layers; not actual reclaimable space)")
+    safe_line("Excluded", "current/rollback, referenced or foreign images, unknown ownership, database, data mounts, volumes, backups")
+
+
+def storage_local_endpoint():
+    # This is destructive maintenance using local release metadata, not a way
+    # to clean an arbitrarily selected remote Docker daemon.
+    allowed = {"unix:///var/run/docker.sock", "unix:///run/docker.sock"}
+    override = os.environ.get("DOCKER_HOST")
+    demand(not override or override in allowed, "Cleanup requires the local Docker socket")
+    endpoint = call(["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], timeout=15).stdout.decode().strip()
+    demand(endpoint in allowed, "Cleanup requires the local Docker socket")
+    token = STORAGE_SOCKET.set(endpoint)
+    try:
+        template = "{{json .DockerRootDir}}\t{{json .ID}}"
+        output = storage_call(["docker", "info", "--format", template], timeout=15).stdout.decode().strip()
+        root, daemon = (json.loads(field) for field in output.split("\t"))
+        demand(isinstance(root, str) and Path(root).is_absolute() and Path(root).is_dir()
+               and isinstance(daemon, str) and bool(daemon), "Docker data filesystem or identity is not available locally")
+        return endpoint, root, daemon
+    finally:
+        STORAGE_SOCKET.reset(token)
+
+
+def storage_filesystem(root):
+    usage = shutil.disk_usage(root)
+    safe_line("Docker filesystem", f"{usage.free / (1024 ** 3):.2f} GiB free of {usage.total / (1024 ** 3):.2f} GiB")
+    return usage.free
+
+
+def storage_after(root, free):
+    storage_show_usage(storage_usage(), "Storage after cleanup")
+    current = storage_filesystem(root)
+    safe_line("Observed free-space change", f"{(current - free) / (1024 ** 2):+.1f} MiB (includes concurrent host activity)")
+
+
+def storage_cleanup(deployment, args):
+    demand(not deployment.read_pending(), "An operation is interrupted. Run vpnshop status and vpnshop recover.")
+    demand(args.image_id is None or (args.images_only and matches(STORAGE_IMAGE_ID, args.image_id)),
+           "--image-id requires --images-only and a full sha256 image ID")
+    demand(args.container_id is None or (args.containers_only and matches(HEX, args.container_id)),
+           "--container-id requires --containers-only and a full container ID")
+    endpoint = storage_local_endpoint()
+    token = STORAGE_SOCKET.set(endpoint[0])
+    try:
+        return storage_cleanup_local(deployment, args, endpoint)
+    finally:
+        STORAGE_SOCKET.reset(token)
+
+
+def storage_cleanup_local(deployment, args, endpoint):
+    root = endpoint[1]
+    usage = storage_usage()
+    storage_show_usage(usage, "Storage before cleanup")
+    free = storage_filesystem(root)
+    if args.build_cache_only:
+        report_section("Build cache")
+        safe_line("Scope", "Host-wide dangling build cache older than 7 days; not limited to VPNShop")
+        safe_line("Estimate", "Docker reports aggregate reclaimable cache, not the exact age-filtered amount")
+        if not args.apply:
+            safe_line("Result", "Preview only; no objects deleted")
+            return 0
+        ask("Type cache to delete host-wide dangling build cache older than seven days.", phrase="cache")
+        demand(storage_local_endpoint() == endpoint, "Docker endpoint changed after confirmation; nothing deleted.")
+        result = storage_call(["docker", "builder", "prune", "--filter", "until=168h", "--force"], timeout=300)
+        reclaimed = [line for line in result.stdout.decode().splitlines()
+                     if matches(r"Total reclaimed space: [0-9.]+[A-Za-z]+", line)]
+        safe_line("Cache result", reclaimed[-1] if reclaimed else "completed; see measured storage totals")
+        storage_after(root, free)
+        return 0
+    images, containers = not args.containers_only, not args.images_only
+    def selected_plan():
+        protected, candidates, image_candidates = storage_plan(deployment, images=images, containers=containers)
+        if args.container_id:
+            candidates = {identity: row for identity, row in candidates.items() if identity == args.container_id}
+        if args.image_id:
+            image_candidates = {identity: row for identity, row in image_candidates.items() if identity == args.image_id}
+        return protected, candidates, image_candidates
+
+    plan = selected_plan()
+    storage_show_plan(plan)
+    if not args.apply:
+        safe_line("Result", "Preview only; no objects deleted")
+        return 0
+    if not plan[1] and not plan[2]:
+        safe_line("Result", "No eligible objects; nothing deleted")
+        return 0
+    ask("Review the exact candidate IDs above. Type cleanup to remove only these objects.", phrase="cleanup")
+    demand(storage_local_endpoint() == endpoint and selected_plan() == plan,
+           "Cleanup plan changed after confirmation; run preview again. Nothing deleted.")
+    removed_containers = removed_images = 0
+    skipped = 0
+    report_section("Cleanup execution")
+    try:
+        for identity, expected in plan[1].items():
+            # Revalidate just before mutation; never stop a workload or remove
+            # volumes. Docker's non-forced remove rejects a newly running object.
+            image = storage_inspect("image", [expected[0]]).get(expected[0])
+            logical = STORAGE_STATELESS[expected[5]]
+            if (storage_inspect("container", [identity]).get(identity) != expected
+                    or not storage_owned(image, plan[0][1])
+                    or not all(ref.startswith(f"{STORAGE_REPOSITORY}/{logical}@") for ref in image[1])):
+                skipped += 1
+                safe_line("Skipped container", identity + " · no longer eligible")
+                continue
+            result = storage_call(["docker", "container", "rm", identity], check=False, timeout=60)
+            if result.returncode:
+                skipped += 1
+                safe_line("Skipped container", identity + " · Docker refused removal")
+            else:
+                removed_containers += 1
+                safe_line("Removed container", identity)
+        # A refused container removal can keep its image live. Rebuild the plan
+        # but never silently add objects that were absent from the confirmed plan.
+        fresh = storage_plan(deployment, images=images, containers=False)
+        demand(fresh[0] == plan[0], "Protected releases changed; image cleanup stopped.")
+        for identity, expected in plan[2].items():
+            if fresh[2].get(identity) != expected or storage_inspect("image", [identity]).get(identity) != expected:
+                skipped += 1
+                safe_line("Skipped image", identity + " · no longer eligible")
+                continue
+            used = storage_call(["docker", "container", "ls", "--all", "--quiet", "--no-trunc",
+                         "--filter", "ancestor=" + identity], timeout=60).stdout.decode().split()
+            demand(all(matches(HEX, item) for item in used), "Invalid Docker ancestor inventory")
+            if used:
+                skipped += 1
+                safe_line("Skipped image", identity + " · container reference found")
+                continue
+            # --no-prune protects unrelated untagged parent images. No force or
+            # system/image/volume/container prune is ever used for this operation.
+            result = storage_call(["docker", "image", "rm", "--no-prune", identity], check=False, timeout=120)
+            if result.returncode or identity in storage_ids("image"):
+                skipped += 1
+                safe_line("Skipped image", identity + " · retained or Docker refused removal")
+            else:
+                removed_images += 1
+                safe_line("Removed image", identity)
+    except (ReleaseError, OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+        safe_line("Cleanup stopped", "Inventory or Docker changed; any prior successful removals remain in effect")
+        raise
+    finally:
+        report_section("Cleanup result")
+        safe_line("Removed containers", removed_containers)
+        safe_line("Removed images", removed_images)
+        safe_line("Skipped candidates", skipped)
+    storage_after(root, free)
+    return int(bool(skipped))
+
+
 def tcp_address(address):
     local = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(address, address)
     return f"[{local}]" if ":" in local else local
@@ -369,14 +737,38 @@ def docker_network_overlaps(project, expected, interfaces):
 
 
 class DiagnosticChecks:
+    """Stream the original evidence while indexing actionable local findings."""
     def __init__(self):
         self.good = True
+        self.rich = TerminalUI().rich()
+        self.findings = {"Failed": {}, "Attention": {}, "Not checked": {}}
+        self.pending = None
+        self.workloads = None
+        self.started = monotonic() if self.rich else None
 
-    def check(self, label, action, *, render=str):
+    def note(self, kind, label):
+        if self.rich:
+            self.findings[kind][label] = None
+
+    def fail(self, label):
+        self.good = False
+        self.note("Failed", label)
+
+    def record(self, label, value, *, interpret=False):
+        safe_line(label, value)
+        # Interpret only the controlled diagnostic messages at explicit call
+        # sites, never arbitrary configuration, versions or history text.
+        if interpret and self.rich and isinstance(value, str):
+            if value.startswith("WARNING:"):
+                self.note("Attention", label)
+            elif "NOT CHECKED" in value:
+                self.note("Not checked", label)
+
+    def check(self, label, action, *, render=str, interpret=False):
         try:
             result = action()
             if render is not None:
-                safe_line(label, render(result))
+                self.record(label, render(result), interpret=interpret)
             return result
         except ReleaseError as problem:
             self.unavailable(label, str(problem), error=True)
@@ -390,7 +782,48 @@ class DiagnosticChecks:
 
     def unavailable(self, label, reason, *, error=False):
         safe_line(label, ("ERROR: " if error else "NOT CHECKED: ") + reason)
-        self.good &= not error
+        if error:
+            self.fail(label)
+        else:
+            self.note("Not checked", label)
+
+    def summary(self, *, doctor):
+        if not self.rich:
+            return
+        report_section("Diagnostic summary")
+        safe_line("Scope", "local Doctor checks" if doctor else "local Status snapshot; use Doctor for deeper checks")
+        # The original result/exit code describes failed checks, not whether
+        # warnings, intentionally unavailable or remote checks have passed.
+        outcome = ("Requires attention" if not self.good else
+                   "No failed checks; review observations" if self.findings["Attention"] else
+                   "No failed checks; some checks not performed" if self.findings["Not checked"] else "No failed checks")
+        safe_line("Outcome", outcome)
+        for kind, labels in self.findings.items():
+            # A check can acquire multiple observations; a failure takes
+            # precedence over attention, while a partial check stays visible.
+            if kind == "Attention":
+                labels = {label: None for label in labels if label not in self.findings["Failed"]}
+            if labels:
+                safe_line(f"{kind} ({len(labels)})", " · ".join(labels))
+        if self.workloads is not None:
+            states = {}
+            for _, _, state, oneoff in self.workloads:
+                if oneoff.lower() != "true":
+                    states[state] = states.get(state, 0) + 1
+            safe_line("Container states", " · ".join(f"{count} {state}" for state, count in sorted(states.items(),
+                      key=lambda item: (item[0] != "running", item[0]))) or "no regular project containers")
+        if self.pending:
+            if self.pending["operation"] == "restore" and self.pending["phase"] == RESTORE_REVIEW:
+                safe_line("Next", "Review restore reconciliation; follow the restore-finish guidance above.")
+            else:
+                safe_line("Next", "Review the pending operation and vpnshop recover guidance before other changes.")
+        elif not self.good:
+            safe_line("Next", "Review the failed records above." if doctor else
+                      "Review the failed records above; run vpnshop doctor for deeper local checks.")
+        elif self.findings["Attention"]:
+            safe_line("Next", "Review the attention records above before making changes.")
+        safe_line("Remote access", "not verified by this command")
+        safe_line("Elapsed", f"{int(monotonic() - self.started)}s")
 
 
 def check_tcp_listener(ip, port):
@@ -503,15 +936,19 @@ class Runtime:
             return call(["docker", "image", "inspect", reference], check=False).returncode == 0
 
         startup = operation == "Up"
+        cached_count = pulled_count = 0
         if startup:
             with progress("Check required images", operation=operation):
+                original_count = len(references)
                 references = [reference for reference in references if not cached(reference)]
+                cached_count = original_count - len(references)
             if not references:
                 safe_line(operation, "Pull images · SKIPPED (all required images already present)")
         for index, reference in enumerate(references, 1):
             associated = tuple(name for name in sorted(definitions) if definitions[name]["image"] == reference)
             position = f"{index}/{len(references)}"
             if not startup and cached(reference):
+                cached_count += 1
                 if show_progress:
                     safe_line(operation, f"Image {position} already present · {', '.join(associated)}")
                 continue
@@ -520,8 +957,10 @@ class Runtime:
             try:
                 with pulling:
                     call(["docker", "pull", reference], timeout=900, stage="pull", services=associated)
+                pulled_count += 1
             except OperationError as failure:
                 raise OperationError("pull", ", ".join(associated), failure.code, str(failure).partition(": ")[2]) from None
+        return {"cached": cached_count, "pulled": pulled_count}
 
     def compose(self, *args, timeout=180, input=None, stdin=None, stdout=subprocess.PIPE, check=True, stage=None, services=()):
         return call(self.command + list(args), env=self.env, timeout=timeout, input=input, stdin=stdin,
@@ -1674,10 +2113,20 @@ class Deployment:
         return encrypted, info
 
     def update(self, args, source):
+        report = UpdateReport(dry_run=args.dry_run)
+        try:
+            return self._update(args, source, report)
+        except BaseException:
+            report.failed(self)
+            raise
+
+    def _update(self, args, source, report):
+        report.advance("Acquire verified release")
         former = self.pointer("current")
         with tempfile.TemporaryDirectory(prefix=".candidate-", dir=self.root) as tmp:
             with progress("Fetch release and verify archive"):
                 staged, tag = self.stage(args.selection, source, Path(tmp), args)
+            report.advance("Validate configuration and rollout plan")
             with progress("Validate current and candidate configuration"):
                 current = Runtime(self, former, read_only=True)
                 candidate = Runtime(self, staged, read_only=True)
@@ -1712,12 +2161,15 @@ class Deployment:
             if tag == former.name:
                 self.retain(staged, tag)
                 notify("Current release matches the candidate.")
+                report.finish("Already on the requested release; no deployment stages run.")
                 return
             demand(tuple(map(int, tag[1:].split("."))) > tuple(map(int, former.name[1:].split("."))),
                    "Use rollback for a previous release")
             if args.dry_run:
                 notify("Dry run complete. Registry pulls and deployment changes were skipped.", "33")
+                report.finish("Preview complete; deployment not attempted.")
                 return
+            report.advance("Confirm rollout")
             ask("Type yes to apply this update.", yes=args.yes)
             if schema_changes or database_change:
                 ask("Database changes may require a forward fix or restore. Type the target release to authorize.",
@@ -1725,17 +2177,28 @@ class Deployment:
             if candidate.metadata["coordination"] == "coordinated" and self.role != "single":
                 ask("Follow the coordinated Core/Edge sequence in NOTES.md.",
                     phrase=tag, retry=True)
+            report.advance("Prepare images and verify ownership")
             with progress("Check required images"):
-                candidate.ensure_images(show_progress=True)
+                image_counts = candidate.ensure_images(show_progress=True)
             with progress("Verify secret ownership for the candidate"):
                 candidate.validate_owners()
+            report.advance("Record configuration and recovery journal")
             self.record_existing_config(former)
             self.retain(staged, tag)
             pending = {"operation": "update", "source": former.name, "target": tag, "backup": None,
                        "startedAt": clock().isoformat(), "migrations": additions if schema_changes else [],
                        "databaseImageChange": database_change, "changed": changes, "switched": False}
             self.set_pending(pending, "prepared")
-            self.resume_update(pending)
+            self.resume_update(pending, report=report)
+            if report.enabled:
+                report_section("Update summary")
+                safe_line("Release", f"{former.name} → {tag}")
+                safe_line("Manifest images", f"{len(changes)} changed · {len(IMAGE_KEYS) - len(changes)} unchanged")
+                safe_line("Preflight images", f"{image_counts['pulled']} pulled · {image_counts['cached']} already present")
+                safe_line("Safety backup", pending.get("backup") or ("not applicable to Edge" if self.role == "edge" else "not required by this transition"))
+                safe_line("Service reconciliation", "completed; exact container restarts not counted")
+                safe_line("Local readiness", "verified; remote ingress not checked")
+                report.finish("Update complete")
 
     def rollback(self, args):
         former, target = self.pointer("current"), self.pointer("previous")
@@ -1763,7 +2226,9 @@ class Deployment:
         self.set_pending(pending, "prepared")
         self.resume_update(pending)
 
-    def resume_update(self, pending):
+    def resume_update(self, pending, *, report=None):
+        if report is not None:
+            report.advance("Validate target and switch release")
         former, target = (checked_dir(self.releases / pending[key]) for key in ("source", "target"))
         selected = self.pointer("current")
         demand(selected in (former, target), "Current pointer no longer matches pending update")
@@ -1800,10 +2265,14 @@ class Deployment:
         if self.role != "edge":
             with progress("Reconcile monitoring view"):
                 candidate.reconcile_monitor_view()
+        if report is not None:
+            report.advance("Reconcile services and verify readiness")
         with progress("Reconcile Compose services"):
             candidate.start()
         with progress("Verify service readiness"):
             candidate.verify_live()
+        if report is not None:
+            report.advance("Install launcher and finalize recovery journal")
         # Keep the configuration-aware launcher when downgrading to a Direct-only
         # release; use the target's own preflight and artifact checks throughout.
         if self.release_has_config_lifecycle(target) or not self.config_state()["active"]:
@@ -1981,12 +2450,15 @@ class Deployment:
         saved = results.check("Applied configuration", self.config_state,
                               render=lambda value: value["active"] or "not recorded")
         if saved and saved["active"]:
-            results.check("Editable draft", lambda: self.draft_matches(saved["active"]),
-                          render=lambda same: "matches applied" if same else "unapplied changes")
+            same = results.check("Editable draft", lambda: self.draft_matches(saved["active"]),
+                                 render=lambda same: "matches applied" if same else "unapplied changes")
+            if same is False:
+                results.note("Attention", "Editable draft")
         pending = results.check("Pending", self.read_pending,
                                 render=lambda item: f"{item['operation']} · {item['phase']}" if item else "none")
         if pending:
-            results.good = False
+            results.pending = pending
+            results.fail("Pending")
             if pending["operation"] == "restore" and pending["phase"] == RESTORE_REVIEW:
                 results.check("Restore reconciliation", lambda: self.restore_status(pending), render=None)
         results.check("Disk free (MiB)", lambda: shutil.disk_usage(self.root).free // (1024 * 1024))
@@ -1996,7 +2468,10 @@ class Deployment:
         report_section("Runtime and containers")
         if doctor:
             for utility in ("docker", "curl", "openssl", "ip", "ss"):
-                safe_line("Tool " + utility, "available" if shutil.which(utility) else "NOT AVAILABLE")
+                found = shutil.which(utility)
+                safe_line("Tool " + utility, "available" if found else "NOT AVAILABLE")
+                if not found:
+                    results.note("Attention", "Tool " + utility)
 
         docker = results.check("Docker daemon", lambda: call(
             ["docker", "version", "--format", "{{.Server.Version}}"], timeout=12).stdout.decode().strip())
@@ -2005,11 +2480,16 @@ class Deployment:
         workloads = None
         if docker and role:
             workloads = results.check("Project containers", lambda: project_containers(f"vpnshop-{role}"), render=len)
+            results.workloads = workloads
             for identity, name, state, oneoff in workloads or ():
                 if oneoff.lower() != "true":
                     safe_line(f"Container {name}", state)
+                    if state in {"restarting", "paused", "dead"}:
+                        results.note("Attention", f"Container {name}")
                     if state == "running":
-                        results.check(f"Container {name} health", lambda: container_health(identity))
+                        health = results.check(f"Container {name} health", lambda: container_health(identity))
+                        if health == "starting":
+                            results.note("Attention", f"Container {name} health")
                         if doctor and name in {"public-api", "admin-api", "worker", "billing", "notifications"}:
                             results.check(f"{name} internal readiness", lambda: probe_container_readiness(identity, name),
                                           render=lambda _: "ready")
@@ -2035,6 +2515,9 @@ class Deployment:
                                   render=lambda _: "settings and topology policy accepted")
         elif not release or not role:
             results.unavailable("Configuration", "validated release and role required")
+        elif saved is None:
+            # Previously implicit omission; account for it in the rich index.
+            results.note("Not checked", "Configuration")
         if model:
             api, settings, flags = model
             safe_line("Link", settings.get("LINK_MODE", "internal"))
@@ -2042,12 +2525,13 @@ class Deployment:
                 safe_line("Admin access", settings["ADMIN_ACCESS_MODE"])
                 safe_line("Admin 2FA policy", settings["ADMIN_2FA_POLICY"])
         interfaces = results.check("Host interfaces", host_interfaces, render=lambda value: (
-            len(value) if value is not None else "NOT CHECKED: ip is unavailable")) if doctor else None
+            len(value) if value is not None else "NOT CHECKED: ip is unavailable"),
+            interpret=True) if doctor else None
         if doctor and model:
             self.diagnose_listeners(results, role, api, settings, flags, interfaces, bool(docker))
         elif doctor:
             results.unavailable("Configured listeners", "valid settings required")
-            safe_line("External access", "NOT CHECKED: verify from an intended remote client or proxy")
+            results.record("External access", "NOT CHECKED: verify from an intended remote client or proxy", interpret=True)
 
         report_section("Readiness and integrity")
         runtime = None
@@ -2064,8 +2548,9 @@ class Deployment:
             if doctor:
                 results.unavailable("Published port conflicts", "rendered listener mappings unavailable")
         if doctor and docker and role:
-            results.check("Docker subnet overlaps", lambda: self.check_network_overlaps(role, runtime, interfaces))
+            results.check("Docker subnet overlaps", lambda: self.check_network_overlaps(role, runtime, interfaces), interpret=True)
             self.diagnose_resources(results, workloads or (), runtime)
+        results.summary(doctor=doctor)
         report_section("Result")
         safe_line("Status", "no failed checks" if results.good else "WARNING: incomplete or degraded")
         return 0 if results.good else 1
@@ -2138,12 +2623,12 @@ class Deployment:
                               render=lambda _: "served leaf matches configured certificate")
             else:
                 safe_line(service + " served TLS", "NOT APPLICABLE")
-            safe_line(service + " external access", "NOT CHECKED: verify from the intended remote client or proxy")
+            results.record(service + " external access", "NOT CHECKED: verify from the intended remote client or proxy", interpret=True)
         certificates = {"public_cert", "admin_cert", "core_gw_cert", "edge_client_cert", "core_gw_ca", "core_gw_client_ca"}
         inventory = results.check("TLS inventory", api.schema_inventory, render=None)
         for name, roles, condition, *_ in inventory or ():
             if name in certificates and role in roles.split(",") and (condition == "always" or condition in flags):
-                results.check(name + " file", lambda: certificate_expiry(self.secrets / name))
+                results.check(name + " file", lambda: certificate_expiry(self.secrets / name), interpret=True)
 
     def diagnose_runtime(self, results, runtime, revision, backups, *, doctor):
         def mounts():
@@ -2152,10 +2637,15 @@ class Deployment:
                 self.verify_config_material(revision, runtime, require_complete=False)
             return runtime.check_owners_read_only() if doctor else "valid; runtime ownership not checked"
 
-        results.check("Secret mounts", mounts)
-        safe_line("Selected resource profile", runtime.env.get("VPNSHOP_RESOURCE_PROFILE", "NOT CHECKED"))
+        results.check("Secret mounts", mounts, interpret=True)
+        if not doctor:
+            results.note("Not checked", "Runtime ownership")
+        results.record("Selected resource profile", runtime.env.get("VPNSHOP_RESOURCE_PROFILE", "NOT CHECKED"),
+                       interpret=True)
         billing = runtime.resolve_billing()
         if billing != "not-applicable":
+            if billing == "unknown":
+                results.note("Not checked", "Billing financial state")
             safe_line("Billing runtime", {
                 "empty": "disabled · no financial footprint and provider admission closed",
                 "retained": "retained · financial evidence present; provider contract blocked",
@@ -2166,17 +2656,19 @@ class Deployment:
         if listed is not None:
             drift = results.check("Running configuration", runtime.drift,
                                   render=lambda changes: ", ".join(sorted(changes)) if changes else "matches applied")
-            results.good &= not drift
+            if drift:
+                results.fail("Running configuration")
             inactive = results.check("Unexpected running services", runtime.unexpected_live,
                                      render=lambda items: ", ".join(sorted({item[1] for item in items})) or "none")
-            results.good &= not inactive
+            if inactive:
+                results.fail("Unexpected running services")
             if doctor:
-                results.check("Docker attachments", lambda: runtime.check_attachments(listed))
+                results.check("Docker attachments", lambda: runtime.check_attachments(listed), interpret=True)
         if runtime.role != "edge":
             migrations = results.check("PostgreSQL migrations", runtime.inventory,
                                        render=lambda actual: tree_id(actual[0]) if actual[0] == runtime.history else "ERROR: history differs")
-            if migrations:
-                results.good &= migrations[0] == runtime.history
+            if migrations and migrations[0] != runtime.history:
+                results.fail("PostgreSQL migrations")
             if backups:
                 results.check("Backup compatibility", lambda: self.backup_record(backups[-1], runtime), render=lambda _: "OK")
             public_env = runtime.services["public-api"].get("environment", {})
@@ -2186,6 +2678,7 @@ class Deployment:
                       .then(r=>r.json()).then(d=>console.log(JSON.stringify(d)))"""
                     data = json.loads(runtime.compose("exec", "-T", "worker", "node", "-e", script, timeout=10).stdout)
                     if data.get("status") == "pending":
+                        results.note("Not checked", "Remnawave")
                         return "pending"
                     demand(re.fullmatch(r"unknown|[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}", data["version"]) and
                            all(data[key] is None or type(data[key]) is bool for key in ("compatible", "authorized", "squads"))
@@ -2196,8 +2689,11 @@ class Deployment:
                             data[key] = datetime.fromisoformat(data[key].replace("Z", "+00:00")).isoformat()
                     checked = datetime.fromisoformat(data["checkedAt"].replace("Z", "+00:00"))
                     stale = (datetime.now(timezone.utc) - checked).total_seconds() > (120 if data["reason"] else 360)
-                    if doctor and (stale or data["reason"]):
-                        results.good = False
+                    if stale or data["reason"]:
+                        if doctor:
+                            results.fail("Remnawave")
+                        else:
+                            results.note("Attention", "Remnawave")
                     return ("STALE " if stale else "") + " ".join(f"{key}={data[key]}" for key in
                         ("version", "compatible", "authorized", "squads", "checkedAt", "lastSuccess", "reason"))
                 results.check("Remnawave", worker_report)
@@ -2207,7 +2703,8 @@ class Deployment:
                             output = runtime.compose("exec", "-T", name, "node", "dist/panel-check.js", timeout=25)
                             status = output.stdout.decode().strip()
                             demand(re.fullmatch(r"OK|PANEL_[A-Z_]{1,40}", status), "Invalid panel probe")
-                            results.good &= status == "OK"
+                            if status != "OK":
+                                results.fail(name + " Remnawave")
                             return status
                         results.check(service + " Remnawave", probe)
             else:
@@ -2221,15 +2718,19 @@ class Deployment:
         if any(ports.values()):
             conflicts = results.check("Published port conflicts", lambda: runtime.listener_collisions(ports, ports),
                                       render=lambda value: "ERROR: " + ", ".join(f"{name} {ip}:{port}" for name, ip, port in value[0])
-                                      if value[0] else ("none found" if value[2] else "Docker checked; system listeners NOT CHECKED"))
-            results.good &= not (conflicts and conflicts[0])
+                                      if value[0] else ("none found" if value[2] else "Docker checked; system listeners NOT CHECKED"),
+                                      interpret=True)
+            if conflicts and conflicts[0]:
+                results.fail("Published port conflicts")
+                if not conflicts[2]:
+                    results.note("Not checked", "System listeners")
         for service in ("public-edge", "admin-edge"):
             if service not in runtime.services:
                 continue
             mode = runtime.ingress_endpoint(service)[3]
             if mode == "direct":
                 results.check(service + " app route", lambda: runtime.https_health(service),
-                              render=lambda value: "ready" if value else "NOT CHECKED: probe blocked by ACL")
+                              render=lambda value: "ready" if value else "NOT CHECKED: probe blocked by ACL", interpret=True)
             else:
                 results.check(service + " direct-client guard", lambda: runtime.https_health(service, check_internal=False),
                               render=lambda _: "unforwarded request rejected")
@@ -2248,7 +2749,7 @@ class Deployment:
                       (a.id IS NULL AND p."externalId" IS NOT NULL))
                     AND p.status IN ('PENDING','CREATED','SUBMITTING','AWAITING_CUSTOMER','PROCESSING','UNKNOWN'))''')
                 return "WARNING: unresolved payments without a verified adapter" if outstanding == "t" else "none found"
-            results.check("Payment follow-up", payment_followup)
+            results.check("Payment follow-up", payment_followup, interpret=True)
 
     def diagnose_resources(self, results, workloads, runtime):
         for identity, name, _, oneoff in workloads:
@@ -2265,7 +2766,7 @@ class Deployment:
                 expected = runtime.services.get(name) if runtime else None
                 if expected and (cpus != float(expected.get("cpus", 0)) or memory != int(expected.get("mem_limit", 0))):
                     limits += " · DIFFERS from rendered limits"
-                    results.good = False
+                    results.fail(f"Resources {name}")
                 return limits
             results.check(f"Resources {name}", resources)
             if runtime is None:
@@ -3010,6 +3511,29 @@ def maintenance_menu(ui, role, release, pending):
         safe_line("Input", "Choose a listed action.")
 
 
+def storage_menu(ui):
+    entries = [
+        MenuEntry("p", "Preview cleanup", "Inspect Docker usage and exact eligible objects without deleting", "Storage"),
+        MenuEntry("a", "Clean old containers and images", "Preview, then type cleanup to approve the listed objects", "Storage"),
+        MenuEntry("i", "Clean unused images only", "Keep every container, current and rollback images", "Storage"),
+        MenuEntry("c", "Clean old stopped containers only", "Keep every image; never remove data mounts", "Storage"),
+        MenuEntry("b", "Preview build cache", "Host-wide cache totals; separate from VPNShop objects", "Build cache"),
+        MenuEntry("k", "Clean dangling build cache", "Host-wide cache older than seven days; separate typed confirmation", "Build cache"),
+        MenuEntry("q", "Back", "No changes", "Navigation"),
+    ]
+    choices = {"p": [], "a": ["--apply"], "i": ["--apply", "--images-only"],
+               "c": ["--apply", "--containers-only"], "b": ["--build-cache-only"],
+               "k": ["--build-cache-only", "--apply"]}
+    while True:
+        key = ui.choose("Storage maintenance", ("Preview first; no automatic deletion",), entries,
+                        "Current and rollback releases are protected.", tty_read, "Select action · q back: ", escape="q").strip().lower()
+        if key == "q":
+            return None
+        if key in choices:
+            return ["cleanup", *choices[key]]
+        safe_line("Input", "Choose a listed action.")
+
+
 def control_menu(deployment, *, plain=False, source_factory=ReleaseSource):
     """Optional manager. Reuse the existing dispatcher, never invoke a shell."""
     ui = TerminalUI(plain=plain)
@@ -3038,15 +3562,25 @@ def control_menu(deployment, *, plain=False, source_factory=ReleaseSource):
             if role != "edge":
                 entries.append(MenuEntry("6","Create backup","Create a local PostgreSQL backup","Maintenance"))
                 commands["6"]=["backup"]
-        entries.extend([MenuEntry("7","Maintenance & recovery","Guided release, configuration and recovery operations","Maintenance"),
-                        MenuEntry("q","Exit","Return to the shell","Navigation")])
+        entries.append(MenuEntry("7","Maintenance & recovery","Guided release, configuration and recovery operations","Maintenance"))
+        if release and not pending:
+            entries.append(MenuEntry("8", "Storage maintenance", "Preview and safely remove obsolete Docker objects", "Maintenance"))
+        entries.append(MenuEntry("q","Exit","Return to the shell","Navigation"))
         key = ui.choose("Operator workspace",meta,entries,
                         "Existing commands and confirmations remain authoritative.",
                         tty_read,"Select action · q exit: ",default=selected,escape="q").strip().lower()
         selected = key
         if key == "q":
             return last_result
-        if key == "7":
+        if key == "8" and release and not pending:
+            argv = storage_menu(ui)
+            if argv is not None:
+                child = parser().parse_args(argv)
+                cli_requirements(child)
+                result = execute(child, deployment, source_factory)
+                if result:
+                    return result
+        elif key == "7":
             argv = maintenance_menu(ui, role, release, pending)
             if argv is not None:
                 child = parser().parse_args(argv)
@@ -3098,6 +3632,16 @@ def parser():
             command.add_argument("--order", choices=["core-first", "edge-first"])
     for name in ("up", "down", "status", "doctor", "backup", "version", "help"):
         add(name)
+    cleanup = add("cleanup", help="preview safe Docker storage maintenance")
+    execution = cleanup.add_mutually_exclusive_group()
+    execution.add_argument("--apply", action="store_true", help="require a typed confirmation after preview")
+    execution.add_argument("--dry-run", action="store_true", help="preview only (default)")
+    scope = cleanup.add_mutually_exclusive_group()
+    scope.add_argument("--images-only", action="store_true")
+    scope.add_argument("--containers-only", action="store_true")
+    scope.add_argument("--build-cache-only", action="store_true", help="separate host-wide dangling cache scope")
+    cleanup.add_argument("--image-id", help="select one eligible full sha256 ID with --images-only")
+    cleanup.add_argument("--container-id", help="select one eligible full container ID with --containers-only")
     add("restart").add_argument("service", nargs="?")
     config_editor = add("configure")
     config_editor.add_argument("--draft-only", action="store_true", help="edit and save without offering to apply")
@@ -3162,6 +3706,9 @@ def execute(args, deployment, source_factory=ReleaseSource):
         with deployment.lock():
             return mutate(args, deployment, source_factory)
     deployment.verify_layout()
+    if args.command == "cleanup":
+        with deployment.lock():
+            return storage_cleanup(deployment, args)
     if args.command == "config" and args.config_action in {"show", "check", "diff", "history"}:
         deployment.show_config(deployment.pointer("current"), args.config_action)
         return 0
@@ -3237,7 +3784,7 @@ def mutate(args, deployment, source_factory):
 def cli_requirements(args):
     if args.command != "version":
         demand(os.geteuid() == 0, "Run administrative VPNShop commands with sudo/root")
-        required = () if args.command in {"status", "doctor", "menu"} else ("docker",) if args.command == "down" else (
+        required = () if args.command in {"status", "doctor", "menu"} else ("docker",) if args.command in {"down", "cleanup"} else (
             "docker", "curl", "tar", "sha256sum", "openssl", "flock")
         for name in required:
             demand(shutil.which(name), f"Required tool is unavailable: {name}")
