@@ -1047,6 +1047,127 @@ class ConfigurationTests(unittest.TestCase):
         self.assertRegex(display, r"public-api internal readiness +ready")
         self.assertIn("CPU 0.75 cores · RAM 256 MiB", display)
 
+    def diagnostic_presentation(self, *, rich, doctor=True, degraded=False, pending=False, edge=False):
+        role = "edge" if edge else "single"
+        cli.atomic(self.deployment.state / "role", (role + "\n").encode())
+        model = {"PUBLIC_HOST": "shop.example.test", "ADMIN_HOSTNAME": "admin.example.test",
+                 "PUBLIC_BIND_IP": "127.0.0.1", "ADMIN_BIND_IP": "127.0.0.1",
+                 "PUBLIC_TLS_PORT": "18443", "ADMIN_TLS_PORT": "18444", "ADMIN_ACCESS_MODE": "local",
+                 "ADMIN_2FA_POLICY": "required", "PUBLIC_INGRESS_MODE": "external-http",
+                 "V2_PUBLIC_INGRESS_PORT": "18080"}
+        workloads = [["b" * 64, "public-edge", "running", "False"],
+                     ["f" * 64, "setup", "exited", "True"]]
+        if not edge:
+            workloads += [["a" * 64, "db", "running", "False"],
+                          ["c" * 64, "public-api", "running", "False"],
+                          ["d" * 64, "billing", "exited", "False"]]
+        runtime = Mock()
+        runtime.role = role
+        runtime.settings = model
+        runtime.flags = set()
+        runtime.services = {"public-edge": {"cpus": 0.75, "mem_limit": 268435456}}
+        if not edge:
+            runtime.services["db"] = {"cpus": 0.75, "mem_limit": 268435456}
+            runtime.services["public-api"] = {"cpus": 0.75, "mem_limit": 268435456, "environment": {}}
+        runtime.env = {"VPNSHOP_RESOURCE_PROFILE": "small"}
+        runtime.resolve_billing.return_value = "not-applicable" if edge else ("unknown" if degraded else "empty")
+        runtime.containers.return_value = {}
+        runtime.drift.return_value = {"public-edge": "b" * 64} if degraded else {}
+        runtime.unexpected_live.return_value = []
+        runtime.check_owners_read_only.return_value = "NOT CHECKED: namespace mapping is verified at deployment time"
+        runtime.history = {"migration": "checksum"}
+        runtime.inventory.return_value = ({"old": "checksum"} if degraded else runtime.history, 1, 170000)
+        runtime.check_attachments.return_value = "OK: checked 1/1 active services (running only)"
+        runtime.listeners.return_value = {"public-edge": [("127.0.0.1", 18080)]}
+        runtime.active.return_value = list(runtime.services)
+        runtime.listener_collisions.return_value = ([], [], False)
+        runtime.ingress_endpoint.return_value = ("127.0.0.1", 18080, "shop.example.test", "external-http")
+        runtime.sql.side_effect = ["128MB shared_buffers, 4MB work_mem", "t" if degraded else "f"]
+        runtime.config = {"networks": {}}
+        runtime.secrets = self.deployment.secrets
+        if pending:
+            self.deployment.set_pending({"operation": "update", "source": self.release.name,
+                                         "target": self.release.name}, "starting")
+        records = []
+        def docker(args, **kwargs):
+            if "NanoCpus" in " ".join(args):
+                return SimpleNamespace(stdout=b"750000000 0 0 268435456")
+            if args[1:2] == ["version"] or args[1:2] == ["compose"]:
+                return SimpleNamespace(stdout=b"24.0.0")
+            return SimpleNamespace(stdout=b"")
+        history = []
+        with patch.object(cli.TerminalUI, "rich", return_value=rich), \
+             patch.object(cli, "safe_line", side_effect=lambda label, value: records.append((label, value))), \
+             patch.object(cli, "manifest", return_value=({"GIT_SHA": "a" * 40, "VPNSHOP_VERSION": self.release.name}, {}, {})), \
+             patch.object(self.deployment, "diagnostic_settings", return_value=(preflight, model, {"admin-tls"})), \
+             patch.object(self.deployment, "verify_config_material"), \
+             patch.object(cli, "Runtime", return_value=runtime), \
+             patch.object(cli, "project_containers", return_value=workloads), \
+             patch.object(cli, "call", side_effect=docker) as calls, \
+             patch.object(cli, "host_interfaces", return_value={"lo": [ipaddress.ip_interface("127.0.0.1/8")]}), \
+             patch.object(cli, "observed_ingress_peers", return_value=[]), \
+             patch.object(cli, "container_health", return_value="starting" if degraded else "healthy"), \
+             patch.object(cli, "probe_container_readiness"), \
+             patch.object(cli, "check_tcp_listener"), \
+             patch.object(cli, "served_certificate"), \
+             patch.object(cli, "certificate_expiry", return_value="WARNING: expires within 14 days" if degraded else "valid"), \
+             patch.object(cli, "docker_network_overlaps", return_value=[]), \
+             patch.object(cli.shutil, "which", return_value="/usr/bin/tool"), \
+             patch.object(cli.shutil, "disk_usage", return_value=SimpleNamespace(free=100*1024*1024)), \
+             contextlib.redirect_stdout(io.StringIO()):
+            result = cli.execute(cli.parser().parse_args(["doctor" if doctor else "status"]), self.deployment)
+            history = calls.call_args_list
+        return result, records, history, runtime.mock_calls
+
+    def test_diagnostic_summary_keeps_original_records_and_no_extra_probes(self):
+        for doctor in (False, True):
+            for degraded in (False, True):
+                with self.subTest(doctor=doctor, degraded=degraded):
+                    plain, rich = (self.diagnostic_presentation(rich=style, doctor=doctor, degraded=degraded)
+                                   for style in (False, True))
+                    self.assertEqual(plain[0], rich[0])
+                    self.assertEqual(plain[0], int(degraded))
+                    self.assertEqual(plain[2:], rich[2:])
+                    iterator = iter(rich[1])
+                    self.assertTrue(all(any(item == previous for item in iterator) for previous in plain[1]))
+                    summary = dict(rich[1])
+                    self.assertIn(("Container states", "3 running · 1 exited"), rich[1])
+                    self.assertIn(("Remote access", "not verified by this command"), rich[1])
+                    self.assertNotIn("Outcome", dict(plain[1]))
+                    if degraded:
+                        self.assertIn("Running configuration", summary["Failed (2)"])
+                        self.assertIn("PostgreSQL migrations", summary["Failed (2)"])
+                        self.assertIn("Container public-api health", next(v for k, v in rich[1] if k.startswith("Attention (")))
+                        self.assertIn("Billing financial state", next(v for k, v in rich[1] if k.startswith("Not checked (")))
+                        if doctor:
+                            self.assertIn("Payment follow-up", next(v for k, v in rich[1] if k.startswith("Attention (")))
+                    else:
+                        self.assertFalse(any(k.startswith("Failed (") for k, v in rich[1]))
+                        self.assertTrue(summary["Outcome"].startswith("No failed checks"))
+
+    def test_edge_and_pending_summary_never_invents_database_failure(self):
+        result, records, _, _ = self.diagnostic_presentation(rich=True, edge=True, pending=True)
+        self.assertEqual(result, 1)
+        self.assertIn(("Failed (1)", "Pending"), records)
+        self.assertIn(("PostgreSQL server", "NOT APPLICABLE"), records)
+        self.assertIn(("Container states", "1 running"), records)
+        self.assertIn("vpnshop recover", dict(records)["Next"])
+        self.assertIn("NOT APPLICABLE", dict(records)["PostgreSQL server"])
+
+    def test_diagnostic_index_does_not_interpret_arbitrary_data_or_change_warning_exit(self):
+        with patch.object(cli.TerminalUI, "rich", return_value=True), \
+             patch.object(cli, "safe_line") as output, contextlib.redirect_stdout(io.StringIO()):
+            results = cli.DiagnosticChecks()
+            results.check("Release", lambda: "ERROR: arbitrary metadata")
+            results.check("Certificate", lambda: "WARNING: soon", interpret=True)
+            results.check("Route", lambda: "NOT CHECKED: ACL", interpret=True)
+            results.check("Database", lambda: "NOT APPLICABLE", interpret=True)
+            results.summary(doctor=True)
+            self.assertTrue(results.good)
+            output.assert_any_call("Attention (1)", "Certificate")
+            output.assert_any_call("Not checked (1)", "Route")
+            self.assertFalse(any(c.args[0].startswith("Failed (") for c in output.call_args_list))
+
     def test_tcp_port_collision_considers_ipv4_ipv6_wildcards_and_port(self):
         def bind(ip, port=443):
             return ipaddress.ip_address(ip), port

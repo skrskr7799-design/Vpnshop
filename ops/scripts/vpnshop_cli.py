@@ -432,14 +432,38 @@ def docker_network_overlaps(project, expected, interfaces):
 
 
 class DiagnosticChecks:
+    """Stream the original evidence while indexing actionable local findings."""
     def __init__(self):
         self.good = True
+        self.rich = TerminalUI().rich()
+        self.findings = {"Failed": {}, "Attention": {}, "Not checked": {}}
+        self.pending = None
+        self.workloads = None
+        self.started = monotonic() if self.rich else None
 
-    def check(self, label, action, *, render=str):
+    def note(self, kind, label):
+        if self.rich:
+            self.findings[kind][label] = None
+
+    def fail(self, label):
+        self.good = False
+        self.note("Failed", label)
+
+    def record(self, label, value, *, interpret=False):
+        safe_line(label, value)
+        # Interpret only the controlled diagnostic messages at explicit call
+        # sites, never arbitrary configuration, versions or history text.
+        if interpret and self.rich and isinstance(value, str):
+            if value.startswith("WARNING:"):
+                self.note("Attention", label)
+            elif "NOT CHECKED" in value:
+                self.note("Not checked", label)
+
+    def check(self, label, action, *, render=str, interpret=False):
         try:
             result = action()
             if render is not None:
-                safe_line(label, render(result))
+                self.record(label, render(result), interpret=interpret)
             return result
         except ReleaseError as problem:
             self.unavailable(label, str(problem), error=True)
@@ -453,7 +477,48 @@ class DiagnosticChecks:
 
     def unavailable(self, label, reason, *, error=False):
         safe_line(label, ("ERROR: " if error else "NOT CHECKED: ") + reason)
-        self.good &= not error
+        if error:
+            self.fail(label)
+        else:
+            self.note("Not checked", label)
+
+    def summary(self, *, doctor):
+        if not self.rich:
+            return
+        report_section("Diagnostic summary")
+        safe_line("Scope", "local Doctor checks" if doctor else "local Status snapshot; use Doctor for deeper checks")
+        # The original result/exit code describes failed checks, not whether
+        # warnings, intentionally unavailable or remote checks have passed.
+        outcome = ("Requires attention" if not self.good else
+                   "No failed checks; review observations" if self.findings["Attention"] else
+                   "No failed checks; some checks not performed" if self.findings["Not checked"] else "No failed checks")
+        safe_line("Outcome", outcome)
+        for kind, labels in self.findings.items():
+            # A check can acquire multiple observations; a failure takes
+            # precedence over attention, while a partial check stays visible.
+            if kind == "Attention":
+                labels = {label: None for label in labels if label not in self.findings["Failed"]}
+            if labels:
+                safe_line(f"{kind} ({len(labels)})", " · ".join(labels))
+        if self.workloads is not None:
+            states = {}
+            for _, _, state, oneoff in self.workloads:
+                if oneoff.lower() != "true":
+                    states[state] = states.get(state, 0) + 1
+            safe_line("Container states", " · ".join(f"{count} {state}" for state, count in sorted(states.items(),
+                      key=lambda item: (item[0] != "running", item[0]))) or "no regular project containers")
+        if self.pending:
+            if self.pending["operation"] == "restore" and self.pending["phase"] == RESTORE_REVIEW:
+                safe_line("Next", "Review restore reconciliation; follow the restore-finish guidance above.")
+            else:
+                safe_line("Next", "Review the pending operation and vpnshop recover guidance before other changes.")
+        elif not self.good:
+            safe_line("Next", "Review the failed records above." if doctor else
+                      "Review the failed records above; run vpnshop doctor for deeper local checks.")
+        elif self.findings["Attention"]:
+            safe_line("Next", "Review the attention records above before making changes.")
+        safe_line("Remote access", "not verified by this command")
+        safe_line("Elapsed", f"{int(monotonic() - self.started)}s")
 
 
 def check_tcp_listener(ip, port):
@@ -2080,12 +2145,15 @@ class Deployment:
         saved = results.check("Applied configuration", self.config_state,
                               render=lambda value: value["active"] or "not recorded")
         if saved and saved["active"]:
-            results.check("Editable draft", lambda: self.draft_matches(saved["active"]),
-                          render=lambda same: "matches applied" if same else "unapplied changes")
+            same = results.check("Editable draft", lambda: self.draft_matches(saved["active"]),
+                                 render=lambda same: "matches applied" if same else "unapplied changes")
+            if same is False:
+                results.note("Attention", "Editable draft")
         pending = results.check("Pending", self.read_pending,
                                 render=lambda item: f"{item['operation']} · {item['phase']}" if item else "none")
         if pending:
-            results.good = False
+            results.pending = pending
+            results.fail("Pending")
             if pending["operation"] == "restore" and pending["phase"] == RESTORE_REVIEW:
                 results.check("Restore reconciliation", lambda: self.restore_status(pending), render=None)
         results.check("Disk free (MiB)", lambda: shutil.disk_usage(self.root).free // (1024 * 1024))
@@ -2095,7 +2163,10 @@ class Deployment:
         report_section("Runtime and containers")
         if doctor:
             for utility in ("docker", "curl", "openssl", "ip", "ss"):
-                safe_line("Tool " + utility, "available" if shutil.which(utility) else "NOT AVAILABLE")
+                found = shutil.which(utility)
+                safe_line("Tool " + utility, "available" if found else "NOT AVAILABLE")
+                if not found:
+                    results.note("Attention", "Tool " + utility)
 
         docker = results.check("Docker daemon", lambda: call(
             ["docker", "version", "--format", "{{.Server.Version}}"], timeout=12).stdout.decode().strip())
@@ -2104,11 +2175,16 @@ class Deployment:
         workloads = None
         if docker and role:
             workloads = results.check("Project containers", lambda: project_containers(f"vpnshop-{role}"), render=len)
+            results.workloads = workloads
             for identity, name, state, oneoff in workloads or ():
                 if oneoff.lower() != "true":
                     safe_line(f"Container {name}", state)
+                    if state in {"restarting", "paused", "dead"}:
+                        results.note("Attention", f"Container {name}")
                     if state == "running":
-                        results.check(f"Container {name} health", lambda: container_health(identity))
+                        health = results.check(f"Container {name} health", lambda: container_health(identity))
+                        if health == "starting":
+                            results.note("Attention", f"Container {name} health")
                         if doctor and name in {"public-api", "admin-api", "worker", "billing", "notifications"}:
                             results.check(f"{name} internal readiness", lambda: probe_container_readiness(identity, name),
                                           render=lambda _: "ready")
@@ -2134,6 +2210,9 @@ class Deployment:
                                   render=lambda _: "settings and topology policy accepted")
         elif not release or not role:
             results.unavailable("Configuration", "validated release and role required")
+        elif saved is None:
+            # Previously implicit omission; account for it in the rich index.
+            results.note("Not checked", "Configuration")
         if model:
             api, settings, flags = model
             safe_line("Link", settings.get("LINK_MODE", "internal"))
@@ -2141,12 +2220,13 @@ class Deployment:
                 safe_line("Admin access", settings["ADMIN_ACCESS_MODE"])
                 safe_line("Admin 2FA policy", settings["ADMIN_2FA_POLICY"])
         interfaces = results.check("Host interfaces", host_interfaces, render=lambda value: (
-            len(value) if value is not None else "NOT CHECKED: ip is unavailable")) if doctor else None
+            len(value) if value is not None else "NOT CHECKED: ip is unavailable"),
+            interpret=True) if doctor else None
         if doctor and model:
             self.diagnose_listeners(results, role, api, settings, flags, interfaces, bool(docker))
         elif doctor:
             results.unavailable("Configured listeners", "valid settings required")
-            safe_line("External access", "NOT CHECKED: verify from an intended remote client or proxy")
+            results.record("External access", "NOT CHECKED: verify from an intended remote client or proxy", interpret=True)
 
         report_section("Readiness and integrity")
         runtime = None
@@ -2163,8 +2243,9 @@ class Deployment:
             if doctor:
                 results.unavailable("Published port conflicts", "rendered listener mappings unavailable")
         if doctor and docker and role:
-            results.check("Docker subnet overlaps", lambda: self.check_network_overlaps(role, runtime, interfaces))
+            results.check("Docker subnet overlaps", lambda: self.check_network_overlaps(role, runtime, interfaces), interpret=True)
             self.diagnose_resources(results, workloads or (), runtime)
+        results.summary(doctor=doctor)
         report_section("Result")
         safe_line("Status", "no failed checks" if results.good else "WARNING: incomplete or degraded")
         return 0 if results.good else 1
@@ -2237,12 +2318,12 @@ class Deployment:
                               render=lambda _: "served leaf matches configured certificate")
             else:
                 safe_line(service + " served TLS", "NOT APPLICABLE")
-            safe_line(service + " external access", "NOT CHECKED: verify from the intended remote client or proxy")
+            results.record(service + " external access", "NOT CHECKED: verify from the intended remote client or proxy", interpret=True)
         certificates = {"public_cert", "admin_cert", "core_gw_cert", "edge_client_cert", "core_gw_ca", "core_gw_client_ca"}
         inventory = results.check("TLS inventory", api.schema_inventory, render=None)
         for name, roles, condition, *_ in inventory or ():
             if name in certificates and role in roles.split(",") and (condition == "always" or condition in flags):
-                results.check(name + " file", lambda: certificate_expiry(self.secrets / name))
+                results.check(name + " file", lambda: certificate_expiry(self.secrets / name), interpret=True)
 
     def diagnose_runtime(self, results, runtime, revision, backups, *, doctor):
         def mounts():
@@ -2251,10 +2332,15 @@ class Deployment:
                 self.verify_config_material(revision, runtime, require_complete=False)
             return runtime.check_owners_read_only() if doctor else "valid; runtime ownership not checked"
 
-        results.check("Secret mounts", mounts)
-        safe_line("Selected resource profile", runtime.env.get("VPNSHOP_RESOURCE_PROFILE", "NOT CHECKED"))
+        results.check("Secret mounts", mounts, interpret=True)
+        if not doctor:
+            results.note("Not checked", "Runtime ownership")
+        results.record("Selected resource profile", runtime.env.get("VPNSHOP_RESOURCE_PROFILE", "NOT CHECKED"),
+                       interpret=True)
         billing = runtime.resolve_billing()
         if billing != "not-applicable":
+            if billing == "unknown":
+                results.note("Not checked", "Billing financial state")
             safe_line("Billing runtime", {
                 "empty": "disabled · no financial footprint and provider admission closed",
                 "retained": "retained · financial evidence present; provider contract blocked",
@@ -2265,17 +2351,19 @@ class Deployment:
         if listed is not None:
             drift = results.check("Running configuration", runtime.drift,
                                   render=lambda changes: ", ".join(sorted(changes)) if changes else "matches applied")
-            results.good &= not drift
+            if drift:
+                results.fail("Running configuration")
             inactive = results.check("Unexpected running services", runtime.unexpected_live,
                                      render=lambda items: ", ".join(sorted({item[1] for item in items})) or "none")
-            results.good &= not inactive
+            if inactive:
+                results.fail("Unexpected running services")
             if doctor:
-                results.check("Docker attachments", lambda: runtime.check_attachments(listed))
+                results.check("Docker attachments", lambda: runtime.check_attachments(listed), interpret=True)
         if runtime.role != "edge":
             migrations = results.check("PostgreSQL migrations", runtime.inventory,
                                        render=lambda actual: tree_id(actual[0]) if actual[0] == runtime.history else "ERROR: history differs")
-            if migrations:
-                results.good &= migrations[0] == runtime.history
+            if migrations and migrations[0] != runtime.history:
+                results.fail("PostgreSQL migrations")
             if backups:
                 results.check("Backup compatibility", lambda: self.backup_record(backups[-1], runtime), render=lambda _: "OK")
             public_env = runtime.services["public-api"].get("environment", {})
@@ -2285,6 +2373,7 @@ class Deployment:
                       .then(r=>r.json()).then(d=>console.log(JSON.stringify(d)))"""
                     data = json.loads(runtime.compose("exec", "-T", "worker", "node", "-e", script, timeout=10).stdout)
                     if data.get("status") == "pending":
+                        results.note("Not checked", "Remnawave")
                         return "pending"
                     demand(re.fullmatch(r"unknown|[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}", data["version"]) and
                            all(data[key] is None or type(data[key]) is bool for key in ("compatible", "authorized", "squads"))
@@ -2295,8 +2384,11 @@ class Deployment:
                             data[key] = datetime.fromisoformat(data[key].replace("Z", "+00:00")).isoformat()
                     checked = datetime.fromisoformat(data["checkedAt"].replace("Z", "+00:00"))
                     stale = (datetime.now(timezone.utc) - checked).total_seconds() > (120 if data["reason"] else 360)
-                    if doctor and (stale or data["reason"]):
-                        results.good = False
+                    if stale or data["reason"]:
+                        if doctor:
+                            results.fail("Remnawave")
+                        else:
+                            results.note("Attention", "Remnawave")
                     return ("STALE " if stale else "") + " ".join(f"{key}={data[key]}" for key in
                         ("version", "compatible", "authorized", "squads", "checkedAt", "lastSuccess", "reason"))
                 results.check("Remnawave", worker_report)
@@ -2306,7 +2398,8 @@ class Deployment:
                             output = runtime.compose("exec", "-T", name, "node", "dist/panel-check.js", timeout=25)
                             status = output.stdout.decode().strip()
                             demand(re.fullmatch(r"OK|PANEL_[A-Z_]{1,40}", status), "Invalid panel probe")
-                            results.good &= status == "OK"
+                            if status != "OK":
+                                results.fail(name + " Remnawave")
                             return status
                         results.check(service + " Remnawave", probe)
             else:
@@ -2320,15 +2413,19 @@ class Deployment:
         if any(ports.values()):
             conflicts = results.check("Published port conflicts", lambda: runtime.listener_collisions(ports, ports),
                                       render=lambda value: "ERROR: " + ", ".join(f"{name} {ip}:{port}" for name, ip, port in value[0])
-                                      if value[0] else ("none found" if value[2] else "Docker checked; system listeners NOT CHECKED"))
-            results.good &= not (conflicts and conflicts[0])
+                                      if value[0] else ("none found" if value[2] else "Docker checked; system listeners NOT CHECKED"),
+                                      interpret=True)
+            if conflicts and conflicts[0]:
+                results.fail("Published port conflicts")
+                if not conflicts[2]:
+                    results.note("Not checked", "System listeners")
         for service in ("public-edge", "admin-edge"):
             if service not in runtime.services:
                 continue
             mode = runtime.ingress_endpoint(service)[3]
             if mode == "direct":
                 results.check(service + " app route", lambda: runtime.https_health(service),
-                              render=lambda value: "ready" if value else "NOT CHECKED: probe blocked by ACL")
+                              render=lambda value: "ready" if value else "NOT CHECKED: probe blocked by ACL", interpret=True)
             else:
                 results.check(service + " direct-client guard", lambda: runtime.https_health(service, check_internal=False),
                               render=lambda _: "unforwarded request rejected")
@@ -2347,7 +2444,7 @@ class Deployment:
                       (a.id IS NULL AND p."externalId" IS NOT NULL))
                     AND p.status IN ('PENDING','CREATED','SUBMITTING','AWAITING_CUSTOMER','PROCESSING','UNKNOWN'))''')
                 return "WARNING: unresolved payments without a verified adapter" if outstanding == "t" else "none found"
-            results.check("Payment follow-up", payment_followup)
+            results.check("Payment follow-up", payment_followup, interpret=True)
 
     def diagnose_resources(self, results, workloads, runtime):
         for identity, name, _, oneoff in workloads:
@@ -2364,7 +2461,7 @@ class Deployment:
                 expected = runtime.services.get(name) if runtime else None
                 if expected and (cpus != float(expected.get("cpus", 0)) or memory != int(expected.get("mem_limit", 0))):
                     limits += " · DIFFERS from rendered limits"
-                    results.good = False
+                    results.fail(f"Resources {name}")
                 return limits
             results.check(f"Resources {name}", resources)
             if runtime is None:
