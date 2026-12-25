@@ -7,8 +7,8 @@ const native = vi.hoisted(()=>({
 vi.mock("@node-rs/argon2",()=>native);
 afterEach(()=>{vi.unstubAllEnvs();vi.resetModules();vi.clearAllMocks();});
 
-it("configured startup lane admits one native call and refuses the next until completion",async()=>{
-  vi.stubEnv("PASSWORD_ADMISSION_SLOTS","1");
+it.each([undefined, "1"])("startup setting %s admits one native call and refuses the next until completion",async(slots)=>{
+  vi.stubEnv("PASSWORD_ADMISSION_SLOTS",slots);
   vi.resetModules();
   const password=await import("./password");
   await password.verifyAgainstDummy("fixture");
@@ -32,4 +32,13 @@ it("configured startup lane admits one native call and refuses the next until co
     expect(recovered).toContain('mzt_admission_lane_active{lane="password"} 0');
     expect(recovered).toContain('mzt_admission_lane_completed_total{lane="password"} 3');
   }finally{release(true);await Promise.allSettled([pending,denied]);}
+});
+
+it("explicit zero restores legacy native execution",async()=>{
+  vi.stubEnv("PASSWORD_ADMISSION_SLOTS","0");
+  vi.resetModules();
+  const password=await import("./password");
+  expect(password.passwordAdmissionSnapshot()).toBeNull();
+  await expect(Promise.all([password.hashPassword("fixture"),password.hashPassword("fixture")]))
+    .resolves.toEqual(["fixture-hash","fixture-hash"]);
 });

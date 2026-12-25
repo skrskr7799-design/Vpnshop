@@ -478,12 +478,31 @@ class Deployment(unittest.TestCase):
         self.rejects("single", CONFIG["single", "private"] | {"PASSKEY_CUSTOMER_ENABLED": "1"}, "Invalid PASSKEY")
         self.rejects("edge", CONFIG["edge", "private"] | {"PASSKEY_STAFF_ENABLED": "true"}, "unsupported")
 
-    def test_password_admission_is_opt_in_and_role_scoped(self):
+    def test_admission_preflight_defaults_without_docker(self):
+        for role in ("single", "core"):
+            raw = CONFIG[role, "private"]
+            defaults, _, _ = preflight.design(role, raw, Path("/unused"))
+            self.assertEqual(defaults["PUBLIC_PASSWORD_ADMISSION_SLOTS"], "1")
+            self.assertEqual(defaults["ADMIN_PASSWORD_ADMISSION_SLOTS"], "1")
+            self.assertEqual(defaults["READ_ADMISSION_MODE"], "verified-read-v1")
+            legacy, _, _ = preflight.design(role, raw | {
+                "PUBLIC_PASSWORD_ADMISSION_SLOTS": "0", "ADMIN_PASSWORD_ADMISSION_SLOTS": "0",
+                "READ_ADMISSION_MODE": "legacy"}, Path("/unused"))
+            self.assertEqual(legacy["PUBLIC_PASSWORD_ADMISSION_SLOTS"], "0")
+            self.assertEqual(legacy["ADMIN_PASSWORD_ADMISSION_SLOTS"], "0")
+            self.assertEqual(legacy["READ_ADMISSION_MODE"], "legacy")
+        edge, _, _ = preflight.design("edge", CONFIG["edge", "private"], Path("/unused"))
+        self.assertFalse((preflight.PASSWORD_ADMISSION | preflight.READ_ADMISSION) & edge.keys())
+
+    def test_password_admission_default_and_role_scoped(self):
         for role in ("single", "core"):
             base = CONFIG[role, "private"]
             defaults = self.render(role, base)
             for service in ("public-api", "admin-api"):
-                self.assertEqual(defaults["services"][service]["environment"]["PASSWORD_ADMISSION_SLOTS"], "0")
+                self.assertEqual(defaults["services"][service]["environment"]["PASSWORD_ADMISSION_SLOTS"], "1")
+            disabled = self.render(role, base | {"PUBLIC_PASSWORD_ADMISSION_SLOTS": "0", "ADMIN_PASSWORD_ADMISSION_SLOTS": "0"})
+            for service in ("public-api", "admin-api"):
+                self.assertEqual(disabled["services"][service]["environment"]["PASSWORD_ADMISSION_SLOTS"], "0")
             cfg = self.render(role, base | {"PUBLIC_PASSWORD_ADMISSION_SLOTS": "2", "ADMIN_PASSWORD_ADMISSION_SLOTS": "1"})
             self.assertEqual(cfg["services"]["public-api"]["environment"]["PASSWORD_ADMISSION_SLOTS"], "2")
             self.assertEqual(cfg["services"]["admin-api"]["environment"]["PASSWORD_ADMISSION_SLOTS"], "1")
@@ -493,16 +512,16 @@ class Deployment(unittest.TestCase):
                 self.rejects(role, base | {"PUBLIC_PASSWORD_ADMISSION_SLOTS": invalid}, "Invalid PUBLIC_PASSWORD_ADMISSION_SLOTS")
         self.rejects("edge", CONFIG["edge", "private"] | {"ADMIN_PASSWORD_ADMISSION_SLOTS": "1"}, "unsupported")
 
-    def test_verified_read_admission_is_explicit_and_role_scoped(self):
+    def test_verified_read_admission_default_and_explicit_legacy(self):
         for role in ("single", "core"):
             base = CONFIG[role, "private"]
             defaults = self.render(role, base)
-            enabled = self.render(role, base | {"READ_ADMISSION_MODE": "verified-read-v1"})
+            legacy = self.render(role, base | {"READ_ADMISSION_MODE": "legacy"})
             for service in ("public-api", "admin-api"):
-                self.assertEqual(defaults["services"][service]["environment"]["READ_ADMISSION_MODE"], "legacy")
-                self.assertEqual(enabled["services"][service]["environment"]["READ_ADMISSION_MODE"], "verified-read-v1")
+                self.assertEqual(defaults["services"][service]["environment"]["READ_ADMISSION_MODE"], "verified-read-v1")
+                self.assertEqual(legacy["services"][service]["environment"]["READ_ADMISSION_MODE"], "legacy")
             for service in ("worker", "db"):
-                self.assertNotIn("READ_ADMISSION_MODE", enabled["services"][service].get("environment", {}))
+                self.assertNotIn("READ_ADMISSION_MODE", legacy["services"][service].get("environment", {}))
             self.rejects(role, base | {"READ_ADMISSION_MODE": "true"}, "Invalid READ_ADMISSION_MODE")
         self.rejects("edge", CONFIG["edge", "private"] | {"READ_ADMISSION_MODE": "verified-read-v1"}, "unsupported")
 

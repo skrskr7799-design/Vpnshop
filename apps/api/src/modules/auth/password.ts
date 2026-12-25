@@ -7,7 +7,7 @@ import { passwordAdmissionSlots } from "../../config/password-admission";
 // argon2id, параметры по минимуму OWASP: 19 MiB памяти, 2 прохода, 1 поток.
 const OPTIONS = { memoryCost: 19456, timeCost: 2, parallelism: 1 };
 
-// Immutable startup policy, per process. The production default is still off.
+// Immutable startup policy, per process. The production default is one slot; explicit zero restores legacy behavior.
 // Standalone administrative tools use the same native boundary if configured.
 const configuredSlots = passwordAdmissionSlots.safeParse(process.env.PASSWORD_ADMISSION_SLOTS);
 if (!configuredSlots.success) throw new Error("Invalid PASSWORD_ADMISSION_SLOTS");

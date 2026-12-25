@@ -431,9 +431,10 @@ def main():
                 fixture = edge = None
                 try:
                     folder = Path(directory)
-                    mode = "verified-read-v1" if enabled else "legacy"
-                    settings = {"READ_ADMISSION_MODE":mode, "PUBLIC_PASSWORD_ADMISSION_SLOTS":"1" if enabled else "0",
-                                "ADMIN_PASSWORD_ADMISSION_SLOTS":"1" if enabled else "0"}
+                    # The enabled case proves the real absent-setting defaults;
+                    # the legacy control verifies explicit disable still works.
+                    settings = {} if enabled else {"READ_ADMISSION_MODE":"legacy",
+                                "PUBLIC_PASSWORD_ADMISSION_SLOTS":"0", "ADMIN_PASSWORD_ADMISSION_SLOTS":"0"}
                     if role == "core":
                         settings["CORE_PROXY_PEER_IP"] = LINK_EDGE
                     fixture = Fixture(role, folder, settings_overrides=settings)
