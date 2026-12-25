@@ -1,6 +1,7 @@
 """Acceptance harness for the source-free launcher, on an exclusive disposable CI Docker host."""
 import argparse
 import errno
+import fcntl
 import hashlib
 import json
 import os
@@ -10,6 +11,8 @@ import re
 import select
 import signal
 import subprocess
+import struct
+import termios
 import sys
 import time
 
@@ -63,9 +66,11 @@ def build(previous, output, tag=TEST_VERSION, notes_path=None):
         make_bundle(output.parent / "compatible", "v99.0.1", sha, second, history, history, notes)
 
 
-def terminal(answers, command):
+def terminal(answers, command, *, size=None):
     pid, fd = pty.fork()
     if pid == 0:
+        if size:
+            fcntl.ioctl(1, termios.TIOCSWINSZ, struct.pack("HHHH", *size, 0, 0))
         os.execvp(command[0], command)
     slots = iter(answers)
     next_answer = next(slots, None)
@@ -183,6 +188,8 @@ if __name__ == "__main__":
     confirm.add_argument("prompt")
     confirm.add_argument("value")
     confirm.add_argument("command", nargs=argparse.REMAINDER)
+    preview = actions.add_parser("preview-pty")
+    preview.add_argument("command", nargs=argparse.REMAINDER)
     opts = parser.parse_args()
     if opts.action == "bundle":
         build(opts.previous, opts.output, opts.version, opts.notes)
@@ -194,5 +201,7 @@ if __name__ == "__main__":
         terminal(answers, opts.command)
     elif opts.action == "confirm":
         terminal([(opts.prompt.encode(), opts.value.encode())], opts.command)
+    elif opts.action == "preview-pty":
+        terminal([], opts.command, size=(35, 74))
     else:
         sys.exit(execute(opts.launcher, opts.archive, opts.crash, opts.args))

@@ -1157,6 +1157,23 @@ if ! $patch && ! $runtime_probe; then
   docker image rm cli06-foreign:hold >/dev/null
   vp cleanup --images-only --image-id "$current_web_id" --apply | grep -F 'No eligible objects; nothing deleted'
   vp cleanup --images-only --image-id "$fixture_id" | grep -F "$fixture_id"
+  # Real 74-column handset-like PTY: compact preview, details and exact-ID
+  # inventory must agree without mutating any Docker object.
+  python3 "$harness" preview-pty sudo -n env -u NO_COLOR -u VPNSHOP_PLAIN TERM=xterm-256color "$cli" \
+    cleanup --images-only --image-id "$fixture_id" | tee "$tmp/storage-compact-pty"
+  grep -F 'ELIGIBLE UNUSED IMAGES' "$tmp/storage-compact-pty"
+  grep -F 'Size (MiB)' "$tmp/storage-compact-pty"
+  grep -F "${fixture_id:7:12}" "$tmp/storage-compact-pty"
+  grep -F 'Preview only; no objects deleted' "$tmp/storage-compact-pty"
+  python3 "$harness" preview-pty sudo -n env -u NO_COLOR -u VPNSHOP_PLAIN TERM=xterm-256color "$cli" \
+    cleanup --images-only --image-id "$fixture_id" --details | tee "$tmp/storage-details-pty"
+  python3 - "$tmp/storage-compact-pty" "$tmp/storage-details-pty" "$fixture_id" <<'PYTHON'
+import re, sys
+from pathlib import Path
+compact, details = (re.sub(r"\s+", "", re.sub(r"\x1b\[[0-9;]*m", "", Path(p).read_text())) for p in sys.argv[1:3])
+assert sys.argv[3] not in compact and sys.argv[3] in details
+PYTHON
+  docker image inspect "$fixture_ref" >/dev/null
   python3 "$harness" confirm "Type cleanup to remove" cleanup sudo -n "$cli" \
     cleanup --images-only --image-id "$fixture_id" --apply
   if docker image inspect "$fixture_id" >/dev/null 2>&1; then echo "::error::Old fixture image retained"; exit 1; fi
