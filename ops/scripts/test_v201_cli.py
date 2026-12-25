@@ -1340,12 +1340,15 @@ class UpdatePresentationTests(unittest.TestCase):
     def test_update_rich_preserves_plain_records_and_shows_real_stage_and_image_totals(self):
         plain, _ = self.run_update(rich=False)
         rich, output = self.run_update(rich=True)
-        iterator = iter(rich)
+        iterator = iter((label, re.sub(r"( · (?:OK|FAILED)) · [0-9]+s$", r"\1", value)
+                         if label in {"Update", "Install", "Up", "Backup"} else value)
+                        for label, value in rich)
         self.assertTrue(all(any(item == previous for item in iterator) for previous in plain))
         self.assertIn(("Update progress", "8/8 stages complete"), rich)
         self.assertIn(("Manifest images", "1 changed · 6 unchanged"), rich)
         self.assertIn(("Preflight images", "1 pulled · 2 already present"), rich)
         self.assertIn(("Local readiness", "verified; remote ingress not checked"), rich)
+        self.assertIn(("Next", "Run sudo vpnshop status and sudo vpnshop doctor; verify ingress from an intended remote client."), rich)
         self.assertIn("Fixture release notes", output)
         self.assertFalse(any(label == "Update progress" for label, _ in plain))
 
@@ -1425,12 +1428,15 @@ class InstallPresentationTests(unittest.TestCase):
 
     def test_install_real_layout_has_four_truthful_stages_and_preserves_plain(self):
         plain, rich = self.run_install(False), self.run_install(True)
-        iterator = iter(rich)
+        iterator = iter((label, re.sub(r"( · (?:OK|FAILED)) · [0-9]+s$", r"\1", value)
+                         if label in {"Update", "Install", "Up", "Backup"} else value)
+                        for label, value in rich)
         self.assertTrue(all(any(item == previous for item in iterator) for previous in plain))
         self.assertEqual([l for l,_ in rich if re.fullmatch(r"Stage [0-9]/4", l)],
                          ["Stage 1/4", "Stage 2/4", "Stage 3/4", "Stage 4/4"])
         self.assertIn(("Install progress", "4/4 stages complete"), rich)
         self.assertIn(("Result", "Installation prepared"), rich)
+        self.assertIn(("Service readiness", "not verified; services not started"), rich)
         self.assertFalse(any(l == "Install progress" for l,_ in plain))
 
     def test_install_fetch_and_partial_publish_failures_do_not_claim_success(self):
@@ -1759,6 +1765,99 @@ class TerminalPresentationTests(unittest.TestCase):
         self.assertIn("Storefront",rendered)
         self.assertIn("Discard session",rendered)
         self.assertTrue(all(display_width(line)<=32 for line in rendered.splitlines()))
+
+    def test_phone_layout_phase_timing_and_image_count_without_duplicate_operation_label(self):
+        from vpnshop_terminal import TerminalUI, display_width
+        ui = TerminalUI()
+        strip = lambda output: re.sub(r"\x1b\[[0-9;]*m", "", output)
+        with patch.object(ui, "rich", return_value=True), patch.dict(os.environ, {"TERM": "xterm-256color"}):
+            for width in (44, 54, 74, 100):
+                with patch.object(ui, "width", return_value=width):
+                    rendered = ui.record("Update", "Pull image 2/4 · api, web · OK · 7s")
+                    self.assertIn("Pull image 2/4", strip(rendered))
+                    self.assertIn("OK · 7s", strip(rendered))
+                    self.assertNotIn("Update", strip(rendered))
+                    self.assertIn("38;5;114m", rendered)
+                    active = ui.record("Image progress", "2/4 available · 1 cached · 1 pulled")
+                    done = ui.record("Image progress", "4/4 available · 2 cached · 2 pulled")
+                    self.assertIn("38;5;183m", active)
+                    self.assertIn("38;5;114m", done)
+                    self.assertIn("38;5;203m", ui.record("Result", "Operation incomplete"))
+                    record = strip(ui.record("Git SHA", "a"*40))
+                    if width == 74:
+                        self.assertLess(record.index("aaaa"), 20)
+                    self.assertEqual(record.count("a") - "Git SHA".count("a"), 40)
+                    for output in (rendered, active, done, record):
+                        self.assertTrue(all(display_width(line) <= width for line in strip(output).splitlines()))
+        plain = TerminalUI(plain=True)
+        self.assertEqual(plain.record("Update", "Pull image 2/4 · api, web · OK"),
+                         f"{'Update':<24} Pull image 2/4 · api, web · OK")
+
+    def test_lifecycle_warning_is_amber_and_preserves_other_stderr_and_recommendation(self):
+        class TTY(io.StringIO):
+            def isatty(self):
+                return True
+        stream = TTY()
+        with patch.object(cli.TerminalUI, "rich", return_value=True), \
+             patch.object(cli.TerminalUI, "width", return_value=74), \
+             patch.dict(os.environ, {"TERM": "xterm-256color"}), \
+             contextlib.redirect_stderr(stream), contextlib.redirect_stdout(io.StringIO()) as output:
+            report = cli.LifecycleReport("Update", 2)
+            with cli.warning_stream(report):
+                print(cli.ADMIN_2FA_WARNING, file=sys.stderr)
+                print("unrelated diagnostic", file=sys.stderr)
+                print(cli.ADMIN_2FA_WARNING, file=sys.stderr)
+            report.advance("Validate")
+            report.finish("Preview complete; deployment not attempted.",
+                          next_step="Review plan before applying.")
+        self.assertEqual(stream.getvalue().count(cli.ADMIN_2FA_WARNING), 1)
+        self.assertIn("38;5;179m", stream.getvalue())
+        self.assertIn("unrelated diagnostic\n", stream.getvalue())
+        self.assertEqual(list(report.attention), [cli.ADMIN_2FA_FINDING])
+        rendered = re.sub(r"\x1b\[[0-9;]*m", "", output.getvalue())
+        self.assertIn("RECOMMENDATIONS", rendered)
+        self.assertIn("ADMIN_2FA_POLICY=required", rendered)
+        self.assertIn("sudo vpnshop config diff", " ".join(rendered.split()))
+        self.assertIn("1/2 stages complete", rendered)
+        plain = TTY()
+        with patch.object(cli.TerminalUI, "rich", return_value=False), contextlib.redirect_stderr(plain):
+            report = cli.LifecycleReport("Update", 2)
+            with cli.warning_stream(report):
+                print(cli.ADMIN_2FA_WARNING, file=sys.stderr)
+                print(cli.ADMIN_2FA_WARNING, file=sys.stderr)
+        self.assertEqual(plain.getvalue(), (cli.ADMIN_2FA_WARNING + "\n")*2)
+        self.assertFalse(report.attention)
+
+    def test_rich_image_progress_counts_only_cached_or_successful_pull_without_new_probes(self):
+        runtime = object.__new__(cli.Runtime)
+        runtime.config = {"services": {"api": {"image": "a"}, "worker": {"image": "a"},
+                                      "web": {"image": "b"}, "db": {"image": "c"}}}
+        def run(rich, failure=False):
+            records = []
+            def fake(args, **kwargs):
+                absent = args[1] == "image" and args[-1] != "a"
+                if failure and args[1] == "pull" and args[-1] == "c":
+                    raise cli.OperationError("pull", "db", "IMAGE_MISSING", "not available")
+                return SimpleNamespace(returncode=int(absent), stdout=b"private", stderr=b"private")
+            with patch.object(cli.TerminalUI, "rich", return_value=rich), \
+                 patch.object(cli, "safe_line", side_effect=lambda l,v: records.append((l,v))), \
+                 patch.object(cli, "call", side_effect=fake) as calls:
+                if failure:
+                    with self.assertRaises(cli.OperationError):
+                        runtime.ensure_images(show_progress=True)
+                else:
+                    self.assertEqual(runtime.ensure_images(show_progress=True), {"cached": 1, "pulled": 2})
+                return records, calls.call_args_list
+        plain, before = run(False)
+        rich, after = run(True)
+        self.assertEqual(before, after)
+        self.assertNotIn("Image progress", [label for label,_ in plain])
+        self.assertIn(("Image progress", "2/3 available · 1 cached · 1 pulled"), rich)
+        self.assertEqual(rich.count(("Image progress", "3/3 available · 1 cached · 2 pulled")), 1)
+        failed, _ = run(True, True)
+        self.assertIn(("Image progress", "2/3 available · 1 cached · 1 pulled"), failed)
+        self.assertNotIn(("Image progress", "3/3 available · 1 cached · 2 pulled"), failed)
+        self.assertNotIn("private", str(rich) + str(failed))
 
     def test_reports_are_plain_when_noninteractive_and_progress_has_real_outcome(self):
         from vpnshop_terminal import TerminalUI
