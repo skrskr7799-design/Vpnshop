@@ -191,6 +191,8 @@ class ReleaseTests(ReleaseFixtures):
         subprocess.run(["bash", "-n", dest / "vpnshop.sh"], check=True)
         self.assertIn(b"vpnshop CLI 2", subprocess.check_output([dest / "vpnshop.sh", "version"]))
         self.assertIn(b"install", subprocess.check_output([dest / "vpnshop.sh", "help"]))
+        self.assertIn(b"operator workspace", subprocess.check_output([dest / "vpnshop.sh", "help"]))
+        self.assertIn(b"--plain", subprocess.check_output([dest / "vpnshop.sh", "configure", "--help"]))
 
     def test_rollback_proof_is_optional_and_bound_to_an_exact_commit(self):
         predecessor = ("v2.0.0", "b" * 40)

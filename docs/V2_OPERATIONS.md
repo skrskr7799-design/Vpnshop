@@ -58,6 +58,10 @@ Press Enter to keep the displayed value. Use `/back` to return to the menu and d
 
 In External mode on loopback the editor shows a probe command and recent `untrusted-ingress-peer` addresses from the applicable project and listener. Run the probe without forwarding headers and confirm the recorded socket source against the intended proxy and host boundary. On a first switch there may be no events until that listener runs. Enter the verified address explicitly. When Docker NAT collapses independent sources into one address, restrict reachability before trusting that address. See the [Local ingress procedure](V2_DEPLOYMENT.md#select-ingress-for-each-browser-facing-listener).
 
+## Operator workspace
+
+Run `sudo vpnshop menu` for the role-aware interactive manager, or `sudo vpnshop menu --plain` for a line-oriented SSH interface. Maintenance routes signed updates, rollback, configuration checks, restore and service actions through the existing confirmations and recovery journal. Existing direct commands retain their behavior. `sudo vpnshop configure --plain` keeps the same section and field workflow without fullscreen navigation. See [MZT Control design and acceptance](V2_CLI_MODERNIZATION.md).
+
 ## Configuration lifecycle
 
 Edit `/opt/vpnshop/config/.env` and, to choose the resource profile, `/opt/vpnshop/config/resources.env`. These files are the draft. The CLI records the last internally verified configuration in protected state. It compares the expected service configuration with live Compose labels, image and container status. `status` reports the draft and running state separately.

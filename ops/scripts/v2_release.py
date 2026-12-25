@@ -183,7 +183,7 @@ def verify_registry(name, item):
 
 def launcher(output):
     payload = (HERE / "vpnshop-launcher.in").read_bytes()
-    for filename in ("release_bundle.py", "vpnshop_cli.py"):
+    for filename in ("release_bundle.py", "vpnshop_terminal.py", "vpnshop_cli.py"):
         code = (HERE / filename).read_bytes()
         demand(b"\nVPNSHOP_PYTHON\n" not in code, "Invalid Python launcher input")
         payload += code + b"\n"
