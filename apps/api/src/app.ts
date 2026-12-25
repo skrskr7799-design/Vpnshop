@@ -7,14 +7,17 @@ import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
-import Fastify from "fastify";
+import Fastify, { type RouteOptions } from "fastify";
 import { paymentRestriction, publicConfig } from "./config/product";
 import { env } from "./config/env";
 import { AppError } from "./lib/errors";
+import { createReadAdmission } from "./lib/read-admission";
+import { renderAdmissionMetrics } from "./lib/admission-metrics";
+import { passwordAdmissionSnapshot } from "./modules/auth/password";
 import { registerErrorHandler } from "./lib/error-handler";
 import { authRoutes } from "./modules/auth/auth.routes";
 import { commerceRoutes } from "./modules/commerce/commerce.routes";
-import { healthRoutes, setDrain } from "./modules/health/health.routes";
+import { createHealthRoutes, setDrain } from "./modules/health/health.routes";
 import { ownerNoticeRoutes } from "./modules/notifications/customer-notices";
 import { oauthRoutes } from "./modules/oauth/oauth.routes";
 import { loadProviders } from "./modules/oauth/providers";
@@ -24,7 +27,8 @@ import type { PaymentProviderAdapter } from "./modules/payments/provider";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
-export async function buildApp(options: { payments?: PaymentProviderAdapter; panel?: AssignmentPanel } = {}) {
+export async function buildApp(options: { payments?: PaymentProviderAdapter; panel?: AssignmentPanel; researchRouteObserver?: (route: RouteOptions) => void; researchAdmissionClock?: () => number; researchMetricsObserver?: (scrape: () => string) => void } = {}) {
+  if ((options.researchRouteObserver || options.researchAdmissionClock || options.researchMetricsObserver) && env.NODE_ENV !== "test") throw new Error("Research route observer is test-only");
   const payments = paymentFixture(options.payments);
   if (env.PAYMENTS_ENABLED && env.NODE_ENV !== "test") throw new Error("Payments require an admitted provider contract");
   const providers = loadProviders();
@@ -49,7 +53,12 @@ export async function buildApp(options: { payments?: PaymentProviderAdapter; pan
     genReqId: telemetryRequestId,
   });
 
-  const metrics = addHttpTelemetry(app);
+  if (options.researchRouteObserver) app.addHook("onRoute", options.researchRouteObserver);
+  const admission = env.READ_ADMISSION_MODE === "verified-read-v1"
+    ? createReadAdmission("public", options.researchAdmissionClock) : null;
+  if (admission) app.addHook("onRoute", admission.observe);
+  const metrics = addHttpTelemetry(app, () => renderAdmissionMetrics(admission?.snapshot() ?? null, passwordAdmissionSnapshot()));
+  options.researchMetricsObserver?.(metrics);
   app.addHook("onListen", async () => startMetrics(metrics));
   setDrain(app);
   await app.register(helmet);
@@ -73,7 +82,7 @@ export async function buildApp(options: { payments?: PaymentProviderAdapter; pan
       });
 
       api.get("/config", async (_req, reply) => reply.header("Cache-Control", "no-store").send(await configuration()));
-      await api.register(healthRoutes);
+      await api.register(createHealthRoutes(options.researchAdmissionClock));
       await api.register(ownerSupportRoutes);
       await api.register(ownerNoticeRoutes);
       await api.register(commerceRoutes, { payments, panel, restriction });

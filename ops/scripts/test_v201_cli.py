@@ -804,6 +804,21 @@ class ConfigurationTests(unittest.TestCase):
             self.assertLessEqual(preferences.items(), editor.settings.items())
             self.assertEqual(editor.settings["REMNAWAVE_REVISION_MODE"], "production")
 
+    def test_configure_password_admission_uses_existing_draft_and_apply(self):
+        cli.atomic(self.deployment.state / "role", b"single\n")
+        cli.atomic(self.deployment.config, b"# preserve\nBRAND_NAME=MZT\n")
+        with patch.object(cli, "module", return_value=preflight), \
+             patch.object(cli, "tty_read", side_effect=["3", "2", "1", "verified-read-v1"]):
+            editor = cli.ConfigurationEditor(self.deployment, self.release)
+            editor.admission()
+        self.assertEqual(editor.settings["PUBLIC_PASSWORD_ADMISSION_SLOTS"], "2")
+        self.assertEqual(editor.settings["ADMIN_PASSWORD_ADMISSION_SLOTS"], "1")
+        self.assertIn("BRAND_NAME=MZT", editor.contents()[0])
+        self.assertIn("PUBLIC_PASSWORD_ADMISSION_SLOTS=2", editor.contents()[0])
+        self.assertIn("ADMIN_PASSWORD_ADMISSION_SLOTS=1", editor.contents()[0])
+        self.assertEqual(editor.settings["READ_ADMISSION_MODE"], "verified-read-v1")
+        self.assertIn("READ_ADMISSION_MODE=verified-read-v1", editor.contents()[0])
+
     def test_configure_discard_keeps_both_draft_files_and_avoids_apply(self):
         before = self.deployment.draft_contents()
         cli.atomic(self.deployment.state / "role", b"single\n")
