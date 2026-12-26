@@ -68,7 +68,7 @@ export type RefundResult = {status:"PROCESSING";providerRefundId:string} | {stat
 type Outputs = {
   refundFull: RefundResult; refundPartial: RefundResult; retrieveRefund: RefundResult;
   createPayment: { externalPaymentId: string; action: NextAction };
-  verifyIncoming: VerifiedEvent; listStatement: { rows: Observation[]; cursor?: string };
+  verifyIncoming: VerifiedEvent; listStatement: { rows: Observation[]; cursor?: string; completeTo?: Date; finalTo?: Date };
   probeHealth: boolean;
 };
 type Result<K extends Capability> = K extends keyof Outputs ? Outputs[K] : Observation | null;

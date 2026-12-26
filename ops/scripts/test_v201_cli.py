@@ -40,6 +40,9 @@ class BillingLifecycleTests(unittest.TestCase):
             query.assert_called_once()
             self.assertIn("BEGIN READ ONLY", query.call_args.args[0])
             self.assertIn('public."WebhookEvent"', query.call_args.args[0])
+            for obligation in ('public."RefundDecision"', 'public."ReversalWork"', 'public."DisputeEvidence"',
+                               'mzt_finance.scope', 'mzt_finance.task', 'mzt_finance.flight', 'mzt_finance.progress'):
+                self.assertIn(obligation, query.call_args.args[0])
             self.assertIn("'mzt_retained_'", query.call_args.args[0])
             self.assertEqual(self.runtime.resolve_billing(refresh=True), "retained")
             self.assertIn("billing", self.runtime.active())

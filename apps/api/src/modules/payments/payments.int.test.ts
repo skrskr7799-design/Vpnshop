@@ -1,3 +1,4 @@
+import { Billing } from "../billing/runtime";
 import { as, buildTestAdminApp, createEnrolledAdmin } from "../admin/admin.test-helpers";
 import { dispatchRefund, recoverRefund } from "./refunds";
 import { processReversalWork } from "../subscriptions/reversals";
@@ -1087,3 +1088,115 @@ it("PAY03 fences both invoices on conflicting replay of a won dispute without du
   expect(await prisma.disputeEvidence.count()).toBe(1);
   for (const row of [fact,extra]) expect((await reserve(row.id)).json().error.code).toBe("NOT_REFUNDABLE");
 });
+
+async function billingPair(reg:ProviderRegistry,ids:string[]) {
+  const epoch=randomUUID();
+  for(const id of ids) await prisma.$executeRaw`INSERT INTO mzt_finance.scope(account,epoch,revision,dispatch,horizon)
+    VALUES (${id},${epoch}::uuid,1,true,interval '48 hours')`;
+  const schedule=(id:string,kind:string,subject:string)=>prisma.$queryRaw`SELECT 1 FROM
+    mzt_finance.schedule(${id},${kind},${subject},clock_timestamp())`;
+  const flights=()=>prisma.$queryRaw<{account:string}[]>`SELECT account FROM mzt_finance.flight`;
+  return {one:new Billing(reg,epoch),two:new Billing(reg,epoch),schedule,flights};
+}
+async function resetBilling() {
+  await prisma.$executeRaw`TRUNCATE mzt_finance.flight,mzt_finance.task,mzt_finance.lane,mzt_finance.scope,
+    mzt_finance.page,mzt_finance.progress,mzt_finance.manifest`;
+}
+
+it("PAY04C holds transport across SUBMITTING deletion, OFF, expiry and a concurrent writer",async()=>{
+  const {reg,a,policy,approve,send,request}=await refundFixture();
+  const {one,two,schedule,flights}=await billingPair(reg,[a.id,account.id]);
+  let release!:()=>void;
+  const barrier=new Promise<void>(resolve=>{release=resolve;});
+  let sending:Promise<boolean>|undefined;
+  try {
+    await policy(0,true);
+    const id=await approve("15000");
+    send.mockImplementationOnce(async()=>{await barrier;return null;});
+    await prisma.$executeRaw`UPDATE mzt_finance.task SET due=clock_timestamp()+interval '1 hour' WHERE kind='refund'`;
+    await schedule(account.id,"refund",id);
+    expect(await two.runOne()).toBe(true);
+    expect(send).not.toHaveBeenCalled();
+    await schedule(a.id,"refund",id);
+    sending=one.runOne();
+    await vi.waitFor(()=>expect(send).toHaveBeenCalledTimes(1),{timeout:3000});
+    expect(await prisma.$queryRaw`SELECT subject FROM mzt_finance.task WHERE kind='refund'`).toEqual([]);
+    expect(await flights()).toEqual([{account:a.id}]);
+    await schedule(account.id,"refund","other-writer");
+    expect(await two.runOne()).toBe(false);
+    expect((await policy(1,false)).statusCode).toBe(200);
+    await schedule(a.id,"expire",id);
+    expect(await two.runOne()).toBe(true);
+    expect(await two.runOne()).toBe(false);
+    expect(await prisma.refundDecision.count({where:{intentId:id,state:"EXPIRED"}})).toBe(0);
+    await sending; // Scheduler timed out. Transport is still live.
+    expect(await flights()).toEqual([{account:a.id}]);
+    expect(await two.runOne()).toBe(false);
+    release();
+    await vi.waitFor(async()=>expect(await flights()).toEqual([]),{timeout:3000});
+    expect(await prisma.refundDecision.count({where:{intentId:id,state:"UNKNOWN"}})).toBe(1);
+    expect((await request("1")).json().error.code).toBe("REFUND_LIMIT");
+    expect(send).toHaveBeenCalledTimes(1);
+  } finally { release();await sending;await resetBilling(); }
+});
+
+it("PAY04C expiry and OFF before admission never invoke the writer",async()=>{
+  const {reg,a,approve,send,policy}=await refundFixture();
+  const {one,two}=await billingPair(reg,[a.id]);
+  try {
+    await policy(0,true);
+    const id=await approve("5000");
+    await policy(1,false);
+    await one.runOne();
+    expect(await prisma.refundDecision.count({where:{intentId:id,state:"PAUSED"}})).toBe(1);
+    const prior=await prisma.refundIntent.findUniqueOrThrow({where:{id}});
+    const [clock]=await prisma.$queryRaw<{past:Date}[]>`SELECT clock_timestamp()-interval '1 minute' AS past`;
+    const expired=await prisma.refundIntent.create({data:{...prior,id:randomUUID(),commandId:randomUUID(),
+      createdAt:clock!.past,approvedAt:clock!.past,expiresAt:clock!.past}});
+    await policy(2,true);
+    for (const state of ["REQUESTED","APPROVED"] as const)
+      await prisma.refundDecision.create({data:{intentId:expired.id,version:state==="REQUESTED"?1:2,state,
+        accountId:a.id,configVersion:2,policyVersion:3,actor:"fixture"}});
+    await Promise.all([one.runOne(),two.runOne()]);
+    expect(await prisma.refundDecision.count({where:{intentId:expired.id,state:"EXPIRED"}})).toBe(1);
+    expect(send).not.toHaveBeenCalled();
+  } finally { await resetBilling(); }
+});
+
+it("PAY04C two readers survive reschedule, expired lease and real deadline without a third send",async()=>{
+  const third=await newAttempt((await order()).id);
+  const {a,b,reg}=await catalog();
+  const first=await newAttempt((await order()).id);
+  await reg.policy(1,true,b.id);
+  const response=await create((await order()).id,randomUUID(),"CARD");
+  expect(response.statusCode,response.body).toBe(201);
+  const second=paymentResponseSchema.parse(response.json()).attempt;
+  const {one,two,schedule,flights}=await billingPair(reg,[a.id,b.id,account.id]);
+  let release!:()=>void;
+  const barrier=new Promise<void>(resolve=>{release=resolve;});
+  const lookup=vi.spyOn(reg,"lookup").mockImplementation(async()=>{await barrier;return null;});
+  const pending:Promise<boolean>[]=[];
+  try {
+    await schedule(a.id,"lookup",first.id);
+    pending.push(one.runOne());
+    await vi.waitFor(()=>expect(lookup).toHaveBeenCalledTimes(1),{timeout:3000});
+    await schedule(a.id,"lookup",first.id);
+    expect(await two.runOne()).toBe(false);
+    await schedule(b.id,"lookup",second.id);
+    pending.push(two.runOne());
+    await vi.waitFor(()=>expect(lookup).toHaveBeenCalledTimes(2),{timeout:3000});
+    await prisma.$executeRaw`UPDATE mzt_finance.task SET leased=clock_timestamp()-interval '1 second' WHERE account=${a.id}`;
+    await schedule(account.id,"lookup",third.id);
+    expect(await one.runOne()).toBe(false);
+    await Promise.all(pending);
+    expect(await flights()).toHaveLength(2);
+    expect(await prisma.$queryRaw`SELECT failures FROM mzt_finance.task WHERE account=${b.id} AND leased IS NULL`)
+      .toEqual([{failures:1}]);
+    expect(await two.runOne()).toBe(false);
+    expect(lookup).toHaveBeenCalledTimes(2);
+    release();
+    await vi.waitFor(async()=>expect(await flights()).toHaveLength(0));
+    expect(await two.runOne()).toBe(true);
+    expect(lookup).toHaveBeenCalledTimes(3);
+  } finally { release();await Promise.all(pending);await vi.waitFor(async()=>expect(await flights()).toHaveLength(0));await resetBilling(); }
+},20000);

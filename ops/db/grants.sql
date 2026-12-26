@@ -205,4 +205,17 @@ DROP POLICY IF EXISTS mzt_backup_passkey_challenges ON "PasskeyChallenge";
 CREATE POLICY mzt_backup_passkeys ON "PasskeyCredential" FOR SELECT TO mzt_backup USING (true);
 CREATE POLICY mzt_backup_passkey_challenges ON "PasskeyChallenge" FOR SELECT TO mzt_backup USING (true);
 
+
+-- No role can enable outgoing finance via a scope change. Production remains closed.
+REVOKE ALL ON SCHEMA mzt_finance FROM PUBLIC,mzt_public,mzt_admin,mzt_worker;
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA mzt_finance FROM PUBLIC;
+GRANT USAGE ON SCHEMA mzt_finance TO mzt_backup,mzt_billing;
+GRANT SELECT ON ALL TABLES IN SCHEMA mzt_finance TO mzt_backup,mzt_billing;
+GRANT UPDATE(last_claim) ON mzt_finance.scope,mzt_finance.lane TO mzt_billing;
+GRANT UPDATE,DELETE ON mzt_finance.task TO mzt_billing;
+GRANT INSERT ON mzt_finance.lane,mzt_finance.task TO mzt_billing;
+GRANT INSERT,DELETE ON mzt_finance.flight TO mzt_billing;
+GRANT INSERT ON mzt_finance.manifest,mzt_finance.page,mzt_finance.progress TO mzt_billing;
+GRANT UPDATE ON mzt_finance.progress TO mzt_billing;
+GRANT EXECUTE ON FUNCTION mzt_finance.schedule(text,text,text,timestamptz) TO mzt_billing;
 COMMIT;

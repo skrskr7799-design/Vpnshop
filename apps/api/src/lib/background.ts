@@ -1,7 +1,7 @@
 import type { Client } from "pg";
 import { readSecret } from "../config/secrets";
 
-type Channel = "mzt_worker_wake" | "mzt_mail_wake";
+type Channel = "mzt_billing_wake" | "mzt_worker_wake" | "mzt_mail_wake";
 
 // One consumer per process. Clear the latch BEFORE scanning, never on entering wait.
 export class BackgroundWake {
@@ -36,7 +36,7 @@ export class BackgroundWake {
     try {
       const connectionString = readSecret("DATABASE_URL");
       if (!connectionString) throw new Error("Missing listener database");
-      // Billing has no event consumer and never loads the listener driver.
+      // Only an enabled consumer loads the listener driver.
       const { Client } = await import("pg");
       if (this.stopped) return;
       client = new Client({ connectionString, application_name: this.channel, connectionTimeoutMillis: 1000,
@@ -48,7 +48,7 @@ export class BackgroundWake {
         if (event.channel === this.channel && !this.coalesce?.(event.payload ?? "")) this.signal();
       });
       await client.connect();
-      await client.query(this.channel === "mzt_worker_wake" ? "LISTEN mzt_worker_wake" : "LISTEN mzt_mail_wake");
+      await client.query(this.channel === "mzt_billing_wake" ? "LISTEN mzt_billing_wake" : this.channel === "mzt_worker_wake" ? "LISTEN mzt_worker_wake" : "LISTEN mzt_mail_wake");
       if (this.client !== client || this.stopped) return;
       this.subscribed = true;
       this.backoff = 250;

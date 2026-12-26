@@ -31,7 +31,7 @@ export async function saveWebhook(db: Db, account: MerchantAccount, eventKey: st
   }
 }
 
-export async function processInbox(account: MerchantAccount, limit = 20) {
+export async function processInbox(account: MerchantAccount, limit = 20, subject?:string) {
   let processed = 0;
   for (; processed < limit; processed++) {
     let claimed: Pick<WebhookEvent, "id" | "attempts"> | undefined;
@@ -39,7 +39,7 @@ export async function processInbox(account: MerchantAccount, limit = 20) {
       const found = await prisma.$transaction(async db => {
         const [event] = await db.$queryRaw<WebhookEvent[]>`
           SELECT * FROM "WebhookEvent" WHERE "accountId" = ${account.id} AND "processedAt" IS NULL
-            AND attempts < 8 AND "nextCheckAt" <= (clock_timestamp() AT TIME ZONE 'UTC')
+            AND (${subject??null}::text IS NULL OR id=${subject??null}) AND attempts < 8 AND "nextCheckAt" <= (clock_timestamp() AT TIME ZONE 'UTC')
           ORDER BY "nextCheckAt", id LIMIT 1 FOR UPDATE SKIP LOCKED
         `;
         if (!event) return false;

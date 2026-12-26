@@ -155,6 +155,8 @@ if [[ "$storage" == s3 && "${MZT_DRILL_LOGICAL:-1}" == 1 ]]; then
 SELECT format('CREATE ROLE drill_backup LOGIN PASSWORD %L', :'password') \gexec
 GRANT USAGE ON SCHEMA public TO drill_backup;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO drill_backup;
+GRANT USAGE ON SCHEMA mzt_finance TO drill_backup;
+GRANT SELECT ON ALL TABLES IN SCHEMA mzt_finance TO drill_backup;
 SQL
   docker run --rm --network "$network" --read-only --tmpfs /tmp:mode=1777 --cap-drop ALL --security-opt no-new-privileges \
     --user 999:999 -e AWS_CA_BUNDLE=/run/secrets/s3_ca -e HTTP_PROXY= -e HTTPS_PROXY= -e http_proxy= -e https_proxy= \

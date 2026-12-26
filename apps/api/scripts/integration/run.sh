@@ -607,6 +607,9 @@ GRANT SELECT, INSERT, DELETE ON "SupportMessage", "SupportEvent" TO vpnshop_suit
 GRANT SELECT, INSERT, UPDATE, DELETE ON "PasskeyCredential", "PasskeyChallenge", "StaffOperationalRead" TO vpnshop_suite;
 -- TRUNCATE permits guarded suite reset without allowing ledger UPDATE/DELETE.
 GRANT SELECT, INSERT, TRUNCATE ON "MovementProof","CaseCause" TO vpnshop_suite;
+GRANT USAGE ON SCHEMA mzt_finance TO vpnshop_suite;
+GRANT SELECT,INSERT,UPDATE,DELETE,TRUNCATE ON ALL TABLES IN SCHEMA mzt_finance TO vpnshop_suite;
+GRANT EXECUTE ON FUNCTION mzt_finance.schedule(text,text,text,timestamptz) TO vpnshop_suite;
 GRANT SELECT ON mzt_effective_movement, mzt_capture_pending, mzt_commerce_movement TO vpnshop_suite;
 GRANT SELECT, INSERT ON "ProviderKey" TO vpnshop_suite;
 GRANT SELECT, INSERT, TRUNCATE ON "MerchantRevision","RoutingPolicy" TO vpnshop_suite;
