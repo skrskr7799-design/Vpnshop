@@ -87,6 +87,8 @@ GRANT SELECT,INSERT,UPDATE ON "User","StaffCredential","StaffChallenge","StaffIn
 GRANT SELECT,INSERT,DELETE ON "AdminRecoveryCode","AdminTotp" TO mzt_admin;
 GRANT UPDATE ON "AdminTotp","AdminRecoveryCode" TO mzt_admin;
 GRANT SELECT, INSERT ON "CaseCause" TO mzt_admin;
+GRANT SELECT, INSERT ON "RefundPolicy","RefundDecision" TO mzt_admin;
+GRANT SELECT ON "DisputeEvidence" TO mzt_admin;
 GRANT SELECT ON mzt_effective_movement TO mzt_admin;
 GRANT SELECT ON public.mzt_capture_pending TO mzt_admin;
 GRANT SELECT ON public.mzt_commerce_movement TO mzt_public;

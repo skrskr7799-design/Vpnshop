@@ -426,6 +426,7 @@ model Order {
 }
 
 model MerchantAccount {
+  disputes DisputeEvidence[]
   id          String              @id @default(uuid())
   provider    String @map("providerKey")
   legacyProvider PaymentProvider? @map("provider")
@@ -537,6 +538,8 @@ model PaymentTransaction {
   allocation OrderAllocation?
   proofs MovementProof[]
   refundIntents RefundIntent[]
+  settlement RefundDecision?
+  reversalWork ReversalWork?
   adjustment Adjustment?
   hold ServiceHold? @relation("HoldMovement")
   holdRelease ServiceHold? @relation("HoldReleaseMovement")
@@ -1077,6 +1080,8 @@ model WorkerHeartbeat {
 }
 
 model RefundIntent {
+  @@index([captureId,id],map:"refund_source")
+  decisions RefundDecision[]
   id          String @id @default(uuid())
   captureId   String
   commandId   String @unique
@@ -1437,6 +1442,7 @@ model ProviderKey {
 }
 
 model MerchantRevision {
+  refunds RefundDecision[]
   accountId String
   version Int
   config Json
@@ -1452,4 +1458,72 @@ model RoutingPolicy {
   manualAccountId String?
   enabled Boolean
   createdAt DateTime @default(now())
+}
+
+// Version zero is OFF. Policy and decisions are immutable streams.
+model RefundPolicy {
+  version Int @id
+  enabled Boolean
+  requests Boolean
+  full Boolean
+  partial Boolean
+  commandId String @unique
+  createdAt DateTime @default(now())
+}
+
+enum RefundState {
+  REQUESTED
+  APPROVED
+  PAUSED
+  SUBMITTING
+  PROCESSING
+  UNKNOWN
+  SUCCEEDED
+  DECLINED
+  CANCELLED
+  EXPIRED
+  REVIEW
+}
+
+model RefundDecision {
+  pin MerchantRevision? @relation(fields:[accountId,configVersion],references:[accountId,version],onDelete:Restrict)
+  intentId String
+  version Int
+  state RefundState
+  policyVersion Int
+  actor String
+  commandId String? @unique
+  accountId String
+  configVersion Int?
+  providerRefundId String?
+  movementId String? @unique
+  createdAt DateTime @default(now())
+  intent RefundIntent @relation(fields:[intentId],references:[id],onDelete:Restrict)
+  movement PaymentTransaction? @relation(fields:[movementId],references:[id],onDelete:Restrict)
+  @@id([intentId,version])
+  @@index([accountId,providerRefundId])
+}
+
+model DisputeEvidence {
+  account MerchantAccount @relation(fields:[accountId],references:[id],onDelete:Restrict)
+  accountId String
+  disputeId String
+  episode String
+  revision Int
+  externalPaymentId String
+  merchantReference String?
+  state String
+  source PaymentEvidence
+  sourceKey String
+  createdAt DateTime @default(now())
+  @@id([accountId,disputeId,episode,revision])
+  @@index([accountId,externalPaymentId])
+}
+
+model ReversalWork {
+  movementId String @id
+  version Int
+  result String?
+  movement PaymentTransaction @relation(fields:[movementId],references:[id],onDelete:Restrict)
+  @@index([result,movementId])
 }

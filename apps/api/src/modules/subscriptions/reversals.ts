@@ -1,3 +1,4 @@
+import { prisma } from "../../lib/prisma";
 import { effective } from "../payments/proof";
 import type { MerchantAccount, PaymentTransaction, PeriodGrant, Subscription } from "@prisma/client";
 import { dbNow } from "../commerce/offers";
@@ -69,7 +70,7 @@ async function hasMovementConflict(db: Db, capture: PaymentTransaction, keys: st
 }
 
 // Used by trusted internal callers only. Finance locks account -> order before subscription.
-export async function applyReversal(movementId: string) {
+export async function applyReversal(movementId: string, automatic=false) {
   return subscriptionTransaction(async db => {
     const raw = await db.paymentTransaction.findUnique({
       where: { id: movementId }, include: { account: true },
@@ -107,6 +108,7 @@ export async function applyReversal(movementId: string) {
     const effectiveNow = await dbNow(db);
     if (movement.kind === "REFUND") return applyRefund(db, movement, capture, allocation.grant, subscription, effectiveNow);
     if (movement.kind === "CHARGEBACK_DEBIT") {
+      if (automatic || raw.account.configVersion>0) return review(db,movement,"GRANT_SCOPED_HOLD_REQUIRED",now);
       const hold = await storeHold(db, subscription, effectiveNow, {
         kind: "CHARGEBACK", source: `chargeback:${movement.id}`, movementId: movement.id, reason: "CONFIRMED_CHARGEBACK",
       });
@@ -120,4 +122,15 @@ export async function applyReversal(movementId: string) {
     if (hold.releaseMovementId !== movement.id) return review(db, movement, "CHARGEBACK_RELEASE_REVIEW", now);
     return { status: "RELEASED" as const, hold };
   });
+}
+
+// One durable item, no runtime loop. Adjustment and hold release are idempotent
+// if the process crashes between applying the change and acknowledging this version.
+export async function processReversalWork(movementId:string) {
+  const work=await prisma.reversalWork.findUniqueOrThrow({where:{movementId}});
+  if (work.result) return work.result;
+  const result=await applyReversal(movementId,true);
+  if (result.status!=="REVIEW" || result.reason!=="INBOX_PENDING")
+    await prisma.reversalWork.updateMany({where:{movementId,version:work.version,result:null},data:{result:result.status}});
+  return result.status;
 }

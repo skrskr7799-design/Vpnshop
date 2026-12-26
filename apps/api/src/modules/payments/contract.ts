@@ -64,7 +64,9 @@ export type PinnedContext = Readonly<{
   api: Partial<Record<Capability,string>>; secretRef: string; keyVersion: number;
   verified: readonly Capability[]; salesChannel: SalesChannel;
 }>;
+export type RefundResult = {status:"PROCESSING";providerRefundId:string} | {status:"NO_EFFECT"} | {status:"OBSERVED";observation:Observation} | null;
 type Outputs = {
+  refundFull: RefundResult; refundPartial: RefundResult; retrieveRefund: RefundResult;
   createPayment: { externalPaymentId: string; action: NextAction };
   verifyIncoming: VerifiedEvent; listStatement: { rows: Observation[]; cursor?: string };
   probeHealth: boolean;

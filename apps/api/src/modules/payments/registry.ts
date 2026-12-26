@@ -36,7 +36,7 @@ function checkFixture() {
   if (process.env.NODE_ENV !== "test") throw new AppError(503,"PAYMENTS_DISABLED");
 }
 // Config writers are rare. Checkout holds only a shared transaction lock through intent commit.
-async function fence(db:Db, exclusive:boolean) {
+export async function fence(db:Db, exclusive:boolean) {
   checkFixture();
   if (exclusive) await db.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(394662, 71)`;
   else await db.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock_shared(394662, 71)`;
@@ -218,6 +218,18 @@ export class ProviderRegistry {
 
   // Pin the historical contract. A key rotation may supply a new credential for
   // the same merchant, but must never redirect a lookup to another account.
+  async refundBinding(db:Db,payment:Payment,op:"refundFull"|"refundPartial"|"retrieveRefund") {
+    const {accountId,configVersion,policyVersion,salesChannel}=payment;
+    if (!accountId || !configVersion || !policyVersion ||
+      (salesChannel!=="WEB" && salesChannel!=="BOT" && salesChannel!=="MINI_APP")) throw unavailable();
+    const pin=await this.binding(db,accountId,configVersion,policyVersion,salesChannel);
+    if (!pin || pin.account.provider!==payment.provider || !["ACTIVE","DRAINING"].includes(pin.account.lifecycle)) throw unavailable();
+    const current=await this.binding(db,accountId,pin.account.configVersion,policyVersion,salesChannel);
+    if (!current || ![op,"retrieveRefund" as const].every(k=>pin.config.verified.includes(k) && current.config.verified.includes(k))) throw unavailable();
+    const {keyVersion,secretRef}=current.context;
+    return {provider:pin.provider,context:Object.freeze({...pin.context,keyVersion,secretRef})};
+  }
+
   async lookup(payment: Payment) {
     const {accountId,configVersion,policyVersion,salesChannel,externalId,merchantReference}=payment;
     if (!accountId || !configVersion || !policyVersion || !merchantReference ||

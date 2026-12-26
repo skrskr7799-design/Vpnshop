@@ -1,3 +1,4 @@
+import { financialMovement, observeDispute } from "./financial-events";
 import { allocateObserved } from "../subscriptions/allocation";
 import type { MerchantAccount, Order, Payment, PaymentEvidence, PaymentTransaction } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
@@ -87,12 +88,9 @@ export async function recordObservation(
   if (!match && !movements.length) await noteCase(db, account, "PAYMENT_IDENTITY_MISMATCH", observedKey,
     "PAYMENT_IDENTITY_MISMATCH", { reference: observation.merchantReference }, now);
 
-  if (match && observation.dispute && observation.dispute !== "WON") {
-    await noteCase(db,account,"DISPUTED_INVOICE","dispute:"+match.payment.id,
-      "VERIFY_BEFORE_CONTINUATION",{state:observation.dispute},now);
-  }
+  await observeDispute(db,account,observation,match?.payment.id,evidence,sourceKey,now);
   if (!movements.length) {
-    if (observation.status === "CONFIRMED") return;
+    if (observation.dispute || observation.status === "CONFIRMED") return;
     if (match && evidence === "LOOKUP" && match.payment.status === "SUCCEEDED") {
       await noteCase(db, account, "LOOKUP_CONTRADICTION", `order:${match.order.id}`,
         "LOOKUP_CONTRADICTION", { observedStatus: observation.status }, now);
@@ -121,6 +119,7 @@ async function recordMovement(db: Db, account: MerchantAccount, observation: Obs
   });
   const originalFact = await db.paymentTransaction.findUniqueOrThrow({ where: { accountId_movementKey: identity } });
   const { fact, enriched } = await preserveProof(db, originalFact, observation, movement, evidence, sourceKey, match?.payment.id);
+  await financialMovement(db,account,fact,movement,now);
   if (fact.conflict) {
     await noteCase(db, account, "MOVEMENT_CONFLICT", `movement:${movement.key}`,
       "MOVEMENT_CONFLICT", { observation, evidence }, now);

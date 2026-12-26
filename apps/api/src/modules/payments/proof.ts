@@ -35,7 +35,7 @@ export async function preserveProof(db: Db, fact: PaymentTransaction, observatio
   }], skipDuplicates: true });
   const enriched = !conflict && !!saved.count && ((!prior.providerTime && !!decision.providerTime) ||
     (!prior.paymentId && !!decision.paymentId) || (!prior.merchantReference && !!decision.merchantReference));
-  return { fact: saved.count ? { ...prior, ...decision } : prior, enriched };
+  return { fact: saved.count ? { ...prior, ...decision, version:prior.version+1 } : prior, enriched };
 }
 
 export async function resolveMissingProof(db: Db, fact: Effective, now: Date) {
