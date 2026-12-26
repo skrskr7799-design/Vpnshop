@@ -591,6 +591,9 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON "SupportCase", "SupportReadCursor" TO vp
 GRANT SELECT, INSERT, DELETE ON "SupportMessage", "SupportEvent" TO vpnshop_suite;
 GRANT SELECT, INSERT, UPDATE, DELETE ON "PasskeyCredential", "PasskeyChallenge", "StaffOperationalRead" TO vpnshop_suite;
 -- TRUNCATE permits guarded suite reset without allowing ledger UPDATE/DELETE.
+GRANT SELECT, INSERT, TRUNCATE ON "MovementProof","CaseCause" TO vpnshop_suite;
+GRANT SELECT ON mzt_effective_movement TO vpnshop_suite;
+GRANT TRUNCATE ON "PaymentCase" TO vpnshop_suite;
 GRANT SELECT, INSERT, TRUNCATE ON "PaymentTransaction", "OrderAllocation", "PeriodGrant",
   "Adjustment", "DesiredAssignment" TO vpnshop_suite;
 GRANT UPDATE ("adminEndAt") ON "PeriodGrant" TO vpnshop_suite;

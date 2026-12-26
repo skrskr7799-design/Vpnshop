@@ -1,3 +1,4 @@
+import { sha256 } from "../../lib/crypto";
 import type { MerchantAccount, Order, Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import type { PaymentProviderAdapter } from "./provider";
@@ -27,14 +28,31 @@ export function lockEntitlementAccount(db: Db, accountId: string) {
 
 export async function noteCase(
   db: Db, account: Pick<MerchantAccount, "id">, kind: string, objectKey: string,
-  reason: string, details: Prisma.InputJsonObject, now: Date,
+  reason: string, details: Prisma.InputJsonObject, now: Date, commandId?: string,
 ) {
   const key = { accountId: account.id, objectKey, kind };
-  // Repeats retain the original evidence and resolution history.
-  await db.paymentCase.createMany({
-    data: [{ ...key, reason, details, nextCheckAt: now, history: [{ status: "OPEN", reason, at: now.toISOString() }] }],
+  const cause = commandId ? "command:" + commandId : sha256(JSON.stringify([reason, details]));
+  const created = await db.paymentCase.createMany({
+    data: [{ ...key, reason, details, nextCheckAt: now, history: [{ episode: 1, status: "OPEN", reason, at: now.toISOString() }] }],
     skipDuplicates: true,
   });
+  const [root] = await db.$queryRaw<{id:string; episode:number; status:string; updatedAt:Date}[]>`
+    SELECT id,episode,status,"updatedAt" FROM "PaymentCase" WHERE "accountId"=${account.id}
+    AND kind=${kind} AND "objectKey"=${objectKey} FOR UPDATE`;
+  if (!root) throw new Error("Missing financial case");
+  const closed = root.status === "RESOLVED";
+  // Pre-migration roots have no normalized cause. An old delivery is not evidence of recurrence.
+  if (closed && !commandId && !await db.caseCause.findFirst({ where: { caseId: root.id } })) return;
+  const episode = root.episode + Number(closed);
+  const fresh = await db.caseCause.createMany({data:[{caseId:root.id, key:cause, episode, details}],skipDuplicates:true});
+  if (created.count || !fresh.count) return;
+  const stamp = new Date(Math.max(+now,+root.updatedAt + 1));
+  await db.$executeRaw`UPDATE "PaymentCase" SET episode=${episode},
+    status=CASE WHEN status='RESOLVED' THEN 'OPEN'::"PaymentCaseStatus" ELSE status END,
+    reason=${reason}, "nextCheckAt"=${now}, "updatedAt"=${stamp},
+    history=history || jsonb_build_array(jsonb_build_object('episode',${episode}::int,'cause',${cause}::text,
+      'status',CASE WHEN status='RESOLVED' THEN 'OPEN' ELSE status::text END,'at',${stamp.toISOString()}::text))
+    WHERE id=${root.id}`;
 }
 
 export const nextCheck = (now: Date) => new Date(now.getTime() + 60_000);

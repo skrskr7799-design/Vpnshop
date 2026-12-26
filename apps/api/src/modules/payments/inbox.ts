@@ -48,7 +48,7 @@ export async function processInbox(account: MerchantAccount, limit = 20) {
         }
         // All state changes are local SQL. A crash rolls back both movement and processedAt.
         const observation = observationSchema.parse(event.payload);
-        await recordObservation(db, account, observation, "WEBHOOK", event.receivedAt);
+        await recordObservation(db, account, observation, "WEBHOOK", event.receivedAt, event.eventKey);
         await db.webhookEvent.update({ where: { id: event.id }, data: {
           processedAt: await dbNow(db), nextCheckAt: null, attempts: { increment: 1 }, error: null,
         } });

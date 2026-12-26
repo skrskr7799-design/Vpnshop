@@ -9,7 +9,7 @@ export const movementSchema = z.object({
   kind: z.enum(["CAPTURE", "REFUND", "CHARGEBACK_DEBIT", "CHARGEBACK_REVERSAL", "FEE", "ADJUSTMENT"]),
   amountMinor: z.string().regex(/^[1-9][0-9]{0,17}$/),
   currency: z.string().regex(/^[A-Z]{3}$/),
-  providerTime: z.iso.datetime().nullable(),
+  providerTime: z.iso.datetime().refine(value => !/\.\d{4}/.test(value), "Unsupported timestamp precision").nullable(),
   originalMovementKey: identifier.nullable(),
 }).refine(movement => {
   if (movement.kind === "CAPTURE") return movement.originalMovementKey === null;
@@ -23,14 +23,16 @@ export const observationSchema = z.object({
   merchantReference: identifier.nullable(),
   status: z.enum(["AWAITING_CUSTOMER", "PROCESSING", "FAILED", "UNKNOWN", "CONFIRMED"]),
   movement: movementSchema.nullable(),
-}).refine(observation => (observation.status === "CONFIRMED") === (observation.movement !== null));
+  movements: z.array(movementSchema).max(32).optional(),
+  dispute: z.enum(["OPEN","WON","LOST","UNKNOWN"]).optional(),
+}).refine(observation => !observation.movement || !observation.movements);
 
 export type Observation = z.infer<typeof observationSchema>;
 export type PaymentMovement = NonNullable<Observation["movement"]>;
 export type CreatePayment = {
   merchantReference: string;
   amountMinor: number;
-  currency: "RUB";
+  currency: "RUB" | "USD" | "XTR";
   channel: PaymentChannel;
   expiresAt: Date;
 };
@@ -57,3 +59,5 @@ export function safeInvoice(adapter: PaymentProviderAdapter, invoice: { external
       invoice.url.length > 2048) throw new AppError(502, "INVALID_PAYMENT_REDIRECT");
   return { externalId: id, redirectUrl: url.href };
 }
+
+export const movementsOf = (value: Observation) => value.movements ?? (value.movement ? [value.movement] : []);

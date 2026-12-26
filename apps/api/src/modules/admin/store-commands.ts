@@ -1,3 +1,4 @@
+import { effective } from "../payments/proof";
 import { initialGrant, managedCreate } from "./initial-grant";
 import { lockTerm, termType } from "../subscriptions/term";
 import { adoptionScope, contactSettings } from "../fulfillment/adoption-policy";
@@ -44,12 +45,15 @@ async function bump(ctx: CommandContext) {
 }
 
 async function refundSource(ctx: CommandContext, captureId: string) {
-  const fact = await ctx.db.paymentTransaction.findUnique({ where: { id: captureId }, include: { payment: true } });
-  const attempt = fact?.payment;
-  if (!fact || fact.kind !== "CAPTURE" || !attempt || !fact.providerTime || attempt.orderId !== ctx.targetId ||
+  const original = await ctx.db.paymentTransaction.findUnique({where:{id:captureId}});
+  if (!original) throw new AppError(409,"NOT_REFUNDABLE");
+  await lockEntitlementAccount(ctx.db, original.accountId);
+  const fact = await effective(ctx.db, captureId);
+  const attempt = fact.paymentId && await ctx.db.payment.findUnique({where:{id:fact.paymentId}});
+  if (fact.conflict || fact.kind !== "CAPTURE" || !attempt || !fact.providerTime || attempt.orderId !== ctx.targetId ||
       fact.accountId !== attempt.accountId || fact.externalPaymentId !== attempt.externalId ||
       fact.merchantReference !== attempt.merchantReference) throw new AppError(409, "NOT_REFUNDABLE");
-  await lockEntitlementAccount(ctx.db, fact.accountId);
+
   const order = await lockOrder(ctx.db, versionTarget(ctx));
   if (!order) throw new AppError(404, "NOT_FOUND");
   expectVersion(ctx.expectedVersion, order.updatedAt);
@@ -381,7 +385,7 @@ export const storeCommands = {
     if (rows.length > 100) throw new AppError(409, "SPECIFY_ATTEMPT");
     for (const row of rows) {
       await noteCase(ctx.db, { id: row.accountId! }, "MANUAL_RECONCILIATION", `attempt:${row.id}`, "OPERATOR_REQUEST",
-        { orderId: order.id, attemptId: row.id }, ctx.now);
+        { orderId: order.id, attemptId: row.id }, ctx.now, ctx.commandId);
       await ctx.db.payment.update({ where: { id: row.id }, data: { nextCheckAt: ctx.now } });
     }
     return { scheduledAttempts: rows.length, providerExecution: "GATED" };
@@ -389,6 +393,12 @@ export const storeCommands = {
   "payment.case_review": command("finance:reconcile", z.strictObject({
     disposition: z.enum(["INVESTIGATING", "RESOLVED"]),
   }), async (ctx, input) => {
+    const root = await ctx.db.paymentCase.findUnique({where:{id:versionTarget(ctx)},select:{objectKey:true}});
+    if (root?.objectKey.startsWith("order:")) await lockOrder(ctx.db, root.objectKey.slice(6));
+    if (root?.objectKey.startsWith("attempt:")) {
+      const attempt = await ctx.db.payment.findUnique({where:{id:root.objectKey.slice(8)}, select:{orderId:true}});
+      if (attempt) await lockOrder(ctx.db, attempt.orderId);
+    }
     const [row] = await ctx.db.$queryRaw<{ id: string; updatedAt: Date; kind: string }[]>`
       SELECT id, "updatedAt", kind FROM "PaymentCase" WHERE id = ${versionTarget(ctx)} FOR UPDATE`;
     if (!row) throw new AppError(404, "NOT_FOUND");
@@ -396,7 +406,7 @@ export const storeCommands = {
     if (input.disposition === "RESOLVED" && row.kind !== "MANUAL_RECONCILIATION") throw new AppError(409, "PROVIDER_EVIDENCE_REQUIRED");
     const updatedAt = new Date(Math.max(+await dbNow(ctx.db), +row.updatedAt + 1));
     await ctx.db.$executeRaw`UPDATE "PaymentCase" SET status = ${input.disposition}::"PaymentCaseStatus", "updatedAt" = ${updatedAt},
-      history = history || jsonb_build_array(jsonb_build_object('status', ${input.disposition}::text, 'at', ${updatedAt.toISOString()}::text,
+      history = history || jsonb_build_array(jsonb_build_object('episode', episode, 'status', ${input.disposition}::text, 'at', ${updatedAt.toISOString()}::text,
         'reason', ${ctx.reason}::text, 'actorId', ${ctx.actor.userId}::text)) WHERE id = ${row.id}`;
     return { id: row.id, status: input.disposition, version: updatedAt.toISOString() };
   }),

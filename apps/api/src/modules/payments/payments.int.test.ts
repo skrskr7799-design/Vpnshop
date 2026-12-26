@@ -517,3 +517,42 @@ it("retries a locally deferred capture after financial review without another pr
   expect((await fetchPayment(payment.id)).allocationCheckAt).toBeNull();
   expect(await reconcileAllocations(account)).toBe(0);
 });
+
+it("separates status, batches, duplicate sources and immutable late proof", async () => {
+  const payment = await newAttempt((await order()).id);
+  const full = capture(payment);
+  const empty = { ...full, movement: null };
+  await recordLookup(account, empty);
+  expect(await prisma.paymentTransaction.count()).toBe(0);
+  const partial = { ...full, merchantReference:null, movement:{...full.movement!,providerTime:null} };
+  await acceptWebhook(account,"first",partial);
+  await processInbox(account);
+  const original = await prisma.paymentTransaction.findFirstOrThrow();
+  expect(original).toMatchObject({paymentId:null,providerTime:null});
+  await recordLookup(account,full);
+  await recordLookup(account,full);
+  await acceptWebhook(account,"independent",full);
+  await processInbox(account);
+  expect(await prisma.movementProof.count()).toBe(3);
+  expect(await prisma.paymentTransaction.findFirst()).toEqual(original);
+  expect(await prisma.periodGrant.count()).toBe(1);
+  const fee = {...full.movement!, kind:"FEE" as const,key:"fee",amountMinor:"1"};
+  await recordLookup(account,{...empty,movements:[full.movement!,fee]});
+  expect(await prisma.paymentTransaction.count()).toBe(2);
+  await recordLookup(account,{...full,movement:{...full.movement!,providerTime:new Date(0).toISOString()}});
+  await caseExists("MOVEMENT_CONFLICT");
+  expect(await prisma.periodGrant.count()).toBe(1);
+  await expect(prisma.$executeRaw`UPDATE "MovementProof" SET conflict=false`).rejects.toThrow();
+});
+
+it("rejects SQL allocation without time and retries on a qualified supplement",async()=>{
+  const p=await newAttempt((await order()).id);
+  const a=capture(p);
+  await recordLookup(account,{...a,movement:{...a.movement!,providerTime:null}});
+  const fact=await prisma.paymentTransaction.findFirstOrThrow();
+  await expect(prisma.orderAllocation.create({data:{orderId:p.orderId,captureId:fact.id,createdAt:new Date()}})).rejects.toThrow();
+  expect((await allocateCapture(fact.id)).status).toBe("REVIEW");
+  await recordLookup(account,a);
+  expect(await prisma.orderAllocation.count()).toBe(1);
+  expect(await prisma.periodGrant.count()).toBe(1);
+});

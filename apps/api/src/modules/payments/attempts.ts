@@ -58,7 +58,7 @@ export async function createAttempt(
   let reasonCode: string | undefined;
   try {
     invoice = safeInvoice(adapter, await adapter.createPayment({
-      merchantReference: attempt.merchantReference!, amountMinor: attempt.amount, currency: "RUB",
+      merchantReference: attempt.merchantReference!, amountMinor: attempt.amount, currency: attempt.currency,
       channel, expiresAt: attempt.expiresAt!,
     }));
   } catch (error) {

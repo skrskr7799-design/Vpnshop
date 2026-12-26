@@ -86,6 +86,8 @@ GRANT SELECT,INSERT,UPDATE ON "User","StaffCredential","StaffChallenge","StaffIn
   TO mzt_admin;
 GRANT SELECT,INSERT,DELETE ON "AdminRecoveryCode","AdminTotp" TO mzt_admin;
 GRANT UPDATE ON "AdminTotp","AdminRecoveryCode" TO mzt_admin;
+GRANT SELECT, INSERT ON "CaseCause" TO mzt_admin;
+GRANT SELECT ON mzt_effective_movement TO mzt_admin;
 GRANT SELECT,INSERT ON "AuditLog","AdminCommand","SupportMessage","SupportEvent","PeriodGrant" TO mzt_admin;
 GRANT SELECT, INSERT, DELETE ON "StaffOperationalRead" TO mzt_admin;
 GRANT SELECT ON "Adjustment" TO mzt_admin;

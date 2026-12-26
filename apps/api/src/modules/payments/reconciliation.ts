@@ -4,7 +4,7 @@ import { dbNow } from "../commerce/offers";
 import { processInbox } from "./inbox";
 import { allocateObserved, canUseAccount } from "../subscriptions/allocation";
 import { recordLookup } from "./ledger";
-import type { Observation, PaymentProviderAdapter } from "./provider";
+import { movementsOf, type Observation, type PaymentProviderAdapter } from "./provider";
 import { lockEntitlementAccount, nextCheck, noteCase } from "./store";
 
 const MAX_LOOKUP_AGE_MS = 48 * 60 * 60 * 1000;
@@ -46,7 +46,7 @@ export async function reconcileAttempts(account: MerchantAccount, adapter: Payme
     }
     if (observation) {
       await recordLookup(account, observation);
-      const movement = observation.movement;
+      const movement = movementsOf(observation).find(m => m.kind === "CAPTURE");
       if (movement && movement.kind === "CAPTURE") {
         const fact = await prisma.paymentTransaction.findUnique({
           where: { accountId_movementKey: { accountId: account.id, movementKey: movement.key } },

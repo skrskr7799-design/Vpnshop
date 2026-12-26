@@ -386,3 +386,43 @@ it("paginates archived accounts with versioned replay and retains username reser
   expect([page.items[0].id,end.items[0].id].sort()).toEqual(ids.sort());
   expect((await first.get("/api/staff?cursor="+page.nextCursor)).statusCode).toBe(400);
 });
+
+it("two eligible approvers",async()=>{
+ const c=await createEnrolledAdmin("third@example.invalid","ADMIN"),third=as(app,c.sessionToken);
+ const {order,capture}=await paidOrder((await createUser()).id),v=order.updatedAt.toISOString();
+ const refundId=(await first.command("refund.request",order.id,v,{captureId:capture.id,amountMinor:"6000",currency:"RUB"})).json().result.refundId;
+ const key=randomUUID(), approve=(x:typeof first)=>x.command("refund.approve",order.id,v,{refundId},{key});
+ const pair=await Promise.all([approve(second),approve(third)]);
+ expect(pair.map(x=>x.statusCode).sort()).toEqual([200,409]);
+ expect(pair.find(x=>x.statusCode===409)!.json().error.code).toBe("ALREADY_DECIDED");
+ const i=pair.findIndex(x=>x.statusCode===200);
+ const get=()=>prisma.refundIntent.findUniqueOrThrow({where:{id:refundId}});
+ const old=await get();expect(old.approvedBy).toBe([bob,c][i]!.userId);
+ expect((await approve([second,third][i]!)).json().commandId).toBe(pair[i]!.json().commandId);
+ expect(await get()).toEqual(old);
+ expect(await prisma.adminCommand.count({where:{operation:"refund.approve"}})).toBe(1);
+ await expect(prisma.refundIntent.update({where:{id:refundId},data:{approvedBy:[c,bob][i]!.userId,approvedAt:new Date()}})).rejects.toThrow();
+ expect(await get()).toEqual(old);
+});
+it("reopens a resolved manual case only on a new command", async()=>{
+ const {order,payment}=await paidOrder((await createUser()).id);
+ const run=(key:string)=> first.command("order.reconcile",order.id, order.updatedAt.toISOString(),{attemptId:payment.id},{key});
+ const get=()=>prisma.paymentCase.findFirstOrThrow({where:{kind:"MANUAL_RECONCILIATION"}});
+ const key=randomUUID(), opened=await run(key);
+ expect(opened.statusCode).toBe(200);
+ const row=await get();
+ expect((await second.command("payment.case_review",row.id,row.updatedAt.toISOString(),{disposition:"RESOLVED"})).statusCode).toBe(200);
+ const closed=await get();
+ expect(closed.status).toBe("RESOLVED");
+ expect((await run(key)).json().commandId).toBe(opened.json().commandId);
+ expect(await get()).toEqual(closed);
+ await prisma.payment.update({where:{id:payment.id},data:{nextCheckAt:null}});
+ const fresh=await run(randomUUID());
+ expect(fresh.statusCode).toBe(200);
+ expect(fresh.json().commandId).not.toBe(opened.json().commandId);
+ expect(await get()).toMatchObject({id:closed.id,status:"OPEN",episode:2});
+ expect((await second.command("payment.case_review",row.id,closed.updatedAt.toISOString(),{disposition:"RESOLVED"})).statusCode).toBe(409);
+
+ expect(await prisma.paymentCase.count({where:{kind:"MANUAL_RECONCILIATION"}})).toBe(1);
+ expect((await prisma.payment.findUniqueOrThrow({where:{id:payment.id}})).nextCheckAt).not.toBeNull();
+});

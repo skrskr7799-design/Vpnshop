@@ -1,3 +1,4 @@
+import { effective } from "../payments/proof";
 import type { MerchantAccount, PaymentTransaction, PeriodGrant, Subscription } from "@prisma/client";
 import { dbNow } from "../commerce/offers";
 import { lockEntitlementAccount, lockOrder, noteCase } from "../payments/store";
@@ -26,11 +27,8 @@ async function applyRefund(
   subscription: Subscription, now: Date,
 ) {
   const adjustment = await db.adjustment.findUnique({ where: { grantId: grant.id } });
-  const related = await db.paymentTransaction.findMany({
-    where: { accountId: capture.accountId, kind: "REFUND", originalMovementKey: capture.movementKey },
-    orderBy: [{ providerTime: "asc" }, { movementKey: "asc" }],
-  });
-  if (await hasMovementConflict(db, capture, related.map(refund => refund.movementKey))) {
+  const related = await db.$queryRaw<(PaymentTransaction & {conflict:boolean})[]>`SELECT * FROM mzt_effective_movement WHERE "accountId"=${capture.accountId} AND kind='REFUND' AND "originalMovementKey"=${capture.movementKey} ORDER BY "providerTime","movementKey"`;
+  if (related.some(row => row.conflict) || await hasMovementConflict(db, capture, related.map(refund => refund.movementKey))) {
     return review(db, movement, "REVERSAL_CONFLICT_REVIEW", now);
   }
   const trusted = related.filter(refund => sameIdentity(refund, capture) && verifiedTiming(refund, capture, now));
@@ -54,9 +52,10 @@ async function applyRefund(
 
 async function byMovementKey(db: Db, movement: PaymentTransaction, movementKey: string | null) {
   if (!movementKey) return null;
-  return db.paymentTransaction.findUnique({
+  const row = await db.paymentTransaction.findUnique({
     where: { accountId_movementKey: { accountId: movement.accountId, movementKey } },
   });
+  return row && effective(db,row.id);
 }
 
 async function hasMovementConflict(db: Db, capture: PaymentTransaction, keys: string[]) {
@@ -72,14 +71,15 @@ async function hasMovementConflict(db: Db, capture: PaymentTransaction, keys: st
 // Used by trusted internal callers only. Finance locks account -> order before subscription.
 export async function applyReversal(movementId: string) {
   return subscriptionTransaction(async db => {
-    const movement = await db.paymentTransaction.findUnique({
+    const raw = await db.paymentTransaction.findUnique({
       where: { id: movementId }, include: { account: true },
     });
-    if (!movement || !canUseAccount(movement.account) ||
-        !["REFUND", "CHARGEBACK_DEBIT", "CHARGEBACK_REVERSAL"].includes(movement.kind)) {
+    if (!raw || !canUseAccount(raw.account) ||
+        !["REFUND", "CHARGEBACK_DEBIT", "CHARGEBACK_REVERSAL"].includes(raw.kind)) {
       return { status: "REVIEW" as const, reason: "UNVERIFIED_REVERSAL" };
     }
-    await lockEntitlementAccount(db, movement.accountId);
+    await lockEntitlementAccount(db, raw.accountId);
+    const movement = { ...await effective(db,raw.id), account:raw.account };
     const original = await byMovementKey(db, movement, movement.originalMovementKey);
     const debit = movement.kind === "CHARGEBACK_REVERSAL" ? original : null;
     const capture = debit ? await byMovementKey(db, debit, debit.originalMovementKey) : original;
@@ -89,7 +89,7 @@ export async function applyReversal(movementId: string) {
           !verifiedTiming(debit, capture, now) || debit.providerTime! > movement.providerTime!))) {
       return review(db, movement, "REVERSAL_IDENTITY_REVIEW", now);
     }
-    if (await hasMovementConflict(db, capture, [movement.movementKey, ...(debit ? [debit.movementKey] : [])])) {
+    if (movement.conflict || capture.conflict || debit?.conflict || await hasMovementConflict(db, capture, [movement.movementKey, ...(debit ? [debit.movementKey] : [])])) {
       return review(db, movement, "REVERSAL_CONFLICT_REVIEW", now);
     }
     if (movement.kind !== "CHARGEBACK_DEBIT" && await hasPendingEvidence(db, capture)) {
