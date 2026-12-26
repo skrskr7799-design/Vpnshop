@@ -1,6 +1,15 @@
-SET LOCAL ROLE mzt_admin;
 DO $$
 BEGIN
+  IF has_schema_privilege('mzt_admin','mzt_finance','USAGE')
+    OR has_schema_privilege('mzt_public','mzt_finance','USAGE')
+    OR has_schema_privilege('mzt_worker','mzt_finance','USAGE')
+    OR has_column_privilege('mzt_billing','mzt_finance.scope','dispatch','UPDATE')
+    OR has_table_privilege('mzt_billing','mzt_finance.page','UPDATE,DELETE')
+    OR NOT has_table_privilege('mzt_backup','mzt_finance.progress','SELECT')
+    THEN RAISE EXCEPTION 'Invalid billing boundary'; END IF;
+END $$;
+SET LOCAL ROLE mzt_admin;
+DO $$ BEGIN
   IF has_column_privilege(current_user,'public."WebhookEvent"','payload','SELECT')
     OR has_table_privilege(current_user,'public."MovementProof"','INSERT')
     OR has_table_privilege(current_user,'public."MerchantRevision"','SELECT')

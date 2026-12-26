@@ -24,13 +24,15 @@ export function expireRefund(id:string) {
   });
 }
 
-async function prepare(registry:ProviderRegistry,id:string,lookup:boolean) {
+type Admission = (db:Db)=>Promise<boolean>;
+async function prepare(registry:ProviderRegistry,id:string,lookup:boolean,guard?:Admission) {
   return prisma.$transaction(async db=>{
     const policy=await lockPolicy(db);
     await fence(db,false);
     const {source,row,prior}=await sourceFor(db,id);
     const {fact,payment,now}=source;
     if (!prior.configVersion || prior.configVersion!==payment.configVersion || prior.accountId!==fact.accountId) throw denied();
+    if (guard && !await guard(db)) return null;
     const full=row.amountMinor===fact.amountMinor;
     const op:"refundFull"|"refundPartial"=full?"refundFull":"refundPartial";
     if (lookup) {
@@ -92,8 +94,8 @@ async function finish(decision:RefundDecision,result:RefundResult,source:"dispat
 }
 
 // The transaction has committed before the only possible send. Recovery never invokes POST.
-async function run(registry:ProviderRegistry,id:string,lookup:boolean) {
-  const admission=await prepare(registry,id,lookup);
+async function run(registry:ProviderRegistry,id:string,lookup:boolean,guard?:Admission) {
+  const admission=await prepare(registry,id,lookup,guard);
   if (!admission) return null;
   const {provider,context,op,input,decision}=admission;
   let result:RefundResult;
@@ -105,5 +107,5 @@ async function run(registry:ProviderRegistry,id:string,lookup:boolean) {
   }
   return finish(decision,result,lookup?"lookup":"dispatch");
 }
-export const dispatchRefund=(registry:ProviderRegistry,id:string)=>run(registry,id,false);
+export const dispatchRefund=(registry:ProviderRegistry,id:string,guard?:Admission)=>run(registry,id,false,guard);
 export const recoverRefund=(registry:ProviderRegistry,id:string)=>run(registry,id,true);

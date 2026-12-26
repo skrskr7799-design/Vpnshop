@@ -1274,6 +1274,12 @@ SELECT 'verified';""")
                                 OR EXISTS (SELECT FROM public."PaymentTransaction")
                                 OR EXISTS (SELECT FROM public."PaymentCase")
                                 OR EXISTS (SELECT FROM public."RefundIntent")
+                                OR EXISTS (SELECT FROM public."RefundDecision")
+                                OR EXISTS (SELECT FROM public."DisputeEvidence")
+                                OR EXISTS (SELECT FROM public."ReversalWork")
+                                OR EXISTS (SELECT FROM mzt_finance.scope)
+                                OR EXISTS (SELECT FROM mzt_finance.task)
+                                OR EXISTS (SELECT FROM mzt_finance.progress)
                                 OR EXISTS (SELECT FROM public."Order")
                             THEN 'retained'
                             ELSE 'empty'

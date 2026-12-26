@@ -3,6 +3,13 @@
 SELECT :'restore_confirm' = 'writers-stopped-isolated-target' AS approved \gset
 \if :approved
 BEGIN;
+-- Keep old snapshots readable. Every restored finance scope starts fenced.
+DO $$ BEGIN
+ IF to_regclass('mzt_finance.scope') IS NOT NULL THEN
+   UPDATE mzt_finance.scope SET dispatch=false,epoch=(SELECT gen_random_uuid());
+   UPDATE mzt_finance.task SET generation=generation+1,leased=NULL,token=NULL WHERE leased IS NOT NULL;
+ END IF;
+END $$;
 UPDATE "SessionFamily" SET "revokedAt"=timezone('utc',clock_timestamp()) WHERE "revokedAt" IS NULL;
 UPDATE "Session" SET "revokedAt"=timezone('utc',clock_timestamp()) WHERE "revokedAt" IS NULL;
 UPDATE "AdminSession" SET "revokedAt"=timezone('utc',clock_timestamp()) WHERE "revokedAt" IS NULL;
