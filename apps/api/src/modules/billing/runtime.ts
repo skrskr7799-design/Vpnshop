@@ -6,16 +6,17 @@ import { recordObservation } from "../payments/ledger";
 import { movementsOf } from "../payments/provider";
 import { dispatchRefund, expireRefund, recoverRefund } from "../payments/refunds";
 import { admittedFixture, type ProviderRegistry } from "../payments/registry";
-import { lockEntitlementAccount, noteCase } from "../payments/store";
+import { lockEntitlementAccount, noteCase, type Db } from "../payments/store";
 import { allocateObserved } from "../subscriptions/allocation";
 import { processReversalWork } from "../subscriptions/reversals";
-import { claim, complete, current, deadline, type Claim } from "./queue";
+import { claim, complete, current, deadline, external, releaseTransport, type Claim } from "./queue";
 import { importPage, coverGap } from "./statements";
 
 async function handle(registry:ProviderRegistry,j:Claim,running:()=>boolean):Promise<number|null> {
   const a=await prisma.merchantAccount.findUniqueOrThrow({where:{id:j.account}});
   if (!admittedFixture(a)) throw new Error("Closed finance scope");
   if (!running() || !await current(prisma,j)) return 1000;
+  const refundGuard=(db:Db,id:string)=>running() && id===j.account ? current(db,j) : Promise.resolve(false);
   switch (j.kind) {
     case "inbox": {
       if (!await processInbox(a,1,j.subject)) {
@@ -25,13 +26,13 @@ async function handle(registry:ProviderRegistry,j:Claim,running:()=>boolean):Pro
       return null;
     }
     case "refund":
-      await dispatchRefund(registry,j.subject,db=>running()?current(db,j):Promise.resolve(false));
+      await dispatchRefund(registry,j.subject,refundGuard);
       return null;
     case "expire":
       await expireRefund(j.subject);
       return null;
     case "recover": {
-      const decision=await recoverRefund(registry,j.subject);
+      const decision=await recoverRefund(registry,j.subject,refundGuard);
       return decision ? 60000 : null;
     }
     case "reverse":
@@ -80,23 +81,24 @@ async function handle(registry:ProviderRegistry,j:Claim,running:()=>boolean):Pro
 
 export class Billing {
   private stopped=false;
-  // A deadline does not cancel arbitrary adapter code. Keep the slot until it actually settles.
-  private readonly active=new Set<string>();
   private wake?:BackgroundWake;
-  constructor(readonly registry:ProviderRegistry,readonly epoch:string) {}
+  constructor(readonly registry:ProviderRegistry,readonly epoch:string,private readonly queue=prisma) {}
   async runOne() {
-    if (this.stopped || this.active.size>=2) return false;
-    const j=await claim(this.epoch);
+    if (this.stopped) return false;
+    const j=await claim(this.epoch,true,this.queue);
     if (!j) return false;
-    if (this.active.has(j.account)) { await complete(j,1000); return false; }
-    this.active.add(j.account);
+    // This continuation belongs to the actual operation, never to the timer.
+    // A crash or failed release leaves a quarantine, not permission to retry.
+    const work=handle(this.registry,j,()=>!this.stopped).finally(async()=>{
+      if (external(j)) await releaseTransport(j,this.queue);
+    });
     let timer:NodeJS.Timeout|undefined;
     try {
-      const delay=await Promise.race([handle(this.registry,j,()=>!this.stopped).finally(()=>this.active.delete(j.account)),
+      const delay=await Promise.race([work,
         new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error("Deadline")),5000);})]);
-      await complete(j,delay);
+      await complete(j,delay,false,this.queue);
     } catch {
-      await complete(j,Math.min(3600000,5000*2**Math.min(10,j.failures)),true);
+      await complete(j,Math.min(3600000,5000*2**Math.min(10,j.failures)),true,this.queue);
     } finally { clearTimeout(timer); }
     return true;
   }
@@ -111,7 +113,7 @@ export class Billing {
     while (!this.stopped) {
       wake.beginScan();
       try {
-        const due=await deadline(this.epoch);
+        const due=await deadline(this.epoch,this.queue);
         if (due<=0) await this.drain();
         await wake.wait(due || 100,100);
       } catch {

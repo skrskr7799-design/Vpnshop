@@ -6,7 +6,7 @@ import { claim,complete,deadline } from "./queue";
 
 const epoch=randomUUID();
 async function clear() {
-  await prisma.$executeRaw`TRUNCATE mzt_finance.task,mzt_finance.lane,mzt_finance.scope,
+  await prisma.$executeRaw`TRUNCATE mzt_finance.flight,mzt_finance.task,mzt_finance.lane,mzt_finance.scope,
     mzt_finance.page,mzt_finance.progress,mzt_finance.manifest`;
 }
 beforeEach(async()=>{
@@ -65,4 +65,27 @@ it("rolls back a due and wakes only after a committed insert",async()=>{
     await waiting;
     expect(await deadline(epoch)).toBe(0);
   } finally {await listener.close();}
+});
+
+it("quarantines an orphaned writer across epochs without blocking local inbox recovery",async()=>{
+  const {releaseTransport}=await import("./queue");
+  await prisma.$executeRaw`UPDATE mzt_finance.scope SET dispatch=true`;
+  await enqueue("a","refund","original");
+  const orphan=(await claim(epoch,true))!;
+  await prisma.$executeRaw`DELETE FROM mzt_finance.task`;
+  const next=randomUUID();
+  await prisma.$executeRaw`UPDATE mzt_finance.scope SET epoch=${next}::uuid`;
+  await enqueue("b","refund","other");
+  await enqueue("a","recover","original");
+  expect(await claim(next,true)).toBeUndefined();
+  expect(await deadline(next)).toBe(60000);
+  await enqueue("a","inbox","callback");
+  const local=(await claim(next,true))!;
+  expect(local.kind).toBe("inbox");
+  await complete(local,null);
+  expect(await releaseTransport({...orphan,epoch:next})).toBe(false);
+  expect(await releaseTransport(orphan)).toBe(true);
+  const newer=(await claim(next,true))!;
+  expect(await releaseTransport(orphan)).toBe(false);
+  expect(await releaseTransport(newer)).toBe(true);
 });

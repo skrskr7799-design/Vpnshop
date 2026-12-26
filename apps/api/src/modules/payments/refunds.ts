@@ -24,7 +24,7 @@ export function expireRefund(id:string) {
   });
 }
 
-type Admission = (db:Db)=>Promise<boolean>;
+type Admission = (db:Db,accountId:string)=>Promise<boolean>;
 async function prepare(registry:ProviderRegistry,id:string,lookup:boolean,guard?:Admission) {
   return prisma.$transaction(async db=>{
     const policy=await lockPolicy(db);
@@ -32,7 +32,7 @@ async function prepare(registry:ProviderRegistry,id:string,lookup:boolean,guard?
     const {source,row,prior}=await sourceFor(db,id);
     const {fact,payment,now}=source;
     if (!prior.configVersion || prior.configVersion!==payment.configVersion || prior.accountId!==fact.accountId) throw denied();
-    if (guard && !await guard(db)) return null;
+    if (guard && !await guard(db,prior.accountId)) return null;
     const full=row.amountMinor===fact.amountMinor;
     const op:"refundFull"|"refundPartial"=full?"refundFull":"refundPartial";
     if (lookup) {
@@ -108,4 +108,4 @@ async function run(registry:ProviderRegistry,id:string,lookup:boolean,guard?:Adm
   return finish(decision,result,lookup?"lookup":"dispatch");
 }
 export const dispatchRefund=(registry:ProviderRegistry,id:string,guard?:Admission)=>run(registry,id,false,guard);
-export const recoverRefund=(registry:ProviderRegistry,id:string)=>run(registry,id,true);
+export const recoverRefund=(registry:ProviderRegistry,id:string,guard?:Admission)=>run(registry,id,true,guard);

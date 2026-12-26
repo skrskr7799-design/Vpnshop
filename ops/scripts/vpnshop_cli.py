@@ -1279,6 +1279,7 @@ SELECT 'verified';""")
                                 OR EXISTS (SELECT FROM public."ReversalWork")
                                 OR EXISTS (SELECT FROM mzt_finance.scope)
                                 OR EXISTS (SELECT FROM mzt_finance.task)
+                                OR EXISTS (SELECT FROM mzt_finance.flight)
                                 OR EXISTS (SELECT FROM mzt_finance.progress)
                                 OR EXISTS (SELECT FROM public."Order")
                             THEN 'retained'

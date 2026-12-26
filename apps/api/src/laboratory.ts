@@ -22,6 +22,8 @@ async function guard() {
   }
   const store=await verify(process.env.DATABASE_URL,"lab_store","lab_shop","lab_provider");
   await store.end();
+  const queue=await verify(process.env.LAB_QUEUE_DSN,"lab_billing","lab_shop","lab_provider");
+  await queue.end();
   const provider=await verify(process.env.LAB_DSN,"lab_truth","lab_provider","lab_shop");
   try {
     const {laboratory}=await import("./laboratory/scenarios");

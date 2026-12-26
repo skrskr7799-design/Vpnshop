@@ -8,14 +8,15 @@ cd "$(dirname "$0")/../.."
 image=$(docker image inspect "$2" --format '{{.Id}}')
 protocol=$3
 (set -C; : >"$protocol")
-export LAB_RUN LAB_KEY LAB_DSN DATABASE_URL ADMIN_ENCRYPTION_KEY COOKIE_SECRET JWT_SECRET
+export LAB_RUN LAB_QUEUE_DSN LAB_KEY LAB_DSN DATABASE_URL ADMIN_ENCRYPTION_KEY COOKIE_SECRET JWT_SECRET
 LAB_RUN=$(cat /proc/sys/kernel/random/uuid)
 LAB_KEY=$(openssl rand -hex 32)
 ADMIN_ENCRYPTION_KEY=$(openssl rand -base64 32)
 COOKIE_SECRET=$(openssl rand -hex 32)
 JWT_SECRET=$(openssl rand -hex 32)
-s=$(openssl rand -hex 24); p=$(openssl rand -hex 24)
+q=$(openssl rand -hex 24); s=$(openssl rand -hex 24); p=$(openssl rand -hex 24)
 DATABASE_URL=postgresql://lab_store:$s@127.0.0.1:5432/lab_shop
+LAB_QUEUE_DSN=postgresql://lab_billing:$q@127.0.0.1:5432/lab_shop
 LAB_DSN=postgresql://lab_truth:$p@127.0.0.1:5432/lab_provider
 db=$(docker run --pull never -d --network none --label "mzt.pay04=$LAB_RUN" --tmpfs /var/lib/postgresql/data \
   -e POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256 -e POSTGRES_PASSWORD="$(openssl rand -hex 32)" postgres:17-alpine@sha256:526f86d93c6ea08fd3f1fe5605650cacc781b2c6013169a0ad8f42c7d3d84f32)
@@ -39,12 +40,13 @@ for _ in {1..45}; do
 done
 owned
 sql postgres <<SQL
+CREATE ROLE lab_billing LOGIN NOINHERIT PASSWORD '$q';
 CREATE ROLE lab_store LOGIN NOINHERIT PASSWORD '$s';
 CREATE ROLE lab_truth LOGIN NOINHERIT PASSWORD '$p';
 CREATE DATABASE lab_shop;
 CREATE DATABASE lab_provider;
 REVOKE CONNECT ON DATABASE lab_shop,lab_provider,postgres,template1 FROM PUBLIC;
-GRANT CONNECT ON DATABASE lab_shop TO lab_store;
+GRANT CONNECT ON DATABASE lab_shop TO lab_store,lab_billing;
 GRANT CONNECT ON DATABASE lab_provider TO lab_truth;
 SQL
 for name in lab_shop lab_provider; do
@@ -57,8 +59,9 @@ sql lab_provider <scripts/laboratory/provider.sql
 sql lab_provider <<<'GRANT SELECT ON lab_marker TO lab_truth;'
 ready=yes
 # Require an explicit authorization error, not an arbitrary connection failure.
-for pair in store truth; do
+for pair in store queue truth; do
   user=lab_store; secret=$s; other=lab_provider
+  if [[ $pair == queue ]]; then user=lab_billing; secret=$q; fi
   if [[ $pair == truth ]]; then user=lab_truth; secret=$p; other=lab_shop; fi
   if msg=$(docker exec -e PGPASSWORD="$secret" "$db" psql -X -h 127.0.0.1 -U "$user" -d "$other" -c 'SELECT 1' 2>&1); then exit 1; fi
   [[ $msg == *'permission denied for database'* ]]
@@ -77,14 +80,41 @@ GRANT INSERT ON "PaymentTransaction","OrderAllocation","PeriodGrant","Adjustment
  "DisputeEvidence","RefundPolicy","RefundDecision","CaseCause","AdminCommand","ProviderKey","MerchantRevision","RoutingPolicy" TO lab_store;
 GRANT EXECUTE ON FUNCTION mzt_lock_offer_plan(text),mzt_lock_order(text) TO lab_store;
 GRANT USAGE ON SCHEMA mzt_finance TO lab_store;
-GRANT SELECT,INSERT,UPDATE ON ALL TABLES IN SCHEMA mzt_finance TO lab_store;
+GRANT SELECT,INSERT,UPDATE ON mzt_finance.scope,mzt_finance.task,mzt_finance.lane,mzt_finance.manifest,mzt_finance.progress,mzt_finance.page TO lab_store;
 GRANT DELETE ON mzt_finance.task TO lab_store;
+GRANT SELECT ON lab_marker TO lab_billing;
+GRANT USAGE ON SCHEMA mzt_finance TO lab_billing;
+GRANT SELECT ON mzt_finance.scope,mzt_finance.task,mzt_finance.lane,mzt_finance.flight TO lab_billing;
+GRANT UPDATE(last_claim) ON mzt_finance.scope,mzt_finance.lane TO lab_billing;
+GRANT INSERT ON mzt_finance.lane TO lab_billing;
+GRANT INSERT,UPDATE,DELETE ON mzt_finance.task TO lab_billing;
+GRANT INSERT,DELETE ON mzt_finance.flight TO lab_billing;
+GRANT EXECUTE ON FUNCTION mzt_finance.schedule(text,text,text,timestamptz) TO lab_billing;
 GRANT EXECUTE ON FUNCTION mzt_finance.schedule(text,text,text,timestamptz) TO lab_store;
+BEGIN;
+
+INSERT INTO mzt_finance.scope(account,epoch,revision,horizon) VALUES('probe',gen_random_uuid(),1,interval '1 day');
+SET LOCAL ROLE lab_billing;
+SELECT mzt_finance.schedule('probe','lookup','probe',now());
+SELECT mzt_finance.schedule('probe','lookup','probe',now());
+DO $$ BEGIN
+ IF NOT EXISTS(SELECT FROM mzt_finance.task WHERE account='probe' AND generation=1) THEN RAISE EXCEPTION 'schedule failed'; END IF;
+ BEGIN
+   UPDATE mzt_finance.scope SET dispatch=true WHERE account='probe';
+   RAISE EXCEPTION 'dispatch grant leaked';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+   DELETE FROM public."PaymentTransaction" WHERE false;
+   RAISE EXCEPTION 'money grant leaked';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+SELECT mzt_finance.schedule('probe','lookup','probe',NULL);
+ROLLBACK;
 SQL
 run() {
   echo "lab phase $1" >&2
   timeout 70 docker run --rm --network "container:$db" --cap-drop ALL --security-opt=no-new-privileges --read-only --tmpfs /tmp \
-    -e NODE_ENV=test -e LAB_RUN -e LAB_KEY -e DATABASE_URL -e LAB_DSN -e ADMIN_ENABLED=true \
+    -e NODE_ENV=test -e LAB_RUN -e LAB_QUEUE_DSN -e LAB_KEY -e DATABASE_URL -e LAB_DSN -e ADMIN_ENABLED=true \
     -e COOKIE_SECRET -e JWT_SECRET -e ADMIN_ENCRYPTION_KEY --entrypoint node "$image" dist/laboratory.js --disposable "$1" | tee -a "$protocol"
 }
 run setup
@@ -106,7 +136,7 @@ SQL
 docker exec "$db" pg_restore --exit-on-error --single-transaction -U postgres -d lab_shop /tmp/shop.dump
 sql lab_shop <<'SQL'
 UPDATE mzt_finance.scope SET dispatch=false,epoch=(SELECT gen_random_uuid());
-GRANT CONNECT ON DATABASE lab_shop TO lab_store;
+GRANT CONNECT ON DATABASE lab_shop TO lab_store,lab_billing;
 SQL
 run restore
 run resume

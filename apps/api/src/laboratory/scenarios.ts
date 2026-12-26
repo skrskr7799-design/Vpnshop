@@ -1,3 +1,4 @@
+import { PrismaClient } from "@prisma/client";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import type {Pool} from "pg";
@@ -39,7 +40,8 @@ export async function laboratory(sql:Pool,run:string,key:string,phase:string|und
   const api=Fastify({logger:false});
   await api.register(rateLimit,{global:true,max:120,timeWindow:"1 minute"});
   paymentWebhookRoutes(api,registry);
-  const billing=new Billing(registry,run);
+  const queue=new PrismaClient({datasourceUrl:process.env.LAB_QUEUE_DSN!});
+  const billing=new Billing(registry,run,queue);
   async function setup(merchant:string,dispatch=true,config=profile) {
     const m=await registry.provision("MZT_LAB",merchant);
     await registry.configure(m.id,0,config);
@@ -134,7 +136,7 @@ export async function laboratory(sql:Pool,run:string,key:string,phase:string|und
       assert.equal(snapshot.rows[0].n,3);
       const recovery=(await prisma.$queryRaw<{epoch:string}[]>`SELECT epoch FROM mzt_finance.scope WHERE account=${a.id} AND NOT dispatch`)[0];
       assert(recovery && recovery.epoch!==run);
-      const reader=new Billing(registry,recovery.epoch);
+      const reader=new Billing(registry,recovery.epoch,queue);
       if (phase==="restore") {
         assert.equal(await prisma.paymentTransaction.count(),0);
         const to=await dbNow(prisma);
@@ -180,18 +182,18 @@ export async function laboratory(sql:Pool,run:string,key:string,phase:string|und
     assert.equal((await api.inject("/laboratory")).statusCode,404);
     await due(a.id,"lookup");
     await due(b.id,"lookup");
-    assert.equal(await deadline(run),0);
-    const jobs=await Promise.all([claim(run),claim(run),claim(run)]);
+    assert.equal(await deadline(run,queue),0);
+    const jobs=await Promise.all([claim(run,false,queue),claim(run,false,queue),claim(run,false,queue)]);
     const active=jobs.filter(j=>!!j);
     assert.equal(new Set(active.map(j=>j.account)).size,2);
     assert.equal(active.length,2);
     const old=active[0]!;
     await prisma.$executeRaw`UPDATE mzt_finance.task SET leased=clock_timestamp()-interval '1 second' WHERE token=${old.token}::uuid`;
-    const fresh=await claim(run);
+    const fresh=await claim(run,false,queue);
     assert(fresh && fresh.account===old.account && fresh.generation>old.generation);
-    assert.equal(await complete(old,null),false);
-    assert.equal(await complete(fresh,0),true);
-    assert.equal(await complete(active[1]!,0),true);
+    assert.equal(await complete(old,null,false,queue),false);
+    assert.equal(await complete(fresh,0,false,queue),true);
+    assert.equal(await complete(active[1]!,0,false,queue),true);
     await billing.drain();
     // Use fresh accounts to keep individual observations independent of earlier faults.
     for (const label of ["early","duplicate","wrong-amount","wrong-currency","untimed","late","missing","conflict","debit","refund-first","lost-ack","second-capture","overspend","outage","lost-dispute"]) {
@@ -311,5 +313,5 @@ export async function laboratory(sql:Pool,run:string,key:string,phase:string|und
     await report("compatibility");
     assert.equal(await billing.runOne(),false);
     await report("fencing");
-  } finally {await api.close();await billing.stop();await prisma.$disconnect();}
+  } finally {await api.close();await billing.stop();await queue.$disconnect();await prisma.$disconnect();}
 }
