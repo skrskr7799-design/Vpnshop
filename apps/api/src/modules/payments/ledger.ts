@@ -87,6 +87,10 @@ export async function recordObservation(
   if (!match && !movements.length) await noteCase(db, account, "PAYMENT_IDENTITY_MISMATCH", observedKey,
     "PAYMENT_IDENTITY_MISMATCH", { reference: observation.merchantReference }, now);
 
+  if (match && observation.dispute && observation.dispute !== "WON") {
+    await noteCase(db,account,"DISPUTED_INVOICE","dispute:"+match.payment.id,
+      "VERIFY_BEFORE_CONTINUATION",{state:observation.dispute},now);
+  }
   if (!movements.length) {
     if (observation.status === "CONFIRMED") return;
     if (match && evidence === "LOOKUP" && match.payment.status === "SUCCEEDED") {
@@ -121,6 +125,12 @@ async function recordMovement(db: Db, account: MerchantAccount, observation: Obs
     await noteCase(db, account, "MOVEMENT_CONFLICT", `movement:${movement.key}`,
       "MOVEMENT_CONFLICT", { observation, evidence }, now);
     return;
+  }
+  if (enriched && !match && fact.paymentId && fact.merchantReference && !observation.merchantReference) {
+    // An independent timestamp may omit the reference. Revalidate the prior
+    // link under the order lock before scheduling local eligibility again.
+    match = await matchPayment(db, account, { ...observation, merchantReference:fact.merchantReference });
+    if (match?.payment.id !== fact.paymentId) match = null;
   }
   if (!match && !fact.paymentId) {
     await noteCase(db, account, "PAYMENT_IDENTITY_MISMATCH", "movement:"+fact.movementKey,

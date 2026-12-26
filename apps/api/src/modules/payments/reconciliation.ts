@@ -4,12 +4,13 @@ import { dbNow } from "../commerce/offers";
 import { processInbox } from "./inbox";
 import { allocateObserved, canUseAccount } from "../subscriptions/allocation";
 import { recordLookup } from "./ledger";
-import { movementsOf, type Observation, type PaymentProviderAdapter } from "./provider";
+import { ProviderRegistry, type CheckoutSource } from "./registry";
+import { movementsOf, type Observation } from "./provider";
 import { lockEntitlementAccount, nextCheck, noteCase } from "./store";
 
 const MAX_LOOKUP_AGE_MS = 48 * 60 * 60 * 1000;
 
-export async function reconcileAttempts(account: MerchantAccount, adapter: PaymentProviderAdapter, limit = 20) {
+export async function reconcileAttempts(account: MerchantAccount, adapter: CheckoutSource, limit = 20) {
   const now = await dbNow(prisma);
   const due = await prisma.payment.findMany({
     where: { accountId: account.id, nextCheckAt: { lte: now } },
@@ -31,9 +32,16 @@ export async function reconcileAttempts(account: MerchantAccount, adapter: Payme
     if (exhausted) reason = "LOOKUP_DEADLINE";
     else {
       try {
-        observation = payment.externalId
-          ? await adapter.getPaymentStatus(payment.externalId)
-          : await adapter.findByMerchantReference?.(payment.merchantReference!);
+        if (adapter instanceof ProviderRegistry) {
+          observation = await adapter.lookup(payment);
+        } else {
+          if (payment.configVersion || account.provider !== adapter.account.provider ||
+              account.merchant !== adapter.account.merchant || account.environment !== adapter.account.environment)
+            throw new Error("Unbound lookup");
+          observation = payment.externalId
+            ? await adapter.getPaymentStatus(payment.externalId)
+            : await adapter.findByMerchantReference?.(payment.merchantReference!);
+        }
         if (!observation) reason = payment.externalId ? "UNKNOWN_EXTERNAL_PAYMENT" : "CREATE_OUTCOME_UNKNOWN";
         if (observation && (observation.merchantReference !== payment.merchantReference ||
             (payment.externalId && payment.externalId !== observation.externalPaymentId))) {
@@ -83,7 +91,7 @@ export async function reconcileAllocations(account: MerchantAccount, limit = 20)
 }
 
 // Bounded pass for an independently scheduled processor. Retries of create are never scheduled.
-export async function runPaymentMaintenance(account: MerchantAccount, adapter: PaymentProviderAdapter) {
+export async function runPaymentMaintenance(account: MerchantAccount, adapter: CheckoutSource) {
   const inbox = await processInbox(account);
   const lookups = await reconcileAttempts(account, adapter);
   const allocations = await reconcileAllocations(account);

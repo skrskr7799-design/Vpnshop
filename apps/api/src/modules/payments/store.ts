@@ -26,12 +26,20 @@ export function lockEntitlementAccount(db: Db, accountId: string) {
   return lockPaymentKey(db, "entitlement", accountId, accountId);
 }
 
+// Provider JSON and PostgreSQL jsonb can enumerate object keys differently.
+function causeDigest(reason:string, details:unknown) {
+  return sha256(JSON.stringify([reason,details],(_key,value) =>
+    value && typeof value==="object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map(key=>[key,value[key]]))
+      : value));
+}
+
 export async function noteCase(
   db: Db, account: Pick<MerchantAccount, "id">, kind: string, objectKey: string,
   reason: string, details: Prisma.InputJsonObject, now: Date, commandId?: string,
 ) {
   const key = { accountId: account.id, objectKey, kind };
-  const cause = commandId ? "command:" + commandId : sha256(JSON.stringify([reason, details]));
+  const cause = commandId ? "command:" + commandId : causeDigest(reason,details);
   const created = await db.paymentCase.createMany({
     data: [{ ...key, reason, details, nextCheckAt: now, history: [{ episode: 1, status: "OPEN", reason, at: now.toISOString() }] }],
     skipDuplicates: true,
@@ -41,8 +49,12 @@ export async function noteCase(
     AND kind=${kind} AND "objectKey"=${objectKey} FOR UPDATE`;
   if (!root) throw new Error("Missing financial case");
   const closed = root.status === "RESOLVED";
-  // Pre-migration roots have no normalized cause. An old delivery is not evidence of recurrence.
-  if (closed && !commandId && !await db.caseCause.findFirst({ where: { caseId: root.id } })) return;
+  // Recover the last known cause from legacy roots, without inventing prior event IDs.
+  if (!created.count && !await db.caseCause.findFirst({ where: { caseId: root.id }, select:{caseId:true} })) {
+    const legacy=await db.paymentCase.findUniqueOrThrow({where:{id:root.id},select:{reason:true,details:true}});
+    await db.caseCause.create({data:{caseId:root.id,episode:root.episode,
+      key:causeDigest(legacy.reason,legacy.details),details:legacy.details as Prisma.InputJsonObject}});
+  }
   const episode = root.episode + Number(closed);
   const fresh = await db.caseCause.createMany({data:[{caseId:root.id, key:cause, episode, details}],skipDuplicates:true});
   if (created.count || !fresh.count) return;

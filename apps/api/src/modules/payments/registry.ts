@@ -3,7 +3,7 @@ import type { MerchantAccount, MerchantLifecycle, Payment } from "@prisma/client
 import { paymentChannelSchema, type PaymentChannel } from "@vpn/shared/payment";
 import { AppError } from "../../lib/errors";
 import { prisma } from "../../lib/prisma";
-import { orderMoney, providerId, type Asset, type Capability, type PinnedContext, type Provider, type SalesChannel } from "./contract";
+import { invoke, orderMoney, providerId, type Asset, type Capability, type PinnedContext, type Provider, type SalesChannel } from "./contract";
 import type { PaymentProviderAdapter } from "./provider";
 import type { Db } from "./store";
 
@@ -195,6 +195,26 @@ export class ProviderRegistry {
         !current.context.verified.includes("verifyIncoming") || !context.verified.includes("verifyIncoming"))
       throw new AppError(401,"UNVERIFIED_EVENT");
     return binding;
+  }
+
+  // Pin the historical contract. A key rotation may supply a new credential for
+  // the same merchant, but must never redirect a lookup to another account.
+  async lookup(payment: Payment) {
+    const {accountId,configVersion,policyVersion,salesChannel,externalId,merchantReference}=payment;
+    if (!accountId || !configVersion || !policyVersion || !merchantReference ||
+        (salesChannel!=="WEB" && salesChannel!=="BOT" && salesChannel!=="MINI_APP")) throw unavailable();
+    const op=externalId ? "retrievePayment" : "findByReference";
+    const {provider,context}=await prisma.$transaction(async db=>{
+      await fence(db,false);
+      const pin=await this.binding(db,accountId,configVersion,policyVersion,salesChannel);
+      if (!pin || pin.account.provider!==payment.provider || pin.account.lifecycle==="SUSPENDED" ||
+          pin.account.lifecycle==="UNCONFIGURED") throw unavailable();
+      const current=await this.binding(db,accountId,pin.account.configVersion,policyVersion,salesChannel);
+      if (!current?.config.verified.includes(op)) throw unavailable();
+      const {keyVersion,secretRef}=current.context;
+      return {provider:pin.provider,context:Object.freeze({...pin.context,keyVersion,secretRef})};
+    });
+    return invoke(provider,context,op,externalId ?? merchantReference);
   }
 
   async continuation(payment:Payment) {

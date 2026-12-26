@@ -611,7 +611,7 @@ async function catalog(sameProvider = false) {
   await reg.policy(0,true);
   await app.close();
   app=await buildApp({payments:reg});
-  return {a,b,reg,config,posts,first};
+  return {a,b,reg,config,posts,first,second};
 }
 
 it("pins replay across routing, revision, drain, disabled admission and missing adapter",async()=>{
@@ -708,4 +708,64 @@ it.each([true,false])("serializes two accounts with colliding external keys, sam
   expect(await prisma.periodGrant.count()).toBe(1);
   await caseExists("CAPTURE_NOT_ALLOCATED");
   expect(await Promise.all([processInbox(b),processInbox(a)])).toEqual([0,0]);
+});
+
+it("recovers an untimed capture when the later proof only repeats its external identity",async()=>{
+  const p=await newAttempt((await order()).id);
+  const full=capture(p);
+  await recordLookup(account,{...full,movement:{...full.movement!,providerTime:null}});
+  await acceptWebhook(account,"time",{...full,merchantReference:null});
+  expect(await processInbox(account)).toBe(1);
+  const original=await prisma.paymentTransaction.findFirstOrThrow();
+  expect(original.providerTime).toBeNull();
+  expect(await reconcileAllocations(account)).toBe(1);
+  await recordLookup(account,full);
+  expect(await prisma.paymentCase.count({where:{kind:"ORDER_STATE_REVIEW"}})).toBe(0);
+  expect(await prisma.periodGrant.count()).toBe(1);
+});
+
+it("keeps historical lookup in drain, fences revoked credentials and suppresses disputed actions",async()=>{
+  const {a,b,reg,config,second}=await catalog();
+  const next:MerchantProfile={...config,methods:["CARD"],origins:[],secretRef:"fixture:/beta",
+    declared:[...config.declared,"retrievePayment"],verified:[...config.verified,"retrievePayment"],
+    api:{...config.api,retrievePayment:"1"}};
+  await reg.configure(b.id,1,next);
+  await reg.policy(1,true,b.id);
+  const o=await order(), key=randomUUID();
+  const r=await create(o.id,key,"CARD");
+  const p=await fetchPayment(r.json().attempt.id);
+  const retrieve=vi.spyOn(second.ports,"retrievePayment").mockResolvedValue({
+    status:"AWAITING_CUSTOMER",movement:null,externalPaymentId:p.externalId!,merchantReference:p.merchantReference,dispute:"OPEN",
+  });
+  await reg.configure(b.id,2,{...next,keyVersion:2});
+  await reg.transition(b.id,"ACTIVE","DRAINING",3);
+  await reg.policy(2,true,a.id);
+  await due(p.id);
+  expect(await reconcileAttempts(b,reg)).toBe(1);
+  expect(retrieve).toHaveBeenCalledWith(expect.objectContaining({accountId:b.id,revision:2,keyVersion:2}),p.externalId);
+  await caseExists("DISPUTED_INVOICE");
+  expect((await create(o.id,key,"CARD")).json().nextAction).toEqual({type:"WAIT"});
+  expect(await prisma.paymentTransaction.count()).toBe(0);
+  expect((await app.inject({method:"POST",url:"/webhooks/financial/"+b.id+"/2",
+    headers:{"x-test-account":b.merchant},payload:{}})).statusCode).toBe(401);
+  await reg.transition(b.id,"DRAINING","SUSPENDED",3);
+  await due(p.id);
+  await reconcileAttempts(b,reg);
+  expect(retrieve).toHaveBeenCalledTimes(1);
+  expect(await prisma.webhookEvent.count()).toBe(0);
+});
+
+it("keeps the resolved legacy cause closed on replay and opens one episode for new evidence", async()=>{
+  const root=await prisma.paymentCase.create({data:{accountId:account.id,kind:"MOVEMENT_CONFLICT",
+    objectKey:"movement:legacy",reason:"CONFLICT",status:"RESOLVED",details:{a:1,b:2}}});
+  const report=(a:number)=>prisma.$transaction(db=>noteCase(db,account,root.kind,root.objectKey,root.reason,{b:2,a},new Date()));
+  const current=()=>prisma.paymentCase.findUniqueOrThrow({where:{id:root.id}});
+  await report(1);
+  expect(await current()).toEqual(root);
+  await Promise.all([report(2),report(2)]);
+  const fresh=await current();
+  expect(fresh).toMatchObject({status:"OPEN",episode:2});
+  expect(await prisma.caseCause.count()).toBe(2);
+  await report(1);
+  expect(await current()).toEqual(fresh);
 });

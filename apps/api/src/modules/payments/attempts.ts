@@ -20,7 +20,10 @@ export async function createAttempt(
   // A disabled build has no write or order-lock privileges. Replay is read-only.
   if (!source) {
     const prior = await prisma.payment.findFirst({where:{orderId,requestKeyHash,order:{userId},accountId:{not:null}}});
-    if (!prior) throw new AppError(503,"PAYMENTS_DISABLED");
+    if (!prior) {
+      if (!await prisma.order.findFirst({where:{id:orderId,userId},select:{id:true}})) throw new AppError(404,"NOT_FOUND");
+      throw new AppError(503,"PAYMENTS_DISABLED");
+    }
     if (prior.channel !== channel || (prior.salesChannel && prior.salesChannel !== "WEB")) throw new AppError(409,"IDEMPOTENCY_CONFLICT");
     return prior;
   }
@@ -136,6 +139,13 @@ export async function attemptResult(payment: Payment, userId: string, source?:Ch
       await renewalBlock(prisma,userId,await dbNow(prisma),
         (await prisma.order.findUniqueOrThrow({where:{id:payment.orderId,userId},select:{deviceLimit:true}})).deviceLimit)) return wait;
   try {
+    const safe = await prisma.payment.findFirst({where:{
+      id:payment.id, status:"AWAITING_CUSTOMER", order:{userId,status:"PENDING"},
+      account:{is:{cases:{none:{status:{not:"RESOLVED"},objectKey:{in:[
+        "dispute:"+payment.id, "attempt:"+payment.id, "invoice:"+payment.externalId, "order:"+payment.orderId,
+      ]}}}}},
+    },select:{id:true}});
+    if (!safe) return wait;
     if (source instanceof ProviderRegistry) {
       const origins=await source.continuation(payment);
       if (!origins || !payment.action) return wait;
