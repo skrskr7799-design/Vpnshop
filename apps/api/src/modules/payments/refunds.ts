@@ -59,7 +59,7 @@ async function prepare(registry:ProviderRegistry,id:string,lookup:boolean) {
   },{isolationLevel:"ReadCommitted"});
 }
 
-async function finish(decision:RefundDecision,result:RefundResult) {
+async function finish(decision:RefundDecision,result:RefundResult,source:"dispatch"|"lookup") {
   const id=decision.intentId;
   if (result?.status==="OBSERVED") {
     const parsed=observationSchema.safeParse(result.observation);
@@ -72,8 +72,14 @@ async function finish(decision:RefundDecision,result:RefundResult) {
   return prisma.$transaction(async db=>{
     const {prior}=await sourceFor(db,id);
     if (!submitted.has(prior.state) || prior.version!==decision.version) return prior;
-    if (result?.status==="NO_EFFECT" && !prior.providerRefundId && prior.state!=="REVIEW")
-      return decide(db,prior,"DECLINED","provider");
+    if (result?.status==="NO_EFFECT") {
+      // Only the original send can definitively reject its own operation.
+      // A lookup can precede a delayed POST, even after a previous lookup timed out.
+      if (source==="dispatch" && prior.state==="SUBMITTING" && !prior.providerRefundId)
+        return decide(db,prior,"DECLINED","provider");
+      if (prior.state==="SUBMITTING") return decide(db,prior,"UNKNOWN","lookup");
+      if (prior.state==="UNKNOWN") return prior;
+    }
     if (result?.status==="PROCESSING" && typeof result.providerRefundId==="string" && /^[A-Za-z0-9._:-]{1,128}$/.test(result.providerRefundId)) {
       const providerRefundId=result.providerRefundId;
       const collision=await db.refundDecision.findFirst({where:{accountId:prior.accountId,providerRefundId,intentId:{not:id}}});
@@ -97,7 +103,7 @@ async function run(registry:ProviderRegistry,id:string,lookup:boolean) {
   } catch {
     result=null;
   }
-  return finish(decision,result);
+  return finish(decision,result,lookup?"lookup":"dispatch");
 }
 export const dispatchRefund=(registry:ProviderRegistry,id:string)=>run(registry,id,false);
 export const recoverRefund=(registry:ProviderRegistry,id:string)=>run(registry,id,true);

@@ -18,7 +18,19 @@ export async function observeDispute(db:Db,account:MerchantAccount,o:Observation
   const prior=await db.disputeEvidence.findFirst({where:scope,orderBy:{revision:"desc"}});
   const same=await db.disputeEvidence.findFirst({where:{...scope,revision}});
   if (same) {
-    if (same.state!==state || same.externalPaymentId!==externalPaymentId || same.merchantReference!==merchantReference) await review();
+    if (same.state!==state || same.externalPaymentId!==externalPaymentId || same.merchantReference!==merchantReference) {
+      await review();
+      // A conflicting replay must fence the previously accepted invoice too, even after WON.
+      if (same.externalPaymentId!==externalPaymentId)
+        await noteCase(db,account,"DISPUTE_CONFLICT","invoice:"+same.externalPaymentId,"DISPUTE_CONFLICT",{observation:o},now);
+      // A mismatched reference may name another attempt despite an unchanged invoice ID.
+      if (same.merchantReference!==merchantReference && merchantReference) {
+        const other=await db.payment.findUnique({where:{accountId_merchantReference:{accountId:account.id,merchantReference}},
+          select:{id:true,externalId:true}});
+        if (other && other.externalId!==externalPaymentId && other.externalId!==same.externalPaymentId)
+          await noteCase(db,account,"DISPUTE_CONFLICT","attempt:"+other.id,"DISPUTE_CONFLICT",{observation:o},now);
+      }
+    }
     return;
   }
   await db.disputeEvidence.create({data:{...scope,state,revision,externalPaymentId,merchantReference,source,sourceKey}});

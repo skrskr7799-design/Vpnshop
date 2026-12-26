@@ -1032,3 +1032,58 @@ it("PAY03 distinguishes definite refusal, cancellation and stale decisions, and 
   expect((await request("15000")).statusCode).toBe(200);
   expect(send).toHaveBeenCalledTimes(1);
 });
+
+it("PAY03 retains the reservation when negative recovery races the admitted POST",async()=>{
+  const {reg,policy,approve,request,send,lookup,refund}=await refundFixture();
+  expect((await policy(0,true)).statusCode).toBe(200);
+  const id=await approve("15000");
+  let entered!:()=>void, release!:()=>void;
+  const started=new Promise<void>(resolve=>{entered=resolve;});
+  const barrier=new Promise<void>(resolve=>{release=resolve;});
+  send.mockImplementationOnce(async()=>{
+    entered();
+    await barrier; // No external effect yet. The admitted transport can still send.
+    return {status:"OBSERVED",observation:refund("15000",id)};
+  });
+  lookup.mockResolvedValue({status:"NO_EFFECT"});
+  const sending=dispatchRefund(reg,id);
+  await started;
+  try {
+    expect((await recoverRefund(reg,id))?.state).toBe("UNKNOWN");
+    expect((await recoverRefund(reg,id))?.state).toBe("UNKNOWN");
+    expect((await request("1")).json().error.code).toBe("REFUND_LIMIT");
+    expect(await dispatchRefund(reg,id)).toBeNull();
+    expect(await prisma.refundIntent.count()).toBe(1);
+  } finally { release(); }
+  expect((await sending)?.state).toBe("SUCCEEDED");
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(await prisma.refundDecision.count({where:{state:"DECLINED"}})).toBe(0);
+  expect(await prisma.paymentTransaction.count({where:{kind:"REFUND"}})).toBe(1);
+});
+
+it("PAY03 fences both invoices on conflicting replay of a won dispute without duplicating history",async()=>{
+  const {a,payment,observed,owner,fact}=await refundFixture();
+  const other=await prisma.payment.create({data:{
+    orderId:payment.orderId,accountId:a.id,provider:payment.provider,configVersion:payment.configVersion,
+    policyVersion:payment.policyVersion,salesChannel:"WEB",channel:"SBP",amount:payment.amount,currency:payment.currency,
+    status:"PROCESSING",expiresAt:payment.expiresAt,merchantReference:randomUUID(),externalId:"other-invoice",requestKeyHash:randomUUID(),
+  }});
+  const second=capture(other);
+  await recordLookup(a,second);
+  const extra=await prisma.paymentTransaction.findFirstOrThrow({where:{paymentId:other.id}});
+  const won:Observation={...observed,movement:null,dispute:"WON",disputeId:"same",disputeEpisode:"one",disputeRevision:2};
+  await recordLookup(a,won);
+  const current=await prisma.order.findUniqueOrThrow({where:{id:payment.orderId}});
+  const reserve=(captureId:string)=>owner.command("refund.request",current.id,current.updatedAt.toISOString(),
+    {captureId,amountMinor:"1",currency:"RUB"});
+  for (const row of [fact,extra]) expect((await reserve(row.id)).statusCode).toBe(200);
+  const conflict={...won,externalPaymentId:second.externalPaymentId,merchantReference:second.merchantReference};
+  await recordLookup(a,conflict);
+  const cases=()=>prisma.paymentCase.findMany({where:{accountId:a.id,kind:"DISPUTE_CONFLICT"},orderBy:{objectKey:"asc"}});
+  const before=await cases();
+  expect(before.map(c=>c.objectKey)).toEqual(["invoice:invoice","invoice:other-invoice"]);
+  await recordLookup(a,conflict);
+  expect(await cases()).toEqual(before);
+  expect(await prisma.disputeEvidence.count()).toBe(1);
+  for (const row of [fact,extra]) expect((await reserve(row.id)).json().error.code).toBe("NOT_REFUNDABLE");
+});
