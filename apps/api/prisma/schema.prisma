@@ -427,7 +427,12 @@ model Order {
 
 model MerchantAccount {
   id          String              @id @default(uuid())
-  provider    PaymentProvider
+  provider    String @map("providerKey")
+  legacyProvider PaymentProvider? @map("provider")
+  catalog ProviderKey @relation(fields:[provider], references:[id], onDelete:Restrict)
+  revisions MerchantRevision[]
+  configVersion Int @default(0)
+  lifecycle MerchantLifecycle @default(UNCONFIGURED)
   environment MerchantEnvironment
   merchant    String
   payments    Payment[]
@@ -436,13 +441,21 @@ model MerchantAccount {
   cases       PaymentCase[]
 
   @@unique([provider, environment, merchant])
+  @@unique([legacyProvider, environment, merchant])
 }
 
 // A null account identifies a legacy attempt whose external proof has not been verified.
 model Payment {
   id                String          @id @default(uuid())
   orderId           String
-  provider          PaymentProvider
+  provider          String @map("providerKey")
+  legacyProvider PaymentProvider? @map("provider")
+  catalog ProviderKey @relation(fields:[provider], references:[id], onDelete:Restrict)
+  configVersion Int?
+  policyVersion Int?
+  salesChannel String?
+  action Json?
+  revision MerchantRevision? @relation(fields:[accountId,configVersion],references:[accountId,version],onDelete:Restrict)
   externalId        String?
   status            PaymentStatus   @default(PENDING)
   amount            Int
@@ -479,7 +492,11 @@ model Payment {
 // Managed payload is a sanitized, replayable observation. Legacy JSON is retained in place.
 model WebhookEvent {
   id             String          @id @default(uuid())
-  provider       PaymentProvider
+  provider       String @map("providerKey")
+  legacyProvider PaymentProvider? @map("provider")
+  catalog ProviderKey @relation(fields:[provider], references:[id], onDelete:Restrict)
+  configVersion Int?
+  revision MerchantRevision? @relation(fields:[accountId,configVersion],references:[accountId,version],onDelete:Restrict)
   eventKey       String
   payload        Json
   signatureValid Boolean
@@ -518,6 +535,7 @@ model PaymentTransaction {
   payment Payment? @relation(fields: [paymentId], references: [id], onDelete: Restrict)
 
   allocation OrderAllocation?
+  proofs MovementProof[]
   refundIntents RefundIntent[]
   adjustment Adjustment?
   hold ServiceHold? @relation("HoldMovement")
@@ -532,6 +550,8 @@ model PaymentTransaction {
 }
 
 model PaymentCase {
+  episode Int @default(1)
+  causes CaseCause[]
   id          String @id @default(uuid())
   accountId   String
   objectKey   String
@@ -1369,4 +1389,67 @@ model ContactQuarantine {
 model PanelCooldown {
   instance String @id
   until DateTime @db.Timestamptz(3)
+}
+
+// Append-only normalized evidence plus the resolution at this version.
+model MovementProof {
+  movementId String
+  version Int
+  source PaymentEvidence
+  sourceKey String
+  digest String
+  assertion Json
+  providerTime DateTime?
+  merchantReference String?
+  paymentId String?
+  conflict Boolean
+  recordedAt DateTime @default(now())
+  movement PaymentTransaction @relation(fields: [movementId], references: [id], onDelete: Restrict)
+  @@id([movementId, version])
+  @@unique([movementId, source, sourceKey, digest])
+  @@index([paymentId])
+}
+
+model CaseCause {
+  caseId String
+  key String
+  episode Int
+  recordedAt DateTime @default(now())
+  details Json
+  root PaymentCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  @@id([caseId, key])
+}
+
+enum MerchantLifecycle {
+  UNCONFIGURED
+  READY
+  ACTIVE
+  DRAINING
+  SUSPENDED
+  RETIRED
+}
+
+model ProviderKey {
+  id String @id
+  accounts MerchantAccount[]
+  payments Payment[]
+  events WebhookEvent[]
+}
+
+model MerchantRevision {
+  accountId String
+  version Int
+  config Json
+  createdAt DateTime @default(now())
+  account MerchantAccount @relation(fields:[accountId],references:[id],onDelete:Restrict)
+  payments Payment[]
+  events WebhookEvent[]
+  @@id([accountId,version])
+}
+
+model RoutingPolicy {
+  version Int @id
+  manualAccountId String?
+  enabled Boolean
+  createdAt DateTime @default(now())
 }

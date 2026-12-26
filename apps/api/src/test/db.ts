@@ -20,19 +20,16 @@ export async function resetDatabase(timeout?: number): Promise<void> {
     // Explicit application tables, in foreign-key order. The role has DML grants only.
     await tx.adminOperationalSettings.deleteMany();
     await tx.$executeRaw`TRUNCATE "FulfillmentLease", "FulfillmentJob", "DesiredAssignment", "ServiceHold",
-      "Adjustment", "PeriodGrant", "OrderAllocation", "Subscription", "RefundIntent", "PaymentTransaction", "PanelObservation", "PanelBinding"`;
+      "MerchantRevision", "RoutingPolicy", "WebhookEvent", "Payment", "CaseCause", "PaymentCase", "MovementProof", "Adjustment", "PeriodGrant", "OrderAllocation", "Subscription", "RefundIntent", "PaymentTransaction", "PanelObservation", "PanelBinding"`;
     await tx.supportReadCursor.deleteMany();
     await tx.supportEvent.deleteMany();
     await tx.supportMessage.deleteMany();
     await tx.supportCase.deleteMany();
-    await tx.paymentCase.deleteMany();
-    await tx.payment.deleteMany();
     await tx.order.deleteMany();
     await tx.offerPublication.deleteMany();
     await tx.offerVersion.deleteMany();
     await tx.planPrice.deleteMany();
     await tx.plan.deleteMany();
-    await tx.webhookEvent.deleteMany();
     await tx.merchantAccount.deleteMany();
     await tx.$executeRaw`TRUNCATE "AuditLog"`;
     await tx.adminConfirmation.deleteMany();

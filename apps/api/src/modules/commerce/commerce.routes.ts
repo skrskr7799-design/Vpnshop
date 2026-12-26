@@ -9,7 +9,7 @@ import { lockIdentityOwner, requireLiveFamily } from "../auth/session.service";
 import { prisma } from "../../lib/prisma";
 import { authenticate } from "../auth/authenticate";
 import { paymentOwnerRoutes } from "../payments/payments.routes";
-import type { PaymentProviderAdapter } from "../payments/provider";
+import { ProviderRegistry, type CheckoutSource } from "../payments/registry";
 import { getCurrentUser } from "../auth/auth.service";
 import { enqueuePanelAccess, panelAccessInput, panelAccessStatus } from "../fulfillment/panel-access-actions";
 import { subscriptionDevices, subscriptionLink } from "../fulfillment/subscription-access";
@@ -19,7 +19,7 @@ import { dbNow, requireCurrentOffer, toOffer } from "./offers";
 import { checkout, ownerOrder, snapshot } from "./orders";
 import { issuanceConfigurationBlocked, requireIssuanceConfiguration } from "./purchase-admission";
 
-export const commerceRoutes: FastifyPluginAsync<{ payments?: PaymentProviderAdapter; panel?: AssignmentPanel; restriction: () => string | undefined }> = async (app, { payments, panel, restriction }) => {
+export const commerceRoutes: FastifyPluginAsync<{ payments?: CheckoutSource; panel?: AssignmentPanel; restriction: () => string | undefined }> = async (app, { payments, panel, restriction }) => {
   app.get("/plans", async (req, reply) => {
     const { currency } = catalogQuerySchema.parse(req.query);
     const [versions, asOf] = await prisma.$transaction(async db => [
@@ -132,8 +132,11 @@ export const commerceRoutes: FastifyPluginAsync<{ payments?: PaymentProviderAdap
           { status: { notIn: ["FAILED", "EXPIRED", "CANCELED"] } }, { externalId: { not: null } },
         ] }, select: { id: true },
       });
+      const allowedChannels = !open ? [] : payments instanceof ProviderRegistry
+        ? [...new Set((await payments.candidates(prisma,order.currency,order.amount,"WEB")).flatMap(r=>r.config.methods))]
+        : payments.channels;
       return {
-        ...await orderProjection(req.auth!.userId, id, now), allowedChannels: open ? payments.channels : [], canStartPayment: open && !activeAttempt,
+        ...await orderProjection(req.auth!.userId, id, now), allowedChannels, canStartPayment: open && allowedChannels.length>0 && !activeAttempt,
       };
     });
   });

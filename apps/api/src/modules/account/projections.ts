@@ -3,7 +3,7 @@ import { currentEnd, termType } from "../subscriptions/term";
 import { periodEnd } from "../subscriptions/store";
 import { legacyOwnerMatches } from "../fulfillment/legacy-binding";
 import type { PanelContacts } from "../remnawave/remnawave.client";
-import { Prisma, type JobStatus, type PanelBinding } from "@prisma/client";
+import { Prisma, type PaymentTransaction, type JobStatus, type PanelBinding } from "@prisma/client";
 import type { OwnerOrderSummary, OwnerPayment, OwnerPeriod, OwnerSubscription } from "@vpn/shared";
 import { stagingPanelSettings } from "../../config/staging-panel";
 import { prisma } from "../../lib/prisma";
@@ -94,23 +94,38 @@ export async function listPeriods(userId: string, limit: number, cursor?: string
 
 const orderInclude = {
   offerVersion: true, allocation: true,
-  payments: { select: { accountId: true, status: true, ledger: {
-    select: { id: true, kind: true, amountMinor: true, currency: true, providerTime: true },
-  } } },
+  payments: { select: { id:true, accountId:true, status:true } },
   period: { include: { adjustment: true, subscription: { include: {
     panelBinding: true, holds: { where: { releasedAt: null }, select: { id: true }, take: 1 },
   } }, assignments: { include: { job: true }, orderBy: { revision: "desc" }, take: 1 } } },
 } satisfies Prisma.OrderInclude;
 type OrderRow = Prisma.OrderGetPayload<{ include: typeof orderInclude }>;
 
-function projectOrder(order: OrderRow, now: Date, intervalMs: number) {
-  const ledger = order.payments.flatMap(payment => payment.ledger);
+type OwnerFact = Pick<PaymentTransaction,"id"|"kind"|"amountMinor"|"currency"|"providerTime"> &
+  { paymentId:string; conflict:boolean };
+
+async function ownerMovements(ids:string[]) {
+  const byPayment = new Map<string,OwnerFact[]>();
+  if (!ids.length) return byPayment;
+  const facts = await prisma.$queryRaw<OwnerFact[]>`SELECT * FROM public.mzt_commerce_movement
+    WHERE "paymentId" IN (${Prisma.join(ids)}) ORDER BY id`;
+  for (const fact of facts) {
+    const rows = byPayment.get(fact.paymentId) ?? [];
+    rows.push(fact);
+    byPayment.set(fact.paymentId,rows);
+  }
+  return byPayment;
+}
+
+function projectOrder(order: OrderRow, now: Date, intervalMs: number, facts: Map<string,OwnerFact[]>) {
+  const ledger = order.payments.flatMap(payment => facts.get(payment.id) ?? []);
   const captures = ledger.filter(fact => fact.kind === "CAPTURE");
   const refunds = ledger.filter(fact => fact.kind === "REFUND");
   const grant = order.period;
   const sub = grant?.subscription;
   const assignment = grant?.assignments[0];
-  const moneyStatus = captures.some(fact => !fact.providerTime || fact.providerTime >= order.expiresAt) ? "LATE_CAPTURE"
+  const moneyStatus = ledger.some(row=>row.conflict) ? "REVIEW"
+    : captures.some(fact => !fact.providerTime || fact.providerTime >= order.expiresAt) ? "LATE_CAPTURE"
     : captures.some(fact => fact.currency !== order.currency || fact.amountMinor !== BigInt(order.amount)) ||
       captures.length > 1 || ledger.some(fact => fact.kind === "CHARGEBACK_DEBIT") ? "REVIEW"
     : refunds.reduce((total, refund) => total + (refund.currency === order.currency ? refund.amountMinor : 0n), 0n) >= BigInt(order.amount) ? "REFUNDED"
@@ -132,7 +147,7 @@ function projectOrder(order: OrderRow, now: Date, intervalMs: number) {
     id: order.id, createdAt: order.createdAt.toISOString(), expiresAt: order.expiresAt.toISOString(),
     snapshot: snapshot(order), orderStatus: order.status, orderState, moneyStatus, deliveryStatus, periodId: grant?.id ?? null,
   } satisfies OwnerOrderSummary;
-  return { summary, refunds: refunds.map(row => ({
+  return { summary, refunds: refunds.filter(row=>!row.conflict).map(row => ({
     id: row.id, amountMinor: row.amountMinor.toString(), currency: row.currency, confirmedAt: row.providerTime?.toISOString() ?? null,
   })) };
 }
@@ -145,13 +160,14 @@ export async function listOrders(userId: string, limit: number, cursor?: string)
   const rows = await prisma.order.findMany({ where: { userId, ...keysetWhere(scope, cursor) },
     include: orderInclude, orderBy: newestFirst, take: limit + 1 });
   const intervalMs = orderSyncInterval();
-  return keysetPage(scope, rows, limit, order => projectOrder(order, now, intervalMs).summary);
+  const facts = await ownerMovements(rows.flatMap(order=>order.payments.map(p=>p.id)));
+  return keysetPage(scope, rows, limit, order => projectOrder(order, now, intervalMs, facts).summary);
 }
 
 export async function orderProjection(userId: string, id: string, now: Date) {
   const order = await prisma.order.findFirst({ where: { id, userId }, include: orderInclude });
   if (!order) throw new AppError(404, "NOT_FOUND");
-  const entry = projectOrder(order, now, orderSyncInterval());
+  const entry = projectOrder(order, now, orderSyncInterval(), await ownerMovements(order.payments.map(p=>p.id)));
   return { ...entry.summary, refunds: entry.refunds };
 }
 
@@ -161,14 +177,14 @@ export async function listPayments(userId: string, orderId: string, limit: numbe
   }
   const scope = `payments:${userId}:${orderId}`;
   const rows = await prisma.payment.findMany({ where: { orderId, ...keysetWhere(scope, cursor) },
-    orderBy: newestFirst, take: limit + 1, include: { ledger: { where: { kind: "CAPTURE" },
-      select: { id: true, amountMinor: true, currency: true, providerTime: true } } } });
+    orderBy: newestFirst, take: limit + 1 });
+  const facts = await ownerMovements(rows.map(row=>row.id));
   return keysetPage(scope, rows, limit, (row): OwnerPayment => ({
     id: row.id, channel: row.channel === "CARD" || row.channel === "SBP" ? row.channel : null,
     createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),
     expiresAt: row.expiresAt?.toISOString() ?? null, reasonCode: row.reasonCode,
     status: !row.accountId || row.status === "PAID" || row.status === "PENDING" || row.status === "REFUNDED" ? "LEGACY" : row.status,
-    confirmedCaptures: row.ledger.map(fact => ({ id: fact.id, amountMinor: fact.amountMinor.toString(),
+    confirmedCaptures: (facts.get(row.id) ?? []).filter(f=>f.kind==="CAPTURE" && !f.conflict).map(fact => ({ id: fact.id, amountMinor: fact.amountMinor.toString(),
       currency: fact.currency, confirmedAt: fact.providerTime?.toISOString() ?? null })),
   }));
 }

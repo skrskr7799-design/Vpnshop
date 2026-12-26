@@ -115,7 +115,7 @@ snapshot() {
   # Compare the original columns of tables that received additive migrations.
   {
     docker exec "$container" pg_dump -U postgres -d vpnshop_legacy --data-only --schema=public \
-      --exclude-table=public._prisma_migrations --exclude-table='public."Subscription"' --exclude-table='public."FulfillmentJob"' --exclude-table='public."AdminSession"' --exclude-table='public."Plan"' --exclude-table='public."AuditLog"' --exclude-table='public."User"' --exclude-table='public."AuthIdentity"' --exclude-table='public."PendingRegistration"' --exclude-table='public."Session"' --exclude-table='public."Order"' --exclude-table='public."Payment"' --exclude-table='public."WebhookEvent"' --exclude-table='public."VerificationToken"' --inserts --no-owner --no-privileges |
+      --exclude-table=public._prisma_migrations --exclude-table='public."ProviderKey"'  --exclude-table='public."Subscription"' --exclude-table='public."FulfillmentJob"' --exclude-table='public."AdminSession"' --exclude-table='public."Plan"' --exclude-table='public."AuditLog"' --exclude-table='public."User"' --exclude-table='public."AuthIdentity"' --exclude-table='public."PendingRegistration"' --exclude-table='public."Session"' --exclude-table='public."Order"' --exclude-table='public."Payment"' --exclude-table='public."WebhookEvent"' --exclude-table='public."VerificationToken"' --inserts --no-owner --no-privileges |
       sed -n '/^INSERT INTO /p'
     sql vpnshop_legacy <<'SQL'
 COPY (SELECT id, "userId", "tokenHash", ip, "userAgent", "createdAt", "lastSeenAt", "idleExpiresAt", "expiresAt" FROM "AdminSession") TO STDOUT;
@@ -153,6 +153,15 @@ for pass in 1 2; do
   [[ -s "$tmp/subscription-backfill.sql" ]]
   sql vpnshop_legacy < "$tmp/subscription-backfill.sql"
   sql vpnshop_legacy < scripts/integration/constraints.sql
+  sql vpnshop_legacy <<'SQL'
+DO $$ BEGIN
+ IF (SELECT array_agg(id ORDER BY id) FROM "ProviderKey") IS DISTINCT FROM
+    (SELECT array_agg(k::text ORDER BY k::text) FROM unnest(enum_range(NULL::"PaymentProvider")) k)
+ OR EXISTS (SELECT FROM "Payment" WHERE "providerKey" IS DISTINCT FROM provider::text OR "configVersion" IS NOT NULL)
+ OR EXISTS (SELECT FROM "WebhookEvent" WHERE "providerKey" IS DISTINCT FROM provider::text OR "configVersion" IS NOT NULL)
+ THEN RAISE EXCEPTION 'Provider catalog backfill mismatch'; END IF;
+END $$;
+SQL
   snapshot > "$tmp/after"
   cmp "$tmp/before" "$tmp/after"
   echo "Legacy pass $pass: 15 fixture rows preserved, sha256 $(sha256sum "$tmp/after" | cut -d' ' -f1)" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
@@ -315,6 +324,10 @@ sql vpnshop_worker < ../../ops/db/grants.sql
 export TEST_WORKER_DATABASE_URL="$base/vpnshop_worker"
 sql vpnshop_passkeys < ../../ops/db/grants.sql
 export TEST_PASSKEY_DATABASE_URL="$base/vpnshop_passkeys"
+
+phase=financial-role-boundary
+# Keep the synthetic fixture inside one transaction. The ACL probe ends with ROLLBACK.
+{ sed '/^COMMIT;/d' ../../ops/backup/drill-fixture.sql; cat scripts/integration/financial-acl.sql; } | sql vpnshop_passkeys
 
 phase=v261-existing-profile-upgrade
 mkdir "$tmp/v261"
@@ -591,6 +604,12 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON "SupportCase", "SupportReadCursor" TO vp
 GRANT SELECT, INSERT, DELETE ON "SupportMessage", "SupportEvent" TO vpnshop_suite;
 GRANT SELECT, INSERT, UPDATE, DELETE ON "PasskeyCredential", "PasskeyChallenge", "StaffOperationalRead" TO vpnshop_suite;
 -- TRUNCATE permits guarded suite reset without allowing ledger UPDATE/DELETE.
+GRANT SELECT, INSERT, TRUNCATE ON "MovementProof","CaseCause" TO vpnshop_suite;
+GRANT SELECT ON mzt_effective_movement, mzt_capture_pending, mzt_commerce_movement TO vpnshop_suite;
+GRANT SELECT, INSERT ON "ProviderKey" TO vpnshop_suite;
+GRANT SELECT, INSERT, TRUNCATE ON "MerchantRevision","RoutingPolicy" TO vpnshop_suite;
+GRANT TRUNCATE ON "Payment","WebhookEvent" TO vpnshop_suite;
+GRANT TRUNCATE ON "PaymentCase" TO vpnshop_suite;
 GRANT SELECT, INSERT, TRUNCATE ON "PaymentTransaction", "OrderAllocation", "PeriodGrant",
   "Adjustment", "DesiredAssignment" TO vpnshop_suite;
 GRANT UPDATE ("adminEndAt") ON "PeriodGrant" TO vpnshop_suite;

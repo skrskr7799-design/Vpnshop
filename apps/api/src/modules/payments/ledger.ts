@@ -2,10 +2,12 @@ import { allocateObserved } from "../subscriptions/allocation";
 import type { MerchantAccount, Order, Payment, PaymentEvidence, PaymentTransaction } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { dbNow } from "../commerce/offers";
-import { observationSchema, type Observation, type PaymentMovement } from "./provider";
+import { preserveProof, resolveMissingProof } from "./proof";
+import { movementsOf, observationSchema, type Observation, type PaymentMovement } from "./provider";
 import { type Db, lockEntitlementAccount, lockOrder, lockPaymentKey, nextCheck, noteCase } from "./store";
 
-async function matchPayment(db: Db, accountId: string, observation: Observation) {
+async function matchPayment(db: Db, account: MerchantAccount, observation: Observation) {
+  const accountId = account.id;
   if (!observation.merchantReference) return null;
   const payment = await db.payment.findUnique({
     where: { accountId_merchantReference: { accountId, merchantReference: observation.merchantReference } },
@@ -18,15 +20,8 @@ async function matchPayment(db: Db, accountId: string, observation: Observation)
   });
   const consistentId = (!byId || byId.id === current.id) &&
     (!current.externalId || current.externalId === observation.externalPaymentId);
-  return order && consistentId && current.provider === "PLATEGA" && order.amount === current.amount &&
+  return order && consistentId && current.provider === account.provider && order.amount === current.amount &&
     order.currency === current.currency ? { order, payment: current } : null;
-}
-
-function sameMovement(row: PaymentTransaction, observation: Observation, movement: PaymentMovement) {
-  return row.kind === movement.kind && row.amountMinor === BigInt(movement.amountMinor) && row.currency === movement.currency &&
-    row.externalPaymentId === observation.externalPaymentId && row.merchantReference === observation.merchantReference &&
-    row.originalMovementKey === movement.originalMovementKey &&
-    (row.providerTime?.getTime() ?? null) === (movement.providerTime ? Date.parse(movement.providerTime) : null);
 }
 
 async function reviewCapture(
@@ -36,8 +31,12 @@ async function reviewCapture(
   const review = (kind: string) => noteCase(db, account, kind, key, kind, { movementKey: observed.movementKey }, now);
   if (observed.amountMinor !== BigInt(payment.amount)) await review("AMOUNT_MISMATCH");
   if (observed.currency !== payment.currency) await review("CURRENCY_MISMATCH");
-  if (!observed.providerTime || observed.providerTime >= order.expiresAt) await review("LATE_OR_UNTIMED_CAPTURE");
-  if (order.status !== "PENDING") await review("ORDER_STATE_REVIEW");
+  if (!observed.providerTime) await noteCase(db, account, "LATE_OR_UNTIMED_CAPTURE", "movement:"+observed.movementKey,
+    "MISSING_CAPTURE_TIME", {}, now);
+  else if (observed.providerTime >= order.expiresAt) await review("LATE_OR_UNTIMED_CAPTURE");
+  if (order.status !== "PENDING" && !await db.orderAllocation.findFirst({
+    where: { orderId:order.id, captureId:observed.id }, select:{id:true},
+  })) await review("ORDER_STATE_REVIEW");
 
   const extra = await db.paymentTransaction.findFirst({
     where: { accountId: account.id, kind: "CAPTURE", movementKey: { not: observed.movementKey },
@@ -54,7 +53,8 @@ async function reviewCapture(
 async function noteNonterminal(
   db: Db, account: MerchantAccount, payment: Payment, observation: Observation, now: Date,
 ) {
-  if (observation.status === "UNKNOWN" || observation.status === "CONFIRMED") {
+  if (observation.status === "CONFIRMED") return;
+  if (observation.status === "UNKNOWN") {
     await noteCase(db, account, "UNKNOWN_PROVIDER_STATUS", `attempt:${payment.id}`,
       "UNKNOWN_PROVIDER_STATUS", {}, now);
     return;
@@ -75,19 +75,24 @@ async function noteNonterminal(
 
 // Both persisted callback processing and authenticated pull enter here.
 export async function recordObservation(
-  db: Db, account: MerchantAccount, value: Observation, evidence: PaymentEvidence, receivedAt?: Date,
+  db: Db, account: MerchantAccount, value: Observation, evidence: PaymentEvidence, receivedAt?: Date, sourceKey = "lookup",
 ) {
   const observation = observationSchema.parse(value);
   await lockEntitlementAccount(db, account.id);
   await lockPaymentKey(db, "invoice", account.id, observation.externalPaymentId);
   const now = await dbNow(db);
-  const match = await matchPayment(db, account.id, observation);
+  const match = await matchPayment(db, account, observation);
   const observedKey = `invoice:${observation.externalPaymentId}`;
-  if (!match) await noteCase(db, account, "PAYMENT_IDENTITY_MISMATCH", observedKey,
+  const movements = movementsOf(observation);
+  if (!match && !movements.length) await noteCase(db, account, "PAYMENT_IDENTITY_MISMATCH", observedKey,
     "PAYMENT_IDENTITY_MISMATCH", { reference: observation.merchantReference }, now);
 
-  const movement = observation.movement;
-  if (!movement) {
+  if (match && observation.dispute && observation.dispute !== "WON") {
+    await noteCase(db,account,"DISPUTED_INVOICE","dispute:"+match.payment.id,
+      "VERIFY_BEFORE_CONTINUATION",{state:observation.dispute},now);
+  }
+  if (!movements.length) {
+    if (observation.status === "CONFIRMED") return;
     if (match && evidence === "LOOKUP" && match.payment.status === "SUCCEEDED") {
       await noteCase(db, account, "LOOKUP_CONTRADICTION", `order:${match.order.id}`,
         "LOOKUP_CONTRADICTION", { observedStatus: observation.status }, now);
@@ -95,6 +100,13 @@ export async function recordObservation(
     return;
   }
 
+  for (const movement of movements) {
+    await recordMovement(db, account, observation, movement, match, now, evidence, sourceKey, receivedAt);
+  }
+}
+
+async function recordMovement(db: Db, account: MerchantAccount, observation: Observation, movement: PaymentMovement,
+  match: Awaited<ReturnType<typeof matchPayment>>, now: Date, evidence: PaymentEvidence, sourceKey: string, receivedAt?: Date) {
   const identity = { accountId: account.id, movementKey: movement.key };
   await db.paymentTransaction.createMany({
     data: [{
@@ -107,13 +119,25 @@ export async function recordObservation(
     }],
     skipDuplicates: true,
   });
-  const fact = await db.paymentTransaction.findUniqueOrThrow({ where: { accountId_movementKey: identity } });
-  if (!sameMovement(fact, observation, movement)) {
+  const originalFact = await db.paymentTransaction.findUniqueOrThrow({ where: { accountId_movementKey: identity } });
+  const { fact, enriched } = await preserveProof(db, originalFact, observation, movement, evidence, sourceKey, match?.payment.id);
+  if (fact.conflict) {
     await noteCase(db, account, "MOVEMENT_CONFLICT", `movement:${movement.key}`,
       "MOVEMENT_CONFLICT", { observation, evidence }, now);
     return;
   }
+  if (enriched && !match && fact.paymentId && fact.merchantReference && !observation.merchantReference) {
+    // An independent timestamp may omit the reference. Revalidate the prior
+    // link under the order lock before scheduling local eligibility again.
+    match = await matchPayment(db, account, { ...observation, merchantReference:fact.merchantReference });
+    if (match?.payment.id !== fact.paymentId) match = null;
+  }
+  if (!match && !fact.paymentId) {
+    await noteCase(db, account, "PAYMENT_IDENTITY_MISMATCH", "movement:"+fact.movementKey,
+      "MISSING_PAYMENT_LINK", { observation }, now);
+  }
   if (movement.kind === "CAPTURE" && match) {
+    if (enriched) await resolveMissingProof(db, fact, now);
     await reviewCapture(db, account, match.order, match.payment, fact, now);
     if (match.payment.status !== "SUCCEEDED" &&
         fact.amountMinor === BigInt(match.payment.amount) && fact.currency === match.payment.currency) {

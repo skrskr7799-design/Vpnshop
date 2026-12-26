@@ -1122,6 +1122,10 @@ class ConfigurationTests(unittest.TestCase):
              contextlib.redirect_stdout(io.StringIO()):
             result = cli.execute(cli.parser().parse_args(["doctor" if doctor else "status"] +
                 (["--interactive"] if interactive else [])), self.deployment)
+            for call in runtime.sql.call_args_list:
+                if 'FROM "Payment" p' in call.args[0]:
+                    self.assertNotIn("PLATEGA", call.args[0])
+                    self.assertIn("a.environment <> 'MOCK'", call.args[0])
             history = calls.call_args_list
         return result, records, history, runtime.mock_calls
 

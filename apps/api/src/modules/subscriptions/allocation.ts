@@ -1,3 +1,5 @@
+import { admittedFixture } from "../payments/registry";
+import { effective } from "../payments/proof";
 import { effectiveLimit } from "./device-policy";
 import { lockTerm, beyondRenewalWindow } from "./term";
 import type { MerchantAccount, Payment, PaymentTransaction } from "@prisma/client";
@@ -10,20 +12,24 @@ export const CALENDAR_VERSION = 1;
 
 // Admission is limited to the isolated fixture until a real merchant is verified.
 export function canUseAccount(account: MerchantAccount) {
-  return account.provider === "PLATEGA" && account.environment === "MOCK" && process.env.NODE_ENV === "test";
+  return admittedFixture(account);
 }
 
 export async function hasPendingEvidence(db: Db, fact: PaymentTransaction, orderId?: string) {
+  if (orderId) {
+    // The admin role can check the capture, without access to the Inbox payload.
+    const [guard] = await db.$queryRaw<{ pending:boolean }[]>`SELECT pending
+      FROM public.mzt_capture_pending WHERE id=${fact.id} AND "orderId"=${orderId}`;
+    return guard?.pending ?? true;
+  }
   const [row] = await db.$queryRaw<{ pending: boolean }[]>`
     SELECT EXISTS (
       SELECT 1 FROM "WebhookEvent" WHERE "accountId" = ${fact.accountId} AND "processedAt" IS NULL
         AND (payload->>'externalPaymentId' = ${fact.externalPaymentId}
           OR payload->>'merchantReference' = ${fact.merchantReference}::text
+          OR payload->'movements' @> jsonb_build_array(jsonb_build_object('originalMovementKey',${fact.movementKey}::text))
           OR payload#>>'{movement,originalMovementKey}' = ${fact.movementKey}
-          OR payload->>'externalPaymentId' IS NULL
-          OR EXISTS (SELECT 1 FROM "Payment" p WHERE p."orderId" = ${orderId ?? null}::text
-            AND p."accountId" = ${fact.accountId} AND (p."merchantReference" = payload->>'merchantReference'
-              OR p."externalId" = payload->>'externalPaymentId')))
+          OR payload->>'externalPaymentId' IS NULL)
     ) AS pending`;
   return row?.pending ?? true;
 }
@@ -52,21 +58,25 @@ export async function allocateCapture(captureId: string) {
 export async function allocateObserved(db: Db, account: MerchantAccount, externalId: string, reference: string | null) {
   if (!canUseAccount(account) || !reference) return;
   await lockEntitlementAccount(db, account.id);
-  const facts = await db.paymentTransaction.findMany({ where: { accountId: account.id, kind: "CAPTURE",
-    externalPaymentId: externalId, merchantReference: reference, allocation: null, payment: { status: "SUCCEEDED" } },
-    select: { id: true, payment: { select: { id: true, allocationCheckAt: true, order: { select: { userId: true } } } } }, take: 2 });
-  if (facts.length !== 1 || !facts[0]?.payment) {
-    // Includes a capture already allocated by a concurrent/manual operation.
-    await db.payment.updateMany({ where: { accountId: account.id, externalId, merchantReference: reference,
-      allocationCheckAt: { not: null } }, data: { allocationCheckAt: null } });
+  const payment = await db.payment.findUnique({
+    where: {accountId_merchantReference:{accountId:account.id,merchantReference:reference}},
+    select:{id:true, allocationCheckAt:true, status:true, externalId:true, order:{select:{userId:true}}},
+  });
+  if (!payment || payment.status !== "SUCCEEDED" || payment.externalId !== externalId) return;
+  const facts = await db.$queryRaw<{id:string}[]>`
+    SELECT f.id FROM mzt_effective_movement f WHERE f."accountId"=${account.id}
+    AND f.kind='CAPTURE' AND f."externalPaymentId"=${externalId} AND f."merchantReference"=${reference}
+    AND f."paymentId"=${payment.id} AND NOT f.conflict
+    AND NOT EXISTS (SELECT FROM "OrderAllocation" a WHERE a."captureId"=f.id) LIMIT 2`;
+  if (facts.length !== 1) {
+    if (payment.allocationCheckAt) await db.payment.update({where:{id:payment.id},data:{allocationCheckAt:null}});
     return;
   }
-  const payment = facts[0].payment;
   const policy = await db.adminOperationalSettings.findUnique({ where: { id: "default" }, select: { commercialCreation: true } });
   if (!payment.allocationCheckAt && !policy?.commercialCreation && !await db.panelBinding.findFirst({ where: {
     subscription: { userId: payment.order.userId }, remoteUserId: { not: null }, confirmedRevision: { not: null },
   }, select: { subscriptionId: true } })) return;
-  const result = await allocateInTransaction(db, facts[0].id);
+  const result = await allocateInTransaction(db, facts[0]!.id);
   // The movement stays immutable. Retry only temporary local gates, independently
   // of provider polling and even after the creation policy is revoked.
   const delay = result.status === "REVIEW" && result.reason === "INBOX_PENDING" ? 60_000 :
@@ -76,13 +86,15 @@ export async function allocateObserved(db: Db, account: MerchantAccount, externa
 }
 
 async function allocateInTransaction(db: Db, captureId: string) {
-  const fact = await db.paymentTransaction.findUnique({
+  const raw = await db.paymentTransaction.findUnique({
     where: { id: captureId }, include: { account: true },
   });
-  if (!fact || fact.kind !== "CAPTURE" || !fact.paymentId || !canUseAccount(fact.account)) {
+  if (!raw || raw.kind !== "CAPTURE" || !canUseAccount(raw.account)) {
     return { status: "REVIEW" as const, reason: "UNVERIFIED_CAPTURE" };
   }
-  await lockEntitlementAccount(db, fact.accountId);
+  await lockEntitlementAccount(db, raw.accountId);
+  const fact = { ...await effective(db,captureId), account:raw.account };
+  if (!fact.paymentId || fact.conflict) return { status:"REVIEW" as const, reason:"UNVERIFIED_CAPTURE" };
   const initialPayment = await db.payment.findUniqueOrThrow({ where: { id: fact.paymentId } });
   const order = (await lockOrder(db, initialPayment.orderId))!;
   const existing = await db.orderAllocation.findUnique({ where: { orderId: order.id }, include: { grant: true } });
@@ -95,7 +107,8 @@ async function allocateInTransaction(db: Db, captureId: string) {
   if (existing) return review("CAPTURE_NOT_ALLOCATED");
   const payment = await db.payment.findUniqueOrThrow({ where: { id: fact.paymentId } });
   if (order.status !== "PENDING" || !order.offerVersionId) return review("ORDER_STATE_REVIEW");
-  if (!fact.providerTime || fact.providerTime < order.createdAt || fact.providerTime >= order.expiresAt ||
+  if (!fact.providerTime) return {status:"REVIEW" as const, reason:"CAPTURE_OUTSIDE_ORDER_WINDOW"};
+  if (fact.providerTime < order.createdAt || fact.providerTime >= order.expiresAt ||
       fact.providerTime > now) return review("CAPTURE_OUTSIDE_ORDER_WINDOW");
   if (payment.accountId !== fact.accountId || payment.provider !== fact.account.provider ||
       payment.externalId !== fact.externalPaymentId || payment.merchantReference !== fact.merchantReference ||
@@ -137,7 +150,7 @@ async function allocateInTransaction(db: Db, captureId: string) {
       purchased: grant.deviceLimit, effective: limit }, grantedAt);
   await projectAssignment(db, subscription, grantedAt, "CAPTURE_ALLOCATED", true);
   await auditDecision(db, subscription.id, "subscription.allocate", {
-    captureId, orderId: order.id, allocationId: allocation.id, grantId: grant.id,
+    captureId, proofVersion: fact.version, orderId: order.id, allocationId: allocation.id, grantId: grant.id,
   });
   return { status: "ALLOCATED" as const, grant };
 }

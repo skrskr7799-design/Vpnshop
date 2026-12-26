@@ -630,3 +630,19 @@ it("filters the subscription snapshot by overlapping dimensions and keeps curren
   expect((await api.get(path + "?right=EXPIRED&term=UNLIMITED")).json()).toMatchObject({ items: [], counts: { total: 0 } });
   expect(await prisma.periodGrant.count({ where: { deviceLimit: 3 } })).toBe(5);
 });
+
+it("includes a late authoritative timestamp once without mutating the dashboard's source fact", async () => {
+  const {capture}=await paidOrder((await createUser()).id);
+  const fact=await prisma.paymentTransaction.create({data:{
+    accountId:capture.accountId,kind:"CAPTURE",amountMinor:777n,currency:"USD",
+    movementKey:"untimed",externalPaymentId:"invoice",evidence:"LOOKUP",
+  }});
+  const data=async()=> (await api.get("/api/dashboard")).json().finance.data;
+  expect(await data()).not.toContainEqual(expect.objectContaining({currency:"USD"}));
+  for(const version of [1,2]) await prisma.movementProof.create({data:{
+    movementId:fact.id,version,source:"LOOKUP",sourceKey:"source-"+version,
+    assertion:{},digest:"fixture",conflict:false,providerTime:capture.providerTime,
+  }});
+  expect(await data()).toContainEqual(expect.objectContaining({currency:"USD",captured:"777"}));
+  expect(await prisma.paymentTransaction.findUnique({where:{id:fact.id}})).toEqual(fact);
+});

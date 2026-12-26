@@ -3193,7 +3193,7 @@ class Deployment:
             def payment_followup():
                 outstanding = runtime.sql('''SELECT EXISTS (
                     SELECT 1 FROM "Payment" p LEFT JOIN "MerchantAccount" a ON a.id = p."accountId"
-                    WHERE p.provider = 'PLATEGA' AND (a.environment <> 'MOCK' OR
+                    WHERE (a.environment <> 'MOCK' OR
                       (a.id IS NULL AND p."externalId" IS NOT NULL))
                     AND p.status IN ('PENDING','CREATED','SUBMITTING','AWAITING_CUSTOMER','PROCESSING','UNKNOWN'))''')
                 return "WARNING: unresolved payments without a verified adapter" if outstanding == "t" else "none found"

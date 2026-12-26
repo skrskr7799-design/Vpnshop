@@ -55,7 +55,7 @@ beforeEach(async () => {
   fixture = mockPanel();
   await setup.$transaction(async db => {
     await db.$executeRaw`TRUNCATE "FulfillmentLease", "FulfillmentJob", "DesiredAssignment", "ServiceHold",
-      "Adjustment", "PeriodGrant", "OrderAllocation", "Subscription", "RefundIntent", "PaymentTransaction",
+      "Adjustment", "PeriodGrant", "OrderAllocation", "Subscription", "RefundIntent", "MovementProof", "PaymentTransaction",
       "PanelObservation", "PanelBinding", "AuditLog"`;
     await db.payment.deleteMany();
     await db.order.deleteMany();
