@@ -16,6 +16,12 @@ export function canUseAccount(account: MerchantAccount) {
 }
 
 export async function hasPendingEvidence(db: Db, fact: PaymentTransaction, orderId?: string) {
+  if (orderId) {
+    // The admin role can check the capture, without access to the Inbox payload.
+    const [guard] = await db.$queryRaw<{ pending:boolean }[]>`SELECT pending
+      FROM public.mzt_capture_pending WHERE id=${fact.id} AND "orderId"=${orderId}`;
+    return guard?.pending ?? true;
+  }
   const [row] = await db.$queryRaw<{ pending: boolean }[]>`
     SELECT EXISTS (
       SELECT 1 FROM "WebhookEvent" WHERE "accountId" = ${fact.accountId} AND "processedAt" IS NULL
@@ -23,10 +29,7 @@ export async function hasPendingEvidence(db: Db, fact: PaymentTransaction, order
           OR payload->>'merchantReference' = ${fact.merchantReference}::text
           OR payload->'movements' @> jsonb_build_array(jsonb_build_object('originalMovementKey',${fact.movementKey}::text))
           OR payload#>>'{movement,originalMovementKey}' = ${fact.movementKey}
-          OR payload->>'externalPaymentId' IS NULL
-          OR EXISTS (SELECT 1 FROM "Payment" p WHERE p."orderId" = ${orderId ?? null}::text
-            AND p."accountId" = ${fact.accountId} AND (p."merchantReference" = payload->>'merchantReference'
-              OR p."externalId" = payload->>'externalPaymentId')))
+          OR payload->>'externalPaymentId' IS NULL)
     ) AS pending`;
   return row?.pending ?? true;
 }

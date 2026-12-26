@@ -537,6 +537,13 @@ it("separates status, batches, duplicate sources and immutable late proof", asyn
   await acceptWebhook(account,"independent",full);
   await processInbox(account);
   expect(await prisma.movementProof.count()).toBe(3);
+  const { orderProjection, listPayments } = await import("../account/projections");
+  const summary = () => orderProjection(buyer.userId,payment.orderId,new Date());
+  expect((await summary()).moneyStatus).toBe("CAPTURE_RECORDED");
+  const list = await listPayments(buyer.userId,payment.orderId,10);
+  expect(list.items[0]!.confirmedCaptures).toEqual([expect.objectContaining({
+    id:original.id,confirmedAt:full.movement!.providerTime,
+  })]);
   expect(await prisma.paymentTransaction.findFirst()).toEqual(original);
   expect(await prisma.periodGrant.count()).toBe(1);
   const fee = {...full.movement!, kind:"FEE" as const,key:"fee",amountMinor:"1"};
@@ -545,6 +552,7 @@ it("separates status, batches, duplicate sources and immutable late proof", asyn
   await recordLookup(account,{...full,movement:{...full.movement!,providerTime:new Date(0).toISOString()}});
   await caseExists("MOVEMENT_CONFLICT");
   expect(await prisma.periodGrant.count()).toBe(1);
+  expect((await summary()).moneyStatus).toBe("REVIEW");
   await expect(prisma.$executeRaw`UPDATE "MovementProof" SET conflict=false`).rejects.toThrow();
 });
 

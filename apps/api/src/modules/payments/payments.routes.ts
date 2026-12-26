@@ -59,7 +59,7 @@ export function paymentWebhookRoutes(app: FastifyInstance, adapter?: CheckoutSou
         // verifyIncoming is bounded local verification. Rotation and ACK cannot race.
         const {context,provider,account}=await adapter.authenticateRevision(db,id,Number(revision));
         const event=await invoke(provider,context,"verifyIncoming",{headers:req.headers,bytes:req.body});
-        if (!/^[A-Za-z0-9._:-]{1,128}$/.test(event.eventKey)) throw new AppError(401,"UNVERIFIED_EVENT");
+        if (!/^[A-Za-z0-9._:-]{1,128}$/.test(event.eventKey)) throw new AppError(401,"UNAUTHENTICATED");
         await saveWebhook(db,account,event.eventKey,event.observation,context.revision);
       },{isolationLevel:"ReadCommitted"});
       return reply.code(200).send({accepted:true});

@@ -132,8 +132,18 @@ export const adminDashboardRoutes: FastifyPluginAsync<DashboardDeps> = async (ap
           COALESCE(SUM(t."amountMinor") FILTER (WHERE t.kind='CHARGEBACK_REVERSAL'),0)::text AS "chargebackReversals",
           SUM(CASE WHEN t.kind IN ('CAPTURE','CHARGEBACK_REVERSAL') THEN t."amountMinor"
                    WHEN t.kind IN ('REFUND','CHARGEBACK_DEBIT') THEN -t."amountMinor" ELSE 0 END)::text AS net
-        FROM "PaymentTransaction" t LEFT JOIN "OrderAllocation" a ON a."captureId" = t.id AND a."createdAt" <= ${asOf}
-        WHERE t."providerTime" >= ${from} AND t."providerTime" < ${to} AND t."receivedAt" <= ${asOf}
+        FROM (
+          SELECT id,currency,kind,"amountMinor" FROM "PaymentTransaction"
+          WHERE "providerTime" >= ${from} AND "providerTime" < ${to} AND "receivedAt" <= ${asOf}
+          UNION ALL
+          SELECT f.id,f.currency,f.kind,f."amountMinor" FROM "PaymentTransaction" f
+          JOIN LATERAL (
+            SELECT r.conflict,r."providerTime" FROM "MovementProof" r
+            WHERE r."movementId"=f.id AND r."recordedAt"<=${asOf} ORDER BY r.version DESC LIMIT 1
+          ) proof ON true
+          WHERE f."providerTime" IS NULL AND f."receivedAt"<=${asOf} AND NOT proof.conflict
+            AND proof."providerTime">=${from} AND proof."providerTime"<${to}
+        ) t LEFT JOIN "OrderAllocation" a ON a."captureId" = t.id AND a."createdAt" <= ${asOf}
         GROUP BY t.currency ORDER BY t.currency` : undefined;
       const result = { asOf, range: { from, to }, users: block(users, asOf), subscriptions: block(subscriptions ?? null, asOf),
         orders: block({ paid }, asOf), payments: block({ stuck: stuckCount, awaiting }, asOf),

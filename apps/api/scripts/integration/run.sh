@@ -325,6 +325,10 @@ export TEST_WORKER_DATABASE_URL="$base/vpnshop_worker"
 sql vpnshop_passkeys < ../../ops/db/grants.sql
 export TEST_PASSKEY_DATABASE_URL="$base/vpnshop_passkeys"
 
+phase=financial-role-boundary
+# Keep the synthetic fixture inside one transaction. The ACL probe ends with ROLLBACK.
+{ sed '/^COMMIT;/d' ../../ops/backup/drill-fixture.sql; cat scripts/integration/financial-acl.sql; } | sql vpnshop_passkeys
+
 phase=v261-existing-profile-upgrade
 mkdir "$tmp/v261"
 git -C ../.. archive d342f0ada378963dd4a275c03e69371dd16aff57 apps/api/prisma | tar -x -C "$tmp/v261"
@@ -601,7 +605,7 @@ GRANT SELECT, INSERT, DELETE ON "SupportMessage", "SupportEvent" TO vpnshop_suit
 GRANT SELECT, INSERT, UPDATE, DELETE ON "PasskeyCredential", "PasskeyChallenge", "StaffOperationalRead" TO vpnshop_suite;
 -- TRUNCATE permits guarded suite reset without allowing ledger UPDATE/DELETE.
 GRANT SELECT, INSERT, TRUNCATE ON "MovementProof","CaseCause" TO vpnshop_suite;
-GRANT SELECT ON mzt_effective_movement TO vpnshop_suite;
+GRANT SELECT ON mzt_effective_movement, mzt_capture_pending, mzt_commerce_movement TO vpnshop_suite;
 GRANT SELECT, INSERT ON "ProviderKey" TO vpnshop_suite;
 GRANT SELECT, INSERT, TRUNCATE ON "MerchantRevision","RoutingPolicy" TO vpnshop_suite;
 GRANT TRUNCATE ON "Payment","WebhookEvent" TO vpnshop_suite;

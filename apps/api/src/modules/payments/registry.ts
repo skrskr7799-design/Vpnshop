@@ -193,7 +193,7 @@ export class ProviderRegistry {
     const current=account.configVersion===revision ? binding : await this.binding(db,id,account.configVersion,0,"WEB");
     if (!current || current.context.keyVersion!==context.keyVersion || current.context.secretRef!==context.secretRef ||
         !current.context.verified.includes("verifyIncoming") || !context.verified.includes("verifyIncoming"))
-      throw new AppError(401,"UNVERIFIED_EVENT");
+      throw new AppError(401,"UNAUTHENTICATED");
     return binding;
   }
 

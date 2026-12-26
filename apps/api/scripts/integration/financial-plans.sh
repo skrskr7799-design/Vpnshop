@@ -36,12 +36,23 @@ INSERT INTO "PaymentTransaction"(id,"accountId","movementKey",kind,"amountMinor"
  SELECT 'f'||i,'merchant','m'||i,'CAPTURE',10000,'RUB',now(),'LOOKUP','e'||i,'r'||i,'p'||i FROM generate_series(1,50000) i;
 INSERT INTO "PaymentCase"(id,"accountId","objectKey",kind,reason,status,details,"updatedAt")
  SELECT 'c'||i,'merchant','c'||i,'CHECK','CHECK',(CASE WHEN i%100=0 THEN 'OPEN' ELSE 'RESOLVED' END)::"PaymentCaseStatus",'{}',now() FROM generate_series(1,50000) i;
+INSERT INTO "WebhookEvent"(id,provider,"eventKey",payload,"signatureValid","accountId",fingerprint,evidence,"processedAt","nextCheckAt")
+ SELECT 'w'||i,'PLATEGA','key'||i,jsonb_build_object('externalPaymentId','unknown'||i),true,'merchant','hash'||i,'WEBHOOK',
+ CASE WHEN i%1000<>0 THEN now() END,CASE WHEN i%1000=0 THEN now() END FROM generate_series(1,20000) i;
 CREATE TEMP TABLE before AS TABLE history;
 SELECT k,count(*) FROM before GROUP BY k;
 EXPLAIN (ANALYZE,BUFFERS) SELECT * FROM "MerchantAccount" WHERE provider='PLATEGA' AND environment='MOCK' AND merchant='bank90';
 EXPLAIN (ANALYZE,BUFFERS) SELECT * FROM "PaymentTransaction" WHERE id='f40000';
 SQL
 compare
+cat <<'SQL'
+EXPLAIN (ANALYZE,BUFFERS) SELECT EXISTS (
+ SELECT FROM "WebhookEvent" e WHERE "accountId"='merchant' AND "processedAt" IS NULL
+ AND (payload->>'externalPaymentId' IS NULL OR payload->>'externalPaymentId'='e40000'
+ OR payload->>'merchantReference'='r40000' OR payload#>>'{movement,originalMovementKey}'='m40000'
+ OR EXISTS (SELECT FROM "Payment" p WHERE p."orderId"='drill-order' AND p."accountId"='merchant'
+ AND (p."merchantReference"=e.payload->>'merchantReference' OR p."externalId"=e.payload->>'externalPaymentId'))));
+SQL
 for f in apps/api/prisma/migrations/20261226*/migration.sql; do cat "$f"; echo; done
 cat <<'SQL'
 DO $$ BEGIN IF EXISTS ((table before except all table history) union all (table history except all table before)) THEN RAISE EXCEPTION 'history changed'; END IF; END $$;
@@ -59,5 +70,6 @@ EXPLAIN (ANALYZE,BUFFERS) SELECT * FROM "MerchantRevision" WHERE "accountId"='a9
 EXPLAIN (ANALYZE,BUFFERS) SELECT m.*,r.config FROM "MerchantAccount" m JOIN "MerchantRevision" r ON r."accountId"=m.id AND r.version=m."configVersion" WHERE m.lifecycle='ACTIVE' AND m.environment='MOCK';
 EXPLAIN (ANALYZE,BUFFERS) SELECT * FROM "MovementProof" WHERE "movementId"='f40000' AND source='LOOKUP' AND "sourceKey"='source' AND digest='digest';
 EXPLAIN (ANALYZE,BUFFERS) SELECT * FROM mzt_effective_movement WHERE id='f40000';
+EXPLAIN (ANALYZE,BUFFERS) SELECT pending FROM public.mzt_capture_pending WHERE id='f40000' AND "orderId"='drill-order';
 SQL
 } | docker exec -i "$db" psql -Xq -v ON_ERROR_STOP=1 -U postgres
