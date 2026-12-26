@@ -32,6 +32,8 @@ export function registerStoreRoutes(app: FastifyInstance, execute: Execute, pane
     ["/orders/:id/reconcile", "order.reconcile", "finance:reconcile"],
     ["/orders/:id/refunds", "refund.request", "finance:refund"],
     ["/orders/:id/refunds/:refundId/approve", "refund.approve", "finance:refund"],
+    ["/orders/:id/refunds/:refundId/control", "refund.control", "finance:refund"],
+    ["/settings/refunds", "refund.policy", "finance:policy", () => "global"],
     ["/staff/invitations", "staff.invite", "staff:write", req => z.object({ command: z.object({
       email: z.email().transform(value => value.toLowerCase()),
     }) }).parse(req.body).command.email],
@@ -84,6 +86,10 @@ export function registerStoreRoutes(app: FastifyInstance, execute: Execute, pane
       adoptionScope: req.admin?.role === "OWNER" && panel?.allowedSquads?.length
         ? { instance: panel.instance, origin: panel.origin, squads: panel.allowedSquads } : undefined };
   });
+  app.get("/settings/refunds", {preHandler:requireAdmin("finance:policy")}, async () =>
+    await prisma.refundPolicy.findFirst({orderBy:{version:"desc"},
+      select:{version:true,enabled:true,requests:true,full:true,partial:true}}) ??
+      {version:0,enabled:false,requests:true,full:false,partial:false});
   app.get("/orders/:id/refunds", { preHandler: requireAdmin("finance:read") }, async req => {
     const orderId = id(req);
     if (!await prisma.order.findUnique({ where: { id: orderId }, select: { id: true } })) throw new AppError(404, "NOT_FOUND");
@@ -93,11 +99,12 @@ export function registerStoreRoutes(app: FastifyInstance, execute: Execute, pane
       capture: { payment: { orderId } }, ...keysetWhere(scope, cursor),
     }, select: { id: true, amountMinor: true, currency: true, createdAt: true, expiresAt: true, approvedAt: true,
       initiatorId: true, approvedBy: true,
+      decisions:{orderBy:{version:"desc"},take:1,select:{state:true,version:true}},
     }, orderBy: newestFirst, take: limit + 1 });
-    const now = new Date();
-    return keysetPage(scope, rows, limit, row => ({
-      ...row, amountMinor: row.amountMinor.toString(), status: row.approvedAt ? "APPROVED_WAITING_PROVIDER"
-        : row.expiresAt > now ? "AWAITING_APPROVAL" : "EXPIRED",
-    }));
+    return keysetPage(scope,rows,limit,({decisions,...row})=>{
+      const state=decisions[0]?.state ?? "REVIEW";
+      return {...row,amountMinor:row.amountMinor.toString(),state,version:decisions[0]?.version ?? 0,
+        status:state==="APPROVED"?"APPROVED_WAITING_PROVIDER":state==="REQUESTED"?"AWAITING_APPROVAL":state};
+    });
   });
 }

@@ -1,3 +1,6 @@
+import { as, buildTestAdminApp, createEnrolledAdmin } from "../admin/admin.test-helpers";
+import { dispatchRefund, recoverRefund } from "./refunds";
+import { processReversalWork } from "../subscriptions/reversals";
 import { ProviderRegistry, type MerchantProfile } from "./registry";
 import { type Provider, ProviderError } from "./contract";
 import { AppError } from "../../lib/errors";
@@ -846,4 +849,186 @@ it("cannot bypass drain or retire with no trusted ingress",async()=>{
   await reg.transition(a.id,"ACTIVE","DRAINING",1);
   await reg.configure(a.id,1,{...config,verified:["createPayment"]});
   await expect(reg.transition(a.id,"DRAINING","RETIRED",2)).rejects.toThrow("CHANNEL_UNAVAILABLE");
+});
+
+async function refundFixture(supported=true) {
+  const {reg,a,first,config}=await catalog();
+  const send=vi.fn<NonNullable<Provider["ports"]["refundPartial"]>>(async()=>null);
+  const lookup=vi.fn<NonNullable<Provider["ports"]["retrieveRefund"]>>(async()=>null);
+  if (supported) {
+    Object.assign(first.descriptor.contracts,{refundPartial:["1"],refundFull:["1"],retrieveRefund:["1"]});
+    Object.assign(first.ports,{refundPartial:send,refundFull:send,retrieveRefund:lookup});
+    const ops:MerchantProfile["verified"]=[...config.verified,"refundFull","refundPartial","retrieveRefund"];
+    await reg.configure(a.id,1,{...config,declared:ops,verified:ops,api:{...config.api,refundFull:"1",refundPartial:"1",retrieveRefund:"1"}});
+  }
+  const payment=await newAttempt((await order()).id);
+  const observed=capture(payment);
+  await recordLookup(a,observed);
+  const fact=await prisma.paymentTransaction.findFirstOrThrow();
+  expect(await allocateCapture(fact.id)).toMatchObject({status:"ALLOCATED"});
+  const current=await prisma.order.findUniqueOrThrow({where:{id:payment.orderId}});
+  const version=current.updatedAt.toISOString();
+  await app.close();
+  app=await buildTestAdminApp();
+  const owner=as(app,(await createEnrolledAdmin("pay-owner@example.invalid","OWNER")).sessionToken);
+  const staff=as(app,(await createEnrolledAdmin("pay-staff@example.invalid","ADMIN")).sessionToken);
+  const policy=(epoch:number,enabled:boolean,who=owner)=>who.command("refund.policy","global",epoch,
+    {enabled,full:true,partial:true,requests:true});
+  const request=(amountMinor:string)=>owner.command("refund.request",current.id,version,{captureId:fact.id,amountMinor,currency:"RUB"});
+  async function approve(amount:string) {
+    const r=await request(amount);
+    expect(r.statusCode,r.body).toBe(200);
+    const {refundId}=r.json().result;
+    const approval=await staff.command("refund.approve",current.id,version,{refundId});
+    expect(approval.statusCode,approval.body).toBe(200);
+    return refundId as string;
+  }
+  const refund=(amountMinor:string,refundReference?:string)=>capture(payment,{key:randomUUID(),kind:"REFUND",
+    originalMovementKey:fact.movementKey,amountMinor,refundReference});
+  return {reg,a,payment,observed,fact,owner,staff,policy,request,approve,refund,send,lookup,current,version};
+}
+
+it("PAY03 retains UNKNOWN across OFF, absorbs only the correlated reserve and adjusts only on full settlement",async()=>{
+  const {reg,a,staff,policy,request,approve,refund,send,lookup}=await refundFixture();
+  expect((await policy(0,true,staff)).statusCode).toBe(403);
+  expect((await policy(0,true)).statusCode).toBe(200);
+  expect((await policy(0,false)).statusCode).toBe(409);
+  const id=await approve("6000");
+  send.mockRejectedValueOnce(new Error("timeout"));
+  expect((await dispatchRefund(reg,id))?.state).toBe("UNKNOWN");
+  expect((await policy(1,false)).statusCode).toBe(200);
+  expect(await dispatchRefund(reg,id)).toBeNull();
+  expect(send).toHaveBeenCalledTimes(1);
+  expect((await request("9001")).statusCode).toBe(409);
+  const result=refund("6000",id);
+  lookup.mockResolvedValue({status:"OBSERVED",observation:result});
+  expect((await recoverRefund(reg,id))?.state).toBe("SUCCEEDED");
+  await recordLookup(a,result);
+  const partial=await prisma.paymentTransaction.findFirstOrThrow({where:{kind:"REFUND"}});
+  expect(await processReversalWork(partial.id)).toBe("REVIEW");
+  expect(await prisma.adjustment.count()).toBe(0);
+  expect(await prisma.refundDecision.count({where:{state:"SUCCEEDED"}})).toBe(1);
+  expect((await policy(2,true)).statusCode).toBe(200);
+  const last=await approve("9000");
+  send.mockResolvedValue({status:"OBSERVED",observation:refund("9000",last)});
+  expect((await dispatchRefund(reg,last))?.state).toBe("SUCCEEDED");
+  const final=await prisma.paymentTransaction.findFirstOrThrow({where:{kind:"REFUND",amountMinor:9000n}});
+  expect(await processReversalWork(final.id)).toBe("ADJUSTED");
+  expect(await processReversalWork(final.id)).toBe("ADJUSTED");
+  expect(await prisma.adjustment.count()).toBe(1);
+  expect((await request("1")).statusCode).toBe(409);
+  await expect(prisma.$executeRaw`DELETE FROM "RefundDecision"`).rejects.toThrow();
+});
+
+it("PAY03 serializes OFF before and after admission, never posts twice and accepts late verified callbacks",async()=>{
+  const {policy,approve,reg,a,send,refund,owner,staff,current,version}=await refundFixture();
+  const id=await approve("15000");
+  expect(await dispatchRefund(reg,id)).toBeNull();
+  expect(send).not.toHaveBeenCalled();
+  expect((await policy(0,true)).statusCode).toBe(200);
+  const resume={refundId:id,version:3,action:"RESUME"};
+  expect((await owner.command("refund.control",current.id,version,resume)).statusCode).toBe(409);
+  expect((await staff.command("refund.control",current.id,version,resume)).statusCode).toBe(200);
+  let entered!:()=>void;
+  const started=new Promise<void>(resolve=>{entered=resolve;});
+  let release!:()=>void;
+  const wait=new Promise<void>(resolve=>{release=resolve;});
+  send.mockImplementation(async()=>{entered();await wait;return {status:"PROCESSING",providerRefundId:"rf-1"};});
+  const sending=dispatchRefund(reg,id);
+  await started;
+  try {
+    expect((await policy(1,false)).statusCode).toBe(200);
+    expect(await dispatchRefund(reg,id)).toBeNull();
+  } finally { release(); }
+  expect((await sending)?.state).toBe("PROCESSING");
+  const event=refund("15000");
+  event.movement!.providerRefundId="rf-1";
+  const {saveWebhook}=await import("./inbox");
+  for (let i=0;i<2;i++) await prisma.$transaction(db=>saveWebhook(db,a,"refund-paid",event,2));
+  expect(await processInbox(a)).toBe(1);
+  expect(await prisma.refundDecision.count({where:{intentId:id,state:"SUCCEEDED"}})).toBe(1);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0]![1]).toMatchObject({operationKey:"refund:"+id,refundReference:id});
+});
+
+it("PAY03 blocks a missing port and never infers correlation from an equal external amount",async()=>{
+  const {policy,approve,reg,a,refund,send,request}=await refundFixture(false);
+  await policy(0,true);
+  const id=await approve("7000");
+  await expect(dispatchRefund(reg,id)).rejects.toThrow("CHANNEL_UNAVAILABLE");
+  expect(send).not.toHaveBeenCalled();
+  await recordLookup(a,refund("7000"));
+  expect((await request("1001")).statusCode).toBe(409);
+  expect(await prisma.refundDecision.count({where:{state:"SUCCEEDED"}})).toBe(0);
+  await recordLookup(a,refund("9000"));
+  await caseExists("REFUND_CONFLICT");
+  expect(await prisma.paymentTransaction.count({where:{kind:"REFUND"}})).toBe(2);
+});
+
+it("PAY03 dispute episodes, distinct debit and release never hold an entire subscription",async()=>{
+  const {observed,a,request,payment,fact}=await refundFixture();
+  const open:Observation={...observed,movement:null,disputeId:"d",disputeEpisode:"one",disputeRevision:1,dispute:"OPEN"};
+  await recordLookup(a,open);
+  expect((await request("1")).statusCode).toBe(409);
+  expect(await prisma.paymentTransaction.count()).toBe(1);
+  const debit=capture(payment,{kind:"CHARGEBACK_DEBIT",originalMovementKey:fact.movementKey,amountMinor:"5000"});
+  await recordLookup(a,debit);
+  const d=await prisma.paymentTransaction.findFirstOrThrow({where:{kind:"CHARGEBACK_DEBIT"}});
+  expect(await processReversalWork(d.id)).toBe("REVIEW");
+  expect(await prisma.serviceHold.count()).toBe(0);
+  await recordLookup(a,{...open,disputeRevision:2,dispute:"WON"});
+  await recordLookup(a,open);
+  expect((await request("10001")).statusCode).toBe(409);
+  const release=capture(payment,{kind:"CHARGEBACK_REVERSAL",originalMovementKey:d.movementKey,amountMinor:"5000"});
+  await recordLookup(a,release);
+  await recordLookup(a,release);
+  expect((await request("15000")).statusCode).toBe(200);
+  await recordLookup(a,{...open,disputeEpisode:"two"});
+  expect((await request("1")).json().error.code).toBe("NOT_REFUNDABLE");
+  expect(await prisma.disputeEvidence.count()).toBe(3);
+  expect(await prisma.paymentTransaction.count()).toBe(3);
+  expect(await prisma.periodGrant.count()).toBe(1);
+  expect(await prisma.adjustment.count()).toBe(0);
+});
+
+it("PAY03 enriches an untimed refund once and freezes the source on conflicting correlation",async()=>{
+  const {reg,policy,approve,a,refund,request,send}=await refundFixture();
+  await policy(0,true);
+  const id=await approve("4000");
+  send.mockResolvedValueOnce(null);
+  expect((await dispatchRefund(reg,id))?.state).toBe("UNKNOWN");
+  const timed=refund("4000");
+  const partial={...timed,movement:{...timed.movement!,providerTime:null,refundReference:id}};
+  await recordLookup(a,partial);
+  expect(await prisma.refundDecision.count({where:{state:"SUCCEEDED"}})).toBe(0);
+  expect((await request("1")).statusCode).toBe(409);
+  await recordLookup(a,timed);
+  const saved=await prisma.paymentTransaction.findFirstOrThrow({where:{kind:"REFUND"}});
+  expect(saved.providerTime).toBeNull();
+  expect(await prisma.refundDecision.count({where:{movementId:saved.id,intentId:id,state:"SUCCEEDED"}})).toBe(1);
+  await recordLookup(a,{...timed,movement:{...timed.movement!,refundReference:randomUUID()}});
+  await caseExists("REFUND_CONFLICT");
+  expect((await request("1")).statusCode).toBe(409);
+  expect(await prisma.paymentTransaction.count({where:{kind:"REFUND"}})).toBe(1);
+});
+
+it("PAY03 distinguishes definite refusal, cancellation and stale decisions, and rejects non-test dispatch",async()=>{
+  const {reg,policy,approve,request,owner,current,version,send}=await refundFixture();
+  expect((await owner.get("/api/settings/refunds")).json()).toMatchObject({enabled:false,version:0});
+  await policy(0,true);
+  const id=await approve("15000");
+  vi.stubEnv("NODE_ENV","production");
+  try {
+    await expect(dispatchRefund(reg,id)).rejects.toThrow("PAYMENTS_DISABLED");
+    expect(send).not.toHaveBeenCalled();
+  } finally {vi.unstubAllEnvs();}
+  send.mockResolvedValueOnce({status:"NO_EFFECT"});
+  expect((await dispatchRefund(reg,id))?.state).toBe("DECLINED");
+  const replacement=await approve("15000");
+  const control=(v:number)=>owner.command("refund.control",current.id,version,{refundId:replacement,version:v,action:"CANCEL"});
+  expect((await control(1)).statusCode).toBe(409);
+  expect((await control(2)).statusCode).toBe(200);
+  expect(await dispatchRefund(reg,replacement)).toBeNull();
+  expect((await request("15000")).statusCode).toBe(200);
+  expect(send).toHaveBeenCalledTimes(1);
 });

@@ -6,6 +6,7 @@ import { AppError } from "../../lib/errors";
 const identifier = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/);
 export const movementSchema = z.object({
   key: identifier,
+  refundReference: identifier.optional(), providerRefundId: identifier.optional(),
   kind: z.enum(["CAPTURE", "REFUND", "CHARGEBACK_DEBIT", "CHARGEBACK_REVERSAL", "FEE", "ADJUSTMENT"]),
   amountMinor: z.string().regex(/^[1-9][0-9]{0,17}$/),
   currency: z.string().regex(/^[A-Z]{3}$/),
@@ -24,7 +25,8 @@ export const observationSchema = z.object({
   status: z.enum(["AWAITING_CUSTOMER", "PROCESSING", "FAILED", "UNKNOWN", "CONFIRMED"]),
   movement: movementSchema.nullable(),
   movements: z.array(movementSchema).max(32).optional(),
-  dispute: z.enum(["OPEN","WON","LOST","UNKNOWN"]).optional(),
+  disputeId: identifier.optional(), disputeEpisode: identifier.optional(), disputeRevision:z.int().positive().optional(),
+  dispute: z.enum(["OPEN","UNDER_REVIEW","WON","LOST","UNKNOWN"]).optional(),
 }).refine(observation => !observation.movement || !observation.movements);
 
 export type Observation = z.infer<typeof observationSchema>;

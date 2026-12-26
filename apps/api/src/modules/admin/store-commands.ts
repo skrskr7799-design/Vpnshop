@@ -1,4 +1,4 @@
-import { effective } from "../payments/proof";
+import { available, decide, denied, lockedIntent, lockPolicy, lockSource } from "../payments/reservations";
 import { initialGrant, managedCreate } from "./initial-grant";
 import { lockTerm, termType } from "../subscriptions/term";
 import { adoptionScope, contactSettings } from "../fulfillment/adoption-policy";
@@ -24,10 +24,9 @@ import { revisionWriteLimit, scheduleRevisionVerification } from "../fulfillment
 import { transitionOf } from "../fulfillment/legacy-binding";
 import { stagingPanelSettings } from "../../config/staging-panel";
 import { appendCompensation } from "../subscriptions/compensation";
-import { hasPendingEvidence } from "../subscriptions/allocation";
 import { releaseStoredHold, storeHold } from "../subscriptions/holds";
 import { createSubscription, lockSubscription, periodEnd, periodTail, projectAssignment } from "../subscriptions/store";
-import { lockEntitlementAccount, lockOrder, noteCase } from "../payments/store";
+import { lockOrder, noteCase } from "../payments/store";
 import { command, expectVersion, type CommandContext } from "./commands";
 
 const id = z.uuid();
@@ -44,35 +43,12 @@ async function bump(ctx: CommandContext) {
   return ctx.db.plan.update({ where: { id: ctx.targetId }, data: { revision: { increment: 1 } } });
 }
 
-async function refundSource(ctx: CommandContext, captureId: string) {
-  const original = await ctx.db.paymentTransaction.findUnique({where:{id:captureId}});
-  if (!original) throw new AppError(409,"NOT_REFUNDABLE");
-  await lockEntitlementAccount(ctx.db, original.accountId);
-  const fact = await effective(ctx.db, captureId);
-  const attempt = fact.paymentId && await ctx.db.payment.findUnique({where:{id:fact.paymentId}});
-  if (fact.conflict || fact.kind !== "CAPTURE" || !attempt || !fact.providerTime || attempt.orderId !== ctx.targetId ||
-      fact.accountId !== attempt.accountId || fact.externalPaymentId !== attempt.externalId ||
-      fact.merchantReference !== attempt.merchantReference) throw new AppError(409, "NOT_REFUNDABLE");
-
-  const order = await lockOrder(ctx.db, versionTarget(ctx));
-  if (!order) throw new AppError(404, "NOT_FOUND");
-  expectVersion(ctx.expectedVersion, order.updatedAt);
-  if (await hasPendingEvidence(ctx.db, fact, order.id)) throw new AppError(409, "EVIDENCE_PENDING");
-  const reversals = await ctx.db.paymentTransaction.findMany({ where: {
-    accountId: fact.accountId, kind: { in: ["REFUND", "CHARGEBACK_DEBIT", "CHARGEBACK_REVERSAL"] },
-    OR: [{ originalMovementKey: fact.movementKey }, { externalPaymentId: fact.externalPaymentId }],
-  }, select: { originalMovementKey: true, kind: true, amountMinor: true, currency: true } });
-  // Cases with an unlinked refund or a dispute require reconciliation before reserving.
-  if (reversals.some(move => move.currency !== fact.currency || move.originalMovementKey !== fact.movementKey || move.kind !== "REFUND")) {
-    throw new AppError(409, "NOT_REFUNDABLE");
-  }
-  const now = await dbNow(ctx.db);
-  if (fact.providerTime > now) throw new AppError(409, "NOT_REFUNDABLE");
-  const reserved = await ctx.db.refundIntent.aggregate({
-    where: { captureId, OR: [{ approvedAt: { not: null } }, { expiresAt: { gt: now } }] }, _sum: { amountMinor: true },
-  });
-  const remaining = fact.amountMinor - reversals.reduce((sum, move) => sum + move.amountMinor, 0n) - (reserved._sum.amountMinor ?? 0n);
-  return { fact, now, remaining };
+async function refundTarget(ctx:CommandContext,id:string) {
+  const pointer=await ctx.db.refundIntent.findUnique({where:{id},select:{captureId:true}});
+  if (!pointer) throw new AppError(404,"NOT_FOUND");
+  const source=await lockSource(ctx.db,pointer.captureId,versionTarget(ctx));
+  expectVersion(ctx.expectedVersion,source.order.updatedAt);
+  return {...await lockedIntent(ctx.db,id),source};
 }
 function refundDto(row: { id: string; amountMinor: bigint; currency: string; expiresAt: Date; approvedAt: Date | null }) {
   return { refundId: row.id, amountMinor: row.amountMinor.toString(), currency: row.currency, expiresAt: row.expiresAt.toISOString(),
@@ -410,24 +386,56 @@ export const storeCommands = {
         'reason', ${ctx.reason}::text, 'actorId', ${ctx.actor.userId}::text)) WHERE id = ${row.id}`;
     return { id: row.id, status: input.disposition, version: updatedAt.toISOString() };
   }),
+  "refund.policy": command("finance:policy",z.strictObject({
+    enabled:z.boolean(),requests:z.boolean(),full:z.boolean(),partial:z.boolean(),
+  }),async (ctx,input)=>{
+    if (ctx.actor.role!=="OWNER" || ctx.targetId!=="global") throw new AppError(403,"FORBIDDEN");
+    const current=await lockPolicy(ctx.db);
+    expectVersion(ctx.expectedVersion,current.version);
+    const version=current.version+1;
+    await ctx.db.refundPolicy.create({data:{...input,version,commandId:ctx.commandId}});
+    return {...input,version};
+  }),
   "refund.request": command("finance:refund", z.strictObject({ captureId: id, amountMinor: amount, currency }), async (ctx, input) => {
-    const { fact, now, remaining } = await refundSource(ctx, input.captureId);
+    const policy=await lockPolicy(ctx.db);
+    if (!policy.requests) throw denied();
+    const source=await lockSource(ctx.db,input.captureId,versionTarget(ctx));
+    const {fact,now,order,payment}=source;
+    expectVersion(ctx.expectedVersion,order.updatedAt);
+    const remaining=await available(ctx.db,source);
     if (input.currency !== fact.currency || BigInt(input.amountMinor) > remaining) throw new AppError(409, "REFUND_LIMIT");
     const intent = await ctx.db.refundIntent.create({ data: { captureId: fact.id, commandId: ctx.commandId,
       initiatorId: ctx.actor.userId, amountMinor: BigInt(input.amountMinor), currency: input.currency, reason: ctx.reason,
       expiresAt: new Date(+now + 24 * 60 * 60_000), createdAt: now } });
-    return refundDto(intent);
+    await ctx.db.refundDecision.create({data:{intentId:intent.id,version:1,state:"REQUESTED",
+      policyVersion:policy.version,actor:ctx.actor.userId,commandId:ctx.commandId,
+      accountId:fact.accountId,configVersion:payment.configVersion}});
+    return {...refundDto(intent),version:1};
   }),
   "refund.approve": command("finance:refund", z.strictObject({ refundId: id }), async (ctx, input) => {
-    const intent = await ctx.db.refundIntent.findUnique({ where: { id: input.refundId } });
-    if (!intent) throw new AppError(404, "NOT_FOUND");
-    if (intent.initiatorId === ctx.actor.userId) throw new AppError(409, "SAME_APPROVER");
-    const { now, remaining } = await refundSource(ctx, intent.captureId);
-    if (intent.approvedAt || intent.expiresAt <= now) throw new AppError(409, "ALREADY_DECIDED");
-    if (remaining < 0n) throw new AppError(409, "REFUND_LIMIT");
-    const updated = await ctx.db.refundIntent.update({ where: { id: intent.id },
-      data: { approvedBy: ctx.actor.userId, approvedAt: now } });
-    return refundDto(updated);
+    const policy=await lockPolicy(ctx.db);
+    const {row,prior,source}=await refundTarget(ctx,input.refundId);
+    if (row.initiatorId===ctx.actor.userId) throw new AppError(409,"SAME_APPROVER");
+    if (row.approvedAt || prior.state!=="REQUESTED" || row.expiresAt<=source.now) throw new AppError(409,"ALREADY_DECIDED");
+    if (await available(ctx.db,source,row.id)<row.amountMinor) throw new AppError(409,"REFUND_LIMIT");
+    const updated=await ctx.db.refundIntent.update({where:{id:row.id,approvedAt:null},
+      data:{approvedBy:ctx.actor.userId,approvedAt:source.now}});
+    const decision=await decide(ctx.db,prior,"APPROVED",ctx.actor.userId,{commandId:ctx.commandId,policyVersion:policy.version});
+    return {...refundDto(updated),version:decision.version};
+  }),
+  "refund.control":command("finance:refund",z.strictObject({
+    refundId:id,version:z.int().positive(),action:z.enum(["CANCEL","RESUME","PAUSE"]),
+  }),async(ctx,input)=>{
+    const policy=await lockPolicy(ctx.db);
+    const {row,prior,source}=await refundTarget(ctx,input.refundId);
+    expectVersion(String(input.version),prior.version);
+    if (!["REQUESTED","APPROVED","PAUSED"].includes(prior.state)) throw denied();
+    if (input.action==="RESUME" && (prior.state!=="PAUSED" || row.approvedBy!==ctx.actor.userId ||
+        !policy.enabled || row.expiresAt<=source.now || await available(ctx.db,source,row.id)<row.amountMinor)) throw denied();
+    if (input.action==="PAUSE" && prior.state!=="APPROVED") throw denied();
+    const state=input.action==="CANCEL"?"CANCELLED":input.action==="PAUSE"?"PAUSED":"APPROVED";
+    const decision=await decide(ctx.db,prior,state,ctx.actor.userId,{commandId:ctx.commandId,policyVersion:policy.version});
+    return {refundId:row.id,state,version:decision.version};
   }),
   "subscription.compensate": command("subscription:adjust", z.strictObject({
     incidentId: z.string().regex(/^[A-Za-z0-9._-]{3,100}$/), affectedPeriodId: id,
