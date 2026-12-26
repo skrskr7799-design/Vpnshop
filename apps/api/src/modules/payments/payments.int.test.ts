@@ -777,3 +777,73 @@ it("keeps the resolved legacy cause closed on replay and opens one episode for n
   await report(1);
   expect(await current()).toEqual(fresh);
 });
+
+it("retires only an empty draining account and processes late verified evidence once",async()=>{
+  const {a,b,reg}=await catalog();
+  await newAttempt((await order()).id); // Other merchants do not prevent retirement.
+  await expect(reg.transition(b.id,"ACTIVE","RETIRED",1)).rejects.toThrow("CHANNEL_UNAVAILABLE");
+  await reg.transition(b.id,"ACTIVE","DRAINING",1);
+  await expect(reg.transition(b.id,"DRAINING","RETIRED",2)).rejects.toThrow("CHANNEL_UNAVAILABLE");
+  const retired=await reg.transition(b.id,"DRAINING","RETIRED",1);
+  expect(retired.lifecycle).toBe("RETIRED");
+  await expect(reg.transition(b.id,"RETIRED","READY",1)).rejects.toThrow("CHANNEL_UNAVAILABLE");
+  await reg.policy(1,true,b.id);
+  await expect(reg.select(prisma,"RUB",15000,"CARD","WEB")).rejects.toThrow("CHANNEL_UNAVAILABLE");
+  const payload={state:"DONE",externalPaymentId:"late",merchantReference:null,movement:{
+    key:"late-capture",kind:"CAPTURE",amountMinor:"15000",currency:"RUB",
+    providerTime:new Date().toISOString(),originalMovementKey:null,
+  }};
+  const postLate=(merchant:string)=>app.inject({method:"POST",url:"/webhooks/financial/"+b.id+"/1",
+    headers:{"x-test-account":merchant},payload});
+  expect((await postLate(a.merchant)).statusCode).toBe(401);
+  expect((await postLate(b.merchant)).statusCode).toBe(200);
+  expect(await processInbox(retired)).toBe(1);
+  expect((await postLate(b.merchant)).statusCode).toBe(200);
+  expect(await processInbox(retired)).toBe(0);
+  expect(await prisma.paymentTransaction.count({where:{accountId:b.id,kind:"CAPTURE"}})).toBe(1);
+  expect(await prisma.paymentCase.count({where:{accountId:b.id,kind:"PAYMENT_IDENTITY_MISMATCH"}})).toBe(1);
+  expect(await prisma.periodGrant.count()).toBe(0);
+  expect(await prisma.merchantAccount.findUnique({where:{id:b.id}})).toEqual(retired);
+});
+
+it.each(["AWAITING_CUSTOMER","UNKNOWN","SUCCEEDED","EXPIRED"] as const)(
+  "blocks retirement without proof of final reconciliation for %s",async status=>{
+    const {a,reg}=await catalog();
+    const p=await newAttempt((await order()).id);
+    await prisma.payment.update({where:{id:p.id},data:{status,nextCheckAt:null,allocationCheckAt:null}});
+    await reg.transition(a.id,"ACTIVE","DRAINING",1);
+    await expect(reg.transition(a.id,"DRAINING","RETIRED",1)).rejects.toThrow("CHANNEL_UNAVAILABLE");
+    expect((await fetchPayment(p.id)).status).toBe(status);
+    expect((await prisma.merchantAccount.findUniqueOrThrow({where:{id:a.id}})).lifecycle).toBe("DRAINING");
+  });
+
+it.each(["inbox","processed","ledger","case"])("blocks retirement on isolated %s evidence",async source=>{
+  const {a,reg}=await catalog();
+  await reg.transition(a.id,"ACTIVE","DRAINING",1);
+  if (source==="ledger") {
+    await prisma.paymentTransaction.create({data:{accountId:a.id,movementKey:"unmatched",externalPaymentId:"unknown",
+      kind:"CAPTURE",amountMinor:100n,currency:"RUB",evidence:"LOOKUP"}});
+  } else if (source==="case") {
+    await prisma.paymentCase.create({data:{accountId:a.id,objectKey:"invoice:unknown",kind:"EVENT_CONFLICT",
+      reason:"EVENT_CONFLICT",details:{}}});
+  } else {
+    const received=await app.inject({method:"POST",url:"/webhooks/financial/"+a.id+"/1",
+      headers:{"content-type":"application/json","x-test-account":a.merchant},
+      payload:" "+JSON.stringify({paid:false,externalPaymentId:"unknown",merchantReference:null,movement:null})});
+    expect(received.statusCode,received.body).toBe(200);
+    if (source==="processed") await prisma.webhookEvent.updateMany({where:{accountId:a.id},data:{processedAt:new Date()}});
+  }
+  await expect(reg.transition(a.id,"DRAINING","RETIRED",1)).rejects.toThrow("CHANNEL_UNAVAILABLE");
+});
+
+it("cannot bypass drain or retire with no trusted ingress",async()=>{
+  const {a,reg,config}=await catalog();
+  await reg.transition(a.id,"ACTIVE","SUSPENDED",1);
+  await expect(reg.transition(a.id,"SUSPENDED","RETIRED",1)).rejects.toThrow("CHANNEL_UNAVAILABLE");
+  await reg.transition(a.id,"SUSPENDED","READY",1);
+  await expect(reg.transition(a.id,"READY","RETIRED",1)).rejects.toThrow("CHANNEL_UNAVAILABLE");
+  await reg.transition(a.id,"READY","ACTIVE",1);
+  await reg.transition(a.id,"ACTIVE","DRAINING",1);
+  await reg.configure(a.id,1,{...config,verified:["createPayment"]});
+  await expect(reg.transition(a.id,"DRAINING","RETIRED",2)).rejects.toThrow("CHANNEL_UNAVAILABLE");
+});

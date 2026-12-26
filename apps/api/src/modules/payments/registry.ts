@@ -5,7 +5,7 @@ import { AppError } from "../../lib/errors";
 import { prisma } from "../../lib/prisma";
 import { invoke, orderMoney, providerId, type Asset, type Capability, type PinnedContext, type Provider, type SalesChannel } from "./contract";
 import type { PaymentProviderAdapter } from "./provider";
-import type { Db } from "./store";
+import { lockEntitlementAccount, type Db } from "./store";
 
 // Legacy COM fixture and compiled test adapters only. The database never selects executable code.
 const fixtureIds = new Set(["PLATEGA"]);
@@ -29,8 +29,8 @@ type Binding = { account:MerchantAccount; config:MerchantProfile; provider:Provi
 export type CheckoutSource = PaymentProviderAdapter | ProviderRegistry;
 
 const transitions: Record<MerchantLifecycle, MerchantLifecycle[]> = {
-  UNCONFIGURED:["READY"], READY:["ACTIVE","SUSPENDED","RETIRED"], ACTIVE:["DRAINING","SUSPENDED"],
-  DRAINING:["READY","RETIRED","SUSPENDED"], SUSPENDED:["READY","RETIRED"], RETIRED:[],
+  UNCONFIGURED:["READY"], READY:["ACTIVE","SUSPENDED"], ACTIVE:["DRAINING","SUSPENDED"],
+  DRAINING:["READY","RETIRED","SUSPENDED"], SUSPENDED:["READY"], RETIRED:[],
 };
 function checkFixture() {
   if (process.env.NODE_ENV !== "test") throw new AppError(503,"PAYMENTS_DISABLED");
@@ -110,6 +110,25 @@ export class ProviderRegistry {
       const account=await db.merchantAccount.findUniqueOrThrow({where:{id}});
       if (!transitions[expected].includes(state) || !admittedFixture(account) || !revision ||
           account.configVersion!==revision || account.lifecycle!==expected) throw unavailable();
+      if (state==="RETIRED") {
+        // The exclusive config fence already excludes checkout and versioned ingress.
+        // Serialize with Inbox/lookup writers, then read their committed evidence.
+        await lockEntitlementAccount(db,id);
+        const binding=await this.binding(db,id,revision,0,"WEB");
+        if (!binding?.config.verified.includes("verifyIncoming")) throw unavailable();
+
+        // PAY-A has no authoritative refund/dispute horizon or statement watermark.
+        // Only an unused isolated account has no window to cover. Even terminal
+        // attempts and processed events count. RefundIntent is rooted in Ledger.
+        const unused=await db.merchantAccount.findFirst({
+          where:{
+            id, environment:"MOCK", lifecycle:"DRAINING", configVersion:revision,
+            payments:{none:{}}, events:{none:{}}, ledger:{none:{}}, cases:{none:{}},
+          },
+          select:{id:true},
+        });
+        if (!unused) throw unavailable();
+      }
       if (state==="READY" || state==="ACTIVE") {
         const binding=await this.binding(db,id,revision,0,"WEB");
         if (!binding || !binding.config.verified.includes("createPayment")) throw unavailable();
