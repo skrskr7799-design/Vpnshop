@@ -34,7 +34,9 @@ async function reviewCapture(
   if (!observed.providerTime) await noteCase(db, account, "LATE_OR_UNTIMED_CAPTURE", "movement:"+observed.movementKey,
     "MISSING_CAPTURE_TIME", {}, now);
   else if (observed.providerTime >= order.expiresAt) await review("LATE_OR_UNTIMED_CAPTURE");
-  if (order.status !== "PENDING") await review("ORDER_STATE_REVIEW");
+  if (order.status !== "PENDING" && !await db.orderAllocation.findFirst({
+    where: { orderId:order.id, captureId:observed.id }, select:{id:true},
+  })) await review("ORDER_STATE_REVIEW");
 
   const extra = await db.paymentTransaction.findFirst({
     where: { accountId: account.id, kind: "CAPTURE", movementKey: { not: observed.movementKey },

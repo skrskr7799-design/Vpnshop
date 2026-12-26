@@ -5,9 +5,9 @@ import type { PaymentProviderAdapter } from "./provider";
 
 export type Db = Prisma.TransactionClient;
 
-export async function merchantAccount(adapter: PaymentProviderAdapter) {
-  await prisma.merchantAccount.createMany({ data: [adapter.account], skipDuplicates: true });
-  return prisma.merchantAccount.findUniqueOrThrow({ where: { provider_environment_merchant: adapter.account } });
+export async function merchantAccount(adapter: PaymentProviderAdapter, db: Db = prisma) {
+  await db.merchantAccount.createMany({ data: [adapter.account], skipDuplicates: true });
+  return db.merchantAccount.findUniqueOrThrow({ where: { provider_environment_merchant: adapter.account } });
 }
 
 export async function lockOrder(db: Db, id: string) {

@@ -427,7 +427,12 @@ model Order {
 
 model MerchantAccount {
   id          String              @id @default(uuid())
-  provider    PaymentProvider
+  provider    String @map("providerKey")
+  legacyProvider PaymentProvider? @map("provider")
+  catalog ProviderKey @relation(fields:[provider], references:[id], onDelete:Restrict)
+  revisions MerchantRevision[]
+  configVersion Int @default(0)
+  lifecycle MerchantLifecycle @default(UNCONFIGURED)
   environment MerchantEnvironment
   merchant    String
   payments    Payment[]
@@ -436,13 +441,21 @@ model MerchantAccount {
   cases       PaymentCase[]
 
   @@unique([provider, environment, merchant])
+  @@unique([legacyProvider, environment, merchant])
 }
 
 // A null account identifies a legacy attempt whose external proof has not been verified.
 model Payment {
   id                String          @id @default(uuid())
   orderId           String
-  provider          PaymentProvider
+  provider          String @map("providerKey")
+  legacyProvider PaymentProvider? @map("provider")
+  catalog ProviderKey @relation(fields:[provider], references:[id], onDelete:Restrict)
+  configVersion Int?
+  policyVersion Int?
+  salesChannel String?
+  action Json?
+  revision MerchantRevision? @relation(fields:[accountId,configVersion],references:[accountId,version],onDelete:Restrict)
   externalId        String?
   status            PaymentStatus   @default(PENDING)
   amount            Int
@@ -479,7 +492,11 @@ model Payment {
 // Managed payload is a sanitized, replayable observation. Legacy JSON is retained in place.
 model WebhookEvent {
   id             String          @id @default(uuid())
-  provider       PaymentProvider
+  provider       String @map("providerKey")
+  legacyProvider PaymentProvider? @map("provider")
+  catalog ProviderKey @relation(fields:[provider], references:[id], onDelete:Restrict)
+  configVersion Int?
+  revision MerchantRevision? @relation(fields:[accountId,configVersion],references:[accountId,version],onDelete:Restrict)
   eventKey       String
   payload        Json
   signatureValid Boolean
@@ -1401,4 +1418,38 @@ model CaseCause {
   details Json
   root PaymentCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
   @@id([caseId, key])
+}
+
+enum MerchantLifecycle {
+  UNCONFIGURED
+  READY
+  ACTIVE
+  DRAINING
+  SUSPENDED
+  RETIRED
+}
+
+model ProviderKey {
+  id String @id
+  accounts MerchantAccount[]
+  payments Payment[]
+  events WebhookEvent[]
+}
+
+model MerchantRevision {
+  accountId String
+  version Int
+  config Json
+  createdAt DateTime @default(now())
+  account MerchantAccount @relation(fields:[accountId],references:[id],onDelete:Restrict)
+  payments Payment[]
+  events WebhookEvent[]
+  @@id([accountId,version])
+}
+
+model RoutingPolicy {
+  version Int @id
+  manualAccountId String?
+  enabled Boolean
+  createdAt DateTime @default(now())
 }

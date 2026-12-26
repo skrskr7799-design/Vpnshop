@@ -75,7 +75,7 @@ export type Provider = { descriptor: ProviderDescriptor; ports: Pick<Ports,"crea
 export function invoke<K extends Capability>(provider: Provider, ctx: PinnedContext, op: K, input: Inputs[K]): Promise<Result<K>> {
   const d = provider.descriptor;
   const port = provider.ports[op] as Ports[K] | undefined;
-  if (!port || ctx.providerId !== d.providerId || ctx.adapterVersion !== d.adapterVersion ||
+  if (process.env.NODE_ENV !== "test" || ctx.environment !== "MOCK" || !port || ctx.providerId !== d.providerId || ctx.adapterVersion !== d.adapterVersion ||
       ctx.schemaVersion !== d.schemaVersion || !ctx.verified.includes(op) ||
       !d.contracts[op]?.includes(ctx.api[op] ?? "")) throw new ProviderError("UNSUPPORTED", "NONE");
   return port(ctx, input);

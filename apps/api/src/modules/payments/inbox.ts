@@ -5,28 +5,30 @@ import { prisma } from "../../lib/prisma";
 import { dbNow } from "../commerce/offers";
 import { recordObservation } from "./ledger";
 import { observationSchema, type Observation } from "./provider";
-import { lockEntitlementAccount, lockPaymentKey, nextCheck, noteCase } from "./store";
+import { type Db, lockEntitlementAccount, lockPaymentKey, nextCheck, noteCase } from "./store";
 
 // Commit the full normalized observation before the handler sends ACK.
 export async function acceptWebhook(account: MerchantAccount, eventKey: string, input: Observation) {
+  return prisma.$transaction(db=>saveWebhook(db,account,eventKey,input), { isolationLevel: "ReadCommitted" });
+}
+
+export async function saveWebhook(db: Db, account: MerchantAccount, eventKey: string, input: Observation, configVersion?:number) {
   const observation = observationSchema.parse(input);
   const fingerprint = sha256(JSON.stringify(observation));
-  return prisma.$transaction(async db => {
-    await lockEntitlementAccount(db, account.id);
-    await lockPaymentKey(db, "event", account.id, eventKey);
-    const now = await dbNow(db);
-    const identity = { accountId: account.id, eventKey };
-    const existing = await db.webhookEvent.findUnique({ where: { accountId_eventKey: identity } });
-    if (!existing) {
-      await db.webhookEvent.create({ data: {
-        ...identity, provider: account.provider, signatureValid: true,
-        payload: observation, fingerprint, evidence: "WEBHOOK", receivedAt: now, nextCheckAt: now,
-      } });
-    } else if (existing.fingerprint !== fingerprint) {
-      await noteCase(db, account, "EVENT_CONFLICT", `event:${eventKey}:${fingerprint}`,
-        "EVENT_CONFLICT", { originalEventId: existing.id, observation }, now);
-    }
-  }, { isolationLevel: "ReadCommitted" });
+  await lockEntitlementAccount(db, account.id);
+  await lockPaymentKey(db, "event", account.id, eventKey);
+  const now = await dbNow(db);
+  const identity = { accountId: account.id, eventKey };
+  const existing = await db.webhookEvent.findUnique({ where: { accountId_eventKey: identity } });
+  if (!existing) {
+    await db.webhookEvent.create({ data: {
+      ...identity, configVersion, provider: account.provider, signatureValid: true,
+      payload: observation, fingerprint, evidence: "WEBHOOK", receivedAt: now, nextCheckAt: now,
+    } });
+  } else if (existing.fingerprint !== fingerprint) {
+    await noteCase(db, account, "EVENT_CONFLICT", `event:${eventKey}:${fingerprint}`,
+      "EVENT_CONFLICT", { originalEventId: existing.id, observation }, now);
+  }
 }
 
 export async function processInbox(account: MerchantAccount, limit = 20) {

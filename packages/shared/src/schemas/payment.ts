@@ -16,6 +16,10 @@ export const paymentResponseSchema = z.strictObject({
   attempt: paymentAttemptSchema,
   nextAction: z.discriminatedUnion("type", [
     z.strictObject({ type: z.literal("WAIT") }),
+    z.strictObject({ type: z.literal("NONE") }),
+    z.strictObject({ type: z.literal("NATIVE_INVOICE"), handle:z.string().regex(/^[A-Za-z0-9_.:-]{1,256}$/), expiresAt: timestamp }),
+    z.strictObject({ type: z.literal("QR_CODE"), data:z.string().regex(/^[A-Za-z0-9_-]{1,1024}$/), expiresAt: timestamp }),
+    z.strictObject({ type: z.literal("PAYMENT_INSTRUCTIONS"), reference:z.string().regex(/^[A-Za-z0-9_.:-]{1,256}$/), expiresAt: timestamp }),
     z.strictObject({ type: z.literal("REDIRECT"), url: z.url(), expiresAt: timestamp }),
   ]),
 });

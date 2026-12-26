@@ -1,3 +1,6 @@
+import { ProviderRegistry, type MerchantProfile } from "./registry";
+import { type Provider, ProviderError } from "./contract";
+import { AppError } from "../../lib/errors";
 import { allocateCapture } from "../subscriptions/allocation";
 import { lockTerm } from "../subscriptions/term";
 import { randomUUID } from "node:crypto";
@@ -555,4 +558,154 @@ it("rejects SQL allocation without time and retries on a qualified supplement",a
   await recordLookup(account,a);
   expect(await prisma.orderAllocation.count()).toBe(1);
   expect(await prisma.periodGrant.count()).toBe(1);
+});
+
+async function catalog(sameProvider = false) {
+  const posts: string[] = [];
+  const first: Provider = {
+    descriptor: { providerId:"TEST_BANK", adapterVersion:"1", schemaVersion:1, methods:["SBP","CARD"],
+      contracts:{createPayment:["1","2"],verifyIncoming:["1"]}, assets:["RUB"],actions:["REDIRECT"],origins:["https://bank.invalid"] },
+    ports: {
+      async createPayment(ctx,input) {
+        posts.push(ctx.accountId);
+        expect(input.amount).toEqual({asset:"RUB",scale:2,minor:"15000"});
+        return {externalPaymentId:"invoice",action:{type:"REDIRECT",url:"https://bank.invalid/pay"}};
+      },
+      async verifyIncoming(ctx,{bytes,headers}) {
+        if (headers["x-test-account"]!==ctx.merchant || bytes[0]!==32) throw new AppError(401,"UNVERIFIED_EVENT");
+        const {paid,...data}=JSON.parse(bytes.toString());
+        return {eventKey:"event",observation:{...data,status:paid?"CONFIRMED":"PROCESSING"}};
+      },
+    },
+  };
+  const second: Provider = {
+    descriptor:{providerId:"TEST_TOKEN",adapterVersion:"1",schemaVersion:1,methods:["CARD"],
+      contracts:{createPayment:["1"],verifyIncoming:["1"],retrievePayment:["1"]},
+      assets:["RUB","XTR"],actions:["NATIVE_INVOICE"],origins:[]},
+    ports:{
+      async createPayment(ctx) {
+        posts.push(ctx.accountId);
+        return {externalPaymentId:"invoice",action:{type:"NATIVE_INVOICE",handle:"token"}};
+      },
+      async retrievePayment() { return null; },
+      async verifyIncoming(ctx,{bytes,headers}) {
+        if(headers["x-test-account"]!==ctx.merchant) throw new AppError(401,"UNVERIFIED_EVENT");
+        const {state,...data}=JSON.parse(bytes.toString());
+        return {eventKey:"event",observation:{...data,status:state==="DONE"?"CONFIRMED":"UNKNOWN"}};
+      },
+    },
+  };
+  const reg=new ProviderRegistry([first,second]);
+  const config: MerchantProfile={adapterVersion:"1",schemaVersion:1,keyVersion:1,secretRef:"fixture:/bank",
+    declared:["createPayment","verifyIncoming"],verified:["createPayment","verifyIncoming"],
+    api:{createPayment:"1",verifyIncoming:"1"},methods:["SBP","CARD"],assets:["RUB"],sales:["WEB"],
+    origins:["https://bank.invalid"],minMinor:1,maxMinor:20000,priority:1,continueExisting:true};
+  async function active(provider:Provider,merchant:string,profile:MerchantProfile) {
+    const {id}=await reg.provision(provider.descriptor.providerId,merchant);
+    await reg.configure(id,0,profile);
+    await reg.transition(id,"UNCONFIGURED","READY",1);
+    return reg.transition(id,"READY","ACTIVE",1);
+  }
+  const a=await active(first,"alpha",config);
+  const b=await active(sameProvider?first:second,"beta",{...config,priority:2,methods:["CARD"],origins:[],secretRef:"fixture:/beta"});
+  await reg.policy(0,true);
+  await app.close();
+  app=await buildApp({payments:reg});
+  return {a,b,reg,config,posts,first};
+}
+
+it("pins replay across routing, revision, drain, disabled admission and missing adapter",async()=>{
+  const {a,b,reg,config,posts}=await catalog();
+  const o=await order(), key=randomUUID();
+  const response=await create(o.id,key,"CARD");
+  expect(response.statusCode,response.body).toBe(201);
+  const result=paymentResponseSchema.parse(response.json());
+  expect(result.nextAction.type).toBe("REDIRECT");
+  const replay=async(type:string)=>{
+    const r=await create(o.id,key,"CARD");
+    expect(r.json()).toMatchObject({attempt:{id:result.attempt.id},nextAction:{type}});
+    if(type==="WAIT") expect(r.body).not.toContain("bank.invalid");
+  };
+  await reg.policy(1,true,b.id);
+  await replay("REDIRECT");
+  const other=await create((await order()).id,randomUUID(),"CARD");
+  expect(paymentResponseSchema.parse(other.json()).nextAction.type).toBe("NATIVE_INVOICE");
+  await reg.configure(a.id,1,{...config,api:{...config.api,createPayment:"2"},priority:9});
+  await reg.policy(2,true);
+  await replay("REDIRECT");
+  await reg.transition(a.id,"ACTIVE","DRAINING",2);
+  await replay("REDIRECT");
+  await reg.policy(3,false);
+  await replay("REDIRECT");
+  expect((await create(o.id,key)).statusCode).toBe(409);
+  expect((await create(o.id,key,"CARD",await customer())).statusCode).toBe(404);
+  await reg.configure(a.id,2,{...config,origins:[],keyVersion:2});
+  await replay("WAIT");
+  await reg.transition(a.id,"DRAINING","SUSPENDED",3);
+  await replay("WAIT");
+  await app.close();
+  app=await buildApp();
+  await replay("WAIT");
+  expect(await fetchPayment(result.attempt.id)).toMatchObject({accountId:a.id,configVersion:1,policyVersion:1});
+  expect(posts).toEqual([a.id,b.id]);
+});
+
+it("rejects unknown identity, capabilities, stale writers and unsafe retries",async()=>{
+  const {a,b,reg,first,config}=await catalog();
+  await expect(reg.provision("UNKNOWN","merchant")).rejects.toThrow();
+  await expect(reg.configure(a.id,1,{...config,verified:["refundFull"]})).rejects.toThrow();
+  await expect(reg.configure(a.id,1,{...config,secretRef:"literal"})).rejects.toThrow();
+  await expect(reg.select(prisma,"RUB",20001,"CARD","WEB")).rejects.toThrow();
+  await expect(reg.select(prisma,"RUB",100,"CARD","BOT")).rejects.toThrow();
+  await expect(prisma.merchantAccount.update({where:{id:a.id},data:{environment:"PRODUCTION"}})).rejects.toThrow();
+  const writers=await Promise.allSettled([reg.configure(a.id,1,config),reg.configure(a.id,1,config)]);
+  expect(writers.filter(w=>w.status==="fulfilled")).toHaveLength(1);
+  const send=vi.spyOn(first.ports,"createPayment").mockRejectedValue(new ProviderError("TRANSIENT","POSSIBLE"));
+  const o=await order(),key=randomUUID();
+  expect((await create(o.id,key,"CARD")).statusCode).toBe(202);
+  await reg.policy(1,true,b.id);
+  expect((await create(o.id,key,"CARD")).statusCode).toBe(202);
+  expect((await create(o.id,randomUUID(),"CARD")).statusCode).toBe(409);
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+it.each([true,false])("serializes two accounts with colliding external keys, same provider %s",async same=>{
+  const {a,b}=await catalog(same);
+  const o=await order();
+  const p=await newAttempt(o.id);
+  await prisma.payment.update({where:{id:p.id},data:{allocationCheckAt:new Date()}});
+  // Model an independently discovered second invoice without bypassing checkout in the application.
+  const q=await prisma.payment.create({data:{orderId:o.id,accountId:b.id,provider:b.provider,configVersion:1,
+    policyVersion:1,salesChannel:"WEB",externalId:p.externalId,status:"AWAITING_CUSTOMER",merchantReference:randomUUID(),
+    amount:p.amount,currency:p.currency,channel:"CARD",expiresAt:p.expiresAt,requestKeyHash:randomUUID(),allocationCheckAt:new Date()}});
+  const deliver=(id:string,merchant:string,payload:string)=>app.inject({method:"POST",url:"/webhooks/financial/"+id+"/1",
+    headers:{"content-type":"application/json","x-test-account":merchant},payload});
+  const bytes=(payment:typeof p)=>" "+JSON.stringify({...capture(payment,{key:"shared"}),paid:true,state:"DONE"});
+  const body=bytes(p);
+  expect((await deliver(a.id,b.merchant,body)).statusCode).toBe(401);
+  expect((await deliver(a.id,a.merchant," ".repeat(16385))).statusCode).toBe(413);
+  expect(await prisma.webhookEvent.count()).toBe(0);
+  for(const r of await Promise.all([deliver(a.id,a.merchant,body),deliver(b.id,b.merchant,bytes(q)),deliver(a.id,a.merchant,body)]))
+    expect(r.statusCode,r.body).toBe(200);
+  expect(await prisma.webhookEvent.count({where:{configVersion:1}})).toBe(2);
+  let work:Promise<number[]>|undefined;
+  await prisma.$transaction(async tx=>{
+    await tx.$queryRaw`SELECT id FROM mzt_lock_order(${o.id})`;
+    work=Promise.all([processInbox(a),processInbox(b)]);
+    for(let i=0;i<100;i++){
+      const [r]=await tx.$queryRaw<{n:number}[]>`SELECT count(*)::int n FROM pg_stat_activity WHERE datname=current_database()
+        AND usename=current_user AND wait_event_type='Lock' AND query LIKE '%mzt_lock_order%' AND pid<>pg_backend_pid()`;
+      if(r!.n>=2) return;
+      await tx.$executeRaw`SELECT pg_stat_clear_snapshot()`;
+      await new Promise(resolve=>setTimeout(resolve,10));
+    }
+    throw Error("Order lock overlap not observed");
+  });
+  expect(await work).toEqual([1,1]);
+  expect(await prisma.webhookEvent.count({where:{processedAt:{not:null},attempts:1}})).toBe(2);
+  expect(await prisma.paymentTransaction.count({where:{kind:"CAPTURE"}})).toBe(2);
+  expect(await prisma.orderAllocation.count()).toBe(1);
+  expect(await prisma.periodGrant.count()).toBe(1);
+  await caseExists("CAPTURE_NOT_ALLOCATED");
+  expect(await Promise.all([processInbox(b),processInbox(a)])).toEqual([0,0]);
 });

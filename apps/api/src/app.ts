@@ -23,11 +23,11 @@ import { oauthRoutes } from "./modules/oauth/oauth.routes";
 import { loadProviders } from "./modules/oauth/providers";
 import { paymentFixture, paymentWebhookRoutes } from "./modules/payments/payments.routes";
 import type { AssignmentPanel } from "./modules/remnawave/remnawave.assignment";
-import type { PaymentProviderAdapter } from "./modules/payments/provider";
+import type { CheckoutSource } from "./modules/payments/registry";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
-export async function buildApp(options: { payments?: PaymentProviderAdapter; panel?: AssignmentPanel; researchRouteObserver?: (route: RouteOptions) => void; researchAdmissionClock?: () => number; researchMetricsObserver?: (scrape: () => string) => void } = {}) {
+export async function buildApp(options: { payments?: CheckoutSource; panel?: AssignmentPanel; researchRouteObserver?: (route: RouteOptions) => void; researchAdmissionClock?: () => number; researchMetricsObserver?: (scrape: () => string) => void } = {}) {
   if ((options.researchRouteObserver || options.researchAdmissionClock || options.researchMetricsObserver) && env.NODE_ENV !== "test") throw new Error("Research route observer is test-only");
   const payments = paymentFixture(options.payments);
   if (env.PAYMENTS_ENABLED && env.NODE_ENV !== "test") throw new Error("Payments require an admitted provider contract");

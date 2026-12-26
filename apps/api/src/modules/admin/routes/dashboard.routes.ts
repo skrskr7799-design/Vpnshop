@@ -63,7 +63,6 @@ export const adminDashboardRoutes: FastifyPluginAsync<DashboardDeps> = async (ap
   app.get("/operations/status", { preHandler: requireAdmin("ops:read") }, async req => {
     const [sources, unresolved, accessReview] = await Promise.all([
       health(), can(adminOf(req).role, "finance:read") ? prisma.payment.count({ where: {
-        provider: "PLATEGA",
         OR: [{ account: { is: { environment: { not: "MOCK" } } } }, { accountId: null, externalId: { not: null } }],
         status: { in: ["PENDING", "CREATED", "SUBMITTING", "AWAITING_CUSTOMER", "PROCESSING", "UNKNOWN"] },
       } }) : 0,

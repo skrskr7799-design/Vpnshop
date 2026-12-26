@@ -1,3 +1,4 @@
+import { admittedFixture } from "../payments/registry";
 import { effective } from "../payments/proof";
 import { effectiveLimit } from "./device-policy";
 import { lockTerm, beyondRenewalWindow } from "./term";
@@ -11,7 +12,7 @@ export const CALENDAR_VERSION = 1;
 
 // Admission is limited to the isolated fixture until a real merchant is verified.
 export function canUseAccount(account: MerchantAccount) {
-  return account.provider === "PLATEGA" && account.environment === "MOCK" && process.env.NODE_ENV === "test";
+  return admittedFixture(account);
 }
 
 export async function hasPendingEvidence(db: Db, fact: PaymentTransaction, orderId?: string) {
